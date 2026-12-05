@@ -6,3 +6,4 @@ import type { SqliteDatabase } from '../storage.ts'
 export function sqlitePorts(db: SqliteDatabase): HubPorts {
   return { health: sqliteHealthStore(db) }
 }
+export { sqliteSyncLog } from '../sync/adapters/sqlite/log.ts'

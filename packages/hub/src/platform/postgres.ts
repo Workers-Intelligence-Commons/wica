@@ -6,3 +6,5 @@ import type { PostgresDatabase } from '../storage.ts'
 export function postgresPorts(db: PostgresDatabase): HubPorts {
   return { health: postgresHealthStore(db) }
 }
+export { postgresSyncLog } from '../sync/adapters/postgres/log.ts'
+export { postgresWake, type PostgresNotifications } from '../sync/adapters/postgres-notify/wake.ts'
