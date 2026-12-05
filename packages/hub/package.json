@@ -16,6 +16,7 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/wica-machine": "workspace:*",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
