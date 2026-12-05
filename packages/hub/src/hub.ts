@@ -9,7 +9,8 @@ import { apiRoutes } from './api/routes.ts'
 import { hubMcpRoutes } from './hubmcp/routes.ts'
 import { type PeopleOptions, peopleRoutes } from './people.ts'
 import type { SyncLog } from './sync/port.ts'
-import type { Authenticator, AuthStores } from './auth/port.ts'
+import { sameOriginGuard } from './auth/origin.ts'
+import { ALL_RIGHTS, type Authenticator, type AuthStores, within } from './auth/port.ts'
 import type { AuthPages } from './auth/pages.ts'
 import { type AuthMode, authentication } from './auth/routes.ts'
 import type { ConsentStore } from './consent/port.ts'
@@ -75,6 +76,11 @@ export type HubOptions = {
   readonly secrets?: Secrets
   /** The consents of an official instance; absent, the hub shows no contributor setting. */
   readonly consents?: Consents
+  /**
+   * Origins besides the hub's own whose pages may act with a person's cookie, such as the
+   * interface's development server.
+   */
+  readonly origins?: readonly string[]
 }
 
 /** Builds the hub's HTTP server from the adapters a platform chose. */
@@ -87,9 +93,12 @@ export function createHub({
   people,
   secrets,
   consents,
+  origins,
 }: HubOptions): Hono {
   const { routes, authenticator } = authentication({ stores: ports.auth, now, ...auth })
-  const app = new Hono().route('/health', healthRoutes(ports.health, now))
+  const app = new Hono()
+    .use(sameOriginGuard(origins ? { origins } : {}))
+    .route('/health', healthRoutes(ports.health, now))
   if (machines) {
     const person = machines.person ?? (async (c: Context) => personOf(authenticator, c.req.raw))
     app.route('/machines', machinesRoutes({ ...machines, person, store: ports.machines, now }))
@@ -117,10 +126,15 @@ export function createHub({
   return app.route('/', routes)
 }
 
-/** The person a request acts as, or `null` for a guest, an agent or no credential. */
+/**
+ * The person a request acts as on their machines, or `null` for a guest, an agent, no credential,
+ * or a credential that does not hold every right: pairing a machine and choosing what it runs
+ * hand it the person's tool calls, which a narrower API key or OAuth token may not grant.
+ */
 async function personOf(authenticator: Authenticator, request: Request): Promise<string | null> {
   const found = await authenticator.authenticate(request)
-  return found.ok && found.value?.kind === 'person' ? found.value.personId : null
+  if (!found.ok || found.value?.kind !== 'person') return null
+  return within([ALL_RIGHTS], found.value.rights) ? found.value.personId : null
 }
 
 /**

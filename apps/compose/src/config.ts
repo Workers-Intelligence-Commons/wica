@@ -13,6 +13,11 @@ export type ComposeConfig = {
   readonly dailyWakes: number
   /** The folder of the hub's Postgres migrations. */
   readonly migrations: string
+  /**
+   * Every setting of the deployment, from which the hub turns on its sign-in methods, SCIM, its
+   * notification channels, its secrets and the official instance (`platform/settings`).
+   */
+  readonly settings: Readonly<Record<string, string | undefined>>
 }
 
 export function readConfig(env: Record<string, string | undefined>): ComposeConfig {
@@ -42,5 +47,6 @@ export function readConfig(env: Record<string, string | undefined>): ComposeConf
     },
     dailyWakes: number('WICA_DAILY_WAKES', 100),
     migrations: env.WICA_MIGRATIONS || '/app/migrations',
+    settings: env,
   }
 }

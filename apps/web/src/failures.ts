@@ -18,6 +18,10 @@ export function describe(failure: ClientFailure): string {
     case 'InvalidTimer':
     case 'InvalidLimit':
       return failure.reason ?? 'The hub refused this value.'
+    case 'NotAMember':
+      return 'You are not a member of this organization.'
+    case 'AlreadyPromoted':
+      return 'This loose thread is already an agent.'
     case 'NotOffered':
       return 'This hub does not offer this.'
     case 'OutdatedVersion':

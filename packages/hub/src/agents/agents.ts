@@ -5,6 +5,7 @@ import type { ModelPort, PromiseJournal, ToolsPort } from '@workers-intelligence
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { LineageFailed, lineageFromPromise } from '@workers-intelligence-commons/lineage'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
+import type { OrgStore } from '../orgs/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { assemble } from './assemble.ts'
@@ -43,6 +44,11 @@ export type AgentsDeps = {
   readonly toolSources: (agent: Agent) => readonly ToolsPort[]
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
+  /**
+   * The organizations each person belongs to. An agent spends for an organization only when its
+   * person is a member; without it, no agent spends for one.
+   */
+  readonly orgs?: Pick<OrgStore, 'viewer'>
   readonly hubRules?: readonly PermissionRule[]
   readonly instructions?: string
   readonly embeddings?: Embeddings
@@ -170,6 +176,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
     }
   }
 
+  /** Refuses an organization the person is not a member of. */
+  async function mayPlace(
+    personId: string,
+    request: NewAgent,
+  ): Promise<Result<void, AgentFailure>> {
+    const organizationId = request.organizationId ?? null
+    if (organizationId === null) return ok(undefined)
+    if (!deps.orgs) return fail({ _tag: 'NotAMember', organizationId })
+    const viewer = await deps.orgs.viewer(personId)
+    if (!viewer.ok) {
+      const cause = 'cause' in viewer.failure ? viewer.failure.cause : viewer.failure
+      return fail({ _tag: 'StorageUnavailable', cause })
+    }
+    return viewer.value.organizations.has(organizationId)
+      ? ok(undefined)
+      : fail({ _tag: 'NotAMember', organizationId })
+  }
+
   async function fireTimers(): Promise<Result<void, AgentFailure>> {
     const now = deps.now()
     const due = await store.dueTimers(now, 100)
@@ -192,6 +216,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     drain: runner.drain,
 
     async create(personId, request) {
+      const placed = await mayPlace(personId, request)
+      if (!placed.ok) return placed
       return store.createAgent(newAgent(personId, request, 'agent'))
     },
     list: (personId) => store.agentsOf(personId, 'agent'),
@@ -224,6 +250,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const thread = await owned(personId, threadId)
       if (!thread.ok) return thread
       if (thread.value.kind !== 'thread') return fail({ _tag: 'NotAnAgent', agentId: threadId })
+      const { promotedTo } = thread.value
+      if (promotedTo !== null)
+        return fail({ _tag: 'AlreadyPromoted', agentId: threadId, promotedTo })
+      const placed = await mayPlace(personId, request)
+      if (!placed.ok) return placed
       const items = await deps.journal.read(threadId).catch((cause: unknown) => cause)
       if (!Array.isArray(items)) return fail({ _tag: 'StorageUnavailable', cause: items })
       const created = await store.createAgent(newAgent(personId, request, 'agent'))

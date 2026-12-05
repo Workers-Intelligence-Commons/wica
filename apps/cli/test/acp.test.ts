@@ -263,3 +263,49 @@ describe('cancelling in the editor', () => {
     expect(items.at(-1)?.kind).toBe('interrupted')
   })
 })
+
+describe('wica acp without a hub', () => {
+  test('runs a local hub for as long as the editor keeps it', async () => {
+    const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { cliPaths } = await import('../src/paths.ts')
+    const { runningLocalHub } = await import('../src/local-record.ts')
+    const home = await mkdtemp(join(tmpdir(), 'wica-acp-'))
+    cleanups.push(() => rm(home, { recursive: true, force: true }))
+    const env = {
+      ...process.env,
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, 'config'),
+      XDG_STATE_HOME: join(home, 'state'),
+      WICA_WEB: join(home, 'no-build'),
+    }
+    const paths = cliPaths(env, home)
+    await mkdir(join(home, 'config', 'wica'), { recursive: true })
+    await writeFile(paths.machine.settings, JSON.stringify({ folders: [home] }))
+    const child = Bun.spawn(['bun', new URL('./acp-main.ts', import.meta.url).pathname], {
+      env,
+      stdin: 'pipe',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    child.stdin.write(
+      `${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} },
+      })}\n`,
+    )
+    child.stdin.flush()
+    const reader = child.stdout.getReader()
+    const { value } = await reader.read()
+    const answer = JSON.parse(new TextDecoder().decode(value).split('\n')[0]!) as { id: number }
+    expect(answer.id).toBe(1)
+    const running = await runningLocalHub(paths.localHub)
+    expect(running.ok && running.value?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+    await child.stdin.end()
+    expect(await child.exited).toBe(0)
+    expect(await runningLocalHub(paths.localHub)).toEqual({ ok: true, value: null })
+  }, 20_000)
+})

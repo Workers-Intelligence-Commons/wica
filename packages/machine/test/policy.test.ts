@@ -54,6 +54,25 @@ describe('commands', () => {
     expect(tag(checkCommand(p, '  '))).toBe('CommandNotAllowed')
   })
 
+  test('a redirection to a file passes only when every command is allowed', () => {
+    const p = policy({ allow: ['echo *', 'git *'] })
+    for (const writing of [
+      'echo key >> /home/x/.ssh/authorized_keys',
+      'git status > /tmp/out',
+      'git status >| /tmp/out',
+      'git status &> /tmp/out',
+      'git status 2> /tmp/err',
+      'git apply < /home/x/secret',
+      'echo x>/tmp/out',
+    ]) {
+      expect(tag(checkCommand(p, writing))).toBe('CommandNotAllowed')
+    }
+    expect(tag(checkCommand(p, 'git status 2>&1'))).toBe('ok')
+    expect(tag(checkCommand(p, 'git status > /dev/null 2>&1'))).toBe('ok')
+    expect(tag(checkCommand(p, 'git fetch &>/dev/null'))).toBe('ok')
+    expect(tag(checkCommand(policy({ allow: ['*'] }), 'echo x > /tmp/out'))).toBe('ok')
+  })
+
   test('a closed policy runs nothing, and `*` runs everything but what is denied', () => {
     expect(tag(checkCommand(closedPolicy, 'ls'))).toBe('CommandNotAllowed')
     const open = policy({ allow: ['*'], deny: ['rm *'] })

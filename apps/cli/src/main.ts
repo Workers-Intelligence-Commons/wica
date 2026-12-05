@@ -34,7 +34,12 @@ async function main(): Promise<number> {
         stopped,
       })
     case 'acp':
-      return acp({ paths, hub: command.hub, log })
+      return acp({
+        paths,
+        hub: command.hub,
+        log,
+        local: { env, home, keychain: systemKeychain() },
+      })
     case 'login':
       return login({ paths, hub: command.hub, log, stopped })
     case 'pair':

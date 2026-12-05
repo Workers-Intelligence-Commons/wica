@@ -5,7 +5,7 @@
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '@workers-intelligence-commons/wica-machine/protocol'
 import type { MachineLinks } from './links.ts'
-import type { CallFailure, MachineCalls, MachineStore, ToolResult } from './port.ts'
+import type { CallFailure, CallMode, MachineCalls, MachineStore, ToolResult } from './port.ts'
 
 const MACHINE = {
   type: 'string',
@@ -102,18 +102,63 @@ export type MachinesMcpContext = {
   readonly conversationId: string
 }
 
+export type MachinesToolDeps = {
+  readonly store: MachineStore
+  readonly links: MachineLinks
+  readonly calls: MachineCalls
+}
+
+/** Whether the Machines MCP's tool `name` acts on a machine, so a call may wait for it. */
+export const forwardsToMachine = (name: string): boolean => FORWARDED.some((t) => t.name === name)
+
 /**
- * A Machines MCP server for one conversation of `owner`. Calls through MCP are awaited: a call to
- * an offline machine fails at once.
+ * Runs the Machines MCP's tool `name` for one conversation of `owner`. An awaited call to an
+ * offline machine fails at once; a background call waits for the machine until its deadline.
  */
-export function machinesMcpServer(
-  deps: {
-    readonly store: MachineStore
-    readonly links: MachineLinks
-    readonly calls: MachineCalls
-  },
+export async function callMachinesTool(
+  deps: MachinesToolDeps,
   context: MachinesMcpContext,
-): Server {
+  call: {
+    readonly name: string
+    readonly input: Record<string, unknown>
+    readonly mode: CallMode
+    readonly signal?: AbortSignal
+  },
+): Promise<ToolResult> {
+  const { name, input, signal } = call
+  if (name === 'list_machines') {
+    const machines = await deps.store.machines(context.owner)
+    if (!machines.ok) return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause })
+    const listed = machines.value.map((m) => ({
+      id: m.id,
+      name: m.name,
+      online: deps.links.isOnline(m.id),
+      lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
+      description: m.description,
+    }))
+    return text(JSON.stringify(listed, null, 2))
+  }
+  const tool = FORWARDED.find((t) => t.name === name)
+  if (tool === undefined) return text(`No tool is named ${name}.`, true)
+  const { machine, ...rest } = input
+  if (typeof machine !== 'string') return text('"machine" must be text.', true)
+  const result = await deps.calls.call({
+    owner: context.owner,
+    machine,
+    tool: tool.machineTool,
+    input: rest,
+    mode: call.mode,
+    conversationId: context.conversationId,
+    ...(signal ? { signal } : {}),
+  })
+  return result.ok ? result.value : failed(result.failure)
+}
+
+/**
+ * A Machines MCP server for one conversation of `owner`, for a client outside the hub. Calls
+ * through it are awaited: a call to an offline machine fails at once.
+ */
+export function machinesMcpServer(deps: MachinesToolDeps, context: MachinesMcpContext): Server {
   const server = new Server(
     { name: 'wica-machines', version: '0.0.0' },
     { capabilities: { tools: {} } },
@@ -121,35 +166,13 @@ export function machinesMcpServer(
   server.setRequestHandler('tools/list', async () => ({ tools: MACHINES_MCP_TOOLS as never }))
   server.setRequestHandler('tools/call', async (request, ctx) => {
     const signal = (ctx as { mcpReq?: { signal?: AbortSignal } }).mcpReq?.signal
-    const { name } = request.params
-    const input = (request.params.arguments ?? {}) as Record<string, unknown>
-    if (name === 'list_machines') {
-      const machines = await deps.store.machines(context.owner)
-      if (!machines.ok)
-        return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause }) as never
-      const listed = machines.value.map((m) => ({
-        id: m.id,
-        name: m.name,
-        online: deps.links.isOnline(m.id),
-        lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
-        description: m.description,
-      }))
-      return text(JSON.stringify(listed, null, 2)) as never
-    }
-    const tool = FORWARDED.find((t) => t.name === name)
-    if (tool === undefined) return text(`No tool is named ${name}.`, true) as never
-    const { machine, ...rest } = input
-    if (typeof machine !== 'string') return text('"machine" must be text.', true) as never
-    const result = await deps.calls.call({
-      owner: context.owner,
-      machine,
-      tool: tool.machineTool,
-      input: rest,
+    const result = await callMachinesTool(deps, context, {
+      name: request.params.name,
+      input: (request.params.arguments ?? {}) as Record<string, unknown>,
       mode: { kind: 'awaited' },
-      conversationId: context.conversationId,
       ...(signal ? { signal } : {}),
     })
-    return (result.ok ? result.value : failed(result.failure)) as never
+    return result as never
   })
   return server
 }

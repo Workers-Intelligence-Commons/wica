@@ -6,10 +6,15 @@ import type { ModelPort } from '@workers-intelligence-commons/harness'
 import type { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
 import type { AuthMode } from '../auth/routes.ts'
+import type { NotificationChannel } from '../agents/port.ts'
+import { createConsents } from '../consent/consents.ts'
+import type { Instance } from '../consent/port.ts'
 import { createHub, type HubOptions } from '../hub.ts'
 import { personToken } from '../people.ts'
-import { createQuotas } from '../quotas/quotas.ts'
-import { agentsRuntime } from '../runtime.ts'
+import type { TokenPrices } from '../quotas/model.ts'
+import { createSecrets } from '../secrets/secrets.ts'
+import type { MasterKey } from '../secrets/port.ts'
+import { assembleHub } from './assemble.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { inProcessWake } from '../sync/adapters/in-process/wake.ts'
 import { sqliteAgentsStorage, sqlitePorts } from './sqlite.ts'
@@ -68,7 +73,7 @@ export const durableObjectUpgradeWebSocket = defineWebSocketHelper(async (c, eve
 const newId = () => crypto.randomUUID()
 
 export type PersonAgentsOptions = {
-  /** The hub's database, D1, where the person's credentials and quotas are. */
+  /** The hub's database, D1, where the person's credentials, quotas and secrets are. */
   readonly hubDb: SqliteDatabase
   /** The Durable Object's own SQLite, already migrated. */
   readonly agentsDb: SqliteSyncDatabase
@@ -79,6 +84,13 @@ export type PersonAgentsOptions = {
   readonly model: ModelPort
   /** Wake-ups an agent may take per day when it has no limit of its own. */
   readonly dailyWakes: number
+  /** What tokens cost, in the unit the caps count. */
+  readonly prices: TokenPrices
+  readonly channels?: readonly NotificationChannel[]
+  /** Encrypts the data keys of the secrets; absent, the hub keeps no secret. */
+  readonly masterKey?: MasterKey
+  /** Whether the hub is the official instance, with its texts. */
+  readonly instance?: Instance
   readonly now: () => Date
   /** Keeps work going after a request answered: the object's `waitUntil`. */
   readonly background: (work: Promise<unknown>) => void
@@ -97,43 +109,32 @@ export function personAgents(options: PersonAgentsOptions): {
   const { now } = options
   const wake = inProcessWake()
   const ports = sqlitePorts(options.hubDb)
-  const quotas = createQuotas(ports.quotas, {
-    period: { kind: 'month' },
-    dailyWakes: options.dailyWakes,
-  })
-  const runtime = agentsRuntime({
-    storage: sqliteAgentsStorage(options.agentsDb, wake),
-    wake,
-    model: () => options.model,
-    toolSources: () => [],
-    channels: [],
-    quotas,
-    now,
-    newId,
-    // The Worker reads the person from the token, to send the webhook to this object.
-    newToken: () => personToken(options.personId, newId().replaceAll('-', '')),
-    holder: newId(),
-    background: options.background,
-  })
-  const hub: Hono = createHub({
+  const hub = assembleHub({
     ports,
+    agentsStorage: sqliteAgentsStorage(options.agentsDb, wake),
+    wake,
+    upgradeWebSocket: durableObjectUpgradeWebSocket,
     auth: { mode: options.auth },
     now,
-    agents: {
-      agents: runtime.agents,
-      newId,
-      log: runtime.log,
-      sockets: { server: runtime.server, upgradeWebSocket: durableObjectUpgradeWebSocket },
-    },
+    model: () => options.model,
+    quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
+    ...(options.channels ? { channels: options.channels } : {}),
+    ...(options.masterKey
+      ? { secrets: createSecrets({ store: ports.secrets, masterKey: options.masterKey, now }) }
+      : {}),
+    ...(options.instance ? { consents: createConsents(ports.consent, options.instance) } : {}),
+    // The Worker reads the person from the token, to send the webhook to this object.
+    newToken: () => personToken(options.personId, newId().replaceAll('-', '')),
+    background: options.background,
   })
   /** Fires what is due, then sets the alarm for the next timer. */
   const tick = async () => {
-    const ticked = await runtime.agents.tick()
+    const ticked = await hub.agents.tick()
     if (ticked.ok) await options.setAlarm(ticked.value)
   }
   return {
     async fetch(request) {
-      const response = await hub.fetch(request)
+      const response = await hub.app.fetch(request)
       options.background(tick())
       return response
     },

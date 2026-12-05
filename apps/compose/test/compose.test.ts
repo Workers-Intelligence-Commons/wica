@@ -29,6 +29,7 @@ test('serves the health, the API and the Hub MCP over Postgres', async () => {
       accountsSecret: null,
       model: { baseUrl: 'https://serving.example.org/v1', model: 'some-model' },
       dailyWakes: 100,
+      settings: {},
     },
     db,
     notificationsOf(pg),

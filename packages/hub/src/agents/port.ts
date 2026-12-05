@@ -338,6 +338,10 @@ export type AgentFailure =
   | { readonly _tag: 'InvalidTimer'; readonly reason: string }
   /** A budget or a wake-up limit the quotas refused. */
   | { readonly _tag: 'InvalidLimit'; readonly reason: string }
+  /** The person is not a member of the organization the agent would spend for. */
+  | { readonly _tag: 'NotAMember'; readonly organizationId: string }
+  /** The loose thread already became the agent `promotedTo`. */
+  | { readonly _tag: 'AlreadyPromoted'; readonly agentId: string; readonly promotedTo: string }
 
 /** What a person asks of a new agent. */
 export type NewAgent = {

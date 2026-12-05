@@ -21,6 +21,45 @@ import {
 export const REFRESH_LEASE_MS = 30_000
 /** How often a turn that waits for another one's refresh looks again. */
 const WAIT_MS = 250
+/** A request the authenticated fetch sends, with its body read once so it can be sent again. */
+type Outgoing = {
+  readonly url: string
+  readonly method: string
+  readonly headers: Headers
+  readonly body: ArrayBuffer | null
+}
+
+type RequestLike = {
+  readonly url: string
+  readonly method: string
+  readonly headers: Headers
+  arrayBuffer(): Promise<ArrayBuffer>
+}
+
+const isRequest = (value: unknown): value is RequestLike =>
+  typeof value === 'object' &&
+  value !== null &&
+  'url' in value &&
+  'method' in value &&
+  'arrayBuffer' in value
+
+/** What `fetch(input, init)` would send, read into plain values. */
+async function outgoing(input: unknown, init?: RequestInit): Promise<Outgoing> {
+  const base = isRequest(input) ? input : null
+  const method = (init?.method ?? base?.method ?? 'GET').toUpperCase()
+  const headers = new Headers(init?.headers ?? base?.headers)
+  const hasBody = method !== 'GET' && method !== 'HEAD'
+  let body: ArrayBuffer | null = null
+  if (hasBody && init?.body !== undefined && init.body !== null)
+    body = await new Response(init.body).arrayBuffer()
+  else if (hasBody && base) body = await base.arrayBuffer()
+  return { url: base ? base.url : String(input), method, headers, body }
+}
+
+/** The statuses of a redirect, which the authenticated fetch follows itself. */
+const REDIRECTS = new Set([301, 302, 303, 307, 308])
+/** Redirects one authenticated request follows at most. */
+const MAX_REDIRECTS = 10
 /** An access token this close to its expiry is refreshed before use. */
 const EARLY_MS = 60_000
 
@@ -194,24 +233,51 @@ export function createSecrets(options: SecretsOptions): Secrets {
     fetch({ ref, origins, header, refresh, fetch: send = globalThis.fetch }) {
       const allowed = new Set(origins.map((origin) => new URL(origin).origin))
       const { name, prefix } = header ?? { name: 'authorization', prefix: 'Bearer ' }
-      const withSecret = (request: Request, secret: string) => {
+      // Runtimes type `fetch` with their own `Request`; this one passes plain values only.
+      const sendPlain = send as unknown as (url: string, init: RequestInit) => Promise<Response>
+      const withSecret = (request: Outgoing, secret: string): RequestInit => {
         const headers = new Headers(request.headers)
         headers.set(name, `${prefix}${secret}`)
-        return new Request(request, { headers })
+        return {
+          method: request.method,
+          headers,
+          redirect: 'manual',
+          ...(request.body === null ? {} : { body: request.body }),
+        }
       }
-      const authenticated = async (input: RequestInfo | URL, init?: RequestInit) => {
-        const request = new Request(input, init)
+      // Redirects are followed here, so the secret never goes to an origin outside `origins`.
+      const sendFollowing = async (request: Outgoing, secret: string): Promise<Response> => {
+        let current = request
+        for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+          const response = await sendPlain(current.url, withSecret(current, secret))
+          const location = response.headers.get('location')
+          if (!REDIRECTS.has(response.status) || location === null) return response
+          await response.body?.cancel()
+          const next = new URL(location, current.url)
+          if (!allowed.has(next.origin))
+            throw new SecretUseError({ _tag: 'OriginRefused', origin: next.origin })
+          const keepsMethod =
+            response.status === 307 ||
+            response.status === 308 ||
+            ['GET', 'HEAD'].includes(current.method)
+          current = keepsMethod
+            ? { ...current, url: next.href }
+            : { url: next.href, method: 'GET', headers: current.headers, body: null }
+        }
+        throw new SecretUseError({ _tag: 'OriginRefused', origin: new URL(current.url).origin })
+      }
+      const authenticated = async (input: unknown, init?: RequestInit) => {
+        const request = await outgoing(input, init)
         const origin = new URL(request.url).origin
         if (!allowed.has(origin)) throw new SecretUseError({ _tag: 'OriginRefused', origin })
-        const replay = request.clone()
         const first = await use(ref, refresh)
         if (!first.ok) throw new SecretUseError(first.failure)
-        const response = await send(withSecret(request, first.value.value))
+        const response = await sendFollowing(request, first.value.value)
         if (response.status !== 401 || !first.value.oauth || refresh === undefined) return response
         const second = await use(ref, refresh, first.value.version)
         if (!second.ok) throw new SecretUseError(second.failure)
         await response.body?.cancel()
-        return send(withSecret(replay, second.value.value))
+        return sendFollowing(request, second.value.value)
       }
       return authenticated as typeof fetch
     },

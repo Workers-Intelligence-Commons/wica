@@ -97,6 +97,8 @@ const failureText: Record<AgentFailure['_tag'], string> = {
   AgentStopped: 'The agent is stopped; it takes no message until it is started again.',
   InvalidTimer: 'The hub refused the timer.',
   InvalidLimit: 'The hub refused the limit.',
+  NotAMember: 'The person is not a member of this organization.',
+  AlreadyPromoted: 'This loose thread is already an agent.',
 }
 
 const refused = (failure: AgentFailure): ToolResult =>

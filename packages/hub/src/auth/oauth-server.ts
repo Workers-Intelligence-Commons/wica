@@ -16,6 +16,21 @@ const REFRESH_TTL_MS = 30 * 24 * 60 * 60_000
 const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost'])
 
 /** A redirect URI a client may register: HTTPS, HTTP on loopback, or an application's scheme. */
+/** The client id and secret of a Basic header (RFC 6749 section 2.3.1), or `null`. */
+function decodeBasic(value: string): { id: string; secret: string | undefined } | null {
+  try {
+    const text = atob(value)
+    const colon = text.indexOf(':')
+    if (colon < 0) return { id: decodeURIComponent(text), secret: undefined }
+    return {
+      id: decodeURIComponent(text.slice(0, colon)),
+      secret: decodeURIComponent(text.slice(colon + 1)),
+    }
+  } catch {
+    return null
+  }
+}
+
 export function acceptableRedirect(uri: string): boolean {
   let url: URL
   try {
@@ -235,9 +250,11 @@ export function oauthServerRoutes({ stores, now, pages, authenticate }: OAuthSer
     let secret = form.client_secret
     const basic = c.req.header('authorization')
     if (basic?.toLowerCase().startsWith('basic ')) {
-      const [user, pass] = atob(basic.slice(6).trim()).split(':')
-      id = user === undefined ? undefined : decodeURIComponent(user)
-      secret = pass === undefined ? undefined : decodeURIComponent(pass)
+      const decoded = decodeBasic(basic.slice(6).trim())
+      // A header that does not decode names no client.
+      if (decoded === null) return null
+      id = decoded.id
+      secret = decoded.secret
     }
     if (!id) return null
     const found = await stores.oauth.client(id)

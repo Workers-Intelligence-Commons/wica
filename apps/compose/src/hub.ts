@@ -1,14 +1,21 @@
 // The hub on Compose: Postgres for every port, `LISTEN/NOTIFY` to wake streams across processes,
-// Node's WebSocket for the streams, and the hub's own accounts when they are configured.
+// Node's WebSocket for the streams and the machines, and the adapters the deployment's settings
+// turn on: sign-in methods, SCIM, notification channels, secrets and the official instance.
 
 import { upgradeWebSocket } from '@hono/node-server'
 import {
-  agentsRuntime,
-  createHub,
-  createQuotas,
+  createConsents,
+  MachineLinks,
   type PostgresDatabase,
   type SignInMethod,
 } from '@workers-intelligence-commons/wica-hub'
+import { assembleHub } from '@workers-intelligence-commons/wica-hub/platform/assemble'
+import {
+  type Directory,
+  ldapSignIn,
+  ldaptsDirectory,
+  samlSignIn,
+} from '@workers-intelligence-commons/wica-hub/platform/directory'
 import { defaultModel } from '@workers-intelligence-commons/wica-hub/platform/models'
 import {
   postgresAccountsDatabase,
@@ -17,7 +24,22 @@ import {
   postgresPorts,
   postgresWake,
 } from '@workers-intelligence-commons/wica-hub/platform/postgres'
+import { createSecrets } from '@workers-intelligence-commons/wica-hub/platform/secrets'
+import {
+  channelsSetting,
+  instanceSetting,
+  masterKeySetting,
+  pricesSetting,
+  providerSignIns,
+  scimSetting,
+  type Settings,
+} from '@workers-intelligence-commons/wica-hub/platform/settings'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
+import {
+  defaultSuite,
+  type Suite,
+  webSuites,
+} from '@workers-intelligence-commons/wica-machine/suites'
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import type { ComposeConfig } from './config.ts'
@@ -44,55 +66,106 @@ export type ComposedHub = {
   readonly close: () => Promise<void>
 }
 
+/** The suite new machine keys use, which `WICA_MACHINE_SUITE` names among those the hub runs. */
+function machineSuite(settings: Settings): Suite {
+  const id = settings.WICA_MACHINE_SUITE
+  if (id === undefined || id === '') return defaultSuite
+  const found = webSuites.find((suite) => suite.id === id)
+  if (!found) throw new Error(`WICA_MACHINE_SUITE names no suite this hub runs: ${id}`)
+  return found
+}
+
+/**
+ * The sign-in methods through a company's directory, which need Node: LDAP when `WICA_LDAP_URL`
+ * is set, SAML when `WICA_SAML_METADATA` holds the identity provider's metadata.
+ */
+function directorySignIns(settings: Settings, publicUrl: string): SignInMethod[] {
+  const methods: SignInMethod[] = []
+  const set = (name: string) => {
+    const found = settings[name]
+    return found === undefined || found === '' ? null : found
+  }
+  const ldapUrl = set('WICA_LDAP_URL')
+  if (ldapUrl !== null) {
+    const needed = (name: string) => {
+      const found = set(name)
+      if (found === null) throw new Error(`${name} must be set with WICA_LDAP_URL`)
+      return found
+    }
+    const directory: Directory = ldaptsDirectory({
+      url: ldapUrl,
+      bindDn: needed('WICA_LDAP_BIND_DN'),
+      bindPassword: needed('WICA_LDAP_BIND_PASSWORD'),
+      baseDn: needed('WICA_LDAP_BASE_DN'),
+      ...(set('WICA_LDAP_USER_ATTRIBUTE')
+        ? { userAttribute: set('WICA_LDAP_USER_ATTRIBUTE')! }
+        : {}),
+    })
+    methods.push(
+      ldapSignIn({ id: 'ldap', label: set('WICA_LDAP_LABEL') ?? 'Directory', directory }),
+    )
+  }
+  const samlMetadata = set('WICA_SAML_METADATA')
+  if (samlMetadata !== null) {
+    methods.push(
+      samlSignIn({
+        id: 'saml',
+        label: set('WICA_SAML_LABEL') ?? 'Single sign-on',
+        identityProviderMetadata: samlMetadata,
+        hubUrl: publicUrl,
+      }),
+    )
+  }
+  return methods
+}
+
 /** The hub over a Postgres database and its notifications, already migrated. */
 export async function composeHub(
   config: Omit<ComposeConfig, 'databaseUrl' | 'port' | 'migrations'>,
   db: PostgresDatabase,
   notifications: PostgresNotifications,
 ): Promise<ComposedHub> {
+  const { settings } = config
   const ports = postgresPorts(db)
   const woken = await postgresWake(notifications)
   if (!woken.ok)
     throw new Error('could not listen to Postgres notifications', { cause: woken.failure })
   const { wake, close } = woken.value
   const model = defaultModel(config.model)
-  const quotas = createQuotas(ports.quotas, {
-    period: { kind: 'month' },
-    dailyWakes: config.dailyWakes,
-  })
-  const runtime = agentsRuntime({
-    storage: postgresAgentsStorage(db, wake),
-    wake,
-    model: () => model,
-    toolSources: () => [],
-    channels: [],
-    quotas,
-    now,
-    newId: () => crypto.randomUUID(),
-    newToken: () => crypto.randomUUID().replaceAll('-', ''),
-    holder: crypto.randomUUID(),
-  })
-  const methods: SignInMethod[] = config.accountsSecret
-    ? [
-        accountsSignIn({
-          database: postgresAccountsDatabase(db),
-          hubUrl: config.publicUrl,
-          secret: config.accountsSecret,
-        }),
-      ]
-    : []
-  const hub = createHub({
+  const methods: SignInMethod[] = [
+    ...(config.accountsSecret
+      ? [
+          accountsSignIn({
+            database: postgresAccountsDatabase(db),
+            hubUrl: config.publicUrl,
+            secret: config.accountsSecret,
+          }),
+        ]
+      : []),
+    ...providerSignIns(settings),
+    ...directorySignIns(settings, config.publicUrl),
+  ]
+  const scim = scimSetting(settings)
+  const masterKey = masterKeySetting(settings)
+  const hub = assembleHub({
     ports,
-    auth: { mode: { kind: 'hub', methods } },
+    agentsStorage: postgresAgentsStorage(db, wake),
+    wake,
+    upgradeWebSocket,
+    auth: { mode: { kind: 'hub', methods, ...(scim ? { scim } : {}) } },
     now,
-    agents: {
-      agents: runtime.agents,
-      newId: () => crypto.randomUUID(),
-      log: runtime.log,
-      sockets: { server: runtime.server, upgradeWebSocket },
+    model: () => model,
+    quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
+    // Machines connect to this process, whose agents reach them through the Machines MCP.
+    machines: {
+      links: new MachineLinks(),
+      routes: { suites: webSuites, suite: machineSuite(settings) },
     },
+    channels: channelsSetting(settings, now),
+    ...(masterKey ? { secrets: createSecrets({ store: ports.secrets, masterKey, now }) } : {}),
+    consents: createConsents(ports.consent, instanceSetting(settings)),
   })
-  return { app: atPublicOrigin(hub, config.publicUrl), agents: runtime.agents, close }
+  return { app: atPublicOrigin(hub.app, config.publicUrl), agents: hub.agents, close }
 }
 
 /**

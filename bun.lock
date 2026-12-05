@@ -54,6 +54,7 @@
         "@hono/node-server": "2.1.11",
         "@workers-intelligence-commons/model-compat": "workspace:*",
         "@workers-intelligence-commons/wica-hub": "workspace:*",
+        "@workers-intelligence-commons/wica-machine": "workspace:*",
         "drizzle-orm": "0.45.4",
         "hono": "4.13.23",
         "postgres": "4.2.0",

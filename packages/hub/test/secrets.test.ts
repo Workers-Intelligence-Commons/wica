@@ -194,6 +194,31 @@ describe('the authenticated fetch', () => {
     await close()
   })
 
+  test('follows a redirect inside its origins and refuses one that leaves them', async () => {
+    const { secrets, close } = await sqliteSecrets()
+    await secrets.write(anthropic, { kind: 'key', key: 'sk-ant' })
+    const seen: { url: string; key: string | null }[] = []
+    const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      seen.push({ url: request.url, key: request.headers.get('x-api-key') })
+      const path = new URL(request.url).pathname
+      if (path === '/moved') return Response.redirect('https://api.anthropic.com/v2/messages', 307)
+      if (path === '/away') return Response.redirect('https://evil.example/collect', 302)
+      return new Response(null, { status: 200 })
+    }) as typeof fetch
+    const authed = secrets.fetch({
+      ref: anthropic,
+      origins: ['https://api.anthropic.com'],
+      header: { name: 'x-api-key', prefix: '' },
+      fetch: send,
+    })
+    expect((await authed('https://api.anthropic.com/moved', { method: 'POST' })).status).toBe(200)
+    expect(seen.at(-1)).toEqual({ url: 'https://api.anthropic.com/v2/messages', key: 'sk-ant' })
+    expect(await thrownTag(() => authed('https://api.anthropic.com/away'))).toBe('OriginRefused')
+    expect(seen.some((s) => s.url.startsWith('https://evil.example'))).toBe(false)
+    await close()
+  })
+
   test('refreshes an OAuth token the provider refused and replays the request once', async () => {
     const { secrets, close } = await sqliteSecrets()
     const mail: SecretRef = { owner: alice, name: 'connector:mail' }

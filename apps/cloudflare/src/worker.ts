@@ -4,11 +4,23 @@ import type {
   DurableObjectState,
   ExecutionContext,
 } from '@cloudflare/workers-types'
+import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica-hub'
 import { defaultModel } from '@workers-intelligence-commons/wica-hub/platform/models'
 import {
   cloudflareFront,
   personAgents,
 } from '@workers-intelligence-commons/wica-hub/platform/cloudflare'
+import {
+  channelsSetting,
+  instanceSetting,
+  masterKeySetting,
+  pricesSetting,
+  providerSignIns,
+  scimSetting,
+  type Settings,
+} from '@workers-intelligence-commons/wica-hub/platform/settings'
+import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
+import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica-hub/platform/sqlite'
 import { drizzle as d1 } from 'drizzle-orm/d1'
 import { drizzle as durableSqlite } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
@@ -21,20 +33,55 @@ type Env = {
   readonly WICA_MODEL: string
   readonly WICA_API_KEY?: string
   readonly WICA_DAILY_WAKES?: string
+  /** The hub's public address, from which the links in emails are made. */
+  readonly WICA_URL?: string
+  /** Better Auth's signing secret; absent, the hub's own accounts are off. */
+  readonly WICA_ACCOUNTS_SECRET?: string
 }
 
 /** The header that tells a person's object whose it is, set only by the Worker. */
 const PERSON_HEADER = 'x-wica-person'
 
-/** The hub's mode: the sign-in methods come with the hub's configuration. */
-const auth = { mode: { kind: 'hub', methods: [] } } as const
+const now = () => new Date()
+
+/** The deployment's text settings, which turn the hub's adapters on (`platform/settings`). */
+const settingsOf = (env: Env): Settings =>
+  Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+  )
+
+/**
+ * The hub's mode, with the sign-in methods and SCIM the settings turn on. The settings do not
+ * change while the isolate lives, so it is built once.
+ */
+let authOf: { env: Env; mode: AuthMode } | null = null
+function authMode(env: Env): AuthMode {
+  if (authOf?.env === env) return authOf.mode
+  const settings = settingsOf(env)
+  const methods: SignInMethod[] = [
+    ...(env.WICA_ACCOUNTS_SECRET
+      ? [
+          accountsSignIn({
+            database: sqliteAccountsDatabase(d1(env.DB)),
+            hubUrl: env.WICA_URL ?? '',
+            secret: env.WICA_ACCOUNTS_SECRET,
+          }),
+        ]
+      : []),
+    ...providerSignIns(settings),
+  ]
+  const scim = scimSetting(settings)
+  const mode: AuthMode = { kind: 'hub', methods, ...(scim ? { scim } : {}) }
+  authOf = { env, mode }
+  return mode
+}
 
 // The hub on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
 export default {
   fetch(request: Request, env: Env, context: ExecutionContext): Response | Promise<Response> {
     const hub = cloudflareFront({
       db: d1(env.DB),
-      auth,
+      auth: { mode: authMode(env) },
       now: () => new Date(),
       async forward(personId, original) {
         const forwarded = new Request(original)
@@ -52,7 +99,8 @@ export default {
 export class PersonObject {
   readonly #state: DurableObjectState
   readonly #env: Env
-  #agents: ReturnType<typeof personAgents> | null = null
+  /** The build of the person's agents, kept from its start so two requests share one build. */
+  #agents: Promise<ReturnType<typeof personAgents> | null> | null = null
 
   constructor(state: DurableObjectState, env: Env) {
     this.#state = state
@@ -60,33 +108,50 @@ export class PersonObject {
     void state.blockConcurrencyWhile(() => migrate(durableSqlite(state.storage), migrations))
   }
 
-  /** The person's agents, once the object knows whose it is, which it keeps for its alarms. */
-  async #ready(personId: string | null) {
-    if (this.#agents) return this.#agents
+  /**
+   * The person's agents, once the object knows whose it is, which it keeps for its alarms. Two
+   * requests that arrive before the first build ends wait for the same build.
+   */
+  #ready(personId: string | null): Promise<ReturnType<typeof personAgents> | null> {
+    const building = (this.#agents ??= this.#build(personId))
+    // A build that found no person does not stay: the next request may name one.
+    const forget = () => {
+      if (this.#agents === building) this.#agents = null
+    }
+    void building.then((agents) => agents ?? forget(), forget)
+    return building
+  }
+
+  async #build(personId: string | null) {
     const stored = await this.#state.storage.get<string>('person')
     const person = stored ?? personId
     if (person === null) return null
     if (stored === undefined) await this.#state.storage.put('person', person)
     const env = this.#env
-    this.#agents = personAgents({
+    const settings = settingsOf(env)
+    const masterKey = masterKeySetting(settings)
+    return personAgents({
       hubDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
       personId: person,
-      auth: auth.mode,
+      auth: authMode(env),
       model: defaultModel({
         baseUrl: env.WICA_MODEL_URL,
         model: env.WICA_MODEL,
         ...(env.WICA_API_KEY ? { apiKey: env.WICA_API_KEY } : {}),
       }),
       dailyWakes: Number(env.WICA_DAILY_WAKES ?? 100),
-      now: () => new Date(),
+      prices: pricesSetting(settings),
+      channels: channelsSetting(settings, now),
+      ...(masterKey ? { masterKey } : {}),
+      instance: instanceSetting(settings),
+      now,
       background: (work) => this.#state.waitUntil(work),
       setAlarm: async (at) => {
         if (at === null) await this.#state.storage.deleteAlarm()
         else await this.#state.storage.setAlarm(at)
       },
     })
-    return this.#agents
   }
 
   async fetch(request: Request): Promise<Response> {

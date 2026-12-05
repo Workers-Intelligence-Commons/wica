@@ -1,0 +1,73 @@
+// A page of another origin cannot act with the person's cookie: neither an unsafe request nor a
+// WebSocket. Programs, which send no Origin, keep their cookie's rights.
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { reply } from '@workers-intelligence-commons/testing'
+import { type RunningHub, startSinglePersonHub } from './fixtures/hub.ts'
+
+let hub: RunningHub
+let cookie: string
+
+beforeAll(async () => {
+  hub = await startSinglePersonHub(() => reply('Hello'))
+  cookie = await hub.launch()
+})
+
+afterAll(async () => {
+  await hub.settle()
+  await hub.stop()
+})
+
+const create = (headers: Record<string, string>) =>
+  fetch(`${hub.url}/api/agents`, {
+    method: 'POST',
+    // A form or a simple fetch from another page sends text/plain, which needs no preflight.
+    headers: { 'content-type': 'text/plain', cookie, ...headers },
+    body: JSON.stringify({ name: 'Helper' }),
+  })
+
+describe('a request with the session cookie', () => {
+  test('is refused when another origin sends it', async () => {
+    const refused = await create({ origin: 'http://127.0.0.1:1', 'sec-fetch-site': 'same-site' })
+    expect(refused.status).toBe(403)
+    expect(await refused.json()).toEqual({ error: 'ForeignOrigin' })
+    expect((await create({ origin: 'https://evil.example' })).status).toBe(403)
+  })
+
+  test("is served from the hub's own origin and from a program", async () => {
+    expect((await create({ origin: hub.url, 'sec-fetch-site': 'same-origin' })).status).toBe(201)
+    expect((await create({})).status).toBe(201)
+  })
+
+  test('opens no WebSocket for a page of another origin', async () => {
+    const open = (origin: string) =>
+      fetch(`${hub.url}/api/streams/${encodeURIComponent('index:local')}/socket`, {
+        headers: {
+          cookie,
+          origin,
+          upgrade: 'websocket',
+          connection: 'Upgrade',
+          'sec-websocket-version': '13',
+          'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+        },
+      })
+    expect((await open('http://127.0.0.1:1')).status).toBe(403)
+    expect((await open(hub.url)).status).toBe(101)
+  })
+})
+
+describe('a malformed credential', () => {
+  test('is a missing one, not a failure of the hub', async () => {
+    const session = await fetch(`${hub.url}/auth/session`, {
+      headers: { cookie: 'wica_session=%E0%A4%A' },
+    })
+    expect(session.status).toBe(401)
+    const token = await fetch(`${hub.url}/oauth/token`, {
+      method: 'POST',
+      headers: { authorization: 'Basic %%%not-base64' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: 'x' }),
+    })
+    expect(token.status).toBe(401)
+    expect(((await token.json()) as { error: string }).error).toBe('invalid_client')
+  })
+})

@@ -1,0 +1,49 @@
+// The Durable Object of a person, over a storage that holds only its keys: it builds the person's agents
+// once, however many requests arrive while the first build runs.
+
+import { expect, mock, test } from 'bun:test'
+
+mock.module('drizzle-orm/durable-sqlite/migrator', () => ({ migrate: async () => undefined }))
+mock.module('drizzle-orm/durable-sqlite', () => ({ drizzle: () => ({}) }))
+
+const { PersonObject } = await import('../src/worker.ts')
+
+const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 5))
+
+const request = () =>
+  new Request('https://hub.example.org/health/live', { headers: { 'x-wica-person': 'ada' } })
+
+/** A Durable Object's state, whose storage answers each read after a turn of the event loop. */
+function fakeState() {
+  const reads: string[] = []
+  const stored = new Map<string, unknown>()
+  return {
+    reads,
+    blockConcurrencyWhile: async (run: () => Promise<unknown>) => run(),
+    waitUntil: () => undefined,
+    storage: {
+      get: (key: string) => {
+        reads.push(key)
+        return later(stored.get(key))
+      },
+      put: async (key: string, value: unknown) => void stored.set(key, value),
+      setAlarm: async () => undefined,
+      deleteAlarm: async () => undefined,
+    },
+  }
+}
+
+const env = {
+  DB: {},
+  PEOPLE: {},
+  WICA_MODEL_URL: 'https://serving.example.org/v1',
+  WICA_MODEL: 'm',
+}
+
+test('builds the agents of the person once for requests that arrive together', async () => {
+  const state = fakeState()
+  const object = new PersonObject(state as never, env as never)
+  // The health answers without storage, so only the build reads the object's storage.
+  await Promise.all([object.fetch(request()), object.fetch(request())])
+  expect(state.reads).toEqual(['person'])
+})

@@ -31,6 +31,8 @@ export async function agentsFixture(options: {
   readonly script: Script
   readonly toolSources?: () => readonly ToolsPort[]
   readonly wakeLimit?: number
+  /** The organizations each person is a member of. */
+  readonly memberships?: Readonly<Record<string, readonly string[]>>
 }) {
   const { db, close } = await databases.sqlite()
   const store = sqliteAgentStore(db, sqliteSyncLog)
@@ -61,6 +63,16 @@ export async function agentsFixture(options: {
       },
       setCap: async () => ok(undefined),
       setWakeLimit: async () => ok(undefined),
+    },
+    orgs: {
+      viewer: async (personId) =>
+        ok({
+          personId,
+          instanceAdmin: false,
+          organizations: new Map(
+            (options.memberships?.[personId] ?? []).map((id) => [id, 'member' as const]),
+          ),
+        }),
     },
     streamOf: (id) => `conversation:${id}`,
     now: () => clock.now,

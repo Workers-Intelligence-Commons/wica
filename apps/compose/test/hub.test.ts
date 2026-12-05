@@ -18,6 +18,7 @@ test('reads the settings, with their defaults', () => {
     model: { baseUrl: env.WICA_MODEL_URL, model: 'some-model' },
     dailyWakes: 100,
     migrations: '/app/migrations',
+    settings: env,
   })
 })
 

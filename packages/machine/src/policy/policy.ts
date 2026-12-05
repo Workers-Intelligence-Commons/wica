@@ -70,12 +70,20 @@ function matches(pattern: string, command: string): boolean {
 // refuse a command, never let one through.
 const OPERATORS = /&&|\|\||;|\||&|\n/
 const SUBSTITUTION = /\$\(|`|<\(|>\(/
+/**
+ * Redirections that touch no file: one descriptor copied onto another, such as `2>&1`, and
+ * output thrown into `/dev/null`.
+ */
+const HARMLESS_REDIRECTION = /\d*[<>]&(\d+|-)|(\d*|&)>>?\s*\/dev\/null(?=\s|$|[;&|])/g
+/** A redirection the shell does itself: it reads or writes a file whichever program runs. */
+const REDIRECTION = /[<>]/
 
 /**
  * Whether the policy lets the shell run `command`. Each part between shell operators must match an
  * allowed pattern and no denied one. A command substitution hides a command from this check, so it
- * passes only when every command is allowed. The policy decides which programs start; what they do
- * once started is the business of a sandbox.
+ * passes only when every command is allowed, and so does a redirection to a file, which the shell
+ * opens itself. The policy decides which programs start; what they do once started is the business
+ * of a sandbox.
  */
 export function checkCommand(policy: Policy, command: string): Result<void, PolicyRefusal> {
   const refuse = (reason: string) => fail({ _tag: 'CommandNotAllowed' as const, command, reason })
@@ -84,7 +92,13 @@ export function checkCommand(policy: Policy, command: string): Result<void, Poli
   if (SUBSTITUTION.test(command) && !allowsAll) {
     return refuse('a command substitution needs every command to be allowed')
   }
-  const segments = command
+  // The shell opens a redirection's file itself, outside the folders the policy exposes; like a
+  // substitution, it passes only when every command is allowed.
+  const unredirected = command.replace(HARMLESS_REDIRECTION, ' ')
+  if (REDIRECTION.test(unredirected) && !allowsAll) {
+    return refuse('a redirection to a file needs every command to be allowed')
+  }
+  const segments = unredirected
     .split(OPERATORS)
     .map((s) => s.trim())
     .filter((s) => s !== '')

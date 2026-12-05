@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { readState } from '@workers-intelligence-commons/wica-machine'
 import { webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { forgetLocalPairing, startLocalMachine } from '../src/local-machine.ts'
@@ -140,5 +141,55 @@ describe('this machine', () => {
     })
     expect(started).toEqual({ ok: false, failure: { _tag: 'ApprovalRefused', status: 401 } })
     expect(await readState(h.paths.localMachineState)).toEqual({ ok: true, value: null })
+  })
+})
+
+describe("the hub's agents", () => {
+  test('read a file of this machine through the Machines MCP', async () => {
+    let machineId = ''
+    let seen = ''
+    const h = await hub({
+      script: (request, n) => {
+        if (n === 0)
+          return callTool('c1', 'machines__read_file', { machine: machineId, path: note })
+        seen = JSON.stringify(request)
+        return reply('Read it.')
+      },
+    })
+    const note = join(h.home, 'work', 'note.txt')
+    await writeFile(note, 'hello from the machine')
+    await startMachine(h)
+    machineId = (await online(h))[0]!.id
+    const send = (path: string, method: string, body: unknown) =>
+      fetch(`${h.url}${path}`, {
+        method,
+        headers: { cookie: h.cookie, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+    const rules = { rules: [{ tool: 'machines__read_file', answer: 'allow' }] }
+    expect((await send('/api/settings/permissions', 'PUT', rules)).status).toBe(204)
+    const created = await send('/api/agents', 'POST', { name: 'Reader' })
+    const { id } = (await created.json()) as { id: string }
+    const parts = [{ type: 'text', text: 'Read my note.' }]
+    expect((await send(`/api/agents/${id}/messages`, 'POST', { parts })).status).toBeLessThan(300)
+    for (let i = 0; i < 200; i++) {
+      if (seen !== '') break
+      await Bun.sleep(20)
+    }
+    expect(seen).toContain('hello from the machine')
+  })
+
+  test('cannot let a narrower credential manage the machines', async () => {
+    const h = await hub()
+    const key = await fetch(`${h.url}/auth/api-keys`, {
+      method: 'POST',
+      headers: { cookie: h.cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'agents only', rights: ['agents'] }),
+    })
+    const { token } = (await key.json()) as { token: string }
+    const asKey = { authorization: `Bearer ${token}` }
+    expect((await h.get('/api/agents', asKey)).status).toBe(200)
+    expect((await h.get('/machines', asKey)).status).toBe(401)
+    expect((await h.get('/machines')).status).toBe(200)
   })
 })

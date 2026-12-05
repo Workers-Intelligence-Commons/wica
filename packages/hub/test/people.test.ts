@@ -31,6 +31,7 @@ async function cloudflareLikeHub() {
       auth: mode,
       model: scriptedModel(() => [{ type: 'text', text: 'Noted.' }]),
       dailyWakes: 10,
+      prices: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
       now: () => new Date(),
       background: (work) => void pending.push(work),
       setAlarm: async (at) => void alarms.push(at),

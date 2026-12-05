@@ -35,6 +35,8 @@ export type ApiErrorTag =
   | 'AgentStopped'
   | 'InvalidTimer'
   | 'InvalidLimit'
+  | 'NotAMember'
+  | 'AlreadyPromoted'
   | 'NotOffered'
   | 'OutdatedVersion'
   | 'StorageUnavailable'
@@ -48,6 +50,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   AgentStopped: 409,
   InvalidTimer: 422,
   InvalidLimit: 422,
+  NotAMember: 403,
+  AlreadyPromoted: 409,
   NotOffered: 404,
   OutdatedVersion: 409,
   StorageUnavailable: 503,

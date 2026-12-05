@@ -11,17 +11,22 @@ import {
   ModelFailed,
 } from '@workers-intelligence-commons/harness'
 import {
-  agentsRuntime,
-  createHub,
-  createQuotas,
   MachineLinks,
+  type MasterKey,
   type SqliteSyncDatabase,
 } from '@workers-intelligence-commons/wica-hub'
+import { assembleHub } from '@workers-intelligence-commons/wica-hub/platform/assemble'
+import { ntfyChannel } from '@workers-intelligence-commons/wica-hub/platform/notifications'
+import {
+  createSecrets,
+  keychainMasterKey,
+} from '@workers-intelligence-commons/wica-hub/platform/secrets'
 import { inProcessWake } from '@workers-intelligence-commons/wica-hub/platform/process'
 import {
   sqliteAgentsStorage,
   sqlitePorts,
 } from '@workers-intelligence-commons/wica-hub/platform/sqlite'
+import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
@@ -62,7 +67,36 @@ export function missingModel(reason: string): ModelPort {
   })
 }
 
-const newId = () => crypto.randomUUID()
+const unavailable = (failure: unknown) =>
+  new Error('the key store of the local hub is unavailable', { cause: failure })
+
+/** The entry of `store` that holds the master key of the local hub's secrets. */
+const MASTER_KEY_ENTRY = 'wica-hub-master-key'
+
+/**
+ * The master key of the local hub's secrets, kept in `store` (the system keychain when there is
+ * one) and created there at the first use (ADR 0013).
+ */
+export function localMasterKey(store: KeyStore): MasterKey {
+  return keychainMasterKey({
+    service: 'wica',
+    name: MASTER_KEY_ENTRY,
+    keychain: {
+      async get({ name }) {
+        const found = await store.get(name)
+        if (!found.ok) throw unavailable(found.failure)
+        return found.value === null ? null : btoa(String.fromCharCode(...found.value))
+      },
+      async set({ name, value }) {
+        const put = await store.put(
+          name,
+          Uint8Array.from(atob(value), (c) => c.charCodeAt(0)),
+        )
+        if (!put.ok) throw unavailable(put.failure)
+      },
+    },
+  })
+}
 
 export type LocalHubOptions = {
   readonly db: SqliteSyncDatabase
@@ -73,6 +107,11 @@ export type LocalHubOptions = {
   /** The machine suites the hub accepts, and the one new keys use. */
   readonly suites: readonly Suite[]
   readonly suite: Suite
+  /**
+   * Encrypts the data keys of the person's secrets, such as the system keychain's entry; absent,
+   * the hub keeps no secret.
+   */
+  readonly masterKey?: MasterKey
   /** The folder of the interface's web build; absent, only the API is served. */
   readonly web?: string
   readonly now?: () => Date
@@ -89,42 +128,29 @@ export function localHub(options: LocalHubOptions): LocalHub {
   const now = options.now ?? (() => new Date())
   const wake = inProcessWake()
   const ports = sqlitePorts(options.db)
-  const runtime = agentsRuntime({
-    storage: sqliteAgentsStorage(options.db, wake),
-    wake,
-    model: () => options.model,
-    toolSources: () => [],
-    channels: [],
-    // A single-person hub has no quota (ADR 0003).
-    quotas: createQuotas(ports.quotas, {
-      period: { kind: 'month' },
-      dailyWakes: Number.MAX_SAFE_INTEGER,
-    }),
-    now,
-    newId,
-    newToken: () => newId().replaceAll('-', ''),
-    holder: newId(),
-  })
-  const hub = createHub({
+  const hub = assembleHub({
     ports,
+    agentsStorage: sqliteAgentsStorage(options.db, wake),
+    wake,
+    upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
     now,
+    model: () => options.model,
+    // A single-person hub has no quota (ADR 0003).
+    quotas: { kind: 'none' },
+    channels: [ntfyChannel()],
+    ...(options.masterKey
+      ? { secrets: createSecrets({ store: ports.secrets, masterKey: options.masterKey, now }) }
+      : {}),
+    // The machines this hub pairs are the tools of its agents.
     machines: {
       links: new MachineLinks(),
-      suites: options.suites,
-      suite: options.suite,
-      upgradeWebSocket,
-    },
-    agents: {
-      agents: runtime.agents,
-      newId,
-      log: runtime.log,
-      sockets: { server: runtime.server, upgradeWebSocket },
+      routes: { suites: options.suites, suite: options.suite },
     },
   })
-  const app = new Hono().route('/', hub)
+  const app = new Hono().route('/', hub.app)
   if (options.web !== undefined) app.route('/', webBuild(options.web))
-  return { app, agents: runtime.agents }
+  return { app, agents: hub.agents }
 }
 
 /** Serves `app` on the loopback address only, on `port`, or on a free one for `0`. */

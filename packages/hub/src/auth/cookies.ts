@@ -7,7 +7,13 @@ export const LINK_COOKIE = 'wica_link'
 export function readCookie(request: Request, name: string): string | undefined {
   for (const part of (request.headers.get('cookie') ?? '').split(';')) {
     const [key, ...value] = part.trim().split('=')
-    if (key === name) return decodeURIComponent(value.join('='))
+    if (key !== name) continue
+    try {
+      return decodeURIComponent(value.join('='))
+    } catch {
+      // A value that does not decode is no cookie of the hub's.
+      return undefined
+    }
   }
   return undefined
 }

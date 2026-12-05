@@ -33,6 +33,30 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 }
 
 describe('an agent', () => {
+  test('spends for an organization only when its person is a member', async () => {
+    const fx = await agentsFixture({
+      script: () => reply('Noted.'),
+      memberships: { ada: ['acme'] },
+    })
+    expect(
+      value(await fx.agents.create('ada', { name: 'A', organizationId: 'acme' })),
+    ).toMatchObject({
+      organizationId: 'acme',
+    })
+    for (const organizationId of ['globex', 'acme/person:ada']) {
+      expect(await fx.agents.create('ada', { name: 'B', organizationId })).toEqual({
+        ok: false,
+        failure: { _tag: 'NotAMember', organizationId },
+      })
+    }
+    const thread = value(await fx.agents.startThread('ada', 'Question'))
+    expect(
+      await fx.agents.promoteThread('ada', thread.id, { name: 'C', organizationId: 'globex' }),
+    ).toEqual({ ok: false, failure: { _tag: 'NotAMember', organizationId: 'globex' } })
+    expect(value(await fx.agents.list('ada')).map((a) => a.name)).toEqual(['A'])
+    await fx.close()
+  })
+
   test("answers the person's message, and the item names its source", async () => {
     const fx = await agentsFixture({ script: () => reply('Hello Ada.') })
     const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
@@ -315,6 +339,19 @@ describe('the webhook address', () => {
 })
 
 describe('a loose thread', () => {
+  test('becomes an agent once, however many times it is promoted', async () => {
+    const fx = await agentsFixture({ script: () => reply('Noted.') })
+    const thread = value(await fx.agents.startThread('ada', 'Tax question'))
+    const agent = value(await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' }))
+    expect(await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })).toEqual({
+      ok: false,
+      failure: { _tag: 'AlreadyPromoted', agentId: thread.id, promotedTo: agent.id },
+    })
+    await fx.settle()
+    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
+    await fx.close()
+  })
+
   test('is kept, not listed, found by title, and turned into an agent that starts with it', async () => {
     const fx = await agentsFixture({ script: () => reply('VAT is a tax on sales.') })
     const thread = value(await fx.agents.startThread('ada', 'Tax question'))

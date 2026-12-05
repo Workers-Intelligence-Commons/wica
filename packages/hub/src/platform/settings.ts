@@ -1,0 +1,174 @@
+// The settings a hosted hub reads from its deployment (environment variables on Compose, vars and
+// secrets on Cloudflare), turned into the adapters they turn on. A company adds its directory or
+// a notification channel by setting them, without changing the code (ADR 0014, 0015, 0016).
+// Every function throws on a malformed setting, naming it, so a misconfigured hub does not start.
+
+import type { NotificationChannel } from '../agents/port.ts'
+import { ntfyChannel } from '../agents/adapters/ntfy/channel.ts'
+import { webPushChannel } from '../agents/adapters/web-push/channel.ts'
+import {
+  appleSignIn,
+  githubSignIn,
+  googleSignIn,
+  microsoftSignIn,
+  oidcSignIn,
+} from '../auth/adapters/oauth-client/presets.ts'
+import type { SignInMethod } from '../auth/port.ts'
+import type { ScimOptions } from '../auth/scim.ts'
+import type { ConsentText, Instance } from '../consent/port.ts'
+import type { TokenPrices } from '../quotas/model.ts'
+import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
+import type { MasterKey } from '../secrets/port.ts'
+
+export type Settings = Readonly<Record<string, string | undefined>>
+
+const value = (settings: Settings, name: string): string | null => {
+  const found = settings[name]
+  return found === undefined || found === '' ? null : found
+}
+
+/**
+ * The settings of a group, all set or all absent: the `required` ones and any of the `optional`
+ * ones. A required one missing among others set stops the start.
+ */
+function group<R extends string, O extends string = never>(
+  settings: Settings,
+  required: Record<R, string>,
+  optional: Record<O, string> = {} as Record<O, string>,
+): (Record<R, string> & Partial<Record<O, string>>) | null {
+  const pick = (names: Record<string, string>) =>
+    Object.entries(names).map(([key, name]) => [key, name, value(settings, name)] as const)
+  const needed = pick(required)
+  const extra = pick(optional)
+  if ([...needed, ...extra].every(([, , v]) => v === null)) return null
+  const missing = needed.filter(([, , v]) => v === null).map(([, name]) => name)
+  if (missing.length > 0) throw new Error(`${missing.join(', ')} must be set with the others`)
+  return Object.fromEntries(
+    [...needed, ...extra].filter(([, , v]) => v !== null).map(([key, , v]) => [key, v]),
+  ) as Record<R, string> & Partial<Record<O, string>>
+}
+
+/**
+ * The sign-in methods through an identity provider: Google, Microsoft, Apple, GitHub, and one
+ * OpenID Connect provider such as a company's directory. Each turns on when its client is set.
+ */
+export function providerSignIns(settings: Settings): SignInMethod[] {
+  const methods: SignInMethod[] = []
+  const google = group(settings, {
+    clientId: 'WICA_GOOGLE_CLIENT_ID',
+    clientSecret: 'WICA_GOOGLE_CLIENT_SECRET',
+  })
+  if (google) methods.push(googleSignIn(google))
+  const microsoft = group(
+    settings,
+    {
+      clientId: 'WICA_MICROSOFT_CLIENT_ID',
+      clientSecret: 'WICA_MICROSOFT_CLIENT_SECRET',
+    },
+    { tenant: 'WICA_MICROSOFT_TENANT' },
+  )
+  if (microsoft) methods.push(microsoftSignIn(microsoft))
+  const github = group(settings, {
+    clientId: 'WICA_GITHUB_CLIENT_ID',
+    clientSecret: 'WICA_GITHUB_CLIENT_SECRET',
+  })
+  if (github) methods.push(githubSignIn(github))
+  const apple = group(settings, {
+    clientId: 'WICA_APPLE_CLIENT_ID',
+    teamId: 'WICA_APPLE_TEAM_ID',
+    keyId: 'WICA_APPLE_KEY_ID',
+    privateKey: 'WICA_APPLE_PRIVATE_KEY',
+  })
+  if (apple) methods.push(appleSignIn(apple))
+  const oidc = group(
+    settings,
+    {
+      issuer: 'WICA_OIDC_ISSUER',
+      clientId: 'WICA_OIDC_CLIENT_ID',
+    },
+    { clientSecret: 'WICA_OIDC_CLIENT_SECRET', label: 'WICA_OIDC_LABEL' },
+  )
+  if (oidc) methods.push(oidcSignIn({ id: 'oidc', ...oidc, label: oidc.label ?? 'Single sign-on' }))
+  return methods
+}
+
+/** SCIM provisioning, when its token and the method whose identities it provisions are set. */
+export function scimSetting(settings: Settings): ScimOptions | null {
+  return group(settings, { token: 'WICA_SCIM_TOKEN', method: 'WICA_SCIM_METHOD' })
+}
+
+const isText = (text: unknown): text is ConsentText => {
+  if (typeof text !== 'object' || text === null) return false
+  const t = text as Record<string, unknown>
+  return ['id', 'version', 'title', 'body'].every((key) => typeof t[key] === 'string')
+}
+
+/**
+ * Whether this hub is the association's official instance (ADR 0015). `WICA_OFFICIAL_INSTANCE`
+ * holds its texts as JSON, `{ "texts": [...], "contribution": {...} }`, each text with its `id`,
+ * `version`, `title` and `body`; absent, the hub is self-hosted.
+ */
+export function instanceSetting(settings: Settings): Instance {
+  const raw = value(settings, 'WICA_OFFICIAL_INSTANCE')
+  if (raw === null) return { kind: 'self-hosted' }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error('WICA_OFFICIAL_INSTANCE must be JSON')
+  }
+  const { texts, contribution } = (parsed ?? {}) as { texts?: unknown; contribution?: unknown }
+  if (!Array.isArray(texts) || !texts.every(isText) || !isText(contribution))
+    throw new Error('WICA_OFFICIAL_INSTANCE must hold texts and a contribution text')
+  return { kind: 'official', texts, contribution }
+}
+
+/**
+ * The channels that carry notifications: ntfy, which needs nothing of the hub, and Web Push once
+ * its VAPID keys are set. Email comes from the platform, which knows how to send it.
+ */
+export function channelsSetting(settings: Settings, now: () => Date): NotificationChannel[] {
+  const channels: NotificationChannel[] = [ntfyChannel()]
+  const vapid = group(settings, {
+    publicKey: 'WICA_VAPID_PUBLIC_KEY',
+    privateKey: 'WICA_VAPID_PRIVATE_KEY',
+    subject: 'WICA_VAPID_SUBJECT',
+  })
+  if (vapid) channels.push(webPushChannel({ vapid, now }))
+  return channels
+}
+
+const price = (settings: Settings, name: string, fallback: number): number => {
+  const raw = value(settings, name)
+  if (raw === null) return fallback
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed < 0) throw new Error(`${name} must be a number`)
+  return parsed
+}
+
+/**
+ * What a million tokens of each kind cost, in the unit the caps count. Unset, each kind costs 1,
+ * so the caps count millions of tokens.
+ */
+export function pricesSetting(settings: Settings): TokenPrices {
+  return {
+    input: price(settings, 'WICA_PRICE_INPUT', 1),
+    output: price(settings, 'WICA_PRICE_OUTPUT', 1),
+    cacheRead: price(settings, 'WICA_PRICE_CACHE_READ', 1),
+    cacheWrite: price(settings, 'WICA_PRICE_CACHE_WRITE', 1),
+  }
+}
+
+/**
+ * The master key of the secrets, 32 bytes in base64 in `WICA_MASTER_KEY`, with the keys it
+ * replaced, separated by commas, in `WICA_PREVIOUS_MASTER_KEYS`; absent, the hub keeps no secret.
+ */
+export function masterKeySetting(settings: Settings): MasterKey | null {
+  const current = value(settings, 'WICA_MASTER_KEY')
+  if (current === null) return null
+  const previous = (value(settings, 'WICA_PREVIOUS_MASTER_KEYS') ?? '')
+    .split(',')
+    .map((key) => key.trim())
+    .filter((key) => key !== '')
+  return environmentMasterKey({ current, previous })
+}
