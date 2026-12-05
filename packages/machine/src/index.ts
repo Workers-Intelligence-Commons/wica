@@ -1,4 +1,65 @@
-// The machine of ADR 0012. The sources to port are in legacy/.
+// The machine of ADR 0012: it pairs with a hub, proves itself with a key, and runs file and
+// terminal tools, processes and Local servers for the hub within the policy the person wrote.
 
-/** The package's published name, until the package has an API. */
-export const packageName = '@workers-intelligence-commons/wica-machine'
+export { type MachinePaths, machinePaths } from './config/paths.ts'
+export { readSettings, type SettingsFailure } from './config/settings.ts'
+export {
+  type KeyRef,
+  type MachineState,
+  readState,
+  type StateFailure,
+  writeState,
+} from './config/state.ts'
+export {
+  type ConnectionEvent,
+  type ConnectionOptions,
+  connectMachine,
+  type MachineConnection,
+  type RotationFailure,
+} from './connection/connection.ts'
+export {
+  connectUrl,
+  type OpenSocket,
+  openWebSocket,
+  type SocketEvents,
+} from './connection/socket.ts'
+export type { FrameSocket } from './protocol/wire.ts'
+export { fileKeyStore } from './keys/adapters/file.ts'
+export {
+  type CommandRunner,
+  macKeychainKeyStore,
+  secretToolKeyStore,
+  spawnRunner,
+} from './keys/adapters/keychain.ts'
+export type { KeyStore, KeyStoreFailure } from './keys/port.ts'
+export {
+  keyStores,
+  type RunningMachine,
+  type StartFailure,
+  type StartOptions,
+  startMachine,
+  systemKeychain,
+} from './machine.ts'
+export {
+  pair,
+  type PairingFailure,
+  type PairingPrompt,
+  type PairOptions,
+} from './pairing/pairing.ts'
+export {
+  checkCommand,
+  checkLocalServer,
+  checkPath,
+  closedPolicy,
+  type ConfirmableAction,
+  type Folder,
+  type Policy,
+  type PolicyRefusal,
+} from './policy/policy.ts'
+export type { Result } from './result.ts'
+export { describeMachine } from './tools/description.ts'
+export { LocalServers, type LocalServersStatus, stdioLocalServer } from './tools/local-servers.ts'
+export { type Confirm, noOneToConfirm, type ToolFailure } from './tools/outcome.ts'
+export { Processes, type ProcessTask, type TaskStatus } from './tools/processes.ts'
+export { FAILURE_META, MACHINE_TOOLS } from './protocol/tools.ts'
+export { type MachineServices, machineServer } from './tools/server.ts'

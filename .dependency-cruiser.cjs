@@ -49,6 +49,17 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
     {
+      name: 'machine-protocol-web-standard',
+      comment:
+        'The hub runs the machine protocol and suites on Cloudflare Workers; what needs Node goes in a node.ts.',
+      severity: 'error',
+      from: {
+        path: '^packages/machine/src/(protocol|suites)/',
+        pathNot: '(^|/)(node|conformance)[.]ts$',
+      },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
       name: 'no-cycle',
       severity: 'error',
       from: {},

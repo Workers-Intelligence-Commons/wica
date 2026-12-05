@@ -36,6 +36,13 @@
       "when": 1796500922659,
       "tag": "0004_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796501046813,
+      "tag": "0005_machines",
+      "breakpoints": true
     }
   ]
 }

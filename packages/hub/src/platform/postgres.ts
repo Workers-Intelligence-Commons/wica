@@ -2,6 +2,7 @@ import { postgresAuthStores } from '../auth/adapters/postgres/store.ts'
 import { postgresConsentStore } from '../consent/adapters/postgres/store.ts'
 import { postgresHealthStore } from '../health/adapters/postgres/store.ts'
 import { postgresSecretStore } from '../secrets/adapters/postgres/store.ts'
+import { postgresMachineStore } from '../machines/adapters/postgres/store.ts'
 import type { HubPorts } from '../hub.ts'
 import { postgresOrgStore } from '../orgs/adapters/postgres/store.ts'
 import { postgresQuotaStore } from '../quotas/adapters/postgres/store.ts'
@@ -16,6 +17,7 @@ export function postgresPorts(db: PostgresDatabase): HubPorts {
     quotas: postgresQuotaStore(db),
     consent: postgresConsentStore(db),
     secrets: postgresSecretStore(db),
+    machines: postgresMachineStore(db),
   }
 }
 

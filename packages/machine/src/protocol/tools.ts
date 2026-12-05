@@ -1,0 +1,125 @@
+// The tools a machine offers the hub, as MCP declares them. Their list never changes, so the tool
+// list the hub shows its agents never does either.
+
+type Schema = Record<string, unknown>
+const object = (properties: Record<string, Schema>, required: string[] = []): Schema => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+})
+const text = (description: string): Schema => ({ type: 'string', description })
+const count = (description: string): Schema => ({ type: 'integer', minimum: 0, description })
+
+const PATH = text('A path inside a folder the machine exposes; relative to its first folder')
+const CWD = text(
+  'The working folder, inside a folder the machine exposes; its first folder by default',
+)
+
+/** The machine's own tools. */
+export const MACHINE_TOOLS = [
+  {
+    name: 'read_file',
+    description: 'Reads a text file, whole or from line `offset` for `limit` lines.',
+    inputSchema: object(
+      { path: PATH, offset: count('First line, from 0'), limit: count('Number of lines') },
+      ['path'],
+    ),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'list_dir',
+    description: 'Lists a folder; folders end with /.',
+    inputSchema: object({ path: PATH }, ['path']),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'write_file',
+    description: 'Writes a text file, replacing its content and creating its folders.',
+    inputSchema: object({ path: PATH, content: text('The whole new content') }, [
+      'path',
+      'content',
+    ]),
+    annotations: { destructiveHint: true, idempotentHint: true },
+  },
+  {
+    name: 'edit_file',
+    description:
+      'Replaces a text that occurs exactly once in a file, or every occurrence with `all`.',
+    inputSchema: object(
+      {
+        path: PATH,
+        old_text: text('The exact text to replace'),
+        new_text: text('The text to put instead'),
+        all: { type: 'boolean', description: 'Replace every occurrence' },
+      },
+      ['path', 'old_text', 'new_text'],
+    ),
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: 'run_command',
+    description: 'Runs a shell command and returns its output and exit code once it ends.',
+    inputSchema: object(
+      {
+        command: text('The shell command'),
+        cwd: CWD,
+        timeout_ms: count('Time limit, 2 minutes by default'),
+      },
+      ['command'],
+    ),
+    annotations: { destructiveHint: true, openWorldHint: true },
+  },
+  {
+    name: 'start_process',
+    description:
+      'Starts a long shell command, such as a development server or a build, as a task, and returns its task identifier at once.',
+    inputSchema: object({ command: text('The shell command'), cwd: CWD }, ['command']),
+    annotations: { destructiveHint: true, openWorldHint: true },
+  },
+  {
+    name: 'read_process',
+    description:
+      'Reads the output of a task from a position, and its state. Waits up to `wait_ms` when no output is there yet.',
+    inputSchema: object(
+      {
+        task_id: text('The task identifier'),
+        position: count('Where to read from; 0 by default'),
+        wait_ms: count('At most 30000'),
+      },
+      ['task_id'],
+    ),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'stop_process',
+    description: 'Stops a task and what it started.',
+    inputSchema: object({ task_id: text('The task identifier') }, ['task_id']),
+    annotations: { destructiveHint: true },
+  },
+  {
+    name: 'list_processes',
+    description: 'Lists the tasks of the machine and their states.',
+    inputSchema: object({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'list_local_tools',
+    description:
+      "Lists the tools of the machine's Local servers, and the servers its policy refused.",
+    inputSchema: object({}),
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: 'call_local_tool',
+    description: "Calls a tool of one of the machine's Local servers, named `<server>__<tool>`.",
+    inputSchema: object(
+      { tool: text('The tool, as list_local_tools names it'), arguments: { type: 'object' } },
+      ['tool'],
+    ),
+    annotations: { openWorldHint: true },
+  },
+] as const
+
+/** The failure's tag travels in `_meta`, so that the hub tells failures apart without reading text. */
+export const FAILURE_META = 'wica/failure'

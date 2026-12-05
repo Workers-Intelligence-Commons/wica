@@ -1,0 +1,40 @@
+// Conversions between rows and the port's records, which both dialects share: their columns have
+// the same names and kinds of values.
+
+import type {
+  LocalServerConfig,
+  Machine,
+  MachineDescription,
+  MachineTask,
+  Pairing,
+} from '../port.ts'
+
+const description = (text: string | null): MachineDescription | null =>
+  text === null ? null : (JSON.parse(text) as MachineDescription)
+
+export const descriptionText = (value: MachineDescription | null): string | null =>
+  value === null ? null : JSON.stringify(value)
+
+type PairingRow = Omit<Pairing, 'description'> & { description: string | null }
+export const toPairing = (row: PairingRow): Pairing => ({
+  ...row,
+  description: description(row.description),
+})
+
+type MachineRow = Omit<Machine, 'description'> & { description: string | null }
+export const toMachine = (row: MachineRow): Machine => ({
+  ...row,
+  description: description(row.description),
+})
+
+export const toLocalServer = (row: {
+  name: string
+  command: string
+  args: string
+}): LocalServerConfig => ({
+  name: row.name,
+  command: row.command,
+  args: JSON.parse(row.args) as string[],
+})
+
+export const toTask = (row: MachineTask): MachineTask => ({ ...row })
