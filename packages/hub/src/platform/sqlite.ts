@@ -20,3 +20,4 @@ export function sqlitePorts(db: SqliteDatabase): HubPorts {
 }
 
 export { sqliteAccountsDatabase } from '../auth/adapters/sqlite/accounts.ts'
+export { sqliteSyncLog } from '../sync/adapters/sqlite/log.ts'
