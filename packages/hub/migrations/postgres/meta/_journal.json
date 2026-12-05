@@ -8,6 +8,13 @@
       "when": 1796497060993,
       "tag": "0000_health",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796498003284,
+      "tag": "0001_secrets",
+      "breakpoints": true
     }
   ]
 }
