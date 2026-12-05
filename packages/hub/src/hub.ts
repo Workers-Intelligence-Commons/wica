@@ -7,6 +7,7 @@ import type { HealthStore } from './health/port.ts'
 import { healthRoutes } from './health/routes.ts'
 import type { OrgStore } from './orgs/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
+import type { SecretStore } from './secrets/port.ts'
 
 /** The adapters a composition root chooses, one for each port the hub uses. */
 export type HubPorts = {
@@ -15,6 +16,7 @@ export type HubPorts = {
   readonly orgs: OrgStore
   readonly quotas: QuotaStore
   readonly consent: ConsentStore
+  readonly secrets: SecretStore
 }
 
 export type HubOptions = {
