@@ -1,0 +1,53 @@
+// The interface's addresses: each page reads back from its own address, and the pages the hub
+// sends a browser to land where the hub expects.
+
+import { expect, test } from 'bun:test'
+import { parseRoute, pathOf, type Route, SETTINGS_SECTIONS } from '../src/navigation.ts'
+
+const read = (path: string) => {
+  const url = new URL(path, 'http://hub.test')
+  return parseRoute(url.pathname, url.search)
+}
+
+/** Identifiers as they may come: plain, with spaces, slashes, question marks and accents. */
+function* identifiers() {
+  yield 'id1'
+  yield 'a b'
+  yield 'a/b?c=d&e#f'
+  yield 'élan%20'
+  for (let i = 0; i < 50; i++)
+    yield Array.from({ length: 1 + (i % 12) }, (_, j) =>
+      String.fromCodePoint(32 + ((i * 31 + j * 17) % 600)),
+    ).join('')
+}
+
+test('every page reads back from its address', () => {
+  const routes: Route[] = [
+    { page: 'home' },
+    { page: 'sign-in', error: null },
+    { page: 'thread', threadId: null },
+    ...SETTINGS_SECTIONS.map((section) => ({ page: 'settings' as const, section })),
+  ]
+  for (const id of identifiers())
+    routes.push(
+      { page: 'agent', agentId: id },
+      { page: 'thread', threadId: id },
+      { page: 'pair', code: id },
+      { page: 'consent', requestId: id },
+      { page: 'sign-in', error: id },
+    )
+  for (const route of routes) expect(read(pathOf(route))).toEqual(route)
+})
+
+test('the pages the hub names are the ones it sends a browser to', () => {
+  // packages/hub/src/auth/pages.ts and the machines' default approval page.
+  expect(read('/')).toEqual({ page: 'home' })
+  expect(read('/sign-in?error=AccessDenied')).toEqual({ page: 'sign-in', error: 'AccessDenied' })
+  expect(read('/oauth/consent?request=r1')).toEqual({ page: 'consent', requestId: 'r1' })
+  expect(read('/pair?code=ABCD-1234')).toEqual({ page: 'pair', code: 'ABCD-1234' })
+})
+
+test('an address of no page is not found', () => {
+  for (const path of ['/a', '/a/b/c', '/settings/nothing', '/agents/x', '/t'])
+    expect(read(path)).toEqual({ page: 'not-found' })
+})

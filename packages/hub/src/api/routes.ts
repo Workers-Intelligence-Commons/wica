@@ -13,19 +13,22 @@ import type { Result } from '../result.ts'
 import {
   readAnswer,
   readCap,
+  readContributor,
   readDecision,
   readMemory,
   readNewAgent,
   readNotificationSettings,
   readPatch,
   readRules,
+  readSecretName,
+  readSecretValue,
   readSend,
   readTimer,
   readTitle,
   readWakeLimit,
 } from './bodies.ts'
 import type { ApiOptions, StreamConnection } from './port.ts'
-import { agentView, timerView } from './views.ts'
+import { agentView, secretView, timerView } from './views.ts'
 
 /** Changes one HTTP read returns at most; a reader asks again from the last one. */
 const PAGE = 500
@@ -73,6 +76,9 @@ async function answer<A>(
   return shown === undefined ? c.body(null, 204) : c.json(shown as object, status)
 }
 const nothing = () => undefined
+
+/** The owner of a person's secrets. */
+const owner = (person: string) => ({ kind: 'person' as const, id: person })
 
 /**
  * The public API, mounted under `/api`. Every action needs a person whose credential holds the
@@ -232,6 +238,64 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
     const rules = readRules(await body(c))
     if (rules === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.setPermissionRules(c.var.person, rules), nothing)
+  })
+
+  // The person's secrets: the value goes in and never comes back (ADR 0013).
+  const { secrets, consents } = options
+  app.get('/settings/secrets', async (c) => {
+    if (!secrets) return refuse(c, 'NotOffered')
+    const list = await secrets.list(owner(c.var.person))
+    if (!list.ok) return refuse(c, 'StorageUnavailable')
+    return c.json({ secrets: list.value.map(secretView) })
+  })
+  app.put('/settings/secrets/:name', async (c) => {
+    if (!secrets) return refuse(c, 'NotOffered')
+    const name = readSecretName(c.req.param('name'))
+    const value = readSecretValue(await body(c))
+    if (name === null || value === null) return refuse(c, 'InvalidRequest')
+    const written = await secrets.write(
+      { owner: owner(c.var.person), name },
+      { kind: 'key', key: value },
+    )
+    if (!written.ok) return refuse(c, 'StorageUnavailable')
+    return c.json(secretView(written.value))
+  })
+  app.delete('/settings/secrets/:name', async (c) => {
+    if (!secrets) return refuse(c, 'NotOffered')
+    const name = readSecretName(c.req.param('name'))
+    if (name === null) return refuse(c, 'InvalidRequest')
+    // Removing a secret that is not there leaves the same state: no secret of that name.
+    const removed = await secrets.remove({ owner: owner(c.var.person), name })
+    return removed.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
+  })
+
+  // The contributor setting exists only on the official instance (ADR 0015).
+  const contributor = async (person: string) =>
+    consents
+      ? consents.contributor(person)
+      : { ok: true as const, value: { shown: false as const } }
+  app.get('/settings/contributor', async (c) => {
+    const setting = await contributor(c.var.person)
+    return setting.ok ? c.json(setting.value) : refuse(c, 'StorageUnavailable')
+  })
+  app.put('/settings/contributor', async (c) => {
+    const wanted = readContributor(await body(c))
+    if (wanted === null) return refuse(c, 'InvalidRequest')
+    const setting = await contributor(c.var.person)
+    if (!setting.ok) return refuse(c, 'StorageUnavailable')
+    if (!consents || !setting.value.shown) return refuse(c, 'NotOffered')
+    const { text } = setting.value
+    const at = options.now()
+    const changed = wanted.on
+      ? await consents.accept(c.var.person, text.id, wanted.version, at)
+      : await consents.withdraw(c.var.person, text.id, at)
+    if (changed.ok) return c.body(null, 204)
+    if (changed.failure._tag === 'OutdatedVersion')
+      return refuse(c, 'OutdatedVersion', 'The contributor text changed: read it again.')
+    return refuse(
+      c,
+      changed.failure._tag === 'StorageUnavailable' ? 'StorageUnavailable' : 'NotOffered',
+    )
   })
 
   /** Whether the person reads the stream, or the refusal to send instead. */

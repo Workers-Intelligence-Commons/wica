@@ -1,0 +1,86 @@
+// Making an agent: from nothing, or from a loose thread whose conversation it then continues
+// (ADR 0014). The name is all an agent needs; its instructions can be written now or never.
+
+import type {
+  AgentView,
+  ClientResult,
+  NewAgentBody,
+} from '@workers-intelligence-commons/wica-hub-client'
+import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import { Button, Dialog, TextArea, TextInput } from '@workers-intelligence-commons/components'
+import { useState } from 'react'
+import { describe } from '../failures.ts'
+
+export function NewAgent(props: {
+  readonly open: boolean
+  readonly onClose: () => void
+  readonly onCreated: (agentId: string) => void
+  /** The loose thread the agent continues; absent, the agent starts empty. */
+  readonly fromThread?: string
+  readonly defaultName?: string
+}) {
+  const client = useHubClient()
+  const [name, setName] = useState(props.defaultName ?? '')
+  const [instructions, setInstructions] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const create = async () => {
+    const body: NewAgentBody = {
+      name: name.trim(),
+      ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
+    }
+    const made: ClientResult<AgentView> =
+      props.fromThread === undefined
+        ? client.createAgent(body)
+        : client.promoteThread(props.fromThread, body)
+    setBusy(true)
+    setFailure(null)
+    const result = await made
+    setBusy(false)
+    if (!result.ok) return setFailure(describe(result.failure))
+    setName('')
+    setInstructions('')
+    props.onCreated(result.value.id)
+  }
+
+  return (
+    <Dialog
+      title={props.fromThread === undefined ? 'New agent' : 'Make this thread an agent'}
+      open={props.open}
+      onClose={props.onClose}
+    >
+      <form
+        className="form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void create()
+        }}
+      >
+        {props.fromThread === undefined ? null : (
+          <p>The agent keeps this conversation and goes on from it.</p>
+        )}
+        <TextInput
+          label="Name"
+          hint="Who it is for you, such as Paperwork or Garden."
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={200}
+          required
+        />
+        <TextArea
+          label="Instructions"
+          hint="What it does and how. You can leave this empty."
+          value={instructions}
+          onChange={(e) => setInstructions(e.target.value)}
+        />
+        <p className="failure" role="alert">
+          {failure}
+        </p>
+        <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
+          {props.fromThread === undefined ? 'Make the agent' : 'Make it an agent'}
+        </Button>
+      </form>
+    </Dialog>
+  )
+}

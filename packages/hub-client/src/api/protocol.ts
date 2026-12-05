@@ -21,6 +21,9 @@ export const API_PREFIX = '/api'
  * - `NotAnAgent` (409): the action needs an agent and the identifier names a loose thread;
  * - `AgentStopped` (409): the agent is stopped and takes no input;
  * - `InvalidTimer` and `InvalidLimit` (422): the hub refused the timer or the limit;
+ * - `NotOffered` (404): this hub does not run the feature, such as secrets on a hub without a
+ *   master key, or the contributor setting outside the official instance;
+ * - `OutdatedVersion` (409): the person answered a text that changed since they read it;
  * - `StorageUnavailable` (503): the hub could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -32,6 +35,8 @@ export type ApiErrorTag =
   | 'AgentStopped'
   | 'InvalidTimer'
   | 'InvalidLimit'
+  | 'NotOffered'
+  | 'OutdatedVersion'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -43,6 +48,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   AgentStopped: 409,
   InvalidTimer: 422,
   InvalidLimit: 422,
+  NotOffered: 404,
+  OutdatedVersion: 409,
   StorageUnavailable: 503,
 }
 
@@ -113,6 +120,69 @@ export type Cap =
   | { readonly kind: 'amount'; readonly amount: number }
   | { readonly kind: 'share'; readonly share: number }
 
+/** A secret of the person, as anyone may see it: everything but its value (ADR 0013). */
+export type SecretView = {
+  readonly name: string
+  readonly kind: 'key' | 'oauth'
+  /** ISO 8601 dates. */
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+/** A text the person accepts, at the version they read. */
+export type ConsentTextView = {
+  readonly id: string
+  readonly version: string
+  readonly title: string
+  readonly body: string
+}
+
+/** The contributor setting (ADR 0015): shown only on the official instance. */
+export type ContributorView =
+  | { readonly shown: false }
+  | { readonly shown: true; readonly on: boolean; readonly text: ConsentTextView }
+
+/** A way to sign in that the hub's operator turned on (ADR 0016). */
+export type SignInMethodView = {
+  readonly id: string
+  readonly label: string
+  /**
+   * `redirect`: the browser goes to the method's start address; `password`: a username and a
+   * password; `accounts`: the hub's own accounts, with an email and a password.
+   */
+  readonly flow: 'redirect' | 'password' | 'accounts'
+}
+
+/** How people sign in: one person without sign-in (ADR 0003), or the methods turned on. */
+export type SignInMethods = {
+  readonly mode: 'single-person' | 'hub'
+  readonly methods: readonly SignInMethodView[]
+}
+
+/** A machine paired with the person (ADR 0012). */
+export type MachineView = {
+  readonly id: string
+  readonly name: string
+  readonly suite: string
+  readonly online: boolean
+  /** An ISO 8601 date, or `null` before its first connection. */
+  readonly lastSeenAt: string | null
+  readonly description: {
+    readonly os: string
+    readonly arch: string
+    readonly release: string
+    readonly hostname: string
+    readonly programs: readonly string[]
+  } | null
+}
+
+/** An application that asks to act for the person, as the OAuth consent page shows it. */
+export type OAuthRequestView = {
+  readonly client: { readonly id: string; readonly name: string }
+  readonly redirectUri: string
+  readonly rights: readonly string[]
+}
+
 // ---------------------------------------------------------------------------------------------
 // Bodies of the actions
 
@@ -147,6 +217,14 @@ export type TimerBody = {
 }
 
 export type ThreadBody = { readonly title: string }
+
+/** A secret's value, which the hub encrypts and never sends back. */
+export type SecretBody = { readonly value: string }
+
+/** Turns contributing on, with the version of the text the person read, or off. */
+export type ContributorBody =
+  | { readonly on: true; readonly version: string }
+  | { readonly on: false }
 
 // ---------------------------------------------------------------------------------------------
 // Reading
@@ -204,8 +282,17 @@ export const apiPaths = {
   promote: (threadId: string) => `${API_PREFIX}/threads/${segment(threadId)}/promote`,
   notifications: () => `${API_PREFIX}/settings/notifications`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
+  secrets: () => `${API_PREFIX}/settings/secrets`,
+  secret: (name: string) => `${API_PREFIX}/settings/secrets/${segment(name)}`,
+  contributor: () => `${API_PREFIX}/settings/contributor`,
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
+  signInMethods: () => '/auth/methods',
+  signInMethod: (methodId: string, path: string) => `/auth/methods/${segment(methodId)}/${path}`,
+  oauthRequest: (requestId: string) => `/oauth/requests/${segment(requestId)}`,
+  machines: () => '/machines',
+  machine: (machineId: string) => `/machines/${segment(machineId)}`,
+  approvePairing: () => '/machines/pairings/approve',
   stream: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}`,
   socket: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}/socket`,
 }

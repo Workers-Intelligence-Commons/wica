@@ -1,0 +1,202 @@
+// What a conversation shows, from its journal and the text the model writes now. Pure: the screen
+// renders the entries, and the journal stays the only record.
+
+import type { Item, Part } from '@workers-intelligence-commons/wica-hub-client'
+import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
+
+/** Where a call stands, in the words of the design system's `ToolCall`. */
+export type CallState = 'running' | 'awaiting_approval' | 'done' | 'error'
+
+export type Entry =
+  /** A message of the person. */
+  | { readonly type: 'person'; readonly key: string; readonly text: string; readonly files: Part[] }
+  /** A message from another agent, such as a sub-agent reporting. */
+  | { readonly type: 'agent'; readonly key: string; readonly from: string; readonly text: string }
+  /** What the agent wrote; `streaming` while the model still writes it. */
+  | {
+      readonly type: 'assistant'
+      readonly key: string
+      readonly text: string
+      readonly streaming: boolean
+    }
+  /**
+   * What the hub put in the conversation other than the person's words: a wake-up by a timer, a
+   * webhook or a server, or the loose thread the agent was made from.
+   */
+  | { readonly type: 'wake'; readonly key: string; readonly text: string }
+  | {
+      readonly type: 'tool'
+      readonly key: string
+      readonly tool: string
+      readonly input: unknown
+      readonly state: CallState
+      readonly output: Part[] | null
+    }
+  /** A call that waits for the person to allow it. */
+  | {
+      readonly type: 'approval'
+      readonly key: string
+      readonly callId: string
+      readonly tool: string
+      readonly input: unknown
+    }
+  /** A question of the agent that waits for the person's answer. */
+  | {
+      readonly type: 'question'
+      readonly key: string
+      readonly callId: string
+      readonly input: AskUserInput
+    }
+  | { readonly type: 'failure'; readonly key: string; readonly text: string }
+  | { readonly type: 'interrupted'; readonly key: string }
+  | { readonly type: 'compacted'; readonly key: string }
+
+export type ConversationView = {
+  readonly entries: readonly Entry[]
+  /** Whether the agent works now, so the person may stop it. */
+  readonly working: boolean
+  /** Whether the agent stopped on a failure that a resume can lift. */
+  readonly resumable: boolean
+}
+
+const textOf = (parts: readonly Part[]) =>
+  parts
+    .flatMap((p) => (p.type === 'text' ? [p.text] : []))
+    .join('\n')
+    .trim()
+
+/** The words a wake-up shows, by its source as the hub recorded it on the item. */
+function wakeText(item: Item, parts: readonly Part[]): string {
+  const source = (item.meta as { wake?: { kind?: string; server?: string } } | undefined)?.wake
+  switch (source?.kind) {
+    case 'timer':
+      return `Woken by a timer. ${textOf(parts)}`
+    case 'webhook':
+      return 'Woken by a request to its webhook address.'
+    case 'mcp':
+      return `Woken by a notification from ${source.server ?? 'a server'}.`
+    case 'background':
+      return 'Woken by the end of a background call.'
+    default:
+      return textOf(parts)
+  }
+}
+
+/** The live channel that writes after `itemId`, as the hub names it. */
+export const liveChannel = (itemId: string | null) => `after:${itemId ?? 'start'}`
+
+/**
+ * The entries of a conversation, in journal order, with the text being written placed after the
+ * item it follows.
+ */
+export function conversationView(
+  items: readonly Item[],
+  live: ReadonlyMap<string, string>,
+): ConversationView {
+  const results = new Map<string, { output: Part[]; isError: boolean }>()
+  const permissions = new Map<string, Extract<Item, { kind: 'permission' }>['answer']>()
+  for (const item of items) {
+    if (item.kind === 'permission') permissions.set(item.callId, item.answer)
+    // The outcome of a background call replaces its receipt.
+    else if (item.kind === 'tool_result' || item.kind === 'tool_outcome')
+      results.set(item.callId, { output: item.output, isError: item.isError === true })
+  }
+
+  const entries: Entry[] = []
+  const placeLive = (after: string | null) => {
+    const text = live.get(liveChannel(after))
+    if (text) entries.push({ type: 'assistant', key: `live:${after}`, text, streaming: true })
+  }
+  placeLive(null)
+  for (const item of items) {
+    const entry = entryOf(item, results, permissions)
+    if (entry) entries.push(entry)
+    placeLive(item.id)
+  }
+
+  const waiting = entries.some((e) => e.type === 'approval' || e.type === 'question')
+  const last = items.at(-1)
+  return {
+    entries,
+    working: live.size > 0 || (!waiting && last !== undefined && startsWork(last)),
+    resumable: last?.kind === 'model_failed',
+  }
+}
+
+function entryOf(
+  item: Item,
+  results: ReadonlyMap<string, { output: Part[]; isError: boolean }>,
+  permissions: ReadonlyMap<string, string>,
+): Entry | null {
+  const key = item.id
+  switch (item.kind) {
+    case 'message':
+      return {
+        type: 'person',
+        key,
+        text: textOf(item.parts),
+        files: item.parts.filter((p) => p.type === 'file'),
+      }
+    case 'agent_message':
+      return { type: 'agent', key, from: item.agent, text: textOf(item.parts) }
+    case 'context':
+      // A deferred context, such as the loose thread an agent was made from, waits for the next
+      // model call, and the person sees it in place.
+      return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null
+    case 'text':
+      return item.text.trim() === ''
+        ? null
+        : { type: 'assistant', key, text: item.text, streaming: false }
+    case 'tool_call': {
+      const result = results.get(item.callId)
+      const permission = permissions.get(item.callId)
+      if (!result && item.tool === ASK_USER_TOOL && permission !== 'deny')
+        return { type: 'question', key, callId: item.callId, input: item.input as AskUserInput }
+      if (!result && permission === 'pending')
+        return { type: 'approval', key, callId: item.callId, tool: item.tool, input: item.input }
+      return {
+        type: 'tool',
+        key,
+        tool: item.tool,
+        input: item.input,
+        state: result
+          ? result.isError
+            ? 'error'
+            : 'done'
+          : permission === 'deny'
+            ? 'error'
+            : 'running',
+        output: result?.output ?? null,
+      }
+    }
+    case 'model_failed':
+      return { type: 'failure', key, text: item.error }
+    case 'interrupted':
+      return { type: 'interrupted', key }
+    case 'compacted':
+      return { type: 'compacted', key }
+    default:
+      return null
+  }
+}
+
+/** Whether the agent goes on working after this item, until the model answers. */
+function startsWork(item: Item): boolean {
+  switch (item.kind) {
+    case 'message':
+    case 'agent_message':
+    case 'resumed':
+    case 'reasoning':
+    case 'tool_result':
+    case 'tool_outcome':
+      return true
+    case 'context':
+      return item.defer !== true
+    case 'tool_call':
+    case 'permission':
+      // A call the harness still runs, or a decision it acts on.
+      return item.kind === 'tool_call' || item.answer !== 'pending'
+    default:
+      return false
+  }
+}

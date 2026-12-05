@@ -5,6 +5,7 @@ import type {
   AgentPatchBody,
   AnswerBody,
   Cap,
+  ContributorBody,
   DecisionBody,
   NewAgentBody,
   NotificationSettings,
@@ -221,4 +222,24 @@ export function readTitle(body: unknown): string | null {
 
 export function readMemory(body: unknown): string | null {
   return isRecord(body) && isText(body.text) ? body.text : null
+}
+
+/** The longest secret the hub stores, which fits any API key or token. */
+const SECRET_MAX = 10_000
+
+/** A secret's name within its owner, such as `model:anthropic`. */
+export function readSecretName(name: string): string | null {
+  return isName(name) && name.length <= 100 ? name.trim() : null
+}
+
+export function readSecretValue(body: unknown): string | null {
+  return isRecord(body) && isText(body.value, SECRET_MAX) && body.value.trim() !== ''
+    ? body.value
+    : null
+}
+
+export function readContributor(body: unknown): ContributorBody | null {
+  if (!isRecord(body)) return null
+  if (body.on === false) return { on: false }
+  return body.on === true && isName(body.version) ? { on: true, version: body.version } : null
 }

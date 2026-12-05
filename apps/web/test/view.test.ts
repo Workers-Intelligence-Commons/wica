@@ -1,0 +1,160 @@
+// What a conversation shows the person, from journals shaped as the harness writes them.
+
+import { describe, expect, test } from 'bun:test'
+import type { Item } from '@workers-intelligence-commons/wica-hub-client'
+import { conversationView, liveChannel } from '../src/conversation/view.ts'
+
+let n = 0
+const at = '2026-12-05T10:00:00.000Z'
+const item = (body: Record<string, unknown>): Item => ({ id: `i${++n}`, at, ...body }) as Item
+const message = (text: string) => item({ kind: 'message', parts: [{ type: 'text', text }] })
+const call = (callId: string, tool: string, input: unknown = {}) =>
+  item({ kind: 'tool_call', callId, tool, input, mode: 'awaited' })
+const none = new Map<string, string>()
+const types = (items: readonly Item[], live = none) =>
+  conversationView(items, live).entries.map((e) => e.type)
+
+describe('a call that needs the person', () => {
+  test('waits as an approval, and the agent is not working meanwhile', () => {
+    const items = [
+      message('Write it down'),
+      call('c1', 'write_note'),
+      item({ kind: 'permission', callId: 'c1', answer: 'pending' }),
+    ]
+    const view = conversationView(items, none)
+    expect(view.entries.map((e) => e.type)).toEqual(['person', 'approval'])
+    expect(view.entries[1]).toMatchObject({ callId: 'c1', tool: 'write_note' })
+    expect(view.working).toBe(false)
+  })
+
+  test('becomes a finished call once allowed and run', () => {
+    const items = [
+      message('Write it down'),
+      call('c1', 'write_note'),
+      item({ kind: 'permission', callId: 'c1', answer: 'pending' }),
+      item({ kind: 'permission', callId: 'c1', answer: 'allow', decidedBy: 'person' }),
+      item({ kind: 'tool_result', callId: 'c1', output: [{ type: 'text', text: 'Noted' }] }),
+    ]
+    const view = conversationView(items, none)
+    expect(view.entries.at(-1)).toMatchObject({ type: 'tool', state: 'done' })
+    // The model answers the result next.
+    expect(view.working).toBe(true)
+  })
+
+  test('shows a refused call as failed', () => {
+    const items = [
+      call('c1', 'write_note'),
+      item({ kind: 'permission', callId: 'c1', answer: 'deny', reason: 'No', decidedBy: 'person' }),
+    ]
+    expect(conversationView(items, none).entries).toMatchObject([{ type: 'tool', state: 'error' }])
+  })
+
+  test('asks an ask_user question until its answer arrives', () => {
+    const question = { kind: 'confirm' as const, question: 'Now?' }
+    const asked = [message('Plan it'), call('q1', 'ask_user', question)]
+    const view = conversationView(asked, none)
+    expect(view.entries.at(-1)).toEqual({
+      type: 'question',
+      key: asked[1]!.id,
+      callId: 'q1',
+      input: question,
+    })
+    expect(view.working).toBe(false)
+    const answered = [
+      ...asked,
+      item({ kind: 'tool_result', callId: 'q1', output: [{ type: 'text', text: 'yes' }] }),
+    ]
+    expect(types(answered)).toEqual(['person', 'tool'])
+  })
+})
+
+describe('text the model writes now', () => {
+  test('appears after the item it follows, as working', () => {
+    const items = [
+      message('Hello'),
+      item({ kind: 'text', text: 'Earlier answer' }),
+      message('Again'),
+    ]
+    const live = new Map([[liveChannel(items[2]!.id), 'Writ']])
+    const view = conversationView(items, live)
+    expect(view.entries.map((e) => e.type)).toEqual(['person', 'assistant', 'person', 'assistant'])
+    expect(view.entries.at(-1)).toMatchObject({ text: 'Writ', streaming: true })
+    expect(view.working).toBe(true)
+  })
+
+  test('starts a conversation that has no item yet', () => {
+    const view = conversationView([], new Map([[liveChannel(null), 'Hi']]))
+    expect(view.entries).toMatchObject([{ type: 'assistant', text: 'Hi', streaming: true }])
+  })
+})
+
+describe('the end of a turn', () => {
+  test('an answer ends the work', () => {
+    expect(
+      conversationView([message('Hi'), item({ kind: 'text', text: 'Hello' })], none).working,
+    ).toBe(false)
+  })
+
+  test('a failed model call can be resumed, and an interruption cannot', () => {
+    const failed = conversationView(
+      [message('Hi'), item({ kind: 'model_failed', error: 'Down' })],
+      none,
+    )
+    expect(failed.resumable).toBe(true)
+    expect(failed.entries.at(-1)).toMatchObject({ type: 'failure', text: 'Down' })
+    const stopped = conversationView([message('Hi'), item({ kind: 'interrupted' })], none)
+    expect(stopped.resumable).toBe(false)
+    expect(stopped.working).toBe(false)
+  })
+})
+
+describe('what the hub puts in the conversation', () => {
+  test('the loose thread an agent was made from shows, and waits for the next message', () => {
+    const thread = item({
+      kind: 'context',
+      role: 'user',
+      trust: 'owner',
+      defer: true,
+      parts: [
+        { type: 'text', text: 'This conversation starts from a loose thread:\n\nPerson: Hi' },
+      ],
+    })
+    const view = conversationView([thread], none)
+    expect(view.entries).toMatchObject([
+      { type: 'wake', text: expect.stringContaining('loose thread') },
+    ])
+    expect(view.working).toBe(false)
+  })
+
+  test('a timer that woke the agent names its source', () => {
+    const woken = item({
+      kind: 'context',
+      role: 'user',
+      trust: 'owner',
+      parts: [{ type: 'text', text: 'Timer t1 fired: check the mail.' }],
+      meta: { wake: { kind: 'timer' } },
+    })
+    const view = conversationView([woken], none)
+    expect(view.entries).toMatchObject([
+      { type: 'wake', text: expect.stringMatching(/^Woken by a timer/) },
+    ])
+    expect(view.working).toBe(true)
+  })
+
+  test('the opening item and reasoning show nothing', () => {
+    const items = [
+      item({
+        kind: 'opened',
+        conversationId: 'c',
+        freeText: 'none',
+        toolMode: 'fixed',
+        instructions: '',
+        tools: [],
+        specs: [],
+      }),
+      message('Hi'),
+      item({ kind: 'reasoning', text: 'thinking' }),
+    ]
+    expect(types(items)).toEqual(['person'])
+  })
+})

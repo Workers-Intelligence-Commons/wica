@@ -7,5 +7,5 @@
     "resolveJsonModule": true,
     "types": ["bun"]
   },
-  "include": ["test"]
+  "include": ["test", "scripts"]
 }

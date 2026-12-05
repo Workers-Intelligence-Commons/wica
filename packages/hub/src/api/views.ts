@@ -1,5 +1,10 @@
-import type { AgentView, TimerView } from '@workers-intelligence-commons/wica-hub-client/api'
+import type {
+  AgentView,
+  SecretView,
+  TimerView,
+} from '@workers-intelligence-commons/wica-hub-client/api'
 import type { Agent, Timer } from '../agents/port.ts'
+import type { SecretInfo } from '../secrets/port.ts'
 
 /** An agent as the API shows it: its webhook's secret stays on the hub. */
 export const agentView = (agent: Agent): AgentView => ({
@@ -23,4 +28,11 @@ export const timerView = (timer: Timer): TimerView => ({
   note: timer.note,
   nextAt: timer.nextAt.toISOString(),
   everyMs: timer.everyMs,
+})
+
+export const secretView = (secret: SecretInfo): SecretView => ({
+  name: secret.name,
+  kind: secret.kind,
+  createdAt: secret.createdAt.toISOString(),
+  updatedAt: secret.updatedAt.toISOString(),
 })

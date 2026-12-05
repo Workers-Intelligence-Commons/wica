@@ -6,6 +6,8 @@
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agents } from '../agents/port.ts'
 import type { Authenticator } from '../auth/port.ts'
+import type { Consents } from '../consent/port.ts'
+import type { Secrets } from '../secrets/port.ts'
 import type { ServerSocket, StreamRights, SyncLog } from '../sync/port.ts'
 
 /** The server side of one stream's socket, as the sync module serves it. */
@@ -19,6 +21,8 @@ export interface StreamServer {
 export type ApiOptions = {
   readonly authenticator: Authenticator
   readonly agents: Agents
+  /** The hub's clock, which dates consents. */
+  readonly now: () => Date
   /** The streams' log, which HTTP reads use. */
   readonly log: SyncLog
   /** Who may read which stream; the same rights the stream server checks. */
@@ -29,6 +33,10 @@ export type ApiOptions = {
     /** The platform's WebSocket upgrade, which the composition root chooses. */
     readonly upgradeWebSocket: UpgradeWebSocket
   }
+  /** The person's secrets, written and never read back; absent, the API answers `NotOffered`. */
+  readonly secrets?: Pick<Secrets, 'list' | 'write' | 'remove'>
+  /** The contributor setting; absent, the hub shows none, as a self-hosted hub. */
+  readonly consents?: Pick<Consents, 'contributor' | 'accept' | 'withdraw'>
   /** The path of the agents' webhook addresses, joined to the hub's origin with the token. */
   readonly webhookPath?: (token: string) => string
 }

@@ -3,7 +3,9 @@
 
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket, websocket } from 'hono/bun'
-import { agentsRuntime, createHub } from '../../src/index.ts'
+import { agentsRuntime, createConsents, createHub } from '../../src/index.ts'
+import type { Instance } from '../../src/consent/port.ts'
+import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
@@ -15,7 +17,17 @@ const now = () => new Date()
 
 export type RunningHub = Awaited<ReturnType<typeof startSinglePersonHub>>
 
-export async function startSinglePersonHub(script: Script) {
+/** A master key for tests: 32 bytes in base64. */
+const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
+
+export type HubExtras = {
+  /** The hub keeps the person's secrets under a test master key. */
+  readonly secrets?: boolean
+  /** The hub is this instance, which decides whether it shows the contributor setting. */
+  readonly instance?: Instance
+}
+
+export async function startSinglePersonHub(script: Script, extras: HubExtras = {}) {
   const { db, close } = await databases.sqlite()
   const wake = inProcessWake()
   let ids = 0
@@ -41,8 +53,19 @@ export async function startSinglePersonHub(script: Script) {
       pending.add(tracked)
     },
   })
+  const ports = sqlitePorts(db)
   const hub = createHub({
-    ports: sqlitePorts(db),
+    ports,
+    ...(extras.secrets
+      ? {
+          secrets: createSecrets({
+            store: ports.secrets,
+            masterKey: environmentMasterKey({ current: MASTER_KEY }),
+            now,
+          }),
+        }
+      : {}),
+    ...(extras.instance ? { consents: createConsents(ports.consent, extras.instance) } : {}),
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
     now,
     agents: {
