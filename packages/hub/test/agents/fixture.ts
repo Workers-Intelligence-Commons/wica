@@ -1,0 +1,104 @@
+import type { Item, ToolsPort } from '@workers-intelligence-commons/harness'
+import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
+import { createAgents } from '../../src/agents/agents.ts'
+import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
+import { sqliteAgentStore } from '../../src/agents/adapters/sqlite/store.ts'
+import type { Notification, NotificationChannel } from '../../src/agents/port.ts'
+import { fail, ok } from '../../src/result.ts'
+import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
+import { databases } from '../storage.ts'
+
+/** A channel that keeps what it was given, on the person's email target. */
+export function recordingChannel(): NotificationChannel & { readonly sent: Notification[] } {
+  const sent: Notification[] = []
+  return {
+    channel: 'email',
+    sent,
+    send: async (_t, n) => {
+      sent.push(n)
+      return ok(undefined)
+    },
+  }
+}
+
+export type Clock = { now: Date; advance: (ms: number) => void }
+
+/**
+ * The agents module on SQLite, with a scripted model, a clock the test moves, and the background
+ * work kept so `settle` waits for it.
+ */
+export async function agentsFixture(options: {
+  readonly script: Script
+  readonly toolSources?: () => readonly ToolsPort[]
+  readonly wakeLimit?: number
+}) {
+  const { db, close } = await databases.sqlite()
+  const store = sqliteAgentStore(db, sqliteSyncLog)
+  const journal = sqliteJournal(db, sqliteSyncLog)
+  const model = scriptedModel(options.script)
+  const channel = recordingChannel()
+  const clock: Clock = {
+    now: new Date('2026-12-05T10:00:00.000Z'),
+    advance(ms) {
+      clock.now = new Date(clock.now.getTime() + ms)
+    },
+  }
+  const pending = new Set<Promise<unknown>>()
+  let wakes = 0
+  let ids = 0
+  const agents = createAgents({
+    store,
+    journal,
+    model: () => model,
+    toolSources: options.toolSources ?? (() => []),
+    channels: [channel],
+    quotas: {
+      takeWake: async (path) => {
+        wakes++
+        return options.wakeLimit !== undefined && wakes > options.wakeLimit
+          ? fail({ _tag: 'WakeLimitReached', path, limit: options.wakeLimit })
+          : ok(wakes)
+      },
+      setCap: async () => ok(undefined),
+      setWakeLimit: async () => ok(undefined),
+    },
+    streamOf: (id) => `conversation:${id}`,
+    now: () => clock.now,
+    newId: () => `id${++ids}`,
+    newToken: () => `token${++ids}`,
+    holder: 'test',
+    background: (work) => {
+      const tracked = work.finally(() => pending.delete(tracked))
+      pending.add(tracked)
+    },
+  })
+  await store.setNotificationSettings('ada', {
+    targets: [{ channel: 'email', address: 'ada@example.org', minimum: 'low' }],
+    quietHours: null,
+  })
+  return {
+    agents,
+    store,
+    journal,
+    model,
+    channel,
+    clock,
+    db,
+    log: sqliteSyncLog(db),
+    /** Waits until no background work is left. */
+    async settle() {
+      while (pending.size > 0) await Promise.all(pending)
+    },
+    items: (id: string): Promise<readonly Item[]> => journal.read(id),
+    close,
+  }
+}
+
+export const texts = (items: readonly Item[]) =>
+  items.flatMap((i) =>
+    i.kind === 'text'
+      ? [`assistant: ${i.text}`]
+      : i.kind === 'message'
+        ? [`person: ${i.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')}`]
+        : [],
+  )

@@ -1,0 +1,462 @@
+// Runs an agent's queue: one input at a time, each through the harness, in steps of one model
+// call so that the hub decides between two of them. Between two steps a message from the person
+// enters, a stop interrupts, and a compaction the agent asked for runs. When a turn ends, the hub
+// reads its final state and decides whether a wake-up, a notification or nothing follows.
+
+import {
+  type FinalState,
+  type Harness,
+  type Input,
+  type Item,
+  type ModelPort,
+  type ModelUsage,
+  type PromiseJournal,
+  reachedTool,
+  type SendFailure,
+} from '@workers-intelligence-commons/harness'
+import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
+import { Effect, Stream } from 'effect'
+import type { QuotaPath, Quotas } from '../quotas/port.ts'
+import { quotaPath } from '../quotas/port.ts'
+import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './compaction.ts'
+import type { Notifier } from './notifier.ts'
+import type { Agent, AgentStore, QueuedWake, Wake } from './port.ts'
+import { COMPACT } from './tools.ts'
+import { inputOf, withWakeSource } from './wakes.ts'
+
+/** The identifier of the timer that sends a turn's deadline back as a timeout. */
+export const DEADLINE_TIMER = 'deadline'
+
+/** Text the model writes, pushed live to the conversation's readers and never stored. */
+export type LiveText = {
+  live(stream: string, channel: string, offset: number, text: string): Promise<void>
+  liveEnd(stream: string, channel: string): Promise<void>
+}
+
+export type RunnerDeps = {
+  readonly store: AgentStore
+  /** The journals of every conversation, on the sync streams' storage. */
+  readonly journal: PromiseJournal
+  /** The harness of an agent over `journal`, as the composition assembles it. */
+  readonly harness: (agent: Agent, journal: PromiseJournal) => Harness
+  /** The model that writes the summary of a compaction the agent asked for. */
+  readonly model: (agent: Agent) => ModelPort
+  readonly notifier: Notifier
+  /** Counts wake-ups against each agent's daily limit; without it, there is no limit. */
+  readonly quotas?: Pick<Quotas, 'takeWake'>
+  readonly live?: LiveText
+  /** The sync stream of a conversation. */
+  readonly streamOf: (conversationId: string) => string
+  readonly now: () => Date
+  /** Names this process when it claims an agent. */
+  readonly holder: string
+  /** How long a claim lasts without being renewed. */
+  readonly leaseMs?: number
+  /** Model calls one input may lead to before the hub ends the turn and tells the person. */
+  readonly maxSteps?: number
+}
+
+export type Runner = {
+  /** Queues a wake-up for the agent, then runs its queue unless someone else runs it. */
+  deliver(agentId: string, wake: Wake): Promise<boolean>
+  /** Runs the agent's queue until it is empty, unless someone else runs it. */
+  drain(agentId: string): Promise<void>
+  /** Interrupts the agent's work, here or wherever it runs, at its next step. */
+  stop(agentId: string): Promise<void>
+}
+
+/** Wake-ups an agent's daily limit counts: those it did not get from the person or its own work. */
+const countsAsWake = (wake: Wake) =>
+  wake.source.kind === 'timer' ||
+  wake.source.kind === 'webhook' ||
+  wake.source.kind === 'mcp' ||
+  wake.source.kind === 'agent'
+
+/** The node of the tree of caps an agent's spending and wake-ups count at. */
+export async function budgetPath(store: AgentStore, agent: Agent): Promise<QuotaPath> {
+  // A sub-agent spends from the agent at the root of its tree.
+  let root = agent
+  for (let depth = 0; root.parentId !== null && depth < 100; depth++) {
+    const parent = await store.agent(root.parentId)
+    if (!parent.ok || parent.value === null) break
+    root = parent.value
+  }
+  return quotaPath({
+    personId: root.owner,
+    agentId: root.id,
+    ...(root.organizationId === null ? {} : { organizationId: root.organizationId }),
+  })
+}
+
+type StepResult =
+  | { readonly kind: 'final'; readonly final: FinalState; readonly last: Item | undefined }
+  | { readonly kind: 'failed'; readonly failure: SendFailure }
+  | { readonly kind: 'aborted' }
+
+/** A journal whose first write of a call carries the wake-up's source on the input's item. */
+function journalFor(base: PromiseJournal, input: Input, wake: Wake | undefined): PromiseJournal {
+  let first = wake !== undefined
+  return {
+    read: (id) => base.read(id),
+    setMeta: (id, itemId, meta) => base.setMeta(id, itemId, meta),
+    append: (id, expectedLast, items) => {
+      if (!first || wake === undefined) return base.append(id, expectedLast, items)
+      first = false
+      return base.append(id, expectedLast, withWakeSource(items, input, wake))
+    },
+  }
+}
+
+export function createRunner(deps: RunnerDeps): Runner {
+  const leaseMs = deps.leaseMs ?? 10 * 60_000
+  const maxSteps = deps.maxSteps ?? 200
+  const running = new Map<string, AbortController>()
+  const draining = new Set<string>()
+
+  const lease = () => new Date(deps.now().getTime() + leaseMs)
+
+  async function notify(agent: Agent, title: string, text: string) {
+    // A notification that cannot be sent must not stop the agent's queue.
+    await deps.notifier.notify({
+      personId: agent.owner,
+      agentId: agent.id,
+      title,
+      text,
+      urgency: 'normal',
+    })
+  }
+
+  /** One call to `send`, ended early when the agent is stopped here. */
+  async function step(agent: Agent, input: Input, wake: Wake | undefined): Promise<StepResult> {
+    const controller = new AbortController()
+    running.set(agent.id, controller)
+    const harness = deps.harness(agent, journalFor(deps.journal, input, wake))
+    const stream = deps.streamOf(agent.id)
+    let last: Item | undefined
+    let offset = 0
+    let channel: string | undefined
+    const aborted = new Promise<'aborted'>((resolve) =>
+      controller.signal.addEventListener('abort', () => resolve('aborted'), { once: true }),
+    )
+    const events = harness.send(agent.id, input)[Symbol.asyncIterator]()
+    try {
+      for (;;) {
+        const next = await Promise.race([events.next(), aborted])
+        if (next === 'aborted') {
+          void events.return?.()
+          return { kind: 'aborted' }
+        }
+        if (next.done) return { kind: 'failed', failure: unexpectedEnd }
+        const event = next.value
+        switch (event.type) {
+          case 'item':
+            last = event.item
+            if (channel !== undefined) {
+              await deps.live?.liveEnd(stream, channel)
+              channel = undefined
+              offset = 0
+            }
+            break
+          case 'text_delta':
+            channel ??= `after:${last?.id ?? 'start'}`
+            await deps.live?.live(stream, channel, offset, event.text)
+            offset += event.text.length
+            break
+          case 'final':
+            return { kind: 'final', final: event.final, last }
+          case 'failed':
+            return { kind: 'failed', failure: event.failure }
+          default:
+            break
+        }
+      }
+    } finally {
+      if (channel !== undefined) await deps.live?.liveEnd(stream, channel)
+      if (running.get(agent.id) === controller) running.delete(agent.id)
+    }
+  }
+
+  /** Runs the compaction asked by `callId` and returns the outcome the call receives. */
+  async function compact(
+    agent: Agent,
+    callId: string,
+    keep: string,
+  ): Promise<{ text: string; isError: boolean }> {
+    const items = await deps.journal.read(agent.id)
+    const range = requestedRange(items, callId)
+    if (range === undefined) return { text: 'There was nothing to compact yet.', isError: false }
+    const at = deps.now().toISOString()
+    const request = summaryRequest({
+      items,
+      range,
+      keep,
+      prompt: REQUESTED_SUMMARY_PROMPT,
+      conversationId: agent.id,
+      at,
+    })
+    const answer = await Effect.runPromise(
+      Effect.result(Stream.runCollect(deps.model(agent).stream(request))),
+    )
+    if (answer._tag === 'Failure') {
+      return { text: `The compaction failed: ${String(answer.failure._tag)}.`, isError: true }
+    }
+    let usage: ModelUsage | undefined
+    let summary = ''
+    for (const event of answer.success) {
+      if (event.type === 'usage') usage = event.usage
+      if (event.type === 'part' && event.part.type === 'text') summary += event.part.text
+    }
+    if (summary.trim() === '')
+      return { text: 'The compaction failed: the summary came back empty.', isError: true }
+    const compacted: Item = {
+      id: `${callId}:compacted`,
+      at,
+      kind: 'compacted',
+      from: range.from,
+      to: range.to,
+      summary,
+      ...(usage ? { usage } : {}),
+    }
+    try {
+      await deps.journal.append(agent.id, items.at(-1)?.id ?? null, [compacted])
+    } catch {
+      return {
+        text: 'The compaction failed: the conversation could not be written.',
+        isError: true,
+      }
+    }
+    return {
+      text: 'Compacted. What came before this call is now a summary, followed by your pinned memory.',
+      isError: false,
+    }
+  }
+
+  /** The person's next message in the queue, which enters at the next model call. */
+  async function personMessage(agentId: string): Promise<QueuedWake | undefined> {
+    const queue = await deps.store.queued(agentId)
+    if (!queue.ok) return undefined
+    return queue.value.find((w) => w.source.kind === 'person' && w.input.type === 'message')
+  }
+
+  /**
+   * Handles one queued wake-up to the end of its turn. Returns `false` when the queue should wait,
+   * because the harness or the storage failed and the wake-up stays queued.
+   */
+  async function turn(agent: Agent, wake: QueuedWake): Promise<boolean> {
+    let input = inputOf(wake, deps.now())
+    let current: Wake | undefined = wake
+    let pending: number | undefined = wake.seq
+    let conflicts = 0
+    for (let steps = 0; ;) {
+      const result = await step(agent, input, current)
+      if (result.kind === 'failed') {
+        // Someone wrote in between: the input is sent again, and its key makes it write once.
+        if (result.failure._tag === 'JournalConflict' && conflicts++ < 3) continue
+        // An input the conversation cannot take, such as a decision on a call it does not hold,
+        // never will: it leaves the queue.
+        if (result.failure._tag === 'UnknownCall' || result.failure._tag === 'InvalidInput') {
+          if (pending !== undefined) await deps.store.dequeue(agent.id, pending)
+          return true
+        }
+        await notify(
+          agent,
+          `${agent.name} could not go on`,
+          `The hub could not run the agent: ${result.failure._tag}.`,
+        )
+        return false
+      }
+      if (pending !== undefined) {
+        await deps.store.dequeue(agent.id, pending)
+        pending = undefined
+      }
+      const stopped = await deps.store.takeStop(agent.id)
+      if (result.kind === 'aborted' || (stopped.ok && stopped.value)) {
+        input = { type: 'interrupt', at: deps.now().toISOString() }
+        current = { source: { kind: 'person' }, input: { type: 'interrupt' } }
+        const interrupted = await step(agent, input, current)
+        return interrupted.kind !== 'failed'
+      }
+      await deps.store.claim(agent.id, deps.holder, deps.now(), lease())
+      const { final, last } = result
+      switch (final.type) {
+        case 'call_back': {
+          if (last?.kind === 'model_failed') {
+            await notify(agent, `${agent.name} stopped`, `A model call failed: ${last.error}`)
+            return true
+          }
+          if (++steps >= maxSteps) {
+            await notify(
+              agent,
+              `${agent.name} paused`,
+              `The agent made ${steps} model calls for one input and waits to be resumed.`,
+            )
+            return true
+          }
+          const message = await personMessage(agent.id)
+          if (message !== undefined) {
+            input = inputOf(message, deps.now())
+            current = message
+            pending = message.seq
+          } else {
+            input = { type: 'resume', at: deps.now().toISOString() }
+            current = undefined
+          }
+          continue
+        }
+        case 'waiting':
+        case 'deadline': {
+          const state = await deps.harness(agent, deps.journal).replay(agent.id)
+          if ('_tag' in state) return false
+          const toolMode = state.opened?.toolMode ?? 'fixed'
+          const asked = state.calls.find((c) => {
+            if (!final.callIds.includes(c.callId) || c.permission !== 'allow') return false
+            return reachedTool(c, toolMode).tool === COMPACT
+          })
+          if (asked !== undefined) {
+            const reached = reachedTool(asked, toolMode)
+            const keep = (reached.input as { keep?: unknown } | null)?.keep
+            const outcome = await compact(agent, asked.callId, typeof keep === 'string' ? keep : '')
+            input = {
+              type: 'tool_outcome',
+              callId: asked.callId,
+              output: [{ type: 'text', text: outcome.text }],
+              ...(outcome.isError ? { isError: true } : {}),
+              at: deps.now().toISOString(),
+            }
+            current = undefined
+            continue
+          }
+          if (final.type === 'deadline') {
+            await deps.store.setTimer({
+              id: DEADLINE_TIMER,
+              agentId: agent.id,
+              setBy: 'agent',
+              note: 'deadline of a call that waits',
+              nextAt: new Date(final.at),
+              everyMs: null,
+            })
+          }
+          const permissions = state.calls.filter(
+            (c) => final.callIds.includes(c.callId) && c.permission === 'pending',
+          )
+          const questions = state.calls.filter(
+            (c) =>
+              final.callIds.includes(c.callId) &&
+              c.permission === 'allow' &&
+              reachedTool(c, toolMode).tool === ASK_USER_TOOL,
+          )
+          if (questions.length > 0) {
+            await notify(agent, `${agent.name} asks you`, 'The agent waits for your answer.')
+          }
+          if (permissions.length > 0) {
+            const tools = permissions.map((c) => reachedTool(c, toolMode).tool).join(', ')
+            await notify(
+              agent,
+              `${agent.name} waits for you`,
+              `The agent asks permission to call ${tools}.`,
+            )
+          }
+          return true
+        }
+        case 'context_exceeded':
+          await notify(
+            agent,
+            `${agent.name} is stuck`,
+            'The last step no longer fits the model; stop it or give it a larger model.',
+          )
+          return true
+        case 'done':
+          return true
+      }
+    }
+  }
+
+  /**
+   * Runs the queue while this process holds the claim. `blocked` when a wake-up stays queued
+   * because the harness or the storage failed, so the queue waits for the next tick.
+   */
+  async function work(agentId: string): Promise<'idle' | 'blocked'> {
+    for (;;) {
+      const found = await deps.store.agent(agentId)
+      if (!found.ok) return 'blocked'
+      if (found.value === null) return 'idle'
+      const agent = found.value
+      const stop = await deps.store.takeStop(agentId)
+      if (stop.ok && stop.value) {
+        const at = deps.now().toISOString()
+        await step(
+          agent,
+          { type: 'interrupt', at },
+          { source: { kind: 'person' }, input: { type: 'interrupt' } },
+        )
+      }
+      // A stopped agent keeps its queue until it is started again.
+      if (agent.stopped) return 'idle'
+      const queue = await deps.store.queued(agentId)
+      if (!queue.ok) return 'blocked'
+      const next = queue.value[0]
+      if (next === undefined) return 'idle'
+      if (countsAsWake(next) && deps.quotas !== undefined) {
+        const taken = await deps.quotas.takeWake(await budgetPath(deps.store, agent), deps.now())
+        if (!taken.ok) {
+          if (taken.failure._tag !== 'WakeLimitReached') return 'blocked'
+          await deps.store.dequeue(agentId, next.seq)
+          await notify(
+            agent,
+            `${agent.name} reached its wake-ups`,
+            `The agent reached its daily limit of ${taken.failure.limit} wake-ups; this one was dropped.`,
+          )
+          continue
+        }
+      }
+      if (!(await turn(agent, next))) return 'blocked'
+    }
+  }
+
+  async function drain(agentId: string): Promise<void> {
+    // This process already runs the agent: its loop takes what was just queued.
+    if (draining.has(agentId)) return
+    draining.add(agentId)
+    try {
+      for (;;) {
+        const claimed = await deps.store.claim(agentId, deps.holder, deps.now(), lease())
+        if (!claimed.ok) return
+        let outcome: 'idle' | 'blocked'
+        try {
+          outcome = await work(agentId)
+        } finally {
+          await deps.store.release(agentId, deps.holder)
+        }
+        if (outcome === 'blocked') return
+        // A wake-up queued after the queue looked empty, and before the claim was released.
+        const queue = await deps.store.queued(agentId)
+        const found = await deps.store.agent(agentId)
+        if (!queue.ok || queue.value.length === 0) return
+        if (!found.ok || found.value === null || found.value.stopped) return
+      }
+    } finally {
+      draining.delete(agentId)
+    }
+  }
+
+  return {
+    async deliver(agentId, wake) {
+      const queued = await deps.store.enqueue(agentId, wake, deps.now())
+      if (!queued.ok) return false
+      await drain(agentId)
+      return true
+    },
+    drain,
+    async stop(agentId) {
+      await deps.store.requestStop(agentId)
+      running.get(agentId)?.abort()
+      await drain(agentId)
+    },
+  }
+}
+
+const unexpectedEnd = {
+  _tag: 'AdapterCrashed',
+  port: 'harness',
+  cause: 'the harness ended without a final state',
+} as unknown as SendFailure

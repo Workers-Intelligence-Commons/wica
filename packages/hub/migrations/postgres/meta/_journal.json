@@ -43,6 +43,13 @@
       "when": 1796501046455,
       "tag": "0005_machines",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796502231581,
+      "tag": "0006_agents",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,9 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/lineage": "workspace:*",
+    "@workers-intelligence-commons/model-pi": "workspace:*",
+    "@workers-intelligence-commons/question-tools": "workspace:*",
     "@workers-intelligence-commons/wica-hub-client": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
     "better-auth": "1.7.29",
@@ -30,6 +33,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
+    "@workers-intelligence-commons/testing": "workspace:*",
     "drizzle-kit": "0.31.11"
   }
 }
