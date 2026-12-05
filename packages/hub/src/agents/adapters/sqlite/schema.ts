@@ -1,0 +1,131 @@
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+
+const at = (name: string) => integer(name, { mode: 'timestamp_ms' })
+const boolean = (name: string) => integer(name, { mode: 'boolean' })
+
+export const agents = sqliteTable(
+  'agents',
+  {
+    id: text('id').primaryKey(),
+    owner: text('owner').notNull(),
+    organizationId: text('organization_id'),
+    kind: text('kind').notNull(),
+    parentId: text('parent_id'),
+    name: text('name').notNull(),
+    instructions: text('instructions').notNull(),
+    model: text('model'),
+    toolMode: text('tool_mode').notNull(),
+    stopped: boolean('stopped').notNull(),
+    webhookToken: text('webhook_token'),
+    promotedTo: text('promoted_to'),
+    createdAt: at('created_at').notNull(),
+    memory: text('memory').notNull(),
+    /** The last number given to a wake-up of the agent's queue. */
+    queueSeq: integer('queue_seq').notNull(),
+    claimHolder: text('claim_holder'),
+    claimUntil: at('claim_until'),
+    stopRequested: boolean('stop_requested').notNull(),
+  },
+  (t) => [
+    index('agents_owner_kind').on(t.owner, t.kind),
+    index('agents_parent').on(t.parentId),
+    uniqueIndex('agents_webhook_token').on(t.webhookToken),
+  ],
+)
+
+export const agentQueue = sqliteTable(
+  'agent_queue',
+  {
+    agentId: text('agent_id').notNull(),
+    seq: integer('seq').notNull(),
+    key: text('key'),
+    /** The wake-up, as JSON text. */
+    wake: text('wake').notNull(),
+    queuedAt: at('queued_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.agentId, t.seq] }),
+    uniqueIndex('agent_queue_key').on(t.agentId, t.key),
+  ],
+)
+
+export const agentTimers = sqliteTable(
+  'agent_timers',
+  {
+    agentId: text('agent_id').notNull(),
+    id: text('id').notNull(),
+    setBy: text('set_by').notNull(),
+    note: text('note').notNull(),
+    nextAt: at('next_at').notNull(),
+    everyMs: integer('every_ms'),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_timers_next').on(t.nextAt)],
+)
+
+/** Each person's notification settings and permission rules, as JSON text. */
+export const agentPersonSettings = sqliteTable('agent_person_settings', {
+  personId: text('person_id').primaryKey(),
+  notifications: text('notifications'),
+  rules: text('rules'),
+})
+
+export const agentHeldNotifications = sqliteTable(
+  'agent_held_notifications',
+  {
+    id: text('id').primaryKey(),
+    personId: text('person_id').notNull(),
+    agentId: text('agent_id').notNull(),
+    title: text('title').notNull(),
+    text: text('text').notNull(),
+    urgency: text('urgency').notNull(),
+    until: at('until').notNull(),
+  },
+  (t) => [index('agent_held_notifications_until').on(t.until)],
+)
+
+export const agentLineageBudgets = sqliteTable('agent_lineage_budgets', {
+  tree: text('tree').primaryKey(),
+  spent: integer('spent').notNull(),
+})
+
+export const agentLineageQuestions = sqliteTable(
+  'agent_lineage_questions',
+  {
+    asker: text('asker').notNull(),
+    callId: text('call_id').notNull(),
+    addressee: text('addressee').notNull(),
+    mode: text('mode').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.asker, t.callId] }),
+    index('agent_lineage_questions_addressee').on(t.addressee),
+  ],
+)
+
+export const agentLineageResults = sqliteTable(
+  'agent_lineage_results',
+  {
+    conversationId: text('conversation_id').notNull(),
+    callId: text('call_id').notNull(),
+    result: text('result').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.callId] })],
+)
+
+export const agentEmbeddings = sqliteTable(
+  'agent_embeddings',
+  {
+    conversationId: text('conversation_id').notNull(),
+    itemId: text('item_id').notNull(),
+    /** The vector, as JSON text. */
+    vector: text('vector').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.itemId] })],
+)
+
+/** The last item of each conversation's journal, which a conditional append compares. */
+export const agentJournals = sqliteTable('agent_journals', {
+  conversationId: text('conversation_id').primaryKey(),
+  lastId: text('last_id').notNull(),
+  count: integer('count').notNull(),
+})

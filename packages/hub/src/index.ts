@@ -48,3 +48,20 @@ export {
   type SyncServerOptions,
 } from './sync/server.ts'
 export { syncWriter, type SyncWriter } from './sync/writer.ts'
+export { createAgents, type AgentsDeps } from './agents/agents.ts'
+export { secretModel } from './agents/model.ts'
+export type {
+  Agent,
+  AgentFailure,
+  Agents,
+  AgentStore,
+  ChannelTarget,
+  Embeddings,
+  Notification,
+  NotificationChannel,
+  NotificationSettings,
+  Timer,
+  Wake as AgentWake,
+  WakeSource,
+} from './agents/port.ts'
+export type { LiveText } from './agents/runner.ts'

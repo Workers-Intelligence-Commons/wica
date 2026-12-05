@@ -1,0 +1,488 @@
+import { afterAll, describe, expect, test } from 'bun:test'
+import { journalFromPromise, type PromiseJournal } from '@workers-intelligence-commons/harness'
+import { journalConformance, runSuite } from '@workers-intelligence-commons/testing'
+import { indexStream } from '@workers-intelligence-commons/wica-hub-client/protocol'
+import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
+import type { SyncLog, SyncLogOn } from '../sync/port.ts'
+import { emailChannel } from './adapters/email/channel.ts'
+import { ntfyChannel } from './adapters/ntfy/channel.ts'
+import { postgresJournal } from './adapters/postgres/journal.ts'
+import { postgresAgentStore } from './adapters/postgres/store.ts'
+import { sqliteJournal } from './adapters/sqlite/journal.ts'
+import { sqliteAgentStore } from './adapters/sqlite/store.ts'
+import { webPushChannel } from './adapters/web-push/channel.ts'
+import type {
+  Agent,
+  AgentStore,
+  ChannelTarget,
+  Notification,
+  NotificationChannel,
+  Timer,
+  Wake,
+} from './port.ts'
+
+/** The sync log of each dialect, which the agents' storage writes the index and journals to. */
+export type SyncLogs = {
+  readonly postgres: SyncLogOn<PostgresDatabase>
+  readonly sqlite: SyncLogOn<SqliteSyncDatabase>
+}
+
+type Opened<T> = { value: T; log: SyncLog; close: () => Promise<void> }
+
+const at = (minutes: number) => new Date(Date.UTC(2026, 11, 5, 10, minutes))
+
+const agent = (overrides: Partial<Agent> = {}): Agent => ({
+  id: 'a1',
+  owner: 'ada',
+  organizationId: null,
+  kind: 'agent',
+  parentId: null,
+  name: 'Paperwork',
+  instructions: 'Keep the papers in order.',
+  model: null,
+  toolMode: 'fixed',
+  stopped: false,
+  webhookToken: null,
+  promotedTo: null,
+  createdAt: at(0),
+  ...overrides,
+})
+
+const message = (text: string, key?: string): Wake => ({
+  source: { kind: 'person' },
+  input: { type: 'message', parts: [{ type: 'text', text }] },
+  ...(key === undefined ? {} : { key }),
+})
+
+const timer = (overrides: Partial<Timer> = {}): Timer => ({
+  id: 't1',
+  agentId: 'a1',
+  setBy: 'agent',
+  note: 'check the mail',
+  nextAt: at(30),
+  everyMs: null,
+  ...overrides,
+})
+
+const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
+  if (!result.ok) throw new Error(`expected a value, got ${JSON.stringify(result.failure)}`)
+  return result.value
+}
+
+/** Runs the behavior `AgentStore` promises against every adapter of the port. */
+export function agentStoreConformance(databases: ConformanceDatabases, logs: SyncLogs): void {
+  const adapters: Record<string, () => Promise<Opened<AgentStore>>> = {
+    postgres: async () => {
+      const { db, close } = await databases.postgres()
+      return { value: postgresAgentStore(db, logs.postgres), log: logs.postgres(db), close }
+    },
+    sqlite: async () => {
+      const { db, close } = await databases.sqlite()
+      return { value: sqliteAgentStore(db, logs.sqlite), log: logs.sqlite(db), close }
+    },
+  }
+
+  for (const [name, open] of Object.entries(adapters)) {
+    describe(`AgentStore on ${name}`, () => {
+      test('keeps agents, lists them by kind and finds sub-agents under their parent', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent()))
+        value(await store.createAgent(agent({ id: 'a2', createdAt: at(1) })))
+        value(await store.createAgent(agent({ id: 's1', kind: 'sub-agent', parentId: 'a1' })))
+        value(await store.createAgent(agent({ id: 'th', kind: 'thread', name: 'Tax question' })))
+        value(await store.createAgent(agent({ id: 'b1', owner: 'bob' })))
+        expect(value(await store.agent('a1'))).toEqual(agent())
+        expect(value(await store.agent('nobody'))).toBeNull()
+        expect(value(await store.agentsOf('ada', 'agent')).map((a) => a.id)).toEqual(['a1', 'a2'])
+        expect(value(await store.agentsOf('ada', 'thread')).map((a) => a.id)).toEqual(['th'])
+        expect(value(await store.childrenOf('a1')).map((a) => a.id)).toEqual(['s1'])
+        await close()
+      })
+
+      test('writes agents and sub-agents into the index stream, and never a loose thread', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createAgent(agent()))
+        value(await store.createAgent(agent({ id: 's1', kind: 'sub-agent', parentId: 'a1' })))
+        value(await store.createAgent(agent({ id: 'th', kind: 'thread' })))
+        value(await store.updateAgent('a1', { name: 'Papers', webhookToken: 'secret' }))
+        value(await store.updateAgent('th', { name: 'Still a thread' }))
+        const snapshot = value(await log.snapshot(indexStream('ada')))
+        expect(snapshot.head).toBe(3)
+        expect(snapshot.entries.map((e) => e.key)).toEqual(['agent:a1', 'agent:s1'])
+        expect(snapshot.entries[0]?.value).toEqual({
+          id: 'a1',
+          kind: 'agent',
+          parentId: null,
+          name: 'Papers',
+          model: null,
+          organizationId: null,
+          stopped: false,
+          hasWebhook: true,
+          createdAt: at(0).toISOString(),
+        })
+        expect(JSON.stringify(snapshot.entries)).not.toContain('secret')
+        await close()
+      })
+
+      test('changes an agent, finds it by its webhook address, and refuses an unknown one', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent()))
+        const changed = value(
+          await store.updateAgent('a1', { stopped: true, webhookToken: 'tok', model: 'm' }),
+        )
+        expect(changed).toEqual(agent({ stopped: true, webhookToken: 'tok', model: 'm' }))
+        expect(value(await store.agentByWebhook('tok'))?.id).toBe('a1')
+        expect(value(await store.agentByWebhook('other'))).toBeNull()
+        expect(await store.updateAgent('nobody', { name: 'x' })).toEqual({
+          ok: false,
+          failure: { _tag: 'UnknownAgent', agentId: 'nobody' },
+        })
+        await close()
+      })
+
+      test("searches the person's loose threads by every word of their title", async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent({ id: 't1', kind: 'thread', name: 'Tax form 2025' })))
+        value(
+          await store.createAgent(
+            agent({ id: 't2', kind: 'thread', name: 'tax refund', createdAt: at(2) }),
+          ),
+        )
+        value(await store.createAgent(agent({ id: 't3', kind: 'thread', name: '100% done_x' })))
+        value(await store.createAgent(agent({ id: 'a9', name: 'Tax agent' })))
+        value(
+          await store.createAgent(agent({ id: 'b1', owner: 'bob', kind: 'thread', name: 'tax' })),
+        )
+        const ids = async (query: string) =>
+          value(await store.searchThreads('ada', query, 10)).map((t) => t.id)
+        expect(await ids('TAX')).toEqual(['t2', 't1'])
+        expect(await ids('tax form')).toEqual(['t1'])
+        expect(await ids('%')).toEqual(['t3'])
+        expect(await ids('e_x')).toEqual(['t3'])
+        expect(await ids('nothing')).toEqual([])
+        await close()
+      })
+
+      test('keeps a pinned memory, empty at first', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent()))
+        expect(value(await store.memory('a1'))).toBe('')
+        value(await store.setMemory('a1', 'The accountant is Zoé.'))
+        expect(value(await store.memory('a1'))).toBe('The accountant is Zoé.')
+        await close()
+      })
+
+      test('queues wake-ups in order, once per key, and removes them', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent()))
+        value(await store.createAgent(agent({ id: 'a2' })))
+        const first = value(await store.enqueue('a1', message('one', 'k1'), at(1)))
+        const second = value(await store.enqueue('a1', message('two'), at(2)))
+        const again = value(await store.enqueue('a1', message('one again', 'k1'), at(3)))
+        expect(first.seq).toBeLessThan(second.seq)
+        expect(again).toEqual(first)
+        expect(first).toEqual({
+          ...message('one', 'k1'),
+          seq: first.seq,
+          agentId: 'a1',
+          queuedAt: at(1),
+        })
+        value(await store.enqueue('a2', message('other'), at(1)))
+        expect(value(await store.queued('a1')).map((w) => w.input)).toEqual([
+          message('one').input,
+          message('two').input,
+        ])
+        expect(value(await store.agentsWithQueue())).toEqual(['a1', 'a2'])
+        value(await store.dequeue('a1', first.seq))
+        value(await store.dequeue('a1', first.seq))
+        expect(value(await store.queued('a1')).map((w) => w.seq)).toEqual([second.seq])
+        await close()
+      })
+
+      test('gives the claim on an agent to one holder until it expires or is released', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent()))
+        expect(await store.claim('a1', 'p1', at(0), at(10))).toEqual({ ok: true, value: undefined })
+        expect(await store.claim('a1', 'p2', at(5), at(15))).toEqual({
+          ok: false,
+          failure: { _tag: 'ClaimTaken', holder: 'p1' },
+        })
+        expect((await store.claim('a1', 'p1', at(5), at(15))).ok).toBe(true)
+        expect((await store.claim('a1', 'p2', at(15), at(25))).ok).toBe(true)
+        value(await store.release('a1', 'p1'))
+        expect((await store.claim('a1', 'p1', at(16), at(26))).ok).toBe(false)
+        value(await store.release('a1', 'p2'))
+        expect((await store.claim('a1', 'p1', at(16), at(26))).ok).toBe(true)
+        await close()
+      })
+
+      test('reads a stop request once', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent()))
+        expect(value(await store.takeStop('a1'))).toBe(false)
+        value(await store.requestStop('a1'))
+        expect(value(await store.takeStop('a1'))).toBe(true)
+        expect(value(await store.takeStop('a1'))).toBe(false)
+        await close()
+      })
+
+      test('keeps timers, finds the due ones, and fires each one once', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent()))
+        expect(value(await store.nextTimerAt())).toBeNull()
+        value(await store.setTimer(timer()))
+        value(await store.setTimer(timer({ id: 't2', nextAt: at(10), everyMs: 3_600_000 })))
+        value(await store.setTimer(timer({ note: 'check the mail again' })))
+        expect(value(await store.timersOf('a1')).map((t) => [t.id, t.note])).toEqual([
+          ['t2', 'check the mail'],
+          ['t1', 'check the mail again'],
+        ])
+        expect(value(await store.nextTimerAt())).toEqual(at(10))
+        expect(value(await store.dueTimers(at(20), 10)).map((t) => t.id)).toEqual(['t2'])
+        const repeating = timer({ id: 't2', nextAt: at(10), everyMs: 3_600_000 })
+        expect(
+          value(await store.fireTimer(repeating, at(70), message('fired', 'f1'), at(20))),
+        ).toBe(true)
+        expect(
+          value(await store.fireTimer(repeating, at(70), message('fired', 'f2'), at(20))),
+        ).toBe(false)
+        const once = timer({ note: 'check the mail again' })
+        expect(value(await store.fireTimer(once, null, message('once'), at(31)))).toBe(true)
+        expect(value(await store.timersOf('a1')).map((t) => [t.id, t.nextAt])).toEqual([
+          ['t2', at(70)],
+        ])
+        expect(value(await store.queued('a1')).map((w) => w.key ?? null)).toEqual(['f1', null])
+        expect(value(await store.cancelTimer('a1', 't2'))).toBe(true)
+        expect(value(await store.cancelTimer('a1', 't2'))).toBe(false)
+        await close()
+      })
+
+      test("keeps each person's notification settings and permission rules apart", async () => {
+        const { value: store, close } = await open()
+        expect(value(await store.notificationSettings('ada'))).toEqual({
+          targets: [],
+          quietHours: null,
+        })
+        expect(value(await store.permissionRules('ada'))).toEqual([])
+        const settings = {
+          targets: [{ channel: 'email', address: 'ada@example.org', minimum: 'normal' } as const],
+          quietHours: { from: 1320, to: 420, timeZone: 'Europe/Paris', passes: 'high' } as const,
+        }
+        value(await store.setNotificationSettings('ada', settings))
+        value(await store.setPermissionRules('ada', [{ tool: 'notion__*', answer: 'allow' }]))
+        expect(value(await store.notificationSettings('ada'))).toEqual(settings)
+        expect(value(await store.permissionRules('ada'))).toEqual([
+          { tool: 'notion__*', answer: 'allow' },
+        ])
+        expect(value(await store.permissionRules('bob'))).toEqual([])
+        await close()
+      })
+
+      test('holds notifications until their time', async () => {
+        const { value: store, close } = await open()
+        const held = {
+          id: 'n1',
+          personId: 'ada',
+          agentId: 'a1',
+          title: 'Done',
+          text: 'The form is sent.',
+          urgency: 'normal' as const,
+          until: at(30),
+        }
+        value(await store.holdNotification(held))
+        expect(value(await store.dueNotifications(at(29)))).toEqual([])
+        expect(value(await store.dueNotifications(at(30)))).toEqual([held])
+        value(await store.releaseNotification('n1'))
+        expect(value(await store.dueNotifications(at(40)))).toEqual([])
+        await close()
+      })
+
+      test("spends a tree's budget up to its limit, and closes each question once", async () => {
+        const { value: store, close } = await open()
+        expect(value(await store.spendLineage('root', 2))).toBe(true)
+        expect(value(await store.spendLineage('root', 2))).toBe(true)
+        expect(value(await store.spendLineage('root', 2))).toBe(false)
+        expect(value(await store.lineageSpent('root'))).toBe(2)
+        expect(value(await store.lineageSpent('other'))).toBe(0)
+        const question = { asker: 'a1', callId: 'c1', addressee: 's1', mode: 'awaited' as const }
+        value(await store.openQuestion(question))
+        expect(value(await store.questionsOf('s1'))).toEqual([question])
+        expect(value(await store.questionsOf('a1'))).toEqual([question])
+        expect(value(await store.closeQuestion('a1', 'c1'))).toEqual(question)
+        expect(value(await store.closeQuestion('a1', 'c1'))).toBeNull()
+        const run = { type: 'done' as const, output: [{ type: 'text' as const, text: 'ok' }] }
+        expect(value(await store.lineageResult('a1', 'c1'))).toBeNull()
+        value(await store.keepLineageResult('a1', 'c1', run))
+        value(await store.keepLineageResult('a1', 'c1', { type: 'running' }))
+        expect(value(await store.lineageResult('a1', 'c1'))).toEqual(run)
+        await close()
+      })
+
+      test('keeps the vectors of the items it was given', async () => {
+        const { value: store, close } = await open()
+        expect(value(await store.embeddings('a1')).size).toBe(0)
+        value(await store.putEmbeddings('a1', new Map([['i1', [0.5, -1]]])))
+        value(await store.putEmbeddings('a1', new Map([['i2', [1, 0]]])))
+        expect([...value(await store.embeddings('a1'))].toSorted()).toEqual([
+          ['i1', [0.5, -1]],
+          ['i2', [1, 0]],
+        ])
+        await close()
+      })
+
+      test('fails with StorageUnavailable when the database is gone', async () => {
+        const { value: store, close } = await open()
+        await close()
+        const result = await store.agent('a1')
+        expect(result.ok ? undefined : result.failure._tag).toBe('StorageUnavailable')
+      })
+    })
+  }
+}
+
+/**
+ * Runs the SDK's journal conformance suite, and what the hub adds to it, against every journal
+ * adapter: each item is an entry of the conversation's sync stream.
+ */
+export function journalAdapterConformance(databases: ConformanceDatabases, logs: SyncLogs): void {
+  const closers: (() => Promise<void>)[] = []
+  afterAll(async () => {
+    for (const close of closers) await close()
+  })
+  const adapters: Record<string, () => Promise<{ journal: PromiseJournal; log: SyncLog }>> = {
+    postgres: async () => {
+      const { db, close } = await databases.postgres()
+      closers.push(close)
+      return { journal: postgresJournal(db, logs.postgres), log: logs.postgres(db) }
+    },
+    sqlite: async () => {
+      const { db, close } = await databases.sqlite()
+      closers.push(close)
+      return { journal: sqliteJournal(db, logs.sqlite), log: logs.sqlite(db) }
+    },
+  }
+  for (const [name, open] of Object.entries(adapters)) {
+    runSuite(
+      journalConformance(name, async () => journalFromPromise((await open()).journal)),
+      { describe, test },
+    )
+
+    describe(`journal on the sync log, ${name}`, () => {
+      test("writes each item as an entry of the conversation's stream, keyed by its identifier", async () => {
+        const { journal, log } = await open()
+        await journal.append('c1', null, [interrupted('x2'), interrupted('x1')])
+        await journal.append('c1', 'x1', [interrupted('x0')])
+        const snapshot = value(await log.snapshot('conversation:c1'))
+        expect(snapshot.entries).toEqual([
+          { key: 'x0', value: { seq: 3, item: interrupted('x0') } },
+          { key: 'x1', value: { seq: 2, item: interrupted('x1') } },
+          { key: 'x2', value: { seq: 1, item: interrupted('x2') } },
+        ])
+        expect((await journal.read('c1')).map((i) => i.id)).toEqual(['x2', 'x1', 'x0'])
+      })
+    })
+  }
+}
+
+const interrupted = (id: string) => ({ id, at: at(0).toISOString(), kind: 'interrupted' as const })
+
+type Sent = { url: string; init: RequestInit }
+
+/** A fetch that answers every request with `status` and keeps what it was sent. */
+function fakeFetch(status: number): { fetch: typeof fetch; sent: Sent[] } {
+  const sent: Sent[] = []
+  const fetchFake = (async (url: string | URL | Request, init?: RequestInit) => {
+    sent.push({ url: String(url), init: init ?? {} })
+    return new Response(null, { status })
+  }) as typeof fetch
+  return { fetch: fetchFake, sent }
+}
+
+const notification: Notification = {
+  personId: 'ada',
+  agentId: 'a1',
+  title: 'Taxes',
+  text: 'The form is ready.',
+  urgency: 'high',
+}
+
+type ChannelCase = {
+  readonly target: ChannelTarget
+  /** The channel over a transport that answers with `status`, or that throws when `status` is 0. */
+  readonly make: (status: number) => Promise<NotificationChannel>
+  /** Whether the channel can tell that the address no longer exists. */
+  readonly tellsGone: boolean
+}
+
+/** Runs the behavior `NotificationChannel` promises against every adapter, over fake transports. */
+export function notificationChannelConformance(vapid: {
+  readonly publicKey: string
+  readonly privateKey: string
+  readonly receiver: { readonly p256dh: string; readonly auth: string }
+}): void {
+  const cases: Record<string, ChannelCase> = {
+    'web-push': {
+      target: {
+        channel: 'web-push',
+        endpoint: 'https://push.example.org/send/abc',
+        keys: vapid.receiver,
+        minimum: 'low',
+      },
+      make: async (status) =>
+        webPushChannel({
+          vapid: { ...vapid, subject: 'mailto:hub@example.org' },
+          now: () => at(0),
+          fetch: status === 0 ? failingFetch : fakeFetch(status).fetch,
+        }),
+      tellsGone: true,
+    },
+    ntfy: {
+      target: { channel: 'ntfy', server: 'https://ntfy.example.org', topic: 'ada', minimum: 'low' },
+      make: async (status) =>
+        ntfyChannel({ fetch: status === 0 ? failingFetch : fakeFetch(status).fetch }),
+      tellsGone: true,
+    },
+    email: {
+      target: { channel: 'email', address: 'ada@example.org', minimum: 'low' },
+      make: async (status) =>
+        emailChannel({
+          sendEmail: async () => {
+            if (status === 0 || status >= 400) throw new Error('the mail server refused')
+          },
+        }),
+      tellsGone: false,
+    },
+  }
+  for (const [name, c] of Object.entries(cases)) {
+    describe(`NotificationChannel ${name}`, () => {
+      test('names its channel and sends a notification its transport accepts', async () => {
+        const channel = await c.make(201)
+        expect(channel.channel).toBe(c.target.channel)
+        expect(await channel.send(c.target, notification)).toEqual({ ok: true, value: undefined })
+      })
+
+      test('fails with ChannelUnavailable when its transport fails', async () => {
+        for (const status of [0, 500]) {
+          const result = await (await c.make(status)).send(c.target, notification)
+          expect(result.ok ? undefined : result.failure._tag).toBe('ChannelUnavailable')
+        }
+      })
+
+      if (c.tellsGone) {
+        test('fails with TargetGone when the address no longer exists', async () => {
+          for (const status of [404, 410]) {
+            const result = await (await c.make(status)).send(c.target, notification)
+            expect(result).toEqual({
+              ok: false,
+              failure: { _tag: 'TargetGone', channel: c.target.channel },
+            })
+          }
+        })
+      }
+    })
+  }
+}
+
+const failingFetch = (async () => {
+  throw new TypeError('network down')
+}) as unknown as typeof fetch

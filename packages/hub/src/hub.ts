@@ -1,5 +1,7 @@
 import type { Server } from '@modelcontextprotocol/server'
 import { Hono } from 'hono'
+import type { Agents } from './agents/port.ts'
+import { agentsRoutes } from './agents/routes.ts'
 import type { AuthStores } from './auth/port.ts'
 import type { AuthPages } from './auth/pages.ts'
 import { type AuthMode, authentication } from './auth/routes.ts'
@@ -37,13 +39,16 @@ export type HubOptions = {
   readonly now: () => Date
   /** Absent, the hub serves no machine endpoint. */
   readonly machines?: MachinesOptions
+  /** Absent, the hub serves no agent endpoint, such as the agents' webhook addresses. */
+  readonly agents?: { readonly agents: Agents; readonly newId: () => string }
 }
 
 /** Builds the hub's HTTP server from the adapters a platform chose. */
-export function createHub({ ports, auth, now, machines }: HubOptions): Hono {
+export function createHub({ ports, auth, now, machines, agents }: HubOptions): Hono {
   const { routes } = authentication({ stores: ports.auth, now, ...auth })
   const app = new Hono().route('/health', healthRoutes(ports.health, now))
   if (machines) app.route('/machines', machinesRoutes({ ...machines, store: ports.machines, now }))
+  if (agents) app.route('/agents', agentsRoutes(agents.agents, agents.newId))
   return app.route('/', routes)
 }
 
