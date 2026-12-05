@@ -65,3 +65,14 @@ export type {
   WakeSource,
 } from './agents/port.ts'
 export type { LiveText } from './agents/runner.ts'
+export { createQuotas, type QuotaOptions } from './quotas/quotas.ts'
+export type { StreamServer } from './api/port.ts'
+export { agentStreamRights } from './api/rights.ts'
+export {
+  agentsRuntime,
+  type AgentsRuntimeOptions,
+  type AgentsStorage,
+  realTimers,
+  tickForever,
+  wakingLog,
+} from './runtime.ts'

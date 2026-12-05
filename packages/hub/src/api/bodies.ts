@@ -1,0 +1,224 @@
+// Reads the bodies of the API's actions: each reader returns the value, or `null` when the body
+// does not have the shape the API's protocol states.
+
+import type {
+  AgentPatchBody,
+  AnswerBody,
+  Cap,
+  DecisionBody,
+  NewAgentBody,
+  NotificationSettings,
+  Part,
+  PermissionRule,
+  ReasoningLevel,
+  SendBody,
+  TimerBody,
+} from '@workers-intelligence-commons/wica-hub-client/api'
+
+import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
+
+type Record_ = Record<string, unknown>
+
+const isRecord = (value: unknown): value is Record_ =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const NAME_MAX = 200
+const TEXT_MAX = 100_000
+
+const isName = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '' && value.length <= NAME_MAX
+
+const isText = (value: unknown, max = TEXT_MAX): value is string =>
+  typeof value === 'string' && value.length <= max
+
+const optional = (body: Record_, key: string, check: (value: unknown) => boolean) =>
+  body[key] === undefined || check(body[key])
+
+const isPart = (value: unknown): value is Part =>
+  isRecord(value) &&
+  ((value.type === 'text' && isText(value.text)) ||
+    (value.type === 'file' &&
+      typeof value.uri === 'string' &&
+      typeof value.mediaType === 'string' &&
+      typeof value.sha256 === 'string'))
+
+const isReasoning = (value: unknown) =>
+  typeof value === 'string' && REASONING_LEVELS.includes(value as ReasoningLevel)
+
+const isToolMode = (value: unknown) => value === 'fixed' || value === 'open'
+
+const nullableText = (value: unknown) => value === null || isName(value)
+
+export function readNewAgent(body: unknown): NewAgentBody | null {
+  if (!isRecord(body) || !isName(body.name)) return null
+  if (
+    !optional(body, 'instructions', (v) => isText(v)) ||
+    !optional(body, 'model', nullableText) ||
+    !optional(body, 'organizationId', nullableText) ||
+    !optional(body, 'toolMode', isToolMode)
+  )
+    return null
+  return {
+    name: body.name.trim(),
+    ...(body.instructions === undefined ? {} : { instructions: body.instructions as string }),
+    ...(body.model === undefined ? {} : { model: body.model as string | null }),
+    ...(body.organizationId === undefined
+      ? {}
+      : { organizationId: body.organizationId as string | null }),
+    ...(body.toolMode === undefined ? {} : { toolMode: body.toolMode as 'fixed' | 'open' }),
+  }
+}
+
+export function readPatch(body: unknown): AgentPatchBody | null {
+  if (!isRecord(body)) return null
+  if (!optional(body, 'name', isName) || !optional(body, 'stopped', (v) => typeof v === 'boolean'))
+    return null
+  if (body.name === undefined && body.stopped === undefined) return null
+  return {
+    ...(body.name === undefined ? {} : { name: (body.name as string).trim() }),
+    ...(body.stopped === undefined ? {} : { stopped: body.stopped as boolean }),
+  }
+}
+
+export function readSend(body: unknown): SendBody | null {
+  if (!isRecord(body) || !Array.isArray(body.parts) || body.parts.length === 0) return null
+  if (!body.parts.every(isPart) || !optional(body, 'reasoning', isReasoning)) return null
+  return {
+    parts: body.parts,
+    ...(body.reasoning === undefined ? {} : { reasoning: body.reasoning as ReasoningLevel }),
+  }
+}
+
+export function readDecision(body: unknown): DecisionBody | null {
+  if (!isRecord(body) || typeof body.callId !== 'string' || !isRecord(body.decision)) return null
+  const { decision } = body
+  if (decision.answer === 'allow') return { callId: body.callId, decision: { answer: 'allow' } }
+  if (decision.answer === 'deny' && isText(decision.reason, 2000))
+    return { callId: body.callId, decision: { answer: 'deny', reason: decision.reason } }
+  return null
+}
+
+const isAnswer = (value: unknown): boolean => {
+  if (!isRecord(value)) return false
+  switch (value.kind) {
+    case 'choice':
+      return typeof value.label === 'string'
+    case 'multiple':
+      return Array.isArray(value.labels) && value.labels.every((l) => typeof l === 'string')
+    case 'text':
+      return isText(value.text)
+    case 'confirm':
+      return typeof value.yes === 'boolean'
+    case 'form':
+      return (
+        isRecord(value.values) &&
+        Object.values(value.values).every((v) => ['string', 'number', 'boolean'].includes(typeof v))
+      )
+    default:
+      return false
+  }
+}
+
+export function readAnswer(body: unknown): AnswerBody | null {
+  if (!isRecord(body) || typeof body.callId !== 'string' || !isAnswer(body.answer)) return null
+  return { callId: body.callId, answer: body.answer as AnswerBody['answer'] }
+}
+
+const isNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
+
+export function readTimer(body: unknown): TimerBody | null {
+  if (!isRecord(body) || !isText(body.note, 2000)) return null
+  if (
+    !optional(body, 'at', (v) => typeof v === 'string') ||
+    !optional(body, 'inMinutes', isNumber) ||
+    !optional(body, 'everyMinutes', isNumber)
+  )
+    return null
+  return {
+    note: body.note,
+    ...(body.at === undefined ? {} : { at: body.at as string }),
+    ...(body.inMinutes === undefined ? {} : { inMinutes: body.inMinutes as number }),
+    ...(body.everyMinutes === undefined ? {} : { everyMinutes: body.everyMinutes as number }),
+  }
+}
+
+export function readCap(body: unknown): { cap: Cap | null } | null {
+  if (!isRecord(body)) return null
+  const { cap } = body
+  if (cap === null) return { cap: null }
+  if (isRecord(cap) && cap.kind === 'amount' && isNumber(cap.amount))
+    return { cap: { kind: 'amount', amount: cap.amount as number } }
+  if (isRecord(cap) && cap.kind === 'share' && isNumber(cap.share))
+    return { cap: { kind: 'share', share: cap.share as number } }
+  return null
+}
+
+export function readWakeLimit(body: unknown): { daily: number | null } | null {
+  if (!isRecord(body)) return null
+  if (body.daily === null) return { daily: null }
+  return Number.isSafeInteger(body.daily) && (body.daily as number) >= 0
+    ? { daily: body.daily as number }
+    : null
+}
+
+const URGENCIES = ['low', 'normal', 'high']
+const isUrgency = (value: unknown) => typeof value === 'string' && URGENCIES.includes(value)
+
+const isTarget = (value: unknown): boolean => {
+  if (!isRecord(value) || !isUrgency(value.minimum)) return false
+  switch (value.channel) {
+    case 'web-push':
+      return (
+        typeof value.endpoint === 'string' &&
+        isRecord(value.keys) &&
+        typeof value.keys.p256dh === 'string' &&
+        typeof value.keys.auth === 'string'
+      )
+    case 'email':
+      return typeof value.address === 'string'
+    case 'ntfy':
+      return typeof value.server === 'string' && typeof value.topic === 'string'
+    default:
+      return false
+  }
+}
+
+const minute = (value: unknown) =>
+  Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < 24 * 60
+
+export function readNotificationSettings(body: unknown): NotificationSettings | null {
+  if (!isRecord(body) || !Array.isArray(body.targets) || !body.targets.every(isTarget)) return null
+  const quiet = body.quietHours
+  if (
+    quiet !== null &&
+    !(
+      isRecord(quiet) &&
+      minute(quiet.from) &&
+      minute(quiet.to) &&
+      typeof quiet.timeZone === 'string' &&
+      isUrgency(quiet.passes)
+    )
+  )
+    return null
+  return body as NotificationSettings
+}
+
+export function readRules(body: unknown): readonly PermissionRule[] | null {
+  if (!isRecord(body) || !Array.isArray(body.rules)) return null
+  const valid = body.rules.every(
+    (rule) =>
+      isRecord(rule) &&
+      (rule.answer === 'allow' ||
+        rule.answer === 'pending' ||
+        (rule.answer === 'deny' && typeof rule.reason === 'string')),
+  )
+  return valid ? (body.rules as PermissionRule[]) : null
+}
+
+export function readTitle(body: unknown): string | null {
+  return isRecord(body) && isName(body.title) ? body.title.trim() : null
+}
+
+export function readMemory(body: unknown): string | null {
+  return isRecord(body) && isText(body.text) ? body.text : null
+}

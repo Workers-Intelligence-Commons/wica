@@ -1,0 +1,268 @@
+// The client of the hub (ADR 0008): every action of the public API as a function, and every
+// stream the person reads as a TanStack DB collection kept current from the hub.
+
+import { type Collection, createCollection } from '@tanstack/db'
+import {
+  type AgentPatchBody,
+  type AgentView,
+  type AnswerBody,
+  API_ERROR_STATUS,
+  type ApiErrorTag,
+  apiPaths,
+  type Cap,
+  type ConversationEntry,
+  type DecisionBody,
+  INDEX_AGENT_PREFIX,
+  type IndexAgent,
+  type NewAgentBody,
+  type NotificationSettings,
+  type PermissionRule,
+  type SendBody,
+  type StreamRead,
+  type TimerBody,
+  type TimerView,
+} from './api/protocol.ts'
+import { fail, ok, type Result } from './result.ts'
+import { streamCollectionOptions } from './sync/collection.ts'
+import { defaultTimers } from './sync/clock.ts'
+import type { FollowerOptions, ReplicaStore, Timers } from './sync/follower.ts'
+import { conversationStream, indexStream } from './sync/protocol.ts'
+import { type SharedStream, sharedStream } from './sync/shared.ts'
+import { memoryReplicaStore } from './sync/stores.ts'
+import { webSocketConnect } from './sync/websocket.ts'
+
+/**
+ * Why an action failed: a refusal of the hub, with its tag; a request that never got an answer;
+ * or an answer this client does not understand, as from a hub of another version.
+ */
+export type ClientFailure =
+  | { readonly _tag: ApiErrorTag; readonly reason?: string }
+  | { readonly _tag: 'NetworkFailed'; readonly cause: unknown }
+  | { readonly _tag: 'UnexpectedResponse'; readonly status: number }
+
+export type ClientResult<A> = Promise<Result<A, ClientFailure>>
+
+export type HubClientOptions = {
+  /** The hub's origin, such as `https://hub.example.org`. */
+  readonly url: string
+  /**
+   * Sends the API's requests. A client that signs in with a token adds it here; in a browser on
+   * the hub's own origin, the platform's `fetch` sends the session cookie.
+   */
+  readonly fetch?: (request: Request) => Promise<Response>
+  /** Opens a stream's WebSocket, for a platform that adds credentials to it. */
+  readonly webSocket?: (url: string) => WebSocket
+  /** Where replicas are kept between two runs; without it, for the life of the client. */
+  readonly store?: ReplicaStore
+  readonly timers?: Timers
+  readonly random?: () => number
+  readonly follower?: Partial<FollowerOptions>
+}
+
+/** A row of the agents collection: an agent of the person's index, keyed by its id. */
+export type AgentRow = IndexAgent
+
+/** A row of a conversation's collection: an item, keyed by its id, and its place. */
+export type ItemRow = ConversationEntry & { readonly id: string }
+
+/** Who the client acts as, as the hub's authentication says. */
+export type Session =
+  | { readonly kind: 'person'; readonly personId: string; readonly name: string }
+  | { readonly kind: 'guest'; readonly guestId: string }
+
+const none = async () => undefined
+
+export type HubClient = ReturnType<typeof createHubClient>
+
+export function createHubClient(options: HubClientOptions) {
+  const base = options.url.replace(/\/$/, '')
+  const send = options.fetch ?? ((request: Request) => fetch(request))
+  const store = options.store ?? memoryReplicaStore()
+  const timers = options.timers ?? defaultTimers
+  const random = options.random ?? Math.random
+  const socketUrl = (name: string) => `${base.replace(/^http/, 'ws')}${apiPaths.socket(name)}`
+  const connect = webSocketConnect(socketUrl, options.webSocket)
+
+  async function call<A>(
+    method: string,
+    path: string,
+    body?: unknown,
+    read: (response: Response) => Promise<A> = async (r) => (await r.json()) as A,
+  ): ClientResult<A> {
+    let response: Response
+    try {
+      response = await send(
+        new Request(`${base}${path}`, {
+          method,
+          ...(body === undefined
+            ? {}
+            : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+        }),
+      )
+    } catch (cause) {
+      return fail({ _tag: 'NetworkFailed', cause })
+    }
+    if (response.ok) {
+      try {
+        return ok(await read(response))
+      } catch {
+        return fail({ _tag: 'UnexpectedResponse', status: response.status })
+      }
+    }
+    const refusal = (await response.json().catch(() => null)) as {
+      error?: unknown
+      reason?: unknown
+    } | null
+    const tag = refusal?.error
+    if (typeof tag === 'string' && tag in API_ERROR_STATUS)
+      return fail({
+        _tag: tag as ApiErrorTag,
+        ...(typeof refusal?.reason === 'string' ? { reason: refusal.reason } : {}),
+      })
+    return fail({ _tag: 'UnexpectedResponse', status: response.status })
+  }
+
+  const streams = new Map<string, SharedStream>()
+  /** The stream, followed once for the whole client. */
+  function stream(name: string): SharedStream {
+    let shared = streams.get(name)
+    if (shared === undefined) {
+      shared = sharedStream({
+        stream: name,
+        connect,
+        timers,
+        random,
+        store,
+        ...(options.follower ? { options: options.follower } : {}),
+      })
+      streams.set(name, shared)
+    }
+    return shared
+  }
+
+  const collections = new Map<string, Collection<object, string>>()
+  function collectionOf<T extends object>(
+    name: string,
+    toRow: (key: string, value: unknown) => T | null,
+    getKey: (row: T) => string,
+  ): Collection<T, string> {
+    const found = collections.get(name)
+    if (found) return found as unknown as Collection<T, string>
+    const shared = stream(name)
+    const created = createCollection(
+      streamCollectionOptions<T>({
+        id: name,
+        follow: (onEvent) =>
+          shared.listen((event) => {
+            // Entries this client does not show are left out of the rows.
+            if (event.type === 'reset') {
+              const kept = new Map([...event.entries].filter(([k, v]) => toRow(k, v) !== null))
+              onEvent({ type: 'reset', entries: kept })
+            } else if (event.type === 'changes') {
+              const kept = event.changes.filter(
+                (c) => c.op === 'delete' || toRow(c.key, c.value) !== null,
+              )
+              if (kept.length > 0) onEvent({ type: 'changes', changes: kept })
+            } else onEvent(event)
+          }),
+        toRow: (key, value) => toRow(key, value) as T,
+        getKey,
+      }),
+    )
+    collections.set(name, created as unknown as Collection<object, string>)
+    return created
+  }
+
+  return {
+    url: base,
+
+    /** Who the client acts as; `Unauthenticated` without a credential. */
+    async session(): ClientResult<Session> {
+      const answer = await call<{
+        principal: { kind: string; personId?: string; guestId?: string }
+        person?: { name: string }
+      }>('GET', apiPaths.session())
+      if (!answer.ok) return answer
+      const { principal, person } = answer.value
+      if (principal.kind === 'guest' && principal.guestId)
+        return ok({ kind: 'guest', guestId: principal.guestId })
+      if (principal.personId)
+        return ok({ kind: 'person', personId: principal.personId, name: person?.name ?? '' })
+      return fail({ _tag: 'UnexpectedResponse', status: 200 })
+    },
+
+    // Agents
+    listAgents: () => call<{ agents: AgentView[] }>('GET', apiPaths.agents()),
+    createAgent: (body: NewAgentBody) => call<AgentView>('POST', apiPaths.agents(), body),
+    agent: (agentId: string) => call<AgentView>('GET', apiPaths.agent(agentId)),
+    updateAgent: (agentId: string, body: AgentPatchBody) =>
+      call<AgentView>('PATCH', apiPaths.agent(agentId), body),
+    children: (agentId: string) => call<{ agents: AgentView[] }>('GET', apiPaths.children(agentId)),
+
+    // The conversation
+    send: (agentId: string, body: SendBody) => call('POST', apiPaths.messages(agentId), body, none),
+    decide: (agentId: string, body: DecisionBody) =>
+      call('POST', apiPaths.decisions(agentId), body, none),
+    answer: (agentId: string, body: AnswerBody) =>
+      call('POST', apiPaths.answers(agentId), body, none),
+    interrupt: (agentId: string) => call('POST', apiPaths.interrupt(agentId), {}, none),
+    resume: (agentId: string) => call('POST', apiPaths.resume(agentId), {}, none),
+
+    // Timers, memory, webhook and limits
+    timers: (agentId: string) => call<{ timers: TimerView[] }>('GET', apiPaths.timers(agentId)),
+    setTimer: (agentId: string, body: TimerBody) =>
+      call<TimerView>('POST', apiPaths.timers(agentId), body),
+    cancelTimer: (agentId: string, timerId: string) =>
+      call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
+    memory: (agentId: string) => call<{ text: string }>('GET', apiPaths.memory(agentId)),
+    setMemory: (agentId: string, text: string) =>
+      call('PUT', apiPaths.memory(agentId), { text }, none),
+    newWebhook: (agentId: string) =>
+      call<{ token: string; url: string }>('POST', apiPaths.webhook(agentId), {}),
+    setBudget: (agentId: string, cap: Cap | null) =>
+      call('PUT', apiPaths.budget(agentId), { cap }, none),
+    setWakeLimit: (agentId: string, daily: number | null) =>
+      call('PUT', apiPaths.wakeLimit(agentId), { daily }, none),
+
+    // Loose threads
+    startThread: (title: string) => call<AgentView>('POST', apiPaths.threads(), { title }),
+    searchThreads: (query: string) =>
+      call<{ threads: AgentView[] }>('GET', `${apiPaths.threads()}?q=${encodeURIComponent(query)}`),
+    promoteThread: (threadId: string, body: NewAgentBody) =>
+      call<AgentView>('POST', apiPaths.promote(threadId), body),
+
+    // Settings
+    notificationSettings: () => call<NotificationSettings>('GET', apiPaths.notifications()),
+    setNotificationSettings: (settings: NotificationSettings) =>
+      call('PUT', apiPaths.notifications(), settings, none),
+    permissionRules: () => call<{ rules: PermissionRule[] }>('GET', apiPaths.permissions()),
+    setPermissionRules: (rules: readonly PermissionRule[]) =>
+      call('PUT', apiPaths.permissions(), { rules }, none),
+
+    /** Reads a stream from a position over HTTP, for a client that follows no socket. */
+    read: (name: string, after: number | null) =>
+      call<StreamRead>('GET', `${apiPaths.stream(name)}${after === null ? '' : `?after=${after}`}`),
+
+    /** A stream followed over its WebSocket, shared by everything in the client that reads it. */
+    stream,
+
+    /** The person's agents, sub-agents included, kept current. */
+    agents: (personId: string): Collection<AgentRow, string> =>
+      collectionOf<AgentRow>(
+        indexStream(personId),
+        (key, value) => (key.startsWith(INDEX_AGENT_PREFIX) ? (value as AgentRow) : null),
+        (row) => row.id,
+      ),
+
+    /** The items of an agent's conversation, kept current; order them by `seq`. */
+    conversation: (agentId: string): Collection<ItemRow, string> =>
+      collectionOf<ItemRow>(
+        conversationStream(agentId),
+        (key, value) => ({ ...(value as ConversationEntry), id: key }),
+        (row) => row.id,
+      ),
+
+    /** The stream of an agent's conversation, for its live text and its status. */
+    conversationStream: (agentId: string) => stream(conversationStream(agentId)),
+  }
+}

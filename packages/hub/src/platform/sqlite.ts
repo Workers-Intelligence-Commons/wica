@@ -6,7 +6,12 @@ import { sqliteMachineStore } from '../machines/adapters/sqlite/store.ts'
 import type { HubPorts } from '../hub.ts'
 import { sqliteOrgStore } from '../orgs/adapters/sqlite/store.ts'
 import { sqliteQuotaStore } from '../quotas/adapters/sqlite/store.ts'
-import type { SqliteDatabase } from '../storage.ts'
+import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
+import { sqliteAgentStore as agentStoreOf } from '../agents/adapters/sqlite/store.ts'
+import { sqliteJournal as journalOf } from '../agents/adapters/sqlite/journal.ts'
+import { sqliteSyncLog as logOf } from '../sync/adapters/sqlite/log.ts'
+import { type AgentsStorage, wakingLog } from '../runtime.ts'
+import type { Wake } from '../sync/port.ts'
 
 /** The adapters of every storage port on SQLite, for D1, Durable Objects and the local hub. */
 export function sqlitePorts(db: SqliteDatabase): HubPorts {
@@ -25,3 +30,18 @@ export { sqliteAccountsDatabase } from '../auth/adapters/sqlite/accounts.ts'
 export { sqliteSyncLog } from '../sync/adapters/sqlite/log.ts'
 export { sqliteAgentStore } from '../agents/adapters/sqlite/store.ts'
 export { sqliteJournal } from '../agents/adapters/sqlite/journal.ts'
+
+/**
+ * The agents' storage on one Sqlite database: their records, their conversations' journals and the
+ * streams' log, waking a stream's readers when the storage changes it.
+ */
+export function sqliteAgentsStorage(
+  db: SqliteSyncDatabase,
+  wake: Wake,
+): (changed: (stream: string) => Promise<void>) => AgentsStorage {
+  return (changed) => ({
+    store: agentStoreOf(db, wakingLog(logOf, wake)),
+    journal: journalOf(db, logOf, changed),
+    log: logOf(db),
+  })
+}
