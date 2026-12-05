@@ -1,8 +1,16 @@
+import { postgresConsentStore } from '../consent/adapters/postgres/store.ts'
 import { postgresHealthStore } from '../health/adapters/postgres/store.ts'
 import type { HubPorts } from '../hub.ts'
+import { postgresOrgStore } from '../orgs/adapters/postgres/store.ts'
+import { postgresQuotaStore } from '../quotas/adapters/postgres/store.ts'
 import type { PostgresDatabase } from '../storage.ts'
 
 /** The adapters of every storage port on Postgres, for Compose and any Postgres host. */
 export function postgresPorts(db: PostgresDatabase): HubPorts {
-  return { health: postgresHealthStore(db) }
+  return {
+    health: postgresHealthStore(db),
+    orgs: postgresOrgStore(db),
+    quotas: postgresQuotaStore(db),
+    consent: postgresConsentStore(db),
+  }
 }

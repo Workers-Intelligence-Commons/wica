@@ -8,6 +8,13 @@
       "when": 1796497061672,
       "tag": "0000_health",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796497980227,
+      "tag": "0001_orgs_quotas_consent",
+      "breakpoints": true
     }
   ]
 }
