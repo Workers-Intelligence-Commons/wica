@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Wica",
+    "slug": "wica",
+    "platforms": ["web"],
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}

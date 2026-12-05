@@ -1,0 +1,17 @@
+{
+  "name": "@workers-intelligence-commons/wica-machine",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@workers-intelligence-commons/harness": "workspace:*"
+  }
+}

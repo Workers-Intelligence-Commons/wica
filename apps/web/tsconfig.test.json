@@ -1,0 +1,11 @@
+{
+  // Tests run on Bun.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "jsx": "react-jsx",
+    "resolveJsonModule": true,
+    "types": ["bun"]
+  },
+  "include": ["test"]
+}

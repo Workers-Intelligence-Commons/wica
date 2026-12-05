@@ -1,0 +1,10 @@
+{
+  // This code runs on Bun or Node and may use their APIs.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["bun"],
+    "resolveJsonModule": true
+  },
+  "include": ["src", "test", "*.ts"]
+}

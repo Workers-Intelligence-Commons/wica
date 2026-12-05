@@ -1,0 +1,10 @@
+{
+  // Sources see only web-standard globals: this code runs on Cloudflare Workers.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "WebWorker"],
+    "types": []
+  },
+  "include": ["src"],
+  "exclude": ["src/**/conformance.ts"]
+}

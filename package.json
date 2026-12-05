@@ -5,26 +5,27 @@
   "workspaces": [
     "packages/*",
     "apps/*",
-    "vendor/wic-design-system/packages/*"
+    "vendor/wic-design-system/packages/*",
+    "vendor/wic-agent-sdk/packages/*"
   ],
   "type": "module",
   "scripts": {
     "postinstall": "bun run --filter @workers-intelligence-commons/tokens build && bun run --filter @workers-intelligence-commons/components build",
-    "boundaries": "depcruise packages $(test -d apps && echo apps) --config .dependency-cruiser.cjs",
-    "licenses": "node scripts/check-licenses.mjs",
-    "ready": "vp check && vp test && bun run boundaries && bun run licenses"
+    "typecheck": "bun run --filter './packages/*' --filter './apps/*' typecheck",
+    "lint": "oxlint --deny-warnings",
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "test": "bun test",
+    "boundaries": "depcruise packages apps --config .dependency-cruiser.cjs",
+    "licenses": "bun scripts/check-licenses.mjs",
+    "ready": "bun run typecheck && bun run lint && bun run fmt:check && bun run test && bun run boundaries && bun run licenses"
   },
   "devDependencies": {
-    "dependency-cruiser": "^18.7.0",
-    "license-checker-rseidelsohn": "^5.0.1",
-    "typescript": "^6",
-    "vite-plus": "1.4.0"
-  },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
-    "vitest": "5.0.5"
-  },
-  "engines": {
-    "node": ">=22.18.0"
+    "@types/bun": "1.4.5",
+    "dependency-cruiser": "18.9.0",
+    "license-checker-rseidelsohn": "5.0.1",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "typescript": "6.0.3"
   }
 }

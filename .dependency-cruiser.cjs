@@ -1,146 +1,79 @@
-// Package graph: each package depends only on the packages in its list.
-const allowed = {
-  core: [],
-  testing: ['core', 'protocol', 'runtime'],
-  codecs: ['core'],
-  protocol: ['core'],
-  runtime: ['core', 'codecs', 'protocol'],
-  'transport-memory': ['protocol'],
-  'transport-ws': ['protocol'],
-  'transport-stdio': ['protocol'],
-  'transport-inbox': ['protocol'],
-  'tools-node': ['runtime'],
-  'model-compat': ['core', 'codecs', 'runtime'],
-  'model-pi': ['core', 'codecs', 'runtime'],
-  'tools-user': ['core'],
-  mcp: ['core', 'runtime'],
-  skills: ['core'],
-  client: ['core', 'protocol', 'tools-user'],
-  'client-react': ['core', 'protocol', 'tools-user', 'client'],
-  acp: ['core', 'protocol', 'tools-user', 'client'],
-}
-const nodeAllowed = ['tools-node', 'transport-inbox', 'transport-ws', 'transport-stdio']
-// In `mcp` and `acp`, only the `./node` entry depends on Node: launching local MCP servers, and
-// the ACP stream over standard input and output.
-const nodeEntries = ['^packages/mcp/src/node\\.ts$', '^packages/acp/src/node\\.ts$']
-const alt = (names) => names.map((n) => n.replace(/[-]/g, '\\-')).join('|')
-const hub = '^apps/hub/src/'
+// Module rules of ADR 0010. A workspace import resolves either to the package folder or, through
+// the isolated linker, to its link under node_modules; both forms are checked.
+const hubSrc = '(^packages/hub/|node_modules/@workers-intelligence-commons/wica-hub/)src/'
+// The composition roots, which choose the adapters, and the conformance suites, which run them.
+const adapterUsers = [
+  '^apps/(cloudflare|compose|cli)/',
+  `${hubSrc}platform/`,
+  `${hubSrc}[^/]+/conformance[.]ts$`,
+]
 
 module.exports = {
   forbidden: [
-    ...Object.entries(allowed).map(([name, deps]) => ({
-      name: `graph-${name}`,
+    {
+      name: 'hub-module-through-port',
+      comment: 'A module of the hub reaches another module only through its port.ts.',
       severity: 'error',
-      from: { path: `^packages/${name}/` },
+      from: { path: `${hubSrc}([^/]+)/`, pathNot: `${hubSrc}platform/` },
       to: {
-        path: '^packages/([^/]+)/',
-        pathNot: [`^packages/(${alt([name, ...deps])})/`],
+        path: `${hubSrc}[^/]+/`,
+        pathNot: [`${hubSrc}$2/`, `${hubSrc}[^/]+/port[.]ts$`],
       },
-    })),
-    {
-      name: 'core-types-only',
-      severity: 'error',
-      from: { path: '^packages/core/src/' },
-      to: { dependencyTypesNot: ['type-only', 'local'] },
     },
     {
-      name: 'api-web-standard',
+      name: 'hub-adapters-in-composition-roots',
+      comment:
+        'Only composition roots and conformance suites import adapters; inside an adapters folder, files import each other.',
       severity: 'error',
-      from: { path: '^packages/', pathNot: [`^packages/(${alt(nodeAllowed)})/`, ...nodeEntries] },
-      to: { dependencyTypes: ['core'] },
-    },
-    {
-      name: 'mcp-stdio-in-node',
-      severity: 'error',
-      from: { path: '^packages/mcp/', pathNot: nodeEntries },
-      to: { path: '@modelcontextprotocol/client/dist/stdio' },
+      from: { pathNot: [...adapterUsers, `${hubSrc}[^/]+/adapters/`] },
+      to: { path: `${hubSrc}[^/]+/adapters/` },
     },
     {
       name: 'packages-without-apps',
+      comment: 'Applications compose packages, never the reverse.',
       severity: 'error',
       from: { path: '^packages/' },
-      to: { path: '^apps/' },
-    },
-    // Hub layers. The pages (`client`, `routes`, `ui`, the router) and the guest chat component
-    // (`embed`) reach the server only by a dynamic import in a branch that runs on the server.
-    {
-      name: 'hub-pages-without-server',
-      severity: 'error',
-      from: { path: `${hub}(client|routes|ui|embed)/|${hub}(client|router)\\.tsx$` },
-      to: { path: `${hub}(server|platform)/`, dependencyTypesNot: ['dynamic-import'] },
-    },
-    // `shared` is read by the pages and the server: it depends on neither.
-    {
-      name: 'hub-shared-alone',
-      severity: 'error',
-      from: { path: `${hub}shared/` },
-      to: { path: hub, pathNot: `${hub}shared/` },
-    },
-    // The server is the same on every platform: each platform assembles it, not the reverse.
-    {
-      name: 'hub-server-without-platform',
-      severity: 'error',
-      from: { path: `${hub}server/` },
-      to: { path: `${hub}(platform|client|routes|ui|embed)/` },
-    },
-    // A storage backend is reached through the contracts of `data.ts`, and is assembled only by
-    // the platform; no backend reaches another.
-    {
-      name: 'hub-storage-in-platform',
-      severity: 'error',
-      from: { path: `${hub}server/`, pathNot: `${hub}server/(pg|d1|do)/` },
-      to: { path: `${hub}server/(pg|d1|do)/` },
-    },
-    {
-      name: 'hub-storage-apart',
-      severity: 'error',
-      from: { path: `${hub}server/(pg|d1|do)/` },
-      to: { path: `${hub}server/(pg|d1|do)/`, pathNot: '$1' },
-    },
-    // The shared server runs on Node and on Workers: no driver nor runtime of either, and of
-    // Node only `AsyncLocalStorage`, which Workers provides.
-    {
-      name: 'hub-server-portable',
-      severity: 'error',
-      from: { path: `${hub}server/`, pathNot: `${hub}server/(pg|d1|do)/` },
       to: {
-        path: '^cloudflare:|node_modules/(postgres|undici)/|node_modules/drizzle-orm/(postgres-js|d1)/',
+        path: '^apps/|node_modules/@workers-intelligence-commons/wica-(web|cli|cloudflare|compose)/',
       },
     },
     {
-      name: 'hub-server-node-free',
+      name: 'web-standard-packages',
+      comment:
+        'The hub runs on Cloudflare Workers, and the client and its hooks in browsers and React Native.',
       severity: 'error',
-      from: { path: `${hub}server/`, pathNot: `${hub}server/(pg|d1|do)/` },
-      to: { dependencyTypes: ['core'], pathNot: '^(node:)?async_hooks$' },
+      from: {
+        path: '^packages/(hub|hub-client|hub-react)/src/',
+        pathNot: '(^|/)conformance[.]ts$',
+      },
+      to: { dependencyTypes: ['core'] },
     },
-    // The route tree generated by TanStack imports the router, which imports it: this return is
-    // only a type import, which the generator requires.
     {
       name: 'no-cycle',
       severity: 'error',
       from: {},
-      to: { circular: true, viaNot: 'routeTree\\.gen\\.ts$' },
+      to: { circular: true },
     },
-    // An unresolved import would escape the graph rules: it is refused. The `cloudflare:` modules
-    // are provided by the Workers runtime, and a file read as text (`?raw`) by Vite.
     {
       name: 'import-resolved',
+      comment: 'An unresolved import would escape every rule above.',
       severity: 'error',
       from: {},
-      to: { couldNotResolve: true, pathNot: '^cloudflare:|\\?raw$' },
+      to: { couldNotResolve: true },
     },
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.base.json' },
-    // The repository packages export their `.ts` sources; without these options, their imports
-    // stay unresolved and the graph rules see nothing.
+    // The workspace packages export their .ts sources; without these options their imports stay
+    // unresolved and the graph rules see nothing.
     enhancedResolveOptions: {
       exportsFields: ['exports'],
       conditionNames: ['import', 'default'],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     },
-    exclude: { path: '(^|/)(test|dist)/' },
+    // Tests are left out of the graph, and legacy folders hold sources waiting to be ported.
+    exclude: { path: '(^|/)(test|legacy)/' },
   },
 }

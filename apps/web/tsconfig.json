@@ -1,0 +1,11 @@
+{
+  // Sources see only web-standard globals: this code runs in browsers and in React Native.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "jsx": "react-jsx",
+    "types": []
+  },
+  "include": ["src", "index.ts"],
+  "exclude": ["src/**/conformance.ts"]
+}

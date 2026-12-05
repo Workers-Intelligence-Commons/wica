@@ -1,0 +1,19 @@
+{
+  "name": "@workers-intelligence-commons/wica-cloudflare",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@workers-intelligence-commons/wica-hub": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "wrangler": "4.171.0"
+  }
+}

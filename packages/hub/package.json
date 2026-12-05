@@ -1,0 +1,28 @@
+{
+  "name": "@workers-intelligence-commons/wica-hub",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./platform/*": "./src/platform/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "db:generate": "drizzle-kit generate --config drizzle.postgres.config.ts && drizzle-kit generate --config drizzle.sqlite.config.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "better-auth": "1.7.29",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "jose": "6.3.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "drizzle-kit": "0.31.11"
+  }
+}

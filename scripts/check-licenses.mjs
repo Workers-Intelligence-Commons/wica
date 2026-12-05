@@ -24,6 +24,7 @@ const allowed = [
   'AGPL-3.0-only',
   'AGPL-3.0-or-later',
   'OFL-1.1',
+  'BlueOak-1.0.0',
   'LicenseRef-WIC-Logos',
 ]
 const bin = join('node_modules', '.bin', 'license-checker-rseidelsohn')
@@ -34,8 +35,8 @@ for (const family of ['packages', 'apps']) {
     const dir = join(family, name)
     const manifest = join(dir, 'package.json')
     if (!existsSync(manifest)) continue
-    const deps = Object.keys(JSON.parse(readFileSync(manifest, 'utf8')).dependencies ?? {})
-    if (deps.every((d) => d.startsWith('@wica/'))) continue
+    const deps = Object.values(JSON.parse(readFileSync(manifest, 'utf8')).dependencies ?? {})
+    if (deps.every((version) => version.startsWith('workspace:'))) continue
     try {
       execFileSync(
         bin,

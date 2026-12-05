@@ -1,0 +1,17 @@
+{
+  "name": "@workers-intelligence-commons/wica-compose",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@workers-intelligence-commons/wica-hub": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "postgres": "4.2.0"
+  }
+}
