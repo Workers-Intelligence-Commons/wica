@@ -1,0 +1,265 @@
+// `wica acp` end to end: a scripted editor speaks ACP to the agent, whose sessions are
+// conversations of a real local hub reached through the hub's client, with a scripted model.
+
+import { afterEach, describe, expect, test } from 'bun:test'
+import * as acp from '@agentclientprotocol/sdk'
+import { acpAgent } from '@workers-intelligence-commons/acp'
+import { type Item, type ModelPort, modelFromPromise } from '@workers-intelligence-commons/harness'
+import { callTool, reply, type Script } from '@workers-intelligence-commons/testing'
+import { conversationStream } from '@workers-intelligence-commons/wica-hub-client'
+import { hubSessions, type SessionRecord } from '../src/hub-sessions.ts'
+import { sessionFile } from '../src/session-file.ts'
+import { startLocalHub } from './fixtures.ts'
+
+const cleanups: (() => Promise<unknown>)[] = []
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) await cleanup()
+})
+
+function memoryRecord(): SessionRecord & { held: Map<string, string> } {
+  const held = new Map<string, string>()
+  return {
+    held,
+    get: async (id) => held.get(id) ?? null,
+    set: async (id, agentId) => void held.set(id, agentId),
+  }
+}
+
+type Editor = {
+  client?: (app: acp.ClientApp) => acp.ClientApp
+  record?: SessionRecord
+}
+
+async function setup(script: Script | ModelPort) {
+  const hub = await startLocalHub(typeof script === 'function' ? { script } : { model: script })
+  cleanups.push(hub.stop)
+  const record = memoryRecord()
+  let sessionCount = 0
+
+  /** One editor connection, as one run of `wica acp`, doing `op`. */
+  function connect<T>(op: (ctx: acp.ClientContext) => Promise<T>, editor: Editor = {}) {
+    const updates: acp.SessionUpdate[] = []
+    const { sessions, newSession } = hubSessions({
+      client: hub.client(),
+      record: editor.record ?? record,
+      newId: () => `session-${++sessionCount}`,
+      title: (cwd) => cwd.split('/').at(-1) ?? cwd,
+      followWithinMs: 5_000,
+    })
+    const agent = acpAgent({
+      sessions: () => sessions,
+      newConversationId: newSession,
+      now: () => new Date().toISOString(),
+    })
+    const app = (editor.client ?? ((a) => a))(
+      acp.client().onNotification('session/update', ({ params }) => {
+        updates.push(params.update)
+      }),
+    )
+    const result = app.connectWith(agent, async (ctx) => {
+      await ctx.request('initialize', {
+        protocolVersion: acp.PROTOCOL_VERSION,
+        clientCapabilities: {},
+      })
+      return op(ctx)
+    })
+    return { result, updates }
+  }
+
+  /** The items of the hub conversation behind a session. */
+  async function items(sessionId: string): Promise<Item[]> {
+    const agentId = record.held.get(sessionId) ?? sessionId
+    const read = await hub.client().read(conversationStream(agentId), null)
+    if (!read.ok || read.value.kind !== 'reload') throw new Error('unreadable conversation')
+    return read.value.entries
+      .map((e) => e.value as unknown as { seq: number; item: Item })
+      .toSorted((a, b) => a.seq - b.seq)
+      .map((e) => e.item)
+  }
+
+  return { hub, record, connect, items }
+}
+
+const open = (ctx: acp.ClientContext) =>
+  ctx.request('session/new', { cwd: '/home/ada/project', mcpServers: [] })
+const prompt = (ctx: acp.ClientContext, sessionId: string, text: string) =>
+  ctx.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+
+const kinds = (items: Item[]) => items.map((i) => i.kind)
+const texts = (updates: acp.SessionUpdate[]) =>
+  updates.flatMap((u) =>
+    u.sessionUpdate === 'agent_message_chunk' && u.content.type === 'text' ? [u.content.text] : [],
+  )
+
+describe('a session', () => {
+  test('opens a loose thread of the hub, and a prompt brings back the answer', async () => {
+    const s = await setup(() => reply('Hello from the hub'))
+    const { result, updates } = s.connect(async (ctx) => {
+      const { sessionId } = await open(ctx)
+      return { sessionId, ...(await prompt(ctx, sessionId, 'Hi')) }
+    })
+    const { sessionId, stopReason } = await result
+    expect(stopReason).toBe('end_turn')
+    expect(texts(updates).join('')).toBe('Hello from the hub')
+
+    const threadId = s.record.held.get(sessionId)
+    const thread = await s.hub.client().agent(threadId!)
+    expect(thread).toMatchObject({ ok: true, value: { kind: 'thread', name: 'project' } })
+    expect(kinds(await s.items(sessionId))).toContain('message')
+    expect((await s.items(sessionId)).at(-1)).toMatchObject({
+      kind: 'text',
+      text: 'Hello from the hub',
+    })
+  })
+
+  test('opened again in a later run, returns to the same conversation', async () => {
+    const s = await setup((_, n) => reply(`Answer ${n + 1}`))
+    // Each run reads the sessions' file afresh, as two runs of `wica acp` do.
+    const run = () => ({ record: sessionFile(s.hub.paths.sessions, s.hub.url) })
+    const first = s.connect(async (ctx) => {
+      const { sessionId } = await open(ctx)
+      await prompt(ctx, sessionId, 'One')
+      return sessionId
+    }, run())
+    const sessionId = await first.result
+
+    const again = s.connect(async (ctx) => {
+      await ctx.request('session/load', { sessionId, cwd: '/home/ada/project', mcpServers: [] })
+      return prompt(ctx, sessionId, 'Two')
+    }, run())
+    expect((await again.result).stopReason).toBe('end_turn')
+    // The history comes first, then the new answer.
+    expect(texts(again.updates)).toEqual(['Answer 1', 'Answer 2'])
+    const threadId = await run().record.get(sessionId)
+    expect(
+      (await s.items(threadId!)).filter((i) => i.kind === 'message' || i.kind === 'text'),
+    ).toHaveLength(4)
+    // Another hub's sessions are kept apart.
+    expect(await sessionFile(s.hub.paths.sessions, 'http://127.0.0.1:1').get(sessionId)).toBeNull()
+  })
+
+  test('opens the conversation of an agent the editor names', async () => {
+    const s = await setup(() => reply('Agent here'))
+    const client = s.hub.client()
+    const created = await client.createAgent({ name: 'Helper' })
+    if (!created.ok) throw new Error('no agent')
+    const agentId = created.value.id
+    // ACP opens only a conversation that holds something.
+    await client.send(agentId, { parts: [{ type: 'text', text: 'Hello' }] })
+    while ((await s.items(agentId)).at(-1)?.kind !== 'text') await Bun.sleep(10)
+    const { result } = s.connect(async (ctx) => {
+      await ctx.request('session/load', {
+        sessionId: agentId,
+        cwd: '/home/ada/project',
+        mcpServers: [],
+      })
+      return prompt(ctx, agentId, 'Hi')
+    })
+    expect((await result).stopReason).toBe('end_turn')
+    expect((await s.items(agentId)).at(-1)).toMatchObject({ kind: 'text', text: 'Agent here' })
+  })
+
+  test('that names no conversation of the person is not found', async () => {
+    const s = await setup(() => reply('unused'))
+    const { result } = s.connect((ctx) =>
+      ctx.request('session/load', { sessionId: 'no-such-agent', cwd: '/', mcpServers: [] }),
+    )
+    expect(result).rejects.toThrow()
+  })
+})
+
+describe('the person decides in the editor', () => {
+  test('a permission the hub leaves pending', async () => {
+    const s = await setup((request) =>
+      request.view.some((e) => e.kind === 'tool_result')
+        ? reply('Searched')
+        : callTool('k1', 'search_history', { query: 'x' }),
+    )
+    const rules = await s.hub
+      .client()
+      .setPermissionRules([{ tool: 'search_history', answer: 'pending' }])
+    expect(rules.ok).toBe(true)
+    const asked: string[] = []
+    const { result } = s.connect(
+      async (ctx) => {
+        const { sessionId } = await open(ctx)
+        return { sessionId, ...(await prompt(ctx, sessionId, 'Search')) }
+      },
+      {
+        client: (app) =>
+          app.onRequest('session/request_permission', ({ params }) => {
+            asked.push(params.toolCall.toolCallId)
+            return { outcome: { outcome: 'selected', optionId: 'allow' } }
+          }),
+      },
+    )
+    const { sessionId, stopReason } = await result
+    expect(stopReason).toBe('end_turn')
+    expect(asked).toEqual(['k1'])
+    const items = await s.items(sessionId)
+    expect(items.findLast((i) => i.kind === 'permission')).toMatchObject({ answer: 'allow' })
+    expect(items.at(-1)).toMatchObject({ kind: 'text', text: 'Searched' })
+  })
+
+  test('the answer to an ask_user question', async () => {
+    const s = await setup((request) =>
+      request.view.some((e) => e.kind === 'tool_result' || e.kind === 'tool_outcome')
+        ? reply('Thanks')
+        : callTool('q1', 'ask_user', { question: 'Go on?', kind: 'confirm' }),
+    )
+    const { result } = s.connect(
+      async (ctx) => {
+        const { sessionId } = await open(ctx)
+        return { sessionId, ...(await prompt(ctx, sessionId, 'Ask me')) }
+      },
+      {
+        client: (app) =>
+          app.onRequest('session/request_permission', () => ({
+            outcome: { outcome: 'selected', optionId: 'yes' },
+          })),
+      },
+    )
+    const { sessionId, stopReason } = await result
+    expect(stopReason).toBe('end_turn')
+    const items = await s.items(sessionId)
+    expect(items.find((i) => i.kind === 'tool_result')).toMatchObject({
+      callId: 'q1',
+      output: [{ type: 'text', text: 'Yes.' }],
+    })
+    expect(items.at(-1)).toMatchObject({ kind: 'text', text: 'Thanks' })
+  })
+})
+
+describe('cancelling in the editor', () => {
+  test('interrupts the agent on the hub', async () => {
+    const { promise: writing, resolve: started } = Promise.withResolvers<void>()
+    // A model that writes until it is stopped.
+    const endless = modelFromPromise({
+      contextSize: 100_000,
+      reasoningLevels: [],
+      stream: async function* (_request, signal) {
+        started()
+        yield { type: 'text_delta', text: 'Thinking' }
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+      },
+    })
+    const s = await setup(endless)
+    const { result, updates } = s.connect(async (ctx) => {
+      const { sessionId } = await open(ctx)
+      const pending = prompt(ctx, sessionId, 'Think')
+      await writing
+      // The text the model streams reaches the editor while it writes.
+      while (!texts(updates).includes('Thinking')) await Bun.sleep(5)
+      await ctx.notify('session/cancel', { sessionId })
+      return { sessionId, ...(await pending) }
+    })
+    const { sessionId, stopReason } = await result
+    expect(stopReason).toBe('cancelled')
+    let items = await s.items(sessionId)
+    for (let i = 0; i < 100 && items.at(-1)?.kind !== 'interrupted'; i++) {
+      await Bun.sleep(10)
+      items = await s.items(sessionId)
+    }
+    expect(items.at(-1)?.kind).toBe('interrupted')
+  })
+})

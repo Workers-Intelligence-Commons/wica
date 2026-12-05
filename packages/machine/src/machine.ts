@@ -56,6 +56,8 @@ export type StartFailure =
 export type StartOptions = {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly home?: string
+  /** The state to start from; absent, the state.json of the XDG paths. */
+  readonly statePath?: string
   readonly suites: readonly Suite[]
   readonly confirm?: Confirm
   readonly keychain?: KeyStore | null
@@ -77,7 +79,8 @@ export async function startMachine(
   const paths = machinePaths(options.env ?? process.env, home)
   const policy = await readSettings(paths.settings, home)
   if (!policy.ok) return policy
-  const state = await readState(paths.state)
+  const statePath = options.statePath ?? paths.state
+  const state = await readState(statePath)
   if (!state.ok) return state
   if (state.value === null) return fail({ _tag: 'NotPaired' })
 
@@ -87,7 +90,7 @@ export async function startMachine(
     stdioLocalServer(policy.value.folders[0]?.path),
   )
   const connection = connectMachine({
-    statePath: paths.state,
+    statePath,
     state: state.value,
     keyStores: keyStores(
       paths.keys,
