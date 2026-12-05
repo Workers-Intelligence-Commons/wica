@@ -2,3 +2,6 @@
 	path = vendor/wic-design-system
 	url = https://github.com/Workers-Intelligence-Commons/wic-design-system.git
 	branch = main
+[submodule "vendor/wic-agent-sdk"]
+	path = vendor/wic-agent-sdk
+	url = https://github.com/Workers-Intelligence-Commons/wic-agent-sdk.git
