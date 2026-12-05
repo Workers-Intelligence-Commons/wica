@@ -1,0 +1,113 @@
+import { fail, ok, type Result } from '../result.ts'
+import { clearCookie, readCookie, SESSION_COOKIE, setCookie } from './cookies.ts'
+import {
+  ALL_RIGHTS,
+  type Authenticator,
+  type AuthStores,
+  type Credential,
+  type Principal,
+  type StorageFailure,
+} from './port.ts'
+import { bearer, hashToken, PREFIX, randomToken } from './tokens.ts'
+
+/** How long a browser session lasts. */
+export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
+
+/** Header of a guest's key: its identifier, a dot, its secret. */
+export const GUEST_HEADER = 'x-wica-guest'
+
+export type Clock = () => Date
+
+/** The browser session of `request`, when its cookie names one that is open. */
+export async function sessionOf(
+  stores: AuthStores,
+  request: Request,
+  now: Date,
+): Promise<
+  Result<{ personId: string; signedInAt: Date; tokenHash: string } | null, StorageFailure>
+> {
+  const token = readCookie(request, SESSION_COOKIE)
+  if (token === undefined) return ok(null)
+  const tokenHash = await hashToken(token)
+  const found = await stores.sessions.find(tokenHash, now)
+  if (!found.ok || found.value === null) return found as Result<null, StorageFailure>
+  return ok({ ...found.value, tokenHash })
+}
+
+/** Opens a session for the person and returns its cookie. */
+export async function openSession(
+  stores: AuthStores,
+  request: Request,
+  personId: string,
+  now: Date,
+): Promise<Result<string, StorageFailure>> {
+  const token = randomToken(PREFIX.session)
+  const opened = await stores.sessions.open({
+    tokenHash: await hashToken(token),
+    personId,
+    signedInAt: now,
+    expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+  })
+  if (!opened.ok) return opened
+  return ok(setCookie(request, SESSION_COOKIE, token, { maxAgeSeconds: SESSION_TTL_MS / 1000 }))
+}
+
+export const clearSession = (request: Request): string => clearCookie(request, SESSION_COOKIE)
+
+/**
+ * Tells who a request acts as: its bearer token (API key or OAuth access token), else its session
+ * cookie, else its guest key. A request whose bearer token is not valid acts as no one, so a
+ * script's revoked key never falls back on a browser's cookie. A deactivated person acts as no one.
+ */
+export function createAuthenticator(stores: AuthStores, now: Clock, local: boolean): Authenticator {
+  async function person(
+    personId: string,
+    credential: Credential,
+    rights: readonly string[],
+    signedInAt?: Date,
+  ): Promise<Result<Principal | null, StorageFailure>> {
+    const found = await stores.people.get(personId)
+    if (!found.ok) return found
+    if (found.value === null || found.value.deactivatedAt !== null) return ok(null)
+    return ok({
+      kind: 'person',
+      personId,
+      credential,
+      rights,
+      ...(signedInAt ? { signedInAt } : {}),
+    })
+  }
+
+  return {
+    async authenticate(request) {
+      const at = now()
+      const token = bearer(request)
+      if (token !== undefined) {
+        const hash = await hashToken(token)
+        if (token.startsWith(`${PREFIX.apiKey}_`)) {
+          const key = await stores.apiKeys.find(hash)
+          if (!key.ok) return key
+          return key.value ? person(key.value.personId, 'api-key', key.value.rights) : ok(null)
+        }
+        if (token.startsWith(`${PREFIX.accessToken}_`)) {
+          const grant = await stores.oauth.access(hash, at)
+          if (!grant.ok) return grant
+          return grant.value ? person(grant.value.personId, 'oauth', grant.value.rights) : ok(null)
+        }
+        return ok(null)
+      }
+      const session = await sessionOf(stores, request, at)
+      if (!session.ok) return session
+      if (session.value !== null) {
+        const { personId, signedInAt } = session.value
+        const found = await person(personId, local ? 'local' : 'session', [ALL_RIGHTS], signedInAt)
+        if (!found.ok || found.value !== null) return found
+      }
+      const [id, secret] = (request.headers.get(GUEST_HEADER) ?? '').split('.')
+      if (!id || !secret) return ok(null)
+      const verified = await stores.guests.verify(id, await hashToken(secret))
+      if (!verified.ok) return fail(verified.failure)
+      return ok(verified.value ? { kind: 'guest', guestId: id } : null)
+    },
+  }
+}

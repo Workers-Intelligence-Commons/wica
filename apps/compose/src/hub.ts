@@ -6,5 +6,10 @@ import postgres from 'postgres'
 
 /** The hub on Compose: storage on the Postgres server at `databaseUrl`. */
 export function composeHub(databaseUrl: string): Hono {
-  return createHub({ ports: postgresPorts(drizzle(postgres(databaseUrl))), now: () => new Date() })
+  return createHub({
+    ports: postgresPorts(drizzle(postgres(databaseUrl))),
+    // The sign-in methods come with the hub's configuration.
+    auth: { mode: { kind: 'hub', methods: [] } },
+    now: () => new Date(),
+  })
 }

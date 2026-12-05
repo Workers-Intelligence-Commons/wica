@@ -1,0 +1,440 @@
+import { describe, expect, test } from 'bun:test'
+import type { ConformanceDatabases } from '../storage.ts'
+import { postgresAuthStores } from './adapters/postgres/store.ts'
+import { sqliteAuthStores } from './adapters/sqlite/store.ts'
+import type { AuthStores, SignInMethod } from './port.ts'
+
+type OpenStores = () => Promise<{ stores: AuthStores; close: () => Promise<void> }>
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 5, 10, minute))
+const google = { provider: 'google', subject: 'g-1' }
+
+/** Runs the behavior the stores of `AuthStores` promise against every adapter of the port. */
+export function authStoresConformance(databases: ConformanceDatabases): void {
+  const adapters: Record<string, OpenStores> = {
+    postgres: async () => {
+      const { db, close } = await databases.postgres()
+      return { stores: postgresAuthStores(db), close }
+    },
+    sqlite: async () => {
+      const { db, close } = await databases.sqlite()
+      return { stores: sqliteAuthStores(db), close }
+    },
+  }
+  for (const [name, open] of Object.entries(adapters)) {
+    const withStores = (run: (stores: AuthStores) => Promise<void>) => async () => {
+      const { stores, close } = await open()
+      try {
+        await run(stores)
+      } finally {
+        await close()
+      }
+    }
+
+    describe(`PeopleStore on ${name}`, () => {
+      test(
+        'creates a person with an identity and finds them by it',
+        withStores(async ({ people }) => {
+          const created = await people.createWithIdentity(
+            { id: 'p1', name: 'Ada', at: at(0) },
+            google,
+          )
+          expect(created).toEqual({
+            ok: true,
+            value: { id: 'p1', name: 'Ada', createdAt: at(0), deactivatedAt: null },
+          })
+          expect(await people.owner(google)).toEqual({ ok: true, value: 'p1' })
+          expect(await people.owner({ provider: 'google', subject: 'other' })).toEqual({
+            ok: true,
+            value: null,
+          })
+        }),
+      )
+
+      test(
+        'refuses an identity that is taken, and creates no one',
+        withStores(async ({ people }) => {
+          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, google)
+          const again = await people.createWithIdentity(
+            { id: 'p2', name: 'Eve', at: at(1) },
+            google,
+          )
+          expect(again).toEqual({ ok: false, failure: { _tag: 'IdentityTaken', personId: 'p1' } })
+          expect(await people.get('p2')).toEqual({ ok: true, value: null })
+          expect(await people.link('p2', google, at(1))).toEqual({
+            ok: false,
+            failure: { _tag: 'IdentityTaken', personId: 'p1' },
+          })
+        }),
+      )
+
+      test(
+        'links a second identity, lists them, and never unlinks the last one',
+        withStores(async ({ people }) => {
+          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, google)
+          const accounts = { provider: 'accounts', subject: 'u-1' }
+          expect(await people.link('p1', accounts, at(1))).toEqual({ ok: true, value: undefined })
+          expect(await people.identities('p1')).toEqual({
+            ok: true,
+            value: [
+              { ...google, linkedAt: at(0) },
+              { ...accounts, linkedAt: at(1) },
+            ],
+          })
+          expect(await people.unlink('p1', google)).toEqual({ ok: true, value: true })
+          expect(await people.unlink('p1', google)).toEqual({ ok: true, value: false })
+          expect(await people.unlink('p1', accounts)).toEqual({
+            ok: false,
+            failure: { _tag: 'LastIdentity' },
+          })
+          expect(await people.byProvider('accounts')).toEqual({
+            ok: true,
+            value: [{ ...accounts, personId: 'p1' }],
+          })
+        }),
+      )
+
+      test(
+        'renames and deactivates a person',
+        withStores(async ({ people }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          expect(await people.rename('p1', 'Ada L.')).toEqual({ ok: true, value: true })
+          expect(await people.setDeactivated('p1', at(2))).toEqual({ ok: true, value: true })
+          expect(await people.get('p1')).toEqual({
+            ok: true,
+            value: { id: 'p1', name: 'Ada L.', createdAt: at(0), deactivatedAt: at(2) },
+          })
+          expect(await people.setDeactivated('nobody', null)).toEqual({ ok: true, value: false })
+        }),
+      )
+    })
+
+    describe(`SessionStore on ${name}`, () => {
+      test(
+        'finds a session until it expires or closes',
+        withStores(async ({ people, sessions }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await people.create({ id: 'p2', name: 'Bob', at: at(0) })
+          await sessions.open({
+            tokenHash: 'h1',
+            personId: 'p1',
+            signedInAt: at(0),
+            expiresAt: at(30),
+          })
+          await sessions.open({
+            tokenHash: 'h2',
+            personId: 'p1',
+            signedInAt: at(1),
+            expiresAt: at(30),
+          })
+          await sessions.open({
+            tokenHash: 'h3',
+            personId: 'p2',
+            signedInAt: at(1),
+            expiresAt: at(30),
+          })
+          expect(await sessions.find('h1', at(10))).toEqual({
+            ok: true,
+            value: { personId: 'p1', signedInAt: at(0) },
+          })
+          expect(await sessions.find('h1', at(30))).toEqual({ ok: true, value: null })
+          await sessions.close('h1')
+          expect(await sessions.find('h1', at(10))).toEqual({ ok: true, value: null })
+          await sessions.closeAll('p1')
+          expect(await sessions.find('h2', at(10))).toEqual({ ok: true, value: null })
+          expect((await sessions.find('h3', at(10))).ok).toBe(true)
+          expect(await sessions.find('h3', at(10))).not.toEqual({ ok: true, value: null })
+        }),
+      )
+    })
+
+    describe(`ApiKeyStore on ${name}`, () => {
+      test(
+        'finds, lists, renames and revokes a person’s keys',
+        withStores(async ({ people, apiKeys }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await apiKeys.create({
+            id: 'k1',
+            personId: 'p1',
+            tokenHash: 'th1',
+            name: 'script',
+            rights: ['hub'],
+            createdAt: at(1),
+          })
+          expect(await apiKeys.find('th1')).toEqual({
+            ok: true,
+            value: { id: 'k1', personId: 'p1', rights: ['hub'] },
+          })
+          expect(await apiKeys.rename('p1', 'k1', 'backup')).toEqual({ ok: true, value: true })
+          expect(await apiKeys.rename('p2', 'k1', 'stolen')).toEqual({ ok: true, value: false })
+          expect(await apiKeys.list('p1')).toEqual({
+            ok: true,
+            value: [{ id: 'k1', name: 'backup', rights: ['hub'], createdAt: at(1) }],
+          })
+          expect(await apiKeys.revoke('p1', 'k1', at(2))).toEqual({ ok: true, value: true })
+          expect(await apiKeys.revoke('p1', 'k1', at(3))).toEqual({ ok: true, value: false })
+          expect(await apiKeys.find('th1')).toEqual({ ok: true, value: null })
+          expect(await apiKeys.list('p1')).toEqual({ ok: true, value: [] })
+        }),
+      )
+    })
+
+    describe(`GuestStore on ${name}`, () => {
+      test(
+        'verifies a guest by the hash of its secret',
+        withStores(async ({ guests }) => {
+          await guests.create({ id: 'g1', secretHash: 's', at: at(0) })
+          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: true })
+          expect(await guests.verify('g1', 'x')).toEqual({ ok: true, value: false })
+          await guests.delete('g1')
+          expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: false })
+        }),
+      )
+
+      test(
+        'counts under every key and counts nothing once one key reached the limit',
+        withStores(async ({ guests }) => {
+          const day = '2026-12-05'
+          expect(await guests.count(['g:1', 'f:a'], day, 2)).toEqual({ ok: true, value: true })
+          expect(await guests.count(['g:2', 'f:a'], day, 2)).toEqual({ ok: true, value: true })
+          // `f:a` is full: `g:3` is not counted either.
+          expect(await guests.count(['g:3', 'f:a'], day, 2)).toEqual({ ok: true, value: false })
+          expect(await guests.count(['g:3'], day, 1)).toEqual({ ok: true, value: true })
+          expect(await guests.count(['g:3'], day, 1)).toEqual({ ok: true, value: false })
+          expect(await guests.count(['f:a'], '2026-12-06', 2)).toEqual({ ok: true, value: true })
+          await guests.forgetCountsBefore('2026-12-06')
+          expect(await guests.count(['f:a', 'g:3'], day, 1)).toEqual({ ok: true, value: true })
+        }),
+      )
+    })
+
+    describe(`OAuthStore on ${name}`, () => {
+      const client = {
+        id: 'c1',
+        name: 'Editor',
+        redirectUris: ['http://127.0.0.1/callback'],
+        secretHash: null,
+        createdAt: at(0),
+      }
+      const request = {
+        id: 'r1',
+        clientId: 'c1',
+        redirectUri: 'http://127.0.0.1:4000/callback',
+        codeChallenge: 'challenge',
+        rights: ['hub'],
+        state: 'xyz',
+        expiresAt: at(10),
+      }
+      const grant = { clientId: 'c1', personId: 'p1', rights: ['hub'] }
+
+      test(
+        'registers a client and redeems an approved code once',
+        withStores(async ({ people, oauth }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await oauth.register(client)
+          expect(await oauth.client('c1')).toEqual({ ok: true, value: client })
+          await oauth.request(request)
+          expect(await oauth.pending('r1', at(1))).toEqual({ ok: true, value: request })
+          expect(await oauth.pending('r1', at(10))).toEqual({ ok: true, value: null })
+          expect(await oauth.approve('r1', 'p1', 'code', at(1))).toEqual({ ok: true, value: true })
+          expect(await oauth.approve('r1', 'p1', 'code2', at(1))).toEqual({
+            ok: true,
+            value: false,
+          })
+          expect(await oauth.pending('r1', at(1))).toEqual({ ok: true, value: null })
+          expect(await oauth.redeem('code', at(2))).toEqual({
+            ok: true,
+            value: { ...request, personId: 'p1' },
+          })
+          expect(await oauth.redeem('code', at(2))).toEqual({ ok: true, value: null })
+        }),
+      )
+
+      test(
+        'does not redeem an expired code, nor a denied request',
+        withStores(async ({ people, oauth }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await oauth.register(client)
+          await oauth.request(request)
+          await oauth.approve('r1', 'p1', 'code', at(1))
+          expect(await oauth.redeem('code', at(11))).toEqual({ ok: true, value: null })
+          await oauth.request({ ...request, id: 'r2' })
+          await oauth.deny('r2')
+          expect(await oauth.approve('r2', 'p1', 'code2', at(1))).toEqual({
+            ok: true,
+            value: false,
+          })
+        }),
+      )
+
+      test(
+        'rotates a refresh token, and revokes the family when one is used twice',
+        withStores(async ({ people, oauth }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await oauth.register(client)
+          await oauth.issue({
+            family: 'f1',
+            grant,
+            accessHash: 'a1',
+            accessExpiresAt: at(10),
+            refreshHash: 'r1',
+            refreshExpiresAt: at(50),
+          })
+          expect(await oauth.access('a1', at(5))).toEqual({ ok: true, value: grant })
+          expect(await oauth.access('a1', at(10))).toEqual({ ok: true, value: null })
+          expect(await oauth.access('r1', at(5))).toEqual({ ok: true, value: null })
+          expect(await oauth.refresh('r1', at(5))).toEqual({
+            ok: true,
+            value: { kind: 'rotated', grant: { ...grant, family: 'f1' } },
+          })
+          expect(await oauth.access('a1', at(5))).toEqual({ ok: true, value: null })
+          await oauth.issue({
+            family: 'f1',
+            grant,
+            accessHash: 'a2',
+            accessExpiresAt: at(15),
+            refreshHash: 'r2',
+            refreshExpiresAt: at(50),
+          })
+          expect(await oauth.refresh('r1', at(6))).toEqual({ ok: true, value: { kind: 'reused' } })
+          expect(await oauth.access('a2', at(6))).toEqual({ ok: true, value: null })
+          expect(await oauth.refresh('r2', at(6))).toEqual({ ok: true, value: { kind: 'unknown' } })
+        }),
+      )
+
+      test(
+        'revokes the family of a token',
+        withStores(async ({ people, oauth }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await oauth.register(client)
+          await oauth.issue({
+            family: 'f1',
+            grant,
+            accessHash: 'a1',
+            accessExpiresAt: at(10),
+            refreshHash: 'r1',
+            refreshExpiresAt: at(50),
+          })
+          await oauth.revoke('r1')
+          expect(await oauth.access('a1', at(5))).toEqual({ ok: true, value: null })
+          expect(await oauth.refresh('r1', at(5))).toEqual({ ok: true, value: { kind: 'unknown' } })
+          expect(await oauth.revoke('nothing')).toEqual({ ok: true, value: undefined })
+        }),
+      )
+    })
+
+    describe(`stores on ${name}`, () => {
+      test('fail with StorageUnavailable when the database is gone', async () => {
+        const { stores, close } = await open()
+        await close()
+        const result = await stores.people.get('p1')
+        expect(result.ok ? undefined : result.failure._tag).toBe('StorageUnavailable')
+      })
+    })
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sign-in methods
+
+/** A browser that keeps the cookies the hub sets, as a person's browser does. */
+export type Browser = {
+  /** Sends `request` with the browser's cookies and keeps the cookies of the answer. */
+  fetch(request: Request): Promise<Response>
+  /** The browser's cookies, as a `Cookie` header. */
+  cookie(): string
+}
+
+/** What a sign-in method's test gives the conformance suite. */
+export type SignInDriver = {
+  readonly method: SignInMethod
+  /**
+   * Proves `who` (`ada` or `bob`, two people of the method's fake provider) in `browser`, through
+   * `hub`, the hub's sign-in routes; returns the last answer of the flow.
+   */
+  signIn(hub: HubRoutes, browser: Browser, who: 'ada' | 'bob'): Promise<Response>
+  /** Runs the flow of `ada` with a proof the method must refuse. */
+  failedSignIn(hub: HubRoutes, browser: Browser): Promise<Response>
+}
+
+/** The routes of a hub using the method, and who its requests act as. */
+export type HubRoutes = {
+  readonly fetch: (request: Request) => Promise<Response>
+  /** The person the browser's session signs in, or `null`. */
+  readonly personOf: (browser: Browser) => Promise<string | null>
+  /** Asks, from the browser's session, to link the method's next sign-in to its person. */
+  readonly startLink: (browser: Browser) => Promise<void>
+  readonly countPeople: () => Promise<number>
+}
+
+/**
+ * Runs the behavior every `SignInMethod` promises. `open` builds a fresh hub with only the
+ * method under test, the browser that uses it, and the method's driver.
+ */
+export function signInMethodConformance(
+  name: string,
+  open: () => Promise<{ hub: HubRoutes; browser: () => Browser; driver: SignInDriver }>,
+): void {
+  describe(`SignInMethod ${name}`, () => {
+    test('signs a new person in, then the same person again', async () => {
+      const { hub, browser, driver } = await open()
+      const first = browser()
+      await driver.signIn(hub, first, 'ada')
+      const ada = await hub.personOf(first)
+      expect(ada).not.toBeNull()
+      const second = browser()
+      await driver.signIn(hub, second, 'ada')
+      expect(await hub.personOf(second)).toBe(ada)
+      expect(await hub.countPeople()).toBe(1)
+    })
+
+    test('signs two identities in as two people', async () => {
+      const { hub, browser, driver } = await open()
+      const a = browser()
+      const b = browser()
+      await driver.signIn(hub, a, 'ada')
+      await driver.signIn(hub, b, 'bob')
+      expect(await hub.personOf(b)).not.toBe(await hub.personOf(a))
+      expect(await hub.countPeople()).toBe(2)
+    })
+
+    test('refuses a failed proof: no session, no person', async () => {
+      const { hub, browser, driver } = await open()
+      const b = browser()
+      await driver.failedSignIn(hub, b)
+      expect(await hub.personOf(b)).toBeNull()
+      expect(await hub.countPeople()).toBe(0)
+    })
+
+    test('links its identity to the signed-in person only when they ask', async () => {
+      const { hub, browser, driver } = await open()
+      const b = browser()
+      await driver.signIn(hub, b, 'bob')
+      const bob = await hub.personOf(b)
+      // Bob links Ada's identity of the provider, as one person holding two accounts would.
+      await hub.startLink(b)
+      await driver.signIn(hub, b, 'ada')
+      expect(await hub.personOf(b)).toBe(bob)
+      const other = browser()
+      await driver.signIn(hub, other, 'ada')
+      expect(await hub.personOf(other)).toBe(bob)
+      expect(await hub.countPeople()).toBe(1)
+    })
+
+    test('refuses to link an identity that belongs to someone else', async () => {
+      const { hub, browser, driver } = await open()
+      const a = browser()
+      await driver.signIn(hub, a, 'ada')
+      const ada = await hub.personOf(a)
+      const b = browser()
+      await driver.signIn(hub, b, 'bob')
+      const bob = await hub.personOf(b)
+      await hub.startLink(b)
+      await driver.signIn(hub, b, 'ada')
+      expect(await hub.personOf(b)).toBe(bob)
+      const again = browser()
+      await driver.signIn(hub, again, 'ada')
+      expect(await hub.personOf(again)).toBe(ada)
+    })
+  })
+}
