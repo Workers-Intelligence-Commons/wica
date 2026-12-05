@@ -1,0 +1,27 @@
+# Architecture decisions
+
+Each record in this folder holds one decision about the Wica applications, which are the deployments of the hub, the mobile application, the desktop application and the command line. The agent harness they build on lives in its own repository, WIC Agent SDK, whose design is in that repository's `specs/architecture.md`.
+
+When a decision changes, a new record replaces it, and the old record is marked as replaced instead of being edited.
+
+| Record                                           | Decision                                                                                  |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| [0001](0001-agent-sdk-in-its-own-repository.md)  | The agent harness lives in its own repository                                             |
+| [0002](0002-the-hub-is-the-only-host.md)         | The hub is the only host, and other machines are clients and hands                        |
+| [0003](0003-single-person-hub.md)                | A hub can run for a single person                                                         |
+| [0004](0004-ownership-and-visibility.md)         | Every resource has an owner and a visibility                                              |
+| [0005](0005-hierarchical-quotas.md)              | Usage quotas are hierarchical caps                                                        |
+| [0006](0006-environments-are-hub-managed-mcp.md) | Environments are MCP servers the hub manages                                              |
+| [0007](0007-agents-timers-notifications.md)      | Agents, timers and notifications belong to the hub                                        |
+| [0008](0008-hub-api-and-client.md)               | The hub has one public API and one published client                                       |
+| [0009](0009-storage-parity.md)                   | Postgres and SQLite storage are kept equal by tests                                       |
+| [0010](0010-modules-ports-adapters.md)           | The hub is made of modules with ports and adapters                                        |
+| [0011](0011-log-based-sync.md)                   | The hub syncs clients from numbered logs it owns                                          |
+| [0012](0012-environment-machines.md)             | A machine pairs with a hub, proves itself with a key and decides what it runs             |
+| [0013](0013-secrets.md)                          | The hub uses secrets without showing them                                                 |
+| [0014](0014-agents-only.md)                      | The hub shows agents and loose threads, not conversations                                 |
+| [0015](0015-official-instance.md)                | Contributing to the commons exists only on the official instance                          |
+| [0016](0016-authentication.md)                   | Authentication is a module of adapters, and the hub is its clients' OAuth server          |
+| [0017](0017-protocols-at-the-edge.md)            | Editors reach agents through ACP in the command line, and other tools through the Hub MCP |
+| [0018](0018-packages-and-thin-applications.md)   | Everything is a package, and applications only compose packages                           |
+| [0019](0019-tooling-like-the-sdk.md)             | Wica uses the same tools as the SDK: Bun, oxlint and oxfmt                                |

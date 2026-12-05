@@ -1,0 +1,21 @@
+# 0005. Usage quotas are hierarchical caps
+
+Status: accepted, 2026-12-05
+
+## Context
+
+An organization's usage must be shared among its members, for example a member limited to 25% of their organization's usage.
+
+`apps/hub/src/server/credits.ts` prices requests and defines allowances, but nothing calls it yet.
+
+## Decision
+
+Quotas form a tree whose levels are instance, then organization, then member, with room for more levels. Each level has a cap, as an absolute amount or as a share of its parent. Shares are caps, not reservations, so the shares of members may add up to more than their parent. Every usage counts at every level above it. A model call passes only if every level has room.
+
+The hub enforces quotas by wrapping the model adapter it gives the harness. Before a call, the wrapper checks every level. After the call, the wrapper records at every level the usage that the adapter reports. So the harness sees a model that sometimes fails with a quota failure.
+
+## Consequences
+
+The harness knows nothing about quotas.
+
+A level whose members have spent their caps can stay below its own cap.
