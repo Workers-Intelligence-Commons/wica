@@ -5,13 +5,19 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
+    "build": "bun build src/main.ts --target=node --outdir=dist",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
+    "@workers-intelligence-commons/model-compat": "workspace:*",
     "@workers-intelligence-commons/wica-hub": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
-    "postgres": "4.2.0"
+    "postgres": "4.2.0",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1"
   }
 }

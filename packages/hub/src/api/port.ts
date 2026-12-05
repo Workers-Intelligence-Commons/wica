@@ -1,0 +1,34 @@
+// The public API of the hub (ADR 0008): every action as JSON over HTTP, and every stream read from
+// a position, over HTTP or a WebSocket. Its protocol lives in the published client
+// (`@workers-intelligence-commons/wica-hub-client/api`); this file names what the API needs from
+// the rest of the hub, which the composition root gives it.
+
+import type { UpgradeWebSocket } from 'hono/ws'
+import type { Agents } from '../agents/port.ts'
+import type { Authenticator } from '../auth/port.ts'
+import type { ServerSocket, StreamRights, SyncLog } from '../sync/port.ts'
+
+/** The server side of one stream's socket, as the sync module serves it. */
+export type StreamConnection = { receive(text: string): void; closed(): void }
+
+/** Serves streams to sockets whose viewer is already authenticated: the sync module's server. */
+export interface StreamServer {
+  accept(viewer: string, stream: string, socket: ServerSocket): StreamConnection
+}
+
+export type ApiOptions = {
+  readonly authenticator: Authenticator
+  readonly agents: Agents
+  /** The streams' log, which HTTP reads use. */
+  readonly log: SyncLog
+  /** Who may read which stream; the same rights the stream server checks. */
+  readonly rights: StreamRights
+  /** Absent, the API serves streams over HTTP only. */
+  readonly sockets?: {
+    readonly server: StreamServer
+    /** The platform's WebSocket upgrade, which the composition root chooses. */
+    readonly upgradeWebSocket: UpgradeWebSocket
+  }
+  /** The path of the agents' webhook addresses, joined to the hub's origin with the token. */
+  readonly webhookPath?: (token: string) => string
+}

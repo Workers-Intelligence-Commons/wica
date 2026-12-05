@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./platform/*": "./src/platform/*.ts"
+    "./platform/*": "./src/platform/*.ts",
+    "./migrations/*": "./migrations/*"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
@@ -19,6 +20,7 @@
     "@modelcontextprotocol/server": "2.4.0",
     "@workers-intelligence-commons/harness": "workspace:*",
     "@workers-intelligence-commons/lineage": "workspace:*",
+    "@workers-intelligence-commons/model-compat": "workspace:*",
     "@workers-intelligence-commons/model-pi": "workspace:*",
     "@workers-intelligence-commons/question-tools": "workspace:*",
     "@workers-intelligence-commons/wica-hub-client": "workspace:*",

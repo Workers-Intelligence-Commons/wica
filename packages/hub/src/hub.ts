@@ -1,7 +1,14 @@
 import type { Server } from '@modelcontextprotocol/server'
 import { Hono } from 'hono'
+import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agents } from './agents/port.ts'
 import { agentsRoutes } from './agents/routes.ts'
+import type { StreamServer } from './api/port.ts'
+import { agentStreamRights } from './api/rights.ts'
+import { apiRoutes } from './api/routes.ts'
+import { hubMcpRoutes } from './hubmcp/routes.ts'
+import { type PeopleOptions, peopleRoutes } from './people.ts'
+import type { SyncLog } from './sync/port.ts'
 import type { AuthStores } from './auth/port.ts'
 import type { AuthPages } from './auth/pages.ts'
 import { type AuthMode, authentication } from './auth/routes.ts'
@@ -39,16 +46,50 @@ export type HubOptions = {
   readonly now: () => Date
   /** Absent, the hub serves no machine endpoint. */
   readonly machines?: MachinesOptions
-  /** Absent, the hub serves no agent endpoint, such as the agents' webhook addresses. */
-  readonly agents?: { readonly agents: Agents; readonly newId: () => string }
+  /**
+   * Absent, the hub serves no agent endpoint: neither the agents' webhook addresses, nor the
+   * public API under `/api`, nor the Hub MCP at `/mcp`.
+   */
+  readonly agents?: {
+    readonly agents: Agents
+    readonly newId: () => string
+    /** The streams' log, which the API and the Hub MCP read. */
+    readonly log: SyncLog
+    /** Absent, the API serves streams over HTTP only. */
+    readonly sockets?: {
+      readonly server: StreamServer
+      readonly upgradeWebSocket: UpgradeWebSocket
+    }
+  }
+  /**
+   * Where each person's agents live when they live apart from this hub, which then authenticates
+   * the agent endpoints' requests and forwards them there. Used only without `agents`.
+   */
+  readonly people?: PeopleOptions
 }
 
 /** Builds the hub's HTTP server from the adapters a platform chose. */
-export function createHub({ ports, auth, now, machines, agents }: HubOptions): Hono {
-  const { routes } = authentication({ stores: ports.auth, now, ...auth })
+export function createHub({ ports, auth, now, machines, agents, people }: HubOptions): Hono {
+  const { routes, authenticator } = authentication({ stores: ports.auth, now, ...auth })
   const app = new Hono().route('/health', healthRoutes(ports.health, now))
   if (machines) app.route('/machines', machinesRoutes({ ...machines, store: ports.machines, now }))
-  if (agents) app.route('/agents', agentsRoutes(agents.agents, agents.newId))
+  if (agents) {
+    app.route('/agents', agentsRoutes(agents.agents, agents.newId))
+    const { log, sockets } = agents
+    app.route(
+      '/api',
+      apiRoutes({
+        authenticator,
+        agents: agents.agents,
+        log,
+        rights: agentStreamRights(agents.agents),
+        ...(sockets ? { sockets } : {}),
+      }),
+    )
+    app.route('/mcp', hubMcpRoutes({ authenticator, agents: agents.agents, log, now }))
+  } else if (people) {
+    app.route('/', peopleRoutes(authenticator, people))
+  }
   return app.route('/', routes)
 }
 
