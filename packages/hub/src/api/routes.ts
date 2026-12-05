@@ -8,11 +8,13 @@ import {
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AgentFailure } from '../agents/port.ts'
+import type { Contribution } from '../consent/port.ts'
 import { within } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 import {
   readAnswer,
   readCap,
+  readConsent,
   readContributor,
   readDecision,
   readMemory,
@@ -77,6 +79,13 @@ async function answer<A>(
 }
 const nothing = () => undefined
 
+/** A contribution mark as the API shows it. */
+const contributionView = (mark: Contribution) => ({
+  conversationId: mark.conversationId,
+  version: mark.version,
+  contributedAt: mark.contributedAt.toISOString(),
+})
+
 /** The owner of a person's secrets. */
 const owner = (person: string) => ({ kind: 'person' as const, id: person })
 
@@ -134,8 +143,8 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
   app.post('/agents/:id/messages', async (c) => {
     const message = readSend(await body(c))
     if (message === null) return refuse(c, 'InvalidRequest')
-    const { parts, reasoning } = message
-    return answer(c, agents.send(c.var.person, c.req.param('id'), parts, reasoning), nothing)
+    const { parts, reasoning, id } = message
+    return answer(c, agents.send(c.var.person, c.req.param('id'), parts, reasoning, id), nothing)
   })
   app.post('/agents/:id/decisions', async (c) => {
     const decision = readDecision(await body(c))
@@ -269,6 +278,63 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
     return removed.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
   })
 
+  // The association's texts, which every account of the official instance accepts (ADR 0015).
+  app.get('/settings/consents', async (c) => {
+    if (!consents) return c.json({ texts: [] })
+    const pending = await consents.pending(c.var.person)
+    return pending.ok ? c.json({ texts: pending.value }) : refuse(c, 'StorageUnavailable')
+  })
+  app.put('/settings/consents/:id', async (c) => {
+    const read = readConsent(await body(c))
+    if (read === null) return refuse(c, 'InvalidRequest')
+    if (!consents) return refuse(c, 'NotOffered')
+    const accepted = await consents.accept(
+      c.var.person,
+      c.req.param('id'),
+      read.version,
+      options.now(),
+    )
+    if (accepted.ok) return c.body(null, 204)
+    switch (accepted.failure._tag) {
+      case 'OutdatedVersion':
+        return refuse(c, 'OutdatedVersion', 'The text changed: read it again.')
+      case 'StorageUnavailable':
+        return refuse(c, 'StorageUnavailable')
+      default:
+        return refuse(c, 'NotOffered')
+    }
+  })
+
+  // A person who contributes gives a conversation, an agent's or a loose thread's, to the commons.
+  app.put('/agents/:id/contribution', async (c) => {
+    const id = c.req.param('id')
+    const agent = await agents.get(c.var.person, id)
+    if (!agent.ok) return refusal(c, agent.failure)
+    if (!consents) return refuse(c, 'NotOffered')
+    const marked = await consents.markContributed(id, c.var.person, options.now())
+    if (marked.ok) return c.json(contributionView(marked.value))
+    switch (marked.failure._tag) {
+      case 'StorageUnavailable':
+        return refuse(c, 'StorageUnavailable')
+      case 'NotContributor':
+        return refuse(c, 'Forbidden', 'Turn contributing on first.')
+      default:
+        return refuse(c, 'NotOffered')
+    }
+  })
+  app.get('/agents/:id/contribution', async (c) => {
+    const id = c.req.param('id')
+    const agent = await agents.get(c.var.person, id)
+    if (!agent.ok) return refusal(c, agent.failure)
+    if (!consents) return refuse(c, 'NotOffered')
+    const mark = await consents.contribution(id)
+    if (mark.ok) return c.json(mark.value === null ? null : contributionView(mark.value))
+    return refuse(
+      c,
+      mark.failure._tag === 'StorageUnavailable' ? 'StorageUnavailable' : 'NotOffered',
+    )
+  })
+
   // The contributor setting exists only on the official instance (ADR 0015).
   const contributor = async (person: string) =>
     consents
@@ -330,15 +396,33 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
       const person = c.var.person
       const refused = await mayRead(c, person, stream)
       if (refused) return refused
+      // The socket stays open long after its request: each check of the rights authenticates the
+      // request again, so a revoked key, a closed session or a deactivated person stops reading.
+      const upgrade = c.req.raw
+      const credential = async () => {
+        const found = await authenticator.authenticate(upgrade)
+        if (!found.ok) return null
+        const principal = found.value
+        return (
+          principal?.kind === 'person' &&
+          principal.personId === person &&
+          within([AGENTS_RIGHT], principal.rights)
+        )
+      }
       return sockets.upgradeWebSocket(() => {
         let connection: StreamConnection | null = null
         return {
           onOpen: (_event, ws) => {
-            connection = sockets.server.accept(person, stream, {
-              send: (text) => ws.send(text),
-              bufferedAmount: () => buffered(ws.raw),
-              close: () => ws.close(),
-            })
+            connection = sockets.server.accept(
+              person,
+              stream,
+              {
+                send: (text) => ws.send(text),
+                bufferedAmount: () => buffered(ws.raw),
+                close: () => ws.close(),
+              },
+              credential,
+            )
           },
           onMessage: (event) => {
             if (typeof event.data === 'string') connection?.receive(event.data)

@@ -30,4 +30,10 @@ export {
   type WireHandlers,
   WireTransport,
 } from './wire.ts'
-export { FAILURE_META, MACHINE_TOOLS } from './tools.ts'
+export {
+  FAILURE_META,
+  MACHINE_TOOLS,
+  type ProcessTask,
+  startedTaskId,
+  type TaskStatus,
+} from './tools.ts'

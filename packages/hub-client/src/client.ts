@@ -10,6 +10,9 @@ import {
   type ApiErrorTag,
   apiPaths,
   type Cap,
+  type ConsentBody,
+  type ConsentTextView,
+  type ContributionView,
   type ContributorBody,
   type ContributorView,
   type ConversationEntry,
@@ -77,6 +80,19 @@ export type Session =
   | { readonly kind: 'guest'; readonly guestId: string }
 
 const none = async () => undefined
+
+/**
+ * The identifier of a message the person sends: a hash of its agent, its content and a nonce, so
+ * two sends of the same text stay two messages, and a send repeated keeps its identifier.
+ */
+async function actionId(agentId: string, body: SendBody, random: () => number): Promise<string> {
+  const nonce = Array.from({ length: 4 }, () => Math.floor(random() * 2 ** 32).toString(36))
+  const content = JSON.stringify([agentId, body.parts, body.reasoning ?? null, nonce])
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
+  return [...new Uint8Array(digest).slice(0, 16)]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+}
 
 export type HubClient = ReturnType<typeof createHubClient>
 
@@ -249,7 +265,18 @@ export function createHubClient(options: HubClientOptions) {
     children: (agentId: string) => call<{ agents: AgentView[] }>('GET', apiPaths.children(agentId)),
 
     // The conversation
-    send: (agentId: string, body: SendBody) => call('POST', apiPaths.messages(agentId), body, none),
+    /**
+     * Sends a message under an identifier computed from it, unless the body names one, and sends
+     * it again once if the network failed: the hub delivers it once either way.
+     */
+    async send(agentId: string, body: SendBody): ClientResult<{ readonly id: string }> {
+      const id = body.id ?? (await actionId(agentId, body, random))
+      const named = { ...body, id }
+      let sent = await call('POST', apiPaths.messages(agentId), named, none)
+      if (!sent.ok && sent.failure._tag === 'NetworkFailed')
+        sent = await call('POST', apiPaths.messages(agentId), named, none)
+      return sent.ok ? ok({ id }) : sent
+    },
     decide: (agentId: string, body: DecisionBody) =>
       call('POST', apiPaths.decisions(agentId), body, none),
     answer: (agentId: string, body: AnswerBody) =>
@@ -295,6 +322,15 @@ export function createHubClient(options: HubClientOptions) {
     removeSecret: (name: string) => call('DELETE', apiPaths.secret(name), undefined, none),
     contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
     setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),
+    /** The association's texts to accept before going on, on the official instance only. */
+    pendingConsents: () => call<{ texts: ConsentTextView[] }>('GET', apiPaths.consents()),
+    acceptConsent: (consentId: string, body: ConsentBody) =>
+      call('PUT', apiPaths.consent(consentId), body, none),
+    /** Gives the conversation of an agent or a loose thread to the commons. */
+    contribute: (agentId: string) =>
+      call<ContributionView>('PUT', apiPaths.contribution(agentId), undefined),
+    contribution: (agentId: string) =>
+      call<ContributionView | null>('GET', apiPaths.contribution(agentId)),
 
     /** Reads a stream from a position over HTTP, for a client that follows no socket. */
     read: (name: string, after: number | null) =>

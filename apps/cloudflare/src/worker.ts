@@ -12,6 +12,7 @@ import {
 } from '@workers-intelligence-commons/wica-hub/platform/cloudflare'
 import {
   channelsSetting,
+  embeddingsSetting,
   instanceSetting,
   masterKeySetting,
   pricesSetting,
@@ -130,6 +131,7 @@ export class PersonObject {
     const env = this.#env
     const settings = settingsOf(env)
     const masterKey = masterKeySetting(settings)
+    const embeddings = embeddingsSetting(settings)
     return personAgents({
       hubDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
@@ -144,6 +146,7 @@ export class PersonObject {
       prices: pricesSetting(settings),
       channels: channelsSetting(settings, now),
       ...(masterKey ? { masterKey } : {}),
+      ...(embeddings ? { embeddings } : {}),
       instance: instanceSetting(settings),
       now,
       background: (work) => this.#state.waitUntil(work),

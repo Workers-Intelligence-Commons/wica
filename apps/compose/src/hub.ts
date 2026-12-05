@@ -27,6 +27,7 @@ import {
 import { createSecrets } from '@workers-intelligence-commons/wica-hub/platform/secrets'
 import {
   channelsSetting,
+  embeddingsSetting,
   instanceSetting,
   masterKeySetting,
   pricesSetting,
@@ -147,6 +148,7 @@ export async function composeHub(
   ]
   const scim = scimSetting(settings)
   const masterKey = masterKeySetting(settings)
+  const embeddings = embeddingsSetting(settings)
   const hub = assembleHub({
     ports,
     agentsStorage: postgresAgentsStorage(db, wake),
@@ -162,6 +164,7 @@ export async function composeHub(
       routes: { suites: webSuites, suite: machineSuite(settings) },
     },
     channels: channelsSetting(settings, now),
+    ...(embeddings ? { embeddings } : {}),
     ...(masterKey ? { secrets: createSecrets({ store: ports.secrets, masterKey, now }) } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),
   })

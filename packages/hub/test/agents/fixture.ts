@@ -1,4 +1,4 @@
-import type { Item, ToolsPort } from '@workers-intelligence-commons/harness'
+import type { Item, PromiseJournal, ToolsPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { createAgents } from '../../src/agents/agents.ts'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
@@ -33,6 +33,8 @@ export async function agentsFixture(options: {
   readonly wakeLimit?: number
   /** The organizations each person is a member of. */
   readonly memberships?: Readonly<Record<string, readonly string[]>>
+  /** Wraps the journal, for instance to make it fail. */
+  readonly journal?: (journal: PromiseJournal) => PromiseJournal
 }) {
   const { db, close } = await databases.sqlite()
   const store = sqliteAgentStore(db, sqliteSyncLog)
@@ -50,7 +52,7 @@ export async function agentsFixture(options: {
   let ids = 0
   const agents = createAgents({
     store,
-    journal,
+    journal: options.journal ? options.journal(journal) : journal,
     model: () => model,
     toolSources: options.toolSources ?? (() => []),
     channels: [channel],

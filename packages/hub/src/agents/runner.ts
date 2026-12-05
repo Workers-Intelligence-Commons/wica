@@ -112,6 +112,8 @@ export function createRunner(deps: RunnerDeps): Runner {
   const maxSteps = deps.maxSteps ?? 200
   const running = new Map<string, AbortController>()
   const draining = new Set<string>()
+  /** The queued wake-ups already counted against their daily limit, by agent and position. */
+  const charged = new Set<string>()
 
   const lease = () => new Date(deps.now().getTime() + leaseMs)
 
@@ -396,7 +398,9 @@ export function createRunner(deps: RunnerDeps): Runner {
       if (!queue.ok) return 'blocked'
       const next = queue.value[0]
       if (next === undefined) return 'idle'
-      if (countsAsWake(next) && deps.quotas !== undefined) {
+      // A wake-up whose turn failed stays queued and runs again: it is counted once.
+      const counted = `${agentId}:${next.seq}`
+      if (countsAsWake(next) && deps.quotas !== undefined && !charged.has(counted)) {
         const taken = await deps.quotas.takeWake(await budgetPath(deps.store, agent), deps.now())
         if (!taken.ok) {
           if (taken.failure._tag !== 'WakeLimitReached') return 'blocked'
@@ -408,8 +412,10 @@ export function createRunner(deps: RunnerDeps): Runner {
           )
           continue
         }
+        charged.add(counted)
       }
       if (!(await turn(agent, next))) return 'blocked'
+      charged.delete(counted)
     }
   }
 

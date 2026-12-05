@@ -146,6 +146,14 @@ export type ContributorView =
   | { readonly shown: false }
   | { readonly shown: true; readonly on: boolean; readonly text: ConsentTextView }
 
+/** A conversation given to the commons, under a version of the contributor text (ADR 0015). */
+export type ContributionView = {
+  readonly conversationId: string
+  readonly version: string
+  /** An ISO 8601 date. */
+  readonly contributedAt: string
+}
+
 /** A way to sign in that the hub's operator turned on (ADR 0016). */
 export type SignInMethodView = {
   readonly id: string
@@ -201,7 +209,16 @@ export type NewAgentBody = {
 /** What can change on an agent; absent fields stay as they are. */
 export type AgentPatchBody = { readonly name?: string; readonly stopped?: boolean }
 
-export type SendBody = { readonly parts: readonly Part[]; readonly reasoning?: ReasoningLevel }
+export type SendBody = {
+  readonly parts: readonly Part[]
+  readonly reasoning?: ReasoningLevel
+  /**
+   * The action's identifier, computed by the client from the message: the hub delivers a message
+   * sent again under the same identifier once, and writes it on the item, in the `wake` metadata,
+   * so the client recognizes its message when it comes back through the stream (ADR 0011).
+   */
+  readonly id?: string
+}
 
 export type DecisionBody = {
   readonly callId: string
@@ -224,6 +241,9 @@ export type ThreadBody = { readonly title: string }
 
 /** A secret's value, which the hub encrypts and never sends back. */
 export type SecretBody = { readonly value: string }
+
+/** Accepts a text of the association, in the version the person read. */
+export type ConsentBody = { readonly version: string }
 
 /** Turns contributing on, with the version of the text the person read, or off. */
 export type ContributorBody =
@@ -289,6 +309,10 @@ export const apiPaths = {
   secrets: () => `${API_PREFIX}/settings/secrets`,
   secret: (name: string) => `${API_PREFIX}/settings/secrets/${segment(name)}`,
   contributor: () => `${API_PREFIX}/settings/contributor`,
+  /** The association's texts the person has not accepted in their current version. */
+  consents: () => `${API_PREFIX}/settings/consents`,
+  consent: (consentId: string) => `${API_PREFIX}/settings/consents/${segment(consentId)}`,
+  contribution: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/contribution`,
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
   signInMethods: () => '/auth/methods',

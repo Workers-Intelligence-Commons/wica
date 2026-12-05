@@ -123,3 +123,34 @@ export const MACHINE_TOOLS = [
 
 /** The failure's tag travels in `_meta`, so that the hub tells failures apart without reading text. */
 export const FAILURE_META = 'wica/failure'
+
+/** The states of an MCP task that a process can be in. */
+export type TaskStatus = 'working' | 'completed' | 'failed' | 'cancelled'
+
+/** A process the machine runs as a task: what `start_process` answers, as JSON text. */
+export type ProcessTask = {
+  readonly taskId: string
+  readonly command: string
+  readonly cwd: string
+  readonly status: TaskStatus
+  readonly exitCode: number | null
+}
+
+/**
+ * The task identifier in the result of `start_process`, or `null` when the result is a failure or
+ * holds no task.
+ */
+export function startedTaskId(result: {
+  readonly content: readonly unknown[]
+  readonly isError?: boolean
+}): string | null {
+  if (result.isError) return null
+  const first = result.content[0] as { type?: unknown; text?: unknown } | undefined
+  if (first?.type !== 'text' || typeof first.text !== 'string') return null
+  try {
+    const task = JSON.parse(first.text) as Partial<ProcessTask>
+    return typeof task.taskId === 'string' ? task.taskId : null
+  } catch {
+    return null
+  }
+}

@@ -31,18 +31,25 @@ async function passwordSignIn(browser: { fetch(r: Request): Promise<Response> },
   )
 }
 
-signInMethodConformance('accounts (password, on SQLite)', async () => {
-  const { db } = await databases.sqlite()
-  const method = accountsSignIn({ database: sqliteAccountsDatabase(db), secret, hubUrl: HUB })
-  const { hub, fetch } = await testHub([method])
-  const driver: SignInDriver = {
-    method,
-    signIn: (_hub, browser, who) => passwordSignIn(browser, who),
-    failedSignIn: (_hub, browser) =>
-      browser.fetch(json('/sign-in/email', { email: email('ada'), password: 'wrong-password' })),
-  }
-  return { hub, browser: () => browserOf({ 'hub.test': fetch }), driver }
-})
+/** The accounts' database on each dialect the hub runs (ADR 0009). */
+const dialects = {
+  SQLite: async () => sqliteAccountsDatabase((await databases.sqlite()).db),
+  Postgres: async () => postgresAccountsDatabase((await databases.postgres()).db),
+} as const
+
+for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
+  signInMethodConformance(`accounts (password, on ${dialect})`, async () => {
+    const method = accountsSignIn({ database: await accountsDatabase(), secret, hubUrl: HUB })
+    const { hub, fetch } = await testHub([method])
+    const driver: SignInDriver = {
+      method,
+      signIn: (_hub, browser, who) => passwordSignIn(browser, who),
+      failedSignIn: (_hub, browser) =>
+        browser.fetch(json('/sign-in/email', { email: email('ada'), password: 'wrong-password' })),
+    }
+    return { hub, browser: () => browserOf({ 'hub.test': fetch }), driver }
+  })
+}
 
 describe('accounts', () => {
   test('keep their accounts on Postgres too', async () => {
@@ -59,55 +66,57 @@ describe('accounts', () => {
     const session = await browser.fetch(new Request(`${HUB}/auth/session`))
     expect(session.status).toBe(200)
   })
-
-  test('sign a person in with the link sent by email, and confirm addresses', async () => {
-    const sent: EmailMessage[] = []
-    const { db } = await databases.sqlite()
-    const method = accountsSignIn({
-      database: sqliteAccountsDatabase(db),
-      secret,
-      hubUrl: HUB,
-      sendEmail: async (message) => {
-        sent.push(message)
-      },
-    })
-    const { hub, fetch } = await testHub([method])
-    const browser = browserOf({ 'hub.test': fetch })
-    const asked = await browser.fetch(
-      json('/sign-in/magic-link', { email: email('ada'), callbackURL: '/' }),
-    )
-    expect(asked.status).toBe(200)
-    expect(sent.map((m) => m.to)).toEqual([email('ada')])
-    const link = sent[0]?.text.match(/https?:\/\/\S+/)?.[0] ?? ''
-    await browser.fetch(new Request(link))
-    expect(await hub.personOf(browser)).not.toBeNull()
-
-    // With email, a password account signs in only once its address is confirmed.
-    const other = browserOf({ 'hub.test': fetch })
-    await other.fetch(
-      json('/sign-up/email', { email: email('bob'), password: password('bob'), name: 'Bob' }),
-    )
-    expect(await hub.personOf(other)).toBeNull()
-    expect(sent.at(-1)?.subject).toBe('Confirm your email address')
-  })
-
-  test('offer passkeys to a signed-in account', async () => {
-    const { db } = await databases.sqlite()
-    const method = accountsSignIn({ database: sqliteAccountsDatabase(db), secret, hubUrl: HUB })
-    const { fetch } = await testHub([method])
-    const browser = browserOf({ 'hub.test': fetch })
-    await passwordSignIn(browser, 'ada')
-    const options = await browser.fetch(
-      new Request(`${HUB}/auth/methods/accounts/passkey/generate-register-options`),
-    )
-    expect(options.status).toBe(200)
-    const body = (await options.json()) as { challenge?: string; rp?: { name?: string } }
-    expect(body.rp?.name).toBe('Wica')
-    expect(typeof body.challenge).toBe('string')
-    const anonymous = browserOf({ 'hub.test': fetch })
-    const refused = await anonymous.fetch(
-      new Request(`${HUB}/auth/methods/accounts/passkey/generate-register-options`),
-    )
-    expect(refused.status).toBe(401)
-  })
 })
+
+for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
+  describe(`accounts on ${dialect}`, () => {
+    test('sign a person in with the link sent by email, and confirm addresses', async () => {
+      const sent: EmailMessage[] = []
+      const method = accountsSignIn({
+        database: await accountsDatabase(),
+        secret,
+        hubUrl: HUB,
+        sendEmail: async (message) => {
+          sent.push(message)
+        },
+      })
+      const { hub, fetch } = await testHub([method])
+      const browser = browserOf({ 'hub.test': fetch })
+      const asked = await browser.fetch(
+        json('/sign-in/magic-link', { email: email('ada'), callbackURL: '/' }),
+      )
+      expect(asked.status).toBe(200)
+      expect(sent.map((m) => m.to)).toEqual([email('ada')])
+      const link = sent[0]?.text.match(/https?:\/\/\S+/)?.[0] ?? ''
+      await browser.fetch(new Request(link))
+      expect(await hub.personOf(browser)).not.toBeNull()
+
+      // With email, a password account signs in only once its address is confirmed.
+      const other = browserOf({ 'hub.test': fetch })
+      await other.fetch(
+        json('/sign-up/email', { email: email('bob'), password: password('bob'), name: 'Bob' }),
+      )
+      expect(await hub.personOf(other)).toBeNull()
+      expect(sent.at(-1)?.subject).toBe('Confirm your email address')
+    })
+
+    test('offer passkeys to a signed-in account', async () => {
+      const method = accountsSignIn({ database: await accountsDatabase(), secret, hubUrl: HUB })
+      const { fetch } = await testHub([method])
+      const browser = browserOf({ 'hub.test': fetch })
+      await passwordSignIn(browser, 'ada')
+      const options = await browser.fetch(
+        new Request(`${HUB}/auth/methods/accounts/passkey/generate-register-options`),
+      )
+      expect(options.status).toBe(200)
+      const body = (await options.json()) as { challenge?: string; rp?: { name?: string } }
+      expect(body.rp?.name).toBe('Wica')
+      expect(typeof body.challenge).toBe('string')
+      const anonymous = browserOf({ 'hub.test': fetch })
+      const refused = await anonymous.fetch(
+        new Request(`${HUB}/auth/methods/accounts/passkey/generate-register-options`),
+      )
+      expect(refused.status).toBe(401)
+    })
+  })
+}

@@ -101,7 +101,7 @@ export function useConversation(agentId: string): ConversationState {
 /** Sends the person's messages to an agent: text, with the reasoning level the person chose. */
 export function useSend(
   agentId: string,
-): ActionState<void, [text: string, reasoning?: ReasoningLevel]> {
+): ActionState<{ readonly id: string }, [text: string, reasoning?: ReasoningLevel]> {
   const client = useHubClient()
   const send = useCallback(
     (text: string, reasoning?: ReasoningLevel) =>

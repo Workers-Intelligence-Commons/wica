@@ -3,7 +3,8 @@
 // a notification channel by setting them, without changing the code (ADR 0014, 0015, 0016).
 // Every function throws on a malformed setting, naming it, so a misconfigured hub does not start.
 
-import type { NotificationChannel } from '../agents/port.ts'
+import type { Embeddings, NotificationChannel } from '../agents/port.ts'
+import { openAiEmbeddings } from '../agents/adapters/openai-embeddings/embeddings.ts'
 import { ntfyChannel } from '../agents/adapters/ntfy/channel.ts'
 import { webPushChannel } from '../agents/adapters/web-push/channel.ts'
 import {
@@ -136,6 +137,20 @@ export function channelsSetting(settings: Settings, now: () => Date): Notificati
   })
   if (vapid) channels.push(webPushChannel({ vapid, now }))
   return channels
+}
+
+/**
+ * The embeddings that let agents search their history by meaning, over an OpenAI-compatible
+ * `/embeddings` endpoint: `WICA_EMBEDDINGS_URL` and `WICA_EMBEDDINGS_MODEL`, with
+ * `WICA_EMBEDDINGS_API_KEY` if it needs one. Absent, agents search by words only.
+ */
+export function embeddingsSetting(settings: Settings): Embeddings | null {
+  const found = group(
+    settings,
+    { baseUrl: 'WICA_EMBEDDINGS_URL', model: 'WICA_EMBEDDINGS_MODEL' },
+    { apiKey: 'WICA_EMBEDDINGS_API_KEY' },
+  )
+  return found ? openAiEmbeddings(found) : null
 }
 
 const price = (settings: Settings, name: string, fallback: number): number => {

@@ -276,6 +276,30 @@ describe('an agent', () => {
     await fx.close()
   })
 
+  test('counts a wake-up once, however many times its turn fails and runs again', async () => {
+    let failures = 1
+    const fx = await agentsFixture({
+      script: () => reply('ok'),
+      wakeLimit: 1,
+      journal: (journal) => ({
+        ...journal,
+        append: async (...args) => {
+          if (failures-- > 0) throw new Error('the storage is down')
+          return journal.append(...args)
+        },
+      }),
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Watcher' }))
+    value(await fx.agents.mcpNotification(agent.id, 'mail', 'new mail', 'n1'))
+    await fx.settle()
+    expect(fx.model.requests).toHaveLength(0)
+    await fx.agents.drain(agent.id)
+    await fx.settle()
+    expect(fx.model.requests).toHaveLength(1)
+    expect(fx.channel.sent.map((n) => n.title)).not.toContain('Watcher reached its wake-ups')
+    await fx.close()
+  })
+
   test('wakes on a request to its webhook address, as untrusted context', async () => {
     const fx = await agentsFixture({ script: () => reply('noted') })
     const agent = value(await fx.agents.create('ada', { name: 'Hooks' }))

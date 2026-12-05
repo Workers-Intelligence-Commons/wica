@@ -11,6 +11,7 @@ import { Link } from './Link.tsx'
 import { type Route, useRoute } from './navigation.ts'
 import { Agent } from './screens/Agent.tsx'
 import { Consent, Pair } from './screens/Approvals.tsx'
+import { Consents } from './screens/Consents.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { Sidebar } from './screens/Sidebar.tsx'
 import { SignIn } from './screens/SignIn.tsx'
@@ -64,12 +65,14 @@ function Session() {
   const { name } = session.session
   const signOut = () => void client.signOut().then(() => location.assign('/sign-in'))
   return (
-    <div className="shell">
-      <Sidebar route={route} name={name} onSignOut={signOut} />
-      <main className="main">
-        <Page route={route} name={name} onSignOut={signOut} />
-      </main>
-    </div>
+    <Consents>
+      <div className="shell">
+        <Sidebar route={route} name={name} onSignOut={signOut} />
+        <main className="main">
+          <Page route={route} name={name} onSignOut={signOut} />
+        </main>
+      </div>
+    </Consents>
   )
 }
 

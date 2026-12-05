@@ -1,7 +1,8 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { randomBytes, utf8 } from '../src/protocol/bytes.ts'
 import { sealedChannel } from '../src/protocol/channel.ts'
 import type { Frame } from '../src/protocol/frames.ts'
+import { type ProcessTask, startedTaskId } from '../src/protocol/tools.ts'
 import { HEARTBEAT_LOST, Wire } from '../src/protocol/wire.ts'
 
 async function pair() {
@@ -56,4 +57,22 @@ test('a side that stops answering is found by the heartbeat and closed', async (
   await Bun.sleep(150)
   expect(closed).toEqual([HEARTBEAT_LOST])
   b.close()
+})
+
+const text = (value: string) => ({ content: [{ type: 'text', text: value }] })
+
+describe('the answer of start_process', () => {
+  test('gives the hub its task identifier, and nothing for a failure or another text', () => {
+    const task: ProcessTask = {
+      taskId: 't1',
+      command: 'make',
+      cwd: '/work',
+      status: 'working',
+      exitCode: null,
+    }
+    expect(startedTaskId(text(JSON.stringify(task, null, 2)))).toBe('t1')
+    expect(startedTaskId({ ...text(JSON.stringify(task)), isError: true })).toBeNull()
+    expect(startedTaskId(text('not json'))).toBeNull()
+    expect(startedTaskId({ content: [] })).toBeNull()
+  })
 })

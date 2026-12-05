@@ -282,10 +282,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return ok(created.value)
     },
 
-    async send(personId, agentId, parts, reasoning) {
+    async send(personId, agentId, parts, reasoning, actionId) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
-      return wakeAgent(agent.value, personMessage([...parts], reasoning))
+      return wakeAgent(agent.value, personMessage([...parts], reasoning, actionId))
     },
     async decide(personId, agentId, callId, decision) {
       const agent = await owned(personId, agentId)

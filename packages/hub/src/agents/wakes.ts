@@ -6,10 +6,11 @@ import type { QueuedWake, Timer, Wake } from './port.ts'
 
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
-export function personMessage(parts: Part[], reasoning?: ReasoningLevel): Wake {
+export function personMessage(parts: Part[], reasoning?: ReasoningLevel, actionId?: string): Wake {
   return {
-    source: { kind: 'person' },
+    source: { kind: 'person', ...(actionId === undefined ? {} : { actionId }) },
     input: { type: 'message', parts, ...(reasoning ? { reasoning } : {}) },
+    ...(actionId === undefined ? {} : { key: `message:${actionId}` }),
   }
 }
 

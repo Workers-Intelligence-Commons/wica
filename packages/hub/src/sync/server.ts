@@ -53,9 +53,23 @@ export type SyncConnection = {
 }
 
 /** Serves the streams of one hub process to the sockets it accepts. */
+/**
+ * Whether the credential a reader opened its socket with still holds: `false` once it was revoked
+ * or its person deactivated, `null` when that cannot be checked now.
+ */
+export type CredentialCheck = () => Promise<boolean | null>
+
 export type SyncServer = {
-  /** Serves `stream` to `viewer`, already authenticated, over `socket`. */
-  accept(viewer: string, stream: string, socket: ServerSocket): SyncConnection
+  /**
+   * Serves `stream` to `viewer`, already authenticated, over `socket`. With `credential`, each
+   * check of the rights also checks that the credential still holds.
+   */
+  accept(
+    viewer: string,
+    stream: string,
+    socket: ServerSocket,
+    credential?: CredentialCheck,
+  ): SyncConnection
 }
 
 /** The connections of one stream in this process, and its live channels. */
@@ -99,7 +113,12 @@ export function createSyncServer(dependencies: SyncServerDependencies): SyncServ
     streams.delete(stream)
   }
 
-  function accept(viewer: string, stream: string, socket: ServerSocket): SyncConnection {
+  function accept(
+    viewer: string,
+    stream: string,
+    socket: ServerSocket,
+    credential?: CredentialCheck,
+  ): SyncConnection {
     /** The reading the client asked for last; `null` before an open or once closed. */
     let attempt: number | null = null
     /** The last position sent for `attempt`, `null` while a reload is owed. */
@@ -166,10 +185,11 @@ export function createSyncServer(dependencies: SyncServerDependencies): SyncServ
       const current = attempt
       if (current === null) return false
       const result = await rights.canRead(viewer, stream)
+      const holds = credential ? await credential() : true
       if (attempt !== current || stopped) return false
       rightsCheckedAt = timers.now()
-      if (result.ok && result.value) return true
-      closeReading(result.ok ? 'forbidden' : 'unavailable')
+      if (result.ok && result.value && holds === true) return true
+      closeReading(!result.ok || holds === null ? 'unavailable' : 'forbidden')
       return false
     }
 

@@ -25,6 +25,8 @@ export type HubExtras = {
   readonly secrets?: boolean
   /** The hub is this instance, which decides whether it shows the contributor setting. */
   readonly instance?: Instance
+  /** How often an open stream checks its reader's rights again. */
+  readonly rightsRecheckMs?: number
 }
 
 export async function startSinglePersonHub(script: Script, extras: HubExtras = {}) {
@@ -48,6 +50,9 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
     newId: () => `id${++ids}`,
     newToken: () => `token${++ids}`,
     holder: 'test',
+    ...(extras.rightsRecheckMs === undefined
+      ? {}
+      : { sync: { rightsRecheckMs: extras.rightsRecheckMs } }),
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
       pending.add(tracked)

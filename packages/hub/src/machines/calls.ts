@@ -2,22 +2,10 @@
 // on how it was made: an awaited call fails at once, a background call waits for the machine up to
 // its deadline. The hub records which process task belongs to which conversation.
 
+import { startedTaskId } from '@workers-intelligence-commons/wica-machine/protocol'
 import { fail, ok } from '../result.ts'
 import type { MachineLinks } from './links.ts'
 import type { MachineCalls, MachineStore, ToolResult } from './port.ts'
-
-/** The task a successful `start_process` returned, as the machine's tools write it. */
-function startedTask(result: ToolResult): string | null {
-  if (result.isError) return null
-  const first = result.content[0] as { type?: string; text?: string } | undefined
-  if (first?.type !== 'text' || first.text === undefined) return null
-  try {
-    const task = JSON.parse(first.text) as { taskId?: unknown }
-    return typeof task.taskId === 'string' ? task.taskId : null
-  } catch {
-    return null
-  }
-}
 
 export function machineCalls(deps: {
   readonly store: MachineStore
@@ -55,7 +43,7 @@ export function machineCalls(deps: {
       } catch (cause) {
         return fail({ _tag: 'ConnectionLost', machine: call.machine, cause })
       }
-      const taskId = call.tool === 'start_process' ? startedTask(result) : null
+      const taskId = call.tool === 'start_process' ? startedTaskId(result) : null
       const current = await store.machine(id)
       if (taskId !== null && current.ok && current.value?.bootId) {
         // The process runs whether or not this record is written; a failure here only loses which

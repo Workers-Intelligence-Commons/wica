@@ -6,7 +6,7 @@ import type { ModelPort } from '@workers-intelligence-commons/harness'
 import type { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
 import type { AuthMode } from '../auth/routes.ts'
-import type { NotificationChannel } from '../agents/port.ts'
+import type { Embeddings, NotificationChannel } from '../agents/port.ts'
 import { createConsents } from '../consent/consents.ts'
 import type { Instance } from '../consent/port.ts'
 import { createHub, type HubOptions } from '../hub.ts'
@@ -87,6 +87,8 @@ export type PersonAgentsOptions = {
   /** What tokens cost, in the unit the caps count. */
   readonly prices: TokenPrices
   readonly channels?: readonly NotificationChannel[]
+  /** Lets agents search their history by meaning. */
+  readonly embeddings?: Embeddings
   /** Encrypts the data keys of the secrets; absent, the hub keeps no secret. */
   readonly masterKey?: MasterKey
   /** Whether the hub is the official instance, with its texts. */
@@ -119,6 +121,7 @@ export function personAgents(options: PersonAgentsOptions): {
     model: () => options.model,
     quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
     ...(options.channels ? { channels: options.channels } : {}),
+    ...(options.embeddings ? { embeddings: options.embeddings } : {}),
     ...(options.masterKey
       ? { secrets: createSecrets({ store: ports.secrets, masterKey: options.masterKey, now }) }
       : {}),

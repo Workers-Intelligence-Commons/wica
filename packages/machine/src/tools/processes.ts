@@ -4,18 +4,10 @@
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import { fail, ok, type Result } from '../result.ts'
+import type { ProcessTask, TaskStatus } from '../protocol/tools.ts'
 import type { ToolFailure } from './outcome.ts'
 
-/** The states of an MCP task that a process can be in. */
-export type TaskStatus = 'working' | 'completed' | 'failed' | 'cancelled'
-
-export type ProcessTask = {
-  readonly taskId: string
-  readonly command: string
-  readonly cwd: string
-  readonly status: TaskStatus
-  readonly exitCode: number | null
-}
+export type { ProcessTask, TaskStatus }
 
 /** Output read from a position. `from` is later than the position asked when older output was dropped. */
 export type ProcessOutput = {

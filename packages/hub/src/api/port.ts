@@ -15,7 +15,13 @@ export type StreamConnection = { receive(text: string): void; closed(): void }
 
 /** Serves streams to sockets whose viewer is already authenticated: the sync module's server. */
 export interface StreamServer {
-  accept(viewer: string, stream: string, socket: ServerSocket): StreamConnection
+  /** With `credential`, each check of the rights also checks the reader's credential. */
+  accept(
+    viewer: string,
+    stream: string,
+    socket: ServerSocket,
+    credential?: () => Promise<boolean | null>,
+  ): StreamConnection
 }
 
 export type ApiOptions = {
@@ -35,8 +41,11 @@ export type ApiOptions = {
   }
   /** The person's secrets, written and never read back; absent, the API answers `NotOffered`. */
   readonly secrets?: Pick<Secrets, 'list' | 'write' | 'remove'>
-  /** The contributor setting; absent, the hub shows none, as a self-hosted hub. */
-  readonly consents?: Pick<Consents, 'contributor' | 'accept' | 'withdraw'>
+  /**
+   * The association's texts, the contributor setting and the contributions; absent, the hub
+   * shows none, as a self-hosted hub.
+   */
+  readonly consents?: Consents
   /** The path of the agents' webhook addresses, joined to the hub's origin with the token. */
   readonly webhookPath?: (token: string) => string
 }

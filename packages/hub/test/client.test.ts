@@ -106,6 +106,32 @@ describe('the client against a single-person hub', () => {
     expect(later).toEqual({ kind: 'changes', head: all.head, changes: [] })
   })
 
+  test('delivers a message once when its answer was lost and the client sent it again', async () => {
+    const cookie = await hub.launch()
+    let lost = 0
+    const flaky = createHubClient({
+      url: hub.url,
+      fetch: async (request) => {
+        request.headers.set('cookie', cookie)
+        const answer = await fetch(request)
+        // The hub took the first message, but its answer never reached the client.
+        if (request.url.endsWith('/messages') && lost++ === 0) throw new TypeError('network lost')
+        return answer
+      },
+    })
+    const agent = value(await flaky.createAgent({ name: 'Once' }))
+    const sent = value(await flaky.send(agent.id, { parts: [{ type: 'text', text: 'Hi' }] }))
+    expect(lost).toBe(2)
+    await hub.settle()
+    const read = value(await client.read(`conversation:${agent.id}`, null))
+    if (read.kind !== 'reload') throw new Error('no reload')
+    const messages = read.entries
+      .map((e) => (e.value as unknown as ItemRow).item)
+      .filter((item) => item.kind === 'message')
+    expect(messages).toHaveLength(1)
+    expect(messages[0]?.meta).toMatchObject({ wake: { kind: 'person', actionId: sent.id } })
+  })
+
   test('sets timers, memory and settings', async () => {
     const agent = value(await client.createAgent({ name: 'Reminders' }))
     const timer = value(await client.setTimer(agent.id, { note: 'Check the mail', inMinutes: 60 }))
@@ -196,12 +222,13 @@ describe('the client against a single-person hub', () => {
 
 describe('the client against the official instance', () => {
   const contribution = { id: 'contributor', version: '2', title: 'Contribute', body: 'CC0.' }
+  const terms = { id: 'terms', version: '3', title: 'Terms', body: 'Be kind.' }
   let official: RunningHub
   let person: HubClient
 
   beforeAll(async () => {
     official = await startSinglePersonHub(() => reply('ok'), {
-      instance: { kind: 'official', texts: [], contribution },
+      instance: { kind: 'official', texts: [terms], contribution },
     })
     const cookie = await official.launch()
     person = createHubClient({
@@ -231,6 +258,34 @@ describe('the client against the official instance', () => {
     expect(value(await person.contributor())).toMatchObject({ shown: true, on: true })
     value(await person.setContributor({ on: false }))
     expect(value(await person.contributor())).toMatchObject({ shown: true, on: false })
+  })
+
+  test("asks for the association's texts until the person accepts them", async () => {
+    expect(value(await person.pendingConsents())).toEqual({ texts: [terms] })
+    expect(await person.acceptConsent('terms', { version: '2' })).toMatchObject({
+      ok: false,
+      failure: { _tag: 'OutdatedVersion' },
+    })
+    value(await person.acceptConsent('terms', { version: '3' }))
+    expect(value(await person.pendingConsents())).toEqual({ texts: [] })
+  })
+
+  test('gives a conversation to the commons only while the person contributes', async () => {
+    const agent = value(await person.createAgent({ name: 'Writer' }))
+    expect(await person.contribute(agent.id)).toMatchObject({
+      ok: false,
+      failure: { _tag: 'Forbidden' },
+    })
+    value(await person.setContributor({ on: true, version: '2' }))
+    const mark = value(await person.contribute(agent.id))
+    expect(mark).toMatchObject({ conversationId: agent.id, version: '2' })
+    value(await person.setContributor({ on: false }))
+    // The first mark stays: a dedication to the commons is not taken back.
+    expect(value(await person.contribution(agent.id))).toEqual(mark)
+    expect(await person.contribute('someone-elses')).toMatchObject({
+      ok: false,
+      failure: { _tag: 'UnknownAgent' },
+    })
   })
 
   test('offers no secrets on a hub without a master key', async () => {

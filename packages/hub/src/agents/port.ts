@@ -77,7 +77,11 @@ export type Timer = {
 
 /** Where a wake-up comes from. The journal item of the wake-up carries it in its `meta.wake`. */
 export type WakeSource =
-  | { readonly kind: 'person' }
+  /**
+   * The person; `actionId` names the action the person's client sent, so the client confirms the
+   * item it showed at once when the item comes back through the stream.
+   */
+  | { readonly kind: 'person'; readonly actionId?: string }
   | {
       readonly kind: 'timer'
       readonly timerId: string
@@ -401,6 +405,8 @@ export interface Agents {
     agentId: string,
     parts: readonly Part[],
     reasoning?: ReasoningLevel,
+    /** The client's identifier of the action: a message sent again under it is delivered once. */
+    actionId?: string,
   ): Promise<Result<void, AgentFailure>>
   /** The person's decision on a call that waits for their permission. */
   decide(
