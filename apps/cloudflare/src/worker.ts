@@ -8,7 +8,12 @@ type Env = { readonly DB: D1Database }
 // The hub on Cloudflare: storage on D1.
 export default {
   fetch(request: Request, env: Env, context: ExecutionContext): Response | Promise<Response> {
-    const hub = createHub({ ports: sqlitePorts(drizzle(env.DB)), now: () => new Date() })
+    const hub = createHub({
+      ports: sqlitePorts(drizzle(env.DB)),
+      // The sign-in methods come with the hub's configuration.
+      auth: { mode: { kind: 'hub', methods: [] } },
+      now: () => new Date(),
+    })
     return hub.fetch(request, env, context)
   },
 }
