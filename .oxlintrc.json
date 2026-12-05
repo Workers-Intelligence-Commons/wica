@@ -13,5 +13,5 @@
       }
     ]
   },
-  "ignorePatterns": ["node_modules", "vendor/**", "**/legacy/**"]
+  "ignorePatterns": ["node_modules", "vendor/**"]
 }

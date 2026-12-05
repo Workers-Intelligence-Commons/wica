@@ -84,7 +84,7 @@ module.exports = {
       conditionNames: ['import', 'default'],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     },
-    // Tests are left out of the graph, and legacy folders hold sources waiting to be ported.
-    exclude: { path: '(^|/)(test|legacy)/' },
+    // Tests are left out of the graph.
+    exclude: { path: '(^|/)test/' },
   },
 }

@@ -2,5 +2,5 @@
 linker = "isolated"
 
 [test]
-# The submodules run their own tests, and the legacy folders are sources waiting to be ported.
-pathIgnorePatterns = ["vendor/**", "**/legacy/**", "**/node_modules/**"]
+# The submodules run their own tests.
+pathIgnorePatterns = ["vendor/**", "**/node_modules/**"]
