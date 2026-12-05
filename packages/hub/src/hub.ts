@@ -2,11 +2,20 @@ import { Hono } from 'hono'
 import type { AuthStores } from './auth/port.ts'
 import type { AuthPages } from './auth/pages.ts'
 import { type AuthMode, authentication } from './auth/routes.ts'
+import type { ConsentStore } from './consent/port.ts'
 import type { HealthStore } from './health/port.ts'
 import { healthRoutes } from './health/routes.ts'
+import type { OrgStore } from './orgs/port.ts'
+import type { QuotaStore } from './quotas/port.ts'
 
 /** The adapters a composition root chooses, one for each port the hub uses. */
-export type HubPorts = { readonly health: HealthStore; readonly auth: AuthStores }
+export type HubPorts = {
+  readonly health: HealthStore
+  readonly auth: AuthStores
+  readonly orgs: OrgStore
+  readonly quotas: QuotaStore
+  readonly consent: ConsentStore
+}
 
 export type HubOptions = {
   readonly ports: HubPorts

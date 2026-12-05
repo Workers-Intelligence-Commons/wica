@@ -20,6 +20,7 @@
     "@workers-intelligence-commons/harness": "workspace:*",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
+    "effect": "4.2.0",
     "hono": "4.13.23",
     "jose": "6.3.0",
     "ldapts": "9.3.6",
