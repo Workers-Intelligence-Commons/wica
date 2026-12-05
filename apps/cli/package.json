@@ -3,14 +3,25 @@
   "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
+  "bin": {
+    "wica": "src/main.ts"
+  },
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@workers-intelligence-commons/acp": "workspace:*",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/question-tools": "workspace:*",
     "@workers-intelligence-commons/wica-hub": "workspace:*",
+    "@workers-intelligence-commons/wica-hub-client": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "@agentclientprotocol/sdk": "2.2.0",
+    "@workers-intelligence-commons/testing": "workspace:*"
   }
 }

@@ -1,5 +1,5 @@
 import type { Server } from '@modelcontextprotocol/server'
-import { Hono } from 'hono'
+import { type Context, Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agents } from './agents/port.ts'
 import { agentsRoutes } from './agents/routes.ts'
@@ -9,7 +9,7 @@ import { apiRoutes } from './api/routes.ts'
 import { hubMcpRoutes } from './hubmcp/routes.ts'
 import { type PeopleOptions, peopleRoutes } from './people.ts'
 import type { SyncLog } from './sync/port.ts'
-import type { AuthStores } from './auth/port.ts'
+import type { Authenticator, AuthStores } from './auth/port.ts'
 import type { AuthPages } from './auth/pages.ts'
 import { type AuthMode, authentication } from './auth/routes.ts'
 import type { ConsentStore } from './consent/port.ts'
@@ -36,8 +36,12 @@ export type HubPorts = {
   readonly machines: MachineStore
 }
 
-/** What the machine endpoints need beyond storage: the platform's WebSocket, the suites, the person. */
-export type MachinesOptions = Omit<MachinesRoutesOptions, 'store' | 'now'>
+/**
+ * What the machine endpoints need beyond storage: the platform's WebSocket and the suites. Without
+ * `person`, the person of a request is the one the hub's authentication finds.
+ */
+export type MachinesOptions = Omit<MachinesRoutesOptions, 'store' | 'now' | 'person'> &
+  Partial<Pick<MachinesRoutesOptions, 'person'>>
 
 export type HubOptions = {
   readonly ports: HubPorts
@@ -86,7 +90,10 @@ export function createHub({
 }: HubOptions): Hono {
   const { routes, authenticator } = authentication({ stores: ports.auth, now, ...auth })
   const app = new Hono().route('/health', healthRoutes(ports.health, now))
-  if (machines) app.route('/machines', machinesRoutes({ ...machines, store: ports.machines, now }))
+  if (machines) {
+    const person = machines.person ?? (async (c: Context) => personOf(authenticator, c.req.raw))
+    app.route('/machines', machinesRoutes({ ...machines, person, store: ports.machines, now }))
+  }
   if (agents) {
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))
     const { log, sockets } = agents
@@ -108,6 +115,12 @@ export function createHub({
     app.route('/', peopleRoutes(authenticator, people))
   }
   return app.route('/', routes)
+}
+
+/** The person a request acts as, or `null` for a guest, an agent or no credential. */
+async function personOf(authenticator: Authenticator, request: Request): Promise<string | null> {
+  const found = await authenticator.authenticate(request)
+  return found.ok && found.value?.kind === 'person' ? found.value.personId : null
 }
 
 /**
