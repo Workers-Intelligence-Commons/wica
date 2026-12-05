@@ -85,28 +85,33 @@ async function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
 
 /**
  * The agents' storage on Postgres. A change to an agent and its change to the index stream commit
- * in one transaction.
+ * in one transaction. `changed` wakes the readers of the streams a transaction changed, once it
+ * committed, so that they find the change.
  */
 export function postgresAgentStore(
   db: PostgresDatabase,
   logOn: SyncLogOn<PostgresDatabase>,
+  changed: (stream: string) => Promise<void> = async () => {},
 ): AgentStore {
   /** Runs `work` in one transaction with the index changes it asks for. */
   async function withIndex<A>(
     work: (tx: Tx, index: (stream: string, change: ChangeInput) => Promise<void>) => Promise<A>,
   ): Promise<Result<A, StorageUnavailable>> {
+    const streams = new Set<string>()
+    let value: A
     try {
-      return ok(
-        await db.transaction((tx) =>
-          work(tx, async (stream, change) => {
-            const appended = await logOn(tx).append(stream, [change])
-            if (!appended.ok) throw appended.failure.cause
-          }),
-        ),
+      value = await db.transaction((tx) =>
+        work(tx, async (stream, change) => {
+          const appended = await logOn(tx).append(stream, [change])
+          if (!appended.ok) throw appended.failure.cause
+          streams.add(stream)
+        }),
       )
     } catch (cause) {
       return unavailable(cause)
     }
+    for (const stream of streams) await changed(stream)
+    return ok(value)
   }
 
   const settingsRow = async (personId: string) => {

@@ -13,6 +13,7 @@ import { createHub, type HubOptions } from '../hub.ts'
 import { personToken } from '../people.ts'
 import type { TokenPrices } from '../quotas/model.ts'
 import { createSecrets } from '../secrets/secrets.ts'
+import { rewrapDataKeysAtStart } from './secrets.ts'
 import type { MasterKey } from '../secrets/port.ts'
 import { assembleHub } from './assemble.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
@@ -111,20 +112,24 @@ export function personAgents(options: PersonAgentsOptions): {
   const { now } = options
   const wake = inProcessWake()
   const ports = sqlitePorts(options.hubDb)
+  const secrets = options.masterKey
+    ? createSecrets({ store: ports.secrets, masterKey: options.masterKey, now })
+    : null
+  // A master key that changed leaves data keys under the older one until they are rewrapped;
+  // the conditional rewrap lets several objects do it at once.
+  if (secrets) options.background(rewrapDataKeysAtStart(secrets, (line) => console.error(line)))
   const hub = assembleHub({
     ports,
-    agentsStorage: sqliteAgentsStorage(options.agentsDb, wake),
+    agentsStorage: sqliteAgentsStorage(options.agentsDb),
     wake,
     upgradeWebSocket: durableObjectUpgradeWebSocket,
     auth: { mode: options.auth },
     now,
-    model: () => options.model,
+    defaultModel: options.model,
     quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
     ...(options.channels ? { channels: options.channels } : {}),
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),
-    ...(options.masterKey
-      ? { secrets: createSecrets({ store: ports.secrets, masterKey: options.masterKey, now }) }
-      : {}),
+    ...(secrets ? { secrets } : {}),
     ...(options.instance ? { consents: createConsents(ports.consent, options.instance) } : {}),
     // The Worker reads the person from the token, to send the webhook to this object.
     newToken: () => personToken(options.personId, newId().replaceAll('-', '')),

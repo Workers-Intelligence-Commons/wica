@@ -37,6 +37,8 @@ export type LocalMachineOptions = {
   readonly env: Readonly<Record<string, string | undefined>>
   readonly home: string
   readonly onEvent?: StartOptions['onEvent']
+  /** Asks the person to confirm the actions their settings name. */
+  readonly confirm?: StartOptions['confirm']
 }
 
 async function approve(hub: string, cookie: string, code: string): Promise<number> {
@@ -110,5 +112,6 @@ export async function startLocalMachine(
     suites: options.suites,
     keychain: options.keychain,
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
+    ...(options.confirm ? { confirm: options.confirm } : {}),
   })
 }

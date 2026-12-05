@@ -130,12 +130,12 @@ export function localHub(options: LocalHubOptions): LocalHub {
   const ports = sqlitePorts(options.db)
   const hub = assembleHub({
     ports,
-    agentsStorage: sqliteAgentsStorage(options.db, wake),
+    agentsStorage: sqliteAgentsStorage(options.db),
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
     now,
-    model: () => options.model,
+    defaultModel: options.model,
     // A single-person hub has no quota (ADR 0003).
     quotas: { kind: 'none' },
     channels: [ntfyChannel()],

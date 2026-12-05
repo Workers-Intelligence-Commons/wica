@@ -71,14 +71,17 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 
 /** Runs the behavior `AgentStore` promises against every adapter of the port. */
 export function agentStoreConformance(databases: ConformanceDatabases, logs: SyncLogs): void {
-  const adapters: Record<string, () => Promise<Opened<AgentStore>>> = {
-    postgres: async () => {
+  type Changed = (stream: string) => Promise<void>
+  const adapters: Record<string, (changed?: Changed) => Promise<Opened<AgentStore>>> = {
+    postgres: async (changed) => {
       const { db, close } = await databases.postgres()
-      return { value: postgresAgentStore(db, logs.postgres), log: logs.postgres(db), close }
+      const store = postgresAgentStore(db, logs.postgres, changed)
+      return { value: store, log: logs.postgres(db), close }
     },
-    sqlite: async () => {
+    sqlite: async (changed) => {
       const { db, close } = await databases.sqlite()
-      return { value: sqliteAgentStore(db, logs.sqlite), log: logs.sqlite(db), close }
+      const store = sqliteAgentStore(db, logs.sqlite, changed)
+      return { value: store, log: logs.sqlite(db), close }
     },
   }
 
@@ -121,6 +124,26 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
           createdAt: at(0).toISOString(),
         })
         expect(JSON.stringify(snapshot.entries)).not.toContain('secret')
+        await close()
+      })
+
+      test('wakes the readers of the index stream once they can read the change', async () => {
+        // What a reader woken by `changed` finds at once, or `null` when it waited in vain.
+        const found: (number | null)[] = []
+        const holder: { log?: SyncLog } = {}
+        const {
+          value: store,
+          log,
+          close,
+        } = await open(async (stream) => {
+          const read = holder.log!.snapshot(stream).then((s) => value(s).head)
+          const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), 200))
+          found.push(await Promise.race([read, late]))
+        })
+        holder.log = log
+        value(await store.createAgent(agent()))
+        value(await store.updateAgent('a1', { name: 'Papers' }))
+        expect(found).toEqual([1, 2])
         await close()
       })
 

@@ -9,7 +9,7 @@ import type { AgentStore } from './agents/port.ts'
 import { agentStreamRights } from './api/rights.ts'
 import type { StreamServer } from './api/port.ts'
 import { createSyncServer, type SyncServerOptions } from './sync/server.ts'
-import type { SyncLog, SyncLogOn, Timers, Wake } from './sync/port.ts'
+import type { SyncLog, Timers, Wake } from './sync/port.ts'
 import { syncWriter } from './sync/writer.ts'
 
 /** The storage of agents on one database, as a platform's adapters give it. */
@@ -17,26 +17,6 @@ export type AgentsStorage = {
   readonly store: AgentStore
   readonly journal: PromiseJournal
   readonly log: SyncLog
-}
-
-/**
- * The log of `logOn`, which wakes a stream's readers after each append that changed it. The
- * agents' storage appends to the index stream inside its own transactions and wakes no one: this
- * gives it the wake. On a driver that commits after the append returns, as Postgres does, a reader
- * woken before the commit finds nothing new and catches up at its next ping.
- */
-export function wakingLog<D>(logOn: SyncLogOn<D>, wake: Wake): SyncLogOn<D> {
-  return (db) => {
-    const log = logOn(db)
-    return {
-      ...log,
-      async append(stream, changes) {
-        const appended = await log.append(stream, changes)
-        if (appended.ok && changes.length > 0) await wake.notify(stream, { kind: 'changed' })
-        return appended
-      },
-    }
-  }
 }
 
 /** The platform's clock and timers, for a hub that runs on real time. */

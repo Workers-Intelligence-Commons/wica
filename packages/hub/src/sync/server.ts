@@ -1,4 +1,5 @@
 import {
+  type CloseReason,
   type ClientMessage,
   type HubMessage,
   parseClientMessage,
@@ -174,7 +175,7 @@ export function createSyncServer(dependencies: SyncServerDependencies): SyncServ
       }, options.idleTimeoutMs)
     }
 
-    function closeReading(reason: 'forbidden' | 'unavailable') {
+    function closeReading(reason: CloseReason) {
       if (attempt === null) return
       send({ t: 'closed', attempt, reason })
       attempt = null
@@ -189,7 +190,15 @@ export function createSyncServer(dependencies: SyncServerDependencies): SyncServ
       if (attempt !== current || stopped) return false
       rightsCheckedAt = timers.now()
       if (result.ok && result.value && holds === true) return true
-      closeReading(!result.ok || holds === null ? 'unavailable' : 'forbidden')
+      // A credential that no longer holds, such as an expired token, may be replaced by a fresh
+      // one on a new socket; rights that are gone stay gone.
+      closeReading(
+        !result.ok || holds === null
+          ? 'unavailable'
+          : !result.value
+            ? 'forbidden'
+            : 'reauthenticate',
+      )
       return false
     }
 

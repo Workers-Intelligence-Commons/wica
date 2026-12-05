@@ -216,7 +216,8 @@ export function followStream(follow: FollowOptions): Follower {
         if (replica.live.delete(message.channel)) onEvent({ type: 'live', live: replica.live })
         return
       case 'closed':
-        if (message.reason === 'unavailable') return reconnectLater()
+        // A new socket carries the credential the platform holds now.
+        if (message.reason !== 'forbidden') return reconnectLater()
         replica.clear()
         persist()
         onEvent({ type: 'reset', entries: replica.entries })

@@ -78,4 +78,19 @@ describe('wica login', () => {
     // The hub rotates the refresh token: the one used is spent.
     expect(saved?.refreshToken).not.toBe(stale.refreshToken)
   })
+
+  test('two processes that share the credentials do not sign each other out', async () => {
+    const h = await startHub()
+    const signedIn = await signIn({ hub: h.url, show: () => {}, openBrowser: browser(h, true) })
+    if (!signedIn.ok) throw new Error('the sign-in failed')
+    const stale = { ...signedIn.value, accessToken: 'wica_at_no-longer-valid' }
+    await saveTokens(h.paths.credentials, h.url, stale)
+    // Each process read the same tokens when it started.
+    const first = createHubClient({ url: h.url, ...withTokens(h.paths.credentials, h.url, stale) })
+    const second = createHubClient({ url: h.url, ...withTokens(h.paths.credentials, h.url, stale) })
+
+    expect((await first.session()).ok).toBe(true)
+    expect((await second.session()).ok).toBe(true)
+    expect((await first.session()).ok).toBe(true)
+  })
 })

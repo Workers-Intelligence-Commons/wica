@@ -4,14 +4,19 @@
 import { expect, test } from 'bun:test'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
+import { fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { assembleHub } from '../src/platform/assemble.ts'
+import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
 import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { databases } from './storage.ts'
 
 const MILLION = 1_000_000
 
-async function assembled(quotas: 'none' | 'caps') {
+async function assembled(
+  quotas: 'none' | 'caps',
+  extra: Partial<Parameters<typeof assembleHub>[0]> = {},
+) {
   const { db, close } = await databases.sqlite()
   const wake = inProcessWake()
   let calls = 0
@@ -26,12 +31,12 @@ async function assembled(quotas: 'none' | 'caps') {
   )
   const hub = assembleHub({
     ports: sqlitePorts(db),
-    agentsStorage: sqliteAgentsStorage(db, wake),
+    agentsStorage: sqliteAgentsStorage(db),
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
     now: () => new Date(),
-    model: () => model,
+    defaultModel: model,
     quotas:
       quotas === 'none'
         ? { kind: 'none' }
@@ -44,6 +49,7 @@ async function assembled(quotas: 'none' | 'caps') {
       const tracked = work.finally(() => pending.delete(tracked))
       pending.add(tracked)
     },
+    ...extra,
   })
   return {
     agents: hub.agents,
@@ -86,5 +92,65 @@ test('a single-person hub counts nothing', async () => {
   await hub.agents.send('ada', id, say('Second.'))
   await hub.settle()
   expect(hub.calls()).toBe(2)
+  await hub.close()
+})
+
+/** pi-ai's faux provider, which records the key each call was given. */
+function recordingProvider() {
+  const handle = fauxProvider()
+  handle.setResponses([fauxAssistantMessage([fauxText('From the provider.')])])
+  const keys: (string | undefined)[] = []
+  const model = handle.getModel()
+  return {
+    keys,
+    name: `${model.provider}/${model.id}`,
+    secretName: `model:${model.provider}`,
+    find: (provider: string, id: string) =>
+      provider === model.provider && id === model.id
+        ? {
+            model,
+            provider: {
+              streamSimple: ((m, context, options) => {
+                keys.push(options?.apiKey)
+                return handle.provider.streamSimple(m, context, options)
+              }) as typeof handle.provider.streamSimple,
+            },
+          }
+        : null,
+  }
+}
+
+test("an agent that names a model calls it with its person's key, read at the call", async () => {
+  const provider = recordingProvider()
+  const { db, close } = await databases.sqlite()
+  const secrets = createSecrets({
+    store: sqlitePorts(db).secrets,
+    masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+    now: () => new Date(),
+  })
+  const hub = await assembled('none', { secrets, findModel: provider.find })
+  await secrets.write(
+    { owner: { kind: 'person', id: 'ada' }, name: provider.secretName },
+    { kind: 'key', key: 'ada-key' },
+  )
+  const created = await hub.agents.create('ada', { name: 'Own model', model: provider.name })
+  if (!created.ok) throw new Error('no agent')
+  await hub.agents.send('ada', created.value.id, say('Hello.'))
+  await hub.settle()
+  expect(provider.keys).toEqual(['ada-key'])
+  expect(hub.calls()).toBe(0)
+  await hub.close()
+  close()
+})
+
+test('an agent that names a model the hub does not know calls no model', async () => {
+  const provider = recordingProvider()
+  const hub = await assembled('none', { findModel: provider.find })
+  const created = await hub.agents.create('ada', { name: 'Unknown', model: 'nowhere/none' })
+  if (!created.ok) throw new Error('no agent')
+  await hub.agents.send('ada', created.value.id, say('Hello.'))
+  await hub.settle()
+  expect(provider.keys).toEqual([])
+  expect(hub.calls()).toBe(0)
   await hub.close()
 })

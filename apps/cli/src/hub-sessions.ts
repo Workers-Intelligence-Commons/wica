@@ -272,6 +272,9 @@ export function hubSessions(options: HubSessionsOptions): {
             streamed.set(channel, text.length)
           }
           continue
+        } else if (event.type === 'status' && event.status === 'forbidden') {
+          // The follower holds nothing until it is asked again: the turn cannot be followed.
+          return yield unfollowed('the hub stopped serving the stream')
         } else continue
 
         const now = itemsOf(entries.values())

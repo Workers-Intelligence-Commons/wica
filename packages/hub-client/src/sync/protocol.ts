@@ -20,8 +20,12 @@ export type Change =
   | { readonly position: number; readonly key: string; readonly op: 'put'; readonly value: Json }
   | { readonly position: number; readonly key: string; readonly op: 'delete' }
 
-/** Why the hub closed a stream. `unavailable` passes; `forbidden` holds until rights change. */
-export type CloseReason = 'forbidden' | 'unavailable'
+/**
+ * Why the hub closed a stream. `unavailable` passes; `reauthenticate` means the credential the
+ * socket opened with no longer holds, such as an expired access token, so the client opens a new
+ * socket with a fresh one; `forbidden` holds until rights change.
+ */
+export type CloseReason = 'forbidden' | 'unavailable' | 'reauthenticate'
 
 /**
  * What the client sends. `open` starts reading after `after`, or from a reload when `after` is
@@ -139,7 +143,8 @@ export function parseHubMessage(text: string): HubMessage | null {
         ? (m as HubMessage)
         : null
     case 'closed':
-      return isCount(m.attempt) && (m.reason === 'forbidden' || m.reason === 'unavailable')
+      return isCount(m.attempt) &&
+        (m.reason === 'forbidden' || m.reason === 'unavailable' || m.reason === 'reauthenticate')
         ? (m as HubMessage)
         : null
     default:

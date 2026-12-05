@@ -13,6 +13,7 @@ import {
   type SecretRef,
   type SecretStore,
 } from '../src/secrets/port.ts'
+import { rewrapDataKeysAtStart } from '../src/platform/secrets.ts'
 import { createSecrets, REFRESH_LEASE_MS } from '../src/secrets/secrets.ts'
 import { fakeAwsKms, memoryKeychain } from './secrets-fakes.ts'
 import { databases } from './storage.ts'
@@ -129,6 +130,31 @@ describe('secrets at rest', () => {
       masterKey: environmentMasterKey({ current: rawKey(2) }),
     })
     expect(await onlyNew.credential(alice, { name: modelName })('anthropic')).toBe('sk-1')
+    await close()
+  })
+
+  test('the start of a hub rewraps the data keys and reports the secrets left unreadable', async () => {
+    const { db, close } = await databases.sqlite()
+    const store = sqliteSecretStore(db)
+    const at = { now: () => start, store }
+    await createSecrets({ ...at, masterKey: masterA() }).write(anthropic, { kind: 'key', key: 'k' })
+    const lost: SecretRef = { owner: alice, name: 'lost' }
+    await createSecrets({ ...at, masterKey: environmentMasterKey({ current: rawKey(9) }) }).write(
+      lost,
+      { kind: 'key', key: 'sk-lost' },
+    )
+    const rotating = environmentMasterKey({ current: rawKey(2), previous: [rawKey(1)] })
+    const lines: string[] = []
+    await rewrapDataKeysAtStart(createSecrets({ ...at, masterKey: rotating }), (line) =>
+      lines.push(line),
+    )
+    expect(lines).toEqual([
+      'Encrypted 1 data keys again with the current master key.',
+      'No master key opens these secrets, which stay unreadable: person:alice/lost.',
+    ])
+    const current = await rotating.currentId()
+    const pending = await store.wrappedByOthers(current.ok ? current.value : '')
+    expect(pending.ok && pending.value.map((s) => s.ref.name)).toEqual(['lost'])
     await close()
   })
 

@@ -9,6 +9,7 @@ import { fileKeyStore, type KeyStore, keyStores } from '@workers-intelligence-co
 import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-machine/protocol'
 import { openBrowser } from '../browser.ts'
 import { readLocalHubSettings, SUITES } from '../config.ts'
+import { terminalConfirm } from '../confirm.ts'
 import { forgetLocalPairing, startLocalMachine } from '../local-machine.ts'
 import {
   localHub,
@@ -92,6 +93,7 @@ export async function runLocalHub(options: LocalHubRunOptions): Promise<RunningL
     suites: SUITES,
     env: options.env,
     home: options.home,
+    confirm: terminalConfirm(),
   }
   // A new database knows no machine: the pairing with the hub it replaced is gone.
   if (fresh) await forgetLocalPairing(machineOptions)

@@ -6,7 +6,11 @@ import * as acp from '@agentclientprotocol/sdk'
 import { acpAgent } from '@workers-intelligence-commons/acp'
 import { type Item, type ModelPort, modelFromPromise } from '@workers-intelligence-commons/harness'
 import { callTool, reply, type Script } from '@workers-intelligence-commons/testing'
-import { conversationStream } from '@workers-intelligence-commons/wica-hub-client'
+import {
+  conversationStream,
+  type HubClient,
+  type StreamEvent,
+} from '@workers-intelligence-commons/wica-hub-client'
 import { hubSessions, type SessionRecord } from '../src/hub-sessions.ts'
 import { sessionFile } from '../src/session-file.ts'
 import { startLocalHub } from './fixtures.ts'
@@ -28,6 +32,8 @@ function memoryRecord(): SessionRecord & { held: Map<string, string> } {
 type Editor = {
   client?: (app: acp.ClientApp) => acp.ClientApp
   record?: SessionRecord
+  /** Changes the hub's client the sessions use, for example to stand in for the hub. */
+  hubClient?: (client: HubClient) => HubClient
 }
 
 async function setup(script: Script | ModelPort) {
@@ -40,7 +46,7 @@ async function setup(script: Script | ModelPort) {
   function connect<T>(op: (ctx: acp.ClientContext) => Promise<T>, editor: Editor = {}) {
     const updates: acp.SessionUpdate[] = []
     const { sessions, newSession } = hubSessions({
-      client: hub.client(),
+      client: (editor.hubClient ?? ((c) => c))(hub.client()),
       record: editor.record ?? record,
       newId: () => `session-${++sessionCount}`,
       title: (cwd) => cwd.split('/').at(-1) ?? cwd,
@@ -261,6 +267,53 @@ describe('cancelling in the editor', () => {
       items = await s.items(sessionId)
     }
     expect(items.at(-1)?.kind).toBe('interrupted')
+  })
+})
+
+describe('a stream the hub stops serving', () => {
+  test('ends the running turn instead of waiting for ever', async () => {
+    const { promise: writing, resolve: started } = Promise.withResolvers<void>()
+    const endless = modelFromPromise({
+      contextSize: 100_000,
+      reasoningLevels: [],
+      stream: async function* (_request, signal) {
+        started()
+        yield { type: 'text_delta', text: 'Thinking' }
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))
+      },
+    })
+    const s = await setup(endless)
+    // The hub's refusal, as the follower reports it when the person's rights are gone.
+    const refusal: { send?: () => void } = {}
+    const refusing = (client: HubClient): HubClient => ({
+      ...client,
+      conversationStream: (agentId) => {
+        const stream = client.conversationStream(agentId)
+        return {
+          ...stream,
+          listen: (onEvent: (event: StreamEvent) => void) => {
+            refusal.send = () => onEvent({ type: 'status', status: 'forbidden' })
+            return stream.listen(onEvent)
+          },
+        }
+      },
+    })
+    const { result, updates } = s.connect(
+      async (ctx) => {
+        const { sessionId } = await open(ctx)
+        const pending = prompt(ctx, sessionId, 'Think')
+        await writing
+        while (!texts(updates).includes('Thinking')) await Bun.sleep(5)
+        refusal.send?.()
+        return pending.then(
+          () => 'answered',
+          () => 'failed',
+        )
+      },
+      { hubClient: refusing },
+    )
+    const ended = await Promise.race([result, Bun.sleep(2_000).then(() => 'still waiting')])
+    expect(ended).toBe('failed')
   })
 })
 

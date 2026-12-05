@@ -85,10 +85,12 @@ function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
 /**
  * The agents' storage on SQLite with a synchronous driver, which Durable Objects and bun:sqlite
  * give. A change to an agent and its change to the index stream run in one transaction.
+ * `changed` wakes the readers of the streams a transaction changed, once it committed.
  */
 export function sqliteAgentStore(
   db: SqliteSyncDatabase,
   logOn: SyncLogOn<SqliteSyncDatabase>,
+  changed: (stream: string) => Promise<void> = async () => {},
 ): AgentStore {
   /**
    * Runs `work` in one synchronous transaction. The log's appends inside it write before their
@@ -100,10 +102,14 @@ export function sqliteAgentStore(
     undo: () => void,
   ): Promise<Result<A, StorageUnavailable>> {
     const appended: Promise<Result<unknown, SyncStorageFailure>>[] = []
+    const streams = new Set<string>()
     let value: A
     try {
       value = db.transaction((tx) =>
-        work(tx, (stream, change) => appended.push(logOn(tx).append(stream, [change]))),
+        work(tx, (stream, change) => {
+          streams.add(stream)
+          appended.push(logOn(tx).append(stream, [change]))
+        }),
       )
     } catch (cause) {
       return unavailable(cause)
@@ -118,6 +124,7 @@ export function sqliteAgentStore(
         return unavailable(result.failure.cause)
       }
     }
+    for (const stream of streams) await changed(stream)
     return ok(value)
   }
 

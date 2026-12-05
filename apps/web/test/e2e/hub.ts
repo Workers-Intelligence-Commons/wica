@@ -63,7 +63,7 @@ export async function startDemoHub(mode: DemoMode, port = 0) {
   const wake = inProcessWake()
   let ids = 0
   const runtime = agentsRuntime({
-    storage: sqliteAgentsStorage(db, wake),
+    storage: sqliteAgentsStorage(db),
     wake,
     model: () => demoModel(),
     toolSources: () => [demoTools],

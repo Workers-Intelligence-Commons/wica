@@ -24,7 +24,10 @@ import {
   postgresPorts,
   postgresWake,
 } from '@workers-intelligence-commons/wica-hub/platform/postgres'
-import { createSecrets } from '@workers-intelligence-commons/wica-hub/platform/secrets'
+import {
+  createSecrets,
+  rewrapDataKeysAtStart,
+} from '@workers-intelligence-commons/wica-hub/platform/secrets'
 import {
   channelsSetting,
   embeddingsSetting,
@@ -149,14 +152,17 @@ export async function composeHub(
   const scim = scimSetting(settings)
   const masterKey = masterKeySetting(settings)
   const embeddings = embeddingsSetting(settings)
+  const secrets = masterKey ? createSecrets({ store: ports.secrets, masterKey, now }) : null
+  // A master key that changed leaves data keys under the older one until they are rewrapped.
+  if (secrets) await rewrapDataKeysAtStart(secrets, (line) => console.error(line))
   const hub = assembleHub({
     ports,
-    agentsStorage: postgresAgentsStorage(db, wake),
+    agentsStorage: postgresAgentsStorage(db),
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'hub', methods, ...(scim ? { scim } : {}) } },
     now,
-    model: () => model,
+    defaultModel: model,
     quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
     // Machines connect to this process, whose agents reach them through the Machines MCP.
     machines: {
@@ -165,7 +171,7 @@ export async function composeHub(
     },
     channels: channelsSetting(settings, now),
     ...(embeddings ? { embeddings } : {}),
-    ...(masterKey ? { secrets: createSecrets({ store: ports.secrets, masterKey, now }) } : {}),
+    ...(secrets ? { secrets } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),
   })
   return { app: atPublicOrigin(hub.app, config.publicUrl), agents: hub.agents, close }

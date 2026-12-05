@@ -11,6 +11,7 @@ import {
 } from '@workers-intelligence-commons/wica-machine'
 import { openBrowser } from '../browser.ts'
 import { SUITES } from '../config.ts'
+import { terminalConfirm } from '../confirm.ts'
 import { saveTokens } from '../credentials.ts'
 import { signIn } from '../oauth.ts'
 import type { CliPaths } from '../paths.ts'
@@ -85,6 +86,7 @@ export async function machine(
     home: options.home,
     suites: SUITES,
     keychain: systemKeychain(),
+    confirm: terminalConfirm(),
     onEvent: (event) => {
       if (event.type === 'connected') options.log('Connected to the hub.')
       if (event.type === 'disconnected')

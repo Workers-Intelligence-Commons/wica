@@ -74,7 +74,6 @@ export {
   type AgentsStorage,
   realTimers,
   tickForever,
-  wakingLog,
 } from './runtime.ts'
 export type { MasterKey, Secrets } from './secrets/port.ts'
 export { createConsents } from './consent/consents.ts'

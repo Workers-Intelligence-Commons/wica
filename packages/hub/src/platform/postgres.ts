@@ -10,8 +10,7 @@ import type { PostgresDatabase } from '../storage.ts'
 import { postgresAgentStore as agentStoreOf } from '../agents/adapters/postgres/store.ts'
 import { postgresJournal as journalOf } from '../agents/adapters/postgres/journal.ts'
 import { postgresSyncLog as logOf } from '../sync/adapters/postgres/log.ts'
-import { type AgentsStorage, wakingLog } from '../runtime.ts'
-import type { Wake } from '../sync/port.ts'
+import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on Postgres, for Compose and any Postgres host. */
 export function postgresPorts(db: PostgresDatabase): HubPorts {
@@ -38,10 +37,9 @@ export { postgresJournal } from '../agents/adapters/postgres/journal.ts'
  */
 export function postgresAgentsStorage(
   db: PostgresDatabase,
-  wake: Wake,
 ): (changed: (stream: string) => Promise<void>) => AgentsStorage {
   return (changed) => ({
-    store: agentStoreOf(db, wakingLog(logOf, wake)),
+    store: agentStoreOf(db, logOf, changed),
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
   })

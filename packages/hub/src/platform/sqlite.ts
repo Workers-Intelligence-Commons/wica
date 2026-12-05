@@ -10,8 +10,7 @@ import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { sqliteAgentStore as agentStoreOf } from '../agents/adapters/sqlite/store.ts'
 import { sqliteJournal as journalOf } from '../agents/adapters/sqlite/journal.ts'
 import { sqliteSyncLog as logOf } from '../sync/adapters/sqlite/log.ts'
-import { type AgentsStorage, wakingLog } from '../runtime.ts'
-import type { Wake } from '../sync/port.ts'
+import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on SQLite, for D1, Durable Objects and the local hub. */
 export function sqlitePorts(db: SqliteDatabase): HubPorts {
@@ -37,10 +36,9 @@ export { sqliteJournal } from '../agents/adapters/sqlite/journal.ts'
  */
 export function sqliteAgentsStorage(
   db: SqliteSyncDatabase,
-  wake: Wake,
 ): (changed: (stream: string) => Promise<void>) => AgentsStorage {
   return (changed) => ({
-    store: agentStoreOf(db, wakingLog(logOf, wake)),
+    store: agentStoreOf(db, logOf, changed),
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
   })

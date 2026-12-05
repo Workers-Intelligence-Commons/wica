@@ -35,7 +35,7 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
   let ids = 0
   const pending = new Set<Promise<unknown>>()
   const runtime = agentsRuntime({
-    storage: sqliteAgentsStorage(db, wake),
+    storage: sqliteAgentsStorage(db),
     wake,
     model: () => scriptedModel(script),
     toolSources: () => [],

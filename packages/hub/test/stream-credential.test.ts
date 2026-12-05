@@ -1,5 +1,6 @@
 // A stream's socket outlives the request that opened it: once the credential it opened with is
-// revoked, the hub closes the reading at its next check of the rights (ADR 0011).
+// revoked, the hub closes the reading at its next check of the rights, and asks the client to
+// open a new socket with a fresh credential (ADR 0011).
 
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { reply } from '@workers-intelligence-commons/testing'
@@ -43,6 +44,6 @@ test('closes the reading of a socket whose API key was revoked', async () => {
   expect(revoked.status).toBe(204)
   socket.send(JSON.stringify({ t: 'ping' }))
   for (let i = 0; i < 100 && !messages.some((m) => m.t === 'closed'); i++) await Bun.sleep(10)
-  expect(messages.find((m) => m.t === 'closed')).toMatchObject({ reason: 'forbidden' })
+  expect(messages.find((m) => m.t === 'closed')).toMatchObject({ reason: 'reauthenticate' })
   socket.close()
 })

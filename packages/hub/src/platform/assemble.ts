@@ -7,6 +7,7 @@ import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness
 import type { Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agent, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
+import { builtinModels, type FindModel, modelCatalog } from '../agents/model.ts'
 import { budgetPath } from '../agents/runner.ts'
 import type { AuthPages } from '../auth/pages.ts'
 import type { AuthMode } from '../auth/routes.ts'
@@ -50,8 +51,13 @@ export type AssembleHubOptions = {
   readonly upgradeWebSocket: UpgradeWebSocket
   readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
   readonly now: () => Date
-  /** The model an agent calls, before the quotas go around it. */
-  readonly model: (agent: Agent) => ModelPort
+  /** The model of every agent that names none: the operator's. */
+  readonly defaultModel: ModelPort
+  /**
+   * The models an agent can name as `<provider>/<model>`, which call the provider with the key
+   * the agent's payer stored in the secrets. pi-ai's built-in providers when absent.
+   */
+  readonly findModel?: FindModel
   readonly quotas: QuotaSettings
   /**
    * The machines connected to this process, which the agents reach through the Machines MCP.
@@ -99,8 +105,13 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
   // reads the store, and a background call's outcome wakes its agent.
   const late: { agents?: Agents; store?: Parameters<typeof budgetPath>[0] } = {}
 
+  const catalog = modelCatalog({
+    defaultModel: options.defaultModel,
+    find: options.findModel ?? builtinModels(),
+    ...(options.secrets ? { secrets: options.secrets } : {}),
+  })
   const model = (agent: Agent): ModelPort => {
-    const base = options.model(agent)
+    const base = catalog(agent)
     if (settings.kind === 'none') return base
     return quotaModel(base, {
       quotas,
