@@ -36,11 +36,14 @@ let hub: RunningHub
 let client: HubClient
 
 beforeAll(async () => {
-  hub = await startSinglePersonHub((request) => {
-    const last = request.view.at(-1)
-    const said = last && 'parts' in last ? last.parts.map((p) => ('text' in p ? p.text : '')) : []
-    return reply(`You said: ${said.join('')}`)
-  })
+  hub = await startSinglePersonHub(
+    (request) => {
+      const last = request.view.at(-1)
+      const said = last && 'parts' in last ? last.parts.map((p) => ('text' in p ? p.text : '')) : []
+      return reply(`You said: ${said.join('')}`)
+    },
+    { secrets: true },
+  )
   const cookie = await hub.launch()
   client = createHubClient({
     url: hub.url,
@@ -164,5 +167,73 @@ describe('the client against a single-person hub', () => {
     const offline = createHubClient({ url: 'http://127.0.0.1:1' })
     const failed = await offline.listAgents()
     expect(failed.ok ? null : failed.failure._tag).toBe('NetworkFailed')
+  })
+
+  test('writes secrets and lists them without their values', async () => {
+    const written = value(await client.writeSecret('model:anthropic', 'sk-ant-do-not-show'))
+    expect(written).toMatchObject({ name: 'model:anthropic', kind: 'key' })
+    const listed = value(await client.secrets())
+    expect(listed.secrets.map((s) => s.name)).toEqual(['model:anthropic'])
+    // ADR 0013: no browser receives the value of a secret.
+    expect(JSON.stringify(listed)).not.toContain('sk-ant-do-not-show')
+    expect(JSON.stringify(written)).not.toContain('sk-ant-do-not-show')
+    value(await client.removeSecret('model:anthropic'))
+    expect(value(await client.secrets()).secrets).toEqual([])
+    expect(await client.writeSecret('model:anthropic', '   ')).toEqual({
+      ok: false,
+      failure: { _tag: 'InvalidRequest' },
+    })
+  })
+
+  test('shows no contributor setting on a self-hosted hub', async () => {
+    expect(value(await client.contributor())).toEqual({ shown: false })
+    expect(await client.setContributor({ on: false })).toEqual({
+      ok: false,
+      failure: { _tag: 'NotOffered' },
+    })
+  })
+})
+
+describe('the client against the official instance', () => {
+  const contribution = { id: 'contributor', version: '2', title: 'Contribute', body: 'CC0.' }
+  let official: RunningHub
+  let person: HubClient
+
+  beforeAll(async () => {
+    official = await startSinglePersonHub(() => reply('ok'), {
+      instance: { kind: 'official', texts: [], contribution },
+    })
+    const cookie = await official.launch()
+    person = createHubClient({
+      url: official.url,
+      fetch: (request) => {
+        request.headers.set('cookie', cookie)
+        return fetch(request)
+      },
+    })
+  })
+
+  afterAll(async () => {
+    await official.stop()
+  })
+
+  test('turns contributing on with the text read, and off again', async () => {
+    expect(value(await person.contributor())).toEqual({
+      shown: true,
+      on: false,
+      text: contribution,
+    })
+    expect(await person.setContributor({ on: true, version: '1' })).toEqual({
+      ok: false,
+      failure: { _tag: 'OutdatedVersion', reason: 'The contributor text changed: read it again.' },
+    })
+    value(await person.setContributor({ on: true, version: '2' }))
+    expect(value(await person.contributor())).toMatchObject({ shown: true, on: true })
+    value(await person.setContributor({ on: false }))
+    expect(value(await person.contributor())).toMatchObject({ shown: true, on: false })
+  })
+
+  test('offers no secrets on a hub without a master key', async () => {
+    expect(await person.secrets()).toEqual({ ok: false, failure: { _tag: 'NotOffered' } })
   })
 })

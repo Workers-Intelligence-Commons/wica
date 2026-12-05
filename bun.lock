@@ -57,6 +57,9 @@
       "version": "0.0.0",
       "dependencies": {
         "@expo/metro-runtime": "58.0.18",
+        "@workers-intelligence-commons/components": "workspace:*",
+        "@workers-intelligence-commons/question-tools": "workspace:*",
+        "@workers-intelligence-commons/tokens": "workspace:*",
         "@workers-intelligence-commons/wica-hub-client": "workspace:*",
         "@workers-intelligence-commons/wica-hub-react": "workspace:*",
         "expo": "58.1.1",
@@ -66,7 +69,13 @@
         "react-native-web": "0.21.4",
       },
       "devDependencies": {
+        "@types/bun": "1.4.5",
         "@types/react": "19.3.3",
+        "@workers-intelligence-commons/harness": "workspace:*",
+        "@workers-intelligence-commons/wica-hub": "workspace:*",
+        "@workers-intelligence-commons/wica-machine": "workspace:*",
+        "drizzle-orm": "0.45.4",
+        "hono": "4.13.23",
       },
     },
     "packages/hub": {

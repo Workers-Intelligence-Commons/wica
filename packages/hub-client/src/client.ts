@@ -10,14 +10,20 @@ import {
   type ApiErrorTag,
   apiPaths,
   type Cap,
+  type ContributorBody,
+  type ContributorView,
   type ConversationEntry,
   type DecisionBody,
   INDEX_AGENT_PREFIX,
   type IndexAgent,
+  type MachineView,
   type NewAgentBody,
   type NotificationSettings,
+  type OAuthRequestView,
   type PermissionRule,
+  type SecretView,
   type SendBody,
+  type SignInMethods,
   type StreamRead,
   type TimerBody,
   type TimerView,
@@ -191,6 +197,49 @@ export function createHubClient(options: HubClientOptions) {
       return fail({ _tag: 'UnexpectedResponse', status: 200 })
     },
 
+    /** The ways to sign in to this hub. */
+    signInMethods: () => call<SignInMethods>('GET', apiPaths.signInMethods()),
+    /**
+     * Signs in with the hub's own accounts. A wrong email or password answers
+     * `UnexpectedResponse` with status 401.
+     */
+    signInWithEmail: (methodId: string, email: string, password: string) =>
+      call('POST', apiPaths.signInMethod(methodId, 'sign-in/email'), { email, password }, none),
+    /** Creates an account of the hub's own accounts, and signs in with it. */
+    signUpWithEmail: (methodId: string, name: string, email: string, password: string) =>
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'sign-up/email'),
+        { name, email, password },
+        none,
+      ),
+    /** Signs in with a username and a password, as from a company's directory. */
+    signInWithPassword: (methodId: string, username: string, password: string) =>
+      call('POST', apiPaths.signInMethod(methodId, 'start'), { username, password }, none),
+    /** The address where a browser starts a sign-in that goes through another site. */
+    signInAddress: (methodId: string) => `${base}${apiPaths.signInMethod(methodId, 'start')}`,
+    /** Ends the browser's session. */
+    signOut: () => call('DELETE', apiPaths.session(), undefined, none),
+
+    /** What an application asks before it may act for the person (ADR 0016). */
+    oauthRequest: (requestId: string) =>
+      call<OAuthRequestView>('GET', apiPaths.oauthRequest(requestId)),
+    /** Answers it, and gives the address to send the browser back to the application. */
+    decideOAuthRequest: (requestId: string, approve: boolean) =>
+      call<{ redirect: string }>('POST', apiPaths.oauthRequest(requestId), { approve }),
+
+    // Machines
+    machines: () => call<{ machines: MachineView[] }>('GET', apiPaths.machines()),
+    removeMachine: (machineId: string) =>
+      call('DELETE', apiPaths.machine(machineId), undefined, none),
+    /** Approves the pairing a machine showed with `code`. */
+    approvePairing: (code: string) =>
+      call<{ machine: { id: string; name: string }; redirect: string | null }>(
+        'POST',
+        apiPaths.approvePairing(),
+        { code },
+      ),
+
     // Agents
     listAgents: () => call<{ agents: AgentView[] }>('GET', apiPaths.agents()),
     createAgent: (body: NewAgentBody) => call<AgentView>('POST', apiPaths.agents(), body),
@@ -238,6 +287,14 @@ export function createHubClient(options: HubClientOptions) {
     permissionRules: () => call<{ rules: PermissionRule[] }>('GET', apiPaths.permissions()),
     setPermissionRules: (rules: readonly PermissionRule[]) =>
       call('PUT', apiPaths.permissions(), { rules }, none),
+
+    /** The person's secrets, without their values, which never leave the hub. */
+    secrets: () => call<{ secrets: SecretView[] }>('GET', apiPaths.secrets()),
+    writeSecret: (name: string, value: string) =>
+      call<SecretView>('PUT', apiPaths.secret(name), { value }),
+    removeSecret: (name: string) => call('DELETE', apiPaths.secret(name), undefined, none),
+    contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
+    setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),
 
     /** Reads a stream from a position over HTTP, for a client that follows no socket. */
     read: (name: string, after: number | null) =>

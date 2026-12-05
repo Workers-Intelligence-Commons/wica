@@ -15,9 +15,10 @@ import { type AuthMode, authentication } from './auth/routes.ts'
 import type { ConsentStore } from './consent/port.ts'
 import type { HealthStore } from './health/port.ts'
 import { healthRoutes } from './health/routes.ts'
+import type { Consents } from './consent/port.ts'
 import type { OrgStore } from './orgs/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
-import type { SecretStore } from './secrets/port.ts'
+import type { Secrets, SecretStore } from './secrets/port.ts'
 import { machineCalls } from './machines/calls.ts'
 import type { MachineLinks } from './machines/links.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
@@ -66,10 +67,23 @@ export type HubOptions = {
    * the agent endpoints' requests and forwards them there. Used only without `agents`.
    */
   readonly people?: PeopleOptions
+  /** The people's secrets, which the API writes and lists; absent, the API offers none. */
+  readonly secrets?: Secrets
+  /** The consents of an official instance; absent, the hub shows no contributor setting. */
+  readonly consents?: Consents
 }
 
 /** Builds the hub's HTTP server from the adapters a platform chose. */
-export function createHub({ ports, auth, now, machines, agents, people }: HubOptions): Hono {
+export function createHub({
+  ports,
+  auth,
+  now,
+  machines,
+  agents,
+  people,
+  secrets,
+  consents,
+}: HubOptions): Hono {
   const { routes, authenticator } = authentication({ stores: ports.auth, now, ...auth })
   const app = new Hono().route('/health', healthRoutes(ports.health, now))
   if (machines) app.route('/machines', machinesRoutes({ ...machines, store: ports.machines, now }))
@@ -81,8 +95,11 @@ export function createHub({ ports, auth, now, machines, agents, people }: HubOpt
       apiRoutes({
         authenticator,
         agents: agents.agents,
+        now,
         log,
         rights: agentStreamRights(agents.agents),
+        ...(secrets ? { secrets } : {}),
+        ...(consents ? { consents } : {}),
         ...(sockets ? { sockets } : {}),
       }),
     )
