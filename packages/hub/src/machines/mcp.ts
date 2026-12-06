@@ -5,12 +5,14 @@
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '@workers-intelligence-commons/wica-machine/protocol'
 import type { Visibility } from '../orgs/port.ts'
-import type { Result } from '../result.ts'
+import { fail, type Result } from '../result.ts'
 import type {
   CallFailure,
   CallMode,
   Machine,
   MachineCalls,
+  MachineTarget,
+  SendDecision,
   MachineLinks,
   MachineStore,
   ToolResult,
@@ -92,7 +94,7 @@ const text = (value: string, isError = false): ToolResult => ({
 /** The failure's tag travels in `_meta`, so a caller tells failures apart without reading text. */
 export const CALL_FAILURE_META = 'wica/call-failure'
 
-function failed(failure: CallFailure): ToolResult {
+export function failed(failure: CallFailure): ToolResult {
   const message = {
     UnknownMachine: () => `No machine is named ${'machine' in failure ? failure.machine : ''}.`,
     MachineOffline: () => `The machine ${'machine' in failure ? failure.machine : ''} is offline.`,
@@ -126,6 +128,22 @@ export type MachinesToolDeps = {
 }
 
 /**
+ * The target the conversation names by `machine`, when it may use it. A machine it may not use
+ * looks unknown.
+ */
+export async function usableTarget(
+  deps: Pick<MachinesToolDeps, 'calls'>,
+  context: MachinesMcpContext,
+  machine: string,
+): Promise<Result<MachineTarget, CallFailure>> {
+  const found = await deps.calls.find(context.owner, machine)
+  if (!found.ok || !context.mayUse) return found
+  const allowed = await context.mayUse(found.value)
+  if (!allowed.ok) return fail({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+  return allowed.value ? found : fail({ _tag: 'UnknownMachine', machine })
+}
+
+/**
  * Why the conversation may not use the machine named `machine`, as a tool result, or `null` when
  * it may. A machine it may not use looks unknown.
  */
@@ -135,11 +153,8 @@ export async function useRefused(
   machine: string,
 ): Promise<ToolResult | null> {
   if (!context.mayUse) return null
-  const found = await deps.calls.find(context.owner, machine)
-  if (!found.ok) return failed(found.failure)
-  const allowed = await context.mayUse(found.value)
-  if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
-  return allowed.value ? null : failed({ _tag: 'UnknownMachine', machine })
+  const target = await usableTarget(deps, context, machine)
+  return target.ok ? null : failed(target.failure)
 }
 
 /** Whether the Machines MCP's tool `name` acts on a machine, so a call may wait for it. */
@@ -157,7 +172,7 @@ export async function callMachinesTool(
     readonly input: Record<string, unknown>
     readonly mode: CallMode
     readonly signal?: AbortSignal
-    readonly beforeSend?: () => Promise<boolean>
+    readonly beforeSend?: () => Promise<SendDecision>
   },
 ): Promise<ToolResult> {
   const { name, input, signal, beforeSend } = call

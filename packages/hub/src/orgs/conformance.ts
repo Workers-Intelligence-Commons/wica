@@ -62,6 +62,32 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('keeps an owner: the last one is neither demoted nor removed, even by changes at once', async () => {
+        const { store, close } = await open()
+        await store.createOrganization(acme)
+        await store.setMember('acme', { personId: 'ada', role: 'owner' })
+        const last = { ok: false, failure: { _tag: 'LastOwner', organizationId: 'acme' } } as const
+        expect(await store.setMember('acme', { personId: 'ada', role: 'admin' })).toEqual(last)
+        expect(await store.removeMember('acme', 'ada')).toEqual(last)
+        await store.setMember('acme', { personId: 'bob', role: 'owner' })
+        // Two owners step down at once: one of them stays.
+        const both = await Promise.all([
+          store.setMember('acme', { personId: 'ada', role: 'member' }),
+          store.removeMember('acme', 'bob'),
+        ])
+        expect(both.filter((r) => r.ok)).toHaveLength(1)
+        expect(both.filter((r) => !r.ok)).toEqual([last])
+        const members = await store.members('acme')
+        expect(members.ok && members.value.filter((m) => m.role === 'owner')).toHaveLength(1)
+        // A member who is not an owner comes and goes freely.
+        expect(await store.setMember('acme', { personId: 'cy', role: 'member' })).toEqual({
+          ok: true,
+          value: undefined,
+        })
+        expect(await store.removeMember('acme', 'cy')).toEqual({ ok: true, value: undefined })
+        await close()
+      })
+
       test('refuses members of an organization that does not exist', async () => {
         const { store, close } = await open()
         const unknown = {

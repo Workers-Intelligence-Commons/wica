@@ -213,7 +213,7 @@ export function createHub({
       hubMcpRoutes({ authenticator, authorization, agents: agents.agents, log, now }),
     )
   } else if (people) {
-    app.route('/', peopleRoutes(authenticator, people))
+    app.route('/', peopleRoutes(authenticator, ports.auth.people, people))
   }
   return app.route('/', routes)
 }

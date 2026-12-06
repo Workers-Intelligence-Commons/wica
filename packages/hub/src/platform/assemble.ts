@@ -200,6 +200,14 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
           now,
           background,
           holder,
+          // A background call asks the authorization for its conversation's agent as it is now.
+          mayUse: (conversationId) => async (machine) => {
+            if (!late.store) throw new Error('the agents are not built yet')
+            const agent = await late.store.agent(conversationId)
+            if (!agent.ok) return agent
+            if (agent.value === null) return { ok: true, value: false }
+            return authorization.may(asAgent(agent.value), 'machine.use', machineResource(machine))
+          },
           outcome: async (conversationId, callId, output, isError) => {
             const delivered = await late.agents?.backgroundOutcome(
               conversationId,

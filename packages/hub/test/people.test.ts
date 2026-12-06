@@ -96,6 +96,11 @@ test('answers itself a request that names no person', async () => {
   expect(mcp.status).toBe(401)
   expect(mcp.headers.get('www-authenticate')).toContain('resource_metadata=')
   expect((await hub.front.request('/agents/hooks/unknown', { method: 'POST' })).status).toBe(404)
+  // A token may name anyone: a person the hub does not know is not reached.
+  const madeUp = await hub.front.request(`/agents/hooks/${personToken('nobody', 'x')}`, {
+    method: 'POST',
+  })
+  expect(madeUp.status).toBe(404)
   expect(hub.forwarded).toEqual([])
 })
 

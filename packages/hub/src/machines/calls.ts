@@ -6,6 +6,10 @@ import { startedTaskId } from '@workers-intelligence-commons/wica-machine/protoc
 import { fail, ok, type Result } from '../result.ts'
 import type {
   CallFailure,
+  MachineEndpoint,
+  Machine,
+  MachineTarget,
+  SendDecision,
   LinkCall,
   LinkFailure,
   MachineCall,
@@ -36,6 +40,15 @@ const pause = (ms: number, signal?: AbortSignal) =>
     }
   })
 
+/** A paired machine as a call's target. */
+const paired = (m: Machine): MachineTarget => ({
+  id: m.id,
+  name: m.name,
+  kind: 'machine',
+  owner: m.owner,
+  visibility: m.visibility,
+})
+
 export function machineCalls(deps: {
   readonly store: MachineStore
   readonly links: MachineLinks
@@ -56,16 +69,23 @@ export function machineCalls(deps: {
    * deadline. A machine that went offline in between received nothing, so the call waits again.
    */
   const sendAfter = async (
-    beforeSend: () => Promise<boolean>,
+    beforeSend: () => Promise<SendDecision>,
     id: string,
     call: MachineCall,
-  ): Promise<Result<ToolResult, LinkFailure | { readonly _tag: 'NotRecorded' }>> => {
+  ): Promise<
+    Result<
+      ToolResult,
+      LinkFailure | { readonly _tag: 'NotRecorded' } | { readonly _tag: 'Refused' }
+    >
+  > => {
     const deadline = call.mode.kind === 'awaited' ? null : call.mode.deadline
     for (;;) {
       const online = await links.online(id)
       if (!online.ok) return online
       if (online.value) {
-        if (!(await beforeSend())) return fail({ _tag: 'NotRecorded' })
+        const decision = await beforeSend()
+        if (decision === 'refused') return fail({ _tag: 'Refused' })
+        if (decision === 'unrecorded') return fail({ _tag: 'NotRecorded' })
         const sent = await links.call(id, linkCall(call, null))
         if (sent.ok || sent.failure._tag !== 'MachineOffline' || deadline === null) return sent
       } else if (deadline === null) return fail({ _tag: 'MachineOffline' })
@@ -89,29 +109,29 @@ export function machineCalls(deps: {
   const find: MachineCalls['find'] = async (owner, machine) => {
     const machines = await reachable(owner)
     if (!machines.ok) return machines
-    const paired =
-      machines.value.find((m) => m.id === machine) ?? machines.value.find((m) => m.name === machine)
-    if (paired)
-      return ok({
-        id: paired.id,
-        name: paired.name,
-        kind: 'machine',
-        owner: paired.owner,
-        visibility: paired.visibility,
-      })
     const registered = await store.endpoints(owner)
     if (!registered.ok) return fail({ _tag: 'StorageUnavailable', cause: registered.failure.cause })
-    const endpoint =
-      registered.value.find((e) => e.id === machine) ??
-      registered.value.find((e) => e.name === machine)
-    return endpoint
-      ? ok({
-          id: endpoint.id,
-          name: endpoint.name,
-          kind: 'endpoint',
-          owner,
-          visibility: { level: 'private' },
-        })
+    const endpoint = (e: MachineEndpoint): MachineTarget => ({
+      id: e.id,
+      name: e.name,
+      kind: 'endpoint',
+      owner,
+      visibility: { level: 'private' },
+    })
+    const own = machines.value.filter((m) => m.owner === owner)
+    const shared = machines.value.filter((m) => m.owner !== owner)
+    const machineById = machines.value.find((m) => m.id === machine)
+    if (machineById) return ok(paired(machineById))
+    const endpointById = registered.value.find((e) => e.id === machine)
+    if (endpointById) return ok(endpoint(endpointById))
+    const ownMachine = own.find((m) => m.name === machine)
+    if (ownMachine) return ok(paired(ownMachine))
+    const ownEndpoint = registered.value.find((e) => e.name === machine)
+    if (ownEndpoint) return ok(endpoint(ownEndpoint))
+    // A name two shared machines carry names neither: the agent names it by its identifier.
+    const named = shared.filter((m) => m.name === machine)
+    return named.length === 1 && named[0]
+      ? ok(paired(named[0]))
       : fail({ _tag: 'UnknownMachine', machine })
   }
   return {
@@ -130,16 +150,18 @@ export function machineCalls(deps: {
       if (!result.ok) {
         const failure = result.failure
         const mapped: CallFailure =
-          failure._tag === 'NotRecorded'
-            ? {
-                _tag: 'StorageUnavailable',
-                cause: new Error('the call could not be recorded as sent'),
-              }
-            : failure._tag === 'LinkUnavailable'
-              ? failure
-              : failure._tag === 'ConnectionLost'
-                ? { _tag: 'ConnectionLost', machine: call.machine, cause: failure.cause }
-                : { _tag: failure._tag, machine: call.machine }
+          failure._tag === 'Refused'
+            ? { _tag: 'UnknownMachine', machine: target.value.name }
+            : failure._tag === 'NotRecorded'
+              ? {
+                  _tag: 'StorageUnavailable',
+                  cause: new Error('the call could not be recorded as sent'),
+                }
+              : failure._tag === 'LinkUnavailable'
+                ? failure
+                : failure._tag === 'ConnectionLost'
+                  ? { _tag: 'ConnectionLost', machine: target.value.name, cause: failure.cause }
+                  : { _tag: failure._tag, machine: target.value.name }
         return fail(mapped)
       }
       const taskId =

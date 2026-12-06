@@ -91,6 +91,7 @@ async function withGroups() {
       groups: {
         Engineering: { organization: 'acme', role: 'member' },
         Leads: { organization: 'acme', role: 'admin' },
+        Owners: { organization: 'acme', role: 'owner' },
       },
     },
   })
@@ -173,5 +174,35 @@ describe('SCIM groups', () => {
       members: [{ value: bob }],
     })
     expect(await roles()).toEqual([{ personId: bob, role: 'admin' }])
+  })
+
+  test("removing the last owner's group leaves them the owner until another comes", async () => {
+    const { fetch, ada, bob, roles } = await withGroups()
+    const owners = (await (
+      await fetch(scim('POST', '/Groups', { displayName: 'Owners', members: [{ value: ada }] }))
+    ).json()) as { id: string }
+    expect(await roles()).toEqual([{ personId: ada, role: 'owner' }])
+    const removed = await fetch(
+      scim('PATCH', `/Groups/${owners.id}`, {
+        schemas: [PATCH_OP],
+        Operations: [{ op: 'remove', path: `members[value eq "${ada}"]` }],
+      }),
+    )
+    expect(removed.status).toBe(200)
+    expect(await roles()).toEqual([{ personId: ada, role: 'owner' }])
+    // Once Bob owns it, the next change of Ada's groups settles her as the directory says.
+    await fetch(
+      scim('PATCH', `/Groups/${owners.id}`, {
+        schemas: [PATCH_OP],
+        Operations: [{ op: 'add', path: 'members', value: [{ value: bob }] }],
+      }),
+    )
+    await fetch(scim('POST', '/Groups', { displayName: 'Engineering', members: [{ value: ada }] }))
+    expect(await roles()).toEqual(
+      byPerson([
+        { personId: ada, role: 'member' },
+        { personId: bob, role: 'owner' },
+      ]),
+    )
   })
 })

@@ -7,11 +7,22 @@
 import type { Part } from '@workers-intelligence-commons/harness'
 import { toParts } from '@workers-intelligence-commons/harness/mcp'
 import { fail, ok, type Result } from '../result.ts'
-import { callMachinesTool, type MachinesToolDeps } from './mcp.ts'
+import {
+  callMachinesTool,
+  type MachinesMcpContext,
+  type MachinesToolDeps,
+  usableTarget,
+} from './mcp.ts'
 import type { BackgroundCall, StorageUnavailable } from './port.ts'
 
 export type BackgroundMachineCallsDeps = MachinesToolDeps & {
   readonly now: () => Date
+  /**
+   * Whether the conversation may use a machine, as the authorization decides now; asked when the
+   * call runs and again right before it goes to its machine, so a right lost while the call waited
+   * stops it. Absent, a conversation uses every machine its person reaches.
+   */
+  readonly mayUse?: (conversationId: string) => MachinesMcpContext['mayUse']
   /**
    * Delivers the end of a background call to the conversation that made it; a result that is not
    * `ok`, or a throw, means it was not delivered.
@@ -85,27 +96,30 @@ export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): Backgr
     if (call.sentAt !== null)
       return { output: [{ type: 'text', text: LOST_ANSWER }], isError: true }
     let sentElsewhere = false
+    const mayUse = deps.mayUse?.(call.conversationId)
+    const context: MachinesMcpContext = {
+      owner: call.owner,
+      conversationId: call.conversationId,
+      ...(mayUse ? { mayUse } : {}),
+    }
     try {
-      const result = await callMachinesTool(
-        deps,
-        { owner: call.owner, conversationId: call.conversationId },
-        {
-          name: call.tool,
-          input: call.input,
-          mode: { kind: 'background', deadline: call.deadline },
-          // Only the process that marks the call sends it.
-          beforeSend: async () => {
-            const marked = await store.markBackgroundCallSent(
-              call.conversationId,
-              call.callId,
-              now(),
-            )
-            // Marked already, or forgotten once another process delivered its outcome.
-            if (marked.ok ? !marked.value : marked.failure._tag === 'NotFound') sentElsewhere = true
-            return marked.ok && marked.value
-          },
+      const result = await callMachinesTool(deps, context, {
+        name: call.tool,
+        input: call.input,
+        mode: { kind: 'background', deadline: call.deadline },
+        // Only the process that marks the call sends it, and only to a machine the conversation
+        // may still use: the call may have waited for it a long time.
+        beforeSend: async () => {
+          const machine = call.input['machine']
+          if (typeof machine !== 'string') return 'refused'
+          const usable = await usableTarget(deps, context, machine)
+          if (!usable.ok) return usable.failure._tag === 'UnknownMachine' ? 'refused' : 'unrecorded'
+          const marked = await store.markBackgroundCallSent(call.conversationId, call.callId, now())
+          // Marked already, or forgotten once another process delivered its outcome.
+          if (marked.ok ? !marked.value : marked.failure._tag === 'NotFound') sentElsewhere = true
+          return marked.ok && marked.value ? 'send' : 'unrecorded'
         },
-      )
+      })
       if (sentElsewhere) return null
       return { output: await toParts(result), isError: result.isError === true }
     } catch (error) {

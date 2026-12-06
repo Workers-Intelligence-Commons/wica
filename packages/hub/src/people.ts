@@ -4,7 +4,7 @@
 
 import type { ApiError } from '@workers-intelligence-commons/wica-hub-client/api'
 import { type Context, Hono } from 'hono'
-import type { Authenticator } from './auth/port.ts'
+import type { Authenticator, PeopleStore } from './auth/port.ts'
 import { ownerIdOf } from './authz/port.ts'
 import { mcpChallenge } from './hubmcp/routes.ts'
 
@@ -49,7 +49,11 @@ const unauthenticated = (c: Context) => c.json({ error: 'Unauthenticated' } sati
  * `/mcp`, and the webhook addresses under `/agents/hooks`. A request without a person gets, here,
  * the answer the hub with agents would give it.
  */
-export function peopleRoutes(authenticator: Authenticator, options: PeopleOptions): Hono {
+export function peopleRoutes(
+  authenticator: Authenticator,
+  people: Pick<PeopleStore, 'get'>,
+  options: PeopleOptions,
+): Hono {
   const app = new Hono()
   const toPerson = async (
     c: Context,
@@ -64,9 +68,15 @@ export function peopleRoutes(authenticator: Authenticator, options: PeopleOption
   }
   app.all('/api/*', (c) => toPerson(c, unauthenticated, 'forward'))
   app.all('/mcp', (c) => toPerson(c, mcpChallenge, 'refuse'))
-  app.post('/agents/hooks/:token', (c) => {
+  // Anyone may call a webhook address, so only a person the hub knows is reached: a made-up one
+  // would start a place for agents that nobody has.
+  app.post('/agents/hooks/:token', async (c) => {
     const person = personOfToken(c.req.param('token'))
-    return person === null ? c.json({ status: 'unknown' }, 404) : options.forward(person, c.req.raw)
+    if (person === null) return c.json({ status: 'unknown' }, 404)
+    const found = await people.get(person)
+    if (!found.ok) return c.json({ error: 'StorageUnavailable' } satisfies ApiError, 503)
+    if (found.value === null) return c.json({ status: 'unknown' }, 404)
+    return options.forward(person, c.req.raw)
   })
   return app
 }

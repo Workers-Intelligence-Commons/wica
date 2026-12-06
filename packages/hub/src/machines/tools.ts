@@ -12,11 +12,12 @@ import { annotations, toParts } from '@workers-intelligence-commons/harness/mcp'
 import type { BackgroundMachineCalls } from './background.ts'
 import {
   callMachinesTool,
-  useRefused,
+  failed,
   forwardsToMachine,
   MACHINES_MCP_TOOLS,
   type MachinesMcpContext,
   type MachinesToolDeps,
+  usableTarget,
 } from './mcp.ts'
 
 /** Prefixes each tool's name, as the server of the same name would through MCP. */
@@ -53,16 +54,23 @@ export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpConte
         : request.tool
       const input = (request.input ?? {}) as Record<string, unknown>
       if (request.mode === 'background' && forwardsToMachine(name)) {
-        // The authorization decides when the call starts; a call taken up after a restart keeps it.
-        const refused =
-          typeof input.machine === 'string' ? await useRefused(deps, context, input.machine) : null
-        if (refused) return { type: 'done', output: await toParts(refused), isError: true }
+        // The call keeps the identifier of the machine it names now, so a machine that later
+        // takes this name does not receive it. The authorization decides here, and again when
+        // the call runs and right before it reaches the machine.
+        let kept = input
+        if (typeof input.machine === 'string') {
+          const target = await usableTarget(deps, context, input.machine)
+          if (!target.ok) {
+            return { type: 'done', output: await toParts(failed(target.failure)), isError: true }
+          }
+          kept = { ...input, machine: target.value.id }
+        }
         const started = await deps.backgroundCalls.start({
           conversationId: request.conversationId,
           callId: request.callId,
           owner: context.owner,
           tool: name,
-          input,
+          input: kept,
           deadline: new Date(deps.now().getTime() + waitMs),
         })
         if (!started.ok) {

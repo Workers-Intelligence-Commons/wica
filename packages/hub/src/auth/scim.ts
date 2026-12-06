@@ -297,7 +297,9 @@ function groupRoutes(
           role === undefined
             ? await orgs.removeMember(organization, personId)
             : await orgs.setMember(organization, { personId, role })
-        if (!changed.ok) return false
+        // The directory cannot take away an organization's last owner: they stay its owner until
+        // it has another.
+        if (!changed.ok && changed.failure._tag !== 'LastOwner') return false
       }
     }
     return true

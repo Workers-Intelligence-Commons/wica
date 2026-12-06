@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { DirectoryGroup, OrgFailure, OrgStore, Role } from '../../port.ts'
@@ -35,6 +35,54 @@ export function postgresOrgStore(db: PostgresDatabase): OrgStore {
         name: r.name,
         members: members.filter((m) => m.groupId === r.id).map((m) => m.personId),
       }))
+  }
+  /**
+   * Gives the person `role`, or removes them for `null`, under a lock on the organization's row, so
+   * that two changes at once cannot both take away its last owner.
+   */
+  const changeMember = async (organizationId: string, personId: string, role: Role | null) => {
+    try {
+      const outcome = await db.transaction(async (tx) => {
+        const found = await tx
+          .select({ id: organizations.id })
+          .from(organizations)
+          .where(eq(organizations.id, organizationId))
+          .for('update')
+        if (found.length === 0) return role === null ? 'done' : 'unknown'
+        const members = await tx
+          .select({ personId: memberships.personId, role: memberships.role })
+          .from(memberships)
+          .where(eq(memberships.organizationId, organizationId))
+        const current = members.find((m) => m.personId === personId)?.role
+        const owners = members.filter((m) => m.role === 'owner').length
+        if (current === 'owner' && role !== 'owner' && owners <= 1) return 'last-owner'
+        if (role === null) {
+          await tx
+            .delete(memberships)
+            .where(
+              and(
+                eq(memberships.organizationId, organizationId),
+                eq(memberships.personId, personId),
+              ),
+            )
+        } else {
+          await tx
+            .insert(memberships)
+            .values({ organizationId, personId, role })
+            .onConflictDoUpdate({
+              target: [memberships.organizationId, memberships.personId],
+              set: { role },
+            })
+        }
+        return 'done'
+      })
+      if (outcome === 'unknown')
+        return fail<OrgFailure>({ _tag: 'UnknownOrganization', organizationId })
+      if (outcome === 'last-owner') return fail<OrgFailure>({ _tag: 'LastOwner', organizationId })
+      return ok(undefined)
+    } catch (cause) {
+      return unavailable(cause)
+    }
   }
   const groupOf = async (id: string): Promise<DirectoryGroup | null> => {
     const rows = await db.select().from(directoryGroups).where(eq(directoryGroups.id, id))
@@ -76,42 +124,10 @@ export function postgresOrgStore(db: PostgresDatabase): OrgStore {
       }
     },
     async setMember(organizationId, { personId, role }) {
-      try {
-        // One statement, so the membership cannot outlive an organization removed meanwhile.
-        const rows = await db
-          .insert(memberships)
-          .select(
-            db
-              .select({
-                organizationId: organizations.id,
-                personId: sql<string>`${personId}::text`.as('person_id'),
-                role: sql<Role>`${role}::text`.as('role'),
-              })
-              .from(organizations)
-              .where(eq(organizations.id, organizationId)),
-          )
-          .onConflictDoUpdate({
-            target: [memberships.organizationId, memberships.personId],
-            set: { role },
-          })
-          .returning({ personId: memberships.personId })
-        if (rows.length === 0) return fail({ _tag: 'UnknownOrganization', organizationId })
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+      return changeMember(organizationId, personId, role)
     },
     async removeMember(organizationId, personId) {
-      try {
-        await db
-          .delete(memberships)
-          .where(
-            and(eq(memberships.organizationId, organizationId), eq(memberships.personId, personId)),
-          )
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+      return changeMember(organizationId, personId, null)
     },
     async members(organizationId) {
       try {

@@ -42,6 +42,8 @@ const failed = (c: Context, failure: OrgFailure) => {
       return refuse(c, 'UnknownOrganization')
     case 'OrganizationExists':
       return refuse(c, 'OrganizationExists')
+    case 'LastOwner':
+      return refuse(c, 'LastOwner', 'Make someone else an owner first.')
     case 'StorageUnavailable':
       return refuse(c, 'StorageUnavailable')
   }
@@ -156,10 +158,7 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
       const notOwner = await deny(c, 'organization.own', organization(id))
       if (notOwner) return notOwner
     }
-    // Only an instance's admin could take back an organization left without an owner.
-    const owners = members.value.filter((m: Member) => m.role === 'owner').length
-    if (current === 'owner' && role !== 'owner' && owners === 1)
-      return refuse(c, 'LastOwner', 'Make someone else an owner first.')
+    // The store refuses to take away the last owner, `LastOwner`.
     return null
   }
   app.put('/organizations/:org/members/:person', async (c) => {

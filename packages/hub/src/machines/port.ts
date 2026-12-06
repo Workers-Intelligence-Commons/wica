@@ -275,11 +275,15 @@ export type MachineCall = {
   readonly conversationId: string
   readonly signal?: AbortSignal
   /**
-   * Runs once the machine is connected, just before the call goes to it; when it answers false,
-   * the call fails with `StorageUnavailable` and never reaches the machine.
+   * Runs once the machine is connected, just before the call goes to it. `refused`: the call fails
+   * with `UnknownMachine`; `unrecorded`: it fails with `StorageUnavailable`. Either way the call
+   * never reaches the machine.
    */
-  readonly beforeSend?: () => Promise<boolean>
+  readonly beforeSend?: () => Promise<SendDecision>
 }
+
+/** Whether a call goes to its machine, decided just before it would. */
+export type SendDecision = 'send' | 'refused' | 'unrecorded'
 
 /** A paired machine or a registered endpoint, as an agent names it. */
 export type MachineTarget = {
@@ -296,6 +300,11 @@ export type MachineCalls = {
   /**
    * The machine or endpoint named by `machine` that `owner` reaches, by identifier first, then by
    * name: their own paired machine, then one shared with them, then their endpoint.
+   */
+  /**
+   * The target `owner` names by `machine`: an identifier first, then a name of their own machines
+   * and endpoints, then a name shared with them by exactly one other person's machine, so nobody
+   * can take a person's calls by sharing a machine under one of their names.
    */
   find(owner: string, machine: string): Promise<Result<MachineTarget, CallFailure>>
   /** The paired machines `owner` reaches: theirs, then those shared with them, by name. */

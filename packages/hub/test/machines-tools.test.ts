@@ -136,7 +136,7 @@ test('a background call is kept with its deadline, waits for the machine, then w
         callId: 'c2',
         owner: 'ada',
         tool: 'run_command',
-        input: { machine: 'laptop', command: 'make' },
+        input: { machine: 'm1', command: 'make' },
         deadline: later(60_000),
         createdAt: now,
         sentAt: null,

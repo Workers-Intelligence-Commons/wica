@@ -12,6 +12,12 @@ import {
 
 const unavailable = (cause: unknown) => fail<OrgFailure>({ _tag: 'StorageUnavailable', cause })
 
+const theMember = (organizationId: string, personId: string) =>
+  and(eq(memberships.organizationId, organizationId), eq(memberships.personId, personId))
+/** The member is not an owner, or another owner of the organization remains. */
+const notLastOwner = (organizationId: string) =>
+  sql`(${memberships.role} <> 'owner' or (select count(*) from memberships as others where others.organization_id = ${organizationId} and others.role = 'owner') > 1)`
+
 export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
   /** The groups of `ids` with their members, ordered by id. */
   const withMembers = async (
@@ -35,6 +41,13 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
         name: r.name,
         members: members.filter((m) => m.groupId === r.id).map((m) => m.personId),
       }))
+  }
+  const roleOf = async (organizationId: string, personId: string) => {
+    const rows = await db
+      .select({ role: memberships.role })
+      .from(memberships)
+      .where(theMember(organizationId, personId))
+    return rows[0]?.role ?? null
   }
   const groupOf = async (id: string): Promise<DirectoryGroup | null> => {
     const rows = await db.select().from(directoryGroups).where(eq(directoryGroups.id, id))
@@ -77,7 +90,20 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
     },
     async setMember(organizationId, { personId, role }) {
       try {
-        // One statement, so the membership cannot outlive an organization removed meanwhile.
+        if (role !== 'owner') {
+          // A role below owner changes an existing member only while another owner remains: one
+          // statement, which SQLite runs alone, so two such changes cannot both pass.
+          const changed = await db
+            .update(memberships)
+            .set({ role })
+            .where(and(theMember(organizationId, personId), notLastOwner(organizationId)))
+            .returning({ personId: memberships.personId })
+          if (changed.length > 0) return ok(undefined)
+          if ((await roleOf(organizationId, personId)) === 'owner')
+            return fail({ _tag: 'LastOwner', organizationId })
+        }
+        // One statement, so the membership cannot outlive an organization removed meanwhile. A
+        // member that appeared meanwhile keeps their role unless it is raised to owner.
         const rows = await db
           .insert(memberships)
           .select(
@@ -93,10 +119,19 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
           .onConflictDoUpdate({
             target: [memberships.organizationId, memberships.personId],
             set: { role },
+            setWhere: sql`${role} = 'owner'`,
           })
           .returning({ personId: memberships.personId })
-        if (rows.length === 0) return fail({ _tag: 'UnknownOrganization', organizationId })
-        return ok(undefined)
+        if (rows.length > 0) return ok(undefined)
+        if (!(await exists(organizationId)))
+          return fail({ _tag: 'UnknownOrganization', organizationId })
+        // The member appeared meanwhile: their role changes as any member's.
+        const again = await db
+          .update(memberships)
+          .set({ role })
+          .where(and(theMember(organizationId, personId), notLastOwner(organizationId)))
+          .returning({ personId: memberships.personId })
+        return again.length > 0 ? ok(undefined) : fail({ _tag: 'LastOwner', organizationId })
       } catch (cause) {
         return unavailable(cause)
       }
@@ -105,10 +140,10 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
       try {
         await db
           .delete(memberships)
-          .where(
-            and(eq(memberships.organizationId, organizationId), eq(memberships.personId, personId)),
-          )
-        return ok(undefined)
+          .where(and(theMember(organizationId, personId), notLastOwner(organizationId)))
+        return (await roleOf(organizationId, personId)) === 'owner'
+          ? fail({ _tag: 'LastOwner', organizationId })
+          : ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }

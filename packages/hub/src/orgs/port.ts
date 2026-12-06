@@ -71,6 +71,8 @@ export type OrgFailure =
   | { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
   | { readonly _tag: 'OrganizationExists'; readonly organizationId: string }
   | { readonly _tag: 'UnknownOrganization'; readonly organizationId: string }
+  /** The change would leave the organization without an owner; nothing changed. */
+  | { readonly _tag: 'LastOwner'; readonly organizationId: string }
 
 /**
  * Storage of organizations, their members, the instance's admins and the directory's groups.
@@ -83,9 +85,16 @@ export interface OrgStore {
   createOrganization(organization: Organization): Promise<Result<Organization, OrgFailure>>
   /** The organization, or `null` when there is none with this id. */
   organization(id: string): Promise<Result<Organization | null, OrgFailure>>
-  /** Adds the person to the organization, or changes their role when they already belong to it. */
+  /**
+   * Adds the person to the organization, or changes their role when they already belong to it.
+   * Fails with `LastOwner` when they are its only owner and the role is another, even when
+   * several such changes run at once.
+   */
   setMember(organizationId: string, member: Member): Promise<Result<void, OrgFailure>>
-  /** Removes the person from the organization; removing someone absent changes nothing. */
+  /**
+   * Removes the person from the organization; removing someone absent changes nothing. Fails with
+   * `LastOwner` when they are its only owner, even when several such changes run at once.
+   */
   removeMember(organizationId: string, personId: string): Promise<Result<void, OrgFailure>>
   /** The members of the organization, ordered by person id; fails for an unknown organization. */
   members(organizationId: string): Promise<Result<readonly Member[], OrgFailure>>
