@@ -35,6 +35,7 @@ test('every page reads back from its address', () => {
       { page: 'pair', code: id },
       { page: 'consent', requestId: id },
       { page: 'sign-in', error: id },
+      { page: 'reset-password', token: id },
     )
   for (const route of routes) expect(read(pathOf(route))).toEqual(route)
 })
@@ -45,6 +46,13 @@ test('the pages the hub names are the ones it sends a browser to', () => {
   expect(read('/sign-in?error=AccessDenied')).toEqual({ page: 'sign-in', error: 'AccessDenied' })
   expect(read('/oauth/consent?request=r1')).toEqual({ page: 'consent', requestId: 'r1' })
   expect(read('/pair?code=ABCD-1234')).toEqual({ page: 'pair', code: 'ABCD-1234' })
+  // Better Auth's links: the reset of a password, or the sign-in page when a link no longer works.
+  expect(read('/reset-password?token=t1')).toEqual({ page: 'reset-password', token: 't1' })
+  expect(read('/reset-password?error=INVALID_TOKEN')).toEqual({
+    page: 'sign-in',
+    error: 'INVALID_TOKEN',
+  })
+  expect(read('/sign-in?error=EXPIRED_TOKEN')).toEqual({ page: 'sign-in', error: 'EXPIRED_TOKEN' })
 })
 
 test('an address of no page is not found', () => {

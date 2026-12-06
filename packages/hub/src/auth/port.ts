@@ -319,6 +319,11 @@ export interface SignInContext {
     request: Request,
     identity: ProvedIdentity,
   ): Promise<Result<{ personId: string; setCookies: readonly string[] }, SignInFailure>>
+  /**
+   * Ends every hub session of the person this method's identity `subject` signs in, as after the
+   * proof changed, such as a reset password. Nothing to do when no person has the identity.
+   */
+  endSessions(subject: string): Promise<Result<void, StorageFailure>>
   /** The page the browser returns to after a sign-in. */
   readonly returnTo: string
   /** The page the browser returns to after a failed sign-in, with `?error=<tag>`. */
@@ -339,6 +344,11 @@ export interface SignInMethod {
    * a username and password to `POST start`, `accounts` uses the hub's own accounts' routes.
    */
   readonly flow: 'redirect' | 'password' | 'accounts'
+  /**
+   * Whether the method sends links by email (ADR 0021): sign-in links, address confirmations and
+   * password resets. Only the hub's own accounts do, once the operator sets an email sender.
+   */
+  readonly emailLinks?: true
   /** The method's routes, mounted under `/auth/methods/<id>`. */
   routes(context: SignInContext): Hono
 }

@@ -25,6 +25,11 @@ import { describe } from '../failures.ts'
 const SIGN_IN_ERRORS: Record<string, string> = {
   AccessDenied: 'The sign-in was refused.',
   NotLinked: 'No account of this hub uses this identity.',
+  // A link the hub emailed that no longer works.
+  INVALID_TOKEN:
+    'This link no longer works: it was used already, or it expired. Ask for a new one.',
+  TOKEN_EXPIRED: 'This link expired. Ask for a new one.',
+  EXPIRED_TOKEN: 'This link expired. Ask for a new one.',
 }
 
 export function SignIn(props: { readonly error: string | null; readonly onSignedIn: () => void }) {
@@ -83,20 +88,33 @@ function Method(props: { readonly method: SignInMethodView; readonly onSignedIn:
   return <AccountsForm {...props} />
 }
 
-/** Runs a sign-in and says why it failed: a 401 is a wrong identifier or password. */
+/** Why a request of a sign-in form failed, from the status of the hub's answer. */
+const REFUSALS: Record<number, string> = {
+  401: 'Wrong identifier or password.',
+  403: 'Confirm your address first: the hub sent you a new link to confirm it.',
+  503: 'The hub could not send the email. Try again in a moment.',
+}
+
+/**
+ * Runs the requests of a sign-in form and says why one failed. By default a success signs in;
+ * `then` says what a success means instead, such as an email that was sent.
+ */
 function useSignIn(onSignedIn: () => void) {
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  const run = async (attempt: () => ClientResult<unknown>) => {
+  const [notice, setNotice] = useState<string | null>(null)
+  const run = async (attempt: () => ClientResult<unknown>, then: string | null = null) => {
     setBusy(true)
     setFailure(null)
+    setNotice(null)
     const result = await attempt()
     setBusy(false)
-    if (result.ok) return onSignedIn()
-    const wrong = result.failure._tag === 'UnexpectedResponse' && result.failure.status === 401
-    setFailure(wrong ? 'Wrong identifier or password.' : describe(result.failure))
+    if (result.ok) return then === null ? onSignedIn() : setNotice(then)
+    const refusal =
+      result.failure._tag === 'UnexpectedResponse' ? REFUSALS[result.failure.status] : undefined
+    setFailure(refusal ?? describe(result.failure))
   }
-  return { busy, failure, run }
+  return { busy, failure, notice, run }
 }
 
 function PasswordForm(props: {
@@ -142,19 +160,44 @@ function AccountsForm(props: {
   readonly onSignedIn: () => void
 }) {
   const client = useHubClient()
-  const { busy, failure, run } = useSignIn(props.onSignedIn)
+  const { method } = props
+  const { busy, failure, notice, run } = useSignIn(props.onSignedIn)
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    void run(() =>
-      creating
-        ? client.signUpWithEmail(props.method.id, name, email, password)
-        : client.signInWithEmail(props.method.id, email, password),
+    void run(
+      () =>
+        creating
+          ? client.signUpWithEmail(method.id, name, email, password)
+          : client.signInWithEmail(method.id, email, password),
+      // With email, a new account signs in from the link that confirms its address.
+      creating && method.emailLinks
+        ? `The hub sent a link to ${email}. Open it to confirm your address and sign in.`
+        : null,
     )
   }
+  /** Runs `ask` with the address typed, once there is one. */
+  const byEmail = (ask: () => void) => () => {
+    if (email.trim() === '') return
+    ask()
+  }
+  const sendLink = byEmail(
+    () =>
+      void run(
+        () => client.sendSignInLink(method.id, email.trim()),
+        `The hub sent a sign-in link to ${email.trim()}. It works for five minutes.`,
+      ),
+  )
+  const forgot = byEmail(
+    () =>
+      void run(
+        () => client.requestPasswordReset(method.id, email.trim()),
+        `If an account uses ${email.trim()}, the hub sent it a link to choose a new password.`,
+      ),
+  )
   return (
     <form className="sign-in-form" onSubmit={submit}>
       <h2>{creating ? 'Create an account' : props.method.label}</h2>
@@ -195,6 +238,7 @@ function AccountsForm(props: {
       <p className="failure" role="alert">
         {failure}
       </p>
+      {notice ? <p role="status">{notice}</p> : null}
       <div className="row">
         <Button type="submit" variant="primary" disabled={busy}>
           {creating ? 'Create the account' : 'Sign in'}
@@ -203,6 +247,85 @@ function AccountsForm(props: {
           {creating ? 'I have an account' : 'Create an account'}
         </Button>
       </div>
+      {method.emailLinks && !creating ? (
+        <div className="row">
+          <Button variant="quiet" disabled={busy || email.trim() === ''} onClick={sendLink}>
+            Email me a sign-in link
+          </Button>
+          <Button variant="quiet" disabled={busy || email.trim() === ''} onClick={forgot}>
+            I forgot my password
+          </Button>
+        </div>
+      ) : null}
     </form>
+  )
+}
+
+/**
+ * The choice of a new password, from the link the hub emailed (`/reset-password?token=`). The
+ * account's sessions end, so the person then signs in with the new password.
+ */
+export function ResetPassword(props: { readonly token: string }) {
+  const client = useHubClient()
+  const [methodId, setMethodId] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const [done, setDone] = useState(false)
+  useEffect(() => {
+    void client.signInMethods().then((found) => {
+      if (!found.ok) return setFailure(describe(found.failure))
+      const accounts = found.value.methods.find((m) => m.flow === 'accounts' && m.emailLinks)
+      if (accounts) setMethodId(accounts.id)
+      else setFailure('This hub resets no password.')
+    })
+  }, [client])
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (methodId === null) return
+    setBusy(true)
+    setFailure(null)
+    void client.resetPassword(methodId, props.token, password).then((reset) => {
+      setBusy(false)
+      if (reset.ok) return setDone(true)
+      const expired = reset.failure._tag === 'UnexpectedResponse' && reset.failure.status === 400
+      setFailure(
+        expired
+          ? 'This link no longer works: ask for a new one from the sign-in page.'
+          : describe(reset.failure),
+      )
+    })
+  }
+  return (
+    <main className="sign-in">
+      <Mark name="hub" height={56} label="WIC hub" />
+      <h1>Choose a new password</h1>
+      {done ? (
+        <Notice title="Your password changed">
+          <p>Every session of your account ended. Sign in with your new password.</p>
+          <ButtonLink href="/sign-in" variant="ink">
+            Sign in
+          </ButtonLink>
+        </Notice>
+      ) : (
+        <form className="sign-in-form" onSubmit={submit}>
+          <NewPasswordField
+            label="New password"
+            hint="At least 10 characters."
+            minLength={10}
+            maxLength={128}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          <p className="failure" role="alert">
+            {failure}
+          </p>
+          <Button type="submit" variant="primary" disabled={busy || methodId === null}>
+            Change the password
+          </Button>
+        </form>
+      )}
+    </main>
   )
 }

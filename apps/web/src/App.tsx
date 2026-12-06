@@ -15,7 +15,7 @@ import { Consent, Pair } from './screens/Approvals.tsx'
 import { Consents } from './screens/Consents.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { Sidebar } from './screens/Sidebar.tsx'
-import { SignIn } from './screens/SignIn.tsx'
+import { ResetPassword, SignIn } from './screens/SignIn.tsx'
 import { Thread } from './screens/Thread.tsx'
 // Metro puts the stylesheet in the build; the import has no value.
 // oxlint-disable-next-line import/no-unassigned-import
@@ -54,6 +54,8 @@ function Session() {
         <Skeleton lines={6} label="Loading" />
       </View>
     )
+  // A reset link opens the same page whether a session is open or not.
+  if (route.page === 'reset-password') return <ResetPassword token={route.token} />
   if (session.state === 'failed' || session.session.kind !== 'person') {
     const signedOut =
       session.state === 'failed'
@@ -101,6 +103,7 @@ function Page(props: {
   switch (route.page) {
     case 'home':
     case 'sign-in':
+    case 'reset-password':
       return (
         <section className="page page-body home">
           <h1>Your agents</h1>

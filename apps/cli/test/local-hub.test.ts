@@ -37,6 +37,20 @@ describe('the launch token', () => {
   })
 })
 
+describe('email', () => {
+  test('carries notifications once the hub has a sender, and only then', async () => {
+    const without = await hub()
+    expect(await (await without.get('/api/settings/notification-channels')).json()).toEqual({
+      channels: ['ntfy'],
+    })
+    const sender = { send: async () => ({ ok: true as const, value: undefined }) }
+    const withEmail = await hub({ email: sender })
+    expect(await (await withEmail.get('/api/settings/notification-channels')).json()).toEqual({
+      channels: ['ntfy', 'email'],
+    })
+  })
+})
+
 describe('the web build', () => {
   test('is served behind the hub, with its index for the addresses of the interface', async () => {
     const web = await mkdtemp(join(tmpdir(), 'wica-web-'))

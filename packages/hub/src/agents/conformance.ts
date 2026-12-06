@@ -491,8 +491,11 @@ export function notificationChannelConformance(vapid: {
       target: { channel: 'email', address: 'ada@example.org', minimum: 'low' },
       make: async (status) =>
         emailChannel({
-          sendEmail: async () => {
-            if (status === 0 || status >= 400) throw new Error('the mail server refused')
+          sender: {
+            send: async () =>
+              status === 0 || status >= 400
+                ? { ok: false, failure: { _tag: 'EmailUnavailable', cause: status } }
+                : { ok: true, value: undefined },
           },
         }),
       tellsGone: false,

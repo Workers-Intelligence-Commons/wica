@@ -88,7 +88,12 @@ export function authentication(options: AuthOptions): {
   app.get('/auth/methods', (c) =>
     c.json({
       mode: mode.kind,
-      methods: methods.map(({ id, label, flow }) => ({ id, label, flow })),
+      methods: methods.map(({ id, label, flow, emailLinks }) => ({
+        id,
+        label,
+        flow,
+        emailLinks: emailLinks === true,
+      })),
     }),
   )
   for (const method of methods) {

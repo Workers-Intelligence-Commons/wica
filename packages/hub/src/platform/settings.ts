@@ -5,6 +5,7 @@
 
 import type { Embeddings, NotificationChannel } from '../agents/port.ts'
 import { openAiEmbeddings } from '../agents/adapters/openai-embeddings/embeddings.ts'
+import { emailChannel } from '../agents/adapters/email/channel.ts'
 import { ntfyChannel } from '../agents/adapters/ntfy/channel.ts'
 import { webPushChannel } from '../agents/adapters/web-push/channel.ts'
 import {
@@ -18,6 +19,8 @@ import type { Identity, SignInMethod } from '../auth/port.ts'
 import type { GroupRole, ScimOptions } from '../auth/scim.ts'
 import { ROLES, type Role } from '../orgs/port.ts'
 import type { ConsentText, Instance } from '../consent/port.ts'
+import type { SmtpOptions } from '../email/adapters/smtp/sender.ts'
+import type { EmailSender } from '../email/port.ts'
 import type { TokenPrices } from '../quotas/model.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
 import type { MasterKey } from '../secrets/port.ts'
@@ -193,11 +196,16 @@ export function instanceSetting(settings: Settings): Instance {
 }
 
 /**
- * The channels that carry notifications: ntfy, which needs nothing of the hub, and Web Push once
- * its VAPID keys are set. Email comes from the platform, which knows how to send it.
+ * The channels that carry notifications: ntfy, which needs nothing of the hub, Web Push once its
+ * VAPID keys are set, and email once the platform has an email sender (ADR 0021).
  */
-export function channelsSetting(settings: Settings, now: () => Date): NotificationChannel[] {
+export function channelsSetting(
+  settings: Settings,
+  now: () => Date,
+  email: EmailSender | null,
+): NotificationChannel[] {
   const channels: NotificationChannel[] = [ntfyChannel()]
+  if (email) channels.push(emailChannel({ sender: email }))
   const vapid = group(settings, {
     publicKey: 'WICA_VAPID_PUBLIC_KEY',
     privateKey: 'WICA_VAPID_PRIVATE_KEY',
@@ -205,6 +213,57 @@ export function channelsSetting(settings: Settings, now: () => Date): Notificati
   })
   if (vapid) channels.push(webPushChannel({ vapid, now }))
   return channels
+}
+
+/**
+ * The address the hub's emails come from, such as `Wica <hub@example.org>`: `WICA_EMAIL_FROM`.
+ * Every email sender needs it.
+ */
+export function emailFromSetting(settings: Settings): string | null {
+  return value(settings, 'WICA_EMAIL_FROM')
+}
+
+const SMTP_SECURITY = ['starttls', 'tls', 'none'] as const
+
+/**
+ * The SMTP server the hub sends its emails through (ADR 0021): `WICA_SMTP_HOST`, with
+ * `WICA_SMTP_PORT`, `WICA_SMTP_SECURITY` (`starttls`, the default, `tls` or `none`) and the account
+ * `WICA_SMTP_USER` and `WICA_SMTP_PASSWORD` when it needs one, sending from `WICA_EMAIL_FROM`.
+ * Absent, the hub sends no email through SMTP.
+ */
+export function smtpSetting(settings: Settings): SmtpOptions | null {
+  const smtp = group(
+    settings,
+    { host: 'WICA_SMTP_HOST' },
+    {
+      port: 'WICA_SMTP_PORT',
+      security: 'WICA_SMTP_SECURITY',
+      user: 'WICA_SMTP_USER',
+      password: 'WICA_SMTP_PASSWORD',
+    },
+  )
+  if (smtp === null) return null
+  const from = emailFromSetting(settings)
+  if (from === null) throw new Error('WICA_EMAIL_FROM must be set with WICA_SMTP_HOST')
+  if ((smtp.user === undefined) !== (smtp.password === undefined))
+    throw new Error('WICA_SMTP_USER and WICA_SMTP_PASSWORD are set together or not at all')
+  let port: number | undefined
+  if (smtp.port !== undefined) {
+    port = Number(smtp.port)
+    if (!Number.isSafeInteger(port) || port < 1 || port > 65_535)
+      throw new Error('WICA_SMTP_PORT must be a port number')
+  }
+  const security = smtp.security ?? 'starttls'
+  if (!(SMTP_SECURITY as readonly string[]).includes(security))
+    throw new Error('WICA_SMTP_SECURITY must be starttls, tls or none')
+  return {
+    host: smtp.host,
+    from,
+    security: security as (typeof SMTP_SECURITY)[number],
+    ...(port === undefined ? {} : { port }),
+    ...(smtp.user === undefined ? {} : { user: smtp.user }),
+    ...(smtp.password === undefined ? {} : { password: smtp.password }),
+  }
 }
 
 /**

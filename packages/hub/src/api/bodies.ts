@@ -17,6 +17,7 @@ import type {
 } from '@workers-intelligence-commons/wica-hub-client/api'
 
 import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
+import { isOneAddress } from '../email/port.ts'
 import { parseCap } from '../quotas/port.ts'
 
 type Record_ = Record<string, unknown>
@@ -178,7 +179,7 @@ const isTarget = (value: unknown): boolean => {
         typeof value.keys.auth === 'string'
       )
     case 'email':
-      return typeof value.address === 'string'
+      return typeof value.address === 'string' && isOneAddress(value.address)
     case 'ntfy':
       return typeof value.server === 'string' && typeof value.topic === 'string'
     default:

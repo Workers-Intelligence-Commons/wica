@@ -3,6 +3,8 @@
 
 import { fileURLToPath } from 'node:url'
 import { type DefaultModelOptions } from '@workers-intelligence-commons/wica-hub/platform/models'
+import { smtpSetting } from '@workers-intelligence-commons/wica-hub/platform/settings'
+import type { SmtpOptions } from '@workers-intelligence-commons/wica-hub/platform/smtp'
 import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
 
@@ -37,8 +39,10 @@ export const USAGE = `Usage: wica [command]
       Connects this machine to the remote hub it paired with.
 
 The local hub reads WICA_MODEL_URL, WICA_MODEL and WICA_API_KEY for its model,
-WICA_MACHINE_SUITE for the suite of new machine keys, and WICA_WEB for the folder
-of the interface's web build.`
+WICA_MACHINE_SUITE for the suite of new machine keys, WICA_WEB for the folder
+of the interface's web build, and for email notifications WICA_SMTP_HOST,
+WICA_SMTP_PORT, WICA_SMTP_SECURITY, WICA_SMTP_USER, WICA_SMTP_PASSWORD and
+WICA_EMAIL_FROM.`
 
 export class UsageError extends Error {}
 
@@ -104,6 +108,8 @@ export type LocalHubSettings = {
   readonly model: DefaultModelOptions | null
   readonly suite: Suite
   readonly web: string
+  /** The SMTP server of email notifications; absent, the hub sends no email. */
+  readonly smtp: SmtpOptions | null
 }
 
 export function readLocalHubSettings(
@@ -118,9 +124,16 @@ export function readLocalHubSettings(
   if (suite === undefined)
     throw new UsageError(`WICA_MACHINE_SUITE names no known suite: ${suiteId}`)
   const apiKey = env.WICA_API_KEY
+  let smtp: SmtpOptions | null
+  try {
+    smtp = smtpSetting(env)
+  } catch (error) {
+    throw new UsageError((error as Error).message)
+  }
   return {
     model: baseUrl && model ? { baseUrl, model, ...(apiKey ? { apiKey } : {}) } : null,
     suite,
     web: env.WICA_WEB || fileURLToPath(new URL('../../web/dist', import.meta.url)),
+    smtp,
   }
 }
