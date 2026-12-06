@@ -158,13 +158,36 @@ export type ChannelTarget =
       readonly keys: { readonly p256dh: string; readonly auth: string }
       readonly minimum: Urgency
     }
-  | { readonly channel: 'email'; readonly address: string; readonly minimum: Urgency }
+  | {
+      readonly channel: 'email'
+      readonly address: string
+      readonly minimum: Urgency
+      /**
+       * Whether the address is proved to be the person's, for a channel that asks: the hub sends
+       * nothing but the confirmation to it until it is. Absent, it is used as given.
+       */
+      readonly confirmation?: TargetConfirmation
+    }
   | {
       readonly channel: 'ntfy'
       readonly server: string
       readonly topic: string
       readonly minimum: Urgency
     }
+
+/** Where a target's proof stands: a link sent to it and not yet opened, or opened. */
+export type TargetConfirmation =
+  | {
+      readonly state: 'pending'
+      /** SHA-256 of the link's secret, base64url. */
+      readonly tokenHash: string
+      readonly sentAt: string
+    }
+  | { readonly state: 'confirmed'; readonly at: string }
+
+/** A target the notifications may go to: one that waits for no confirmation. */
+export const usable = (target: ChannelTarget): boolean =>
+  !('confirmation' in target) || target.confirmation?.state !== 'pending'
 
 /**
  * Hours, in the person's time zone, during which notifications below `passes` wait for the end of
@@ -353,6 +376,12 @@ export type ChannelFailure =
 export interface NotificationChannel<T extends ChannelTarget = ChannelTarget> {
   readonly channel: T['channel']
   send(target: T, notification: Notification): Promise<Result<void, ChannelFailure>>
+  /**
+   * For a channel that reaches people other than the one who names the target, such as email:
+   * sends the target the `link` that proves it is the person's. A channel without it uses a
+   * target as given.
+   */
+  confirm?(target: T, link: string): Promise<Result<void, ChannelFailure>>
 }
 
 export type EmbeddingsFailure = { readonly _tag: 'EmbeddingsUnavailable'; readonly cause: unknown }
@@ -371,6 +400,8 @@ export type AgentFailure =
   | { readonly _tag: 'NotAnAgent'; readonly agentId: string }
   /** The agent belongs to someone else. */
   | { readonly _tag: 'Forbidden'; readonly agentId: string }
+  /** No target of the person waits for this confirmation. */
+  | { readonly _tag: 'UnknownConfirmation' }
   /** The agent is stopped; it takes no input until it is started again. */
   | { readonly _tag: 'AgentStopped'; readonly agentId: string }
   | { readonly _tag: 'InvalidTimer'; readonly reason: string }
@@ -530,11 +561,21 @@ export interface Agents {
   notificationSettings(personId: string): Promise<Result<NotificationSettings, AgentFailure>>
   /** The channels this hub sends notifications on. */
   notificationChannels(): readonly ChannelTarget['channel'][]
-  /** Keeps `settings`; fails with `NotOffered` when a target is on a channel the hub lacks. */
+  /**
+   * Keeps `settings`; fails with `NotOffered` when a target is on a channel the hub lacks. A new
+   * target on a channel that confirms waits for the link `confirmLink` makes of a fresh secret,
+   * sent to it; a target already confirmed stays so.
+   */
   setNotificationSettings(
     personId: string,
     settings: NotificationSettings,
+    confirmLink: (token: string) => string,
   ): Promise<Result<void, AgentFailure>>
+  /**
+   * Confirms the person's target that waits for `token`, and answers its address; fails with
+   * `UnknownConfirmation` when none waits for it.
+   */
+  confirmTarget(personId: string, token: string): Promise<Result<string, AgentFailure>>
   permissionRules(personId: string): Promise<Result<readonly PermissionRule[], AgentFailure>>
   setPermissionRules(
     personId: string,

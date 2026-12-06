@@ -26,9 +26,11 @@ export const API_PREFIX = '/api'
  * - `OutdatedVersion` (409): the person answered a text that changed since they read it;
  * - `UnknownOrganization` (404) and `OrganizationExists` (409): an administration route named an
  *   organization that does not exist, or created one whose id is taken;
+ * - `LastOwner` (409): the change would leave an organization without an owner;
  * - `DailyLimitReached` (429): a guest sent its messages of the day;
  * - `UnknownConnector` (404): no such Connector, or not one the person may see;
  * - `NameTaken` (409): the owner already has a Connector of this name;
+ * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what the hub cannot follow;
  * - `StorageUnavailable` (503): the hub could not reach its storage; trying later may succeed.
@@ -48,9 +50,11 @@ export type ApiErrorTag =
   | 'OutdatedVersion'
   | 'UnknownOrganization'
   | 'OrganizationExists'
+  | 'LastOwner'
   | 'DailyLimitReached'
   | 'UnknownConnector'
   | 'NameTaken'
+  | 'UnknownConfirmation'
   | 'SignInFailed'
   | 'StorageUnavailable'
 
@@ -69,9 +73,11 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   OutdatedVersion: 409,
   UnknownOrganization: 404,
   OrganizationExists: 409,
+  LastOwner: 409,
   DailyLimitReached: 429,
   UnknownConnector: 404,
   NameTaken: 409,
+  UnknownConfirmation: 404,
   SignInFailed: 502,
   StorageUnavailable: 503,
 }
@@ -122,7 +128,16 @@ export type NotificationSettings = {
         readonly keys: { readonly p256dh: string; readonly auth: string }
         readonly minimum: Urgency
       }
-    | { readonly channel: 'email'; readonly address: string; readonly minimum: Urgency }
+    | {
+        readonly channel: 'email'
+        readonly address: string
+        readonly minimum: Urgency
+        /**
+         * On a hub that asks for proof, whether the person opened the link sent to the address:
+         * nothing but that link goes to it before. The hub ignores it when it is sent.
+         */
+        readonly confirmed?: boolean
+      }
     | {
         readonly channel: 'ntfy'
         readonly server: string

@@ -9,7 +9,7 @@ import type { Principal } from '../auth/port.ts'
 import type { Action, Resource } from '../authz/port.ts'
 import { type Member, type Organization, type OrgFailure, ROLES, type Role } from '../orgs/port.ts'
 import { type Cap, parseCap, type QuotaFailure, type QuotaPath } from '../quotas/port.ts'
-import type { Result } from '../result.ts'
+import { ok, type Result } from '../result.ts'
 import type { AdminOptions } from './port.ts'
 
 type Env = { Variables: { principal: Principal } }
@@ -105,14 +105,25 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     if (name === '' || name.length > 100) return refuse(c, 'InvalidRequest')
     if (given.owner !== undefined && typeof given.owner !== 'string')
       return refuse(c, 'InvalidRequest')
-    const created = await orgs.createOrganization({ id: given.id, name, createdAt: now() })
-    if (!created.ok) return failed(c, created.failure)
     // An organization starts with an owner, by default the admin who created it.
     const { principal } = c.var
     const owner =
       (given.owner as string | undefined) ??
       (principal.kind === 'guest' ? null : principal.personId)
+    let created = await orgs.createOrganization({ id: given.id, name, createdAt: now() })
+    if (!created.ok && created.failure._tag === 'OrganizationExists' && owner !== null) {
+      // The same request sent again after its owner could not be written finishes it: an
+      // organization without a member is one whose creation stopped half way.
+      const members = await orgs.members(given.id)
+      if (!members.ok) return failed(c, members.failure)
+      const found = await orgs.organization(given.id)
+      if (!found.ok) return failed(c, found.failure)
+      if (members.value.length === 0 && found.value !== null) created = ok(found.value)
+    }
+    if (!created.ok) return failed(c, created.failure)
     if (owner !== null) {
+      // A failure here leaves the organization without a member; sending the request again
+      // finishes it.
       const set = await orgs.setMember(given.id, { personId: owner, role: 'owner' })
       if (!set.ok) return failed(c, set.failure)
     }
@@ -141,8 +152,14 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     const members = await orgs.members(id)
     if (!members.ok) return failed(c, members.failure)
     const current = members.value.find((m: Member) => m.personId === personId)?.role
-    if (role === 'owner' || current === 'owner')
-      return deny(c, 'organization.own', organization(id))
+    if (role === 'owner' || current === 'owner') {
+      const notOwner = await deny(c, 'organization.own', organization(id))
+      if (notOwner) return notOwner
+    }
+    // Only an instance's admin could take back an organization left without an owner.
+    const owners = members.value.filter((m: Member) => m.role === 'owner').length
+    if (current === 'owner' && role !== 'owner' && owners === 1)
+      return refuse(c, 'LastOwner', 'Make someone else an owner first.')
     return null
   }
   app.put('/organizations/:org/members/:person', async (c) => {

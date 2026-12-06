@@ -13,6 +13,8 @@ import { databases } from '../storage.ts'
 import type { Authorization } from '../../src/authz/port.ts'
 import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
 import { inProcessLinks } from '../../src/platform/process.ts'
+import { emailChannel } from '../../src/platform/notifications.ts'
+import type { Email } from '../../src/email/port.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
@@ -36,6 +38,11 @@ export type HubExtras = {
   readonly guestDailyMessages?: number
   /** The hub serves the machine endpoints, with the hub's own check of who manages machines. */
   readonly machines?: boolean
+  /**
+   * The hub sends email notifications through this outbox, which keeps every email, so that an
+   * address waits for its confirmation; absent, an email channel that sends nothing and asks none.
+   */
+  readonly outbox?: Email[]
 }
 
 /** Machine endpoints over links in this process, without a check of their own on the person. */
@@ -73,7 +80,18 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
     model: () => scriptedModel(script),
     toolSources: () => [],
     // An email channel that sends nothing, so that the person can choose email.
-    channels: [{ channel: 'email', send: async () => ok(undefined) }],
+    channels: [
+      extras.outbox
+        ? emailChannel({
+            sender: {
+              send: async (email) => {
+                extras.outbox?.push(email)
+                return ok(undefined)
+              },
+            },
+          })
+        : { channel: 'email', send: async () => ok(undefined) },
+    ],
     // A single-person hub has no quota (ADR 0003).
     quotas: {
       takeWake: async () => ok(0),

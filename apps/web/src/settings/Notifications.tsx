@@ -20,7 +20,7 @@ const URGENCIES = (['low', 'normal', 'high'] as const satisfies readonly Urgency
 
 const targetLabel = (target: Target) =>
   target.channel === 'email'
-    ? `Email to ${target.address}`
+    ? `Email to ${target.address}${target.confirmed === false ? ' (waiting: open the link the hub sent there)' : ''}`
     : target.channel === 'ntfy'
       ? `ntfy topic ${target.topic} on ${target.server}`
       : 'Web push to a browser'

@@ -206,6 +206,41 @@ describe('administration', () => {
     expect(JSON.stringify(await own.json())).not.toContain('model:anthropic')
   })
 
+  test('an organization keeps an owner, and a creation stopped half way finishes when sent again', async () => {
+    const { orgs } = hub.ports
+    await orgs.createOrganization({ id: 'solo', name: 'Solo', createdAt: new Date() })
+    await orgs.setMember('solo', { personId: 'local', role: 'owner' })
+    const put = (path: string, body: unknown) => asPerson(path, { method: 'PUT', ...json(body) })
+    const demote = await put('/api/admin/organizations/solo/members/local', { role: 'admin' })
+    const leave = await asPerson('/api/admin/organizations/solo/members/local', {
+      method: 'DELETE',
+    })
+    expect([demote.status, leave.status]).toEqual([409, 409])
+    expect(((await leave.json()) as { error: string }).error).toBe('LastOwner')
+    expect((await put('/api/admin/organizations/solo/members/zoe', { role: 'owner' })).status).toBe(
+      204,
+    )
+    expect(
+      (await put('/api/admin/organizations/solo/members/local', { role: 'admin' })).status,
+    ).toBe(204)
+
+    // The organization was written, its owner was not.
+    await orgs.createOrganization({ id: 'halfway', name: 'Halfway', createdAt: new Date() })
+    await orgs.setInstanceAdmin('local', true)
+    const again = await asPerson('/api/admin/organizations', {
+      method: 'POST',
+      ...json({ id: 'halfway', name: 'Halfway' }),
+    })
+    const taken = await asPerson('/api/admin/organizations', {
+      method: 'POST',
+      ...json({ id: 'solo', name: 'Solo' }),
+    })
+    await orgs.setInstanceAdmin('local', false)
+    expect([again.status, taken.status]).toEqual([201, 409])
+    const members = await orgs.members('halfway')
+    expect(members.ok && members.value).toEqual([{ personId: 'local', role: 'owner' }])
+  })
+
   test("an API key for agents administers nothing, even its person's organization", async () => {
     await hub.ports.orgs.createOrganization({ id: 'keyed', name: 'Keyed', createdAt: new Date() })
     await hub.ports.orgs.setMember('keyed', { personId: 'local', role: 'owner' })

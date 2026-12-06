@@ -10,6 +10,7 @@ import type {
   NotificationChannel,
   StorageUnavailable,
 } from './port.ts'
+import { usable } from './port.ts'
 import { route } from './routing.ts'
 
 /** What became of one notification: sent to targets, some of which failed, or held. */
@@ -45,6 +46,8 @@ export function createNotifier(deps: {
     const failures: ChannelFailure[] = []
     let sent = 0
     for (const target of targets) {
+      // An address not yet proved to be the person's receives nothing but its confirmation.
+      if (!usable(target)) continue
       const channel = channelOf(target)
       if (channel === undefined) {
         failures.push({

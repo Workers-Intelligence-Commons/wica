@@ -22,7 +22,7 @@ import {
   channelsSetting,
   dailyWakesSetting,
   defaultModelSetting,
-  emailFromSetting,
+  cloudflareEmailSetting,
   embeddingsSetting,
   instanceSetting,
   machineSuiteSetting,
@@ -86,12 +86,8 @@ const settingsOf = (env: Env): Settings =>
  * sender's address are both set (ADR 0021).
  */
 export function emailOf(env: Env): EmailSender | null {
-  const from = emailFromSetting(settingsOf(env))
-  if (env.EMAIL === undefined && from === null) return null
-  if (env.EMAIL === undefined)
-    throw new Error('WICA_EMAIL_FROM is set, but the EMAIL binding is not')
-  if (from === null) throw new Error('WICA_EMAIL_FROM must be set with the EMAIL binding')
-  return cloudflareSender({ binding: env.EMAIL, from })
+  const options = cloudflareEmailSetting(settingsOf(env), env.EMAIL)
+  return options ? cloudflareSender(options) : null
 }
 
 /**

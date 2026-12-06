@@ -95,6 +95,7 @@ const failureText: Record<AgentFailure['_tag'], string> = {
   StorageUnavailable: 'The hub cannot reach its storage; try again later.',
   UnknownAgent: 'No agent has this identifier.',
   Forbidden: 'No agent has this identifier.',
+  UnknownConfirmation: 'No address waits for this confirmation.',
   NotAnAgent: 'This identifier names a loose thread, not an agent.',
   AgentStopped: 'The agent is stopped; it takes no message until it is started again.',
   InvalidTimer: 'The hub refused the timer.',

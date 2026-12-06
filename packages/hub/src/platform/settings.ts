@@ -20,6 +20,10 @@ import type { GroupRole, ScimOptions } from '../auth/scim.ts'
 import { ROLES, type Role } from '../orgs/port.ts'
 import type { ConsentText, Instance } from '../consent/port.ts'
 import type { SmtpOptions } from '../email/adapters/smtp/sender.ts'
+import type {
+  CloudflareEmailOptions,
+  SendEmailBinding,
+} from '../email/adapters/cloudflare/sender.ts'
 import type { EmailSender } from '../email/port.ts'
 import type { TokenPrices } from '../quotas/model.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
@@ -221,6 +225,21 @@ export function channelsSetting(
  */
 export function emailFromSetting(settings: Settings): string | null {
   return value(settings, 'WICA_EMAIL_FROM')
+}
+
+/**
+ * Cloudflare's email service (ADR 0021), through the Worker's `EMAIL` binding, sending from
+ * `WICA_EMAIL_FROM`: the two are set together. Absent both, the hub sends no email this way.
+ */
+export function cloudflareEmailSetting(
+  settings: Settings,
+  binding: SendEmailBinding | undefined,
+): CloudflareEmailOptions | null {
+  const from = emailFromSetting(settings)
+  if (binding === undefined && from === null) return null
+  if (binding === undefined) throw new Error('WICA_EMAIL_FROM is set, but the EMAIL binding is not')
+  if (from === null) throw new Error('WICA_EMAIL_FROM must be set with the EMAIL binding')
+  return { binding, from }
 }
 
 const SMTP_SECURITY = ['starttls', 'tls', 'none'] as const

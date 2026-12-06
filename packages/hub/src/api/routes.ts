@@ -32,7 +32,7 @@ import {
   readWakeLimit,
 } from './bodies.ts'
 import type { ApiOptions, StreamConnection } from './port.ts'
-import { agentView, secretView, timerView } from './views.ts'
+import { agentView, notificationSettingsView, secretView, timerView } from './views.ts'
 
 /** Changes one HTTP read returns at most; a reader asks again from the last one. */
 const PAGE = 500
@@ -339,7 +339,7 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
   app.get('/settings/notifications', async (c) => {
     const refused = await settings(c)
     if (refused) return refused
-    return answer(c, agents.notificationSettings(c.var.person), (found) => found)
+    return answer(c, agents.notificationSettings(c.var.person), notificationSettingsView)
   })
   app.get('/settings/notification-channels', async (c) => {
     const refused = await settings(c)
@@ -351,7 +351,25 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     if (refused) return refused
     const given = readNotificationSettings(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.setNotificationSettings(c.var.person, given), nothing)
+    // The link an address's owner opens to confirm it, on this hub's own address.
+    const origin = new URL(c.req.url).origin
+    const link = (token: string) =>
+      `${origin}/api/settings/notifications/confirm?token=${encodeURIComponent(token)}`
+    return answer(c, agents.setNotificationSettings(c.var.person, given, link), nothing)
+  })
+  // Opened from the email, in the person's signed-in browser: back to the settings after.
+  app.get('/settings/notifications/confirm', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
+    const confirmed = await agents.confirmTarget(c.var.person, c.req.query('token') ?? '')
+    if (confirmed.ok)
+      return c.redirect(
+        `/settings/notifications?confirmed=${encodeURIComponent(confirmed.value)}`,
+        303,
+      )
+    if (confirmed.failure._tag === 'UnknownConfirmation')
+      return c.redirect('/settings/notifications?error=UnknownConfirmation', 303)
+    return refusal(c, confirmed.failure)
   })
   app.get('/settings/permissions', async (c) => {
     const refused = await settings(c)

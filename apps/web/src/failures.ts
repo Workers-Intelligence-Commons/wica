@@ -23,19 +23,23 @@ export function describe(failure: ClientFailure): string {
     case 'AlreadyPromoted':
       return 'This loose thread is already an agent.'
     case 'NotOffered':
-      return 'This hub does not offer this.'
+      return failure.reason ?? 'This hub does not offer this.'
     case 'OutdatedVersion':
       return failure.reason ?? 'The text changed since you read it.'
     case 'UnknownOrganization':
       return 'This organization does not exist.'
     case 'OrganizationExists':
       return 'An organization with this identifier exists already.'
+    case 'LastOwner':
+      return failure.reason ?? 'The organization needs another owner first.'
     case 'DailyLimitReached':
       return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
     case 'UnknownConnector':
       return 'This Connector does not exist, or you may not see it.'
     case 'NameTaken':
       return 'A Connector with this name exists already. Choose another name.'
+    case 'UnknownConfirmation':
+      return 'This confirmation link is used up or was replaced. Add the address again.'
     case 'SignInFailed':
       return "The server's sign-in refused the hub, or answered in a way the hub cannot follow."
     case 'StorageUnavailable':

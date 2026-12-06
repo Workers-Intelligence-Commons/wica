@@ -14,6 +14,7 @@ import { createNotifier } from './notifier.ts'
 import type {
   Agent,
   AgentFailure,
+  ChannelTarget,
   Agents,
   AgentStore,
   Embeddings,
@@ -71,6 +72,23 @@ export type AgentsDeps = {
   readonly waitMs?: number
   readonly maxDepth?: number
   readonly maxSteps?: number
+}
+
+/** SHA-256 of `text`, base64url. */
+async function sha256(text: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)),
+  )
+  return btoa(String.fromCharCode(...digest))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '')
+}
+
+/** A confirmation token is `<person>.<secret>`; the person's id may hold dots itself. */
+function splitToken(token: string): [string, string] {
+  const dot = token.lastIndexOf('.')
+  return dot < 0 ? ['', ''] : [token.slice(0, dot), token.slice(dot + 1)]
 }
 
 const storage = <A>(
@@ -453,7 +471,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
     notificationSettings: (personId) => store.notificationSettings(personId),
     notificationChannels: () => deps.channels.map((c) => c.channel),
-    async setNotificationSettings(personId, settings) {
+    async setNotificationSettings(personId, settings, confirmLink) {
       const offered = new Set(deps.channels.map((c) => c.channel))
       const missing = settings.targets.find((target) => !offered.has(target.channel))
       if (missing) {
@@ -462,7 +480,62 @@ export function createAgents(deps: AgentsDeps): Agents & {
           reason: `This hub sends no notification by ${missing.channel}.`,
         })
       }
-      return store.setNotificationSettings(personId, settings)
+      const before = await store.notificationSettings(personId)
+      if (!before.ok) return before
+      const known = new Map(
+        before.value.targets.flatMap((t) =>
+          t.channel === 'email' && t.confirmation ? [[t.address, t.confirmation] as const] : [],
+        ),
+      )
+      const targets: ChannelTarget[] = []
+      for (const target of settings.targets) {
+        const confirming = deps.channels.find((c) => c.channel === target.channel)?.confirm
+        if (target.channel !== 'email' || confirming === undefined) {
+          targets.push(target)
+          continue
+        }
+        // Whatever the request says, an address is confirmed only by the link sent to it.
+        const given = { channel: target.channel, address: target.address, minimum: target.minimum }
+        const confirmation = known.get(target.address)
+        if (confirmation) {
+          targets.push({ ...given, confirmation })
+          continue
+        }
+        // The link goes out before the settings are kept, so a kept pending address had one.
+        const token = deps.newToken()
+        const sent = await confirming(given, confirmLink(`${personId}.${token}`))
+        if (!sent.ok)
+          return fail({
+            _tag: 'NotOffered',
+            reason: `The hub could not send the confirmation to ${target.address}.`,
+          })
+        const tokenHash = await sha256(token)
+        targets.push({
+          ...given,
+          confirmation: { state: 'pending', tokenHash, sentAt: deps.now().toISOString() },
+        })
+      }
+      return store.setNotificationSettings(personId, { ...settings, targets })
+    },
+    async confirmTarget(personId, token) {
+      const [owner, secret] = splitToken(token)
+      if (owner !== personId || secret === '') return fail({ _tag: 'UnknownConfirmation' })
+      const found = await store.notificationSettings(personId)
+      if (!found.ok) return found
+      const tokenHash = await sha256(secret)
+      const waiting = found.value.targets.find(
+        (t) =>
+          t.channel === 'email' &&
+          t.confirmation?.state === 'pending' &&
+          t.confirmation.tokenHash === tokenHash,
+      )
+      if (waiting?.channel !== 'email') return fail({ _tag: 'UnknownConfirmation' })
+      const at = deps.now().toISOString()
+      const targets = found.value.targets.map((t) =>
+        t === waiting ? { ...waiting, confirmation: { state: 'confirmed' as const, at } } : t,
+      )
+      const kept = await store.setNotificationSettings(personId, { ...found.value, targets })
+      return kept.ok ? ok(waiting.address) : kept
     },
     permissionRules: (personId) => store.permissionRules(personId),
     setPermissionRules: (personId, rules) => store.setPermissionRules(personId, rules),

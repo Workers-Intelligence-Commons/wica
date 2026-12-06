@@ -3,7 +3,7 @@ import type {
   SecretView,
   TimerView,
 } from '@workers-intelligence-commons/wica-hub-client/api'
-import type { Agent, Timer } from '../agents/port.ts'
+import type { Agent, NotificationSettings, Timer } from '../agents/port.ts'
 import type { SecretInfo } from '../secrets/port.ts'
 
 /** An agent as the API shows it: its webhook's secret stays on the hub. */
@@ -35,4 +35,17 @@ export const secretView = (secret: SecretInfo): SecretView => ({
   kind: secret.kind,
   createdAt: secret.createdAt.toISOString(),
   updatedAt: secret.updatedAt.toISOString(),
+})
+
+/**
+ * A person's notification settings as the API shows them: an address that asks for proof says
+ * whether it has it, and never shows the secret of its link.
+ */
+export const notificationSettingsView = (settings: NotificationSettings) => ({
+  ...settings,
+  targets: settings.targets.map((target) => {
+    if (target.channel !== 'email' || target.confirmation === undefined) return target
+    const { confirmation, ...rest } = target
+    return { ...rest, confirmed: confirmation.state === 'confirmed' }
+  }),
 })
