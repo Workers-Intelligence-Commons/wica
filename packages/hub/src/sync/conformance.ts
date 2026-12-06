@@ -200,6 +200,9 @@ export function syncLogConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      // On PGlite, which the tests use for Postgres, each transaction holds the database alone, so
+      // this checks that concurrent appends number in order, not that the row lock behind the
+      // numbering holds under real concurrency: that needs a Postgres server.
       test('appends that run together get distinct positions', async () => {
         const { log, close } = await open()
         const heads = await Promise.all(

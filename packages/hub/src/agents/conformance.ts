@@ -6,6 +6,7 @@ import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from 
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
 import { emailChannel } from './adapters/email/channel.ts'
 import { ntfyChannel } from './adapters/ntfy/channel.ts'
+import { openAiEmbeddings } from './adapters/openai-embeddings/embeddings.ts'
 import { postgresJournal } from './adapters/postgres/journal.ts'
 import { postgresAgentStore } from './adapters/postgres/store.ts'
 import { sqliteJournal } from './adapters/sqlite/journal.ts'
@@ -15,6 +16,7 @@ import type {
   Agent,
   AgentStore,
   ChannelTarget,
+  Embeddings,
   Notification,
   NotificationChannel,
   Timer,
@@ -144,6 +146,20 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
         value(await store.createAgent(agent()))
         value(await store.updateAgent('a1', { name: 'Papers' }))
         expect(found).toEqual([1, 2])
+        await close()
+      })
+
+      test('marks a loose thread as promoted once', async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent({ id: 'th', kind: 'thread' })))
+        const both = await Promise.all([
+          store.claimPromotion('th', 'a1'),
+          store.claimPromotion('th', 'a2'),
+        ])
+        expect(both.map(value).toSorted()).toEqual([false, true])
+        const winner = both[0] && value(both[0]) ? 'a1' : 'a2'
+        expect(value(await store.agent('th'))?.promotedTo).toBe(winner)
+        expect(value(await store.claimPromotion('nobody', 'a3'))).toBe(false)
         await close()
       })
 
@@ -509,3 +525,52 @@ export function notificationChannelConformance(vapid: {
 const failingFetch = (async () => {
   throw new TypeError('network down')
 }) as unknown as typeof fetch
+
+/**
+ * An endpoint of the OpenAI embeddings API that gives each text a vector of its own, from its
+ * characters, and answers its items out of order, as the API may.
+ */
+const vectorOf = (text: string) => [text.length, text.charCodeAt(0) || 0, 1]
+const openAiEndpoint = (async (_url: string, init: RequestInit) => {
+  const { input } = JSON.parse(String(init.body)) as { input: string[] }
+  return Response.json({
+    data: input.map((text, index) => ({ index, embedding: vectorOf(text) })).toReversed(),
+  })
+}) as unknown as typeof fetch
+
+/** Runs the behavior `Embeddings` promises against every adapter of the port. */
+export function embeddingsConformance(): void {
+  const adapters: Record<string, { working: () => Embeddings; unreachable: () => Embeddings }> = {
+    'openai-compatible': {
+      working: () =>
+        openAiEmbeddings({ baseUrl: 'https://e.example', model: 'm', fetch: openAiEndpoint }),
+      unreachable: () =>
+        openAiEmbeddings({
+          baseUrl: 'https://e.example',
+          model: 'm',
+          fetch: (async () => new Response(null, { status: 503 })) as unknown as typeof fetch,
+        }),
+    },
+  }
+  for (const [name, adapter] of Object.entries(adapters)) {
+    describe(`Embeddings on ${name}`, () => {
+      test('gives one vector per text, in the order of the texts, all of one length', async () => {
+        const embeddings = adapter.working()
+        const vectors = value(await embeddings.embed(['a', 'bb', 'a']))
+        expect(vectors).toHaveLength(3)
+        expect(new Set(vectors.map((v) => v.length)).size).toBe(1)
+        expect(vectors[0]).toEqual(vectors[2]!)
+        expect(vectors[0]).not.toEqual(vectors[1]!)
+        const alone = value(await embeddings.embed(['bb']))
+        expect(alone).toEqual([vectors[1]!])
+      })
+
+      test('fails as unavailable when it cannot embed', async () => {
+        expect(await adapter.unreachable().embed(['a'])).toMatchObject({
+          ok: false,
+          failure: { _tag: 'EmbeddingsUnavailable' },
+        })
+      })
+    })
+  }
+}

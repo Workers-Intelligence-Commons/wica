@@ -6,7 +6,7 @@ import { listedTools } from '@workers-intelligence-commons/harness'
 import { Effect } from 'effect'
 import { MachineLinks } from '../src/machines/links.ts'
 import type { MachineCall, MachineCalls, MachineStore } from '../src/machines/port.ts'
-import { machinesTools } from '../src/machines/tools.ts'
+import { type MachinesToolsDeps, machinesTools } from '../src/machines/tools.ts'
 import { ok } from '../src/result.ts'
 
 const now = new Date('2026-12-05T10:00:00.000Z')
@@ -70,4 +70,74 @@ test('a background call waits for the machine and wakes its agent with the outco
   release()
   await Promise.all(work)
   expect(outcomes).toEqual([['agent1', 'c2', [{ type: 'text', text: 'built' }], false]])
+})
+
+function backgroundTools(calls: MachineCalls, outcome: MachinesToolsDeps['outcome']) {
+  const work: Promise<unknown>[] = []
+  const tools = machinesTools(
+    {
+      store: {} as MachineStore,
+      links: new MachineLinks(),
+      calls,
+      now: () => now,
+      background: (w) => void work.push(w),
+      outcome,
+    },
+    { owner: 'ada', conversationId: 'agent1' },
+  )
+  const start = () =>
+    Effect.runPromise(
+      tools.run({
+        conversationId: 'agent1',
+        tool: 'machines__run_command',
+        input: { machine: 'laptop', command: 'make' },
+        at: now.toISOString(),
+        callId: 'c1',
+        mode: 'background',
+      }),
+    )
+  return { start, settled: () => Promise.allSettled(work) }
+}
+
+test('a background call that breaks still ends its tool call with an error', async () => {
+  const outcomes: unknown[] = []
+  const broken: MachineCalls = {
+    find: async () => {
+      throw new Error('not used')
+    },
+    call: async () => {
+      throw new Error('the link dropped')
+    },
+  }
+  const { start, settled } = backgroundTools(broken, async (...args) => {
+    outcomes.push(args)
+    return ok(undefined)
+  })
+  await start()
+  await settled()
+  expect(outcomes).toEqual([
+    [
+      'agent1',
+      'c1',
+      [{ type: 'text', text: 'The call on the machine failed: Error: the link dropped' }],
+      true,
+    ],
+  ])
+})
+
+test('an outcome the storage refused is delivered again, and reported when it never goes through', async () => {
+  const { calls, release } = fakeCalls()
+  release()
+  let tries = 0
+  const flaky = backgroundTools(calls, async () => {
+    tries++
+    return tries === 1 ? { ok: false } : ok(undefined)
+  })
+  await flaky.start()
+  expect((await flaky.settled()).map((s) => s.status)).toEqual(['fulfilled'])
+  expect(tries).toBe(2)
+
+  const refused = backgroundTools(calls, async () => ({ ok: false }))
+  await refused.start()
+  expect((await refused.settled()).map((s) => s.status)).toEqual(['rejected'])
 })

@@ -28,13 +28,16 @@ export type MachinesToolsDeps = MachinesToolDeps & {
   readonly now: () => Date
   /** How long a background call waits for its machine to come back. */
   readonly backgroundWaitMs?: number
-  /** Delivers the end of a background call to the conversation that made it. */
+  /**
+   * Delivers the end of a background call to the conversation that made it; a result that is not
+   * `ok`, or a throw, means it was not delivered.
+   */
   readonly outcome: (
     conversationId: string,
     callId: string,
     output: readonly Part[],
     isError: boolean,
-  ) => Promise<unknown>
+  ) => Promise<{ readonly ok: boolean } | undefined>
   /** Keeps a background call going after the turn that started it ended. */
   readonly background: (work: Promise<unknown>) => void
 }
@@ -59,20 +62,24 @@ export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpConte
       const input = (request.input ?? {}) as Record<string, unknown>
       if (request.mode === 'background' && forwardsToMachine(name)) {
         const deadline = new Date(deps.now().getTime() + waitMs)
-        deps.background(
-          (async () => {
+        const call = async (): Promise<{ output: readonly Part[]; isError: boolean }> => {
+          try {
             const result = await callMachinesTool(deps, context, {
               name,
               input,
               mode: { kind: 'background', deadline },
             })
-            const output = await toParts(result)
-            await deps.outcome(
-              request.conversationId,
-              request.callId,
-              output,
-              result.isError === true,
-            )
+            return { output: await toParts(result), isError: result.isError === true }
+          } catch (error) {
+            // The conversation waits for an outcome: a call that broke still gives one.
+            const text = `The call on the machine failed: ${String(error)}`
+            return { output: [{ type: 'text', text }], isError: true }
+          }
+        }
+        deps.background(
+          (async () => {
+            const { output, isError } = await call()
+            await deliver(deps, request.conversationId, request.callId, output, isError)
           })(),
         )
         return { type: 'running' }
@@ -87,4 +94,34 @@ export function machinesTools(deps: MachinesToolsDeps, context: MachinesMcpConte
       return { type: 'done', output, ...(result.isError ? { isError: true } : {}) }
     },
   })
+}
+
+/** Tries to deliver a background call's outcome this many times before giving up. */
+const DELIVERY_TRIES = 3
+
+/**
+ * Delivers an outcome, trying again when the storage refused it, and rejects when it never went
+ * through, so that the platform's `background` reports a conversation left waiting.
+ */
+async function deliver(
+  deps: Pick<MachinesToolsDeps, 'outcome'>,
+  conversationId: string,
+  callId: string,
+  output: readonly Part[],
+  isError: boolean,
+): Promise<void> {
+  let last: unknown = null
+  for (let tries = 0; tries < DELIVERY_TRIES; tries++) {
+    try {
+      const delivered = await deps.outcome(conversationId, callId, output, isError)
+      if (delivered === undefined || delivered.ok) return
+      last = delivered
+    } catch (error) {
+      last = error
+    }
+  }
+  throw new Error(
+    `The outcome of the background call ${callId} could not reach ${conversationId}`,
+    { cause: last },
+  )
 }

@@ -39,7 +39,8 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
     wake,
     model: () => scriptedModel(script),
     toolSources: () => [],
-    channels: [],
+    // An email channel that sends nothing, so that the person can choose email.
+    channels: [{ channel: 'email', send: async () => ok(undefined) }],
     // A single-person hub has no quota (ADR 0003).
     quotas: {
       takeWake: async () => ok(0),

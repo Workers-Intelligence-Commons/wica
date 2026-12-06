@@ -1,7 +1,8 @@
 // The interface: the hub's client for the origin that served the page, the person's session, and
 // the page the address names. The browser's session cookie signs every request in.
 
-import { createHubClient } from '@workers-intelligence-commons/wica-hub-client'
+import { createHubClient, storageReplicaStore } from '@workers-intelligence-commons/wica-hub-client'
+import { indexedDbStorage } from '@workers-intelligence-commons/wica-hub-client/indexeddb'
 import { HubProvider, useHubClient, useSession } from '@workers-intelligence-commons/wica-hub-react'
 import { Mark, Notice, Skeleton } from '@workers-intelligence-commons/components'
 import { useMemo } from 'react'
@@ -20,8 +21,18 @@ import { Thread } from './screens/Thread.tsx'
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css'
 
+/**
+ * The device's copy of the streams, from which a reloaded page resumes and which stays readable
+ * offline (ADR 0011); signing out forgets it.
+ */
+const replicas =
+  typeof indexedDB === 'undefined' ? null : storageReplicaStore(indexedDbStorage('wica'))
+
 export function App() {
-  const client = useMemo(() => createHubClient({ url: location.origin }), [])
+  const client = useMemo(
+    () => createHubClient({ url: location.origin, ...(replicas ? { store: replicas } : {}) }),
+    [],
+  )
   return (
     <HubProvider client={client}>
       <Session />
@@ -63,7 +74,12 @@ function Session() {
   }
 
   const { name } = session.session
-  const signOut = () => void client.signOut().then(() => location.assign('/sign-in'))
+  const signOut = () =>
+    void client
+      .signOut()
+      .then(() => replicas?.forgetAll())
+      .catch(() => undefined)
+      .then(() => location.assign('/sign-in'))
   return (
     <Consents>
       <div className="shell">

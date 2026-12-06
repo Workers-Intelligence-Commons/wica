@@ -41,3 +41,15 @@ test('LDAP sign-in answers 401 to a wrong password, 503 when the directory is do
   const down = await testHub([ldapSignIn({ id: 'ldap', label: 'D', directory: directory(false) })])
   expect((await down.fetch(post('ada', 'ada-password'))).status).toBe(503)
 })
+
+test("LDAP sign-in takes no body another site's form could send", async () => {
+  const up = await testHub([ldapSignIn({ id: 'ldap', label: 'D', directory: directory() })])
+  const form = new Request(`${HUB}/auth/methods/ldap/start`, {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: JSON.stringify({ username: 'ada', password: 'ada-password' }),
+  })
+  const answer = await up.fetch(form)
+  expect(answer.status).toBe(415)
+  expect(answer.headers.get('set-cookie')).toBeNull()
+})

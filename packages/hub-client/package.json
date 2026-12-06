@@ -11,7 +11,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/api/protocol.ts",
-    "./protocol": "./src/sync/protocol.ts"
+    "./protocol": "./src/sync/protocol.ts",
+    "./indexeddb": "./src/sync/indexeddb.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"

@@ -95,7 +95,8 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
   const { ports, now } = options
   const newId = options.newId ?? randomId
   const background =
-    options.background ?? ((work: Promise<unknown>) => void work.catch(() => undefined))
+    options.background ??
+    ((work: Promise<unknown>) => void work.catch((error: unknown) => console.error(error)))
   const settings = options.quotas
   const quotas = createQuotas(ports.quotas, {
     period: settings.kind === 'caps' ? (settings.period ?? { kind: 'month' }) : { kind: 'month' },

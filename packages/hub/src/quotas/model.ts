@@ -7,7 +7,8 @@ import {
   type ReasoningLevel,
 } from '@workers-intelligence-commons/harness'
 import { Effect, Stream } from 'effect'
-import type { QuotaFailure, QuotaPath, Quotas } from './port.ts'
+import type { Result } from '../result.ts'
+import type { QuotaFailure, QuotaPath, Quotas, StorageUnavailable } from './port.ts'
 
 /** What a model's tokens cost, per million tokens of each kind, in the unit the caps count. */
 export type TokenPrices = {
@@ -36,7 +37,7 @@ export const tokenCost =
 export type QuotaGuard = {
   readonly quotas: Quotas
   /** The node that pays for the conversation's calls, such as its agent. */
-  readonly pathOf: (conversationId: string) => Promise<QuotaPath>
+  readonly pathOf: (conversationId: string) => Promise<Result<QuotaPath, StorageUnavailable>>
   readonly cost: (usage: ModelUsage, request: ModelRequest) => number
   readonly now: () => Date
   /**
@@ -58,10 +59,13 @@ export function quotaModel(model: ModelPort, guard: QuotaGuard): ModelPort {
     stream: (request) =>
       Stream.unwrap(
         Effect.gen(function* () {
-          const path = yield* Effect.tryPromise({
+          const found = yield* Effect.tryPromise({
             try: () => guard.pathOf(request.conversationId),
             catch: (cause) => new AdapterCrashed({ port: 'model', cause }),
           })
+          // Without the node that pays, the call does not pass.
+          if (!found.ok) return Stream.fail(refusal(found.failure))
+          const path = found.value
           const room = yield* Effect.promise(() => guard.quotas.check(path, guard.now()))
           if (!room.ok) return Stream.fail(refusal(room.failure))
           return model.stream(request).pipe(

@@ -376,6 +376,19 @@ describe('a loose thread', () => {
     await fx.close()
   })
 
+  test('becomes one agent when two promotions arrive together', async () => {
+    const fx = await agentsFixture({ script: () => reply('Noted.') })
+    const thread = value(await fx.agents.startThread('ada', 'Tax question'))
+    const both = await Promise.all([
+      fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' }),
+      fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' }),
+    ])
+    expect(both.filter((r) => r.ok)).toHaveLength(1)
+    await fx.settle()
+    expect(value(await fx.agents.list('ada'))).toHaveLength(1)
+    await fx.close()
+  })
+
   test('is kept, not listed, found by title, and turned into an agent that starts with it', async () => {
     const fx = await agentsFixture({ script: () => reply('VAT is a tax on sales.') })
     const thread = value(await fx.agents.startThread('ada', 'Tax question'))

@@ -20,6 +20,8 @@ import type { ConsentText, Instance } from '../consent/port.ts'
 import type { TokenPrices } from '../quotas/model.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
 import type { MasterKey } from '../secrets/port.ts'
+import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
+import type { DefaultModelOptions } from './models.ts'
 
 export type Settings = Readonly<Record<string, string | undefined>>
 
@@ -186,4 +188,43 @@ export function masterKeySetting(settings: Settings): MasterKey | null {
     .map((key) => key.trim())
     .filter((key) => key !== '')
   return environmentMasterKey({ current, previous })
+}
+
+/** Wake-ups an agent may take per day when it has no limit of its own: `WICA_DAILY_WAKES`, 100. */
+export function dailyWakesSetting(settings: Settings): number {
+  const raw = value(settings, 'WICA_DAILY_WAKES')
+  if (raw === null) return 100
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed) || parsed < 0)
+    throw new Error('WICA_DAILY_WAKES must be a whole number')
+  return parsed
+}
+
+/**
+ * The model of every agent that names none: `WICA_MODEL` served at `WICA_MODEL_URL`, with the key
+ * `WICA_API_KEY` when set. A hosted hub needs one.
+ */
+export function defaultModelSetting(settings: Settings): DefaultModelOptions {
+  const required = (name: string) => {
+    const found = value(settings, name)
+    if (found === null) throw new Error(`${name} is not set`)
+    return found
+  }
+  const apiKey = value(settings, 'WICA_API_KEY')
+  return {
+    baseUrl: required('WICA_MODEL_URL'),
+    model: required('WICA_MODEL'),
+    ...(apiKey ? { apiKey } : {}),
+  }
+}
+
+/** The suite new machine keys use: the one `WICA_MACHINE_SUITE` names among `suites`, or the first. */
+export function machineSuiteSetting(settings: Settings, suites: readonly Suite[]): Suite {
+  const id = value(settings, 'WICA_MACHINE_SUITE')
+  const first = suites[0]
+  if (first === undefined) throw new Error('the hub runs no machine suite')
+  if (id === null) return first
+  const found = suites.find((suite) => suite.id === id)
+  if (!found) throw new Error(`WICA_MACHINE_SUITE names no suite this hub runs: ${id}`)
+  return found
 }

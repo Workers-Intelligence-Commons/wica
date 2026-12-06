@@ -25,6 +25,12 @@ export function ldapSignIn(options: {
     routes(context: SignInContext) {
       // `POST start` with `{ username, password }`: 204 with the session cookie, or an error.
       return new Hono().post('/start', async (c) => {
+        // Another site's form can post text/plain without a cookie, and sign the browser in to
+        // the attacker's account; a JSON body needs a preflight such a page cannot pass.
+        const type = c.req.header('content-type') ?? ''
+        if (!type.toLowerCase().startsWith('application/json')) {
+          return c.json({ error: 'InvalidRequest' }, 415)
+        }
         const body = (await c.req.json().catch(() => ({}))) as {
           username?: unknown
           password?: unknown

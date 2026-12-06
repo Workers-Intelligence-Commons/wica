@@ -11,7 +11,11 @@ import {
   type Timers,
 } from '../src/sync/follower.ts'
 import type { ClientMessage, HubMessage } from '../src/sync/protocol.ts'
-import { memoryReplicaStore } from '../src/sync/stores.ts'
+import {
+  type KeyValueStorage,
+  memoryReplicaStore,
+  storageReplicaStore,
+} from '../src/sync/stores.ts'
 
 /** Timers that run only when the test moves the clock. */
 function manualTimers() {
@@ -110,6 +114,17 @@ test('after a cut, the follower opens again from the position it holds', async (
   follower.close()
 })
 
+test('after a sleep that left the socket silent, the follower opens again from its position', async () => {
+  const { hub, clock, follower } = await following()
+  serveTwoChanges(hub)
+  // The device slept: nothing came, and the socket never said it closed.
+  for (let i = 0; i < 10; i++) clock.advance(15_000)
+  await tick()
+  expect(hub.sockets.length).toBeGreaterThan(1)
+  expect(new Set(hub.opens().slice(1).flat())).toEqual(new Set([2]))
+  follower.close()
+})
+
 test('after a reload of the page, the follower opens from the position its store kept', async () => {
   const first = await following()
   serveTwoChanges(first.hub)
@@ -131,4 +146,40 @@ test('when the hub asks for a fresh credential, the follower keeps its replica a
   expect(hub.sockets).toHaveLength(2)
   expect(hub.opens()).toEqual([[null], [2]])
   follower.close()
+})
+
+/** A storage that outlives the page, as IndexedDB does, kept in a map. */
+function deviceStorage(): KeyValueStorage & { held: Map<string, string> } {
+  const held = new Map<string, string>()
+  return {
+    held,
+    getItem: async (key) => held.get(key) ?? null,
+    setItem: async (key, value) => void held.set(key, value),
+    removeItem: async (key) => void held.delete(key),
+    keys: async () => [...held.keys()],
+  }
+}
+
+test('a page loaded again reads its replica from the device and resumes from its position', async () => {
+  const storage = deviceStorage()
+  const first = await following(storageReplicaStore(storage))
+  serveTwoChanges(first.hub)
+  first.follower.close()
+  await tick()
+  // A new page: a new client and a new store over the same device storage.
+  const second = await following(storageReplicaStore(storage))
+  expect(second.hub.opens()).toEqual([[2]])
+  expect([...second.follower.replica.entries.keys()].toSorted()).toEqual(['a1', 'a2'])
+  second.follower.close()
+})
+
+test('signing out forgets every replica the device kept, and a broken one is taken as absent', async () => {
+  const storage = deviceStorage()
+  storage.held.set('other', 'kept')
+  const store = storageReplicaStore(storage)
+  await store.save('index:ada', { position: 3, entries: [] })
+  await storage.setItem('wica:replica:broken', '{not json')
+  expect(await store.load('broken')).toBeNull()
+  await store.forgetAll()
+  expect([...storage.held.keys()]).toEqual(['other'])
 })

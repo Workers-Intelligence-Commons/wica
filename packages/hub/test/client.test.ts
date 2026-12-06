@@ -150,6 +150,21 @@ describe('the client against a single-person hub', () => {
     }
     value(await client.setNotificationSettings(settings))
     expect(value(await client.notificationSettings())).toEqual(settings)
+    // The hub refuses a channel it does not send on, and says which it does.
+    expect(value(await client.notificationChannels())).toEqual({ channels: ['email'] })
+    const ntfy = {
+      channel: 'ntfy' as const,
+      server: 'https://ntfy.sh',
+      topic: 'ada',
+      minimum: 'low' as const,
+    }
+    expect(
+      await client.setNotificationSettings({ targets: [ntfy], quietHours: null }),
+    ).toMatchObject({
+      ok: false,
+      failure: { _tag: 'NotOffered' },
+    })
+    expect(value(await client.notificationSettings())).toEqual(settings)
     value(await client.setPermissionRules([{ tool: 'notion__*', answer: 'allow' }]))
     expect(value(await client.permissionRules()).rules).toEqual([
       { tool: 'notion__*', answer: 'allow' },

@@ -305,6 +305,7 @@ export const apiPaths = {
   threads: () => `${API_PREFIX}/threads`,
   promote: (threadId: string) => `${API_PREFIX}/threads/${segment(threadId)}/promote`,
   notifications: () => `${API_PREFIX}/settings/notifications`,
+  notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
   secrets: () => `${API_PREFIX}/settings/secrets`,
   secret: (name: string) => `${API_PREFIX}/settings/secrets/${segment(name)}`,

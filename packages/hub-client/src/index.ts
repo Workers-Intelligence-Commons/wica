@@ -41,5 +41,10 @@ export {
 } from './sync/protocol.ts'
 export { Replica, type AppliedChange, type ReplicaSnapshot } from './sync/replica.ts'
 export { type SharedStream, sharedStream } from './sync/shared.ts'
-export { memoryReplicaStore } from './sync/stores.ts'
+export {
+  type DeviceReplicaStore,
+  type KeyValueStorage,
+  memoryReplicaStore,
+  storageReplicaStore,
+} from './sync/stores.ts'
 export { webSocketConnect } from './sync/websocket.ts'

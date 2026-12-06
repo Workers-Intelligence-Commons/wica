@@ -12,6 +12,8 @@ import {
 } from '@workers-intelligence-commons/wica-hub/platform/cloudflare'
 import {
   channelsSetting,
+  dailyWakesSetting,
+  defaultModelSetting,
   embeddingsSetting,
   instanceSetting,
   masterKeySetting,
@@ -137,12 +139,8 @@ export class PersonObject {
       agentsDb: durableSqlite(this.#state.storage),
       personId: person,
       auth: authMode(env),
-      model: defaultModel({
-        baseUrl: env.WICA_MODEL_URL,
-        model: env.WICA_MODEL,
-        ...(env.WICA_API_KEY ? { apiKey: env.WICA_API_KEY } : {}),
-      }),
-      dailyWakes: Number(env.WICA_DAILY_WAKES ?? 100),
+      model: defaultModel(defaultModelSetting(settings)),
+      dailyWakes: dailyWakesSetting(settings),
       prices: pricesSetting(settings),
       channels: channelsSetting(settings, now),
       ...(masterKey ? { masterKey } : {}),

@@ -6,6 +6,9 @@ import { quotaStoreConformance } from '../src/quotas/conformance.ts'
 import { quotaModel, tokenCost } from '../src/quotas/model.ts'
 import { quotaPath, type QuotaPeriod, type Quotas } from '../src/quotas/port.ts'
 import { createQuotas, periodStart } from '../src/quotas/quotas.ts'
+import { budgetPath } from '../src/agents/runner.ts'
+import type { Agent, AgentStore } from '../src/agents/port.ts'
+import { fail, ok } from '../src/result.ts'
 import { databases } from './storage.ts'
 
 quotaStoreConformance(databases)
@@ -181,7 +184,7 @@ const fakeModel = () => {
 const guarded = (model: ModelPort, quotas: Quotas, unrecorded: unknown[] = []) =>
   quotaModel(model, {
     quotas,
-    pathOf: async () => adaAgent,
+    pathOf: async () => ok(adaAgent),
     cost: tokenCost({ input: 2, output: 10, cacheRead: 0, cacheWrite: 0 }),
     now: () => now,
     unrecorded: (failure) => unrecorded.push(failure),
@@ -208,6 +211,21 @@ describe('the model the harness receives', () => {
     const refused = await failure(guarded(model, quotas))
     expect(refused).toMatchObject({ _tag: 'ModelFailed', code: 'quota_exceeded', retryable: false })
     expect(model.calls).toBe(1)
+    await close()
+  })
+
+  test('refuses a call, to try later, when the node that pays cannot be found', async () => {
+    const { quotas, close } = await open()
+    const model = fakeModel()
+    const lost = quotaModel(model, {
+      quotas,
+      pathOf: async () => fail({ _tag: 'StorageUnavailable', cause: 'down' }),
+      cost: tokenCost({ input: 2, output: 10, cacheRead: 0, cacheWrite: 0 }),
+      now: () => now,
+      unrecorded: () => {},
+    })
+    expect(await failure(lost)).toMatchObject({ code: 'quota_unavailable', retryable: true })
+    expect(model.calls).toBe(0)
     await close()
   })
 
@@ -250,4 +268,12 @@ test('the cost of a response follows the reasoning level it was asked at', () =>
   expect(cost(usage, base)).toBe(1)
   expect(cost(usage, { ...base, reasoning: 'high' })).toBe(3)
   expect(cost(usage, { ...base, reasoning: 'low' })).toBe(1)
+})
+
+test('a sub-agent whose parent cannot be read has no budget path, rather than its own', async () => {
+  const sub = { id: 's1', owner: 'ada', parentId: 'a1', organizationId: null } as Agent
+  const flaky = {
+    agent: async () => fail({ _tag: 'StorageUnavailable', cause: 'down' }),
+  } as unknown as AgentStore
+  expect(await budgetPath(flaky, sub)).toMatchObject({ ok: false })
 })

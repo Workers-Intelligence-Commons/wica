@@ -190,6 +190,11 @@ export interface AgentStore {
     id: string,
     change: AgentChange,
   ): Promise<Result<Agent, StorageUnavailable | UnknownAgent>>
+  /**
+   * Marks the loose thread `threadId` as promoted to `agentId` when it was not yet: `false` when
+   * another promotion came first, so that two promotions never both go through.
+   */
+  claimPromotion(threadId: string, agentId: string): Promise<Result<boolean, StorageUnavailable>>
   agentByWebhook(token: string): Promise<Result<Agent | null, StorageUnavailable>>
   /**
    * The person's loose threads whose title holds every word of `query`, case ignored, newest
@@ -346,6 +351,8 @@ export type AgentFailure =
   | { readonly _tag: 'NotAMember'; readonly organizationId: string }
   /** The loose thread already became the agent `promotedTo`. */
   | { readonly _tag: 'AlreadyPromoted'; readonly agentId: string; readonly promotedTo: string }
+  /** The hub has no such thing, such as a notification channel it does not send on. */
+  | { readonly _tag: 'NotOffered'; readonly reason: string }
 
 /** What a person asks of a new agent. */
 export type NewAgent = {
@@ -475,6 +482,9 @@ export interface Agents {
   ): Promise<Result<void, AgentFailure>>
 
   notificationSettings(personId: string): Promise<Result<NotificationSettings, AgentFailure>>
+  /** The channels this hub sends notifications on. */
+  notificationChannels(): readonly ChannelTarget['channel'][]
+  /** Keeps `settings`; fails with `NotOffered` when a target is on a channel the hub lacks. */
   setNotificationSettings(
     personId: string,
     settings: NotificationSettings,

@@ -1,6 +1,11 @@
 // The settings of the hub on Compose, read from the environment once at start. A missing or
 // malformed setting stops the start with a message naming it.
 
+import {
+  dailyWakesSetting,
+  defaultModelSetting,
+} from '@workers-intelligence-commons/wica-hub/platform/settings'
+
 export type ComposeConfig = {
   readonly databaseUrl: string
   readonly port: number
@@ -34,18 +39,13 @@ export function readConfig(env: Record<string, string | undefined>): ComposeConf
       throw new Error(`${name} must be a whole number`)
     return parsed
   }
-  const apiKey = env.WICA_API_KEY
   return {
     databaseUrl: required('DATABASE_URL'),
     port: number('PORT', 3000),
     publicUrl: required('WICA_URL'),
     accountsSecret: env.WICA_ACCOUNTS_SECRET || null,
-    model: {
-      baseUrl: required('WICA_MODEL_URL'),
-      model: required('WICA_MODEL'),
-      ...(apiKey ? { apiKey } : {}),
-    },
-    dailyWakes: number('WICA_DAILY_WAKES', 100),
+    model: defaultModelSetting(env),
+    dailyWakes: dailyWakesSetting(env),
     migrations: env.WICA_MIGRATIONS || '/app/migrations',
     settings: env,
   }

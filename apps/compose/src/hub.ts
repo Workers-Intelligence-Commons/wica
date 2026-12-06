@@ -32,6 +32,7 @@ import {
   channelsSetting,
   embeddingsSetting,
   instanceSetting,
+  machineSuiteSetting,
   masterKeySetting,
   pricesSetting,
   providerSignIns,
@@ -39,11 +40,8 @@ import {
   type Settings,
 } from '@workers-intelligence-commons/wica-hub/platform/settings'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
-import {
-  defaultSuite,
-  type Suite,
-  webSuites,
-} from '@workers-intelligence-commons/wica-machine/suites'
+import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import type { ComposeConfig } from './config.ts'
@@ -70,14 +68,8 @@ export type ComposedHub = {
   readonly close: () => Promise<void>
 }
 
-/** The suite new machine keys use, which `WICA_MACHINE_SUITE` names among those the hub runs. */
-function machineSuite(settings: Settings): Suite {
-  const id = settings.WICA_MACHINE_SUITE
-  if (id === undefined || id === '') return defaultSuite
-  const found = webSuites.find((suite) => suite.id === id)
-  if (!found) throw new Error(`WICA_MACHINE_SUITE names no suite this hub runs: ${id}`)
-  return found
-}
+/** The suites of machine keys this hub runs: those of WebCrypto, and SLH-DSA on Node. */
+const SUITES: readonly Suite[] = [...webSuites, slhDsaSuite]
 
 /**
  * The sign-in methods through a company's directory, which need Node: LDAP when `WICA_LDAP_URL`
@@ -167,7 +159,7 @@ export async function composeHub(
     // Machines connect to this process, whose agents reach them through the Machines MCP.
     machines: {
       links: new MachineLinks(),
-      routes: { suites: webSuites, suite: machineSuite(settings) },
+      routes: { suites: SUITES, suite: machineSuiteSetting(settings, SUITES) },
     },
     channels: channelsSetting(settings, now),
     ...(embeddings ? { embeddings } : {}),

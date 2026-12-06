@@ -20,7 +20,8 @@ import type { QuotaPath, Quotas } from '../quotas/port.ts'
 import { quotaPath } from '../quotas/port.ts'
 import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './compaction.ts'
 import type { Notifier } from './notifier.ts'
-import type { Agent, AgentStore, QueuedWake, Wake } from './port.ts'
+import { ok, type Result } from '../result.ts'
+import type { Agent, AgentStore, QueuedWake, StorageUnavailable, Wake } from './port.ts'
 import { COMPACT } from './tools.ts'
 import { inputOf, withWakeSource } from './wakes.ts'
 
@@ -72,20 +73,30 @@ const countsAsWake = (wake: Wake) =>
   wake.source.kind === 'mcp' ||
   wake.source.kind === 'agent'
 
-/** The node of the tree of caps an agent's spending and wake-ups count at. */
-export async function budgetPath(store: AgentStore, agent: Agent): Promise<QuotaPath> {
+/**
+ * The node of the tree of caps an agent's spending and wake-ups count at. It fails when a parent
+ * cannot be read, rather than count at a node under the root agent and escape its caps.
+ */
+export async function budgetPath(
+  store: AgentStore,
+  agent: Agent,
+): Promise<Result<QuotaPath, StorageUnavailable>> {
   // A sub-agent spends from the agent at the root of its tree.
   let root = agent
   for (let depth = 0; root.parentId !== null && depth < 100; depth++) {
     const parent = await store.agent(root.parentId)
-    if (!parent.ok || parent.value === null) break
+    if (!parent.ok) return parent
+    // A sub-agent whose parent is gone is the root of what is left of its tree.
+    if (parent.value === null) break
     root = parent.value
   }
-  return quotaPath({
-    personId: root.owner,
-    agentId: root.id,
-    ...(root.organizationId === null ? {} : { organizationId: root.organizationId }),
-  })
+  return ok(
+    quotaPath({
+      personId: root.owner,
+      agentId: root.id,
+      ...(root.organizationId === null ? {} : { organizationId: root.organizationId }),
+    }),
+  )
 }
 
 type StepResult =
@@ -401,7 +412,9 @@ export function createRunner(deps: RunnerDeps): Runner {
       // A wake-up whose turn failed stays queued and runs again: it is counted once.
       const counted = `${agentId}:${next.seq}`
       if (countsAsWake(next) && deps.quotas !== undefined && !charged.has(counted)) {
-        const taken = await deps.quotas.takeWake(await budgetPath(deps.store, agent), deps.now())
+        const path = await budgetPath(deps.store, agent)
+        if (!path.ok) return 'blocked'
+        const taken = await deps.quotas.takeWake(path.value, deps.now())
         if (!taken.ok) {
           if (taken.failure._tag !== 'WakeLimitReached') return 'blocked'
           await deps.store.dequeue(agentId, next.seq)

@@ -2,9 +2,13 @@
 
 import { describe, expect, test } from 'bun:test'
 import { openAiEmbeddings } from '../src/agents/adapters/openai-embeddings/embeddings.ts'
+import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
 import {
   channelsSetting,
+  dailyWakesSetting,
+  defaultModelSetting,
   embeddingsSetting,
+  machineSuiteSetting,
   instanceSetting,
   masterKeySetting,
   pricesSetting,
@@ -15,6 +19,24 @@ import {
 const now = () => new Date()
 
 describe('the settings of a hosted hub', () => {
+  test('read the daily wake-ups, the default model and the machine suite, or stop the start', () => {
+    expect(dailyWakesSetting({})).toBe(100)
+    expect(dailyWakesSetting({ WICA_DAILY_WAKES: '20' })).toBe(20)
+    expect(() => dailyWakesSetting({ WICA_DAILY_WAKES: 'twenty' })).toThrow(
+      'WICA_DAILY_WAKES must be a whole number',
+    )
+    expect(() => defaultModelSetting({ WICA_MODEL_URL: 'https://m.example/v1' })).toThrow(
+      'WICA_MODEL is not set',
+    )
+    expect(
+      defaultModelSetting({ WICA_MODEL_URL: 'https://m.example/v1', WICA_MODEL: 'm' }),
+    ).toEqual({ baseUrl: 'https://m.example/v1', model: 'm' })
+    expect(machineSuiteSetting({}, [defaultSuite])).toBe(defaultSuite)
+    expect(() => machineSuiteSetting({ WICA_MACHINE_SUITE: 'none' }, [defaultSuite])).toThrow(
+      'WICA_MACHINE_SUITE names no suite this hub runs: none',
+    )
+  })
+
   test('turn on each sign-in method whose client is set, and refuse a half-set one', () => {
     expect(providerSignIns({})).toEqual([])
     const methods = providerSignIns({
@@ -74,14 +96,8 @@ describe('the settings of a hosted hub', () => {
   })
 })
 
-const answering = (response: Response) =>
-  openAiEmbeddings({
-    baseUrl: 'https://e.example',
-    model: 'm',
-    fetch: (async () => response) as unknown as typeof fetch,
-  })
-
 describe('embeddings over an OpenAI-compatible endpoint', () => {
+  // What every adapter of the port does is in its conformance suite; this is the API's request.
   test('give one vector per text, in the order of the texts', async () => {
     const asked: unknown[] = []
     const embeddings = openAiEmbeddings({
@@ -112,16 +128,5 @@ describe('embeddings over an OpenAI-compatible endpoint', () => {
     expect(asked).toEqual([
       ['https://e.example/v1/embeddings', 'Bearer key', { model: 'small', input: ['a', 'b'] }],
     ])
-  })
-
-  test('fail as unavailable when the endpoint refuses or answers nonsense', async () => {
-    expect(await answering(new Response(null, { status: 500 })).embed(['a'])).toMatchObject({
-      ok: false,
-      failure: { _tag: 'EmbeddingsUnavailable' },
-    })
-    expect(await answering(Response.json({ data: [] })).embed(['a'])).toMatchObject({
-      ok: false,
-      failure: { _tag: 'EmbeddingsUnavailable' },
-    })
   })
 })

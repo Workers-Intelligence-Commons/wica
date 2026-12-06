@@ -48,6 +48,7 @@ function refusal(c: Context, failure: AgentFailure) {
       return refuse(c, 'UnknownAgent')
     case 'InvalidTimer':
     case 'InvalidLimit':
+    case 'NotOffered':
       return refuse(c, failure._tag, failure.reason)
     default:
       return refuse(c, failure._tag)
@@ -234,6 +235,9 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
 
   app.get('/settings/notifications', (c) =>
     answer(c, agents.notificationSettings(c.var.person), (settings) => settings),
+  )
+  app.get('/settings/notification-channels', (c) =>
+    c.json({ channels: agents.notificationChannels() }),
   )
   app.put('/settings/notifications', async (c) => {
     const settings = readNotificationSettings(await body(c))

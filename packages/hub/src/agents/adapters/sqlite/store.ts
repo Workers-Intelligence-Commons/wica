@@ -200,6 +200,19 @@ export function sqliteAgentStore(
       if (!result.ok) return result
       return result.value === null ? fail({ _tag: 'UnknownAgent', agentId: id }) : ok(result.value)
     },
+    async claimPromotion(threadId, agentId) {
+      try {
+        const claimed = db
+          .update(agents)
+          .set({ promotedTo: agentId })
+          .where(and(eq(agents.id, threadId), isNull(agents.promotedTo)))
+          .returning({ id: agents.id })
+          .all()
+        return ok(claimed.length > 0)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async agentByWebhook(token) {
       try {
         const row = db.select(agentColumns).from(agents).where(eq(agents.webhookToken, token)).get()

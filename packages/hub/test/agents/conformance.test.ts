@@ -1,5 +1,6 @@
 import {
   agentStoreConformance,
+  embeddingsConformance,
   journalAdapterConformance,
   notificationChannelConformance,
 } from '../../src/agents/conformance.ts'
@@ -12,6 +13,7 @@ const logs = { postgres: postgresSyncLog, sqlite: sqliteSyncLog }
 
 agentStoreConformance(databases, logs)
 journalAdapterConformance(databases, logs)
+embeddingsConformance()
 
 const vapid = await p256()
 const receiver = await subscription()

@@ -309,6 +309,12 @@ export function createHubClient(options: HubClientOptions) {
 
     // Settings
     notificationSettings: () => call<NotificationSettings>('GET', apiPaths.notifications()),
+    /** The channels the hub sends notifications on; a target on another one is refused. */
+    notificationChannels: () =>
+      call<{ channels: NotificationSettings['targets'][number]['channel'][] }>(
+        'GET',
+        apiPaths.notificationChannels(),
+      ),
     setNotificationSettings: (settings: NotificationSettings) =>
       call('PUT', apiPaths.notifications(), settings, none),
     permissionRules: () => call<{ rules: PermissionRule[] }>('GET', apiPaths.permissions()),

@@ -22,39 +22,52 @@ const targetLabel = (target: Target) =>
 export function Notifications() {
   const client = useHubClient()
   const [loaded, reload] = useLoad(client.notificationSettings)
+  const [channels] = useLoad(client.notificationChannels)
   return (
     <div className="settings-section">
       <Shown loaded={loaded} label="Loading your notification settings">
         {(settings) => (
-          <Editor
-            initial={settings}
-            onSave={async (next) => {
-              const saved = await client.setNotificationSettings(next)
-              await reload()
-              return saved
-            }}
-          />
+          <Shown loaded={channels} label="Loading the hub's channels">
+            {(offered) => (
+              <Editor
+                initial={settings}
+                offered={ADDABLE.filter((channel) => offered.channels.includes(channel))}
+                onSave={async (next) => {
+                  const saved = await client.setNotificationSettings(next)
+                  await reload()
+                  return saved
+                }}
+              />
+            )}
+          </Shown>
         )}
       </Shown>
     </div>
   )
 }
 
+/** The channels a target can be added on here; Web Push targets come from the browser. */
+const ADDABLE = ['email', 'ntfy'] as const
+type Addable = (typeof ADDABLE)[number]
+
 function Editor(props: {
   readonly initial: NotificationSettings
+  /** The channels this hub sends on, among those a target can be added on. */
+  readonly offered: readonly Addable[]
   readonly onSave: (
     next: NotificationSettings,
   ) => ReturnType<ReturnType<typeof useHubClient>['setNotificationSettings']>
 }) {
   const [targets, setTargets] = useState<readonly Target[]>(props.initial.targets)
   const [quiet, setQuiet] = useState(props.initial.quietHours)
-  const [channel, setChannel] = useState<'email' | 'ntfy'>('email')
+  const [channel, setChannel] = useState<Addable | undefined>(props.offered[0])
   const [address, setAddress] = useState('')
   const [server, setServer] = useState('https://ntfy.sh')
   const [minimum, setMinimum] = useState<Urgency>('normal')
   const [status, setStatus] = useState<string | null>(null)
 
   const add = () => {
+    if (channel === undefined) return
     const target: Target =
       channel === 'email'
         ? { channel, address: address.trim(), minimum }
@@ -86,43 +99,50 @@ function Editor(props: {
           </li>
         ))}
       </ul>
-      <fieldset className="inline-form">
-        <legend>Add a target</legend>
-        <Select
-          label="Channel"
-          value={channel}
-          onChange={(e) => setChannel(e.target.value as 'email' | 'ntfy')}
-        >
-          <option value="email">Email</option>
-          <option value="ntfy">ntfy</option>
-        </Select>
-        {channel === 'ntfy' ? (
+      {channel === undefined ? (
+        <p className="empty">This hub sends notifications on no channel you can add here.</p>
+      ) : (
+        <fieldset className="inline-form">
+          <legend>Add a target</legend>
+          <Select
+            label="Channel"
+            value={channel}
+            onChange={(e) => setChannel(e.target.value as Addable)}
+          >
+            {props.offered.map((offered) => (
+              <option key={offered} value={offered}>
+                {offered === 'email' ? 'Email' : 'ntfy'}
+              </option>
+            ))}
+          </Select>
+          {channel === 'ntfy' ? (
+            <TextInput
+              label="Server"
+              type="url"
+              value={server}
+              onChange={(e) => setServer(e.target.value)}
+            />
+          ) : null}
           <TextInput
-            label="Server"
-            type="url"
-            value={server}
-            onChange={(e) => setServer(e.target.value)}
+            label={channel === 'email' ? 'Address' : 'Topic'}
+            type={channel === 'email' ? 'email' : 'text'}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
           />
-        ) : null}
-        <TextInput
-          label={channel === 'email' ? 'Address' : 'Topic'}
-          type={channel === 'email' ? 'email' : 'text'}
-          value={address}
-          onChange={(e) => setAddress(e.target.value)}
-        />
-        <Select
-          label="From urgency"
-          value={minimum}
-          onChange={(e) => setMinimum(e.target.value as Urgency)}
-        >
-          {URGENCIES.map((u) => (
-            <option key={u}>{u}</option>
-          ))}
-        </Select>
-        <Button disabled={!address.trim()} onClick={add}>
-          Add
-        </Button>
-      </fieldset>
+          <Select
+            label="From urgency"
+            value={minimum}
+            onChange={(e) => setMinimum(e.target.value as Urgency)}
+          >
+            {URGENCIES.map((u) => (
+              <option key={u}>{u}</option>
+            ))}
+          </Select>
+          <Button disabled={!address.trim()} onClick={add}>
+            Add
+          </Button>
+        </fieldset>
+      )}
 
       <h3>Quiet hours</h3>
       <Checkbox

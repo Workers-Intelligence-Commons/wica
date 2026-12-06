@@ -257,10 +257,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!placed.ok) return placed
       const items = await deps.journal.read(threadId).catch((cause: unknown) => cause)
       if (!Array.isArray(items)) return fail({ _tag: 'StorageUnavailable', cause: items })
-      const created = await store.createAgent(newAgent(personId, request, 'agent'))
-      if (!created.ok) return created
-      const marked = await store.updateAgent(threadId, { promotedTo: created.value.id })
-      if (!marked.ok) return marked
+      const agent = newAgent(personId, request, 'agent')
+      // The thread is marked first and only once, so a promotion sent twice makes one agent.
+      const claimed = await store.claimPromotion(threadId, agent.id)
+      if (!claimed.ok) return claimed
+      if (!claimed.value) {
+        const now = await store.agent(threadId)
+        if (!now.ok) return now
+        return fail({
+          _tag: 'AlreadyPromoted',
+          agentId: threadId,
+          promotedTo: now.value?.promotedTo ?? '',
+        })
+      }
+      const created = await store.createAgent(agent)
+      if (!created.ok) {
+        await store.updateAgent(threadId, { promotedTo: null })
+        return created
+      }
       const text = transcript(items)
       if (text !== '') {
         // The thread opens the agent's conversation, waiting for the next model call.
@@ -388,7 +402,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async setBudget(personId, agentId, cap) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      const set = await deps.quotas.setCap(await budgetPath(store, agent.value), cap)
+      const path = await budgetPath(store, agent.value)
+      if (!path.ok) return path
+      const set = await deps.quotas.setCap(path.value, cap)
       if (set.ok) return ok(undefined)
       return set.failure._tag === 'StorageUnavailable'
         ? fail(set.failure)
@@ -397,7 +413,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async setWakeLimit(personId, agentId, daily) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      const set = await deps.quotas.setWakeLimit(await budgetPath(store, agent.value), daily)
+      const path = await budgetPath(store, agent.value)
+      if (!path.ok) return path
+      const set = await deps.quotas.setWakeLimit(path.value, daily)
       if (set.ok) return ok(undefined)
       return set.failure._tag === 'StorageUnavailable'
         ? fail(set.failure)
@@ -405,8 +423,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
 
     notificationSettings: (personId) => store.notificationSettings(personId),
-    setNotificationSettings: (personId, settings) =>
-      store.setNotificationSettings(personId, settings),
+    notificationChannels: () => deps.channels.map((c) => c.channel),
+    async setNotificationSettings(personId, settings) {
+      const offered = new Set(deps.channels.map((c) => c.channel))
+      const missing = settings.targets.find((target) => !offered.has(target.channel))
+      if (missing) {
+        return fail({
+          _tag: 'NotOffered',
+          reason: `This hub sends no notification by ${missing.channel}.`,
+        })
+      }
+      return store.setNotificationSettings(personId, settings)
+    },
     permissionRules: (personId) => store.permissionRules(personId),
     setPermissionRules: (personId, rules) => store.setPermissionRules(personId, rules),
 

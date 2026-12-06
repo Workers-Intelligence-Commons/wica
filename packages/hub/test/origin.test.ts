@@ -56,6 +56,22 @@ describe('a request with the session cookie', () => {
   })
 })
 
+/** A post another site's page makes with the person's cookie. */
+const foreignPost = (path: string) =>
+  fetch(`${hub.url}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain', cookie, origin: 'https://evil.example' },
+    body: '{}',
+  })
+
+describe("a sign-in method's routes", () => {
+  test("take an identity provider's answer from its own site, and nothing else", async () => {
+    expect((await foreignPost('/auth/methods/ldap/start')).status).toBe(403)
+    expect((await foreignPost('/auth/methods/apple/callback')).status).not.toBe(403)
+    expect((await foreignPost('/auth/methods/saml/acs')).status).not.toBe(403)
+  })
+})
+
 describe('a malformed credential', () => {
   test('is a missing one, not a failure of the hub', async () => {
     const session = await fetch(`${hub.url}/auth/session`, {
