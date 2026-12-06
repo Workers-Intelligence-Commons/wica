@@ -4,8 +4,13 @@
 
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createHubClient } from '@workers-intelligence-commons/wica-hub-client'
-import { saveTokens, tokensFor, withTokens } from '../src/credentials.ts'
-import { signIn } from '../src/oauth.ts'
+import {
+  saveTokens,
+  signIn,
+  tokensFor,
+  withTokens,
+} from '@workers-intelligence-commons/wica-oauth-client'
+import { CLIENT_NAME } from '../src/config.ts'
 import { startLocalHub, type TestHub } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
@@ -39,6 +44,7 @@ describe('wica login', () => {
     const shown: string[] = []
     const signedIn = await signIn({
       hub: h.url,
+      clientName: CLIENT_NAME,
       show: (url) => shown.push(url),
       openBrowser: browser(h, true),
     })
@@ -57,7 +63,12 @@ describe('wica login', () => {
 
   test('fails when the person refuses', async () => {
     const h = await startHub()
-    const signedIn = await signIn({ hub: h.url, show: () => {}, openBrowser: browser(h, false) })
+    const signedIn = await signIn({
+      hub: h.url,
+      clientName: CLIENT_NAME,
+      show: () => {},
+      openBrowser: browser(h, false),
+    })
     expect(signedIn).toEqual({
       ok: false,
       failure: { _tag: 'AccessDenied', error: 'access_denied' },
@@ -66,7 +77,12 @@ describe('wica login', () => {
 
   test('refreshes and saves the tokens when the access token no longer works', async () => {
     const h = await startHub()
-    const signedIn = await signIn({ hub: h.url, show: () => {}, openBrowser: browser(h, true) })
+    const signedIn = await signIn({
+      hub: h.url,
+      clientName: CLIENT_NAME,
+      show: () => {},
+      openBrowser: browser(h, true),
+    })
     if (!signedIn.ok) throw new Error('the sign-in failed')
     const stale = { ...signedIn.value, accessToken: 'wica_at_no-longer-valid' }
     await saveTokens(h.paths.credentials, h.url, stale)
@@ -81,7 +97,12 @@ describe('wica login', () => {
 
   test('two processes that share the credentials do not sign each other out', async () => {
     const h = await startHub()
-    const signedIn = await signIn({ hub: h.url, show: () => {}, openBrowser: browser(h, true) })
+    const signedIn = await signIn({
+      hub: h.url,
+      clientName: CLIENT_NAME,
+      show: () => {},
+      openBrowser: browser(h, true),
+    })
     if (!signedIn.ok) throw new Error('the sign-in failed')
     const stale = { ...signedIn.value, accessToken: 'wica_at_no-longer-valid' }
     await saveTokens(h.paths.credentials, h.url, stale)

@@ -1,0 +1,26 @@
+{
+  "name": "@workers-intelligence-commons/wica-acp",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.2.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@workers-intelligence-commons/acp": "workspace:*",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/question-tools": "workspace:*",
+    "@workers-intelligence-commons/wica-hub-client": "workspace:*",
+    "@workers-intelligence-commons/wica-json-files": "workspace:*",
+    "@workers-intelligence-commons/wica-machine": "workspace:*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  }
+}

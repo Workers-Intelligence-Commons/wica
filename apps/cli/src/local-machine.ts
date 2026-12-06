@@ -18,7 +18,7 @@ import {
   type StartOptions,
 } from '@workers-intelligence-commons/wica-machine'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
-import { removeFile } from './files.ts'
+import { removeFile } from '@workers-intelligence-commons/wica-json-files'
 
 export type LocalPairingFailure =
   | PairingFailure
@@ -39,6 +39,9 @@ export type LocalMachineOptions = {
   readonly onEvent?: StartOptions['onEvent']
   /** Asks the person to confirm the actions their settings name. */
   readonly confirm?: StartOptions['confirm']
+  /** Where other processes, such as `wica acp`, attach their tools to the machine. */
+  readonly attachPath?: string
+  readonly onListenFailure?: StartOptions['onListenFailure']
 }
 
 async function approve(hub: string, cookie: string, code: string): Promise<number> {
@@ -113,5 +116,7 @@ export async function startLocalMachine(
     keychain: options.keychain,
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.confirm ? { confirm: options.confirm } : {}),
+    ...(options.attachPath ? { attachPath: options.attachPath } : {}),
+    ...(options.onListenFailure ? { onListenFailure: options.onListenFailure } : {}),
   })
 }

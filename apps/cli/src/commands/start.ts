@@ -6,7 +6,13 @@ import { dirname, join } from 'node:path'
 import { tickForever } from '@workers-intelligence-commons/wica-hub'
 import { defaultModel } from '@workers-intelligence-commons/wica-hub/platform/models'
 import { smtpSender } from '@workers-intelligence-commons/wica-hub/platform/smtp'
-import { fileKeyStore, type KeyStore, keyStores } from '@workers-intelligence-commons/wica-machine'
+import {
+  attachSocketPath,
+  fileKeyStore,
+  type KeyStore,
+  keyStores,
+  type RunningMachine,
+} from '@workers-intelligence-commons/wica-machine'
 import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-machine/protocol'
 import { openBrowser } from '../browser.ts'
 import { readLocalHubSettings, SUITES } from '../config.ts'
@@ -51,6 +57,8 @@ const NO_MODEL =
 /** A local hub this process runs, with this machine connected to it. */
 export type RunningLocalHub = {
   readonly record: LocalHubRecord
+  /** This machine, connected to the hub, or `null` when it could not connect. */
+  readonly machine: RunningMachine | null
   /** Stops the machine and the hub, and removes the hub's record. */
   readonly stop: () => Promise<void>
 }
@@ -96,6 +104,10 @@ export async function runLocalHub(options: LocalHubRunOptions): Promise<RunningL
     env: options.env,
     home: options.home,
     confirm: terminalConfirm(),
+    // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
+    attachPath: attachSocketPath(paths.localMachineState),
+    onListenFailure: (failure: { readonly _tag: string }) =>
+      log(`Editors cannot add their tools to this machine: ${failure._tag}.`),
   }
   // A new database knows no machine: the pairing with the hub it replaced is gone.
   if (fresh) await forgetLocalPairing(machineOptions)
@@ -107,6 +119,7 @@ export async function runLocalHub(options: LocalHubRunOptions): Promise<RunningL
 
   return {
     record,
+    machine: machine.ok ? machine.value : null,
     async stop() {
       if (machine.ok) await machine.value.stop()
       stopTicking()

@@ -13,10 +13,12 @@
   "dependencies": {
     "@workers-intelligence-commons/acp": "workspace:*",
     "@workers-intelligence-commons/harness": "workspace:*",
-    "@workers-intelligence-commons/question-tools": "workspace:*",
+    "@workers-intelligence-commons/wica-acp": "workspace:*",
     "@workers-intelligence-commons/wica-hub": "workspace:*",
     "@workers-intelligence-commons/wica-hub-client": "workspace:*",
+    "@workers-intelligence-commons/wica-json-files": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
+    "@workers-intelligence-commons/wica-oauth-client": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23"
   },

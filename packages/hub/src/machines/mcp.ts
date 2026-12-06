@@ -36,12 +36,12 @@ const RENAMED: Record<string, { name: string; description: string }> = {
   list_local_tools: {
     name: 'list_machine_tools',
     description:
-      "Lists the tools of a machine's Local servers, and the servers its policy refused.",
+      "Lists the tools of a machine's Local servers and of the programs attached to it, such as the editor of a `wica acp` session, and the servers its policy refused.",
   },
   call_local_tool: {
     name: 'call_machine_tool',
     description:
-      "Calls a tool of a machine's Local server, named `<server>__<tool>` as list_machine_tools gives it.",
+      "Calls a tool of a machine's Local server or attached program, named `<server>__<tool>` as list_machine_tools gives it.",
   },
 }
 

@@ -1,5 +1,5 @@
-// The command line's own JSON files. Each is written aside then renamed, so a reader never finds
-// half of one, and only the person can read it, because some hold credentials.
+// The JSON files of the command line and its packages. Each is written aside then renamed, so a
+// reader never finds half of one, and only the person can read it, because some hold credentials.
 
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'

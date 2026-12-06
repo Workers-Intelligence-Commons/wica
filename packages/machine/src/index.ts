@@ -1,6 +1,16 @@
 // The machine of ADR 0012: it pairs with a hub, proves itself with a key, and runs file and
-// terminal tools, processes and Local servers for the hub within the policy the person wrote.
+// terminal tools, processes, Local servers and the tools other programs attach to it for the hub,
+// within the policy the person wrote.
 
+export { AttachedTools, type AttachFailure, type Attachment } from './attach/attached.ts'
+export {
+  attachSocketPath,
+  connectToMachine,
+  type ListenFailure,
+  listenForTools,
+  SocketTransport,
+} from './attach/socket.ts'
+export { type AttachServer, attachInProcess, attachOverSocket } from './attach/routes.ts'
 export { type MachinePaths, machinePaths } from './config/paths.ts'
 export { readSettings, type SettingsFailure } from './config/settings.ts'
 export {
