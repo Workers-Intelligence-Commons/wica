@@ -25,3 +25,5 @@ When a decision changes, a new record replaces it, and the old record is marked 
 | [0017](0017-protocols-at-the-edge.md)            | Editors reach agents through ACP in the command line, and other tools through the Hub MCP |
 | [0018](0018-packages-and-thin-applications.md)   | Everything is a package, and applications only compose packages                           |
 | [0019](0019-tooling-like-the-sdk.md)             | Wica uses the same tools as the SDK: Bun, oxlint and oxfmt                                |
+| [0020](0020-authorization-with-fixed-roles.md) | One authorization port decides every action, with fixed roles |
+| [0021](0021-email-port.md) | Email is sent through a port |

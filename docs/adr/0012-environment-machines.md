@@ -43,6 +43,10 @@ A machine keeps no conversation state, but it owns the processes it runs, such a
 
 A call to a machine that is offline fails or waits, depending on how it was made. An awaited call fails at once with an offline failure. A background call, instead, waits in the hub until the machine comes back, up to a deadline.
 
+### The hub reaches machines through a port
+
+The hub reaches a machine through a machine-link port, with one adapter per way a machine is connected: in the same process, through a Durable Object on Cloudflare, across processes on Compose, and over HTTP or a tunnel.
+
 ## Consequences
 
 Pairing needs a person once per machine.

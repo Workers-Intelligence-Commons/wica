@@ -20,6 +20,8 @@ An ACP session is a view on the conversation of one agent or of one loose thread
 
 The `acp` package of the SDK accepts any source of sessions behind a small interface, so that a harness in the same process and the hub's client both fit behind it.
 
+During an ACP session, the editor's file and terminal tools are added to the machine that runs `wica acp`, which is already paired with the hub, so the editor needs no pairing of its own.
+
 ### The Hub MCP lets other tools drive agents
 
 The hub exposes an MCP server to the outside, the Hub MCP, through which other tools drive a person's agents. Its tools list the person's agents, send a message to an agent, read an agent's conversation from a position, and set a timer. Sending a message returns an MCP task, which the client follows until the agent answers. Clients connect with the OAuth 2.1 flow of [ADR 0016](0016-authentication.md).

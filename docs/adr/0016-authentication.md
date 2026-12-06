@@ -34,6 +34,8 @@ A machine proves itself with its key pair ([ADR 0012](0012-environment-machines.
 
 Guests are part of every hub, with no setting and no condition, like the harness itself.
 
+A guest has loose threads only, uses the instance's model, and has a daily count of messages.
+
 ## Consequences
 
 A company adds its directory by turning on adapters, without changing the code. One sign-in flow serves every application through which a person uses the hub, MCP clients included.
