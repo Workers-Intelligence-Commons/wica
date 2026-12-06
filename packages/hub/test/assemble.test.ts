@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
 import { fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
-import { assembleHub } from '../src/platform/assemble.ts'
+import { assembleHub, tasksGoneNotices } from '../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
 import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
@@ -153,4 +153,34 @@ test('an agent that names a model the hub does not know calls no model', async (
   expect(provider.keys).toEqual([])
   expect(hub.calls()).toBe(0)
   await hub.close()
+})
+
+test('a process that ended when its machine restarted wakes its conversation once', async () => {
+  const told: unknown[] = []
+  const work: Promise<unknown>[] = []
+  const notices = tasksGoneNotices(
+    async (...args) => {
+      told.push(args)
+      return { ok: true, value: undefined }
+    },
+    (w) => void work.push(w),
+  )
+  notices([
+    {
+      machineId: 'laptop',
+      taskId: 't1',
+      conversationId: 'agent1',
+      bootId: 'b1',
+      createdAt: new Date(),
+    },
+  ])
+  await Promise.all(work)
+  expect(told).toEqual([
+    [
+      'agent1',
+      'machines',
+      'The process t1 on the machine laptop ended: the machine restarted.',
+      'gone:laptop:t1',
+    ],
+  ])
 })

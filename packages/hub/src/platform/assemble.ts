@@ -15,7 +15,8 @@ import type { Consents } from '../consent/port.ts'
 import { createHub, type HubPorts, type MachinesOptions } from '../hub.ts'
 import { machineCalls } from '../machines/calls.ts'
 import type { MachineLinks } from '../machines/links.ts'
-import { machinesTools } from '../machines/tools.ts'
+import type { MachineTask } from '../machines/port.ts'
+import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas } from '../quotas/quotas.ts'
@@ -90,6 +91,24 @@ export type AssembledHub = {
 }
 
 const randomId = () => crypto.randomUUID()
+
+/**
+ * Tells each conversation whose processes ended when their machine restarted, as a notification
+ * of the Machines MCP, which wakes its agent (ADR 0012).
+ */
+export function tasksGoneNotices(
+  notify: Pick<Agents, 'mcpNotification'>['mcpNotification'],
+  background: (work: Promise<unknown>) => void,
+): (tasks: readonly MachineTask[]) => void {
+  return (tasks) => {
+    for (const task of tasks) {
+      const body = `The process ${task.taskId} on the machine ${task.machineId} ended: the machine restarted.`
+      background(
+        notify(task.conversationId, MACHINES_SERVER, body, `gone:${task.machineId}:${task.taskId}`),
+      )
+    }
+  }
+}
 
 export function assembleHub(options: AssembleHubOptions): AssembledHub {
   const { ports, now } = options
@@ -179,6 +198,7 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     ...(machines?.routes
       ? {
           machines: {
+            tasksGone: tasksGoneNotices(runtime.agents.mcpNotification, background),
             ...machines.routes,
             links: machines.links,
             upgradeWebSocket: options.upgradeWebSocket,
