@@ -6,17 +6,16 @@ import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
 import { Notice, Switch } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { Failure, Heading, Paragraphs, Stack } from '../ui/kit.tsx'
 import { Shown, useLoad } from './load.tsx'
 
 export function Contributor() {
   const client = useHubClient()
   const [loaded, reload] = useLoad(client.contributor)
   return (
-    <div className="settings-section">
-      <Shown loaded={loaded} label="Loading the contributor setting">
-        {(setting) => <Setting setting={setting} reload={reload} />}
-      </Shown>
-    </div>
+    <Shown loaded={loaded} label="Loading the contributor setting">
+      {(setting) => <Setting setting={setting} reload={reload} />}
+    </Shown>
   )
 }
 
@@ -31,21 +30,15 @@ function Setting(props: {
   if (!setting.shown)
     return (
       <Notice title="Only on the official instance">
-        <p>
-          Contributing conversations to the commons exists only on the association's own hub. This
-          hub is yours: its whole database already is.
-        </p>
+        Contributing conversations to the commons exists only on the association's own hub. This hub
+        is yours: its whole database already is.
       </Notice>
     )
   const { text } = setting
   return (
-    <>
-      <h3>{text.title}</h3>
-      <div className="consent-text">
-        {text.body.split(/\n{2,}/u).map((paragraph, i) => (
-          <p key={i}>{paragraph}</p>
-        ))}
-      </div>
+    <Stack>
+      <Heading level={3}>{text.title}</Heading>
+      <Paragraphs text={text.body} />
       <Switch
         label="Give my conversations to the commons"
         hint={`Under this text, version ${text.version}. A conversation given stays given: CC0 cannot be withdrawn.`}
@@ -63,9 +56,7 @@ function Setting(props: {
             })
         }}
       />
-      <p className="failure" role="alert">
-        {failure}
-      </p>
-    </>
+      <Failure>{failure}</Failure>
+    </Stack>
   )
 }

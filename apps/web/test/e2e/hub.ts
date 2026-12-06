@@ -50,6 +50,14 @@ const notReady = () => new Response(null, { status: 503 })
 
 export type DemoMode = 'single-person' | 'accounts' | 'official'
 
+/** A text of the association that every account accepts before going on. */
+const terms = {
+  id: 'terms',
+  version: '1',
+  title: 'The terms of the official hub',
+  body: 'The association runs this hub for the people who use it.\n\nIt keeps your conversations only to run your agents, unless you give them to the commons.',
+}
+
 const contribution = {
   id: 'contributor',
   version: '1',
@@ -62,6 +70,8 @@ export async function startDemoHub(mode: DemoMode, port = 0) {
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
   const ports = sqlitePorts(db)
+  // The single person administers the hub, so the members and roles can be tried.
+  await ports.orgs.setInstanceAdmin('local', true)
   const wake = inProcessWake()
   let ids = 0
   const runtime = agentsRuntime({
@@ -98,7 +108,9 @@ export async function startDemoHub(mode: DemoMode, port = 0) {
     }),
   ]
   const instance: Instance =
-    mode === 'official' ? { kind: 'official', texts: [], contribution } : { kind: 'self-hosted' }
+    mode === 'official'
+      ? { kind: 'official', texts: [terms], contribution }
+      : { kind: 'self-hosted' }
   const machineLinks = inProcessLinks()
   const hub = createHub({
     ports,

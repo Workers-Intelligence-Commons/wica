@@ -7,6 +7,17 @@ import { Button, Notice, Skeleton, TextInput } from '@workers-intelligence-commo
 import { useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
+import {
+  Failure,
+  Heading,
+  Ledger,
+  P,
+  Page,
+  PageBody,
+  Row,
+  submitOnEnter,
+  TopBar,
+} from '../ui/kit.tsx'
 
 /** The failures of a pairing, by the status the hub answers with. */
 const PAIRING_FAILURES: Record<number, string> = {
@@ -20,6 +31,7 @@ export function Pair(props: { readonly code: string }) {
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<{ paired: string } | { failure: string } | null>(null)
   const approve = async () => {
+    if (busy || !code.trim()) return
     setBusy(true)
     const approved = await client.approvePairing(code.trim())
     setBusy(false)
@@ -36,40 +48,38 @@ export function Pair(props: { readonly code: string }) {
   }
   if (outcome && 'paired' in outcome)
     return (
-      <section className="page page-body">
-        <Notice title="Paired">
-          <p>
+      <Page>
+        <PageBody>
+          <Notice title="Paired">
             {outcome.paired} is now one of your machines. Your agents can use it while it is online.
-          </p>
-        </Notice>
-        <Link to={{ page: 'settings', section: 'machines' }}>See your machines</Link>
-      </section>
+          </Notice>
+          <Link to={{ page: 'settings', section: 'machines' }}>See your machines</Link>
+        </PageBody>
+      </Page>
     )
   return (
-    <section className="page">
-      <header className="topbar">
-        <h1>Pair a machine</h1>
-      </header>
-      <form
-        className="form page-body"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void approve()
-        }}
-      >
-        <p>
+    <Page>
+      <TopBar title="Pair a machine" />
+      <PageBody>
+        <P>
           A machine asks to run tools for your agents. Approve it only if you started the pairing
           and the code below is the one the machine shows.
-        </p>
-        <TextInput label="Code" value={code} onChange={(e) => setCode(e.target.value)} required />
-        <p className="failure" role="alert">
-          {outcome && 'failure' in outcome ? outcome.failure : null}
-        </p>
-        <Button type="submit" variant="primary" disabled={busy || !code.trim()}>
-          Approve this machine
-        </Button>
-      </form>
-    </section>
+        </P>
+        <TextInput
+          label="Code"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          required
+          {...submitOnEnter(() => void approve())}
+        />
+        <Failure>{outcome && 'failure' in outcome ? outcome.failure : null}</Failure>
+        <Row>
+          <Button variant="primary" disabled={busy || !code.trim()} onClick={() => void approve()}>
+            Approve this machine
+          </Button>
+        </Row>
+      </PageBody>
+    </Page>
   )
 }
 
@@ -96,23 +106,32 @@ export function Consent(props: { readonly requestId: string }) {
     if (decided.ok) location.assign(decided.value.redirect)
     else setFailure(describe(decided.failure))
   }
-  if (failure) return <p className="failure page-body">{failure}</p>
+  if (failure)
+    return (
+      <Page>
+        <PageBody>
+          <Failure>{failure}</Failure>
+        </PageBody>
+      </Page>
+    )
   if (request === null) return <Skeleton lines={4} label="Loading the request" />
   return (
-    <section className="page page-body">
-      <h1>{request.client.name || 'An application'} asks to act for you</h1>
-      <p>
-        It will reach your agents with these rights: <code>{request.rights.join(', ')}</code>. It
-        returns to <code>{new URL(request.redirectUri).origin}</code>.
-      </p>
-      <div className="row">
-        <Button variant="primary" disabled={busy} onClick={() => void decide(true)}>
-          Allow
-        </Button>
-        <Button disabled={busy} onClick={() => void decide(false)}>
-          Refuse
-        </Button>
-      </div>
-    </section>
+    <Page>
+      <PageBody>
+        <Heading>{request.client.name || 'An application'} asks to act for you</Heading>
+        <P>
+          It will reach your agents with these rights: <Ledger>{request.rights.join(', ')}</Ledger>.
+          It returns to <Ledger>{new URL(request.redirectUri).origin}</Ledger>.
+        </P>
+        <Row>
+          <Button variant="primary" disabled={busy} onClick={() => void decide(true)}>
+            Allow
+          </Button>
+          <Button disabled={busy} onClick={() => void decide(false)}>
+            Refuse
+          </Button>
+        </Row>
+      </PageBody>
+    </Page>
   )
 }

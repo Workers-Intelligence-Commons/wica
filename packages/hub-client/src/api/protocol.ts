@@ -165,6 +165,28 @@ export type ContributorView =
   | { readonly shown: false }
   | { readonly shown: true; readonly on: boolean; readonly text: ConsentTextView }
 
+/** A role of a member in an organization (ADR 0020), from the most rights to the fewest. */
+export const ROLE_NAMES = ['owner', 'admin', 'member', 'viewer'] as const
+export type RoleName = (typeof ROLE_NAMES)[number]
+
+/** An organization, as the administration routes show it. */
+export type OrganizationView = {
+  readonly id: string
+  readonly name: string
+  /** An ISO 8601 date. */
+  readonly createdAt: string
+}
+
+/** A member of an organization and their role. */
+export type MemberView = { readonly personId: string; readonly role: RoleName }
+
+export type NewOrganizationBody = {
+  readonly id: string
+  readonly name: string
+  /** The person who becomes its owner; absent, the admin who creates it. */
+  readonly owner?: string
+}
+
 /** A conversation given to the commons, under a version of the contributor text (ADR 0015). */
 export type ContributionView = {
   readonly conversationId: string
@@ -423,6 +445,14 @@ export const apiPaths = {
   consents: () => `${API_PREFIX}/settings/consents`,
   consent: (consentId: string) => `${API_PREFIX}/settings/consents/${segment(consentId)}`,
   contribution: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/contribution`,
+  /** The administration of organizations, their members and the instance's admins (ADR 0020). */
+  organizations: () => `${API_PREFIX}/admin/organizations`,
+  organization: (organizationId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}`,
+  member: (organizationId: string, personId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members/${segment(personId)}`,
+  instanceAdmins: () => `${API_PREFIX}/admin/instance/admins`,
+  instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
   signInMethods: () => '/auth/methods',

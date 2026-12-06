@@ -1,0 +1,273 @@
+// The pieces every screen is made of, in React Native components with the design system's tokens:
+// headings and paragraphs, the failure of an action, rows of a list, and the frame of a page.
+
+import type { ReactNode } from 'react'
+import {
+  Pressable,
+  ScrollView,
+  type StyleProp,
+  StyleSheet,
+  type TextStyle,
+  View,
+} from 'react-native'
+import { color, space, text } from './theme.ts'
+import { WebText, WebView } from './web.ts'
+
+type TextChildren = { readonly children?: ReactNode; readonly style?: StyleProp<TextStyle> }
+
+export function Heading(props: TextChildren & { readonly level?: 1 | 2 | 3 }) {
+  const level = props.level ?? 1
+  return (
+    <WebText
+      role="heading"
+      aria-level={level}
+      style={[level === 1 ? text.heading : level === 2 ? text.title : text.pageTitle, props.style]}
+    >
+      {props.children}
+    </WebText>
+  )
+}
+
+export function P(props: TextChildren) {
+  return (
+    <WebText role="paragraph" style={[text.body, props.style]}>
+      {props.children}
+    </WebText>
+  )
+}
+
+/** A short label in italics, such as who started an agent. */
+export function Aside(props: TextChildren) {
+  return <WebText style={[text.aside, props.style]}>{props.children}</WebText>
+}
+
+/** A value to read exactly: a name, a path, a rule. */
+export function Ledger(props: TextChildren) {
+  return (
+    <WebText role="code" style={[text.ledger, props.style]}>
+      {props.children}
+    </WebText>
+  )
+}
+
+/** What the page says when there is nothing to list. */
+export function Empty(props: TextChildren) {
+  return (
+    <WebText role="paragraph" style={[text.aside, props.style]}>
+      {props.children}
+    </WebText>
+  )
+}
+
+/** The failure of an action, in a place kept for it so the page does not jump when it appears. */
+export function Failure(props: { readonly children?: ReactNode }) {
+  return (
+    <WebText role="alert" style={text.failure}>
+      {props.children}
+    </WebText>
+  )
+}
+
+/** Text split into paragraphs at its blank lines. */
+export function Paragraphs(props: { readonly text: string }) {
+  return (
+    <View style={styles.paragraphs}>
+      {props.text.split(/\n{2,}/u).map((paragraph, i) => (
+        <P key={i}>{paragraph}</P>
+      ))}
+    </View>
+  )
+}
+
+/** Pieces side by side, wrapping on a narrow screen. */
+export function Row(props: { readonly children?: ReactNode; readonly gap?: number }) {
+  return <View style={[styles.row, { gap: props.gap ?? space[3] }]}>{props.children}</View>
+}
+
+/** Pieces one under the other. */
+export function Stack(props: { readonly children?: ReactNode; readonly gap?: number }) {
+  return <View style={{ gap: props.gap ?? space[4] }}>{props.children}</View>
+}
+
+/** A list of things, one row each, such as secrets or machines. */
+export function Rows(props: { readonly children?: ReactNode }) {
+  return <WebView role="list">{props.children}</WebView>
+}
+
+export function RowItem(props: { readonly children?: ReactNode }) {
+  return (
+    <WebView role="listitem" style={styles.rowItem}>
+      {props.children}
+    </WebView>
+  )
+}
+
+/** What pushes the rest of a row to its end. */
+export function Spacer() {
+  return <View style={styles.spacer} />
+}
+
+/** A page beside the agents: a bar with its title, then its content. */
+export function Page(props: { readonly children?: ReactNode }) {
+  return <WebView style={styles.page}>{props.children}</WebView>
+}
+
+export function TopBar(props: { readonly title: string; readonly children?: ReactNode }) {
+  return (
+    <WebView role="banner" style={styles.topBar}>
+      <WebText role="heading" aria-level={1} numberOfLines={1} style={text.pageTitle}>
+        {props.title}
+      </WebText>
+      {props.children}
+    </WebView>
+  )
+}
+
+/** The content of a page, in a column of reading width that scrolls. */
+export function PageBody(props: { readonly children?: ReactNode }) {
+  return (
+    <ScrollView style={styles.fill} contentContainerStyle={styles.body}>
+      <View style={styles.column}>{props.children}</View>
+    </ScrollView>
+  )
+}
+
+/** A page of its own, without the agents beside it: signing in, the texts to accept. */
+export function Standalone(props: { readonly children?: ReactNode }) {
+  return (
+    <ScrollView style={styles.fill} contentContainerStyle={styles.standalone}>
+      <WebView role="main" style={styles.standaloneColumn}>
+        {props.children}
+      </WebView>
+    </ScrollView>
+  )
+}
+
+/**
+ * A choice among a handful of options, each a button that shows whether it is the chosen one: the
+ * React Native form of the design system's `Select`.
+ */
+export function Choice<V extends string>(props: {
+  readonly label: string
+  readonly hint?: string | undefined
+  readonly options: readonly { readonly value: V; readonly label: string }[]
+  readonly value: V | null
+  readonly onChange: (value: V) => void
+  readonly disabled?: boolean
+  /** Leaves the label to screen readers, where the place already says what is chosen. */
+  readonly labelHidden?: boolean
+}) {
+  return (
+    <View style={styles.choice}>
+      {props.labelHidden ? null : <WebText style={text.cue}>{props.label}</WebText>}
+      {props.hint ? <Aside>{props.hint}</Aside> : null}
+      <WebView role="radiogroup" aria-label={props.label} style={[styles.row, { gap: space[2] }]}>
+        {props.options.map((option) => {
+          const chosen = option.value === props.value
+          return (
+            <Pressable
+              key={option.value}
+              role="radio"
+              aria-checked={chosen}
+              disabled={props.disabled === true}
+              onPress={() => props.onChange(option.value)}
+              style={[styles.option, chosen ? styles.optionChosen : null]}
+            >
+              <WebText style={[text.cue, chosen ? styles.optionChosenText : null]}>
+                {chosen ? <WebText aria-hidden>■ </WebText> : null}
+                {option.label}
+              </WebText>
+            </Pressable>
+          )
+        })}
+      </WebView>
+    </View>
+  )
+}
+
+/** One answer among several, as a wide button with an optional line under its label. */
+export function OptionButton(props: {
+  readonly label: string
+  readonly description?: string | undefined
+  readonly disabled?: boolean
+  readonly onPress: () => void
+}) {
+  return (
+    <Pressable
+      role="button"
+      disabled={props.disabled === true}
+      onPress={props.onPress}
+      style={styles.answer}
+    >
+      <WebText style={[text.cue, props.disabled ? styles.disabled : null]}>{props.label}</WebText>
+      {props.description ? <WebText style={text.body}>{props.description}</WebText> : null}
+    </Pressable>
+  )
+}
+
+/**
+ * Sends a field's form on Enter, as a form of the page would: the screens hold no form element,
+ * so each field that ends a form takes these props.
+ */
+export const submitOnEnter = (submit: () => void) => ({
+  onKeyDown: (event: { key: string; preventDefault(): void }) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    submit()
+  },
+})
+
+export const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  paragraphs: { gap: space[3] },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  rowItem: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    rowGap: space[2],
+    columnGap: space[3],
+    paddingVertical: space[3],
+    borderBottomWidth: 1,
+    borderColor: color.line,
+  },
+  spacer: { flexGrow: 1 },
+  page: { flex: 1, minHeight: 0 },
+  topBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space[3],
+    minHeight: 56,
+    alignContent: 'center',
+    paddingVertical: space[2],
+    paddingHorizontal: space[4],
+    borderBottomWidth: 1,
+    borderColor: color.line,
+  },
+  body: { paddingVertical: space[8], paddingHorizontal: space[4], alignItems: 'center' },
+  column: { width: '100%', maxWidth: 760, gap: space[4] },
+  standalone: { paddingVertical: space[12], paddingHorizontal: space[4], alignItems: 'center' },
+  standaloneColumn: { width: '100%', maxWidth: 480, gap: space[4] },
+  choice: { gap: space[2] },
+  option: {
+    paddingVertical: space[2],
+    paddingHorizontal: space[3],
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    borderRadius: 3,
+    backgroundColor: color.paper,
+  },
+  optionChosen: { backgroundColor: color.ochre, borderColor: color.ochre },
+  optionChosenText: { color: color.onOchre },
+  answer: {
+    gap: space[1],
+    paddingVertical: space[3],
+    paddingHorizontal: space[4],
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    borderRadius: 3,
+    backgroundColor: color.paper,
+  },
+  disabled: { color: color.inkMuted },
+})

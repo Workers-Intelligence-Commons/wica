@@ -18,7 +18,12 @@ import {
   ToolCall,
 } from '@workers-intelligence-commons/components'
 import { useMemo, useRef } from 'react'
+import { Image, StyleSheet, View } from 'react-native'
 import { describe } from '../failures.ts'
+import { OutLink } from '../Link.tsx'
+import { Empty, Failure, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
+import { space } from '../ui/theme.ts'
+import { WebView } from '../ui/web.ts'
 import { AskUser, Approval, type ServerAnswers, ServerQuestionSheet } from './Question.tsx'
 import { conversationView, type Entry } from './view.ts'
 
@@ -66,18 +71,18 @@ export function Conversation(props: {
   if (conversation.isLoading) return <Skeleton lines={8} label="Loading the conversation" />
 
   return (
-    <div className="conversation">
-      <div className="conversation-status">
+    <View style={styles.conversation}>
+      <View style={styles.status}>
         {conversation.status === 'live' ? null : (
           <Status kind={conversation.status === 'connecting' ? 'waiting' : 'offline'}>
             {STREAM_STATUS[conversation.status]}
           </Status>
         )}
         {view.working ? <Status kind="running">working</Status> : null}
-      </div>
+      </View>
       <MessageList label="Conversation">
         {view.entries.length === 0 ? (
-          <p className="empty">Nothing yet. Write the first message below.</p>
+          <Empty>Nothing yet. Write the first message below.</Empty>
         ) : null}
         {view.entries.map((entry) => (
           <EntryView
@@ -90,27 +95,29 @@ export function Conversation(props: {
           />
         ))}
       </MessageList>
-      <p className="failure" role="alert">
-        {failure ? describe(failure) : null}
-      </p>
+      <Failure>{failure ? describe(failure) : null}</Failure>
       {props.stopped ? (
-        <div className="stopped" role="status">
-          <p>This agent is stopped: it takes no message and no timer wakes it.</p>
-          {props.onRestart ? (
-            <Button variant="primary" onClick={() => void props.onRestart?.()}>
-              Start it again
-            </Button>
-          ) : null}
-        </div>
+        <WebView role="status">
+          <Row>
+            <P>This agent is stopped: it takes no message and no timer wakes it.</P>
+            {props.onRestart ? (
+              <Button variant="primary" onClick={() => void props.onRestart?.()}>
+                Start it again
+              </Button>
+            ) : null}
+          </Row>
+        </WebView>
       ) : (
         <>
           {view.resumable ? (
-            <div className="stopped" role="status">
-              <p>The model failed. The agent goes on when you resume it.</p>
-              <Button disabled={resume.pending > 0} onClick={() => void resume.run(agentId)}>
-                Resume
-              </Button>
-            </div>
+            <WebView role="status">
+              <Row>
+                <P>The model failed. The agent goes on when you resume it.</P>
+                <Button disabled={resume.pending > 0} onClick={() => void resume.run(agentId)}>
+                  Resume
+                </Button>
+              </Row>
+            </WebView>
           ) : null}
           <Composer
             label="Message"
@@ -124,7 +131,7 @@ export function Conversation(props: {
           />
         </>
       )}
-    </div>
+    </View>
   )
 }
 
@@ -160,15 +167,11 @@ function EntryView(props: {
         </Message>
       )
     case 'wake':
-      return (
-        <div className="wake">
-          <Paragraphs text={entry.text} />
-        </div>
-      )
+      return <Empty>{entry.text}</Empty>
     case 'tool':
       return (
         <ToolCall name={entry.tool} state={entry.state}>
-          <pre>{JSON.stringify(entry.input, null, 2)}</pre>
+          <Ledger>{JSON.stringify(entry.input, null, 2)}</Ledger>
           {entry.output ? <Parts parts={entry.output} /> : null}
         </ToolCall>
       )
@@ -198,37 +201,40 @@ function EntryView(props: {
         </Message>
       )
     case 'interrupted':
-      return <p className="wake">Stopped by you.</p>
+      return <Empty>Stopped by you.</Empty>
     case 'compacted':
-      return <p className="wake">The agent summarized the conversation up to here.</p>
+      return <Empty>The agent summarized the conversation up to here.</Empty>
   }
 }
 
-function Paragraphs({ text }: { readonly text: string }) {
-  return (
-    <>
-      {text.split(/\n{2,}/u).map((paragraph, i) => (
-        <p key={i}>{paragraph}</p>
-      ))}
-    </>
-  )
-}
-
+/** The parts of a message other than its words: text a tool returned, images and files. */
 function Parts({ parts }: { readonly parts: readonly Part[] }) {
   if (parts.length === 0) return null
   return (
-    <div className="parts">
+    <Stack gap={space[2]}>
       {parts.map((p, i) =>
         p.type === 'text' ? (
-          <pre key={i}>{p.text}</pre>
+          <Ledger key={i}>{p.text}</Ledger>
         ) : p.mediaType.startsWith('image/') && p.uri.startsWith('data:') ? (
-          <img key={i} src={p.uri} alt="" width={320} height={240} />
+          <Image
+            key={i}
+            source={{ uri: p.uri }}
+            style={styles.image}
+            resizeMode="contain"
+            accessibilityIgnoresInvertColors
+          />
         ) : (
-          <a key={i} href={p.uri}>
+          <OutLink key={i} href={p.uri}>
             File {p.mediaType}
-          </a>
+          </OutLink>
         ),
       )}
-    </div>
+    </Stack>
   )
 }
+
+const styles = StyleSheet.create({
+  conversation: { flex: 1, minHeight: 0, paddingHorizontal: space[4], paddingBottom: space[4] },
+  status: { flexDirection: 'row', gap: space[3], minHeight: 32, alignItems: 'center' },
+  image: { width: 320, height: 240, maxWidth: '100%' },
+})

@@ -10,6 +10,7 @@ import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
 import { Button, Dialog, TextArea, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 
 export function NewAgent(props: {
   readonly open: boolean
@@ -26,6 +27,7 @@ export function NewAgent(props: {
   const [failure, setFailure] = useState<string | null>(null)
 
   const create = async () => {
+    if (busy || !name.trim()) return
     const body: NewAgentBody = {
       name: name.trim(),
       ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
@@ -50,15 +52,9 @@ export function NewAgent(props: {
       open={props.open}
       onClose={props.onClose}
     >
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void create()
-        }}
-      >
+      <Stack>
         {props.fromThread === undefined ? null : (
-          <p>The agent keeps this conversation and goes on from it.</p>
+          <P>The agent keeps this conversation and goes on from it.</P>
         )}
         <TextInput
           label="Name"
@@ -67,6 +63,7 @@ export function NewAgent(props: {
           onChange={(e) => setName(e.target.value)}
           maxLength={200}
           required
+          {...submitOnEnter(() => void create())}
         />
         <TextArea
           label="Instructions"
@@ -74,13 +71,13 @@ export function NewAgent(props: {
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
         />
-        <p className="failure" role="alert">
-          {failure}
-        </p>
-        <Button type="submit" variant="primary" disabled={busy || !name.trim()}>
-          {props.fromThread === undefined ? 'Make the agent' : 'Make it an agent'}
-        </Button>
-      </form>
+        <Failure>{failure}</Failure>
+        <Row>
+          <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void create()}>
+            {props.fromThread === undefined ? 'Make the agent' : 'Make it an agent'}
+          </Button>
+        </Row>
+      </Stack>
     </Dialog>
   )
 }

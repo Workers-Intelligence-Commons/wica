@@ -226,6 +226,30 @@ describe('the client against a single-person hub', () => {
     })
   })
 
+  test('administers organizations, their members and the instance admins', async () => {
+    expect(await client.organizations()).toMatchObject({
+      ok: false,
+      failure: { _tag: 'Forbidden' },
+    })
+    await hub.ports.orgs.setInstanceAdmin('local', true)
+    value(await client.createOrganization({ id: 'acme', name: 'Acme' }))
+    expect(value(await client.organizations()).organizations.map((o) => o.id)).toEqual(['acme'])
+    value(await client.setMember('acme', 'bob', 'viewer'))
+    expect(value(await client.organization('acme')).members).toEqual([
+      { personId: 'bob', role: 'viewer' },
+      { personId: 'local', role: 'owner' },
+    ])
+    value(await client.removeMember('acme', 'bob'))
+    expect(value(await client.organization('acme')).members).toEqual([
+      { personId: 'local', role: 'owner' },
+    ])
+    value(await client.setInstanceAdmin('olga', true))
+    expect(value(await client.instanceAdmins()).admins).toContain('olga')
+    value(await client.setInstanceAdmin('olga', false))
+    expect(value(await client.instanceAdmins()).admins).not.toContain('olga')
+    await hub.ports.orgs.setInstanceAdmin('local', false)
+  })
+
   test('shows no contributor setting on a self-hosted hub', async () => {
     expect(value(await client.contributor())).toEqual({ shown: false })
     expect(await client.setContributor({ on: false })).toEqual({

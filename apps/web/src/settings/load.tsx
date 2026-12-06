@@ -2,6 +2,7 @@ import type { ClientFailure, ClientResult } from '@workers-intelligence-commons/
 import { Notice, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
+import { Failure } from '../ui/kit.tsx'
 
 export type Loaded<A> =
   | { readonly state: 'loading' }
@@ -42,8 +43,8 @@ export function Shown<A>(props: {
   )
     return (
       <Notice title="Not on this hub">
-        <p>This hub does not run this. Its operator can turn it on.</p>
+        This hub does not run this. Its operator can turn it on.
       </Notice>
     )
-  return <p className="failure">{describe(loaded.failure)}</p>
+  return <Failure>{describe(loaded.failure)}</Failure>
 }

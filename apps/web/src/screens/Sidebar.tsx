@@ -11,14 +11,20 @@ import {
   Skeleton,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
+import { Aside, Empty } from '../ui/kit.tsx'
+import { color, space } from '../ui/theme.ts'
+import { WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
 
 export function Sidebar(props: {
   readonly route: Route
   readonly name: string
   readonly onSignOut: () => void
+  /** On a narrow screen the agents sit above the page, at its full width. */
+  readonly narrow: boolean
 }) {
   const { agents, children, isLoading } = useAgents()
   const [creating, setCreating] = useState(false)
@@ -40,44 +46,50 @@ export function Sidebar(props: {
         current={agent.id === current}
         href={pathOf(to)}
         link={(p) => (
-          <Link {...p} className={`${p.className ?? ''} depth-${Math.min(depth, 3)}`} to={to} />
+          <Link
+            to={to}
+            classNames={p.className ?? ''}
+            current={p['aria-current'] === 'page'}
+            style={{ paddingLeft: space[3] + Math.min(depth, 2) * space[6] }}
+          >
+            {p.children}
+          </Link>
         )}
       />
     )
   }
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-head">
-        <Link to={{ page: 'home' }} aria-label="Home">
+    <WebView role="complementary" style={props.narrow ? styles.above : styles.beside}>
+      <View style={styles.head}>
+        <Link to={{ page: 'home' }} label="Home">
           <Mark name="hub" height={32} label="WIC hub" />
         </Link>
         <Button variant="primary" onClick={() => setCreating(true)}>
           New agent
         </Button>
-      </div>
-      {isLoading ? (
-        <Skeleton lines={4} label="Loading your agents" />
-      ) : agents.length === 0 ? (
-        <p className="empty">No agent yet.</p>
-      ) : (
-        <ConversationList label="Your agents">{rows(agents, 0).map(item)}</ConversationList>
-      )}
-      <Link className="wic-btn wic-focus wic-btn-quiet" to={{ page: 'thread', threadId: null }}>
+      </View>
+      <View style={styles.list}>
+        {isLoading ? (
+          <Skeleton lines={4} label="Loading your agents" />
+        ) : agents.length === 0 ? (
+          <Empty>No agent yet.</Empty>
+        ) : (
+          <ConversationList label="Your agents">{rows(agents, 0).map(item)}</ConversationList>
+        )}
+      </View>
+      <Link button="quiet" to={{ page: 'thread', threadId: null }}>
         Ask a quick question
       </Link>
-      <footer className="sidebar-foot">
-        <span className="who">{props.name}</span>
-        <Link
-          className="wic-btn wic-focus wic-btn-quiet"
-          to={{ page: 'settings', section: 'account' }}
-        >
+      <WebView role="contentinfo" style={styles.foot}>
+        <Aside style={styles.who}>{props.name}</Aside>
+        <Link button="quiet" to={{ page: 'settings', section: 'account' }}>
           Settings
         </Link>
         <Button variant="quiet" onClick={props.onSignOut}>
           Sign out
         </Button>
-      </footer>
+      </WebView>
       <NewAgent
         open={creating}
         onClose={() => setCreating(false)}
@@ -86,6 +98,44 @@ export function Sidebar(props: {
           navigate({ page: 'agent', agentId })
         }}
       />
-    </aside>
+    </WebView>
   )
 }
+
+const styles = StyleSheet.create({
+  beside: {
+    width: 300,
+    gap: space[3],
+    paddingVertical: space[4],
+    paddingHorizontal: space[3],
+    borderRightWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+    overflow: 'scroll',
+  },
+  above: {
+    gap: space[3],
+    paddingVertical: space[4],
+    paddingHorizontal: space[3],
+    borderBottomWidth: 1,
+    borderColor: color.line,
+    backgroundColor: color.paper,
+  },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space[3],
+  },
+  list: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
+  foot: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space[2],
+    paddingTop: space[3],
+    borderTopWidth: 1,
+    borderColor: color.line,
+  },
+  who: { flexBasis: '100%', paddingHorizontal: space[2] },
+})

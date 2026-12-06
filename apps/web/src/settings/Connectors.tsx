@@ -6,7 +6,22 @@ import type { ClientResult, ConnectorView } from '@workers-intelligence-commons/
 import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
 import { Badge, Button, SecretField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { describe } from '../failures.ts'
+import {
+  Aside,
+  Empty,
+  Failure,
+  Ledger,
+  P,
+  Row,
+  RowItem,
+  Rows,
+  Stack,
+  submitOnEnter,
+} from '../ui/kit.tsx'
+import { space, text } from '../ui/theme.ts'
+import { WebText, WebView } from '../ui/web.ts'
 import { Shown, useLoad } from './load.tsx'
 
 /** What the hub said when the person came back from a sign-in, read from the page's address. */
@@ -26,6 +41,9 @@ const ownerText = (connector: ConnectorView) =>
     : connector.owner.kind === 'organization'
       ? `of ${connector.owner.id}`
       : 'of this hub'
+
+/** A Connector's name: lowercase letters, digits and dashes, as the hub takes it. */
+const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
 
 export function Connectors() {
   const client = useHubClient()
@@ -52,32 +70,53 @@ export function Connectors() {
     const started = await act(() => client.signInConnector(connectorId))
     if (started.ok) location.assign(started.value.url)
   }
+  const saveKey = (connectorId: string) => {
+    if (busy || !key.trim()) return
+    void act(() => client.setConnectorKey(connectorId, { value: key })).then((done) => {
+      if (!done.ok) return
+      setKey('')
+      setKeyFor(null)
+    })
+  }
+  const ready = !busy && NAME.test(name.trim()) && url.trim() !== ''
+  const add = () => {
+    if (!ready) return
+    void act(() => client.addConnector({ name: name.trim(), url: url.trim() })).then((done) => {
+      if (!done.ok) return
+      setName('')
+      setUrl('')
+    })
+  }
 
   return (
-    <div className="settings-section">
-      <p>
+    <Stack>
+      <P>
         Remote MCP servers your agents use, such as Notion. Add the server's address, then sign in
         if it asks: the hub keeps the access and never shows it again. Tools appear to your agents
-        as <code>name__tool</code>.
-      </p>
-      {outcome ? <p role="status">{outcome}</p> : null}
+        as <Ledger>name__tool</Ledger>.
+      </P>
+      {outcome ? (
+        <WebView role="status">
+          <P>{outcome}</P>
+        </WebView>
+      ) : null}
       <Shown loaded={loaded} label="Loading your Connectors">
         {({ connectors }) =>
           connectors.length === 0 ? (
-            <p className="empty">No Connector yet.</p>
+            <Empty>No Connector yet.</Empty>
           ) : (
-            <ul className="rows">
+            <Rows>
               {connectors.map((connector) => (
-                <li key={connector.id}>
-                  <strong>{connector.name}</strong>
+                <RowItem key={connector.id}>
+                  <WebText style={text.cue}>{connector.name}</WebText>
                   <Badge status={connector.status === 'ready' ? 'admitted' : 'pending'}>
                     {connector.status === 'ready' ? 'ready' : 'sign in needed'}
                   </Badge>
-                  <span className="aside">
+                  <Aside>
                     {connector.url}, {ownerText(connector)}
-                  </span>
+                  </Aside>
                   {connector.manage ? (
-                    <>
+                    <Row gap={space[1]}>
                       <Button
                         variant="quiet"
                         disabled={busy}
@@ -108,77 +147,63 @@ export function Connectors() {
                       >
                         Remove
                       </Button>
-                    </>
+                    </Row>
                   ) : null}
                   {keyFor === connector.id ? (
-                    <form
-                      className="form"
-                      onSubmit={(e) => {
-                        e.preventDefault()
-                        void act(() => client.setConnectorKey(connector.id, { value: key })).then(
-                          (done) => {
-                            if (!done.ok) return
-                            setKey('')
-                            setKeyFor(null)
-                          },
-                        )
-                      }}
-                    >
+                    <View style={styles.keyForm}>
                       <SecretField
                         label="Key"
                         hint="Sent to this server only, as a bearer token."
                         value={key}
                         onChange={(e) => setKey(e.target.value)}
                         required
+                        {...submitOnEnter(() => saveKey(connector.id))}
                       />
-                      <Button type="submit" variant="primary" disabled={busy || !key.trim()}>
-                        Save the key
-                      </Button>
-                    </form>
+                      <Row>
+                        <Button
+                          variant="primary"
+                          disabled={busy || !key.trim()}
+                          onClick={() => saveKey(connector.id)}
+                        >
+                          Save the key
+                        </Button>
+                      </Row>
+                    </View>
                   ) : null}
-                </li>
+                </RowItem>
               ))}
-            </ul>
+            </Rows>
           )
         }
       </Shown>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void act(() => client.addConnector({ name: name.trim(), url: url.trim() })).then(
-            (done) => {
-              if (!done.ok) return
-              setName('')
-              setUrl('')
-            },
-          )
-        }}
-      >
-        <TextInput
-          label="Name"
-          hint="Lowercase letters, digits and dashes, such as notion. It prefixes the tools."
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={32}
-          pattern="[a-z0-9][a-z0-9\-]{0,31}"
-          required
-        />
-        <TextInput
-          label="Address"
-          hint="The server's MCP address, starting with https://."
-          type="url"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          required
-        />
-        <p className="failure" role="alert">
-          {failure}
-        </p>
-        <Button type="submit" variant="primary" disabled={busy || !name.trim() || !url.trim()}>
+      <TextInput
+        label="Name"
+        hint="Lowercase letters, digits and dashes, such as notion. It prefixes the tools."
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={32}
+        pattern="[a-z0-9][a-z0-9\-]{0,31}"
+        required
+      />
+      <TextInput
+        label="Address"
+        hint="The server's MCP address, starting with https://."
+        type="url"
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        required
+        {...submitOnEnter(add)}
+      />
+      <Failure>{failure}</Failure>
+      <Row>
+        <Button variant="primary" disabled={!ready} onClick={add}>
           Add the Connector
         </Button>
-      </form>
-    </div>
+      </Row>
+    </Stack>
   )
 }
+
+const styles = StyleSheet.create({
+  keyForm: { flexBasis: '100%', gap: space[3] },
+})

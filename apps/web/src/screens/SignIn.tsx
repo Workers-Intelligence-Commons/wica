@@ -10,7 +10,6 @@ import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
 import {
   AccountField,
   Button,
-  ButtonLink,
   CurrentPasswordField,
   Mark,
   NewPasswordField,
@@ -18,8 +17,12 @@ import {
   Skeleton,
   TextInput,
 } from '@workers-intelligence-commons/components'
-import { type FormEvent, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
+import { Link, OutLink } from '../Link.tsx'
+import { Failure, Heading, Ledger, P, Row, Stack, Standalone, submitOnEnter } from '../ui/kit.tsx'
+import { space } from '../ui/theme.ts'
+import { WebView } from '../ui/web.ts'
 
 /** What the hub's `?error=` after a failed sign-in through another site means. */
 const SIGN_IN_ERRORS: Record<string, string> = {
@@ -44,34 +47,32 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
   }, [client])
 
   return (
-    <main className="sign-in">
+    <Standalone>
       <Mark name="hub" height={56} label="WIC hub" />
-      <h1>Sign in</h1>
+      <Heading>Sign in</Heading>
       {props.error ? (
         <Notice title="The sign-in failed">{SIGN_IN_ERRORS[props.error] ?? props.error}</Notice>
       ) : null}
-      {failure ? <p className="failure">{failure}</p> : null}
+      {failure ? <Failure>{failure}</Failure> : null}
       {methods === null ? (
         failure ? null : (
           <Skeleton lines={4} label="Loading the ways to sign in" />
         )
       ) : methods.mode === 'single-person' ? (
         <Notice title="This hub opens from the command line">
-          <p>
-            It has one person and no sign-in. Run <code>wica</code> on this computer: it opens this
-            page signed in.
-          </p>
+          It has one person and no sign-in. Run <Ledger>wica</Ledger> on this computer: it opens
+          this page signed in.
         </Notice>
       ) : methods.methods.length === 0 ? (
         <Notice title="No way to sign in">
-          <p>The operator of this hub turned on no sign-in method yet.</p>
+          The operator of this hub turned on no sign-in method yet.
         </Notice>
       ) : (
         methods.methods.map((method) => (
           <Method key={method.id} method={method} onSignedIn={props.onSignedIn} />
         ))
       )}
-    </main>
+    </Standalone>
   )
 }
 
@@ -80,9 +81,9 @@ function Method(props: { readonly method: SignInMethodView; readonly onSignedIn:
   const client = useHubClient()
   if (method.flow === 'redirect')
     return (
-      <ButtonLink href={client.signInAddress(method.id)} variant="ink">
+      <OutLink href={client.signInAddress(method.id)} button="ink">
         Sign in with {method.label}
-      </ButtonLink>
+      </OutLink>
     )
   if (method.flow === 'password') return <PasswordForm {...props} />
   return <AccountsForm {...props} />
@@ -125,13 +126,13 @@ function PasswordForm(props: {
   const { busy, failure, run } = useSignIn(props.onSignedIn)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
+    if (busy) return
     void run(() => client.signInWithPassword(props.method.id, username, password))
   }
   return (
-    <form className="sign-in-form" onSubmit={submit}>
-      <h2>{props.method.label}</h2>
+    <Stack gap={space[3]}>
+      <Heading level={2}>{props.method.label}</Heading>
       <AccountField
         type="text"
         label="Username"
@@ -144,14 +145,15 @@ function PasswordForm(props: {
         value={password}
         onChange={(e) => setPassword(e.target.value)}
         required
+        {...submitOnEnter(submit)}
       />
-      <p className="failure" role="alert">
-        {failure}
-      </p>
-      <Button type="submit" variant="primary" disabled={busy}>
-        Sign in
-      </Button>
-    </form>
+      <Failure>{failure}</Failure>
+      <Row>
+        <Button variant="primary" disabled={busy} onClick={submit}>
+          Sign in
+        </Button>
+      </Row>
+    </Stack>
   )
 }
 
@@ -166,8 +168,8 @@ function AccountsForm(props: {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  const submit = () => {
+    if (busy) return
     void run(
       () =>
         creating
@@ -199,8 +201,8 @@ function AccountsForm(props: {
       ),
   )
   return (
-    <form className="sign-in-form" onSubmit={submit}>
-      <h2>{creating ? 'Create an account' : props.method.label}</h2>
+    <Stack gap={space[3]}>
+      <Heading level={2}>{creating ? 'Create an account' : props.method.label}</Heading>
       {creating ? (
         <TextInput
           label="Your name"
@@ -226,6 +228,7 @@ function AccountsForm(props: {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
+          {...submitOnEnter(submit)}
         />
       ) : (
         <CurrentPasswordField
@@ -233,31 +236,34 @@ function AccountsForm(props: {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
+          {...submitOnEnter(submit)}
         />
       )}
-      <p className="failure" role="alert">
-        {failure}
-      </p>
-      {notice ? <p role="status">{notice}</p> : null}
-      <div className="row">
-        <Button type="submit" variant="primary" disabled={busy}>
+      <Failure>{failure}</Failure>
+      {notice ? (
+        <WebView role="status">
+          <P>{notice}</P>
+        </WebView>
+      ) : null}
+      <Row>
+        <Button variant="primary" disabled={busy} onClick={submit}>
           {creating ? 'Create the account' : 'Sign in'}
         </Button>
         <Button variant="quiet" onClick={() => setCreating((c) => !c)}>
           {creating ? 'I have an account' : 'Create an account'}
         </Button>
-      </div>
+      </Row>
       {method.emailLinks && !creating ? (
-        <div className="row">
+        <Row>
           <Button variant="quiet" disabled={busy || email.trim() === ''} onClick={sendLink}>
             Email me a sign-in link
           </Button>
           <Button variant="quiet" disabled={busy || email.trim() === ''} onClick={forgot}>
             I forgot my password
           </Button>
-        </div>
+        </Row>
       ) : null}
-    </form>
+    </Stack>
   )
 }
 
@@ -280,9 +286,8 @@ export function ResetPassword(props: { readonly token: string }) {
       else setFailure('This hub resets no password.')
     })
   }, [client])
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (methodId === null) return
+  const submit = () => {
+    if (methodId === null || busy) return
     setBusy(true)
     setFailure(null)
     void client.resetPassword(methodId, props.token, password).then((reset) => {
@@ -297,18 +302,20 @@ export function ResetPassword(props: { readonly token: string }) {
     })
   }
   return (
-    <main className="sign-in">
+    <Standalone>
       <Mark name="hub" height={56} label="WIC hub" />
-      <h1>Choose a new password</h1>
+      <Heading>Choose a new password</Heading>
       {done ? (
-        <Notice title="Your password changed">
-          <p>Every session of your account ended. Sign in with your new password.</p>
-          <ButtonLink href="/sign-in" variant="ink">
+        <>
+          <Notice title="Your password changed">
+            Every session of your account ended. Sign in with your new password.
+          </Notice>
+          <Link button="ink" to={{ page: 'sign-in', error: null }}>
             Sign in
-          </ButtonLink>
-        </Notice>
+          </Link>
+        </>
       ) : (
-        <form className="sign-in-form" onSubmit={submit}>
+        <Stack gap={space[3]}>
           <NewPasswordField
             label="New password"
             hint="At least 10 characters."
@@ -317,15 +324,16 @@ export function ResetPassword(props: { readonly token: string }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
+            {...submitOnEnter(submit)}
           />
-          <p className="failure" role="alert">
-            {failure}
-          </p>
-          <Button type="submit" variant="primary" disabled={busy || methodId === null}>
-            Change the password
-          </Button>
-        </form>
+          <Failure>{failure}</Failure>
+          <Row>
+            <Button variant="primary" disabled={busy || methodId === null} onClick={submit}>
+              Change the password
+            </Button>
+          </Row>
+        </Stack>
       )}
-    </main>
+    </Standalone>
   )
 }

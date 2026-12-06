@@ -6,6 +6,9 @@ import { Badge, Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
+import { Aside, Empty, Failure, P, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
+import { text } from '../ui/theme.ts'
+import { WebText } from '../ui/web.ts'
 import { Shown, useLoad } from './load.tsx'
 
 export function Machines() {
@@ -13,29 +16,30 @@ export function Machines() {
   const [loaded, reload] = useLoad(client.machines)
   const [failure, setFailure] = useState<string | null>(null)
   return (
-    <div className="settings-section">
-      <p>
+    <Stack>
+      <P>
         Your computers that run tools for your agents: files, a terminal, programs. Pair a computer
         from Wica's command line on it, then approve the code it shows on the{' '}
         <Link to={{ page: 'pair', code: '' }}>pairing page</Link>.
-      </p>
+      </P>
       <Shown loaded={loaded} label="Loading your machines">
         {({ machines }) =>
           machines.length === 0 ? (
-            <p className="empty">No machine yet.</p>
+            <Empty>No machine yet.</Empty>
           ) : (
-            <ul className="rows">
+            <Rows>
               {machines.map((machine) => (
-                <li key={machine.id}>
-                  <strong>{machine.name}</strong>
+                <RowItem key={machine.id}>
+                  <WebText style={text.cue}>{machine.name}</WebText>
                   <Badge status={machine.online ? 'admitted' : 'neutral'}>
                     {machine.online ? 'online' : 'offline'}
                   </Badge>
                   {machine.description ? (
-                    <span className="aside">
+                    <Aside>
                       {machine.description.os} {machine.description.arch}
-                    </span>
+                    </Aside>
                   ) : null}
+                  <Spacer />
                   <Button
                     variant="quiet"
                     onClick={() =>
@@ -47,15 +51,13 @@ export function Machines() {
                   >
                     Remove
                   </Button>
-                </li>
+                </RowItem>
               ))}
-            </ul>
+            </Rows>
           )
         }
       </Shown>
-      <p className="failure" role="alert">
-        {failure}
-      </p>
-    </div>
+      <Failure>{failure}</Failure>
+    </Stack>
   )
 }

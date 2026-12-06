@@ -23,11 +23,15 @@ import {
   INDEX_AGENT_PREFIX,
   type IndexAgent,
   type MachineView,
+  type MemberView,
   type NewAgentBody,
   type NewConnectorBody,
+  type NewOrganizationBody,
   type NotificationSettings,
   type OAuthRequestView,
+  type OrganizationView,
   type PermissionRule,
+  type RoleName,
   type SecretView,
   type SendBody,
   type SignInMethods,
@@ -403,6 +407,28 @@ export function createHubClient(options: HubClientOptions) {
       call<ContributionView>('PUT', apiPaths.contribution(agentId), undefined),
     contribution: (agentId: string) =>
       call<ContributionView | null>('GET', apiPaths.contribution(agentId)),
+
+    /**
+     * The administration (ADR 0020). The instance's admins list and create organizations and name
+     * other admins; an organization's admins manage its members, and only its owners touch an
+     * owner. Anyone else gets `Forbidden`.
+     */
+    organizations: () =>
+      call<{ organizations: OrganizationView[] }>('GET', apiPaths.organizations()),
+    createOrganization: (body: NewOrganizationBody) =>
+      call<OrganizationView>('POST', apiPaths.organizations(), body),
+    organization: (organizationId: string) =>
+      call<OrganizationView & { members: MemberView[] }>(
+        'GET',
+        apiPaths.organization(organizationId),
+      ),
+    setMember: (organizationId: string, personId: string, role: RoleName) =>
+      call('PUT', apiPaths.member(organizationId, personId), { role }, none),
+    removeMember: (organizationId: string, personId: string) =>
+      call('DELETE', apiPaths.member(organizationId, personId), undefined, none),
+    instanceAdmins: () => call<{ admins: string[] }>('GET', apiPaths.instanceAdmins()),
+    setInstanceAdmin: (personId: string, admin: boolean) =>
+      call(admin ? 'PUT' : 'DELETE', apiPaths.instanceAdmin(personId), undefined, none),
 
     /** Reads a stream from a position over HTTP, for a client that follows no socket. */
     read: (name: string, after: number | null) =>
