@@ -1,0 +1,260 @@
+// The OAuth sign-in of a Connector, as the MCP specification states it: the hub discovers the
+// server's authorization server, registers itself there as a public client, sends the person to
+// sign in with PKCE, and exchanges the code that comes back for tokens, which the secrets module
+// keeps (ADR 0013). The MCP SDK's `auth` does the protocol; this file keeps what it needs between
+// the two halves, and decides where each result goes.
+
+import {
+  auth,
+  type OAuthClientProvider,
+  type OAuthDiscoveryState,
+  type StoredOAuthClientInformation,
+  type StoredOAuthTokens,
+} from '@modelcontextprotocol/client'
+import { fail, ok, type Result } from '../result.ts'
+import type { MasterKeyUnavailable, OAuthMaterial, Secrets } from '../secrets/port.ts'
+import {
+  type Connector,
+  type ConnectorStore,
+  credentialRef,
+  type NameTaken,
+  type StorageUnavailable,
+  type UnknownConnector,
+} from './port.ts'
+
+/** How long a person has to come back from the authorization server. */
+export const SIGN_IN_TTL_MS = 10 * 60 * 1000
+
+/** The authorization server refused, or answered what the protocol does not allow. */
+export type AuthorizationFailed = { readonly _tag: 'AuthorizationFailed'; readonly cause: unknown }
+/**
+ * The authorization server registered the hub with a client secret, which the hub would have to
+ * keep in clear to refresh: it registers only as a public client.
+ */
+export type ConfidentialClient = { readonly _tag: 'ConfidentialClient' }
+/** No sign-in of this person has this state: never started, already finished, or expired. */
+export type UnknownSignIn = { readonly _tag: 'UnknownSignIn' }
+/** The person may no longer manage the Connector. */
+export type Forbidden = { readonly _tag: 'Forbidden' }
+
+export type StartFailure = StorageUnavailable | AuthorizationFailed | ConfidentialClient
+export type FinishFailure =
+  | StorageUnavailable
+  | MasterKeyUnavailable
+  | AuthorizationFailed
+  | UnknownSignIn
+  | Forbidden
+  | UnknownConnector
+  | NameTaken
+
+export type SignInDeps = {
+  readonly store: Pick<ConnectorStore, 'get' | 'update' | 'putSignIn' | 'takeSignIn'>
+  readonly secrets: Pick<Secrets, 'write'>
+  readonly now: () => Date
+  /** Reaches the servers; the global `fetch` when absent. */
+  readonly fetch?: typeof fetch
+  /** A new random state; a random UUID when absent. */
+  readonly newState?: () => string
+  /** The name the hub registers under. */
+  readonly clientName?: string
+}
+
+/** What the SDK reads and writes during one half of a sign-in. */
+type Held = {
+  client?: StoredOAuthClientInformation
+  tokens?: StoredOAuthTokens
+  verifier?: string
+  discovery?: OAuthDiscoveryState
+  target?: URL
+}
+
+function provider(
+  held: Held,
+  redirectUrl: string,
+  clientName: string,
+  state?: string,
+): OAuthClientProvider {
+  return {
+    get redirectUrl() {
+      return redirectUrl
+    },
+    get clientMetadata() {
+      return {
+        client_name: clientName,
+        redirect_uris: [redirectUrl],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+      }
+    },
+    ...(state === undefined ? {} : { state: () => state }),
+    clientInformation: () => held.client,
+    saveClientInformation: (client) => {
+      held.client = client
+    },
+    tokens: () => held.tokens,
+    saveTokens: (tokens) => {
+      held.tokens = tokens
+    },
+    redirectToAuthorization: (url) => {
+      held.target = url
+    },
+    saveCodeVerifier: (verifier) => {
+      held.verifier = verifier
+    },
+    codeVerifier: () => {
+      if (held.verifier === undefined) throw new Error('no sign-in is in progress')
+      return held.verifier
+    },
+    saveDiscoveryState: (discovery) => {
+      held.discovery = discovery
+    },
+    discoveryState: () => held.discovery,
+    invalidateCredentials: (scope) => {
+      if (scope === 'all' || scope === 'client') delete held.client
+      if (scope === 'all' || scope === 'tokens') delete held.tokens
+      if (scope === 'all' || scope === 'verifier') delete held.verifier
+      if (scope === 'all' || scope === 'discovery') delete held.discovery
+    },
+  }
+}
+
+/** The token endpoint the refreshes go to: the one the metadata names, or the default path. */
+function tokenUrlOf(discovery: OAuthDiscoveryState | undefined): string | null {
+  if (!discovery) return null
+  const named = discovery.authorizationServerMetadata?.token_endpoint
+  if (typeof named === 'string') return named
+  return new URL('/token', discovery.authorizationServerUrl).href
+}
+
+const material = (tokens: StoredOAuthTokens, now: Date): OAuthMaterial => ({
+  kind: 'oauth',
+  accessToken: tokens.access_token,
+  refreshToken: tokens.refresh_token ?? null,
+  expiresAt:
+    typeof tokens.expires_in === 'number'
+      ? new Date(now.getTime() + tokens.expires_in * 1000)
+      : null,
+})
+
+export type ConnectorSignIn = {
+  /**
+   * Starts the sign-in of `personId` on `connector`, and returns the address of the authorization
+   * server where the person signs in. On failure nothing is kept.
+   */
+  start(
+    connector: Connector,
+    personId: string,
+    redirectUrl: string,
+  ): Promise<Result<{ readonly url: string }, StartFailure>>
+  /**
+   * Finishes the sign-in `state` of `personId` with the code the authorization server sent back:
+   * the tokens go to the secrets, under the Connector's owner, and the Connector is ready. The
+   * sign-in is used up whatever happens; a failure leaves the Connector as it was. `mayManage`
+   * says whether the person may still manage the Connector, or `null` when the rights could not
+   * be read.
+   */
+  finish(
+    state: string,
+    personId: string,
+    code: string,
+    iss: string | null,
+    mayManage: (connector: Connector) => Promise<boolean | null>,
+  ): Promise<Result<Connector, FinishFailure>>
+}
+
+export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
+  const fetchFn = deps.fetch ?? globalThis.fetch
+  const newState = deps.newState ?? (() => crypto.randomUUID())
+  const clientName = deps.clientName ?? 'Wica hub'
+  return {
+    async start(connector, personId, redirectUrl) {
+      const state = newState()
+      const held: Held = {}
+      try {
+        await auth(provider(held, redirectUrl, clientName, state), {
+          serverUrl: connector.url,
+          fetchFn,
+        })
+      } catch (cause) {
+        return fail({ _tag: 'AuthorizationFailed', cause })
+      }
+      if (held.client?.client_secret !== undefined) return fail({ _tag: 'ConfidentialClient' })
+      if (!held.target || !held.client || held.verifier === undefined || !held.discovery)
+        return fail({
+          _tag: 'AuthorizationFailed',
+          cause: new Error('the authorization server sent no address to sign in at'),
+        })
+      const now = deps.now()
+      const kept = await deps.store.putSignIn({
+        state,
+        connectorId: connector.id,
+        personId,
+        verifier: held.verifier,
+        redirectUrl,
+        clientId: held.client.client_id,
+        discovery: JSON.stringify(held.discovery),
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + SIGN_IN_TTL_MS),
+      })
+      if (!kept.ok) return kept
+      return ok({ url: held.target.href })
+    },
+
+    async finish(state, personId, code, iss, mayManage) {
+      const taken = await deps.store.takeSignIn(state, deps.now())
+      if (!taken.ok) return taken
+      const signIn = taken.value
+      if (signIn === null || signIn.personId !== personId) return fail({ _tag: 'UnknownSignIn' })
+      const found = await deps.store.get(signIn.connectorId)
+      if (!found.ok) return found
+      const connector = found.value
+      if (connector === null)
+        return fail({ _tag: 'UnknownConnector', connectorId: signIn.connectorId })
+      const allowed = await mayManage(connector)
+      if (allowed === null)
+        return fail({
+          _tag: 'StorageUnavailable',
+          cause: new Error('the rights could not be read'),
+        })
+      if (!allowed) return fail({ _tag: 'Forbidden' })
+      const discovery = JSON.parse(signIn.discovery) as OAuthDiscoveryState
+      // The SDK stamps a client with the authorization server that registered it, so that it is
+      // never used at another one.
+      const issuer = discovery.authorizationServerMetadata?.issuer
+      const held: Held = {
+        client: { client_id: signIn.clientId, ...(issuer === undefined ? {} : { issuer }) },
+        verifier: signIn.verifier,
+        discovery,
+      }
+      try {
+        await auth(provider(held, signIn.redirectUrl, clientName), {
+          serverUrl: connector.url,
+          authorizationCode: code,
+          ...(iss === null ? {} : { iss }),
+          fetchFn,
+        })
+      } catch (cause) {
+        return fail({ _tag: 'AuthorizationFailed', cause })
+      }
+      const tokenUrl = tokenUrlOf(held.discovery)
+      if (!held.tokens || tokenUrl === null)
+        return fail({
+          _tag: 'AuthorizationFailed',
+          cause: new Error('the authorization server gave no tokens'),
+        })
+      const now = deps.now()
+      const written = await deps.secrets.write(credentialRef(connector), material(held.tokens, now))
+      if (!written.ok) return written
+      return deps.store.update(
+        connector.id,
+        {
+          auth: 'oauth',
+          status: 'ready',
+          client: { tokenUrl, clientId: held.client?.client_id ?? signIn.clientId },
+        },
+        now,
+      )
+    },
+  }
+}

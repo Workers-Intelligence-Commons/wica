@@ -78,6 +78,13 @@
       "when": 1796557558494,
       "tag": "0010_background_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796558349805,
+      "tag": "0011_connectors",
+      "breakpoints": true
     }
   ]
 }

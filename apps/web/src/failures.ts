@@ -32,6 +32,12 @@ export function describe(failure: ClientFailure): string {
       return 'An organization with this identifier exists already.'
     case 'DailyLimitReached':
       return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
+    case 'UnknownConnector':
+      return 'This Connector does not exist, or you may not see it.'
+    case 'NameTaken':
+      return 'A Connector with this name exists already. Choose another name.'
+    case 'SignInFailed':
+      return "The server's sign-in refused the hub, or answered in a way the hub cannot follow."
     case 'StorageUnavailable':
       return 'The hub cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':

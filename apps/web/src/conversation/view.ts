@@ -47,9 +47,38 @@ export type Entry =
       readonly callId: string
       readonly input: AskUserInput
     }
+  /** A question an MCP server asked the person while one of its tools ran. */
+  | {
+      readonly type: 'server-question'
+      readonly key: string
+      readonly callId: string
+      readonly question: ServerQuestion
+    }
   | { readonly type: 'failure'; readonly key: string; readonly text: string }
   | { readonly type: 'interrupted'; readonly key: string }
   | { readonly type: 'compacted'; readonly key: string }
+
+/** One request of an MCP server to the person: a form to fill, or a page to open. */
+export type ServerRequest = { readonly message: string } & (
+  | { readonly mode: 'form'; readonly schema: Record<string, unknown> }
+  | { readonly mode: 'url'; readonly url: string }
+)
+
+/**
+ * What a call to an MCP tool asks the person (MCP elicitation), as the SDK writes it in the
+ * `tool_question` item: several requests at once, each answered under its key.
+ */
+export type ServerQuestion = {
+  readonly type: 'mcp_elicitation'
+  readonly server: string
+  readonly tool: string
+  readonly requests: Readonly<Record<string, ServerRequest>>
+}
+
+const isServerQuestion = (question: unknown): question is ServerQuestion =>
+  typeof question === 'object' &&
+  question !== null &&
+  (question as { type?: unknown }).type === 'mcp_elicitation'
 
 export type ConversationView = {
   readonly entries: readonly Entry[]
@@ -95,8 +124,12 @@ export function conversationView(
 ): ConversationView {
   const results = new Map<string, { output: Part[]; isError: boolean }>()
   const permissions = new Map<string, Extract<Item, { kind: 'permission' }>['answer']>()
+  /** The questions a tool asked that wait for their answer, by call. */
+  const asking = new Map<string, unknown>()
   for (const item of items) {
     if (item.kind === 'permission') permissions.set(item.callId, item.answer)
+    else if (item.kind === 'tool_question') asking.set(item.callId, item.question)
+    else if (item.kind === 'tool_answer') asking.delete(item.callId)
     // The outcome of a background call replaces its receipt.
     else if (item.kind === 'tool_result' || item.kind === 'tool_outcome')
       results.set(item.callId, { output: item.output, isError: item.isError === true })
@@ -109,12 +142,14 @@ export function conversationView(
   }
   placeLive(null)
   for (const item of items) {
-    const entry = entryOf(item, results, permissions)
+    const entry = entryOf(item, results, permissions, asking)
     if (entry) entries.push(entry)
     placeLive(item.id)
   }
 
-  const waiting = entries.some((e) => e.type === 'approval' || e.type === 'question')
+  const waiting = entries.some(
+    (e) => e.type === 'approval' || e.type === 'question' || e.type === 'server-question',
+  )
   const last = items.at(-1)
   return {
     entries,
@@ -127,6 +162,7 @@ function entryOf(
   item: Item,
   results: ReadonlyMap<string, { output: Part[]; isError: boolean }>,
   permissions: ReadonlyMap<string, string>,
+  asking: ReadonlyMap<string, unknown>,
 ): Entry | null {
   const key = item.id
   switch (item.kind) {
@@ -152,6 +188,9 @@ function entryOf(
       const permission = permissions.get(item.callId)
       if (!result && item.tool === ASK_USER_TOOL && permission !== 'deny')
         return { type: 'question', key, callId: item.callId, input: item.input as AskUserInput }
+      const question = asking.get(item.callId)
+      if (!result && isServerQuestion(question))
+        return { type: 'server-question', key, callId: item.callId, question }
       if (!result && permission === 'pending')
         return { type: 'approval', key, callId: item.callId, tool: item.tool, input: item.input }
       return {
@@ -189,6 +228,8 @@ function startsWork(item: Item): boolean {
     case 'reasoning':
     case 'tool_result':
     case 'tool_outcome':
+    // The call that asked runs again with the answer.
+    case 'tool_answer':
       return true
     case 'context':
       return item.defer !== true

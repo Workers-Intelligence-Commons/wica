@@ -19,7 +19,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useMemo, useRef } from 'react'
 import { describe } from '../failures.ts'
-import { AskUser, Approval } from './Question.tsx'
+import { AskUser, Approval, type ServerAnswers, ServerQuestionSheet } from './Question.tsx'
 import { conversationView, type Entry } from './view.ts'
 
 /** What the person reads while the conversation is not current. */
@@ -41,6 +41,7 @@ export function Conversation(props: {
   const send = useSend(agentId)
   const decide = useAction(client.decide)
   const answer = useAction(client.answer)
+  const answerTool = useAction(client.answerTool)
   const interrupt = useAction(client.interrupt)
   const resume = useAction(client.resume)
   const view = useMemo(
@@ -55,7 +56,12 @@ export function Conversation(props: {
   const entering = (entry: Entry) => initial.current !== null && !initial.current.has(entry.key)
 
   const failure =
-    send.failure ?? decide.failure ?? answer.failure ?? interrupt.failure ?? resume.failure
+    send.failure ??
+    decide.failure ??
+    answer.failure ??
+    answerTool.failure ??
+    interrupt.failure ??
+    resume.failure
 
   if (conversation.isLoading) return <Skeleton lines={8} label="Loading the conversation" />
 
@@ -80,6 +86,7 @@ export function Conversation(props: {
             entering={entering(entry)}
             onDecide={(callId, decision) => decide.run(agentId, { callId, decision })}
             onAnswer={(callId, given) => answer.run(agentId, { callId, answer: given })}
+            onAnswerTool={(callId, given) => answerTool.run(agentId, { callId, answer: given })}
           />
         ))}
       </MessageList>
@@ -129,6 +136,7 @@ function EntryView(props: {
     decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
   ) => Promise<unknown>
   readonly onAnswer: (callId: string, answer: AskUserAnswer) => Promise<unknown>
+  readonly onAnswerTool: (callId: string, answers: ServerAnswers) => Promise<unknown>
 }) {
   const { entry, entering } = props
   switch (entry.type) {
@@ -175,6 +183,13 @@ function EntryView(props: {
     case 'question':
       return (
         <AskUser input={entry.input} onAnswer={(given) => props.onAnswer(entry.callId, given)} />
+      )
+    case 'server-question':
+      return (
+        <ServerQuestionSheet
+          question={entry.question}
+          onAnswer={(given) => props.onAnswerTool(entry.callId, given)}
+        />
       )
     case 'failure':
       return (

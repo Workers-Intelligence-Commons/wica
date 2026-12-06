@@ -66,6 +66,35 @@ describe('a call that needs the person', () => {
     ]
     expect(types(answered)).toEqual(['person', 'tool'])
   })
+
+  test("asks an MCP server's question until the person answers, then runs the call again", () => {
+    const question = {
+      type: 'mcp_elicitation',
+      server: 'notes',
+      tool: 'share',
+      requests: { q1: { message: 'Share with whom?', mode: 'form', schema: {} } },
+    } as const
+    const asked = [
+      message('Share it'),
+      call('c1', 'notes__share'),
+      item({ kind: 'permission', callId: 'c1', answer: 'allow', decidedBy: 'hub' }),
+      item({ kind: 'tool_question', callId: 'c1', question, state: { via: 'connection' } }),
+    ]
+    const view = conversationView(asked, none)
+    expect(view.entries.at(-1)).toEqual({
+      type: 'server-question',
+      key: asked[1]!.id,
+      callId: 'c1',
+      question,
+    })
+    expect(view.working).toBe(false)
+    const answered = [...asked, item({ kind: 'tool_answer', callId: 'c1', answer: {} })]
+    expect(conversationView(answered, none).entries.at(-1)).toMatchObject({
+      type: 'tool',
+      state: 'running',
+    })
+    expect(conversationView(answered, none).working).toBe(true)
+  })
 })
 
 describe('text the model writes now', () => {

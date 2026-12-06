@@ -23,6 +23,9 @@ import type { Authorization } from './authz/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
+import type { ConnectorStore } from './connectors/port.ts'
+import { connectorRoutes } from './connectors/routes.ts'
+import { connectorSignIn } from './connectors/sign-in.ts'
 import { machineCalls } from './machines/calls.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
 import type { MachineCalls, MachineLinks, MachineStore } from './machines/port.ts'
@@ -39,6 +42,15 @@ export type HubPorts = {
   readonly consent: ConsentStore
   readonly secrets: SecretStore
   readonly machines: MachineStore
+  readonly connectors: ConnectorStore
+}
+
+/** How the hub reaches the Connectors people add (ADR 0017). */
+export type ConnectorsOptions = {
+  /** Which server addresses people may connect; only `https:` ones when absent. */
+  readonly allow?: (url: URL) => boolean
+  /** Reaches the servers and their authorization servers; the global `fetch` when absent. */
+  readonly fetch?: typeof fetch
 }
 
 /**
@@ -87,6 +99,8 @@ export type HubOptions = {
   readonly origins?: readonly string[]
   /** Messages a guest may send per day, counted in UTC days; 20 when absent (ADR 0016). */
   readonly guestDailyMessages?: number
+  /** How the API's Connector routes reach the servers, served with the agents. */
+  readonly connectors?: ConnectorsOptions
 }
 
 /** Messages a guest may send per day when the operator sets nothing else. */
@@ -104,6 +118,7 @@ export function createHub({
   consents,
   origins,
   guestDailyMessages,
+  connectors,
 }: HubOptions): Hono {
   const { routes, authenticator } = authentication({
     stores: ports.auth,
@@ -138,6 +153,30 @@ export function createHub({
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))
     const { log, sockets } = agents
     const limit = guestDailyMessages ?? GUEST_DAILY_MESSAGES
+    // Before `/api`, whose routes would answer first.
+    app.route(
+      '/api/connectors',
+      connectorRoutes({
+        authenticator,
+        authorization,
+        store: ports.connectors,
+        orgs: ports.orgs,
+        now,
+        newId: agents.newId,
+        ...(connectors?.allow ? { allow: connectors.allow } : {}),
+        ...(secrets
+          ? {
+              secrets,
+              signIn: connectorSignIn({
+                store: ports.connectors,
+                secrets,
+                now,
+                ...(connectors?.fetch ? { fetch: connectors.fetch } : {}),
+              }),
+            }
+          : {}),
+      }),
+    )
     app.route(
       '/api',
       apiRoutes({

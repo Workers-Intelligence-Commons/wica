@@ -352,11 +352,12 @@ export function createRunner(deps: RunnerDeps): Runner {
           const permissions = state.calls.filter(
             (c) => final.callIds.includes(c.callId) && c.permission === 'pending',
           )
+          // A question of `ask_user`, or one a tool asked while it ran, such as an MCP server's.
           const questions = state.calls.filter(
             (c) =>
               final.callIds.includes(c.callId) &&
               c.permission === 'allow' &&
-              reachedTool(c, toolMode).tool === ASK_USER_TOOL,
+              (reachedTool(c, toolMode).tool === ASK_USER_TOOL || c.asking !== undefined),
           )
           if (questions.length > 0) {
             await notify(agent, `${agent.name} asks you`, 'The agent waits for your answer.')

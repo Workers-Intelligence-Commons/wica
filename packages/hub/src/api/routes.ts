@@ -27,6 +27,7 @@ import {
   readSend,
   readTimer,
   readTitle,
+  readToolAnswer,
   readWakeLimit,
 } from './bodies.ts'
 import type { ApiOptions, StreamConnection } from './port.ts'
@@ -232,6 +233,13 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     const given = readAnswer(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.answer(agent.owner, agent.id, given.callId, given.answer), nothing)
+  })
+  app.post('/agents/:id/tool-answers', async (c) => {
+    const agent = await reach(c, talking)
+    if (agent instanceof Response) return agent
+    const given = readToolAnswer(await body(c))
+    if (given === null) return refuse(c, 'InvalidRequest')
+    return answer(c, agents.answerTool(agent.owner, agent.id, given.callId, given.answer), nothing)
   })
   app.post('/agents/:id/interrupt', async (c) => {
     const agent = await reach(c, talking)

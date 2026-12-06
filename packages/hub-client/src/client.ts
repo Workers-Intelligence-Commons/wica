@@ -10,6 +10,9 @@ import {
   type ApiErrorTag,
   apiPaths,
   type Cap,
+  type ConnectorKeyBody,
+  type ConnectorPatchBody,
+  type ConnectorView,
   type ConsentBody,
   type ConsentTextView,
   type ContributionView,
@@ -21,6 +24,7 @@ import {
   type IndexAgent,
   type MachineView,
   type NewAgentBody,
+  type NewConnectorBody,
   type NotificationSettings,
   type OAuthRequestView,
   type PermissionRule,
@@ -30,6 +34,7 @@ import {
   type StreamRead,
   type TimerBody,
   type TimerView,
+  type ToolAnswerBody,
 } from './api/protocol.ts'
 import { fail, ok, type Result } from './result.ts'
 import { streamCollectionOptions } from './sync/collection.ts'
@@ -317,6 +322,9 @@ export function createHubClient(options: HubClientOptions) {
       call('POST', apiPaths.decisions(agentId), body, none),
     answer: (agentId: string, body: AnswerBody) =>
       call('POST', apiPaths.answers(agentId), body, none),
+    /** Answers the question an MCP server asked while one of its tools ran. */
+    answerTool: (agentId: string, body: ToolAnswerBody) =>
+      call('POST', apiPaths.toolAnswers(agentId), body, none),
     interrupt: (agentId: string) => call('POST', apiPaths.interrupt(agentId), {}, none),
     resume: (agentId: string) => call('POST', apiPaths.resume(agentId), {}, none),
 
@@ -362,6 +370,28 @@ export function createHubClient(options: HubClientOptions) {
     writeSecret: (name: string, value: string) =>
       call<SecretView>('PUT', apiPaths.secret(name), { value }),
     removeSecret: (name: string) => call('DELETE', apiPaths.secret(name), undefined, none),
+
+    // Connectors
+    /** The Connectors the person may use or manage. */
+    connectors: () => call<{ connectors: ConnectorView[] }>('GET', apiPaths.connectors()),
+    addConnector: (body: NewConnectorBody) =>
+      call<ConnectorView>('POST', apiPaths.connectors(), body),
+    updateConnector: (connectorId: string, body: ConnectorPatchBody) =>
+      call<ConnectorView>('PATCH', apiPaths.connector(connectorId), body),
+    removeConnector: (connectorId: string) =>
+      call('DELETE', apiPaths.connector(connectorId), undefined, none),
+    /**
+     * Starts the OAuth sign-in of a Connector: the person opens `url`, signs in there, and comes
+     * back to the hub's settings.
+     */
+    signInConnector: (connectorId: string) =>
+      call<{ url: string }>('POST', apiPaths.connectorSignIn(connectorId), {}),
+    setConnectorKey: (connectorId: string, body: ConnectorKeyBody) =>
+      call<ConnectorView>('PUT', apiPaths.connectorKey(connectorId), body),
+    /** Forgets the credential the hub holds for a Connector. */
+    signOutConnector: (connectorId: string) =>
+      call<ConnectorView>('DELETE', apiPaths.connectorCredential(connectorId)),
+
     contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
     setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),
     /** The association's texts to accept before going on, on the official instance only. */
