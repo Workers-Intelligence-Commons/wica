@@ -162,7 +162,12 @@ export function personAgents(options: PersonAgentsOptions): {
       : { guestDailyMessages: options.guestDailyMessages }),
     // The agents reach the person's machines through each machine's object.
     ...(options.machines
-      ? { machines: { links: cloudflareMachineLinks(options.hubDb, options.machines) } }
+      ? {
+          machines: {
+            links: cloudflareMachineLinks(options.hubDb, options.machines),
+            owner: options.personId,
+          },
+        }
       : {}),
   })
   /** Fires what is due, then sets the alarm for the next timer. */

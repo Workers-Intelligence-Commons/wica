@@ -64,6 +64,26 @@ export type MachineTask = {
   readonly createdAt: Date
 }
 
+/**
+ * A background call on a machine, kept until its outcome reaches its conversation, so that it
+ * survives a restart of the hub. It waits for its machine until `deadline`; once `sentAt` is set,
+ * the machine received it and may have acted.
+ */
+export type BackgroundCall = {
+  readonly conversationId: string
+  /** The harness's call identifier, unique within the conversation. */
+  readonly callId: string
+  /** The person whose machines the call reaches. */
+  readonly owner: string
+  /** The Machines MCP tool, such as `run_command`. */
+  readonly tool: string
+  /** The tool's input, with the machine it names. */
+  readonly input: Record<string, unknown>
+  readonly deadline: Date
+  readonly createdAt: Date
+  readonly sentAt: Date | null
+}
+
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 export type NotFound = { readonly _tag: 'NotFound' }
 /** The pairing expired or was already approved. */
@@ -138,6 +158,27 @@ export interface MachineStore {
   /** The endpoints of `owner`, by name. */
   endpoints(owner: string): Promise<Result<MachineEndpoint[], StorageUnavailable>>
   removeEndpoint(owner: string, id: string): Promise<Result<void, StorageUnavailable | NotFound>>
+
+  /**
+   * Keeps a background call until its outcome is delivered. `created` is false when a call with
+   * the same conversation and identifier is already kept, which is left unchanged.
+   */
+  recordBackgroundCall(
+    call: BackgroundCall,
+  ): Promise<Result<{ created: boolean }, StorageUnavailable>>
+  /** Records that the machine received the call. */
+  markBackgroundCallSent(
+    conversationId: string,
+    callId: string,
+    at: Date,
+  ): Promise<Result<void, StorageUnavailable | NotFound>>
+  /** Forgets a call whose outcome was delivered; forgetting a call not kept succeeds. */
+  removeBackgroundCall(
+    conversationId: string,
+    callId: string,
+  ): Promise<Result<void, StorageUnavailable>>
+  /** Every background call kept, by deadline. */
+  backgroundCalls(): Promise<Result<BackgroundCall[], StorageUnavailable>>
 }
 
 /**
@@ -187,6 +228,11 @@ export type MachineCall = {
   /** The conversation the call is made for; a process it starts belongs to it. */
   readonly conversationId: string
   readonly signal?: AbortSignal
+  /**
+   * Runs once the machine is connected, just before the call goes to it; when it answers false,
+   * the call fails with `StorageUnavailable` and never reaches the machine.
+   */
+  readonly beforeSend?: () => Promise<boolean>
 }
 
 /** A paired machine or a registered endpoint, as an agent names it. */

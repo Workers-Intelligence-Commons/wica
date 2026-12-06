@@ -20,7 +20,9 @@ function fakeState() {
   return {
     reads,
     blockConcurrencyWhile: async (run: () => Promise<unknown>) => run(),
-    waitUntil: () => undefined,
+    // The work that outlives a request reads the hub's database, which this test does not hold;
+    // a Durable Object's `waitUntil` only logs the work that fails.
+    waitUntil: (work: Promise<unknown>) => void work.catch(() => undefined),
     storage: {
       get: (key: string) => {
         reads.push(key)

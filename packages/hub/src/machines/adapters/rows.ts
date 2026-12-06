@@ -2,6 +2,7 @@
 // the same names and kinds of values.
 
 import type {
+  BackgroundCall,
   LocalServerConfig,
   Machine,
   MachineDescription,
@@ -38,3 +39,13 @@ export const toLocalServer = (row: {
 })
 
 export const toTask = (row: MachineTask): MachineTask => ({ ...row })
+
+type BackgroundCallRow = Omit<BackgroundCall, 'input'> & { input: string }
+export const toBackgroundCall = (row: BackgroundCallRow): BackgroundCall => ({
+  ...row,
+  input: JSON.parse(row.input) as Record<string, unknown>,
+})
+export const backgroundCallRow = (call: BackgroundCall): BackgroundCallRow => ({
+  ...call,
+  input: JSON.stringify(call.input),
+})

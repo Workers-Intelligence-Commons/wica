@@ -13,6 +13,7 @@ import type { AuthPages } from '../auth/pages.ts'
 import type { AuthMode } from '../auth/routes.ts'
 import type { Consents } from '../consent/port.ts'
 import { createHub, type HubPorts, type MachinesOptions } from '../hub.ts'
+import { backgroundMachineCalls } from '../machines/background.ts'
 import { machineCalls } from '../machines/calls.ts'
 import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
@@ -76,6 +77,11 @@ export type AssembleHubOptions = {
     }
     /** How long a background call waits for an offline machine. */
     readonly backgroundWaitMs?: number
+    /**
+     * The person whose background calls this hub takes up when it starts, when it serves the
+     * agents of one person only, such as a person's Durable Object; absent, it takes up all.
+     */
+    readonly owner?: string
   }
   /** The person's other tools, such as Connectors. */
   readonly toolSources?: (agent: Agent) => readonly ToolsPort[]
@@ -159,25 +165,46 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     ? machineCalls({ store: ports.machines, links: machines.links, now })
     : null
   const { authorization } = ports
+  // Kept in the storage, so a call that a restart of the hub interrupted is taken up again below.
+  const backgroundCalls =
+    machines && calls
+      ? backgroundMachineCalls({
+          store: ports.machines,
+          links: machines.links,
+          calls,
+          now,
+          background,
+          outcome: async (conversationId, callId, output, isError) => {
+            const delivered = await late.agents?.backgroundOutcome(
+              conversationId,
+              callId,
+              output,
+              isError,
+            )
+            // An agent removed since the call started waits for nothing: the call is done with.
+            return delivered && !delivered.ok && delivered.failure._tag === 'UnknownAgent'
+              ? { ok: true }
+              : delivered
+          },
+        })
+      : null
   const toolSources = (agent: Agent): readonly ToolsPort[] => {
     const space = { kind: 'person', id: agent.owner } as const
     // The other sources are the person's Connectors, used as a whole.
     const others = (options.toolSources?.(agent) ?? []).map((tools) =>
       toolsFor(authorization, agent, 'connector.use', space, tools),
     )
-    if (!machines || !calls) return others
+    if (!machines || !calls || !backgroundCalls) return others
     const tools = machinesTools(
       {
         store: ports.machines,
         links: machines.links,
         calls,
         now,
-        background,
+        backgroundCalls,
         ...(machines.backgroundWaitMs === undefined
           ? {}
           : { backgroundWaitMs: machines.backgroundWaitMs }),
-        outcome: async (conversationId, callId, output, isError) =>
-          late.agents?.backgroundOutcome(conversationId, callId, output, isError),
       },
       {
         owner: agent.owner,
@@ -209,6 +236,16 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),
   })
   late.agents = runtime.agents
+  if (backgroundCalls) {
+    background(
+      backgroundCalls.resume(machines?.owner).then((resumed) => {
+        if (!resumed.ok)
+          throw new Error('could not read the background calls to take up', {
+            cause: resumed.failure.cause,
+          })
+      }),
+    )
+  }
 
   const machinesOptions = (
     routes: NonNullable<NonNullable<AssembleHubOptions['machines']>['routes']>,

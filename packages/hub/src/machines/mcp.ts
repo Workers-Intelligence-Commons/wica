@@ -124,6 +124,23 @@ export type MachinesToolDeps = {
   readonly calls: MachineCalls
 }
 
+/**
+ * Why the conversation may not use the machine named `machine`, as a tool result, or `null` when
+ * it may. A machine it may not use looks unknown.
+ */
+export async function useRefused(
+  deps: Pick<MachinesToolDeps, 'calls'>,
+  context: MachinesMcpContext,
+  machine: string,
+): Promise<ToolResult | null> {
+  if (!context.mayUse) return null
+  const found = await deps.calls.find(context.owner, machine)
+  if (!found.ok) return failed(found.failure)
+  const allowed = await context.mayUse({ id: found.value.id, owner: context.owner })
+  if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+  return allowed.value ? null : failed({ _tag: 'UnknownMachine', machine })
+}
+
 /** Whether the Machines MCP's tool `name` acts on a machine, so a call may wait for it. */
 export const forwardsToMachine = (name: string): boolean => FORWARDED.some((t) => t.name === name)
 
@@ -139,9 +156,10 @@ export async function callMachinesTool(
     readonly input: Record<string, unknown>
     readonly mode: CallMode
     readonly signal?: AbortSignal
+    readonly beforeSend?: () => Promise<boolean>
   },
 ): Promise<ToolResult> {
-  const { name, input, signal } = call
+  const { name, input, signal, beforeSend } = call
   if (name === 'list_machines') {
     const machines = await deps.store.machines(context.owner)
     if (!machines.ok) return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause })
@@ -189,13 +207,8 @@ export async function callMachinesTool(
   if (tool === undefined) return text(`No tool is named ${name}.`, true)
   const { machine, ...rest } = input
   if (typeof machine !== 'string') return text('"machine" must be text.', true)
-  if (context.mayUse) {
-    const found = await deps.calls.find(context.owner, machine)
-    if (!found.ok) return failed(found.failure)
-    const allowed = await context.mayUse({ id: found.value.id, owner: context.owner })
-    if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
-    if (!allowed.value) return failed({ _tag: 'UnknownMachine', machine })
-  }
+  const refused = await useRefused(deps, context, machine)
+  if (refused) return refused
   const result = await deps.calls.call({
     owner: context.owner,
     machine,
@@ -204,6 +217,7 @@ export async function callMachinesTool(
     mode: call.mode,
     conversationId: context.conversationId,
     ...(signal ? { signal } : {}),
+    ...(beforeSend ? { beforeSend } : {}),
   })
   return result.ok ? result.value : failed(result.failure)
 }

@@ -2,9 +2,10 @@
 // agent stops calling its model once its budget is spent (ADR 0005).
 
 import { expect, test } from 'bun:test'
-import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
+import { callTool, reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
 import { fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { agents } from '../src/agents/adapters/sqlite/schema.ts'
 import { assembleHub, tasksGoneNotices } from '../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
 import { inProcessWake } from '../src/platform/process.ts'
@@ -217,4 +218,94 @@ test("a person's agent reaches their machines and Connectors, a guest's thread n
   )
   expect(names(thread.value.id)).toEqual([])
   await hub.close()
+})
+
+test('a background call on an offline machine reaches it after the hub restarted, and its outcome wakes the agent', async () => {
+  const { db, close } = await databases.sqlite()
+  const ports = sqlitePorts(db)
+  const t0 = new Date()
+  await ports.machines.createPairing({
+    id: 'p1',
+    code: 'AAAA-BBBB',
+    secretHash: 'h',
+    name: 'laptop',
+    suite: 's',
+    publicKey: 'k',
+    description: null,
+    callback: null,
+    createdAt: t0,
+    expiresAt: new Date(t0.getTime() + 60_000),
+    machineId: null,
+  })
+  await ports.machines.approvePairing({ code: 'AAAA-BBBB', owner: 'ada', machineId: 'm1', now: t0 })
+  const requests: string[] = []
+  const model = scriptedModel((request, n) => {
+    requests.push(JSON.stringify(request))
+    return n === 0
+      ? callTool('c1', 'machines__run_command', {
+          machine: 'laptop',
+          command: 'make',
+          background: true,
+        })
+      : reply('Done.')
+  })
+  const start = () => {
+    const pending = new Set<Promise<unknown>>()
+    const links = inProcessLinks()
+    const hub = assembleHub({
+      ports,
+      agentsStorage: sqliteAgentsStorage(db),
+      wake: inProcessWake(),
+      upgradeWebSocket,
+      auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
+      now: () => new Date(),
+      defaultModel: model,
+      quotas: { kind: 'none' },
+      machines: { links },
+      background: (work) => {
+        const tracked = work.finally(() => pending.delete(tracked))
+        pending.add(tracked)
+      },
+    })
+    const settle = async () => {
+      while (pending.size > 0) await Promise.allSettled(pending)
+    }
+    return { hub, links, settle }
+  }
+
+  const before = start()
+  await before.hub.agents.setPermissionRules('ada', [{ tool: 'machines__*', answer: 'allow' }])
+  const created = await before.hub.agents.create('ada', { name: 'Builder' })
+  if (!created.ok) throw new Error('no agent')
+  await before.hub.agents.send('ada', created.value.id, say('Build it.'))
+  // The call is kept and the turn ends, then the process stops while the machine is still
+  // offline.
+  for (let tries = 0; tries < 400; tries++) {
+    const kept = await ports.machines.backgroundCalls()
+    const [claim] = await db.select({ holder: agents.claimHolder }).from(agents)
+    if (kept.ok && kept.value.length === 1 && claim?.holder === null) break
+    await Bun.sleep(5)
+  }
+  expect(await ports.machines.backgroundCalls()).toMatchObject({
+    ok: true,
+    value: [{ conversationId: created.value.id, tool: 'run_command', sentAt: null }],
+  })
+
+  const after = start()
+  const received: string[] = []
+  after.links.attach({
+    machineId: 'm1',
+    owner: 'ada',
+    async call(tool) {
+      received.push(tool)
+      return { content: [{ type: 'text', text: 'built' }] }
+    },
+    pushLocalServers: () => undefined,
+    close: () => undefined,
+  })
+  await after.settle()
+  expect(received).toEqual(['run_command'])
+  expect(await ports.machines.backgroundCalls()).toEqual({ ok: true, value: [] })
+  expect(requests.at(-1)).toContain('built')
+  close()
 })

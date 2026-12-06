@@ -3,8 +3,38 @@
 // its deadline. The hub records which process task belongs to which conversation.
 
 import { startedTaskId } from '@workers-intelligence-commons/wica-machine/protocol'
-import { fail, ok } from '../result.ts'
-import type { CallFailure, MachineCalls, MachineLinks, MachineStore } from './port.ts'
+import { fail, ok, type Result } from '../result.ts'
+import type {
+  CallFailure,
+  LinkCall,
+  LinkFailure,
+  MachineCall,
+  MachineCalls,
+  MachineLinks,
+  MachineStore,
+  ToolResult,
+} from './port.ts'
+
+/** How often a call that must run a step before it is sent asks whether its machine came back. */
+const ONLINE_POLL_MS = 1000
+
+const linkCall = (call: MachineCall, wait: Date | null): LinkCall => ({
+  tool: call.tool,
+  input: call.input,
+  wait,
+  ...(call.signal ? { signal: call.signal } : {}),
+})
+
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+    function done() {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+  })
 
 export function machineCalls(deps: {
   readonly store: MachineStore
@@ -12,6 +42,31 @@ export function machineCalls(deps: {
   readonly now: () => Date
 }): MachineCalls {
   const { store, links, now } = deps
+  /**
+   * Runs `beforeSend` once the machine is online, then sends the call without waiting, so that
+   * nothing reaches the machine before `beforeSend` succeeded. The links wait for a machine only
+   * as part of a call, so a call that must wait asks whether the machine is online until its
+   * deadline. A machine that went offline in between received nothing, so the call waits again.
+   */
+  const sendAfter = async (
+    beforeSend: () => Promise<boolean>,
+    id: string,
+    call: MachineCall,
+  ): Promise<Result<ToolResult, LinkFailure | { readonly _tag: 'NotRecorded' }>> => {
+    const deadline = call.mode.kind === 'awaited' ? null : call.mode.deadline
+    for (;;) {
+      const online = await links.online(id)
+      if (!online.ok) return online
+      if (online.value) {
+        if (!(await beforeSend())) return fail({ _tag: 'NotRecorded' })
+        const sent = await links.call(id, linkCall(call, null))
+        if (sent.ok || sent.failure._tag !== 'MachineOffline' || deadline === null) return sent
+      } else if (deadline === null) return fail({ _tag: 'MachineOffline' })
+      const left = deadline.getTime() - now().getTime()
+      if (left <= 0 || call.signal?.aborted) return fail({ _tag: 'DeadlineExceeded' })
+      await pause(Math.min(ONLINE_POLL_MS, left), call.signal)
+    }
+  }
   const find: MachineCalls['find'] = async (owner, machine) => {
     const owned = await store.machines(owner)
     if (!owned.ok) return fail({ _tag: 'StorageUnavailable', cause: owned.failure.cause })
@@ -33,20 +88,25 @@ export function machineCalls(deps: {
       const target = await find(call.owner, call.machine)
       if (!target.ok) return target
       const id = target.value.id
-      const result = await links.call(id, {
-        tool: call.tool,
-        input: call.input,
-        wait: call.mode.kind === 'awaited' ? null : call.mode.deadline,
-        ...(call.signal ? { signal: call.signal } : {}),
-      })
+      const result = call.beforeSend
+        ? await sendAfter(call.beforeSend, id, call)
+        : await links.call(
+            id,
+            linkCall(call, call.mode.kind === 'awaited' ? null : call.mode.deadline),
+          )
       if (!result.ok) {
         const failure = result.failure
         const mapped: CallFailure =
-          failure._tag === 'LinkUnavailable'
-            ? failure
-            : failure._tag === 'ConnectionLost'
-              ? { _tag: 'ConnectionLost', machine: call.machine, cause: failure.cause }
-              : { _tag: failure._tag, machine: call.machine }
+          failure._tag === 'NotRecorded'
+            ? {
+                _tag: 'StorageUnavailable',
+                cause: new Error('the call could not be recorded as sent'),
+              }
+            : failure._tag === 'LinkUnavailable'
+              ? failure
+              : failure._tag === 'ConnectionLost'
+                ? { _tag: 'ConnectionLost', machine: call.machine, cause: failure.cause }
+                : { _tag: failure._tag, machine: call.machine }
         return fail(mapped)
       }
       const taskId =

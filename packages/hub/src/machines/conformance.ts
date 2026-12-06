@@ -9,6 +9,7 @@ import { postgresMachineStore } from './adapters/postgres/store.ts'
 import { type PostgresNotifications, postgresLinks } from './adapters/postgres-notify/links.ts'
 import { sqliteMachineStore } from './adapters/sqlite/store.ts'
 import type {
+  BackgroundCall,
   LinkHost,
   LocalServerConfig,
   MachineConnection,
@@ -296,6 +297,50 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
         expect(tag(await store.removeEndpoint('bob', 'e1'))).toBe('NotFound')
         expect(tag(await store.removeEndpoint('ada', 'e1'))).toBe('ok')
         expect(await store.endpoint('e1')).toEqual({ ok: true, value: null })
+        await close()
+      })
+
+      test('keeps background calls by deadline until their outcome is delivered', async () => {
+        const { store, close } = await open()
+        const call = (callId: string, deadline: Date): BackgroundCall => ({
+          conversationId: 'c1',
+          callId,
+          owner: 'ada',
+          tool: 'run_command',
+          input: { machine: 'laptop', command: 'make', env: { CI: '1' } },
+          deadline,
+          createdAt: at(1),
+          sentAt: null,
+        })
+        expect(await store.recordBackgroundCall(call('late', at(30)))).toEqual({
+          ok: true,
+          value: { created: true },
+        })
+        expect(await store.recordBackgroundCall(call('soon', at(20)))).toEqual({
+          ok: true,
+          value: { created: true },
+        })
+        // The same call kept again leaves the first record as it was.
+        expect(await store.recordBackgroundCall({ ...call('late', at(40)), tool: 'x' })).toEqual({
+          ok: true,
+          value: { created: false },
+        })
+        // Another conversation may use the same call identifier.
+        const other = { ...call('soon', at(25)), conversationId: 'c2' }
+        await store.recordBackgroundCall(other)
+        expect(await store.backgroundCalls()).toEqual({
+          ok: true,
+          value: [call('soon', at(20)), other, call('late', at(30))],
+        })
+
+        expect(tag(await store.markBackgroundCallSent('c1', 'soon', at(2)))).toBe('ok')
+        expect(tag(await store.markBackgroundCallSent('c1', 'nope', at(2)))).toBe('NotFound')
+        expect(tag(await store.removeBackgroundCall('c1', 'late'))).toBe('ok')
+        expect(tag(await store.removeBackgroundCall('c1', 'late'))).toBe('ok')
+        expect(await store.backgroundCalls()).toEqual({
+          ok: true,
+          value: [{ ...call('soon', at(20)), sentAt: at(2) }, other],
+        })
         await close()
       })
 

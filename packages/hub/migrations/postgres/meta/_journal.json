@@ -71,6 +71,13 @@
       "when": 1796557151799,
       "tag": "0009_machine_endpoints",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796557558494,
+      "tag": "0010_background_calls",
+      "breakpoints": true
     }
   ]
 }
