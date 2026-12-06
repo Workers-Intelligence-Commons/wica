@@ -9,6 +9,7 @@ import type {
   MachineTask,
   Pairing,
 } from '../port.ts'
+import { visibilityOfKey } from '../../orgs/port.ts'
 
 const description = (text: string | null): MachineDescription | null =>
   text === null ? null : (JSON.parse(text) as MachineDescription)
@@ -22,10 +23,14 @@ export const toPairing = (row: PairingRow): Pairing => ({
   description: description(row.description),
 })
 
-type MachineRow = Omit<Machine, 'description'> & { description: string | null }
+type MachineRow = Omit<Machine, 'description' | 'visibility'> & {
+  description: string | null
+  visibility: string
+}
 export const toMachine = (row: MachineRow): Machine => ({
   ...row,
   description: description(row.description),
+  visibility: visibilityOfKey(row.visibility),
 })
 
 export const toLocalServer = (row: {

@@ -2,6 +2,8 @@ import { isLocalServers } from '@workers-intelligence-commons/wica-machine/proto
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import { type Context, Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
+import { checkPlacement, type Viewer, type Visibility } from '../orgs/port.ts'
+import type { Result } from '../result.ts'
 import { pairings } from './pairing.ts'
 import type {
   LinkHost,
@@ -68,6 +70,22 @@ export type MachinesRoutesOptions = {
    */
   readonly endpoints?: { readonly allow: (url: URL) => boolean }
   readonly newId?: () => string
+  /**
+   * The person as the rights see them, to check that they share a machine only with an
+   * organization they belong to; absent, a machine is shared with nobody but the instance.
+   */
+  readonly viewer?: (
+    personId: string,
+  ) => Promise<Result<Viewer, { readonly _tag: string; readonly cause?: unknown }>>
+}
+
+/** A visibility of a request's body, or `null`. */
+function readVisibility(value: unknown): Visibility | null {
+  if (!isObject(value)) return null
+  if (value.level === 'private' || value.level === 'instance') return { level: value.level }
+  if (value.level === 'organization' && typeof value.organizationId === 'string')
+    return { level: 'organization', organizationId: value.organizationId }
+  return null
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -231,9 +249,35 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
           online: await online(m.id),
           lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
           description: m.description,
+          visibility: m.visibility,
         })),
       ),
     })
+  })
+
+  // Sharing a machine lets the agents of others run on it (ADR 0004): with the members of one of
+  // its person's organizations, or with everyone on the instance.
+  app.put('/:id/visibility', async (c) => {
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
+    const visibility = readVisibility(await body(c))
+    if (visibility === null) return c.json({ error: 'InvalidRequest' }, 400)
+    const viewer = options.viewer
+      ? await options.viewer(owner)
+      : ({
+          ok: true,
+          value: { personId: owner, instanceAdmin: false, organizations: new Map() },
+        } as const)
+    if (!viewer.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    const placed = checkPlacement(viewer.value, {
+      owner: { kind: 'person', personId: owner },
+      visibility,
+    })
+    if (!placed.ok) return c.json({ error: placed.failure._tag }, 403)
+    const set = await store.setMachineVisibility(owner, c.req.param('id'), visibility)
+    if (!set.ok)
+      return c.json({ error: set.failure._tag }, set.failure._tag === 'NotFound' ? 404 : 503)
+    return c.json({ id: set.value.id, visibility: set.value.visibility })
   })
 
   app.get('/endpoints', async (c) => {

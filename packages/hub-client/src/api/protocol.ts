@@ -256,6 +256,8 @@ export type MachineView = {
     readonly hostname: string
     readonly programs: readonly string[]
   } | null
+  /** Whose agents may use it besides the person's: nobody, an organization's, or everyone. */
+  readonly visibility: VisibilityView
 }
 
 /** Who a resource belongs to (ADR 0004). */
@@ -493,6 +495,8 @@ export const apiPaths = {
   oauthRequest: (requestId: string) => `/oauth/requests/${segment(requestId)}`,
   machines: () => '/machines',
   machine: (machineId: string) => `/machines/${segment(machineId)}`,
+  /** Shares a machine with an organization of its person or with the instance, or with nobody. */
+  machineVisibility: (machineId: string) => `/machines/${segment(machineId)}/visibility`,
   approvePairing: () => '/machines/pairings/approve',
   stream: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}`,
   socket: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}/socket`,

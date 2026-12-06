@@ -84,6 +84,7 @@ const now = () => new Date()
 
 const store = {
   machines: async () => ok([]),
+  machinesFor: async () => ok([]),
   endpoints: async () => ok([]),
 } as unknown as MachineStore
 

@@ -4,6 +4,7 @@
 
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '@workers-intelligence-commons/wica-machine/protocol'
+import type { Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import type {
   CallFailure,
@@ -114,7 +115,7 @@ export type MachinesMcpContext = {
    * absent, it uses every machine and endpoint of `owner`. One it may not use looks unknown.
    */
   readonly mayUse?: (
-    machine: Pick<Machine, 'id' | 'owner'>,
+    machine: Pick<Machine, 'id' | 'owner' | 'visibility'>,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
 }
 
@@ -136,7 +137,7 @@ export async function useRefused(
   if (!context.mayUse) return null
   const found = await deps.calls.find(context.owner, machine)
   if (!found.ok) return failed(found.failure)
-  const allowed = await context.mayUse({ id: found.value.id, owner: context.owner })
+  const allowed = await context.mayUse(found.value)
   if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
   return allowed.value ? null : failed({ _tag: 'UnknownMachine', machine })
 }
@@ -161,15 +162,23 @@ export async function callMachinesTool(
 ): Promise<ToolResult> {
   const { name, input, signal, beforeSend } = call
   if (name === 'list_machines') {
-    const machines = await deps.store.machines(context.owner)
-    if (!machines.ok) return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause })
+    const machines = await deps.calls.reachable(context.owner)
+    if (!machines.ok) return failed(machines.failure)
     const endpoints = await deps.store.endpoints(context.owner)
     if (!endpoints.ok) return failed({ _tag: 'StorageUnavailable', cause: endpoints.failure.cause })
-    const usable = async <T extends { readonly id: string }>(targets: readonly T[]) => {
+    const usable = async <
+      T extends { readonly id: string; readonly owner: string; readonly visibility?: Visibility },
+    >(
+      targets: readonly T[],
+    ) => {
       const kept: T[] = []
       for (const target of targets) {
         const allowed = context.mayUse
-          ? await context.mayUse({ id: target.id, owner: context.owner })
+          ? await context.mayUse({
+              id: target.id,
+              owner: target.owner,
+              visibility: target.visibility ?? { level: 'private' },
+            })
           : { ok: true as const, value: true }
         if (!allowed.ok) return allowed
         if (allowed.value) kept.push(target)

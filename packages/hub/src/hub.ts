@@ -138,7 +138,16 @@ export function createHub({
     const person =
       machines.person ??
       (async (c: Context) => machineManager(authenticator, authorization, c.req.raw))
-    app.route('/machines', machinesRoutes({ ...machines, person, store: ports.machines, now }))
+    app.route(
+      '/machines',
+      machinesRoutes({
+        ...machines,
+        person,
+        store: ports.machines,
+        now,
+        viewer: (personId) => ports.orgs.viewer(personId),
+      }),
+    )
   }
   // Administration reaches the hub's own storage, so it is served here even where each person's
   // agents live apart.

@@ -12,6 +12,28 @@ export type Visibility =
   | { readonly level: 'organization'; readonly organizationId: string }
   | { readonly level: 'instance' }
 
+/**
+ * A visibility as one text, as storage keeps it, so that one comparison finds what an audience
+ * may see: `private`, `instance` or `organization:<id>`.
+ */
+export const visibilityKey = (visibility: Visibility): string =>
+  visibility.level === 'organization'
+    ? `organization:${visibility.organizationId}`
+    : visibility.level
+
+/** The visibility a key of `visibilityKey` names. */
+export function visibilityOfKey(key: string): Visibility {
+  if (key.startsWith('organization:'))
+    return { level: 'organization', organizationId: key.slice('organization:'.length) }
+  return key === 'instance' ? { level: 'instance' } : { level: 'private' }
+}
+
+/** The visibility keys of what a person sees through their organizations and the instance. */
+export const visibleKeys = (organizationIds: readonly string[]): string[] => [
+  'instance',
+  ...organizationIds.map((id) => `organization:${id}`),
+]
+
 /** Where a resource sits: its owner and its visibility. */
 export type Placement = { readonly owner: Owner; readonly visibility: Visibility }
 

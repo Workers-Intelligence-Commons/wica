@@ -2,7 +2,13 @@
 // the same names and kinds of values. An owner and a visibility are kept as one key each, so one
 // unique index holds a name per owner and one comparison finds what an audience may see.
 
-import type { Owner, Placement, Visibility } from '../../orgs/port.ts'
+import {
+  type Owner,
+  type Placement,
+  visibilityKey,
+  visibilityOfKey,
+  visibleKeys,
+} from '../../orgs/port.ts'
 import type {
   Audience,
   Connector,
@@ -18,11 +24,6 @@ export const ownerKey = (owner: Owner): string =>
       ? `organization:${owner.organizationId}`
       : 'instance'
 
-export const visibilityKey = (visibility: Visibility): string =>
-  visibility.level === 'organization'
-    ? `organization:${visibility.organizationId}`
-    : visibility.level
-
 const after = (key: string, prefix: string) => key.slice(prefix.length)
 
 function ownerOf(key: string): Owner {
@@ -30,12 +31,6 @@ function ownerOf(key: string): Owner {
   if (key.startsWith('organization:'))
     return { kind: 'organization', organizationId: after(key, 'organization:') }
   return { kind: 'instance' }
-}
-
-function visibilityOf(key: string): Visibility {
-  if (key.startsWith('organization:'))
-    return { level: 'organization', organizationId: after(key, 'organization:') }
-  return key === 'instance' ? { level: 'instance' } : { level: 'private' }
 }
 
 /** The owner keys and visibility keys an audience reaches. */
@@ -46,7 +41,7 @@ export function audienceKeys(audience: Audience): {
   const organizations = audience.organizationIds.map((id) => `organization:${id}`)
   return {
     owners: [`person:${audience.personId}`, ...organizations],
-    visibilities: ['instance', ...organizations],
+    visibilities: visibleKeys(audience.organizationIds),
   }
 }
 
@@ -69,7 +64,7 @@ export const toConnector = (row: ConnectorRow): Connector => ({
   id: row.id,
   name: row.name,
   url: row.url,
-  placement: { owner: ownerOf(row.ownerKey), visibility: visibilityOf(row.visibilityKey) },
+  placement: { owner: ownerOf(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
   auth: row.auth,
   status: row.status,
   client:

@@ -1,4 +1,5 @@
-import { and, asc, eq, gt, isNull, lt, ne, or } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lt, ne, or } from 'drizzle-orm'
+import { visibilityKey, visibleKeys } from '../../../orgs/port.ts'
 import { fail, ok } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
 import type { MachineStore } from '../../port.ts'
@@ -117,6 +118,35 @@ export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
           .where(eq(machines.owner, owner))
           .orderBy(asc(machines.name), asc(machines.id))
         return ok(rows.map(toMachine))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async machinesFor(personId, organizationIds) {
+      try {
+        const rows = await db
+          .select()
+          .from(machines)
+          .where(
+            or(
+              eq(machines.owner, personId),
+              inArray(machines.visibility, visibleKeys(organizationIds)),
+            ),
+          )
+          .orderBy(asc(machines.name), asc(machines.id))
+        return ok(rows.map(toMachine))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async setMachineVisibility(owner, id, visibility) {
+      try {
+        const [row] = await db
+          .update(machines)
+          .set({ visibility: visibilityKey(visibility) })
+          .where(and(eq(machines.owner, owner), eq(machines.id, id)))
+          .returning()
+        return row ? ok(toMachine(row)) : fail({ _tag: 'NotFound' })
       } catch (cause) {
         return unavailable(cause)
       }

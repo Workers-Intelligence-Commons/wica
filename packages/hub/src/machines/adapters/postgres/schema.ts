@@ -33,8 +33,10 @@ export const machines = pgTable(
     createdAt: at('created_at').notNull(),
     lastSeenAt: at('last_seen_at'),
     bootId: text('boot_id'),
+    /** A visibility key of the orgs' port: `private`, `instance` or `organization:<id>`. */
+    visibility: text('visibility').notNull().default('private'),
   },
-  (t) => [index('machines_owner').on(t.owner)],
+  (t) => [index('machines_owner').on(t.owner), index('machines_visibility').on(t.visibility)],
 )
 
 export const machineLocalServers = pgTable(

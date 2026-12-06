@@ -84,6 +84,7 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
           createdAt: at(5),
           lastSeenAt: null,
           bootId: null,
+          visibility: { level: 'private' } as const,
         }
         expect(approved).toEqual({
           ok: true,
@@ -168,6 +169,56 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
         expect(tag(await store.removeMachine('bob', 'm1'))).toBe('NotFound')
         expect(tag(await store.removeMachine('ada', 'm1'))).toBe('ok')
         expect(await store.machine('m1')).toEqual({ ok: true, value: null })
+        await close()
+      })
+
+      test('shares a machine with an organization or the instance, and finds what a person reaches', async () => {
+        const { store, close } = await open()
+        for (const [i, owner, machineName] of [
+          [1, 'ada', 'server'],
+          [2, 'ada', 'laptop'],
+          [3, 'bob', 'desktop'],
+          [4, 'carl', 'rig'],
+        ] as const) {
+          await store.createPairing(
+            pairing({ id: `p${i}`, code: `CODE-000${i}`, name: machineName }),
+          )
+          await store.approvePairing({
+            code: `CODE-000${i}`,
+            owner,
+            machineId: `m${i}`,
+            now: at(5),
+          })
+        }
+        const names = (found: Awaited<ReturnType<typeof store.machinesFor>>) =>
+          found.ok ? found.value.map((m) => m.name) : found
+        expect(names(await store.machinesFor('bob', ['acme']))).toEqual(['desktop'])
+        const shared = await store.setMachineVisibility('ada', 'm1', {
+          level: 'organization',
+          organizationId: 'acme',
+        })
+        expect(shared).toMatchObject({
+          ok: true,
+          value: { id: 'm1', visibility: { level: 'organization', organizationId: 'acme' } },
+        })
+        await store.setMachineVisibility('carl', 'm4', { level: 'instance' })
+        // Only its person shares a machine.
+        expect(tag(await store.setMachineVisibility('bob', 'm2', { level: 'instance' }))).toBe(
+          'NotFound',
+        )
+        expect(names(await store.machinesFor('bob', ['acme']))).toEqual([
+          'desktop',
+          'rig',
+          'server',
+        ])
+        expect(names(await store.machinesFor('bob', ['other']))).toEqual(['desktop', 'rig'])
+        expect(names(await store.machinesFor('ada', []))).toEqual(['laptop', 'rig', 'server'])
+        expect(await store.machine('m1')).toMatchObject({
+          ok: true,
+          value: { visibility: { level: 'organization', organizationId: 'acme' } },
+        })
+        await store.setMachineVisibility('ada', 'm1', { level: 'private' })
+        expect(names(await store.machinesFor('bob', ['acme']))).toEqual(['desktop', 'rig'])
         await close()
       })
 

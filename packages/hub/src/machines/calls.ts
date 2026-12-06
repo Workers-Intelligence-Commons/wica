@@ -40,6 +40,13 @@ export function machineCalls(deps: {
   readonly store: MachineStore
   readonly links: MachineLinks
   readonly now: () => Date
+  /**
+   * The organizations of a person, whose shared machines they reach; absent, a person reaches
+   * their own machines and those shared with the instance.
+   */
+  readonly organizationsOf?: (
+    personId: string,
+  ) => Promise<Result<readonly string[], { readonly _tag: string; readonly cause: unknown }>>
 }): MachineCalls {
   const { store, links, now } = deps
   /**
@@ -67,23 +74,49 @@ export function machineCalls(deps: {
       await pause(Math.min(ONLINE_POLL_MS, left), call.signal)
     }
   }
+  const reachable: MachineCalls['reachable'] = async (owner) => {
+    const organizations = deps.organizationsOf ? await deps.organizationsOf(owner) : ok([])
+    if (!organizations.ok)
+      return fail({ _tag: 'StorageUnavailable', cause: organizations.failure.cause })
+    const found = await store.machinesFor(owner, organizations.value)
+    if (!found.ok) return fail({ _tag: 'StorageUnavailable', cause: found.failure.cause })
+    // The person's own machines come first, so their name wins over a shared one's.
+    return ok([
+      ...found.value.filter((m) => m.owner === owner),
+      ...found.value.filter((m) => m.owner !== owner),
+    ])
+  }
   const find: MachineCalls['find'] = async (owner, machine) => {
-    const owned = await store.machines(owner)
-    if (!owned.ok) return fail({ _tag: 'StorageUnavailable', cause: owned.failure.cause })
+    const machines = await reachable(owner)
+    if (!machines.ok) return machines
     const paired =
-      owned.value.find((m) => m.id === machine) ?? owned.value.find((m) => m.name === machine)
-    if (paired) return ok({ id: paired.id, name: paired.name, kind: 'machine' })
+      machines.value.find((m) => m.id === machine) ?? machines.value.find((m) => m.name === machine)
+    if (paired)
+      return ok({
+        id: paired.id,
+        name: paired.name,
+        kind: 'machine',
+        owner: paired.owner,
+        visibility: paired.visibility,
+      })
     const registered = await store.endpoints(owner)
     if (!registered.ok) return fail({ _tag: 'StorageUnavailable', cause: registered.failure.cause })
     const endpoint =
       registered.value.find((e) => e.id === machine) ??
       registered.value.find((e) => e.name === machine)
     return endpoint
-      ? ok({ id: endpoint.id, name: endpoint.name, kind: 'endpoint' })
+      ? ok({
+          id: endpoint.id,
+          name: endpoint.name,
+          kind: 'endpoint',
+          owner,
+          visibility: { level: 'private' },
+        })
       : fail({ _tag: 'UnknownMachine', machine })
   }
   return {
     find,
+    reachable,
     async call(call) {
       const target = await find(call.owner, call.machine)
       if (!target.ok) return target

@@ -351,3 +351,78 @@ test('a background call on an offline machine reaches it after the hub restarted
   expect(requests.at(-1)).toContain('built')
   close()
 })
+
+test("a machine shared with an organization reaches its members' agents, not its viewers'", async () => {
+  const links = inProcessLinks()
+  const received: string[] = []
+  links.attach({
+    machineId: 'm1',
+    owner: 'ada',
+    async call(_tool, input) {
+      received.push(String(input.command))
+      return { content: [{ type: 'text', text: 'ran' }] }
+    },
+    pushLocalServers: () => undefined,
+    close: () => undefined,
+  })
+  // Each message makes the agent run a command on the laptop, named as its person would.
+  const outcomes = new Map<string, string>()
+  const model = scriptedModel((request) => {
+    const last = request.view.at(-1)
+    if (last?.kind === 'message')
+      return callTool(`c${request.view.length}`, 'machines__run_command', {
+        machine: 'laptop',
+        command: `echo ${request.conversationId}`,
+      })
+    if (last !== undefined) outcomes.set(request.conversationId, JSON.stringify(last))
+    return reply('Done.')
+  })
+  const hub = await assembled('none', { machines: { links }, defaultModel: model })
+  const { orgs, machines } = hub.ports
+  const t0 = new Date()
+  await machines.createPairing({
+    id: 'p1',
+    code: 'AAAA-BBBB',
+    secretHash: 'h',
+    name: 'laptop',
+    suite: 's',
+    publicKey: 'k',
+    description: null,
+    callback: null,
+    createdAt: t0,
+    expiresAt: new Date(t0.getTime() + 60_000),
+    machineId: null,
+  })
+  await machines.approvePairing({ code: 'AAAA-BBBB', owner: 'ada', machineId: 'm1', now: t0 })
+  await orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: t0 })
+  await orgs.setMember('acme', { personId: 'ada', role: 'member' })
+  await orgs.setMember('acme', { personId: 'bob', role: 'member' })
+  await orgs.setMember('acme', { personId: 'carl', role: 'viewer' })
+  const run = async (person: string) => {
+    await hub.agents.setPermissionRules(person, [{ tool: 'machines__*', answer: 'allow' }])
+    const agent = await hub.agents.create(person, { name: 'Hands' })
+    if (!agent.ok) throw new Error('no agent')
+    await hub.agents.send(person, agent.value.id, say('Run it.'))
+    await hub.settle()
+    return agent.value.id
+  }
+
+  const bobBefore = await run('bob')
+  expect(received).toEqual([])
+  expect(outcomes.get(bobBefore)).toContain('laptop')
+
+  await machines.setMachineVisibility('ada', 'm1', {
+    level: 'organization',
+    organizationId: 'acme',
+  })
+  const bob = await run('bob')
+  const carl = await run('carl')
+  expect(received).toEqual([`echo ${bob}`])
+  expect(outcomes.get(bob)).toContain('ran')
+  expect(outcomes.get(carl)).not.toContain('ran')
+
+  await machines.setMachineVisibility('ada', 'm1', { level: 'private' })
+  await run('bob')
+  expect(received).toEqual([`echo ${bob}`])
+  await hub.close()
+})

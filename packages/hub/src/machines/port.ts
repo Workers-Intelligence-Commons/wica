@@ -3,6 +3,7 @@ import type {
   MachineDescription,
 } from '@workers-intelligence-commons/wica-machine/protocol'
 import type { Resource } from '../authz/port.ts'
+import type { Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
 export type { LocalServerConfig, MachineDescription }
@@ -22,16 +23,26 @@ export type Machine = {
   readonly lastSeenAt: Date | null
   /** The start of the machine the hub saw last; its processes belong to it. */
   readonly bootId: string | null
+  /**
+   * Who else's agents may use it besides its person's (ADR 0004): nobody, the members of one of
+   * the person's organizations, or everyone on the instance.
+   */
+  readonly visibility: Visibility
 }
 
-/** A machine as the authorization sees it (ADR 0004): its person's, visible to them alone. */
-export function machineResource(machine: Pick<Machine, 'id' | 'owner'>): Resource {
+/**
+ * A machine as the authorization sees it (ADR 0004): its person's, shared as its visibility says.
+ * An endpoint, which has no visibility, is its person's alone.
+ */
+export function machineResource(
+  machine: Pick<Machine, 'id' | 'owner'> & { readonly visibility?: Visibility },
+): Resource {
   return {
     kind: 'machine',
     id: machine.id,
     placement: {
       owner: { kind: 'person', personId: machine.owner },
-      visibility: { level: 'private' },
+      visibility: machine.visibility ?? { level: 'private' },
     },
   }
 }
@@ -123,6 +134,21 @@ export interface MachineStore {
   machine(id: string): Promise<Result<Machine | null, StorageUnavailable>>
   /** The machines of `owner`, by name. */
   machines(owner: string): Promise<Result<Machine[], StorageUnavailable>>
+  /**
+   * The machines `personId` may reach by their placement: theirs, and those shared with one of
+   * `organizationIds` or with the instance, by name. Whether they may use one is the
+   * authorization's decision.
+   */
+  machinesFor(
+    personId: string,
+    organizationIds: readonly string[],
+  ): Promise<Result<Machine[], StorageUnavailable>>
+  /** Shares the machine of `owner` as `visibility`, and answers it. */
+  setMachineVisibility(
+    owner: string,
+    id: string,
+    visibility: Visibility,
+  ): Promise<Result<Machine, StorageUnavailable | NotFound>>
   /** Removes the machine of `owner`, with its tasks. */
   removeMachine(owner: string, id: string): Promise<Result<void, StorageUnavailable | NotFound>>
   /** Moves the machine to a new key, only while its key is still `from`. */
@@ -260,14 +286,20 @@ export type MachineTarget = {
   readonly id: string
   readonly name: string
   readonly kind: 'machine' | 'endpoint'
+  /** The person who paired the machine or registered the endpoint. */
+  readonly owner: string
+  /** Who else may use a paired machine; an endpoint is its person's alone. */
+  readonly visibility: Visibility
 }
 
 export type MachineCalls = {
   /**
-   * The person's machine or endpoint named by `machine`, by identifier first, then by name, a
-   * paired machine before an endpoint.
+   * The machine or endpoint named by `machine` that `owner` reaches, by identifier first, then by
+   * name: their own paired machine, then one shared with them, then their endpoint.
    */
   find(owner: string, machine: string): Promise<Result<MachineTarget, CallFailure>>
+  /** The paired machines `owner` reaches: theirs, then those shared with them, by name. */
+  reachable(owner: string): Promise<Result<Machine[], CallFailure>>
   call(call: MachineCall): Promise<Result<ToolResult, CallFailure>>
 }
 

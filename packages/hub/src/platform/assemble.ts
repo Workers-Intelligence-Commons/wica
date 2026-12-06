@@ -168,7 +168,18 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
 
   const machines = options.machines
   const calls = machines
-    ? machineCalls({ store: ports.machines, links: machines.links, now })
+    ? machineCalls({
+        store: ports.machines,
+        links: machines.links,
+        now,
+        // A person reaches the machines shared with their organizations.
+        organizationsOf: async (personId) => {
+          const viewer = await ports.orgs.viewer(personId)
+          return viewer.ok
+            ? { ok: true, value: [...viewer.value.organizations.keys()] }
+            : { ok: false, failure: { _tag: 'StorageUnavailable', cause: viewer.failure } }
+        },
+      })
     : null
   const { authorization } = ports
   /** Names this process when it holds an agent or a background call. */

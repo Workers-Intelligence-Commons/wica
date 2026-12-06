@@ -15,6 +15,7 @@ import m0009 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0009
 import m0010 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0010_background_calls.sql'
 import m0011 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0011_connectors.sql'
 import m0012 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0012_call_holds_and_sign_in_servers.sql'
+import m0013 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0013_machine_visibility.sql'
 
 export const migrations = {
   journal,
@@ -32,5 +33,6 @@ export const migrations = {
     m0010,
     m0011,
     m0012,
+    m0013,
   },
 }

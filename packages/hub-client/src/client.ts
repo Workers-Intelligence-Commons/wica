@@ -40,6 +40,7 @@ import {
   type TimerBody,
   type TimerView,
   type ToolAnswerBody,
+  type VisibilityView,
 } from './api/protocol.ts'
 import { fail, ok, type Result } from './result.ts'
 import { streamCollectionOptions } from './sync/collection.ts'
@@ -294,6 +295,12 @@ export function createHubClient(options: HubClientOptions) {
     machines: () => call<{ machines: MachineView[] }>('GET', apiPaths.machines()),
     removeMachine: (machineId: string) =>
       call('DELETE', apiPaths.machine(machineId), undefined, none),
+    setMachineVisibility: (machineId: string, visibility: VisibilityView) =>
+      call<{ id: string; visibility: VisibilityView }>(
+        'PUT',
+        apiPaths.machineVisibility(machineId),
+        visibility,
+      ),
     /** Approves the pairing a machine showed with `code`. */
     approvePairing: (code: string) =>
       call<{ machine: { id: string; name: string }; redirect: string | null }>(
