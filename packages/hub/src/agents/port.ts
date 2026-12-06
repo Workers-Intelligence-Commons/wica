@@ -465,6 +465,16 @@ export interface Agents {
     callId: string,
     answer: AskUserAnswer,
   ): Promise<Result<void, AgentFailure>>
+  /**
+   * The person's answer to a question a tool asked while it ran, such as an MCP server's
+   * (MCP elicitation): the call runs again with it.
+   */
+  answerTool(
+    personId: string,
+    agentId: string,
+    callId: string,
+    answer: unknown,
+  ): Promise<Result<void, AgentFailure>>
   /** The stop button: interrupts the agent's work. */
   interrupt(personId: string, agentId: string): Promise<Result<void, AgentFailure>>
   /** Goes on with unfinished work, after a failed model call or a paused turn. */

@@ -12,7 +12,8 @@ import { budgetPath } from '../agents/runner.ts'
 import type { AuthPages } from '../auth/pages.ts'
 import type { AuthMode } from '../auth/routes.ts'
 import type { Consents } from '../consent/port.ts'
-import { createHub, type HubPorts, type MachinesOptions } from '../hub.ts'
+import { connectorTools } from '../connectors/tools.ts'
+import { type ConnectorsOptions, createHub, type HubPorts, type MachinesOptions } from '../hub.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
 import { machineCalls } from '../machines/calls.ts'
 import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
@@ -83,7 +84,9 @@ export type AssembleHubOptions = {
      */
     readonly owner?: string
   }
-  /** The person's other tools, such as Connectors. */
+  /** How the hub reaches the Connectors people add, whose tools the agents use. */
+  readonly connectors?: ConnectorsOptions
+  /** The person's other tools, each used as a whole. */
   readonly toolSources?: (agent: Agent) => readonly ToolsPort[]
   readonly channels?: readonly NotificationChannel[]
   readonly embeddings?: Embeddings
@@ -103,6 +106,8 @@ export type AssembledHub = {
   readonly app: Hono
   /** The agents, whose `tick` the platform calls when their next timer is due. */
   readonly agents: Agents & { readonly drain: (agentId: string) => Promise<void> }
+  /** Closes the connections the agents hold to their Connectors. */
+  readonly close: () => Promise<void>
 }
 
 const randomId = () => crypto.randomUUID()
@@ -188,12 +193,31 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
           },
         })
       : null
+  // One MCP client per Connector and agent, each Connector gated on its own placement; a server's
+  // notification wakes the agent.
+  const connectors = connectorTools({
+    store: ports.connectors,
+    authorization,
+    organizationsOf: async (personId) => {
+      const viewer = await ports.orgs.viewer(personId)
+      return viewer.ok ? { ok: true, value: [...viewer.value.organizations.keys()] } : viewer
+    },
+    ...(options.secrets ? { secrets: options.secrets } : {}),
+    notify: async (agentId, server, body, notificationId) =>
+      late.agents?.mcpNotification(agentId, server, body, notificationId),
+    now,
+    ...(options.connectors?.fetch ? { fetch: options.connectors.fetch } : {}),
+    newId,
+  })
   const toolSources = (agent: Agent): readonly ToolsPort[] => {
     const space = { kind: 'person', id: agent.owner } as const
-    // The other sources are the person's Connectors, used as a whole.
-    const others = (options.toolSources?.(agent) ?? []).map((tools) =>
-      toolsFor(authorization, agent, 'connector.use', space, tools),
-    )
+    const others = [
+      connectors.forAgent(agent),
+      // Any other source is used as a whole, as one Connector of the person.
+      ...(options.toolSources?.(agent) ?? []).map((tools) =>
+        toolsFor(authorization, agent, 'connector.use', space, tools),
+      ),
+    ]
     if (!machines || !calls || !backgroundCalls) return others
     const tools = machinesTools(
       {
@@ -279,9 +303,10 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),
+    ...(options.connectors ? { connectors: options.connectors } : {}),
     ...(options.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: options.guestDailyMessages }),
   })
-  return { app, agents: runtime.agents }
+  return { app, agents: runtime.agents, close: () => connectors.close() }
 }

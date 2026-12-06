@@ -1,8 +1,9 @@
 // The person's settings, one section at a time, each at its own address.
 
-import { Button, Notice } from '@workers-intelligence-commons/components'
+import { Button } from '@workers-intelligence-commons/components'
 import { Link } from '../Link.tsx'
 import type { SettingsSection } from '../navigation.ts'
+import { Connectors } from '../settings/Connectors.tsx'
 import { Contributor } from '../settings/Contributor.tsx'
 import { Machines } from '../settings/Machines.tsx'
 import { Notifications } from '../settings/Notifications.tsx'
@@ -70,17 +71,7 @@ function Section(props: {
         </div>
       )
     case 'connectors':
-      return (
-        <div className="settings-section">
-          <p>
-            Connectors are remote MCP servers you connect, such as Notion, whose tools your agents
-            use.
-          </p>
-          <Notice title="Not on this hub yet">
-            <p>This hub does not manage Connectors yet.</p>
-          </Notice>
-        </div>
-      )
+      return <Connectors />
     case 'machines':
       return <Machines />
     case 'secrets':

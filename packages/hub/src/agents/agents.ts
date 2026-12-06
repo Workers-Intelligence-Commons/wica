@@ -314,6 +314,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
         input: { type: 'tool_outcome', callId, output: answerParts(answer) },
       })
     },
+    async answerTool(personId, agentId, callId, answer) {
+      const agent = await owned(personId, agentId)
+      if (!agent.ok) return agent
+      return wakeAgent(agent.value, {
+        source: { kind: 'person' },
+        input: { type: 'tool_answer', callId, answer },
+      })
+    },
     async interrupt(personId, agentId) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent

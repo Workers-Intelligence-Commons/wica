@@ -14,6 +14,7 @@ import type {
   ReasoningLevel,
   SendBody,
   TimerBody,
+  ToolAnswerBody,
 } from '@workers-intelligence-commons/wica-hub-client/api'
 
 import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
@@ -130,6 +131,27 @@ const isAnswer = (value: unknown): boolean => {
 export function readAnswer(body: unknown): AnswerBody | null {
   if (!isRecord(body) || typeof body.callId !== 'string' || !isAnswer(body.answer)) return null
   return { callId: body.callId, answer: body.answer as AnswerBody['answer'] }
+}
+
+const isFieldValue = (value: unknown) =>
+  (typeof value === 'string' && isText(value)) ||
+  typeof value === 'boolean' ||
+  (typeof value === 'number' && Number.isFinite(value)) ||
+  (Array.isArray(value) && value.every((v) => typeof v === 'string' && isText(v)))
+
+/** One answer to an MCP server's request: accepted with a flat form's content, declined or dismissed. */
+const isToolAnswerEntry = (value: unknown) =>
+  isRecord(value) &&
+  (value.action === 'decline' ||
+    value.action === 'cancel' ||
+    (value.action === 'accept' &&
+      (value.content === undefined ||
+        (isRecord(value.content) && Object.values(value.content).every(isFieldValue)))))
+
+export function readToolAnswer(body: unknown): ToolAnswerBody | null {
+  if (!isRecord(body) || typeof body.callId !== 'string' || !isRecord(body.answer)) return null
+  if (!Object.values(body.answer).every(isToolAnswerEntry)) return null
+  return { callId: body.callId, answer: body.answer as ToolAnswerBody['answer'] }
 }
 
 const isNumber = (value: unknown) => typeof value === 'number' && Number.isFinite(value)

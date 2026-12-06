@@ -1,7 +1,8 @@
-// What an agent asks the person: to allow a call, or to answer an `ask_user` question in one of
-// its five forms. The answer leaves through the callback; the journal then shows it settled.
+// What an agent asks the person: to allow a call, to answer an `ask_user` question in one of its
+// five forms, or to answer the question an MCP server asked while its tool ran. The answer leaves through the callback; the journal then shows it settled.
 
 import type { AskUserAnswer, AskUserInput } from '@workers-intelligence-commons/question-tools'
+import type { ToolAnswerBody } from '@workers-intelligence-commons/wica-hub-client'
 import {
   Button,
   Checkbox,
@@ -11,6 +12,7 @@ import {
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import type { ServerQuestion } from './view.ts'
 
 /** Runs an answer while its buttons wait. */
 function useBusy() {
@@ -239,4 +241,127 @@ export function AskUser(props: {
         </Sheet>
       )
   }
+}
+
+/** The answers to a server's question, one per request, as the hub takes them. */
+export type ServerAnswers = ToolAnswerBody['answer']
+
+type FieldSchema = {
+  readonly type?: string
+  readonly title?: string
+  readonly description?: string
+  readonly enum?: readonly string[]
+}
+
+/** The fields of a form request's schema, which MCP keeps flat: one value per property. */
+function fieldsOf(schema: Record<string, unknown>): [string, FieldSchema][] {
+  const properties = schema['properties']
+  if (typeof properties !== 'object' || properties === null) return []
+  return Object.entries(properties as Record<string, FieldSchema>)
+}
+
+/**
+ * A question an MCP server asked while one of its tools ran: a form to fill, or a page of the
+ * server to open, for each of its requests. The person sends, declines or dismisses it whole.
+ */
+export function ServerQuestionSheet(props: {
+  readonly question: ServerQuestion
+  readonly onAnswer: (answers: ServerAnswers) => Promise<unknown>
+}) {
+  const { question } = props
+  const [busy, run] = useBusy()
+  const [values, setValues] = useState<Record<string, Record<string, string | number | boolean>>>(
+    {},
+  )
+  const requests = Object.entries(question.requests)
+  const all = (action: 'decline' | 'cancel'): ServerAnswers =>
+    Object.fromEntries(requests.map(([key]) => [key, { action }]))
+  const set = (key: string, name: string, value: string | number | boolean) =>
+    setValues((v) => ({ ...v, [key]: { ...v[key], [name]: value } }))
+  return (
+    <Sheet
+      from={`${question.server} asks`}
+      question={requests.map(([, r]) => r.message).join('\n') || `${question.tool} needs you`}
+      onSubmit={(e) => {
+        e.preventDefault()
+        void run(() =>
+          props.onAnswer(
+            Object.fromEntries(
+              requests.map(([key, r]) => [
+                key,
+                r.mode === 'form'
+                  ? { action: 'accept', content: values[key] ?? {} }
+                  : { action: 'accept' },
+              ]),
+            ),
+          ),
+        )
+      }}
+      actions={
+        <>
+          <Button type="submit" variant="primary" disabled={busy}>
+            Send
+          </Button>
+          <Button disabled={busy} onClick={() => void run(() => props.onAnswer(all('decline')))}>
+            Decline
+          </Button>
+          <Button disabled={busy} onClick={() => void run(() => props.onAnswer(all('cancel')))}>
+            Dismiss
+          </Button>
+        </>
+      }
+    >
+      {requests.map(([key, request]) =>
+        request.mode === 'url' ? (
+          <p key={key}>
+            <a href={request.url} target="_blank" rel="noreferrer">
+              Open {new URL(request.url).host}
+            </a>
+            , then send once done there.
+          </p>
+        ) : (
+          fieldsOf(request.schema).map(([name, field]) => {
+            const label = field.title ?? name
+            const value = values[key]?.[name]
+            if (field.type === 'boolean')
+              return (
+                <Checkbox
+                  key={`${key}.${name}`}
+                  label={label}
+                  hint={field.description}
+                  checked={value === true}
+                  onChange={(e) => set(key, name, e.target.checked)}
+                />
+              )
+            if (field.enum)
+              return (
+                <Select
+                  key={`${key}.${name}`}
+                  label={label}
+                  hint={field.description}
+                  value={String(value ?? '')}
+                  onChange={(e) => set(key, name, e.target.value)}
+                >
+                  <option value="" />
+                  {field.enum.map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
+                </Select>
+              )
+            const numeric = field.type === 'number' || field.type === 'integer'
+            return (
+              <TextInput
+                key={`${key}.${name}`}
+                label={label}
+                hint={field.description}
+                type={numeric ? 'number' : 'text'}
+                value={String(value ?? '')}
+                onChange={(e) => set(key, name, numeric ? Number(e.target.value) : e.target.value)}
+              />
+            )
+          })
+        ),
+      )}
+    </Sheet>
+  )
 }

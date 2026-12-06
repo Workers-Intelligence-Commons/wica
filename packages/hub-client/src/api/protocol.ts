@@ -27,6 +27,10 @@ export const API_PREFIX = '/api'
  * - `UnknownOrganization` (404) and `OrganizationExists` (409): an administration route named an
  *   organization that does not exist, or created one whose id is taken;
  * - `DailyLimitReached` (429): a guest sent its messages of the day;
+ * - `UnknownConnector` (404): no such Connector, or not one the person may see;
+ * - `NameTaken` (409): the owner already has a Connector of this name;
+ * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
+ *   what the hub cannot follow;
  * - `StorageUnavailable` (503): the hub could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -45,6 +49,9 @@ export type ApiErrorTag =
   | 'UnknownOrganization'
   | 'OrganizationExists'
   | 'DailyLimitReached'
+  | 'UnknownConnector'
+  | 'NameTaken'
+  | 'SignInFailed'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -63,6 +70,9 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownOrganization: 404,
   OrganizationExists: 409,
   DailyLimitReached: 429,
+  UnknownConnector: 404,
+  NameTaken: 409,
+  SignInFailed: 502,
   StorageUnavailable: 503,
 }
 
@@ -202,6 +212,38 @@ export type MachineView = {
   } | null
 }
 
+/** Who a resource belongs to (ADR 0004). */
+export type OwnerView =
+  | { readonly kind: 'person'; readonly id: string }
+  | { readonly kind: 'organization'; readonly id: string }
+  | { readonly kind: 'instance' }
+
+/** Who may use a resource besides its owner. */
+export type VisibilityView =
+  | { readonly level: 'private' }
+  | { readonly level: 'organization'; readonly organizationId: string }
+  | { readonly level: 'instance' }
+
+/**
+ * A remote MCP server a person or an organization connected, whose tools agents use (ADR 0017).
+ * `status` is `sign-in` when the hub holds no credential the server accepts.
+ */
+export type ConnectorView = {
+  readonly id: string
+  /** Prefixes its tools: `<name>__<tool>`. */
+  readonly name: string
+  readonly url: string
+  readonly owner: OwnerView
+  readonly visibility: VisibilityView
+  readonly auth: 'none' | 'key' | 'oauth'
+  readonly status: 'ready' | 'sign-in'
+  /** Whether the person may change it, sign it in or remove it. */
+  readonly manage: boolean
+  /** ISO 8601 dates. */
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
 /** An application that asks to act for the person, as the OAuth consent page shows it. */
 export type OAuthRequestView = {
   readonly client: { readonly id: string; readonly name: string }
@@ -256,6 +298,47 @@ export type ThreadBody = { readonly title: string }
 /** A secret's value, which the hub encrypts and never sends back. */
 export type SecretBody = { readonly value: string }
 
+/**
+ * A new Connector. Its name is lowercase letters, digits and dashes, 32 at most; its address is
+ * the server's Streamable HTTP endpoint. Without an owner it is the person's, and without a
+ * visibility it is private, or visible to its organization when an organization owns it.
+ */
+export type NewConnectorBody = {
+  readonly name: string
+  readonly url: string
+  readonly owner?: OwnerView
+  readonly visibility?: VisibilityView
+}
+
+/** What can change on a Connector. A new address drops the credential the hub held for it. */
+export type ConnectorPatchBody = {
+  readonly name?: string
+  readonly url?: string
+  readonly visibility?: VisibilityView
+}
+
+/** A key the server accepts, sent as `authorization: Bearer <key>`; never sent back. */
+export type ConnectorKeyBody = { readonly value: string }
+
+/**
+ * The answers to a question an MCP server asked while one of its tools ran (MCP elicitation),
+ * one per key of the question's requests.
+ */
+export type ToolAnswerBody = {
+  readonly callId: string
+  readonly answer: Readonly<
+    Record<
+      string,
+      | {
+          readonly action: 'accept'
+          readonly content?: Readonly<Record<string, string | number | boolean | string[]>>
+        }
+      | { readonly action: 'decline' }
+      | { readonly action: 'cancel' }
+    >
+  >
+}
+
 /** Accepts a text of the association, in the version the person read. */
 export type ConsentBody = { readonly version: string }
 
@@ -307,6 +390,7 @@ export const apiPaths = {
   messages: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/messages`,
   decisions: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/decisions`,
   answers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/answers`,
+  toolAnswers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/tool-answers`,
   interrupt: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/interrupt`,
   resume: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/resume`,
   timers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/timers`,
@@ -323,6 +407,17 @@ export const apiPaths = {
   permissions: () => `${API_PREFIX}/settings/permissions`,
   secrets: () => `${API_PREFIX}/settings/secrets`,
   secret: (name: string) => `${API_PREFIX}/settings/secrets/${segment(name)}`,
+  connectors: () => `${API_PREFIX}/connectors`,
+  connector: (connectorId: string) => `${API_PREFIX}/connectors/${segment(connectorId)}`,
+  /** Starts the OAuth sign-in of a Connector; the answer names where the person signs in. */
+  connectorSignIn: (connectorId: string) =>
+    `${API_PREFIX}/connectors/${segment(connectorId)}/sign-in`,
+  connectorKey: (connectorId: string) => `${API_PREFIX}/connectors/${segment(connectorId)}/key`,
+  /** The credential the hub holds for a Connector, which removing signs it out. */
+  connectorCredential: (connectorId: string) =>
+    `${API_PREFIX}/connectors/${segment(connectorId)}/credential`,
+  /** Where an authorization server sends the person back after a Connector's sign-in. */
+  connectorCallback: () => `${API_PREFIX}/connectors/callback`,
   contributor: () => `${API_PREFIX}/settings/contributor`,
   /** The association's texts the person has not accepted in their current version. */
   consents: () => `${API_PREFIX}/settings/consents`,

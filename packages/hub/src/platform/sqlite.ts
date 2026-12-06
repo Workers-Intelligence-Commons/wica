@@ -4,6 +4,7 @@ import { sqliteHealthStore } from '../health/adapters/sqlite/store.ts'
 import { sqliteSecretStore } from '../secrets/adapters/sqlite/store.ts'
 import { sqliteMachineStore } from '../machines/adapters/sqlite/store.ts'
 import type { HubPorts } from '../hub.ts'
+import { sqliteConnectorStore } from '../connectors/adapters/sqlite/store.ts'
 import { type AuthorizationSettings, hubAuthorization } from './authorization.ts'
 import { sqliteOrgStore } from '../orgs/adapters/sqlite/store.ts'
 import { sqliteQuotaStore } from '../quotas/adapters/sqlite/store.ts'
@@ -26,6 +27,7 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
     consent: sqliteConsentStore(db),
     secrets: sqliteSecretStore(db),
     machines: sqliteMachineStore(db),
+    connectors: sqliteConnectorStore(db),
   }
 }
 

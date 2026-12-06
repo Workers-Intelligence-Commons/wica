@@ -13,8 +13,22 @@ import m0007 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0007
 import m0008 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0008_directory_groups.sql'
 import m0009 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0009_machine_endpoints.sql'
 import m0010 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0010_background_calls.sql'
+import m0011 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0011_connectors.sql'
 
 export const migrations = {
   journal,
-  migrations: { m0000, m0001, m0002, m0003, m0004, m0005, m0006, m0007, m0008, m0009, m0010 },
+  migrations: {
+    m0000,
+    m0001,
+    m0002,
+    m0003,
+    m0004,
+    m0005,
+    m0006,
+    m0007,
+    m0008,
+    m0009,
+    m0010,
+    m0011,
+  },
 }
