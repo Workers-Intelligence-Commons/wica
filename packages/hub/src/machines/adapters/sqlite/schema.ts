@@ -58,3 +58,18 @@ export const machineTasks = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.machineId, t.taskId] })],
 )
+
+export const machineBackgroundCalls = sqliteTable(
+  'machine_background_calls',
+  {
+    conversationId: text('conversation_id').notNull(),
+    callId: text('call_id').notNull(),
+    owner: text('owner').notNull(),
+    tool: text('tool').notNull(),
+    input: text('input').notNull(),
+    deadline: at('deadline').notNull(),
+    createdAt: at('created_at').notNull(),
+    sentAt: at('sent_at'),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.callId] })],
+)

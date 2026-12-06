@@ -2,8 +2,22 @@ import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { MachineStore } from '../../port.ts'
-import { descriptionText, toLocalServer, toMachine, toPairing, toTask } from '../rows.ts'
-import { machineLocalServers, machinePairings, machines, machineTasks } from './schema.ts'
+import {
+  backgroundCallRow,
+  descriptionText,
+  toBackgroundCall,
+  toLocalServer,
+  toMachine,
+  toPairing,
+  toTask,
+} from '../rows.ts'
+import {
+  machineBackgroundCalls,
+  machineLocalServers,
+  machinePairings,
+  machines,
+  machineTasks,
+} from './schema.ts'
 
 const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as const, cause })
 
@@ -207,6 +221,65 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
           .where(eq(machineTasks.machineId, machineId))
           .orderBy(asc(machineTasks.createdAt), asc(machineTasks.taskId))
         return ok(rows.map(toTask))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async recordBackgroundCall(call) {
+      try {
+        const rows = await db
+          .insert(machineBackgroundCalls)
+          .values(backgroundCallRow(call))
+          .onConflictDoNothing()
+          .returning({ callId: machineBackgroundCalls.callId })
+        return ok({ created: rows.length === 1 })
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async markBackgroundCallSent(conversationId, callId, at) {
+      try {
+        const rows = await db
+          .update(machineBackgroundCalls)
+          .set({ sentAt: at })
+          .where(
+            and(
+              eq(machineBackgroundCalls.conversationId, conversationId),
+              eq(machineBackgroundCalls.callId, callId),
+            ),
+          )
+          .returning({ callId: machineBackgroundCalls.callId })
+        return rows.length === 1 ? ok(undefined) : fail({ _tag: 'NotFound' })
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async removeBackgroundCall(conversationId, callId) {
+      try {
+        await db
+          .delete(machineBackgroundCalls)
+          .where(
+            and(
+              eq(machineBackgroundCalls.conversationId, conversationId),
+              eq(machineBackgroundCalls.callId, callId),
+            ),
+          )
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async backgroundCalls() {
+      try {
+        const rows = await db
+          .select()
+          .from(machineBackgroundCalls)
+          .orderBy(
+            asc(machineBackgroundCalls.deadline),
+            asc(machineBackgroundCalls.conversationId),
+            asc(machineBackgroundCalls.callId),
+          )
+        return ok(rows.map(toBackgroundCall))
       } catch (cause) {
         return unavailable(cause)
       }

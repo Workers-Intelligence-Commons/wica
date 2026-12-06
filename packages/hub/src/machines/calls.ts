@@ -37,6 +37,12 @@ export function machineCalls(deps: {
             : { _tag: 'DeadlineExceeded', machine: call.machine },
         )
       }
+      if (call.beforeSend && !(await call.beforeSend())) {
+        return fail({
+          _tag: 'StorageUnavailable',
+          cause: new Error('the call could not be recorded as sent'),
+        })
+      }
       let result: ToolResult
       try {
         result = await link.call(call.tool, call.input, call.signal)

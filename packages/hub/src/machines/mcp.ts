@@ -123,9 +123,10 @@ export async function callMachinesTool(
     readonly input: Record<string, unknown>
     readonly mode: CallMode
     readonly signal?: AbortSignal
+    readonly beforeSend?: () => Promise<boolean>
   },
 ): Promise<ToolResult> {
-  const { name, input, signal } = call
+  const { name, input, signal, beforeSend } = call
   if (name === 'list_machines') {
     const machines = await deps.store.machines(context.owner)
     if (!machines.ok) return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause })
@@ -150,6 +151,7 @@ export async function callMachinesTool(
     mode: call.mode,
     conversationId: context.conversationId,
     ...(signal ? { signal } : {}),
+    ...(beforeSend ? { beforeSend } : {}),
   })
   return result.ok ? result.value : failed(result.failure)
 }

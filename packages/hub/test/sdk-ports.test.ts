@@ -96,8 +96,10 @@ runSuite(
           links,
           calls: machineCalls({ store, links, now }),
           now,
-          background: () => undefined,
-          outcome: async () => undefined,
+          backgroundCalls: {
+            start: async () => ok(undefined),
+            resume: async () => ok(0),
+          },
         },
         { owner: 'ada', conversationId: 'c1' },
       ),
