@@ -109,6 +109,7 @@
         "better-auth": "1.7.29",
         "drizzle-orm": "0.45.4",
         "effect": "4.2.0",
+        "emailjs": "6.0.0",
         "hono": "4.13.23",
         "jose": "6.3.0",
         "ldapts": "9.3.6",
@@ -1269,6 +1270,8 @@
     "effect": ["effect@4.2.0", "", {}, "sha512-F5lnrhVrAME4UWzeguo4Wi7PEKzWB9hLWa23FU1ZN5j3mY0EgJkLw0Oi+7Xu06IS+ek6Lyhop1lT3mN0+f6yvQ=="],
 
     "electron-to-chromium": ["electron-to-chromium@1.5.501", "", {}, "sha512-UVcdnFm1UW3UZBBL/Nsi7mLqdxGqUbzW0rO0WsdEqwJr4vnFWrs93MBig2neS0TnQ5MUCwg3y91FhM/+oZE4hg=="],
+
+    "emailjs": ["emailjs@6.0.0", "", { "peerDependencies": { "typescript": ">=5.0.0" }, "optionalPeers": ["typescript"] }, "sha512-OIdxcyYdZBn/LClS9lay+AlBfNhSDoW/Z+2oL+S3pyCniRjjkxZcOUWVDIFgIwjiF9bGaX1KdFf6dnTIsfMDJw=="],
 
     "emoji-regex": ["emoji-regex@8.0.0", "", {}, "sha512-MSjYzcWNOA0ewAHpz0MxpYFvwg6yjy1NG3xteoqz644VCo/RPgnr1/GGt+ic3iJTzQ8Eu3TdM14SawnVUmGE6A=="],
 

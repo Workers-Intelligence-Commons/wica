@@ -1,6 +1,7 @@
 // The hub on Compose: Postgres for every port, `LISTEN/NOTIFY` to wake streams across processes,
 // Node's WebSocket for the streams and the machines, and the adapters the deployment's settings
-// turn on: sign-in methods, SCIM, notification channels, secrets and the official instance.
+// turn on: sign-in methods, SCIM, email over SMTP, notification channels, secrets and the official
+// instance.
 
 import { upgradeWebSocket } from '@hono/node-server'
 import {
@@ -38,8 +39,10 @@ import {
   providerSignIns,
   scimSetting,
   type Settings,
+  smtpSetting,
 } from '@workers-intelligence-commons/wica-hub/platform/settings'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
+import { smtpSender } from '@workers-intelligence-commons/wica-hub/platform/smtp'
 import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
 import { Hono } from 'hono'
@@ -128,6 +131,9 @@ export async function composeHub(
     throw new Error('could not listen to Postgres notifications', { cause: woken.failure })
   const { wake, close } = woken.value
   const model = defaultModel(config.model)
+  const smtp = smtpSetting(settings)
+  // With a sender, the accounts send their links by email and email carries notifications.
+  const email = smtp ? smtpSender(smtp) : null
   const methods: SignInMethod[] = [
     ...(config.accountsSecret
       ? [
@@ -135,6 +141,7 @@ export async function composeHub(
             database: postgresAccountsDatabase(db),
             hubUrl: config.publicUrl,
             secret: config.accountsSecret,
+            ...(email ? { email } : {}),
           }),
         ]
       : []),
@@ -161,7 +168,7 @@ export async function composeHub(
       links: new MachineLinks(),
       routes: { suites: SUITES, suite: machineSuiteSetting(settings, SUITES) },
     },
-    channels: channelsSetting(settings, now),
+    channels: channelsSetting(settings, now, email),
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),

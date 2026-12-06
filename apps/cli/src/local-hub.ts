@@ -1,6 +1,7 @@
 // The local hub of the command line (ADR 0003, 0016, 0018): SQLite storage, one person who signs
-// in with the launch token, the agents with their streams, the machine endpoints, and the web
-// build of the interface, served on the loopback address only.
+// in with the launch token, the agents with their streams, the machine endpoints, email
+// notifications when an SMTP server is set, and the web build of the interface, served on the
+// loopback address only.
 
 import { Database } from 'bun:sqlite'
 import { dirname } from 'node:path'
@@ -16,7 +17,11 @@ import {
   type SqliteSyncDatabase,
 } from '@workers-intelligence-commons/wica-hub'
 import { assembleHub } from '@workers-intelligence-commons/wica-hub/platform/assemble'
-import { ntfyChannel } from '@workers-intelligence-commons/wica-hub/platform/notifications'
+import type { EmailSender } from '@workers-intelligence-commons/wica-hub/platform/email'
+import {
+  emailChannel,
+  ntfyChannel,
+} from '@workers-intelligence-commons/wica-hub/platform/notifications'
 import {
   createSecrets,
   keychainMasterKey,
@@ -112,6 +117,11 @@ export type LocalHubOptions = {
    * the hub keeps no secret.
    */
   readonly masterKey?: MasterKey
+  /**
+   * Sends the hub's email notifications (ADR 0021); absent, the hub offers no email channel. The
+   * local hub has no sign-in, so it sends no sign-in link.
+   */
+  readonly email?: EmailSender
   /** The folder of the interface's web build; absent, only the API is served. */
   readonly web?: string
   readonly now?: () => Date
@@ -138,7 +148,7 @@ export function localHub(options: LocalHubOptions): LocalHub {
     defaultModel: options.model,
     // A single-person hub has no quota (ADR 0003).
     quotas: { kind: 'none' },
-    channels: [ntfyChannel()],
+    channels: [ntfyChannel(), ...(options.email ? [emailChannel({ sender: options.email })] : [])],
     ...(options.masterKey
       ? { secrets: createSecrets({ store: ports.secrets, masterKey: options.masterKey, now }) }
       : {}),

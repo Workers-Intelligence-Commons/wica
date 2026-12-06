@@ -34,6 +34,10 @@
       "/scim/*",
     ],
   },
+  // Email (ADR 0021): with this binding and WICA_EMAIL_FROM, on a domain the account sends from,
+  // Cloudflare's email service sends the accounts' sign-in links, confirmations and password
+  // resets, and the email notifications. Without both, the hub sends no email.
+  // "send_email": [{ "name": "EMAIL" }],
   // The Durable Objects migrate their own SQLite from these files.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   // Set WICA_API_KEY, WICA_ACCOUNTS_SECRET, WICA_MASTER_KEY and the sign-in clients' secrets as
@@ -45,5 +49,7 @@
     "WICA_MODEL_URL": "",
     "WICA_MODEL": "",
     "WICA_DAILY_WAKES": "100",
+    // The address the hub's emails come from, such as "Wica <hub@example.org>".
+    "WICA_EMAIL_FROM": "",
   },
 }

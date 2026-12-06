@@ -5,6 +5,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tickForever } from '@workers-intelligence-commons/wica-hub'
 import { defaultModel } from '@workers-intelligence-commons/wica-hub/platform/models'
+import { smtpSender } from '@workers-intelligence-commons/wica-hub/platform/smtp'
 import { fileKeyStore, type KeyStore, keyStores } from '@workers-intelligence-commons/wica-machine'
 import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-machine/protocol'
 import { openBrowser } from '../browser.ts'
@@ -76,6 +77,7 @@ export async function runLocalHub(options: LocalHubRunOptions): Promise<RunningL
     web: settings.web,
     // The secrets' master key stays in the system keychain, or in a file beside the database.
     masterKey: localMasterKey(keyStores(keys, keychain).preferred[0] ?? fileKeyStore(keys)),
+    ...(settings.smtp ? { email: smtpSender(settings.smtp) } : {}),
   })
   const server = serveLoopback(hub.app, options.port)
   const record = { url: server.url, launchToken, pid: process.pid }

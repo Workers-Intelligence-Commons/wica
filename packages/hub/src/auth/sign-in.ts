@@ -60,5 +60,11 @@ export function signInContext(
       if (!cookie.ok) return cookie
       return ok({ personId, setCookies: [cookie.value, clearLink] })
     },
+    async endSessions(subject) {
+      const owner = await stores.people.owner({ provider: methodId, subject })
+      if (!owner.ok) return owner
+      if (owner.value === null) return ok(undefined)
+      return stores.sessions.closeAll(owner.value)
+    },
   }
 }

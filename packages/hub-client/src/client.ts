@@ -217,18 +217,54 @@ export function createHubClient(options: HubClientOptions) {
     signInMethods: () => call<SignInMethods>('GET', apiPaths.signInMethods()),
     /**
      * Signs in with the hub's own accounts. A wrong email or password answers
-     * `UnexpectedResponse` with status 401.
+     * `UnexpectedResponse` with status 401; an address not confirmed yet answers 403, and gets a
+     * new link that confirms it.
      */
     signInWithEmail: (methodId: string, email: string, password: string) =>
-      call('POST', apiPaths.signInMethod(methodId, 'sign-in/email'), { email, password }, none),
-    /** Creates an account of the hub's own accounts, and signs in with it. */
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'sign-in/email'),
+        // An address not confirmed yet gets a new link, which returns to the sign-in page.
+        { email, password, callbackURL: '/sign-in' },
+        none,
+      ),
+    /**
+     * Creates an account of the hub's own accounts, and signs in with it. When the method sends
+     * links by email, it sends a link that confirms the address instead, and the browser that
+     * opens it signs in at `/sign-in`, or lands on `/sign-in?error=<code>` once it no longer works.
+     */
     signUpWithEmail: (methodId: string, name: string, email: string, password: string) =>
       call(
         'POST',
         apiPaths.signInMethod(methodId, 'sign-up/email'),
-        { name, email, password },
+        { name, email, password, callbackURL: '/sign-in' },
         none,
       ),
+    /**
+     * Emails a link that signs the browser that opens it in, creating the account the first
+     * time. A link that no longer works sends the browser to `/sign-in?error=<code>`.
+     */
+    sendSignInLink: (methodId: string, email: string) =>
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'sign-in/magic-link'),
+        { email, callbackURL: '/', errorCallbackURL: '/sign-in' },
+        none,
+      ),
+    /**
+     * Emails a link to choose a new password, if an account has this address. The link opens
+     * `/reset-password?token=<token>`, or `?error=<code>` once it no longer works.
+     */
+    requestPasswordReset: (methodId: string, email: string) =>
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'request-password-reset'),
+        { email, redirectTo: '/reset-password' },
+        none,
+      ),
+    /** Sets a new password with the token of a reset link; the account's sessions end. */
+    resetPassword: (methodId: string, token: string, newPassword: string) =>
+      call('POST', apiPaths.signInMethod(methodId, 'reset-password'), { token, newPassword }, none),
     /** Signs in with a username and a password, as from a company's directory. */
     signInWithPassword: (methodId: string, username: string, password: string) =>
       call('POST', apiPaths.signInMethod(methodId, 'start'), { username, password }, none),

@@ -14,6 +14,7 @@ import {
   pricesSetting,
   providerSignIns,
   scimSetting,
+  smtpSetting,
 } from '../src/platform/settings.ts'
 
 const now = () => new Date()
@@ -72,13 +73,13 @@ describe('the settings of a hosted hub', () => {
   })
 
   test('add Web Push to ntfy once its keys are set, and read prices and the master key', () => {
-    expect(channelsSetting({}, now).map((c) => c.channel)).toEqual(['ntfy'])
+    expect(channelsSetting({}, now, null).map((c) => c.channel)).toEqual(['ntfy'])
     const vapid = {
       WICA_VAPID_PUBLIC_KEY: 'p',
       WICA_VAPID_PRIVATE_KEY: 'k',
       WICA_VAPID_SUBJECT: 'mailto:ops@example.org',
     }
-    expect(channelsSetting(vapid, now).map((c) => c.channel)).toEqual(['ntfy', 'web-push'])
+    expect(channelsSetting(vapid, now, null).map((c) => c.channel)).toEqual(['ntfy', 'web-push'])
     expect(pricesSetting({ WICA_PRICE_OUTPUT: '4' })).toEqual({
       input: 1,
       output: 4,
@@ -93,6 +94,57 @@ describe('the settings of a hosted hub', () => {
     expect(
       embeddingsSetting({ WICA_EMBEDDINGS_URL: 'https://e.example', WICA_EMBEDDINGS_MODEL: 'm' }),
     ).not.toBeNull()
+  })
+})
+
+describe('email (ADR 0021)', () => {
+  const sender = { send: async () => ({ ok: true as const, value: undefined }) }
+
+  test('adds the email channel once the platform has a sender', () => {
+    expect(channelsSetting({}, now, sender).map((c) => c.channel)).toEqual(['ntfy', 'email'])
+  })
+
+  test('reads the SMTP server, encrypted with STARTTLS unless the operator says otherwise', () => {
+    expect(smtpSetting({ WICA_EMAIL_FROM: 'hub@example.org' })).toBeNull()
+    expect(
+      smtpSetting({ WICA_SMTP_HOST: 'smtp.example.org', WICA_EMAIL_FROM: 'hub@example.org' }),
+    ).toEqual({ host: 'smtp.example.org', from: 'hub@example.org', security: 'starttls' })
+    expect(
+      smtpSetting({
+        WICA_SMTP_HOST: 'smtp.example.org',
+        WICA_SMTP_PORT: '465',
+        WICA_SMTP_SECURITY: 'tls',
+        WICA_SMTP_USER: 'hub',
+        WICA_SMTP_PASSWORD: 'secret',
+        WICA_EMAIL_FROM: 'Wica <hub@example.org>',
+      }),
+    ).toEqual({
+      host: 'smtp.example.org',
+      port: 465,
+      security: 'tls',
+      user: 'hub',
+      password: 'secret',
+      from: 'Wica <hub@example.org>',
+    })
+  })
+
+  test('stops the start on a half-set or malformed SMTP setting, naming it', () => {
+    const host = { WICA_SMTP_HOST: 'smtp.example.org', WICA_EMAIL_FROM: 'hub@example.org' }
+    expect(() => smtpSetting({ WICA_SMTP_HOST: 'smtp.example.org' })).toThrow(
+      'WICA_EMAIL_FROM must be set with WICA_SMTP_HOST',
+    )
+    expect(() => smtpSetting({ WICA_SMTP_USER: 'hub', WICA_EMAIL_FROM: 'a@b.c' })).toThrow(
+      'WICA_SMTP_HOST must be set with the others',
+    )
+    expect(() => smtpSetting({ ...host, WICA_SMTP_USER: 'hub' })).toThrow(
+      'WICA_SMTP_USER and WICA_SMTP_PASSWORD are set together or not at all',
+    )
+    expect(() => smtpSetting({ ...host, WICA_SMTP_PORT: '0' })).toThrow(
+      'WICA_SMTP_PORT must be a port number',
+    )
+    expect(() => smtpSetting({ ...host, WICA_SMTP_SECURITY: 'ssl' })).toThrow(
+      'WICA_SMTP_SECURITY must be starttls, tls or none',
+    )
   })
 })
 

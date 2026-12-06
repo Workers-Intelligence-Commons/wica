@@ -1,6 +1,7 @@
 // The interface's addresses. The hub serves its own routes under /api, /auth, /oauth, /machines,
-// /agents and /mcp, and sends the interface the pages it names: `/`, `/sign-in`, `/pair` and
-// `/oauth/consent`. The interface's other pages take paths the hub does not use.
+// /agents and /mcp, and sends the interface the pages it names: `/`, `/sign-in`, `/pair`,
+// `/oauth/consent` and `/reset-password`. The interface's other pages take paths the hub does not
+// use.
 
 import { useEffect, useState } from 'react'
 
@@ -18,6 +19,8 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 export type Route =
   | { readonly page: 'home' }
   | { readonly page: 'sign-in'; readonly error: string | null }
+  /** The choice of a new password, with the token of the link the hub emailed. */
+  | { readonly page: 'reset-password'; readonly token: string }
   | { readonly page: 'agent'; readonly agentId: string }
   /** A loose thread: a new one, or the one named. */
   | { readonly page: 'thread'; readonly threadId: string | null }
@@ -40,6 +43,13 @@ export function parseRoute(pathname: string, search: string): Route {
   if (first === undefined) return { page: 'home' }
   if (first === 'sign-in' && second === undefined)
     return { page: 'sign-in', error: query.get('error') }
+  if (first === 'reset-password' && second === undefined) {
+    // A link that no longer works comes back with an error instead of a token.
+    const token = query.get('token')
+    return token === null
+      ? { page: 'sign-in', error: query.get('error') }
+      : { page: 'reset-password', token }
+  }
   if (first === 'a' && second !== undefined) return { page: 'agent', agentId: second }
   if (first === 'thread' && second === undefined) return { page: 'thread', threadId: null }
   if (first === 't' && second !== undefined) return { page: 'thread', threadId: second }
@@ -63,6 +73,8 @@ export function pathOf(route: Route): string {
       return '/'
     case 'sign-in':
       return route.error === null ? '/sign-in' : `/sign-in?error=${segment(route.error)}`
+    case 'reset-password':
+      return `/reset-password?token=${segment(route.token)}`
     case 'agent':
       return `/a/${segment(route.agentId)}`
     case 'thread':

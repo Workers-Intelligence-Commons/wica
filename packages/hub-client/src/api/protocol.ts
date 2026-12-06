@@ -163,6 +163,11 @@ export type SignInMethodView = {
    * password; `accounts`: the hub's own accounts, with an email and a password.
    */
   readonly flow: 'redirect' | 'password' | 'accounts'
+  /**
+   * Whether the method sends links by email: a link to sign in without a password, the
+   * confirmation of a new account's address, and a link to choose a new password.
+   */
+  readonly emailLinks: boolean
 }
 
 /** How people sign in: one person without sign-in (ADR 0003), or the methods turned on. */

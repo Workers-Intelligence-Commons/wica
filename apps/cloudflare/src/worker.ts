@@ -5,6 +5,11 @@ import type {
   ExecutionContext,
 } from '@cloudflare/workers-types'
 import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica-hub'
+import {
+  cloudflareSender,
+  type EmailSender,
+  type SendEmailBinding,
+} from '@workers-intelligence-commons/wica-hub/platform/email'
 import { defaultModel } from '@workers-intelligence-commons/wica-hub/platform/models'
 import {
   cloudflareFront,
@@ -14,6 +19,7 @@ import {
   channelsSetting,
   dailyWakesSetting,
   defaultModelSetting,
+  emailFromSetting,
   embeddingsSetting,
   instanceSetting,
   masterKeySetting,
@@ -40,6 +46,10 @@ type Env = {
   readonly WICA_URL?: string
   /** Better Auth's signing secret; absent, the hub's own accounts are off. */
   readonly WICA_ACCOUNTS_SECRET?: string
+  /** Cloudflare's email service, through the `send_email` binding; absent, the hub sends no email. */
+  readonly EMAIL?: SendEmailBinding
+  /** The address the hub's emails come from, on a domain the account sends from. */
+  readonly WICA_EMAIL_FROM?: string
 }
 
 /** The header that tells a person's object whose it is, set only by the Worker. */
@@ -54,6 +64,19 @@ const settingsOf = (env: Env): Settings =>
   )
 
 /**
+ * The sender of the hub's emails, through Cloudflare's email service once its binding and the
+ * sender's address are both set (ADR 0021).
+ */
+export function emailOf(env: Env): EmailSender | null {
+  const from = emailFromSetting(settingsOf(env))
+  if (env.EMAIL === undefined && from === null) return null
+  if (env.EMAIL === undefined)
+    throw new Error('WICA_EMAIL_FROM is set, but the EMAIL binding is not')
+  if (from === null) throw new Error('WICA_EMAIL_FROM must be set with the EMAIL binding')
+  return cloudflareSender({ binding: env.EMAIL, from })
+}
+
+/**
  * The hub's mode, with the sign-in methods and SCIM the settings turn on. The settings do not
  * change while the isolate lives, so it is built once.
  */
@@ -61,6 +84,7 @@ let authOf: { env: Env; mode: AuthMode } | null = null
 function authMode(env: Env): AuthMode {
   if (authOf?.env === env) return authOf.mode
   const settings = settingsOf(env)
+  const email = emailOf(env)
   const methods: SignInMethod[] = [
     ...(env.WICA_ACCOUNTS_SECRET
       ? [
@@ -68,6 +92,7 @@ function authMode(env: Env): AuthMode {
             database: sqliteAccountsDatabase(d1(env.DB)),
             hubUrl: env.WICA_URL ?? '',
             secret: env.WICA_ACCOUNTS_SECRET,
+            ...(email ? { email } : {}),
           }),
         ]
       : []),
@@ -142,7 +167,7 @@ export class PersonObject {
       model: defaultModel(defaultModelSetting(settings)),
       dailyWakes: dailyWakesSetting(settings),
       prices: pricesSetting(settings),
-      channels: channelsSetting(settings, now),
+      channels: channelsSetting(settings, now, emailOf(env)),
       ...(masterKey ? { masterKey } : {}),
       ...(embeddings ? { embeddings } : {}),
       instance: instanceSetting(settings),
