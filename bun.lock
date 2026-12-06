@@ -22,10 +22,12 @@
       "dependencies": {
         "@workers-intelligence-commons/acp": "workspace:*",
         "@workers-intelligence-commons/harness": "workspace:*",
-        "@workers-intelligence-commons/question-tools": "workspace:*",
+        "@workers-intelligence-commons/wica-acp": "workspace:*",
         "@workers-intelligence-commons/wica-hub": "workspace:*",
         "@workers-intelligence-commons/wica-hub-client": "workspace:*",
+        "@workers-intelligence-commons/wica-json-files": "workspace:*",
         "@workers-intelligence-commons/wica-machine": "workspace:*",
+        "@workers-intelligence-commons/wica-oauth-client": "workspace:*",
         "drizzle-orm": "0.45.4",
         "hono": "4.13.23",
       },
@@ -90,6 +92,23 @@
         "hono": "4.13.23",
       },
     },
+    "packages/acp": {
+      "name": "@workers-intelligence-commons/wica-acp",
+      "version": "0.0.0",
+      "dependencies": {
+        "@agentclientprotocol/sdk": "2.2.0",
+        "@modelcontextprotocol/server": "2.4.0",
+        "@workers-intelligence-commons/acp": "workspace:*",
+        "@workers-intelligence-commons/harness": "workspace:*",
+        "@workers-intelligence-commons/question-tools": "workspace:*",
+        "@workers-intelligence-commons/wica-hub-client": "workspace:*",
+        "@workers-intelligence-commons/wica-json-files": "workspace:*",
+        "@workers-intelligence-commons/wica-machine": "workspace:*",
+      },
+      "devDependencies": {
+        "@modelcontextprotocol/client": "2.4.0",
+      },
+    },
     "packages/hub": {
       "name": "@workers-intelligence-commons/wica-hub",
       "version": "0.0.0",
@@ -147,12 +166,23 @@
         "react": "^19",
       },
     },
+    "packages/json-files": {
+      "name": "@workers-intelligence-commons/wica-json-files",
+      "version": "0.0.0",
+    },
     "packages/machine": {
       "name": "@workers-intelligence-commons/wica-machine",
       "version": "0.0.0",
       "dependencies": {
         "@modelcontextprotocol/client": "2.4.0",
         "@modelcontextprotocol/server": "2.4.0",
+      },
+    },
+    "packages/oauth-client": {
+      "name": "@workers-intelligence-commons/wica-oauth-client",
+      "version": "0.0.0",
+      "dependencies": {
+        "@workers-intelligence-commons/wica-json-files": "workspace:*",
       },
     },
     "vendor/wic-agent-sdk/packages/acp": {
@@ -1057,6 +1087,8 @@
 
     "@workers-intelligence-commons/tokens": ["@workers-intelligence-commons/tokens@workspace:vendor/wic-design-system/packages/tokens"],
 
+    "@workers-intelligence-commons/wica-acp": ["@workers-intelligence-commons/wica-acp@workspace:packages/acp"],
+
     "@workers-intelligence-commons/wica-cli": ["@workers-intelligence-commons/wica-cli@workspace:apps/cli"],
 
     "@workers-intelligence-commons/wica-cloudflare": ["@workers-intelligence-commons/wica-cloudflare@workspace:apps/cloudflare"],
@@ -1069,7 +1101,11 @@
 
     "@workers-intelligence-commons/wica-hub-react": ["@workers-intelligence-commons/wica-hub-react@workspace:packages/hub-react"],
 
+    "@workers-intelligence-commons/wica-json-files": ["@workers-intelligence-commons/wica-json-files@workspace:packages/json-files"],
+
     "@workers-intelligence-commons/wica-machine": ["@workers-intelligence-commons/wica-machine@workspace:packages/machine"],
+
+    "@workers-intelligence-commons/wica-oauth-client": ["@workers-intelligence-commons/wica-oauth-client@workspace:packages/oauth-client"],
 
     "@workers-intelligence-commons/wica-web": ["@workers-intelligence-commons/wica-web@workspace:apps/web"],
 

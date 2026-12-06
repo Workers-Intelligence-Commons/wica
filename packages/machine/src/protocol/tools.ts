@@ -106,13 +106,14 @@ export const MACHINE_TOOLS = [
   {
     name: 'list_local_tools',
     description:
-      "Lists the tools of the machine's Local servers, and the servers its policy refused.",
+      "Lists the tools of the machine's Local servers and of the programs attached to it, such as an editor, and the servers its policy refused.",
     inputSchema: object({}),
     annotations: { readOnlyHint: true },
   },
   {
     name: 'call_local_tool',
-    description: "Calls a tool of one of the machine's Local servers, named `<server>__<tool>`.",
+    description:
+      "Calls a tool of one of the machine's Local servers or attached programs, named `<server>__<tool>`.",
     inputSchema: object(
       { tool: text('The tool, as list_local_tools names it'), arguments: { type: 'object' } },
       ['tool'],

@@ -11,6 +11,9 @@ import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/n
 /** Every suite this runtime knows; one it cannot run answers that it is unavailable. */
 export const SUITES: readonly Suite[] = [defaultSuite, slhDsaSuite]
 
+/** The name a hub shows the person when the command line asks to sign in. */
+export const CLIENT_NAME = 'Wica command line'
+
 export type Command =
   | { readonly name: 'start'; readonly port: number; readonly browser: boolean }
   | { readonly name: 'acp'; readonly hub: string | null }

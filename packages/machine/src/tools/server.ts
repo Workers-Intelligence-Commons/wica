@@ -1,7 +1,9 @@
 // The MCP server a machine offers the hub: its file and terminal tools, its processes as tasks, and
-// the tools of its Local servers. Every call goes through the machine's policy and confirmations.
+// the tools of its Local servers and of the programs attached to it. Every call goes through the
+// machine's policy and confirmations.
 
 import { Server } from '@modelcontextprotocol/server'
+import type { AttachedTools } from '../attach/attached.ts'
 import { fail, ok } from '../result.ts'
 import { allowedPath, editTextFile, listFolder, readTextFile, writeTextFile } from './files.ts'
 import type { LocalServers } from './local-servers.ts'
@@ -22,6 +24,8 @@ export type MachineServices = {
   readonly guard: Guard
   readonly processes: Processes
   readonly localServers: LocalServers
+  /** The tools other programs add while they run, such as an editor's during `wica acp`. */
+  readonly attached?: AttachedTools
 }
 
 type Content = { type: 'text'; text: string }
@@ -51,7 +55,7 @@ export async function callMachineTool(
   input: unknown,
   signal?: AbortSignal,
 ): Promise<CallResult> {
-  const { guard, processes, localServers } = services
+  const { guard, processes, localServers, attached } = services
   try {
     const a = args(input)
     switch (name) {
@@ -120,14 +124,25 @@ export async function callMachineTool(
       case 'list_processes':
         return asResult(json(processes.list()))
       case 'list_local_tools': {
-        const { tools, unavailable } = await localServers.listTools()
-        return asResult(json({ tools, refused: localServers.status().refused, unavailable }))
+        const local = await localServers.listTools()
+        const added = (await attached?.listTools()) ?? { tools: [], unavailable: [] }
+        return asResult(
+          json({
+            tools: [...added.tools, ...local.tools],
+            refused: localServers.status().refused,
+            unavailable: [...added.unavailable, ...local.unavailable],
+          }),
+        )
       }
       case 'call_local_tool': {
         const tool = a.string('tool')
         const asked = await confirmed(guard, 'local-server', `call ${tool}`)
         if (!asked.ok) return asResult(asked)
-        const called = await localServers.call(tool, a.optionalObject('arguments') ?? {}, signal)
+        const toolInput = a.optionalObject('arguments') ?? {}
+        // An attached program's tools come before a Local server of the same name.
+        const called = attached?.holds(tool)
+          ? await attached.call(tool, toolInput, signal)
+          : await localServers.call(tool, toolInput, signal)
         if (!called.ok) return asResult(called)
         return { content: called.value.content, ...(called.value.isError ? { isError: true } : {}) }
       }

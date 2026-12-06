@@ -11,8 +11,11 @@ import {
   type HubClient,
   type StreamEvent,
 } from '@workers-intelligence-commons/wica-hub-client'
-import { hubSessions, type SessionRecord } from '../src/hub-sessions.ts'
-import { sessionFile } from '../src/session-file.ts'
+import {
+  hubSessions,
+  type SessionRecord,
+  sessionFile,
+} from '@workers-intelligence-commons/wica-acp'
 import { startLocalHub } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []

@@ -10,7 +10,7 @@ import { type Script, scriptedModel } from '@workers-intelligence-commons/testin
 import { createHubClient } from '@workers-intelligence-commons/wica-hub-client'
 import type { EmailSender } from '@workers-intelligence-commons/wica-hub/platform/email'
 import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
-import { withHeaders } from '../src/credentials.ts'
+import { withHeaders } from '@workers-intelligence-commons/wica-oauth-client'
 import { localHub, openHubDatabase, serveLoopback } from '../src/local-hub.ts'
 import { launchSession } from '../src/local-record.ts'
 import { cliPaths } from '../src/paths.ts'

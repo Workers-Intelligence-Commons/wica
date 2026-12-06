@@ -3,6 +3,7 @@
 
 import { hostname } from 'node:os'
 import {
+  attachSocketPath,
   describeMachine,
   keyStores,
   pair as pairMachine,
@@ -10,10 +11,9 @@ import {
   systemKeychain,
 } from '@workers-intelligence-commons/wica-machine'
 import { openBrowser } from '../browser.ts'
-import { SUITES } from '../config.ts'
+import { saveTokens, signIn } from '@workers-intelligence-commons/wica-oauth-client'
+import { CLIENT_NAME, SUITES } from '../config.ts'
 import { terminalConfirm } from '../confirm.ts'
-import { saveTokens } from '../credentials.ts'
-import { signIn } from '../oauth.ts'
 import type { CliPaths } from '../paths.ts'
 
 type Common = {
@@ -32,6 +32,7 @@ const signalOf = (stopped: Promise<void>) => {
 export async function login(options: Common & { readonly hub: string }): Promise<number> {
   const signedIn = await signIn({
     hub: options.hub,
+    clientName: CLIENT_NAME,
     show: (url) => options.log(`Approve the command line at: ${url}`),
     openBrowser,
     signal: signalOf(options.stopped),
@@ -87,6 +88,10 @@ export async function machine(
     suites: SUITES,
     keychain: systemKeychain(),
     confirm: terminalConfirm(),
+    // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
+    attachPath: attachSocketPath(options.paths.machine.state),
+    onListenFailure: (failure) =>
+      options.log(`Editors cannot add their tools to this machine: ${failure._tag}.`),
     onEvent: (event) => {
       if (event.type === 'connected') options.log('Connected to the hub.')
       if (event.type === 'disconnected')

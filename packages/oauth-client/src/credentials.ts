@@ -1,8 +1,8 @@
-// The tokens the command line holds for each remote hub, in one file only the person can read,
+// The tokens a program holds for each remote hub, in one file only the person can read,
 // and the requests that carry them, refreshed when the hub no longer takes the access token.
 
 import { rm, stat, writeFile } from 'node:fs/promises'
-import { isRecord, readJson, writeJson } from './files.ts'
+import { isRecord, readJson, writeJson } from '@workers-intelligence-commons/wica-json-files'
 import { type HubTokens, refresh } from './oauth.ts'
 
 const origin = (hub: string) => new URL(hub).origin
@@ -19,7 +19,7 @@ async function all(path: string): Promise<Record<string, unknown>> {
   return read.ok && isRecord(read.value) ? read.value : {}
 }
 
-/** The tokens held for `hub`, or `null` when the command line never signed in to it. */
+/** The tokens held for `hub`, or `null` when the program never signed in to it. */
 export async function tokensFor(path: string, hub: string): Promise<HubTokens | null> {
   const found = (await all(path))[origin(hub)]
   return isTokens(found) ? found : null

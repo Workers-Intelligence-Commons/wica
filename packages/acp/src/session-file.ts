@@ -1,7 +1,7 @@
 // The sessions an editor opened, kept in one file per hub so that an editor that opens a session
 // again, in a later run, returns to the same conversation (ADR 0017).
 
-import { isRecord, readJson, writeJson } from './files.ts'
+import { isRecord, readJson, writeJson } from '@workers-intelligence-commons/wica-json-files'
 import type { SessionRecord } from './hub-sessions.ts'
 
 /** The record of the sessions opened on `hub`, in the file at `path`. */

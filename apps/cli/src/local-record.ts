@@ -2,7 +2,13 @@
 // line's other commands read to reach it, as Jupyter's runtime files do. Only the person can read
 // it, and the hub removes it when it stops.
 
-import { type FileResult, isRecord, readJson, removeFile, writeJson } from './files.ts'
+import {
+  type FileResult,
+  isRecord,
+  readJson,
+  removeFile,
+  writeJson,
+} from '@workers-intelligence-commons/wica-json-files'
 
 export type LocalHubRecord = {
   /** The hub's address on the loopback, such as `http://127.0.0.1:41234`. */

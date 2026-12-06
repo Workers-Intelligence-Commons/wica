@@ -2,6 +2,9 @@
 // key, and the connection serves the machine's tools to the hub.
 
 import { homedir, platform } from 'node:os'
+import type { Transport } from '@modelcontextprotocol/client'
+import { type AttachFailure, type Attachment, AttachedTools } from './attach/attached.ts'
+import { type ListenFailure, listenForTools } from './attach/socket.ts'
 import { machinePaths } from './config/paths.ts'
 import { readSettings, type SettingsFailure } from './config/settings.ts'
 import { readState, type StateFailure } from './config/state.ts'
@@ -63,11 +66,23 @@ export type StartOptions = {
   readonly keychain?: KeyStore | null
   readonly openSocket?: OpenSocket
   readonly onEvent?: (event: ConnectionEvent) => void
+  /**
+   * The socket where other programs of this computer attach their tools while the machine runs,
+   * such as `attachSocketPath(statePath)`; absent, only this process attaches tools.
+   */
+  readonly attachPath?: string
+  /** Hears that the machine takes no tools at `attachPath`; it runs without the socket. */
+  readonly onListenFailure?: (failure: ListenFailure) => void
 }
 
 export type RunningMachine = {
   readonly connection: MachineConnection
-  /** Closes the connection, stops the processes and the Local servers. */
+  /**
+   * Adds the tools of the MCP server at the other end of `transport`, from this process, until
+   * the attachment is detached or its transport closes.
+   */
+  readonly attach: (transport: Transport) => Promise<Result<Attachment, AttachFailure>>
+  /** Closes the connection, stops the processes, the Local servers and the attached tools. */
   readonly stop: () => Promise<void>
 }
 
@@ -89,6 +104,13 @@ export async function startMachine(
     policy.value,
     stdioLocalServer(policy.value.folders[0]?.path),
   )
+  const attached = new AttachedTools()
+  let listening: { close: () => Promise<void> } | null = null
+  if (options.attachPath !== undefined) {
+    const listened = await listenForTools(options.attachPath, attached)
+    if (listened.ok) listening = listened.value
+    else options.onListenFailure?.(listened.failure)
+  }
   const connection = connectMachine({
     statePath,
     state: state.value,
@@ -102,14 +124,18 @@ export async function startMachine(
       guard: { policy: policy.value, confirm: options.confirm ?? noOneToConfirm },
       processes,
       localServers,
+      attached,
     },
     ...(options.openSocket ? { openSocket: options.openSocket } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })
   return ok({
     connection,
+    attach: (transport) => attached.attach(transport),
     stop: async () => {
       await connection.stop()
+      await listening?.close()
+      await attached.detachAll()
       processes.stopAll()
       await localServers.closeAll()
     },

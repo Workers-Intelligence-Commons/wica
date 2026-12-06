@@ -1,6 +1,6 @@
-// Signing the command line in to a remote hub with the hub's OAuth 2.1 server (ADR 0016): the
-// command line registers itself as a public client, opens the hub in the browser, and receives
-// the answer at a local address on this machine (RFC 8252), with PKCE.
+// Signing a program of this computer, such as the command line, in to a remote hub with the hub's
+// OAuth 2.1 server (ADR 0016): the program registers itself as a public client, opens the hub in
+// the browser, and receives the answer at a local address on this machine (RFC 8252), with PKCE.
 
 import { createServer, type Server } from 'node:http'
 
@@ -90,7 +90,7 @@ function listenOnce(): Promise<{ server: Server; address: string; answer: Promis
         .end(
           `<!doctype html><title>Wica</title><p>${
             error === null
-              ? 'The command line is signed in. You can close this tab.'
+              ? 'Signed in. You can close this tab.'
               : 'The sign-in did not complete. You can close this tab.'
           }</p>`,
         )
@@ -108,6 +108,8 @@ function listenOnce(): Promise<{ server: Server; address: string; answer: Promis
 export type SignInOptions = {
   /** The hub's address, such as `https://hub.example`. */
   readonly hub: string
+  /** The name the hub shows the person when it asks them to approve, such as `Wica command line`. */
+  readonly clientName: string
   /** Shows the address to the person, for when no browser opens. */
   readonly show: (url: string) => void
   /** Opens the address in the person's browser. */
@@ -125,7 +127,7 @@ export async function signIn(options: SignInOptions): Promise<Result<HubTokens>>
     const registered = await post(
       endpoint(options.hub, '/oauth/register'),
       {
-        client_name: 'Wica command line',
+        client_name: options.clientName,
         redirect_uris: [local.address],
         token_endpoint_auth_method: 'none',
       },
