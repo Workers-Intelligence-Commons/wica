@@ -1,5 +1,6 @@
 // What an agent asks the person: to allow a call, to answer an `ask_user` question in one of its
-// five forms, or to answer the question an MCP server asked while its tool ran. The answer leaves through the callback; the journal then shows it settled.
+// five forms, or to answer the question an MCP server asked while its tool ran (MCP elicitation).
+// The answer leaves through the callback; the journal then shows it settled.
 
 import type { AskUserAnswer, AskUserInput } from '@workers-intelligence-commons/question-tools'
 import type { ToolAnswerBody } from '@workers-intelligence-commons/wica-hub-client'
@@ -7,11 +8,13 @@ import {
   Button,
   Checkbox,
   Question as Sheet,
-  Select,
   TextArea,
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { OutLink } from '../Link.tsx'
+import { Choice, Ledger, OptionButton, P, Stack } from '../ui/kit.tsx'
+import { space } from '../ui/theme.ts'
 import type { ServerQuestion } from './view.ts'
 
 /** Runs an answer while its buttons wait. */
@@ -28,6 +31,12 @@ function useBusy() {
   return [busy, run] as const
 }
 
+/** The submission of a sheet: the design system's `Question` sends its own form. */
+const submitted = (send: () => void) => (event: { preventDefault(): void }) => {
+  event.preventDefault()
+  send()
+}
+
 export function Approval(props: {
   readonly tool: string
   readonly input: unknown
@@ -42,10 +51,10 @@ export function Approval(props: {
     <Sheet
       from="approval needed"
       question={`Allow ${props.tool}?`}
-      onSubmit={(e) => {
-        e.preventDefault()
-        void run(() => props.onDecide({ answer: 'deny', reason: reason.trim() || 'Refused.' }))
-      }}
+      onSubmit={submitted(
+        () =>
+          void run(() => props.onDecide({ answer: 'deny', reason: reason.trim() || 'Refused.' })),
+      )}
       actions={
         refusing ? (
           <>
@@ -72,7 +81,7 @@ export function Approval(props: {
         )
       }
     >
-      <pre>{JSON.stringify(props.input, null, 2)}</pre>
+      <Ledger>{JSON.stringify(props.input, null, 2)}</Ledger>
       {refusing ? (
         <TextArea
           label="Why, for the agent"
@@ -119,31 +128,24 @@ export function AskUser(props: {
     case 'choice':
       return (
         <Sheet question={input.question}>
-          <ul className="options">
+          <Stack gap={space[2]}>
             {input.options.map((o) => (
-              <li key={o.label}>
-                <button
-                  type="button"
-                  className="option wic-focus"
-                  disabled={busy}
-                  onClick={() => answer({ kind: 'choice', label: o.label })}
-                >
-                  {o.label}
-                  {o.description ? <span>{o.description}</span> : null}
-                </button>
-              </li>
+              <OptionButton
+                key={o.label}
+                label={o.label}
+                description={o.description}
+                disabled={busy}
+                onPress={() => answer({ kind: 'choice', label: o.label })}
+              />
             ))}
-          </ul>
+          </Stack>
         </Sheet>
       )
     case 'multiple':
       return (
         <Sheet
           question={input.question}
-          onSubmit={(e) => {
-            e.preventDefault()
-            answer({ kind: 'multiple', labels: picked })
-          }}
+          onSubmit={submitted(() => answer({ kind: 'multiple', labels: picked }))}
           actions={
             <Button type="submit" variant="primary" disabled={busy}>
               Answer
@@ -169,10 +171,7 @@ export function AskUser(props: {
       return (
         <Sheet
           question={input.question}
-          onSubmit={(e) => {
-            e.preventDefault()
-            answer({ kind: 'text', text })
-          }}
+          onSubmit={submitted(() => answer({ kind: 'text', text }))}
           actions={
             <Button type="submit" variant="primary" disabled={busy || !text.trim()}>
               Answer
@@ -191,10 +190,7 @@ export function AskUser(props: {
       return (
         <Sheet
           question={input.question}
-          onSubmit={(e) => {
-            e.preventDefault()
-            answer({ kind: 'form', values })
-          }}
+          onSubmit={submitted(() => answer({ kind: 'form', values }))}
           actions={
             <Button type="submit" variant="primary" disabled={busy}>
               Answer
@@ -210,18 +206,13 @@ export function AskUser(props: {
                 onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.checked }))}
               />
             ) : f.type === 'choice' ? (
-              <Select
+              <Choice
                 key={f.name}
                 label={f.label}
-                required={f.required}
-                value={String(values[f.name] ?? '')}
-                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
-              >
-                <option value="" />
-                {(f.options ?? []).map((o) => (
-                  <option key={o}>{o}</option>
-                ))}
-              </Select>
+                options={(f.options ?? []).map((o) => ({ value: o, label: o }))}
+                value={typeof values[f.name] === 'string' ? (values[f.name] as string) : null}
+                onChange={(value) => setValues((v) => ({ ...v, [f.name]: value }))}
+              />
             ) : (
               <TextInput
                 key={f.name}
@@ -278,25 +269,24 @@ export function ServerQuestionSheet(props: {
     Object.fromEntries(requests.map(([key]) => [key, { action }]))
   const set = (key: string, name: string, value: string | number | boolean) =>
     setValues((v) => ({ ...v, [key]: { ...v[key], [name]: value } }))
+  const send = () =>
+    void run(() =>
+      props.onAnswer(
+        Object.fromEntries(
+          requests.map(([key, r]) => [
+            key,
+            r.mode === 'form'
+              ? { action: 'accept', content: values[key] ?? {} }
+              : { action: 'accept' },
+          ]),
+        ),
+      ),
+    )
   return (
     <Sheet
       from={`${question.server} asks`}
       question={requests.map(([, r]) => r.message).join('\n') || `${question.tool} needs you`}
-      onSubmit={(e) => {
-        e.preventDefault()
-        void run(() =>
-          props.onAnswer(
-            Object.fromEntries(
-              requests.map(([key, r]) => [
-                key,
-                r.mode === 'form'
-                  ? { action: 'accept', content: values[key] ?? {} }
-                  : { action: 'accept' },
-              ]),
-            ),
-          ),
-        )
-      }}
+      onSubmit={submitted(send)}
       actions={
         <>
           <Button type="submit" variant="primary" disabled={busy}>
@@ -313,12 +303,12 @@ export function ServerQuestionSheet(props: {
     >
       {requests.map(([key, request]) =>
         request.mode === 'url' ? (
-          <p key={key}>
-            <a href={request.url} target="_blank" rel="noreferrer">
+          <P key={key}>
+            <OutLink href={request.url} newTab>
               Open {new URL(request.url).host}
-            </a>
+            </OutLink>
             , then send once done there.
-          </p>
+          </P>
         ) : (
           fieldsOf(request.schema).map(([name, field]) => {
             const label = field.title ?? name
@@ -335,18 +325,14 @@ export function ServerQuestionSheet(props: {
               )
             if (field.enum)
               return (
-                <Select
+                <Choice
                   key={`${key}.${name}`}
                   label={label}
                   hint={field.description}
-                  value={String(value ?? '')}
-                  onChange={(e) => set(key, name, e.target.value)}
-                >
-                  <option value="" />
-                  {field.enum.map((o) => (
-                    <option key={o}>{o}</option>
-                  ))}
-                </Select>
+                  options={field.enum.map((o) => ({ value: o, label: o }))}
+                  value={typeof value === 'string' ? value : null}
+                  onChange={(chosen) => set(key, name, chosen)}
+                />
               )
             const numeric = field.type === 'number' || field.type === 'integer'
             return (

@@ -5,6 +5,7 @@ import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
+import { Aside, Failure, P, Page, PageBody, Spacer, TopBar } from '../ui/kit.tsx'
 
 export function Agent(props: { readonly agentId: string }) {
   const client = useHubClient()
@@ -17,22 +18,25 @@ export function Agent(props: { readonly agentId: string }) {
   if (isLoading) return <Skeleton lines={6} label="Loading the agent" />
   if (agent === undefined)
     return (
-      <section className="page">
-        <h1>No such agent</h1>
-        <p>This agent does not exist, or it is not yours.</p>
-      </section>
+      <Page>
+        <TopBar title="No such agent" />
+        <PageBody>
+          <P>This agent does not exist, or it is not yours.</P>
+        </PageBody>
+      </Page>
     )
 
   const setStopped = (stopped: boolean) => update.run(agent.id, { stopped })
   return (
-    <section className="page agent">
-      <header className="topbar">
-        <h1>{agent.name}</h1>
+    <Page>
+      <TopBar title={agent.name}>
         {parent ? (
-          <span className="aside">
+          <Aside>
             started by <Link to={{ page: 'agent', agentId: parent.id }}>{parent.name}</Link>
-          </span>
+          </Aside>
         ) : null}
+        <Spacer />
+        {update.failure ? <Failure>{describe(update.failure)}</Failure> : null}
         {agent.stopped ? null : (
           <Button
             variant="quiet"
@@ -42,14 +46,13 @@ export function Agent(props: { readonly agentId: string }) {
             Stop this agent
           </Button>
         )}
-        {update.failure ? <span className="failure">{describe(update.failure)}</span> : null}
-      </header>
+      </TopBar>
       <Conversation
         key={agent.id}
         agentId={agent.id}
         stopped={agent.stopped}
         onRestart={() => setStopped(false)}
       />
-    </section>
+    </Page>
   )
 }

@@ -10,6 +10,17 @@ import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
 import { navigate } from '../navigation.ts'
+import {
+  Aside,
+  Failure,
+  P,
+  Page,
+  Row,
+  PageBody,
+  Spacer,
+  submitOnEnter,
+  TopBar,
+} from '../ui/kit.tsx'
 import { NewAgent } from './NewAgent.tsx'
 
 export function Thread(props: { readonly threadId: string | null }) {
@@ -21,43 +32,39 @@ function StartThread() {
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const start = () => {
+    if (busy || !title.trim()) return
+    setBusy(true)
+    void client.startThread(title.trim()).then((started) => {
+      setBusy(false)
+      if (started.ok) navigate({ page: 'thread', threadId: started.value.id }, { replace: true })
+      else setFailure(describe(started.failure))
+    })
+  }
   return (
-    <section className="page">
-      <header className="topbar">
-        <h1>A quick question</h1>
-      </header>
-      <form
-        className="form page-body"
-        onSubmit={(e) => {
-          e.preventDefault()
-          setBusy(true)
-          void client.startThread(title.trim()).then((started) => {
-            setBusy(false)
-            if (started.ok)
-              navigate({ page: 'thread', threadId: started.value.id }, { replace: true })
-            else setFailure(describe(started.failure))
-          })
-        }}
-      >
-        <p>
+    <Page>
+      <TopBar title="A quick question" />
+      <PageBody>
+        <P>
           A loose thread belongs to no agent: it starts empty, with no memory and no timer. Your
           agents can find it by its title later.
-        </p>
+        </P>
         <TextInput
           label="What is it about?"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={200}
           required
+          {...submitOnEnter(start)}
         />
-        <p className="failure" role="alert">
-          {failure}
-        </p>
-        <Button type="submit" variant="primary" disabled={busy || !title.trim()}>
-          Start the thread
-        </Button>
-      </form>
-    </section>
+        <Failure>{failure}</Failure>
+        <Row>
+          <Button variant="primary" disabled={busy || !title.trim()} onClick={start}>
+            Start the thread
+          </Button>
+        </Row>
+      </PageBody>
+    </Page>
   )
 }
 
@@ -78,27 +85,36 @@ function OpenThread(props: { readonly threadId: string }) {
     }
   }, [client, props.threadId])
 
-  if (failure) return <p className="failure page-body">{failure}</p>
+  if (failure)
+    return (
+      <Page>
+        <PageBody>
+          <Failure>{failure}</Failure>
+        </PageBody>
+      </Page>
+    )
   if (thread === null) return <Skeleton lines={6} label="Loading the thread" />
   if (thread.promotedTo !== null)
     return (
-      <section className="page page-body">
-        <p>
-          This thread became an agent.{' '}
-          <Link to={{ page: 'agent', agentId: thread.promotedTo }}>Go to the agent</Link>.
-        </p>
-      </section>
+      <Page>
+        <PageBody>
+          <P>
+            This thread became an agent.{' '}
+            <Link to={{ page: 'agent', agentId: thread.promotedTo }}>Go to the agent</Link>.
+          </P>
+        </PageBody>
+      </Page>
     )
 
   return (
-    <section className="page">
-      <header className="topbar">
-        <h1>{thread.name}</h1>
-        <span className="aside">loose thread</span>
+    <Page>
+      <TopBar title={thread.name}>
+        <Aside>loose thread</Aside>
+        <Spacer />
         <Button variant="ink" onClick={() => setPromoting(true)}>
           Make it an agent
         </Button>
-      </header>
+      </TopBar>
       <Conversation agentId={thread.id} />
       <NewAgent
         open={promoting}
@@ -107,6 +123,6 @@ function OpenThread(props: { readonly threadId: string }) {
         onClose={() => setPromoting(false)}
         onCreated={(agentId) => navigate({ page: 'agent', agentId }, { replace: true })}
       />
-    </section>
+    </Page>
   )
 }

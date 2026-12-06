@@ -6,6 +6,19 @@ import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
 import { Button, SecretField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import {
+  Aside,
+  Empty,
+  Failure,
+  Ledger,
+  P,
+  Row,
+  RowItem,
+  Rows,
+  Spacer,
+  Stack,
+  submitOnEnter,
+} from '../ui/kit.tsx'
 import { Shown, useLoad } from './load.tsx'
 
 export function Secrets() {
@@ -25,25 +38,33 @@ export function Secrets() {
     await reload()
     return done.ok
   }
+  const ready = !busy && name.trim() !== '' && value.trim() !== ''
+  const save = () => {
+    if (!ready) return
+    void act(() => client.writeSecret(name.trim(), value)).then((ok) => {
+      if (!ok) return
+      setName('')
+      setValue('')
+    })
+  }
 
   return (
-    <div className="settings-section">
-      <p>
+    <Stack>
+      <P>
         Keys and tokens your agents use, such as a model provider's API key. The hub encrypts each
         one and never shows it again: to change one, write it again under the same name.
-      </p>
+      </P>
       <Shown loaded={loaded} label="Loading your secrets">
         {({ secrets }) =>
           secrets.length === 0 ? (
-            <p className="empty">No secret yet.</p>
+            <Empty>No secret yet.</Empty>
           ) : (
-            <ul className="rows">
+            <Rows>
               {secrets.map((secret) => (
-                <li key={secret.name}>
-                  <code>{secret.name}</code>
-                  <span className="aside">
-                    written {new Date(secret.updatedAt).toLocaleString()}
-                  </span>
+                <RowItem key={secret.name}>
+                  <Ledger>{secret.name}</Ledger>
+                  <Aside>written {new Date(secret.updatedAt).toLocaleString()}</Aside>
+                  <Spacer />
                   <Button
                     variant="quiet"
                     disabled={busy}
@@ -51,44 +72,33 @@ export function Secrets() {
                   >
                     Remove
                   </Button>
-                </li>
+                </RowItem>
               ))}
-            </ul>
+            </Rows>
           )
         }
       </Shown>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void act(() => client.writeSecret(name.trim(), value)).then((ok) => {
-            if (!ok) return
-            setName('')
-            setValue('')
-          })
-        }}
-      >
-        <TextInput
-          label="Name"
-          hint="Such as model:anthropic."
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={100}
-          required
-        />
-        <SecretField
-          label="Value"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          required
-        />
-        <p className="failure" role="alert">
-          {failure}
-        </p>
-        <Button type="submit" variant="primary" disabled={busy || !name.trim() || !value.trim()}>
+      <TextInput
+        label="Name"
+        hint="Such as model:anthropic."
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        maxLength={100}
+        required
+      />
+      <SecretField
+        label="Value"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        required
+        {...submitOnEnter(save)}
+      />
+      <Failure>{failure}</Failure>
+      <Row>
+        <Button variant="primary" disabled={!ready} onClick={save}>
           Save the secret
         </Button>
-      </form>
-    </div>
+      </Row>
+    </Stack>
   )
 }

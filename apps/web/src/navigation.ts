@@ -13,6 +13,7 @@ export const SETTINGS_SECTIONS = [
   'notifications',
   'permissions',
   'contributor',
+  'organizations',
 ] as const
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 

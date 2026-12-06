@@ -3,14 +3,20 @@
 
 import type { NotificationSettings, Urgency } from '@workers-intelligence-commons/wica-hub-client'
 import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
-import { Button, Checkbox, Select, TextInput } from '@workers-intelligence-commons/components'
+import { Button, Checkbox, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { describe } from '../failures.ts'
+import { Aside, Choice, Empty, Heading, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
+import { color, space, text } from '../ui/theme.ts'
+import { WebText, WebView } from '../ui/web.ts'
 import { Shown, useLoad } from './load.tsx'
 
 type Target = NotificationSettings['targets'][number]
 
-const URGENCIES: readonly Urgency[] = ['low', 'normal', 'high']
+const URGENCIES = (['low', 'normal', 'high'] as const satisfies readonly Urgency[]).map(
+  (urgency) => ({ value: urgency, label: urgency }),
+)
 
 const targetLabel = (target: Target) =>
   target.channel === 'email'
@@ -24,25 +30,23 @@ export function Notifications() {
   const [loaded, reload] = useLoad(client.notificationSettings)
   const [channels] = useLoad(client.notificationChannels)
   return (
-    <div className="settings-section">
-      <Shown loaded={loaded} label="Loading your notification settings">
-        {(settings) => (
-          <Shown loaded={channels} label="Loading the hub's channels">
-            {(offered) => (
-              <Editor
-                initial={settings}
-                offered={ADDABLE.filter((channel) => offered.channels.includes(channel))}
-                onSave={async (next) => {
-                  const saved = await client.setNotificationSettings(next)
-                  await reload()
-                  return saved
-                }}
-              />
-            )}
-          </Shown>
-        )}
-      </Shown>
-    </div>
+    <Shown loaded={loaded} label="Loading your notification settings">
+      {(settings) => (
+        <Shown loaded={channels} label="Loading the hub's channels">
+          {(offered) => (
+            <Editor
+              initial={settings}
+              offered={ADDABLE.filter((channel) => offered.channels.includes(channel))}
+              onSave={async (next) => {
+                const saved = await client.setNotificationSettings(next)
+                await reload()
+                return saved
+              }}
+            />
+          )}
+        </Shown>
+      )}
+    </Shown>
   )
 }
 
@@ -64,10 +68,10 @@ function Editor(props: {
   const [address, setAddress] = useState('')
   const [server, setServer] = useState('https://ntfy.sh')
   const [minimum, setMinimum] = useState<Urgency>('normal')
-  const [status, setStatus] = useState<string | null>(null)
+  const [status, setStatus] = useState<{ saved: boolean; text: string } | null>(null)
 
   const add = () => {
-    if (channel === undefined) return
+    if (channel === undefined || !address.trim()) return
     const target: Target =
       channel === 'email'
         ? { channel, address: address.trim(), minimum }
@@ -77,44 +81,40 @@ function Editor(props: {
   }
 
   return (
-    <form
-      className="form"
-      onSubmit={(e) => {
-        e.preventDefault()
-        void props
-          .onSave({ targets, quietHours: quiet })
-          .then((saved) => setStatus(saved.ok ? 'Saved.' : describe(saved.failure)))
-      }}
-    >
-      <h3>Where</h3>
-      {targets.length === 0 ? <p className="empty">No target: the hub notifies nobody.</p> : null}
-      <ul className="rows">
-        {targets.map((target, i) => (
-          <li key={i}>
-            <span>{targetLabel(target)}</span>
-            <span className="aside">from {target.minimum} urgency</span>
-            <Button variant="quiet" onClick={() => setTargets((t) => t.filter((_, j) => j !== i))}>
-              Remove
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {channel === undefined ? (
-        <p className="empty">This hub sends notifications on no channel you can add here.</p>
+    <Stack>
+      <Heading level={3}>Where</Heading>
+      {targets.length === 0 ? (
+        <Empty>No target: the hub notifies nobody.</Empty>
       ) : (
-        <fieldset className="inline-form">
-          <legend>Add a target</legend>
-          <Select
+        <Rows>
+          {targets.map((target, i) => (
+            <RowItem key={i}>
+              <WebText style={text.body}>{targetLabel(target)}</WebText>
+              <Aside>from {target.minimum} urgency</Aside>
+              <Spacer />
+              <Button
+                variant="quiet"
+                onClick={() => setTargets((t) => t.filter((_, j) => j !== i))}
+              >
+                Remove
+              </Button>
+            </RowItem>
+          ))}
+        </Rows>
+      )}
+      {channel === undefined ? (
+        <Empty>This hub sends notifications on no channel you can add here.</Empty>
+      ) : (
+        <WebView role="group" aria-label="Add a target" style={styles.box}>
+          <Choice
             label="Channel"
+            options={props.offered.map((offered) => ({
+              value: offered,
+              label: offered === 'email' ? 'Email' : 'ntfy',
+            }))}
             value={channel}
-            onChange={(e) => setChannel(e.target.value as Addable)}
-          >
-            {props.offered.map((offered) => (
-              <option key={offered} value={offered}>
-                {offered === 'email' ? 'Email' : 'ntfy'}
-              </option>
-            ))}
-          </Select>
+            onChange={setChannel}
+          />
           {channel === 'ntfy' ? (
             <TextInput
               label="Server"
@@ -129,22 +129,16 @@ function Editor(props: {
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
-          <Select
-            label="From urgency"
-            value={minimum}
-            onChange={(e) => setMinimum(e.target.value as Urgency)}
-          >
-            {URGENCIES.map((u) => (
-              <option key={u}>{u}</option>
-            ))}
-          </Select>
-          <Button disabled={!address.trim()} onClick={add}>
-            Add
-          </Button>
-        </fieldset>
+          <Choice label="From urgency" options={URGENCIES} value={minimum} onChange={setMinimum} />
+          <Row>
+            <Button disabled={!address.trim()} onClick={add}>
+              Add the target
+            </Button>
+          </Row>
+        </WebView>
       )}
 
-      <h3>Quiet hours</h3>
+      <Heading level={3}>Quiet hours</Heading>
       <Checkbox
         label="Hold back notifications at night"
         checked={quiet !== null}
@@ -162,41 +156,65 @@ function Editor(props: {
         }
       />
       {quiet ? (
-        <fieldset className="inline-form">
-          <legend>From {quiet.timeZone}</legend>
-          <TextInput
-            label="From hour"
-            type="number"
-            min={0}
-            max={23}
-            value={String(quiet.from)}
-            onChange={(e) => setQuiet({ ...quiet, from: Number(e.target.value) })}
-          />
-          <TextInput
-            label="To hour"
-            type="number"
-            min={0}
-            max={23}
-            value={String(quiet.to)}
-            onChange={(e) => setQuiet({ ...quiet, to: Number(e.target.value) })}
-          />
-          <Select
+        <WebView role="group" aria-label={`Quiet hours in ${quiet.timeZone}`} style={styles.box}>
+          <Aside>in {quiet.timeZone}</Aside>
+          <View style={styles.hours}>
+            <TextInput
+              label="From hour"
+              type="number"
+              min={0}
+              max={23}
+              value={String(quiet.from)}
+              onChange={(e) => setQuiet({ ...quiet, from: Number(e.target.value) })}
+            />
+            <TextInput
+              label="To hour"
+              type="number"
+              min={0}
+              max={23}
+              value={String(quiet.to)}
+              onChange={(e) => setQuiet({ ...quiet, to: Number(e.target.value) })}
+            />
+          </View>
+          <Choice
             label="Still let through"
+            options={URGENCIES}
             value={quiet.passes}
-            onChange={(e) => setQuiet({ ...quiet, passes: e.target.value as Urgency })}
-          >
-            {URGENCIES.map((u) => (
-              <option key={u}>{u}</option>
-            ))}
-          </Select>
-        </fieldset>
+            onChange={(passes) => setQuiet({ ...quiet, passes })}
+          />
+        </WebView>
       ) : null}
-      <p className="failure" role="status">
-        {status}
-      </p>
-      <Button type="submit" variant="primary">
-        Save
-      </Button>
-    </form>
+      <WebView role="status">
+        <WebText style={status?.saved ? text.cue : text.failure}>{status?.text}</WebText>
+      </WebView>
+      <Row>
+        <Button
+          variant="primary"
+          onClick={() =>
+            void props
+              .onSave({ targets, quietHours: quiet })
+              .then((saved) =>
+                setStatus(
+                  saved.ok
+                    ? { saved: true, text: 'Saved.' }
+                    : { saved: false, text: describe(saved.failure) },
+                ),
+              )
+          }
+        >
+          Save
+        </Button>
+      </Row>
+    </Stack>
   )
 }
+
+const styles = StyleSheet.create({
+  box: {
+    gap: space[3],
+    padding: space[4],
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  hours: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
+})

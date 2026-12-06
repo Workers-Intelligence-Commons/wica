@@ -6,7 +6,7 @@ import { indexedDbStorage } from '@workers-intelligence-commons/wica-hub-client/
 import { HubProvider, useHubClient, useSession } from '@workers-intelligence-commons/wica-hub-react'
 import { Mark, Notice, Skeleton } from '@workers-intelligence-commons/components'
 import { useMemo } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { describe } from './failures.ts'
 import { Link } from './Link.tsx'
 import { type Route, useRoute } from './navigation.ts'
@@ -17,6 +17,9 @@ import { Settings } from './screens/Settings.tsx'
 import { Sidebar } from './screens/Sidebar.tsx'
 import { ResetPassword, SignIn } from './screens/SignIn.tsx'
 import { Thread } from './screens/Thread.tsx'
+import { Heading, P, Page, PageBody, Standalone } from './ui/kit.tsx'
+import { color } from './ui/theme.ts'
+import { WebView } from './ui/web.ts'
 // Metro puts the stylesheet in the build; the import has no value.
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css'
@@ -44,13 +47,17 @@ export function App() {
 const signedIn = (route: Route) => () =>
   location.assign(route.page === 'sign-in' ? '/' : location.href)
 
+/** Below this width, the agents go above the page instead of beside it. */
+const NARROW = 800
+
 function Session() {
   const session = useSession()
   const client = useHubClient()
   const route = useRoute()
+  const { width } = useWindowDimensions()
   if (session.state === 'loading')
     return (
-      <View style={{ flex: 1 }}>
+      <View style={styles.fill}>
         <Skeleton lines={6} label="Loading" />
       </View>
     )
@@ -63,12 +70,10 @@ function Session() {
         : session.session.kind === 'guest'
     if (!signedOut && session.state === 'failed')
       return (
-        <main className="sign-in">
+        <Standalone>
           <Mark name="hub" height={56} label="WIC hub" />
-          <Notice title="The hub does not answer">
-            <p>{describe(session.failure)}</p>
-          </Notice>
-        </main>
+          <Notice title="The hub does not answer">{describe(session.failure)}</Notice>
+        </Standalone>
       )
     return (
       <SignIn error={route.page === 'sign-in' ? route.error : null} onSignedIn={signedIn(route)} />
@@ -82,19 +87,20 @@ function Session() {
       .then(() => replicas?.forgetAll())
       .catch(() => undefined)
       .then(() => location.assign('/sign-in'))
+  const narrow = width < NARROW
   return (
     <Consents>
-      <div className="shell">
-        <Sidebar route={route} name={name} onSignOut={signOut} />
-        <main className="main">
-          <Page route={route} name={name} onSignOut={signOut} />
-        </main>
-      </div>
+      <View style={narrow ? styles.stacked : styles.shell}>
+        <Sidebar route={route} name={name} onSignOut={signOut} narrow={narrow} />
+        <WebView role="main" style={narrow ? styles.mainStacked : styles.main}>
+          <Content route={route} name={name} onSignOut={signOut} />
+        </WebView>
+      </View>
     </Consents>
   )
 }
 
-function Page(props: {
+function Content(props: {
   readonly route: Route
   readonly name: string
   readonly onSignOut: () => void
@@ -105,17 +111,19 @@ function Page(props: {
     case 'sign-in':
     case 'reset-password':
       return (
-        <section className="page page-body home">
-          <h1>Your agents</h1>
-          <p>
-            Each agent keeps one long conversation with you, and works on its own between your
-            messages. Choose one on the left, or make a new one.
-          </p>
-          <p>
-            For a small question that belongs to no agent,{' '}
-            <Link to={{ page: 'thread', threadId: null }}>start a loose thread</Link>.
-          </p>
-        </section>
+        <Page>
+          <PageBody>
+            <Heading>Your agents</Heading>
+            <P>
+              Each agent keeps one long conversation with you, and works on its own between your
+              messages. Choose one on the left, or make a new one.
+            </P>
+            <P>
+              For a small question that belongs to no agent,{' '}
+              <Link to={{ page: 'thread', threadId: null }}>start a loose thread</Link>.
+            </P>
+          </PageBody>
+        </Page>
       )
     case 'agent':
       return <Agent key={route.agentId} agentId={route.agentId} />
@@ -129,10 +137,20 @@ function Page(props: {
       return <Consent requestId={route.requestId} />
     case 'not-found':
       return (
-        <section className="page page-body">
-          <h1>No such page</h1>
-          <Link to={{ page: 'home' }}>Back to your agents</Link>
-        </section>
+        <Page>
+          <PageBody>
+            <Heading>No such page</Heading>
+            <Link to={{ page: 'home' }}>Back to your agents</Link>
+          </PageBody>
+        </Page>
       )
   }
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  shell: { flexDirection: 'row', width: '100%', height: '100dvh' as unknown as number },
+  stacked: { flexDirection: 'column', width: '100%', minHeight: '100dvh' as unknown as number },
+  main: { flex: 1, minWidth: 0, backgroundColor: color.paper },
+  mainStacked: { minHeight: '100dvh' as unknown as number, backgroundColor: color.paper },
+})

@@ -1,6 +1,7 @@
 // A model for trying the interface in a browser without a provider: it streams its answers word by
-// word, asks a question when the person's message says "ask", and calls a tool that needs the
-// person's approval when it says "tool".
+// word, asks a question when the person's message says "ask", calls a tool that needs the person's
+// approval when it says "tool", and calls a tool whose server asks the person to fill a form (MCP
+// elicitation) when it says "form".
 
 import {
   type AssistantPart,
@@ -24,12 +25,53 @@ export const writeNoteTool: ToolSpec = {
   modes: ['awaited'],
 }
 
+/** A tool of a pretend MCP server that asks the person for details before it runs. */
+export const bookRoomTool: ToolSpec = {
+  name: 'book_room',
+  description: 'Books a meeting room.',
+  inputSchema: { type: 'object', properties: {} },
+  modes: ['awaited'],
+}
+
+/** The question the pretend server asks, as the SDK's MCP adapter writes it. */
+const roomQuestion = {
+  type: 'mcp_elicitation',
+  server: 'rooms',
+  tool: bookRoomTool.name,
+  requests: {
+    details: {
+      message: 'Which room, and for how many people?',
+      mode: 'form',
+      schema: {
+        type: 'object',
+        properties: {
+          room: { type: 'string', title: 'Room', enum: ['Garden', 'Library'] },
+          people: { type: 'integer', title: 'People' },
+        },
+      },
+    },
+  },
+}
+
 export const demoTools: ToolsPort = toolsFromPromise({
-  list: () => [writeNoteTool],
-  run: async (request) => ({
-    type: 'done',
-    output: [{ type: 'text', text: `Noted: ${(request.input as { text?: string }).text ?? ''}` }],
-  }),
+  list: () => [writeNoteTool, bookRoomTool],
+  run: async (request) => {
+    if (request.tool !== bookRoomTool.name)
+      return {
+        type: 'done',
+        output: [
+          { type: 'text', text: `Noted: ${(request.input as { text?: string }).text ?? ''}` },
+        ],
+      }
+    if (request.answered === undefined) return { type: 'question', question: roomQuestion }
+    const answers = request.answered.answer as Record<string, { action: string; content?: unknown }>
+    const details = answers['details']
+    const text =
+      details?.action === 'accept'
+        ? `Booked: ${JSON.stringify(details.content ?? {})}`
+        : `Not booked (${details?.action ?? 'cancel'}).`
+    return { type: 'done', output: [{ type: 'text', text }] }
+  },
 })
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -64,6 +106,11 @@ function respond(request: ModelRequest): AssistantPart[] {
           options: [{ label: 'Monday' }, { label: 'Friday', description: 'The end of the week' }],
         },
       },
+    ]
+  if (/\bform\b/iu.test(words))
+    return [
+      { type: 'text', text: 'I will book a room.' },
+      { type: 'tool_call', callId, tool: bookRoomTool.name, input: {} },
     ]
   if (/\btool\b/iu.test(words))
     return [
