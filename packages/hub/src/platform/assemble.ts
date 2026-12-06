@@ -148,6 +148,7 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
   const catalog = modelCatalog({
     defaultModel: options.defaultModel,
     find: options.findModel ?? builtinModels(),
+    authorization: ports.authorization,
     ...(options.secrets ? { secrets: options.secrets } : {}),
   })
   const model = (agent: Agent): ModelPort => {
@@ -170,6 +171,8 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     ? machineCalls({ store: ports.machines, links: machines.links, now })
     : null
   const { authorization } = ports
+  /** Names this process when it holds an agent or a background call. */
+  const holder = newId()
   // Kept in the storage, so a call that a restart of the hub interrupted is taken up again below.
   const backgroundCalls =
     machines && calls
@@ -179,6 +182,7 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
           calls,
           now,
           background,
+          holder,
           outcome: async (conversationId, callId, output, isError) => {
             const delivered = await late.agents?.backgroundOutcome(
               conversationId,
@@ -255,7 +259,7 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     now,
     newId,
     newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
-    holder: newId(),
+    holder,
     background,
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),
   })

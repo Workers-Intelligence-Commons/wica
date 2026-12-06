@@ -11,6 +11,8 @@ import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
 import { databases } from '../storage.ts'
 import type { Authorization } from '../../src/authz/port.ts'
+import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
+import { inProcessLinks } from '../../src/platform/process.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
@@ -32,6 +34,27 @@ export type HubExtras = {
   readonly authorization?: (real: Authorization) => Authorization
   /** Messages a guest may send per day. */
   readonly guestDailyMessages?: number
+  /** The hub serves the machine endpoints, with the hub's own check of who manages machines. */
+  readonly machines?: boolean
+}
+
+/** Machine endpoints over links in this process, without a check of their own on the person. */
+function machinesOptions() {
+  const links = inProcessLinks()
+  return {
+    links,
+    sockets: {
+      kind: 'here' as const,
+      host: links,
+      suites: [defaultSuite],
+      suite: defaultSuite,
+      upgradeWebSocket,
+      tasksGone: () => undefined,
+    },
+    suites: [defaultSuite],
+    suite: defaultSuite,
+    endpoints: { allow: (url: URL) => url.protocol === 'https:' },
+  }
 }
 
 export async function startSinglePersonHub(script: Script, extras: HubExtras = {}) {
@@ -82,6 +105,7 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
       : {}),
     ...(extras.instance ? { consents: createConsents(ports.consent, extras.instance) } : {}),
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
+    ...(extras.machines ? { machines: machinesOptions() } : {}),
     ...(extras.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: extras.guestDailyMessages }),

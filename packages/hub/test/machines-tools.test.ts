@@ -71,6 +71,7 @@ function hubProcess(
   options: {
     readonly clock?: () => Date
     readonly outcome?: BackgroundMachineCallsDeps['outcome']
+    readonly holder?: string
   } = {},
 ) {
   const clock = options.clock ?? (() => now)
@@ -83,6 +84,7 @@ function hubProcess(
     links,
     calls,
     now: clock,
+    holder: options.holder ?? crypto.randomUUID(),
     background: (w) => void work.push(w),
     outcome:
       options.outcome ??
@@ -138,6 +140,8 @@ test('a background call is kept with its deadline, waits for the machine, then w
         deadline: later(60_000),
         createdAt: now,
         sentAt: null,
+        holder: expect.any(String),
+        heldUntil: later(60_000),
       },
     ]),
   )
@@ -214,7 +218,8 @@ test('a call the machine received before the hub stopped ends as lost, without r
   // Let the call reach the machine, which never answers before the process stops.
   while (hanging.received.length === 0) await Bun.sleep(1)
 
-  const after = hubProcess(store)
+  // The stopped process held the call for a minute; a process that starts after it takes it up.
+  const after = hubProcess(store, { clock: () => later(61_000) })
   const machine = laptop(built)
   after.links.attach(machine.link)
   await after.background.resume()
@@ -222,6 +227,45 @@ test('a call the machine received before the hub stopped ends as lost, without r
   expect(machine.received).toEqual([])
   expect(after.outcomes).toEqual([['agent1', 'c1', [{ type: 'text', text: LOST_ANSWER }], true]])
   expect(await store.backgroundCalls()).toEqual(ok([]))
+  await close()
+})
+
+test('two processes on one storage that both wait for a call send it to the machine once', async () => {
+  const { store, close } = await storeWithLaptop()
+  const first = hubProcess(store)
+  await first.run('c1', 'background')
+  // A second process starts while the first still waits for the offline machine.
+  const second = hubProcess(store)
+  expect(await second.background.resume()).toEqual(ok(1))
+  // The machine is reachable from both, as through a link shared between processes.
+  const machine = laptop(built)
+  first.links.attach(machine.link)
+  second.links.attach(machine.link)
+  await Promise.all([first.settled(), second.settled()])
+  expect(machine.received).toHaveLength(1)
+  expect([...first.outcomes, ...second.outcomes]).toEqual([
+    ['agent1', 'c1', [{ type: 'text', text: 'built' }], false],
+  ])
+  expect(await store.backgroundCalls()).toEqual(ok([]))
+  await close()
+})
+
+test('a process that starts leaves a sent call to the running process that holds it', async () => {
+  const { store, close } = await storeWithLaptop()
+  const first = hubProcess(store)
+  const answers: ((result: ToolResult) => void)[] = []
+  const slow = laptop(() => new Promise<ToolResult>((resolve) => answers.push(resolve)))
+  first.links.attach(slow.link)
+  await first.run('c1', 'background')
+  while (slow.received.length === 0) await Bun.sleep(1)
+
+  const second = hubProcess(store)
+  expect(await second.background.resume()).toEqual(ok(0))
+  answers[0]?.({ content: [{ type: 'text', text: 'built' }] })
+  await first.settled()
+  expect(first.outcomes).toEqual([['agent1', 'c1', [{ type: 'text', text: 'built' }], false]])
+  expect(second.outcomes).toEqual([])
+  expect(slow.received).toHaveLength(1)
   await close()
 })
 

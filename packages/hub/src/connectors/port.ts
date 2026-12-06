@@ -84,6 +84,11 @@ export type PendingSignIn = {
   /** The PKCE verifier, useless without the code the server sends back to the person. */
   readonly verifier: string
   readonly redirectUrl: string
+  /**
+   * The Connector's address when the sign-in started: the tokens are for that server, so a
+   * sign-in whose Connector moved since does not finish.
+   */
+  readonly serverUrl: string
   /** The public client the hub registered, without a secret. */
   readonly clientId: string
   /** What the hub learnt of the authorization server, as the MCP SDK keeps it, in JSON. */

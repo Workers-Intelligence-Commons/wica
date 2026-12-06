@@ -39,6 +39,12 @@ export type MachineSockets =
       readonly forward: (machineId: string, request: Request) => Promise<Response>
     }
 
+/**
+ * Why a signed-in request may not manage machines: its credential lacks the right, or the rights
+ * or the credential could not be read.
+ */
+export type ManagerRefusal = { readonly refused: 'forbidden' | 'unavailable' }
+
 export type MachinesRoutesOptions = {
   readonly store: MachineStore
   /** The hub's way to the connected machines, wherever their connection lives. */
@@ -48,8 +54,11 @@ export type MachinesRoutesOptions = {
   readonly suites: readonly Suite[]
   /** The suite new keys use, chosen by a setting of the hub. */
   readonly suite: Suite
-  /** The signed-in person of a request, or `null`. */
-  readonly person: (c: Context) => Promise<string | null>
+  /**
+   * The person who manages machines through a request: their id, `null` when nobody is signed in,
+   * or why a signed-in request may not.
+   */
+  readonly person: (c: Context) => Promise<string | null | ManagerRefusal>
   readonly now: () => Date
   /** The interface's page where a person approves a code, as a path on the hub. */
   readonly approvalPage?: (code: string) => string
@@ -119,6 +128,15 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   const newId = options.newId ?? (() => crypto.randomUUID())
   const pairing = pairings({ store, suites: options.suites, now })
   const approvalPage = options.approvalPage ?? ((code) => `/pair?code=${encodeURIComponent(code)}`)
+  /** The person who manages machines through the request, or the answer that refuses it. */
+  const manager = async (c: Context, unsigned = 'sign in'): Promise<string | Response> => {
+    const found = await options.person(c)
+    if (found === null) return c.json({ error: unsigned }, 401)
+    if (typeof found === 'string') return found
+    return found.refused === 'forbidden'
+      ? c.json({ error: 'Forbidden' }, 403)
+      : c.json({ error: 'StorageUnavailable' }, 503)
+  }
 
   const pushLocalServers = async (owner: string) => {
     const [servers, machines] = await Promise.all([
@@ -177,8 +195,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.post('/pairings/approve', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in to approve a machine' }, 401)
+    const owner = await manager(c, 'sign in to approve a machine')
+    if (typeof owner !== 'string') return owner
     const { code } = await body(c)
     if (typeof code !== 'string') return c.json({ error: 'code must be text' }, 400)
     const approved = await pairing.approve(owner, code)
@@ -200,8 +218,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   }
 
   app.get('/', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     const machines = await store.machines(owner)
     if (!machines.ok) return c.json({ error: 'StorageUnavailable' }, 503)
     return c.json({
@@ -219,8 +237,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.get('/endpoints', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     const endpoints = await store.endpoints(owner)
     if (!endpoints.ok) return c.json({ error: 'StorageUnavailable' }, 503)
     return c.json({
@@ -237,8 +255,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.post('/endpoints', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     if (!options.endpoints) return c.json({ error: 'this hub registers no endpoint' }, 403)
     const { name, url } = await body(c)
     if (typeof name !== 'string' || name.trim() === '' || name.length > 200)
@@ -261,8 +279,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.delete('/endpoints/:id', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     const removed = await store.removeEndpoint(owner, c.req.param('id'))
     if (!removed.ok) {
       return c.json(
@@ -274,8 +292,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.delete('/:id', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     const id = c.req.param('id')
     const removed = await store.removeMachine(owner, id)
     if (!removed.ok) {
@@ -290,8 +308,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.get('/local-servers', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     const servers = await store.localServers(owner)
     return servers.ok
       ? c.json({ localServers: servers.value })
@@ -299,8 +317,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.put('/local-servers/:name', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     const candidate = [{ ...(await body(c)), name: c.req.param('name') }]
     if (!isLocalServers(candidate))
       return c.json({ error: 'command must be text and args a list of text' }, 400)
@@ -316,8 +334,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   })
 
   app.delete('/local-servers/:name', async (c) => {
-    const owner = await options.person(c)
-    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const owner = await manager(c)
+    if (typeof owner !== 'string') return owner
     const removed = await store.removeLocalServer(owner, c.req.param('name'))
     if (!removed.ok) {
       return c.json(

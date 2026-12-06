@@ -27,6 +27,7 @@ const signIn = (fields: Partial<PendingSignIn> = {}): PendingSignIn => ({
   personId: 'ada',
   verifier: 'verifier',
   redirectUrl: 'https://hub.example/api/connectors/callback',
+  serverUrl: 'https://mcp.example/mcp',
   clientId: 'client-1',
   discovery: '{"authorizationServerUrl":"https://auth.example"}',
   createdAt: t0,

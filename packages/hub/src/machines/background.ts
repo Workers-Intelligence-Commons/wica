@@ -24,6 +24,13 @@ export type BackgroundMachineCallsDeps = MachinesToolDeps & {
   ) => Promise<{ readonly ok: boolean } | undefined>
   /** Keeps a background call going after the request that started it ended. */
   readonly background: (work: Promise<unknown>) => void
+  /**
+   * Names this process when it holds a call, so that another process of the same hub on the same
+   * storage does not take up a call this one runs.
+   */
+  readonly holder: string
+  /** How long a hold lasts before it is renewed; one minute when absent. */
+  readonly holdMs?: number
 }
 
 export type BackgroundMachineCalls = {
@@ -33,11 +40,12 @@ export type BackgroundMachineCalls = {
    * and then nothing ran.
    */
   start(
-    call: Omit<BackgroundCall, 'createdAt' | 'sentAt'>,
+    call: Omit<BackgroundCall, 'createdAt' | 'sentAt' | 'holder' | 'heldUntil'>,
   ): Promise<Result<void, StorageUnavailable>>
   /**
-   * Takes up every kept call this process does not run, as at the start of the hub, and resolves
-   * with how many it took up. With `owner`, takes up only the calls on that person's machines.
+   * Takes up every kept call that no running process holds, as at the start of the hub, and
+   * resolves with how many it took up. With `owner`, takes up only the calls on that person's
+   * machines.
    */
   resume(owner?: string): Promise<Result<number, StorageUnavailable>>
 }
@@ -52,16 +60,31 @@ const DELIVERY_TRIES = 3
 const keyOf = (call: Pick<BackgroundCall, 'conversationId' | 'callId'>) =>
   JSON.stringify([call.conversationId, call.callId])
 
+/** What running a call gives: its outcome, or nothing when another process sent it first. */
+type Executed = { readonly output: readonly Part[]; readonly isError: boolean } | null
+
 export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): BackgroundMachineCalls {
-  const { store, now } = deps
+  const { store, now, holder } = deps
+  const holdMs = deps.holdMs ?? 60_000
   /** The calls this process runs, by conversation and call identifier. */
   const running = new Set<string>()
 
-  const execute = async (
-    call: BackgroundCall,
-  ): Promise<{ output: readonly Part[]; isError: boolean }> => {
+  const claim = async (call: Pick<BackgroundCall, 'conversationId' | 'callId'>) => {
+    const at = now()
+    const claimed = await store.claimBackgroundCall(
+      call.conversationId,
+      call.callId,
+      holder,
+      new Date(at.getTime() + holdMs),
+      at,
+    )
+    return claimed.ok && claimed.value
+  }
+
+  const execute = async (call: BackgroundCall): Promise<Executed> => {
     if (call.sentAt !== null)
       return { output: [{ type: 'text', text: LOST_ANSWER }], isError: true }
+    let sentElsewhere = false
     try {
       const result = await callMachinesTool(
         deps,
@@ -70,10 +93,20 @@ export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): Backgr
           name: call.tool,
           input: call.input,
           mode: { kind: 'background', deadline: call.deadline },
-          beforeSend: async () =>
-            (await store.markBackgroundCallSent(call.conversationId, call.callId, now())).ok,
+          // Only the process that marks the call sends it.
+          beforeSend: async () => {
+            const marked = await store.markBackgroundCallSent(
+              call.conversationId,
+              call.callId,
+              now(),
+            )
+            // Marked already, or forgotten once another process delivered its outcome.
+            if (marked.ok ? !marked.value : marked.failure._tag === 'NotFound') sentElsewhere = true
+            return marked.ok && marked.value
+          },
         },
       )
+      if (sentElsewhere) return null
       return { output: await toParts(result), isError: result.isError === true }
     } catch (error) {
       // The conversation waits for an outcome: a call that broke still gives one.
@@ -89,22 +122,50 @@ export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): Backgr
   const run = (call: BackgroundCall): void => {
     const key = keyOf(call)
     running.add(key)
+    // The hold is renewed while the call runs, however long its machine stays offline; the timer
+    // alone keeps no process alive.
+    const renewing = setInterval(() => void claim(call), holdMs / 3)
+    ;(renewing as { unref?: () => void }).unref?.()
     deps.background(
       (async () => {
         try {
-          const { output, isError } = await execute(call)
-          await deliver(deps, call.conversationId, call.callId, output, isError)
+          const executed = await execute(call)
+          // Another process sent it, and delivers its outcome.
+          if (executed === null) return
+          await deliver(deps, call.conversationId, call.callId, executed.output, executed.isError)
           await store.removeBackgroundCall(call.conversationId, call.callId)
         } finally {
+          clearInterval(renewing)
           running.delete(key)
         }
       })(),
     )
   }
 
+  /** Takes up a sent call once its holder's hold lapsed, unless the holder ended it first. */
+  const takeUpLater = async (call: BackgroundCall): Promise<void> => {
+    let until = call.heldUntil
+    for (;;) {
+      await sleep(Math.max(1000, (until?.getTime() ?? 0) - now().getTime()))
+      const kept = await store.backgroundCalls()
+      if (!kept.ok) return
+      const current = kept.value.find((c) => keyOf(c) === keyOf(call))
+      if (current === undefined || running.has(keyOf(call))) return
+      if (await claim(current)) return run(current)
+      until = current.heldUntil
+    }
+  }
+
   return {
     async start(call) {
-      const kept: BackgroundCall = { ...call, createdAt: now(), sentAt: null }
+      const at = now()
+      const kept: BackgroundCall = {
+        ...call,
+        createdAt: at,
+        sentAt: null,
+        holder,
+        heldUntil: new Date(at.getTime() + holdMs),
+      }
       const recorded = await store.recordBackgroundCall(kept)
       if (!recorded.ok) return recorded
       if (recorded.value.created) run(kept)
@@ -116,6 +177,13 @@ export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): Backgr
       let taken = 0
       for (const call of kept.value) {
         if (running.has(keyOf(call)) || (owner !== undefined && call.owner !== owner)) continue
+        // A call not yet sent is taken up at once: only one process marks it sent and sends it.
+        // A call already sent ends as lost, but only once no running process holds it any more,
+        // since the one that does still waits for the machine's answer.
+        if (call.sentAt !== null && !(await claim(call))) {
+          deps.background(takeUpLater(call))
+          continue
+        }
         run(call)
         taken++
       }
@@ -123,6 +191,12 @@ export function backgroundMachineCalls(deps: BackgroundMachineCallsDeps): Backgr
     },
   }
 }
+
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms)
+    ;(timer as { unref?: () => void }).unref?.()
+  })
 
 /**
  * Delivers an outcome, trying again when the storage refused it, and rejects when it never went

@@ -311,6 +311,8 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
           deadline,
           createdAt: at(1),
           sentAt: null,
+          holder: null,
+          heldUntil: null,
         })
         expect(await store.recordBackgroundCall(call('late', at(30)))).toEqual({
           ok: true,
@@ -333,13 +335,56 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
           value: [call('soon', at(20)), other, call('late', at(30))],
         })
 
-        expect(tag(await store.markBackgroundCallSent('c1', 'soon', at(2)))).toBe('ok')
+        expect(await store.markBackgroundCallSent('c1', 'soon', at(2))).toEqual({
+          ok: true,
+          value: true,
+        })
+        // Marked once: a second process that tries sends nothing.
+        expect(await store.markBackgroundCallSent('c1', 'soon', at(3))).toEqual({
+          ok: true,
+          value: false,
+        })
         expect(tag(await store.markBackgroundCallSent('c1', 'nope', at(2)))).toBe('NotFound')
         expect(tag(await store.removeBackgroundCall('c1', 'late'))).toBe('ok')
         expect(tag(await store.removeBackgroundCall('c1', 'late'))).toBe('ok')
         expect(await store.backgroundCalls()).toEqual({
           ok: true,
           value: [{ ...call('soon', at(20)), sentAt: at(2) }, other],
+        })
+        await close()
+      })
+
+      test('gives a background call to one holder at a time, until its hold lapses', async () => {
+        const { store, close } = await open()
+        await store.recordBackgroundCall({
+          conversationId: 'c1',
+          callId: 'k1',
+          owner: 'ada',
+          tool: 'run_command',
+          input: {},
+          deadline: at(60),
+          createdAt: at(1),
+          sentAt: null,
+          holder: null,
+          heldUntil: null,
+        })
+        const claim = (holder: string, until: number, now: number) =>
+          store.claimBackgroundCall('c1', 'k1', holder, at(until), at(now))
+        expect(await claim('a', 10, 1)).toEqual({ ok: true, value: true })
+        expect(await claim('b', 20, 5)).toEqual({ ok: true, value: false })
+        // The holder renews its own hold.
+        expect(await claim('a', 15, 9)).toEqual({ ok: true, value: true })
+        expect(await claim('b', 20, 14)).toEqual({ ok: true, value: false })
+        // Once the hold lapsed, another takes it.
+        expect(await claim('b', 30, 16)).toEqual({ ok: true, value: true })
+        expect(await claim('a', 40, 17)).toEqual({ ok: true, value: false })
+        expect(await store.claimBackgroundCall('c1', 'none', 'a', at(10), at(1))).toEqual({
+          ok: true,
+          value: false,
+        })
+        expect(await store.backgroundCalls()).toMatchObject({
+          ok: true,
+          value: [{ callId: 'k1', holder: 'b', heldUntil: at(30) }],
         })
         await close()
       })

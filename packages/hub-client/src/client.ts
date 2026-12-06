@@ -32,6 +32,7 @@ import {
   type OrganizationView,
   type PermissionRule,
   type RoleName,
+  type SecretOwner,
   type SecretView,
   type SendBody,
   type SignInMethods,
@@ -369,11 +370,15 @@ export function createHubClient(options: HubClientOptions) {
     setPermissionRules: (rules: readonly PermissionRule[]) =>
       call('PUT', apiPaths.permissions(), { rules }, none),
 
-    /** The person's secrets, without their values, which never leave the hub. */
-    secrets: () => call<{ secrets: SecretView[] }>('GET', apiPaths.secrets()),
-    writeSecret: (name: string, value: string) =>
-      call<SecretView>('PUT', apiPaths.secret(name), { value }),
-    removeSecret: (name: string) => call('DELETE', apiPaths.secret(name), undefined, none),
+    /**
+     * The person's secrets, or those of `owner`, without their values, which never leave the hub.
+     */
+    secrets: (owner?: SecretOwner) =>
+      call<{ secrets: SecretView[] }>('GET', apiPaths.secrets(owner)),
+    writeSecret: (name: string, value: string, owner?: SecretOwner) =>
+      call<SecretView>('PUT', apiPaths.secret(name, owner), { value }),
+    removeSecret: (name: string, owner?: SecretOwner) =>
+      call('DELETE', apiPaths.secret(name, owner), undefined, none),
 
     // Connectors
     /** The Connectors the person may use or manage. */

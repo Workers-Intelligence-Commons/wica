@@ -8,14 +8,15 @@ import { reply } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-hub-client/protocol'
 import type { Action, Authorization } from '../src/authz/port.ts'
 import { HUB_MCP_TOOLS } from '../src/hubmcp/server.ts'
-import { ok } from '../src/result.ts'
+import { fail, ok } from '../src/result.ts'
 import { type RunningHub, startSinglePersonHub } from './fixtures/hub.ts'
 
 /** The hub's real authorization, which records each action asked and can be made to refuse all. */
-const gate = { refuseAll: false, asked: [] as Action[] }
+const gate = { refuseAll: false, unavailable: false, asked: [] as Action[] }
 const recording = (real: Authorization): Authorization => ({
   async may(principal, action, resource) {
     gate.asked.push(action)
+    if (gate.unavailable) return fail({ _tag: 'RightsUnavailable', cause: 'down' })
     return gate.refuseAll ? ok(false) : real.may(principal, action, resource)
   },
 })
@@ -33,7 +34,10 @@ const asPerson = (path: string, init: RequestInit = {}) =>
   })
 
 beforeAll(async () => {
-  hub = await startSinglePersonHub(() => reply('Noted.'), { authorization: recording })
+  hub = await startSinglePersonHub(() => reply('Noted.'), {
+    authorization: recording,
+    machines: true,
+  })
   cookie = await hub.launch()
   const key = await asPerson('/auth/api-keys', {
     method: 'POST',
@@ -96,6 +100,35 @@ describe('a hub whose authorization refuses everything', () => {
     for (const answer of answers) expect(answer).toMatch(/ (403|404) asked:true$/)
   })
 
+  test('refuses every route of the machines that acts for a person, after asking', async () => {
+    // A machine asks to pair, follows its pairing with the pairing's secret, and connects with
+    // its key: none of these acts for a person.
+    const machineOwn = new Set(['POST /machines/pairings', 'GET /machines/pairings/:id'])
+    const routes = hub.app.routes.filter(
+      (r) =>
+        r.path.startsWith('/machines/') &&
+        r.method !== 'ALL' &&
+        !r.path.startsWith('/machines/connect/') &&
+        r.path !== '/machines/suites' &&
+        !machineOwn.has(`${r.method} ${r.path}`),
+    )
+    expect(routes.length).toBeGreaterThanOrEqual(8)
+    gate.refuseAll = true
+    const answers: string[] = []
+    for (const route of routes) {
+      gate.asked = []
+      const response = await asPerson(filled(route.path).replace(':id', 'm1'), {
+        method: route.method,
+        ...(route.method === 'GET' ? {} : { body: '{}' }),
+      })
+      answers.push(
+        `${route.method} ${route.path} ${response.status} asked:${gate.asked.length > 0}`,
+      )
+    }
+    gate.refuseAll = false
+    for (const answer of answers) expect(answer).toMatch(/ 403 asked:true$/)
+  })
+
   test('refuses every tool of the Hub MCP, after asking', async () => {
     const client = new Client({ name: 'walk', version: '0' })
     await client.connect(
@@ -134,6 +167,37 @@ describe('a hub whose authorization refuses everything', () => {
 })
 
 describe('the same hub with its real authorization', () => {
+  test('tells the machines it cannot read the rights apart from a refusal', async () => {
+    gate.unavailable = true
+    const status = (await asPerson('/machines/endpoints')).status
+    gate.unavailable = false
+    expect(status).toBe(503)
+  })
+
+  test('lets its person manage machines, and not an API key for agents', async () => {
+    const key = await asPerson('/auth/api-keys', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'agents only', rights: ['agents'] }),
+    })
+    const { token } = (await key.json()) as { token: string }
+    const asKey = (path: string, init: RequestInit = {}) =>
+      fetch(`${hub.url}${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      })
+    const endpoint = { name: 'notes', url: 'https://mcp.example.com/mcp' }
+    expect((await asPerson('/machines/endpoints')).status).toBe(200)
+    expect((await asKey('/machines/endpoints')).status).toBe(403)
+    expect(
+      (await asKey('/machines/endpoints', { method: 'POST', body: JSON.stringify(endpoint) }))
+        .status,
+    ).toBe(403)
+    expect(
+      (await asKey('/machines/pairings/approve', { method: 'POST', body: '{"code":"X"}' })).status,
+    ).toBe(403)
+    expect((await asKey('/api/agents')).status).toBe(200)
+  })
+
   test('lets its person through the routes the walk refused', async () => {
     expect((await asPerson(`/api/agents/${agentId}`)).status).toBe(200)
     expect(

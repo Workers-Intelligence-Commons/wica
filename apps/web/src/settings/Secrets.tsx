@@ -1,7 +1,8 @@
-// The person's secrets (ADR 0013): written here, used by the hub at the moment of a call, and never
-// shown again, not even to the person who wrote them.
+// Secrets (ADR 0013): a person's own, or those of an organization or of the instance, which their
+// admins write. Written here, used by the hub at the moment of a call, and never shown again, not
+// even to the person who wrote them.
 
-import type { ClientResult } from '@workers-intelligence-commons/wica-hub-client'
+import type { ClientResult, SecretOwner } from '@workers-intelligence-commons/wica-hub-client'
 import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
 import { Button, SecretField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
@@ -21,9 +22,12 @@ import {
 } from '../ui/kit.tsx'
 import { Shown, useLoad } from './load.tsx'
 
-export function Secrets() {
+/** The secrets of `owner`, by default the person's own. */
+export function Secrets(props: { readonly owner?: SecretOwner }) {
   const client = useHubClient()
-  const [loaded, reload] = useLoad(client.secrets)
+  const { owner } = props
+  // Read when the section appears: a section shows one owner for its whole life.
+  const [loaded, reload] = useLoad(() => client.secrets(owner))
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [failure, setFailure] = useState<string | null>(null)
@@ -41,7 +45,7 @@ export function Secrets() {
   const ready = !busy && name.trim() !== '' && value.trim() !== ''
   const save = () => {
     if (!ready) return
-    void act(() => client.writeSecret(name.trim(), value)).then((ok) => {
+    void act(() => client.writeSecret(name.trim(), value, owner)).then((ok) => {
       if (!ok) return
       setName('')
       setValue('')
@@ -51,10 +55,15 @@ export function Secrets() {
   return (
     <Stack>
       <P>
-        Keys and tokens your agents use, such as a model provider's API key. The hub encrypts each
-        one and never shows it again: to change one, write it again under the same name.
+        {owner === undefined || owner.kind === 'person'
+          ? "Keys and tokens your agents use, such as a model provider's API key."
+          : owner.kind === 'organization'
+            ? "Keys the agents that spend for this organization use, such as a model provider's API key under model:anthropic."
+            : 'Keys of the hub itself, which its admins write.'}{' '}
+        The hub encrypts each one and never shows it again: to change one, write it again under the
+        same name.
       </P>
-      <Shown loaded={loaded} label="Loading your secrets">
+      <Shown loaded={loaded} label="Loading the secrets">
         {({ secrets }) =>
           secrets.length === 0 ? (
             <Empty>No secret yet.</Empty>
@@ -68,7 +77,7 @@ export function Secrets() {
                   <Button
                     variant="quiet"
                     disabled={busy}
-                    onClick={() => void act(() => client.removeSecret(secret.name))}
+                    onClick={() => void act(() => client.removeSecret(secret.name, owner))}
                   >
                     Remove
                   </Button>

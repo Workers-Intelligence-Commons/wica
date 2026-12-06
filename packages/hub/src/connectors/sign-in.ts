@@ -192,6 +192,7 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
         personId,
         verifier: held.verifier,
         redirectUrl,
+        serverUrl: connector.url,
         clientId: held.client.client_id,
         discovery: JSON.stringify(held.discovery),
         createdAt: now,
@@ -211,6 +212,8 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       const connector = found.value
       if (connector === null)
         return fail({ _tag: 'UnknownConnector', connectorId: signIn.connectorId })
+      // Tokens given for one server never go to the address the Connector moved to since.
+      if (connector.url !== signIn.serverUrl) return fail({ _tag: 'UnknownSignIn' })
       const allowed = await mayManage(connector)
       if (allowed === null)
         return fail({

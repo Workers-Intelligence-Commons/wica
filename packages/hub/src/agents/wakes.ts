@@ -76,9 +76,11 @@ export const mcpWake = (server: string, body: string, notificationId: string): W
   key: `mcp:${server}:${notificationId}`,
 })
 
+/** The end of a background call; delivered twice, it reaches the conversation once. */
 export const backgroundOutcomeWake = (callId: string, output: Part[], isError: boolean): Wake => ({
   source: { kind: 'background', callId },
   input: { type: 'tool_outcome', callId, output, ...(isError ? { isError: true } : {}) },
+  key: `background:${callId}`,
 })
 
 /** The harness input of a queued wake-up, at `at`; the key makes a retried delivery write once. */

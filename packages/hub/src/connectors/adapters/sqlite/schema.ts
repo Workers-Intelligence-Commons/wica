@@ -34,6 +34,8 @@ export const connectorSignIns = sqliteTable('connector_sign_ins', {
   personId: text('person_id').notNull(),
   verifier: text('verifier').notNull(),
   redirectUrl: text('redirect_url').notNull(),
+  /** The Connector's address when the sign-in started; empty for one started before it was kept. */
+  serverUrl: text('server_url').notNull().default(''),
   clientId: text('client_id').notNull(),
   discovery: text('discovery').notNull(),
   createdAt: at('created_at').notNull(),

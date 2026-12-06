@@ -376,6 +376,41 @@ describe('a loose thread', () => {
     await fx.close()
   })
 
+  test('promoted again after its transcript failed to reach the agent, sends it there once', async () => {
+    let refuse = false
+    const fx = await agentsFixture({
+      script: () => reply('VAT is a tax on sales.'),
+      store: (store) => ({
+        ...store,
+        enqueue: (...args) =>
+          refuse
+            ? Promise.resolve({ ok: false, failure: { _tag: 'StorageUnavailable', cause: 'down' } })
+            : store.enqueue(...args),
+      }),
+    })
+    const thread = value(await fx.agents.startThread('ada', 'Tax question'))
+    value(await fx.agents.send('ada', thread.id, say('What is VAT?')))
+    await fx.settle()
+    refuse = true
+    const failed = await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })
+    expect(failed.ok ? null : failed.failure._tag).toBe('StorageUnavailable')
+    refuse = false
+    const again = await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })
+    const promotedTo = again.ok
+      ? null
+      : again.failure._tag === 'AlreadyPromoted' && again.failure.promotedTo
+    expect(typeof promotedTo).toBe('string')
+    expect(await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })).toMatchObject({
+      ok: false,
+      failure: { _tag: 'AlreadyPromoted' },
+    })
+    await fx.settle()
+    const contexts = (await fx.items(promotedTo as string)).filter((i) => i.kind === 'context')
+    expect(contexts).toHaveLength(1)
+    expect(JSON.stringify(contexts[0])).toContain('Person: What is VAT?')
+    await fx.close()
+  })
+
   test('becomes one agent when two promotions arrive together', async () => {
     const fx = await agentsFixture({ script: () => reply('Noted.') })
     const thread = value(await fx.agents.startThread('ada', 'Tax question'))

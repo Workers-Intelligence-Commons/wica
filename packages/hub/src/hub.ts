@@ -29,7 +29,11 @@ import { connectorSignIn } from './connectors/sign-in.ts'
 import { machineCalls } from './machines/calls.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
 import type { MachineCalls, MachineLinks, MachineStore } from './machines/port.ts'
-import { machinesRoutes, type MachinesRoutesOptions } from './machines/routes.ts'
+import {
+  type ManagerRefusal,
+  machinesRoutes,
+  type MachinesRoutesOptions,
+} from './machines/routes.ts'
 
 /** The adapters a composition root chooses, one for each port the hub uses. */
 export type HubPorts = {
@@ -204,23 +208,27 @@ export function createHub({
 }
 
 /**
- * The person a request acts as on their machines, or `null` for a guest, an agent, no credential,
- * or one the authorization does not let manage the person's machines: pairing a machine and
- * choosing what it runs hand it the person's tool calls.
+ * The person a request acts as on their machines; `null` for no credential; refused for a guest,
+ * an agent, or a credential the authorization does not let manage the person's machines, since
+ * pairing a machine and choosing what it runs hand it the person's tool calls; unavailable when
+ * the credential or the rights could not be read.
  */
 async function machineManager(
   authenticator: Authenticator,
   authorization: Authorization,
   request: Request,
-): Promise<string | null> {
+): Promise<string | null | ManagerRefusal> {
   const found = await authenticator.authenticate(request)
-  if (!found.ok || found.value?.kind !== 'person') return null
+  if (!found.ok) return { refused: 'unavailable' }
+  if (found.value === null) return null
+  if (found.value.kind !== 'person') return { refused: 'forbidden' }
   const { personId } = found.value
   const allowed = await authorization.may(found.value, 'machine.manage', {
     kind: 'person',
     id: personId,
   })
-  return allowed.ok && allowed.value ? personId : null
+  if (!allowed.ok) return { refused: 'unavailable' }
+  return allowed.value ? personId : { refused: 'forbidden' }
 }
 
 /**

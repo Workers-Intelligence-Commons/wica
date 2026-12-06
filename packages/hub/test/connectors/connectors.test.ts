@@ -380,3 +380,22 @@ test('a sign-in finishes once, and only for the person who started it', async ()
   )
   await t.close()
 })
+
+test('a sign-in started before its Connector moved to another address does not finish', async () => {
+  const t = await setUp(() => reply('Ok.'))
+  const ada = await t.person('ada')
+  const added = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
+  const id = added.body?.['id'] as string
+  const started = await ada('POST', `/api/connectors/${id}/sign-in`)
+  const back = new URL(await t.server.approve(started.body?.['url'] as string))
+  const moved = await ada('PATCH', `/api/connectors/${id}`, {
+    url: 'https://elsewhere.example/mcp',
+  })
+  expect(moved.status).toBe(200)
+  expect((await ada('GET', `${back.pathname}${back.search}`)).location).toBe(
+    '/settings/connectors?error=UnknownSignIn',
+  )
+  // No token was kept for the Connector at its new address.
+  expect(await t.ports.secrets.list({ kind: 'person', id: 'ada' })).toEqual({ ok: true, value: [] })
+  await t.close()
+})

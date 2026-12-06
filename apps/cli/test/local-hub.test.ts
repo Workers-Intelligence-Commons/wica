@@ -203,7 +203,7 @@ describe("the hub's agents", () => {
     const { token } = (await key.json()) as { token: string }
     const asKey = { authorization: `Bearer ${token}` }
     expect((await h.get('/api/agents', asKey)).status).toBe(200)
-    expect((await h.get('/machines', asKey)).status).toBe(401)
+    expect((await h.get('/machines', asKey)).status).toBe(403)
     expect((await h.get('/machines')).status).toBe(200)
   })
 })

@@ -84,6 +84,8 @@ export const machineBackgroundCalls = pgTable(
     deadline: at('deadline').notNull(),
     createdAt: at('created_at').notNull(),
     sentAt: at('sent_at'),
+    holder: text('holder'),
+    heldUntil: at('held_until'),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.callId] })],
 )

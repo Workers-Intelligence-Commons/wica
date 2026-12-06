@@ -3,6 +3,7 @@
 // turn on: sign-in methods, SCIM, email over SMTP, notification channels, secrets and the official
 // instance.
 
+import { lookup } from 'node:dns/promises'
 import { upgradeWebSocket } from '@hono/node-server'
 import {
   createConsents,
@@ -44,6 +45,7 @@ import {
   smtpSetting,
 } from '@workers-intelligence-commons/wica-hub/platform/settings'
 import { withEndpointLinks } from '@workers-intelligence-commons/wica-hub/platform/links'
+import { publicOnlyFetch } from '@workers-intelligence-commons/wica-hub/platform/public-fetch'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
 import { smtpSender } from '@workers-intelligence-commons/wica-hub/platform/smtp'
 import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
@@ -167,6 +169,12 @@ export async function composeHub(
   const secrets = masterKey ? createSecrets({ store: ports.secrets, masterKey, now }) : null
   // A master key that changed leaves data keys under the older one until they are rewrapped.
   if (secrets) await rewrapDataKeysAtStart(secrets, (line) => console.error(line))
+  // The hub sits on the deployment's network: the addresses people give it, of Connectors and of
+  // machine endpoints, may reach only public addresses.
+  const outward = publicOnlyFetch({
+    resolve: async (hostname) =>
+      (await lookup(hostname, { all: true, verbatim: true })).map((found) => found.address),
+  })
   const hub = assembleHub({
     ports,
     agentsStorage: postgresAgentsStorage(db),
@@ -178,7 +186,7 @@ export async function composeHub(
     quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
     // The agents reach the machines through the Machines MCP, whichever process holds them.
     machines: {
-      links: withEndpointLinks(ports.machines, sockets),
+      links: withEndpointLinks(ports.machines, sockets, { fetch: outward }),
       routes: {
         host: sockets,
         suites: SUITES,
@@ -186,6 +194,7 @@ export async function composeHub(
         endpoints: { allow: (url) => url.protocol === 'https:' },
       },
     },
+    connectors: { fetch: outward },
     channels: channelsSetting(settings, now, email),
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm'
+import { and, asc, eq, gt, isNull, lt, ne, or } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { MachineStore } from '../../port.ts'
@@ -254,17 +254,43 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
     },
     async markBackgroundCallSent(conversationId, callId, at) {
       try {
+        const call = and(
+          eq(machineBackgroundCalls.conversationId, conversationId),
+          eq(machineBackgroundCalls.callId, callId),
+        )
         const rows = await db
           .update(machineBackgroundCalls)
           .set({ sentAt: at })
+          .where(and(call, isNull(machineBackgroundCalls.sentAt)))
+          .returning({ callId: machineBackgroundCalls.callId })
+        if (rows.length === 1) return ok(true)
+        const [kept] = await db
+          .select({ callId: machineBackgroundCalls.callId })
+          .from(machineBackgroundCalls)
+          .where(call)
+        return kept ? ok(false) : fail({ _tag: 'NotFound' })
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async claimBackgroundCall(conversationId, callId, holder, until, now) {
+      try {
+        const rows = await db
+          .update(machineBackgroundCalls)
+          .set({ holder, heldUntil: until })
           .where(
             and(
               eq(machineBackgroundCalls.conversationId, conversationId),
               eq(machineBackgroundCalls.callId, callId),
+              or(
+                isNull(machineBackgroundCalls.holder),
+                eq(machineBackgroundCalls.holder, holder),
+                lt(machineBackgroundCalls.heldUntil, now),
+              ),
             ),
           )
           .returning({ callId: machineBackgroundCalls.callId })
-        return rows.length === 1 ? ok(undefined) : fail({ _tag: 'NotFound' })
+        return ok(rows.length === 1)
       } catch (cause) {
         return unavailable(cause)
       }

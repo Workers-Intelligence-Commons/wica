@@ -193,6 +193,47 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return allowed.value ? ok(undefined) : fail({ _tag: 'NotAMember', organizationId })
   }
 
+  /** Opens the agent's conversation with the thread's transcript, once whatever the retries. */
+  async function openFromThread(
+    agent: Agent,
+    threadId: string,
+    items: Parameters<typeof transcript>[0],
+  ): Promise<Result<void, AgentFailure>> {
+    const text = transcript(items)
+    if (text === '') return ok(undefined)
+    // The thread opens the agent's conversation, waiting for the next model call.
+    return wakeAgent(agent, {
+      source: { kind: 'hub' },
+      input: {
+        type: 'context',
+        role: 'user',
+        trust: 'owner',
+        defer: true,
+        parts: [{ type: 'text', text: `This conversation starts from a loose thread:\n\n${text}` }],
+      },
+      key: `thread:${threadId}`,
+    })
+  }
+
+  /**
+   * The refusal of a thread promoted already, once its transcript is queued again for the agent:
+   * a promotion whose transcript failed to queue gets it there when sent again. The key makes the
+   * transcript reach the agent once.
+   */
+  async function alreadyPromoted(
+    threadId: string,
+    promotedTo: string,
+  ): Promise<Result<never, AgentFailure>> {
+    const refusal = fail({ _tag: 'AlreadyPromoted', agentId: threadId, promotedTo } as const)
+    const agent = await store.agent(promotedTo)
+    if (!agent.ok) return agent
+    if (agent.value === null || agent.value.stopped) return refusal
+    const items = await deps.journal.read(threadId).catch((cause: unknown) => cause)
+    if (!Array.isArray(items)) return fail({ _tag: 'StorageUnavailable', cause: items })
+    const opened = await openFromThread(agent.value, threadId, items)
+    return opened.ok ? refusal : opened
+  }
+
   async function fireTimers(): Promise<Result<void, AgentFailure>> {
     const now = deps.now()
     const due = await store.dueTimers(now, 100)
@@ -251,8 +292,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!thread.ok) return thread
       if (thread.value.kind !== 'thread') return fail({ _tag: 'NotAnAgent', agentId: threadId })
       const { promotedTo } = thread.value
-      if (promotedTo !== null)
-        return fail({ _tag: 'AlreadyPromoted', agentId: threadId, promotedTo })
+      if (promotedTo !== null) return alreadyPromoted(threadId, promotedTo)
       const placed = await mayPlace(personId, request)
       if (!placed.ok) return placed
       const items = await deps.journal.read(threadId).catch((cause: unknown) => cause)
@@ -264,35 +304,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!claimed.value) {
         const now = await store.agent(threadId)
         if (!now.ok) return now
-        return fail({
-          _tag: 'AlreadyPromoted',
-          agentId: threadId,
-          promotedTo: now.value?.promotedTo ?? '',
-        })
+        return alreadyPromoted(threadId, now.value?.promotedTo ?? '')
       }
       const created = await store.createAgent(agent)
       if (!created.ok) {
         await store.updateAgent(threadId, { promotedTo: null })
         return created
       }
-      const text = transcript(items)
-      if (text !== '') {
-        // The thread opens the agent's conversation, waiting for the next model call.
-        const opened = await wakeAgent(created.value, {
-          source: { kind: 'hub' },
-          input: {
-            type: 'context',
-            role: 'user',
-            trust: 'owner',
-            defer: true,
-            parts: [
-              { type: 'text', text: `This conversation starts from a loose thread:\n\n${text}` },
-            ],
-          },
-          key: `thread:${threadId}`,
-        })
-        if (!opened.ok) return opened
-      }
+      // A failure here leaves the agent made; promoting again sends the transcript again.
+      const opened = await openFromThread(created.value, threadId, items)
+      if (!opened.ok) return opened
       return ok(created.value)
     },
 

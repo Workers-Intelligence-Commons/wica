@@ -143,7 +143,16 @@ export type Cap =
   | { readonly kind: 'amount'; readonly amount: number }
   | { readonly kind: 'share'; readonly share: number }
 
-/** A secret of the person, as anyone may see it: everything but its value (ADR 0013). */
+/**
+ * Whose secrets a call reaches: the person's own, an organization's, which its admins write, or
+ * the instance's, which its admins write.
+ */
+export type SecretOwner =
+  | { readonly kind: 'person' }
+  | { readonly kind: 'organization'; readonly id: string }
+  | { readonly kind: 'instance' }
+
+/** A secret, as anyone may see it: everything but its value (ADR 0013). */
 export type SecretView = {
   readonly name: string
   readonly kind: 'key' | 'oauth'
@@ -405,6 +414,13 @@ export const INDEX_AGENT_PREFIX = 'agent:'
 
 const segment = encodeURIComponent
 
+const secretsOf = (owner: SecretOwner) =>
+  owner.kind === 'person'
+    ? '/settings/secrets'
+    : owner.kind === 'organization'
+      ? `/organizations/${segment(owner.id)}/secrets`
+      : '/instance/secrets'
+
 export const apiPaths = {
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,
@@ -427,8 +443,10 @@ export const apiPaths = {
   notifications: () => `${API_PREFIX}/settings/notifications`,
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
-  secrets: () => `${API_PREFIX}/settings/secrets`,
-  secret: (name: string) => `${API_PREFIX}/settings/secrets/${segment(name)}`,
+  /** The secrets of the person, by default, or of an organization or the instance. */
+  secrets: (owner: SecretOwner = { kind: 'person' }) => `${API_PREFIX}${secretsOf(owner)}`,
+  secret: (name: string, owner: SecretOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${secretsOf(owner)}/${segment(name)}`,
   connectors: () => `${API_PREFIX}/connectors`,
   connector: (connectorId: string) => `${API_PREFIX}/connectors/${segment(connectorId)}`,
   /** Starts the OAuth sign-in of a Connector; the answer names where the person signs in. */

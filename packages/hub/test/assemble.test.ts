@@ -32,8 +32,9 @@ async function assembled(
     },
     { usage: () => ({ input: MILLION, output: 0, cacheRead: 0, cacheWrite: 0 }) },
   )
+  const ports = sqlitePorts(db)
   const hub = assembleHub({
-    ports: sqlitePorts(db),
+    ports,
     agentsStorage: sqliteAgentsStorage(db),
     wake,
     upgradeWebSocket,
@@ -56,6 +57,7 @@ async function assembled(
   })
   return {
     agents: hub.agents,
+    ports,
     model,
     calls: () => calls,
     settle: async () => {
@@ -102,7 +104,9 @@ test('a single-person hub counts nothing', async () => {
 /** pi-ai's faux provider, which records the key each call was given. */
 function recordingProvider() {
   const handle = fauxProvider()
-  handle.setResponses([fauxAssistantMessage([fauxText('From the provider.')])])
+  handle.setResponses(
+    Array.from({ length: 3 }, () => fauxAssistantMessage([fauxText('From the provider.')])),
+  )
   const keys: (string | undefined)[] = []
   const model = handle.getModel()
   return {
@@ -142,6 +146,44 @@ test("an agent that names a model calls it with its person's key, read at the ca
   await hub.agents.send('ada', created.value.id, say('Hello.'))
   await hub.settle()
   expect(provider.keys).toEqual(['ada-key'])
+  expect(hub.calls()).toBe(0)
+  await hub.close()
+  close()
+})
+
+test('an agent that spends for an organization stops calling its key once its person leaves', async () => {
+  const provider = recordingProvider()
+  const { db, close } = await databases.sqlite()
+  const secrets = createSecrets({
+    store: sqlitePorts(db).secrets,
+    masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+    now: () => new Date(),
+  })
+  const hub = await assembled('none', { secrets, findModel: provider.find })
+  const { orgs } = hub.ports
+  await orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
+  await orgs.setMember('acme', { personId: 'bob', role: 'member' })
+  await secrets.write(
+    { owner: { kind: 'organization', id: 'acme' }, name: provider.secretName },
+    { kind: 'key', key: 'acme-key' },
+  )
+  const created = await hub.agents.create('bob', {
+    name: 'For Acme',
+    model: provider.name,
+    organizationId: 'acme',
+  })
+  if (!created.ok) throw new Error('no agent')
+  await hub.agents.send('bob', created.value.id, say('Hello.'))
+  await hub.settle()
+  expect(provider.keys).toEqual(['acme-key'])
+
+  await orgs.setMember('acme', { personId: 'bob', role: 'viewer' })
+  await hub.agents.send('bob', created.value.id, say('As a viewer.'))
+  await hub.settle()
+  await orgs.removeMember('acme', 'bob')
+  await hub.agents.send('bob', created.value.id, say('Gone.'))
+  await hub.settle()
+  expect(provider.keys).toEqual(['acme-key'])
   expect(hub.calls()).toBe(0)
   await hub.close()
   close()

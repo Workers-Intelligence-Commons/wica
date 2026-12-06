@@ -82,6 +82,12 @@ export type BackgroundCall = {
   readonly deadline: Date
   readonly createdAt: Date
   readonly sentAt: Date | null
+  /**
+   * The process that runs the call, until `heldUntil`: while it holds it, no other process of the
+   * same hub takes the call up.
+   */
+  readonly holder: string | null
+  readonly heldUntil: Date | null
 }
 
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
@@ -166,12 +172,26 @@ export interface MachineStore {
   recordBackgroundCall(
     call: BackgroundCall,
   ): Promise<Result<{ created: boolean }, StorageUnavailable>>
-  /** Records that the machine received the call. */
+  /**
+   * Records that the call is being sent to its machine, once: `false` when it was already marked,
+   * and then the caller does not send it.
+   */
   markBackgroundCallSent(
     conversationId: string,
     callId: string,
     at: Date,
-  ): Promise<Result<void, StorageUnavailable | NotFound>>
+  ): Promise<Result<boolean, StorageUnavailable | NotFound>>
+  /**
+   * Gives the call to `holder` until `until`, when no other holder holds it at `now`; a holder
+   * renews its own hold the same way. `false` when another holds it or it is not kept.
+   */
+  claimBackgroundCall(
+    conversationId: string,
+    callId: string,
+    holder: string,
+    until: Date,
+    now: Date,
+  ): Promise<Result<boolean, StorageUnavailable>>
   /** Forgets a call whose outcome was delivered; forgetting a call not kept succeeds. */
   removeBackgroundCall(
     conversationId: string,

@@ -5,7 +5,7 @@ import { fixedRolesAuthorization } from '../../src/authz/adapters/fixed-roles/au
 import type { Authorization } from '../../src/authz/port.ts'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
 import { sqliteAgentStore } from '../../src/agents/adapters/sqlite/store.ts'
-import type { Notification, NotificationChannel } from '../../src/agents/port.ts'
+import type { AgentStore, Notification, NotificationChannel } from '../../src/agents/port.ts'
 import { fail, ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { databases } from '../storage.ts'
@@ -39,9 +39,12 @@ export async function agentsFixture(options: {
   readonly journal?: (journal: PromiseJournal) => PromiseJournal
   /** Decides instead of the fixed roles over `memberships`. */
   readonly authorization?: Authorization
+  /** Wraps the store the agents use, for instance to make one operation fail. */
+  readonly store?: (store: AgentStore) => AgentStore
 }) {
   const { db, close } = await databases.sqlite()
   const store = sqliteAgentStore(db, sqliteSyncLog)
+  const used = options.store ? options.store(store) : store
   const journal = sqliteJournal(db, sqliteSyncLog)
   const model = scriptedModel(options.script)
   const channel = recordingChannel()
@@ -55,7 +58,7 @@ export async function agentsFixture(options: {
   let wakes = 0
   let ids = 0
   const agents = createAgents({
-    store,
+    store: used,
     journal: options.journal ? options.journal(journal) : journal,
     model: () => model,
     toolSources: options.toolSources ?? (() => []),
