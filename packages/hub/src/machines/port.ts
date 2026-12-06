@@ -118,6 +118,26 @@ export interface MachineStore {
   recordTask(task: MachineTask): Promise<Result<void, StorageUnavailable>>
   /** The tasks of the machine's current start. */
   tasks(machineId: string): Promise<Result<MachineTask[], StorageUnavailable>>
+
+  /** Records an MCP server a person registered at an address, which the hub reaches as a machine. */
+  putEndpoint(endpoint: MachineEndpoint): Promise<Result<void, StorageUnavailable>>
+  endpoint(id: string): Promise<Result<MachineEndpoint | null, StorageUnavailable>>
+  /** The endpoints of `owner`, by name. */
+  endpoints(owner: string): Promise<Result<MachineEndpoint[], StorageUnavailable>>
+  removeEndpoint(owner: string, id: string): Promise<Result<void, StorageUnavailable | NotFound>>
+}
+
+/**
+ * An MCP server a person registered at an address, reached over HTTP or through a tunnel such as
+ * Cloudflare Tunnel or Tailscale (ADR 0006). The hub opens the connection, so nothing pairs.
+ */
+export type MachineEndpoint = {
+  readonly id: string
+  readonly owner: string
+  readonly name: string
+  /** The address of the server's Streamable HTTP transport. */
+  readonly url: string
+  readonly createdAt: Date
 }
 
 /** The result of a tool call on a machine, as MCP gives it. */
@@ -137,6 +157,8 @@ export type CallFailure =
   /** The connection dropped during the call: the machine may or may not have acted. */
   | { readonly _tag: 'ConnectionLost'; readonly machine: string; readonly cause: unknown }
   | { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
+  /** The hub could not reach the connections of its machines; nothing ran. */
+  | { readonly _tag: 'LinkUnavailable'; readonly cause: unknown }
 
 export type CallMode =
   | { readonly kind: 'awaited' }
@@ -154,8 +176,80 @@ export type MachineCall = {
   readonly signal?: AbortSignal
 }
 
+/** A paired machine or a registered endpoint, as an agent names it. */
+export type MachineTarget = {
+  readonly id: string
+  readonly name: string
+  readonly kind: 'machine' | 'endpoint'
+}
+
 export type MachineCalls = {
-  /** The person's machine named by `machine`, by identifier first, then by name. */
-  find(owner: string, machine: string): Promise<Result<Machine, CallFailure>>
+  /**
+   * The person's machine or endpoint named by `machine`, by identifier first, then by name, a
+   * paired machine before an endpoint.
+   */
+  find(owner: string, machine: string): Promise<Result<MachineTarget, CallFailure>>
   call(call: MachineCall): Promise<Result<ToolResult, CallFailure>>
+}
+
+/** The links could not be reached, such as the database or the object that carries them. */
+export type LinkUnavailable = { readonly _tag: 'LinkUnavailable'; readonly cause: unknown }
+
+export type LinkFailure =
+  /** An awaited call found the machine offline; nothing ran. */
+  | { readonly _tag: 'MachineOffline' }
+  /** A call waited for the machine until its deadline, or until its signal aborted; nothing ran. */
+  | { readonly _tag: 'DeadlineExceeded' }
+  /** The connection dropped, or the call was aborted, while it ran: the machine may have acted. */
+  | { readonly _tag: 'ConnectionLost'; readonly cause: unknown }
+  | LinkUnavailable
+
+export type LinkCall = {
+  readonly tool: string
+  readonly input: Record<string, unknown>
+  /** `null` for an awaited call; otherwise until when the call waits for the machine to connect. */
+  readonly wait: Date | null
+  readonly signal?: AbortSignal
+}
+
+/**
+ * The hub's way to the machines connected to it, wherever their connection lives: in this
+ * process, in a machine's Durable Object, in another process of a Compose deployment, or at the
+ * address of an endpoint (ADR 0012). Every operation names the machine by its identifier.
+ */
+export interface MachineLinks {
+  /** Whether a call made now would reach the machine. */
+  online(machineId: string): Promise<Result<boolean, LinkUnavailable>>
+  call(machineId: string, call: LinkCall): Promise<Result<ToolResult, LinkFailure>>
+  /**
+   * Sends the Local servers the hub now holds for the machine's owner, when it is connected. A
+   * link that carries no Local servers, such as an endpoint's, takes them and does nothing.
+   */
+  pushLocalServers(
+    machineId: string,
+    servers: readonly LocalServerConfig[],
+  ): Promise<Result<void, LinkUnavailable>>
+  /** Closes the machine's connection, when it has one; the machine may connect again. */
+  disconnect(machineId: string): Promise<Result<void, LinkUnavailable>>
+}
+
+/** A machine's live connection, held where its socket arrived. */
+export interface MachineConnection {
+  readonly machineId: string
+  readonly owner: string
+  /** Rejects when the connection drops before the machine answers. */
+  call(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult>
+  pushLocalServers(servers: readonly LocalServerConfig[]): void
+  close(): void
+}
+
+/** Where a machine's session hands its connection, once the machine proved itself. */
+export interface LinkHost {
+  /**
+   * Holds `connection` as its machine's connection. A connection already there is closed: the
+   * machine opened a new one, so the old one is dead even if its socket has not said so yet.
+   */
+  attach(connection: MachineConnection): void
+  /** Forgets `connection` when it is still its machine's connection. */
+  detach(connection: MachineConnection): void
 }

@@ -14,10 +14,17 @@
       "migrations_dir": "../../packages/hub/migrations/sqlite",
     },
   ],
+  // Each machine's socket lives in its own Durable Object, which holds no storage of its own.
   "durable_objects": {
-    "bindings": [{ "name": "PEOPLE", "class_name": "PersonObject" }],
+    "bindings": [
+      { "name": "PEOPLE", "class_name": "PersonObject" },
+      { "name": "MACHINES", "class_name": "MachineObject" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PersonObject"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PersonObject"] },
+    { "tag": "v2", "new_sqlite_classes": ["MachineObject"] },
+  ],
   // The interface is served from the CDN; the hub's own paths go to the Worker first.
   "assets": {
     "directory": "../web/dist",
@@ -38,7 +45,7 @@
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   // Set WICA_API_KEY, WICA_ACCOUNTS_SECRET, WICA_MASTER_KEY and the sign-in clients' secrets as
   // secrets, never here. The other settings of apps/compose/.env.example apply here too, except
-  // LDAP, SAML and the machine suite.
+  // LDAP and SAML, and WICA_MACHINE_SUITE names only a suite of WebCrypto.
   "vars": {
     // The hub's public address, from which the accounts' emails make their links.
     "WICA_URL": "",

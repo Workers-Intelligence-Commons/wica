@@ -14,8 +14,7 @@ import type { AuthMode } from '../auth/routes.ts'
 import type { Consents } from '../consent/port.ts'
 import { createHub, type HubPorts, type MachinesOptions } from '../hub.ts'
 import { machineCalls } from '../machines/calls.ts'
-import type { MachineLinks } from '../machines/links.ts'
-import type { MachineTask } from '../machines/port.ts'
+import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
@@ -61,12 +60,17 @@ export type AssembleHubOptions = {
   readonly findModel?: FindModel
   readonly quotas: QuotaSettings
   /**
-   * The machines connected to this process, which the agents reach through the Machines MCP.
-   * With `routes`, the hub also serves the machine endpoints, where machines pair and connect.
+   * The machines, which the agents reach through the Machines MCP. With `routes`, the hub also
+   * serves the machine endpoints, where machines pair, and where their sockets arrive in this
+   * process and go to `host`.
    */
   readonly machines?: {
+    /** The way to the machines, wherever their sockets are, endpoints included. */
     readonly links: MachineLinks
-    readonly routes?: Omit<MachinesOptions, 'links' | 'upgradeWebSocket'>
+    readonly routes?: Omit<MachinesOptions, 'links' | 'sockets'> & {
+      readonly host: LinkHost
+      readonly heartbeatMs?: number
+    }
     /** How long a background call waits for an offline machine. */
     readonly backgroundWaitMs?: number
   }
@@ -191,20 +195,30 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
   })
   late.agents = runtime.agents
 
+  const machinesOptions = (
+    routes: NonNullable<NonNullable<AssembleHubOptions['machines']>['routes']>,
+  ): MachinesOptions => {
+    const { host, heartbeatMs, ...rest } = routes
+    return {
+      ...rest,
+      links: machines?.links as MachineLinks,
+      sockets: {
+        kind: 'here',
+        host,
+        suites: routes.suites,
+        suite: routes.suite,
+        upgradeWebSocket: options.upgradeWebSocket,
+        tasksGone: tasksGoneNotices(runtime.agents.mcpNotification, background),
+        ...(heartbeatMs === undefined ? {} : { heartbeatMs }),
+      },
+    }
+  }
+
   const app = createHub({
     ports,
     auth: options.auth,
     now,
-    ...(machines?.routes
-      ? {
-          machines: {
-            tasksGone: tasksGoneNotices(runtime.agents.mcpNotification, background),
-            ...machines.routes,
-            links: machines.links,
-            upgradeWebSocket: options.upgradeWebSocket,
-          },
-        }
-      : {}),
+    ...(machines?.routes ? { machines: machinesOptions(machines.routes) } : {}),
     agents: {
       agents: runtime.agents,
       newId,

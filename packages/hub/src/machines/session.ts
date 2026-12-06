@@ -21,12 +21,24 @@ import {
   WireTransport,
 } from '@workers-intelligence-commons/wica-machine/protocol'
 import type { ExchangeOffer, Suite } from '@workers-intelligence-commons/wica-machine/suites'
-import type { MachineLink, MachineLinks } from './links.ts'
-import type { Machine, MachineStore, MachineTask, ToolResult } from './port.ts'
+import type {
+  LinkHost,
+  Machine,
+  MachineConnection,
+  MachineStore,
+  MachineTask,
+  ToolResult,
+} from './port.ts'
 
 export type SessionOptions = {
   readonly store: MachineStore
-  readonly links: MachineLinks
+  /** Where the session hands the machine's connection once the machine proved itself. */
+  readonly host: LinkHost
+  /**
+   * The machine the connection's address named, when it named one: another machine's proof is
+   * refused, since the address chose where the connection lives.
+   */
+  readonly machineId?: string
   /** The suites this hub's runtime offers, to check keys made by any of them. */
   readonly suites: readonly Suite[]
   /** The suite new keys use: a machine whose key has another suite moves to it. */
@@ -58,7 +70,7 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
   let phase: 'challenge' | 'proof' | 'ready' = 'challenge'
   let machine: Machine | null = null
   let transport: WireTransport | null = null
-  let link: MachineLink | null = null
+  let link: MachineConnection | null = null
 
   const refuse = (reason: RefusalReason) => wire.close(REFUSAL_CODE, reason)
 
@@ -79,7 +91,7 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
     closed: () => {
       clearTimeout(handshakeTimer)
       transport?.ended()
-      if (link) options.links.detach(link)
+      if (link) options.host.detach(link)
     },
   })
 
@@ -102,6 +114,8 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
   }
 
   async function welcome(proof: Extract<Frame, { t: 'proof' }>) {
+    if (options.machineId !== undefined && proof.machineId !== options.machineId)
+      return refuse('unknown-machine')
     const found = await options.store.machine(proof.machineId)
     if (!found.ok) return wire.close(1011, 'storage unavailable')
     if (found.value === null) return refuse('unknown-machine')
@@ -173,7 +187,7 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
       pushLocalServers: (localServers) => void wire.send({ t: 'local-servers', localServers }),
       close: () => wire.close(1000, 'superseded'),
     }
-    options.links.attach(link)
+    options.host.attach(link)
   }
 
   async function rotate(frame: Extract<Frame, { t: 'rotate' }>) {

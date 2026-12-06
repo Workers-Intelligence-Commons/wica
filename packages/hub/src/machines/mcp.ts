@@ -4,8 +4,14 @@
 
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '@workers-intelligence-commons/wica-machine/protocol'
-import type { MachineLinks } from './links.ts'
-import type { CallFailure, CallMode, MachineCalls, MachineStore, ToolResult } from './port.ts'
+import type {
+  CallFailure,
+  CallMode,
+  MachineCalls,
+  MachineLinks,
+  MachineStore,
+  ToolResult,
+} from './port.ts'
 
 const MACHINE = {
   type: 'string',
@@ -92,6 +98,7 @@ function failed(failure: CallFailure): ToolResult {
     ConnectionLost: () =>
       `The connection to ${'machine' in failure ? failure.machine : ''} dropped during the call; it may have acted.`,
     StorageUnavailable: () => 'The hub cannot reach its storage.',
+    LinkUnavailable: () => 'The hub cannot reach the connections of its machines.',
   }[failure._tag]()
   return { ...text(message, true), _meta: { [CALL_FAILURE_META]: failure._tag } }
 }
@@ -129,13 +136,27 @@ export async function callMachinesTool(
   if (name === 'list_machines') {
     const machines = await deps.store.machines(context.owner)
     if (!machines.ok) return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause })
-    const listed = machines.value.map((m) => ({
-      id: m.id,
-      name: m.name,
-      online: deps.links.isOnline(m.id),
-      lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
-      description: m.description,
-    }))
+    const endpoints = await deps.store.endpoints(context.owner)
+    if (!endpoints.ok) return failed({ _tag: 'StorageUnavailable', cause: endpoints.failure.cause })
+    const online = async (id: string) => {
+      const found = await deps.links.online(id)
+      return found.ok && found.value
+    }
+    const listed = await Promise.all([
+      ...machines.value.map(async (m) => ({
+        id: m.id,
+        name: m.name,
+        online: await online(m.id),
+        lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
+        description: m.description,
+      })),
+      ...endpoints.value.map(async (e) => ({
+        id: e.id,
+        name: e.name,
+        online: await online(e.id),
+        url: e.url,
+      })),
+    ])
     return text(JSON.stringify(listed, null, 2))
   }
   const tool = FORWARDED.find((t) => t.name === name)

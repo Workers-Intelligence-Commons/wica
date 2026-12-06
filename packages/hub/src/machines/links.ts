@@ -1,76 +1,48 @@
-// The machines connected to this hub process, each through one live link. A link lives in the
-// process that holds the machine's WebSocket, so this registry is per process.
+// The hub reaches a paired machine through the links of its platform, and a registered endpoint
+// through the links over HTTP. This joins the two into the one `MachineLinks` the hub uses.
 
-import type { LocalServerConfig, ToolResult } from './port.ts'
+import { fail, ok, type Result } from '../result.ts'
+import type { LinkUnavailable, MachineLinks, MachineStore } from './port.ts'
 
-/** A connected machine, which the hub calls through MCP. */
-export interface MachineLink {
-  readonly machineId: string
-  readonly owner: string
-  /** Rejects when the connection drops before the machine answers. */
-  call(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult>
-  /** Sends the Local servers the hub now holds for the machine's owner. */
-  pushLocalServers(servers: readonly LocalServerConfig[]): void
-  close(): void
-}
-
-export class MachineLinks {
-  readonly #links = new Map<string, MachineLink>()
-  readonly #waiting = new Map<string, Set<(link: MachineLink) => void>>()
-
-  /**
-   * Holds `link` as its machine's link. A link already there is closed: the machine opened a new
-   * connection, so the old one is dead even if its socket has not said so yet.
-   */
-  attach(link: MachineLink): void {
-    const previous = this.#links.get(link.machineId)
-    this.#links.set(link.machineId, link)
-    if (previous && previous !== link) previous.close()
-    const waiters = this.#waiting.get(link.machineId)
-    this.#waiting.delete(link.machineId)
-    for (const wake of waiters ?? []) wake(link)
+/**
+ * The links of `sockets` for paired machines, and those of `endpoints` for the identifiers the
+ * store holds as endpoints.
+ */
+export function machineAndEndpointLinks(deps: {
+  readonly store: Pick<MachineStore, 'endpoint'>
+  readonly sockets: MachineLinks
+  readonly endpoints: MachineLinks
+}): MachineLinks {
+  const linksOf = async (machineId: string): Promise<Result<MachineLinks, LinkUnavailable>> => {
+    const endpoint = await deps.store.endpoint(machineId)
+    if (!endpoint.ok) return fail({ _tag: 'LinkUnavailable', cause: endpoint.failure.cause })
+    return ok(endpoint.value === null ? deps.sockets : deps.endpoints)
   }
-
-  /** Forgets `link` when it is still its machine's link. */
-  detach(link: MachineLink): void {
-    if (this.#links.get(link.machineId) === link) this.#links.delete(link.machineId)
-  }
-
-  get(machineId: string): MachineLink | undefined {
-    return this.#links.get(machineId)
-  }
-
-  isOnline(machineId: string): boolean {
-    return this.#links.has(machineId)
-  }
-
-  forOwner(owner: string): MachineLink[] {
-    return [...this.#links.values()].filter((l) => l.owner === owner)
-  }
-
-  /** The machine's link once it is connected, or `null` when `deadline` passes or `signal` aborts first. */
-  waitFor(
-    machineId: string,
-    deadline: Date,
-    now: Date,
-    signal?: AbortSignal,
-  ): Promise<MachineLink | null> {
-    const current = this.#links.get(machineId)
-    if (current) return Promise.resolve(current)
-    return new Promise((resolve) => {
-      const waiters = this.#waiting.get(machineId) ?? new Set()
-      this.#waiting.set(machineId, waiters)
-      const finish = (link: MachineLink | null) => {
-        clearTimeout(timer)
-        waiters.delete(wake)
-        signal?.removeEventListener('abort', abort)
-        resolve(link)
-      }
-      const wake = (link: MachineLink) => finish(link)
-      const abort = () => finish(null)
-      const timer = setTimeout(() => finish(null), Math.max(0, deadline.getTime() - now.getTime()))
-      waiters.add(wake)
-      signal?.addEventListener('abort', abort, { once: true })
-    })
+  return {
+    async online(machineId) {
+      const links = await linksOf(machineId)
+      return links.ok ? links.value.online(machineId) : links
+    },
+    async call(machineId, call) {
+      const links = await linksOf(machineId)
+      return links.ok ? links.value.call(machineId, call) : links
+    },
+    async pushLocalServers(machineId, servers) {
+      const links = await linksOf(machineId)
+      return links.ok ? links.value.pushLocalServers(machineId, servers) : links
+    },
+    async disconnect(machineId) {
+      const links = await linksOf(machineId)
+      return links.ok ? links.value.disconnect(machineId) : links
+    },
   }
 }
+
+/** The address of each endpoint the store holds, for the links over HTTP. */
+export const endpointAddresses =
+  (store: Pick<MachineStore, 'endpoint'>) =>
+  async (machineId: string): Promise<Result<{ url: string } | null, LinkUnavailable>> => {
+    const endpoint = await store.endpoint(machineId)
+    if (!endpoint.ok) return fail({ _tag: 'LinkUnavailable', cause: endpoint.failure.cause })
+    return ok(endpoint.value === null ? null : { url: endpoint.value.url })
+  }

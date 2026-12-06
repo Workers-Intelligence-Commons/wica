@@ -28,6 +28,7 @@ export function postgresPorts(db: PostgresDatabase): HubPorts {
 export { postgresAccountsDatabase } from '../auth/adapters/postgres/accounts.ts'
 export { postgresSyncLog } from '../sync/adapters/postgres/log.ts'
 export { postgresWake, type PostgresNotifications } from '../sync/adapters/postgres-notify/wake.ts'
+export { postgresLinks } from '../machines/adapters/postgres-notify/links.ts'
 export { postgresAgentStore } from '../agents/adapters/postgres/store.ts'
 export { postgresJournal } from '../agents/adapters/postgres/journal.ts'
 

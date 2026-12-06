@@ -7,7 +7,13 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/server'
-import { pair, readState } from '@workers-intelligence-commons/wica-machine'
+import {
+  type ConnectionEvent,
+  openWebSocket,
+  pair,
+  readState,
+  startMachine,
+} from '@workers-intelligence-commons/wica-machine'
 import {
   defaultSuite,
   ed25519,
@@ -327,6 +333,27 @@ describe('offline machines', () => {
     expect(removed.status).toBe(204)
     await next((e) => e.type === 'refused', from)
     expect(events.at(-1)).toEqual({ type: 'refused', reason: 'unknown-machine' })
+  })
+
+  test("a machine that connects at another machine's address is refused", async () => {
+    const { hub, machine } = await setUp()
+    await pairMachine(hub, machine, webSuites)
+    const events: ConnectionEvent[] = []
+    const started = await startMachine({
+      env: machine.env,
+      home: machine.home,
+      suites: webSuites,
+      keychain: null,
+      // The address names a machine the hub would route elsewhere, such as to another object.
+      openSocket: (url, socketEvents) =>
+        openWebSocket(url.replace(/connect\/[^/]+$/, 'connect/someone-else'), socketEvents),
+      onEvent: (event) => events.push(event),
+    })
+    if (!started.ok) throw new Error(`the machine did not start: ${started.failure._tag}`)
+    cleanups.push(started.value.stop)
+    const until = Date.now() + 5000
+    while (!events.some((e) => e.type === 'refused') && Date.now() < until) await Bun.sleep(10)
+    expect(events).toEqual([{ type: 'refused', reason: 'unknown-machine' }])
   })
 })
 

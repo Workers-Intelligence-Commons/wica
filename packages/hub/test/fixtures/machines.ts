@@ -14,7 +14,8 @@ import {
 } from '@workers-intelligence-commons/wica-machine'
 import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import { upgradeWebSocket, websocket } from 'hono/bun'
-import { createHub, machinesAccess, MachineLinks, type MachineTask } from '../../src/index.ts'
+import { createHub, machinesAccess, type MachineTask } from '../../src/index.ts'
+import { inProcessLinks } from '../../src/platform/process.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { databases } from '../storage.ts'
 
@@ -32,7 +33,7 @@ export async function startHub(options: {
 }) {
   const { db, close } = await databases.sqlite()
   const ports = sqlitePorts(db)
-  const links = new MachineLinks()
+  const links = inProcessLinks()
   const gone: MachineTask[] = []
   const serve = (suite: Suite, port = 0) =>
     Bun.serve({
@@ -45,12 +46,19 @@ export async function startHub(options: {
         now,
         machines: {
           links,
+          sockets: {
+            kind: 'here',
+            host: links,
+            suites: options.suites,
+            suite,
+            upgradeWebSocket,
+            heartbeatMs: options.heartbeatMs ?? 200,
+            tasksGone: (tasks) => gone.push(...tasks),
+          },
           suites: options.suites,
           suite,
           person: async (c) => c.req.header(PERSON_HEADER) ?? null,
-          upgradeWebSocket,
-          heartbeatMs: options.heartbeatMs ?? 200,
-          tasksGone: (tasks) => gone.push(...tasks),
+          endpoints: { allow: () => true },
         },
       }).fetch,
     })

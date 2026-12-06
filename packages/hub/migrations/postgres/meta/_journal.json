@@ -57,6 +57,13 @@
       "when": 1796554906402,
       "tag": "0007_lineage_charges",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796555647318,
+      "tag": "0008_machine_endpoints",
+      "breakpoints": true
     }
   ]
 }

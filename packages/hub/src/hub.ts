@@ -21,9 +21,8 @@ import type { OrgStore } from './orgs/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import { machineCalls } from './machines/calls.ts'
-import type { MachineLinks } from './machines/links.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
-import type { MachineCalls, MachineStore } from './machines/port.ts'
+import type { MachineCalls, MachineLinks, MachineStore } from './machines/port.ts'
 import { machinesRoutes, type MachinesRoutesOptions } from './machines/routes.ts'
 
 /** The adapters a composition root chooses, one for each port the hub uses. */

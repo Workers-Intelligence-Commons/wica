@@ -15,7 +15,7 @@ import {
   toolsConformance,
 } from '@workers-intelligence-commons/testing'
 import { withPinnedMemory } from '../src/agents/compaction.ts'
-import { MachineLinks } from '../src/machines/links.ts'
+import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { machineCalls } from '../src/machines/calls.ts'
 import type { MachineStore } from '../src/machines/port.ts'
 import { machinesTools } from '../src/machines/tools.ts'
@@ -84,11 +84,12 @@ const now = () => new Date()
 
 const store = {
   machines: async () => ok([]),
+  endpoints: async () => ok([]),
 } as unknown as MachineStore
 
 runSuite(
   toolsConformance('machinesTools', () => {
-    const links = new MachineLinks()
+    const links = inProcessLinks()
     return {
       tools: machinesTools(
         {

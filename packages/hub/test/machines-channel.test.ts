@@ -12,7 +12,7 @@ import {
 } from '@workers-intelligence-commons/wica-machine'
 import type { FrameSocket, SocketEvents } from '@workers-intelligence-commons/wica-machine'
 import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
-import { MachineLinks } from '../src/index.ts'
+import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { acceptMachine } from '../src/machines/session.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { description } from './fixtures/machines.ts'
@@ -46,7 +46,7 @@ async function setUp() {
     machineId: null,
   })
   await store.approvePairing({ code: 'AAAA-AAAA', owner: 'ada', machineId: 'm1', now })
-  const links = new MachineLinks()
+  const links = inProcessLinks()
   const wire: { from: 'hub' | 'machine'; text: string }[] = []
 
   const openSocket = (_url: string, events: SocketEvents): FrameSocket => {
@@ -65,7 +65,7 @@ async function setUp() {
       },
       {
         store,
-        links,
+        host: links,
         suites: webSuites,
         suite: defaultSuite,
         now: () => new Date(),
@@ -137,7 +137,7 @@ async function setUp() {
 
 test('after the proof, every frame is sealed: no tool call or result crosses the socket in the clear', async () => {
   const { links, wire } = await setUp()
-  const link = links.get('m1')
+  const link = links.connection('m1')
   if (!link) throw new Error('not connected')
   const result = await link.call('run_command', { command: 'echo secret-marker' })
   expect(JSON.stringify(result)).toContain('secret-marker')
