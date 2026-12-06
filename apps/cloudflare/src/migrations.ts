@@ -9,8 +9,9 @@ import m0003 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0003
 import m0004 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0004_sync.sql'
 import m0005 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0005_machines.sql'
 import m0006 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0006_agents.sql'
+import m0007 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0007_lineage_charges.sql'
 
 export const migrations = {
   journal,
-  migrations: { m0000, m0001, m0002, m0003, m0004, m0005, m0006 },
+  migrations: { m0000, m0001, m0002, m0003, m0004, m0005, m0006, m0007 },
 }

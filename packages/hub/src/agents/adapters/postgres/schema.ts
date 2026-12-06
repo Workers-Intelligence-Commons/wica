@@ -97,6 +97,16 @@ export const agentLineageBudgets = pgTable('agent_lineage_budgets', {
   spent: integer('spent').notNull(),
 })
 
+/** The charges a tree's budget took, one per key, so that a call is charged once. */
+export const agentLineageCharges = pgTable(
+  'agent_lineage_charges',
+  {
+    tree: text('tree').notNull(),
+    key: text('key').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.tree, t.key] })],
+)
+
 export const agentLineageQuestions = pgTable(
   'agent_lineage_questions',
   {

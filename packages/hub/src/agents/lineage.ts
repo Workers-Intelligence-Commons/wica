@@ -101,7 +101,7 @@ export function agentLineage(deps: LineageDeps): PromiseLineage {
     async budgetLeft(tree) {
       return Math.max(0, deps.budget - (await value(store.lineageSpent(tree))))
     },
-    spend: (tree) => value(store.spendLineage(tree, deps.budget)),
+    spend: (tree, key) => value(store.spendLineage(tree, key, deps.budget)),
     openQuestion: (question) => value(store.openQuestion(question)),
     closeQuestion: (asker, callId) => value(store.closeQuestion(asker, callId)),
     questionsOf: (id) => value(store.questionsOf(id)),

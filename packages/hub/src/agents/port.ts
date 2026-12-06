@@ -279,8 +279,15 @@ export interface AgentStore {
 
   /** Messages between agents the tree whose root is `tree` has spent. */
   lineageSpent(tree: string): Promise<Result<number, StorageUnavailable>>
-  /** Spends one message if fewer than `budget` were spent, as one step. */
-  spendLineage(tree: string, budget: number): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Spends one message for the charge `key` if fewer than `budget` were spent, as one step. Under
+   * a key already charged, it returns `true` and spends nothing; a refusal charges nothing.
+   */
+  spendLineage(
+    tree: string,
+    key: string,
+    budget: number,
+  ): Promise<Result<boolean, StorageUnavailable>>
   openQuestion(question: LineageQuestion): Promise<Result<void, StorageUnavailable>>
   /** Removes and returns the question, as one step, so that it is answered once. */
   closeQuestion(

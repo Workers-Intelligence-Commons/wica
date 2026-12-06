@@ -336,12 +336,18 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
         await close()
       })
 
-      test("spends a tree's budget up to its limit, and closes each question once", async () => {
+      test("spends a tree's budget up to its limit, once per key, and closes each question once", async () => {
         const { value: store, close } = await open()
-        expect(value(await store.spendLineage('root', 2))).toBe(true)
-        expect(value(await store.spendLineage('root', 2))).toBe(true)
-        expect(value(await store.spendLineage('root', 2))).toBe(false)
+        expect(value(await store.spendLineage('root', 'k1', 2))).toBe(true)
+        // A key already charged is not charged again, even once the budget is spent.
+        expect(value(await store.spendLineage('root', 'k1', 2))).toBe(true)
+        expect(value(await store.spendLineage('root', 'k2', 2))).toBe(true)
+        expect(value(await store.spendLineage('root', 'k1', 2))).toBe(true)
+        expect(value(await store.spendLineage('root', 'k3', 2))).toBe(false)
         expect(value(await store.lineageSpent('root'))).toBe(2)
+        // A refused charge leaves its key uncharged: with more budget, it spends.
+        expect(value(await store.spendLineage('root', 'k3', 3))).toBe(true)
+        expect(value(await store.lineageSpent('root'))).toBe(3)
         expect(value(await store.lineageSpent('other'))).toBe(0)
         const question = { asker: 'a1', callId: 'c1', addressee: 's1', mode: 'awaited' as const }
         value(await store.openQuestion(question))

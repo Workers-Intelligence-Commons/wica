@@ -98,6 +98,7 @@ const written: Record<Input['type'], readonly Item['kind'][]> = {
   agent_message: ['agent_message'],
   tool_outcome: ['tool_result', 'tool_outcome'],
   permission: ['permission'],
+  tool_answer: ['tool_answer'],
   interrupt: ['interrupted'],
   resume: ['resumed'],
   timeout: [],

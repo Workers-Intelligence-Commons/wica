@@ -23,6 +23,7 @@ import {
   agentEmbeddings,
   agentHeldNotifications,
   agentLineageBudgets,
+  agentLineageCharges,
   agentLineageQuestions,
   agentLineageResults,
   agentPersonSettings,
@@ -524,20 +525,39 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
-    async spendLineage(tree, budget) {
+    async spendLineage(tree, key, budget) {
       try {
-        if (budget < 1) return ok(false)
-        const [row] = await db
-          .insert(agentLineageBudgets)
-          .values({ tree, spent: 1 })
-          .onConflictDoUpdate({
-            target: agentLineageBudgets.tree,
-            set: { spent: sql`${agentLineageBudgets.spent} + 1` },
-            setWhere: sql`${agentLineageBudgets.spent} < ${budget}`,
-          })
-          .returning({ spent: agentLineageBudgets.spent })
-
-        return ok(row !== undefined)
+        // A refusal rolls back the charge, so that the key stays uncharged.
+        const refused = Symbol('refused')
+        return ok(
+          await db
+            .transaction(async (tx) => {
+              const [charged] = await tx
+                .insert(agentLineageCharges)
+                .values({ tree, key })
+                .onConflictDoNothing()
+                .returning({ key: agentLineageCharges.key })
+              if (charged === undefined) return true
+              const [row] =
+                budget < 1
+                  ? []
+                  : await tx
+                      .insert(agentLineageBudgets)
+                      .values({ tree, spent: 1 })
+                      .onConflictDoUpdate({
+                        target: agentLineageBudgets.tree,
+                        set: { spent: sql`${agentLineageBudgets.spent} + 1` },
+                        setWhere: sql`${agentLineageBudgets.spent} < ${budget}`,
+                      })
+                      .returning({ spent: agentLineageBudgets.spent })
+              if (row === undefined) throw refused
+              return true
+            })
+            .catch((error: unknown) => {
+              if (error === refused) return false
+              throw error
+            }),
+        )
       } catch (cause) {
         return unavailable(cause)
       }

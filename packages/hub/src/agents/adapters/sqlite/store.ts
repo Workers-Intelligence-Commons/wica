@@ -23,6 +23,7 @@ import {
   agentEmbeddings,
   agentHeldNotifications,
   agentLineageBudgets,
+  agentLineageCharges,
   agentLineageQuestions,
   agentLineageResults,
   agentPersonSettings,
@@ -540,20 +541,32 @@ export function sqliteAgentStore(
         return unavailable(cause)
       }
     },
-    async spendLineage(tree, budget) {
+    async spendLineage(tree, key, budget) {
       try {
-        if (budget < 1) return ok(false)
-        const row = db
-          .insert(agentLineageBudgets)
-          .values({ tree, spent: 1 })
-          .onConflictDoUpdate({
-            target: agentLineageBudgets.tree,
-            set: { spent: sql`${agentLineageBudgets.spent} + 1` },
-            setWhere: sql`${agentLineageBudgets.spent} < ${budget}`,
-          })
-          .returning({ spent: agentLineageBudgets.spent })
-          .get()
-        return ok(row !== undefined)
+        return ok(
+          db.transaction((tx) => {
+            const charged = tx
+              .select({ key: agentLineageCharges.key })
+              .from(agentLineageCharges)
+              .where(and(eq(agentLineageCharges.tree, tree), eq(agentLineageCharges.key, key)))
+              .get()
+            if (charged !== undefined) return true
+            if (budget < 1) return false
+            const row = tx
+              .insert(agentLineageBudgets)
+              .values({ tree, spent: 1 })
+              .onConflictDoUpdate({
+                target: agentLineageBudgets.tree,
+                set: { spent: sql`${agentLineageBudgets.spent} + 1` },
+                setWhere: sql`${agentLineageBudgets.spent} < ${budget}`,
+              })
+              .returning({ spent: agentLineageBudgets.spent })
+              .get()
+            if (row === undefined) return false
+            tx.insert(agentLineageCharges).values({ tree, key }).run()
+            return true
+          }),
+        )
       } catch (cause) {
         return unavailable(cause)
       }
