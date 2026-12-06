@@ -47,9 +47,9 @@ export type AgentsDeps = {
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
    * Decides whether a person may create an agent that spends for an organization, and which tools
-   * each agent receives; without it, no agent spends for an organization and each keeps its tools.
+   * each agent receives (ADR 0020).
    */
-  readonly authorization?: Authorization
+  readonly authorization: Authorization
   readonly hubRules?: readonly PermissionRule[]
   readonly instructions?: string
   readonly embeddings?: Embeddings
@@ -91,6 +91,11 @@ function splitToken(token: string): [string, string] {
   return dot < 0 ? ['', ''] : [token.slice(0, dot), token.slice(dot + 1)]
 }
 
+/** How long a confirmation link counts against the daily limit, and can be given again. */
+const CONFIRMATION_WINDOW_MS = 86_400_000
+/** Confirmation emails a person can have the hub send in a day. */
+const DAILY_CONFIRMATIONS = 5
+
 const storage = <A>(
   result: Result<A, { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }>,
 ) => result
@@ -131,7 +136,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     toolSources: deps.toolSources,
     lineage,
     hubRules: deps.hubRules ?? [],
-    ...(deps.authorization ? { authorization: deps.authorization } : {}),
+    authorization: deps.authorization,
     ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
     ...(deps.instructions === undefined ? {} : { instructions: deps.instructions }),
     ...(deps.waitMs === undefined ? {} : { waitMs: deps.waitMs }),
@@ -202,7 +207,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
   ): Promise<Result<void, AgentFailure>> {
     const organizationId = request.organizationId ?? null
     if (organizationId === null) return ok(undefined)
-    if (!deps.authorization) return fail({ _tag: 'NotAMember', organizationId })
     const allowed = await deps.authorization.may(asPerson(personId), 'agent.create', {
       kind: 'organization',
       id: organizationId,
@@ -487,6 +491,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
           t.channel === 'email' && t.confirmation ? [[t.address, t.confirmation] as const] : [],
         ),
       )
+      // The links sent in the last day stay valid, so an address removed and given again waits
+      // for the link it already received instead of receiving another.
+      const dayAgo = deps.now().getTime() - CONFIRMATION_WINDOW_MS
+      const sent = (before.value.confirmationsSent ?? []).filter(
+        (s) => Date.parse(s.sentAt) > dayAgo,
+      )
       const targets: ChannelTarget[] = []
       for (const target of settings.targets) {
         const confirming = deps.channels.find((c) => c.channel === target.channel)?.confirm
@@ -501,21 +511,35 @@ export function createAgents(deps: AgentsDeps): Agents & {
           targets.push({ ...given, confirmation })
           continue
         }
+        const recent = sent.findLast((s) => s.address === target.address)
+        if (recent) {
+          const { tokenHash, sentAt } = recent
+          targets.push({ ...given, confirmation: { state: 'pending', tokenHash, sentAt } })
+          continue
+        }
+        if (sent.length >= DAILY_CONFIRMATIONS)
+          return fail({
+            _tag: 'DailyLimitReached',
+            reason: `The hub sends at most ${DAILY_CONFIRMATIONS} confirmation emails a day.`,
+          })
         // The link goes out before the settings are kept, so a kept pending address had one.
         const token = deps.newToken()
-        const sent = await confirming(given, confirmLink(`${personId}.${token}`))
-        if (!sent.ok)
+        const delivered = await confirming(given, confirmLink(`${personId}.${token}`))
+        if (!delivered.ok)
           return fail({
             _tag: 'NotOffered',
             reason: `The hub could not send the confirmation to ${target.address}.`,
           })
         const tokenHash = await sha256(token)
-        targets.push({
-          ...given,
-          confirmation: { state: 'pending', tokenHash, sentAt: deps.now().toISOString() },
-        })
+        const sentAt = deps.now().toISOString()
+        sent.push({ address: target.address, tokenHash, sentAt })
+        targets.push({ ...given, confirmation: { state: 'pending', tokenHash, sentAt } })
       }
-      return store.setNotificationSettings(personId, { ...settings, targets })
+      return store.setNotificationSettings(personId, {
+        targets,
+        quietHours: settings.quietHours,
+        confirmationsSent: sent,
+      })
     },
     async confirmTarget(personId, token) {
       const [owner, secret] = splitToken(token)

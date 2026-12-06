@@ -1,6 +1,12 @@
 import { isLocalServers } from '@workers-intelligence-commons/wica-machine/protocol'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
+import {
+  API_ERROR_STATUS,
+  type ApiError,
+  type ApiErrorTag,
+} from '@workers-intelligence-commons/wica-hub-client/api'
 import { type Context, Hono } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { UpgradeWebSocket } from 'hono/ws'
 import { checkPlacement, type Viewer, type Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
@@ -88,6 +94,17 @@ function readVisibility(value: unknown): Visibility | null {
   return null
 }
 
+/** The API's refusal (ADR 0008): a tag from its closed list, and a reason for a person. */
+const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
+  c.json(
+    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
+    API_ERROR_STATUS[error] as ContentfulStatusCode,
+  )
+
+/** The refusal of a store's failure: what it names is not the person's, or the storage failed. */
+const missing = (c: Context, failure: { readonly _tag: 'NotFound' | 'StorageUnavailable' }) =>
+  failure._tag === 'NotFound' ? refuse(c, 'UnknownMachine') : refuse(c, 'StorageUnavailable')
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -147,13 +164,11 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   const pairing = pairings({ store, suites: options.suites, now })
   const approvalPage = options.approvalPage ?? ((code) => `/pair?code=${encodeURIComponent(code)}`)
   /** The person who manages machines through the request, or the answer that refuses it. */
-  const manager = async (c: Context, unsigned = 'sign in'): Promise<string | Response> => {
+  const manager = async (c: Context, unsigned = 'Sign in.'): Promise<string | Response> => {
     const found = await options.person(c)
-    if (found === null) return c.json({ error: unsigned }, 401)
+    if (found === null) return refuse(c, 'Unauthenticated', unsigned)
     if (typeof found === 'string') return found
-    return found.refused === 'forbidden'
-      ? c.json({ error: 'Forbidden' }, 403)
-      : c.json({ error: 'StorageUnavailable' }, 503)
+    return found.refused === 'forbidden' ? refuse(c, 'Forbidden') : refuse(c, 'StorageUnavailable')
   }
 
   const pushLocalServers = async (owner: string) => {
@@ -177,14 +192,14 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     const b = await body(c)
     const { name, suite, publicKey, proof } = b
     if (typeof name !== 'string' || name.trim() === '' || name.length > 200) {
-      return c.json({ error: 'name must be a short text' }, 400)
+      return refuse(c, 'InvalidRequest', 'The name must be a short text.')
     }
     if (typeof suite !== 'string' || typeof publicKey !== 'string' || typeof proof !== 'string') {
-      return c.json({ error: 'suite, publicKey and proof must be text' }, 400)
+      return refuse(c, 'InvalidRequest', 'The suite, the public key and the proof must be texts.')
     }
     const description = b.description === undefined ? null : b.description
     if (description !== null && !isDescription(description))
-      return c.json({ error: 'bad description' }, 400)
+      return refuse(c, 'InvalidRequest', 'The description of the machine is malformed.')
     const callback = typeof b.callback === 'string' ? b.callback : null
     const created = await pairing.request({
       name: name.trim(),
@@ -195,8 +210,9 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
       callback,
     })
     if (!created.ok) {
-      const status = created.failure._tag === 'StorageUnavailable' ? 503 : 400
-      return c.json({ error: created.failure._tag }, status)
+      return created.failure._tag === 'StorageUnavailable'
+        ? refuse(c, 'StorageUnavailable')
+        : refuse(c, 'InvalidRequest', created.failure._tag)
     }
     const { id, code, secret, expiresAt } = created.value
     const url = new URL(approvalPage(code), c.req.url).toString()
@@ -205,24 +221,28 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
 
   app.get('/pairings/:id', async (c) => {
     const secret = /^Pairing (.+)$/.exec(c.req.header('authorization') ?? '')?.[1]
-    if (secret === undefined) return c.json({ error: 'the pairing secret is missing' }, 401)
+    if (secret === undefined) return refuse(c, 'Unauthenticated', 'The pairing secret is missing.')
     const status = await pairing.status(c.req.param('id'), secret)
-    if (!status.ok) return c.json({ error: 'StorageUnavailable' }, 503)
-    if (status.value === null) return c.json({ error: 'NotFound' }, 404)
+    if (!status.ok) return refuse(c, 'StorageUnavailable')
+    if (status.value === null) return refuse(c, 'UnknownPairing')
     return c.json(status.value, status.value.status === 'expired' ? 410 : 200)
   })
 
   app.post('/pairings/approve', async (c) => {
-    const owner = await manager(c, 'sign in to approve a machine')
+    const owner = await manager(c, 'Sign in to approve a machine.')
     if (typeof owner !== 'string') return owner
     const { code } = await body(c)
-    if (typeof code !== 'string') return c.json({ error: 'code must be text' }, 400)
+    if (typeof code !== 'string') return refuse(c, 'InvalidRequest', 'The code must be a text.')
     const approved = await pairing.approve(owner, code)
     if (!approved.ok) {
-      const status = { NotFound: 404, PairingClosed: 410, StorageUnavailable: 503 }[
-        approved.failure._tag
-      ]
-      return c.json({ error: approved.failure._tag }, status as 404 | 410 | 503)
+      const tag = (
+        {
+          NotFound: 'UnknownPairing',
+          PairingClosed: 'PairingClosed',
+          StorageUnavailable: 'StorageUnavailable',
+        } as const
+      )[approved.failure._tag]
+      return refuse(c, tag)
     }
     const { machine, redirect } = approved.value
     return c.json({ machine: { id: machine.id, name: machine.name }, redirect })
@@ -239,7 +259,7 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     const owner = await manager(c)
     if (typeof owner !== 'string') return owner
     const machines = await store.machines(owner)
-    if (!machines.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    if (!machines.ok) return refuse(c, 'StorageUnavailable')
     return c.json({
       machines: await Promise.all(
         machines.value.map(async (m) => ({
@@ -261,22 +281,24 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     const owner = await manager(c)
     if (typeof owner !== 'string') return owner
     const visibility = readVisibility(await body(c))
-    if (visibility === null) return c.json({ error: 'InvalidRequest' }, 400)
+    if (visibility === null) return refuse(c, 'InvalidRequest')
     const viewer = options.viewer
       ? await options.viewer(owner)
       : ({
           ok: true,
           value: { personId: owner, instanceAdmin: false, organizations: new Map() },
         } as const)
-    if (!viewer.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    if (!viewer.ok) return refuse(c, 'StorageUnavailable')
     const placed = checkPlacement(viewer.value, {
       owner: { kind: 'person', personId: owner },
       visibility,
     })
-    if (!placed.ok) return c.json({ error: placed.failure._tag }, 403)
+    if (!placed.ok)
+      return placed.failure._tag === 'NotAMember'
+        ? refuse(c, 'NotAMember')
+        : refuse(c, 'InvalidRequest', placed.failure._tag)
     const set = await store.setMachineVisibility(owner, c.req.param('id'), visibility)
-    if (!set.ok)
-      return c.json({ error: set.failure._tag }, set.failure._tag === 'NotFound' ? 404 : 503)
+    if (!set.ok) return missing(c, set.failure)
     return c.json({ id: set.value.id, visibility: set.value.visibility })
   })
 
@@ -284,7 +306,7 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     const owner = await manager(c)
     if (typeof owner !== 'string') return owner
     const endpoints = await store.endpoints(owner)
-    if (!endpoints.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    if (!endpoints.ok) return refuse(c, 'StorageUnavailable')
     return c.json({
       endpoints: await Promise.all(
         endpoints.value.map(async (e) => ({
@@ -301,15 +323,15 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   app.post('/endpoints', async (c) => {
     const owner = await manager(c)
     if (typeof owner !== 'string') return owner
-    if (!options.endpoints) return c.json({ error: 'this hub registers no endpoint' }, 403)
+    if (!options.endpoints) return refuse(c, 'NotOffered', 'This hub registers no endpoint.')
     const { name, url } = await body(c)
     if (typeof name !== 'string' || name.trim() === '' || name.length > 200)
-      return c.json({ error: 'name must be a short text' }, 400)
+      return refuse(c, 'InvalidRequest', 'The name must be a short text.')
     const parsed = typeof url === 'string' && URL.canParse(url) ? new URL(url) : null
     if (parsed === null || !['http:', 'https:'].includes(parsed.protocol))
-      return c.json({ error: 'url must be an http or https address' }, 400)
+      return refuse(c, 'InvalidRequest', 'The address must be an http or https address.')
     if (!options.endpoints.allow(parsed))
-      return c.json({ error: 'this hub does not reach that address' }, 400)
+      return refuse(c, 'InvalidRequest', 'This hub does not reach that address.')
     const id = newId()
     const put = await store.putEndpoint({
       id,
@@ -318,7 +340,7 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
       url: parsed.toString(),
       createdAt: now(),
     })
-    if (!put.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    if (!put.ok) return refuse(c, 'StorageUnavailable')
     return c.json({ id }, 201)
   })
 
@@ -327,10 +349,7 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     if (typeof owner !== 'string') return owner
     const removed = await store.removeEndpoint(owner, c.req.param('id'))
     if (!removed.ok) {
-      return c.json(
-        { error: removed.failure._tag },
-        removed.failure._tag === 'NotFound' ? 404 : 503,
-      )
+      return missing(c, removed.failure)
     }
     return c.body(null, 204)
   })
@@ -341,10 +360,7 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     const id = c.req.param('id')
     const removed = await store.removeMachine(owner, id)
     if (!removed.ok) {
-      return c.json(
-        { error: removed.failure._tag },
-        removed.failure._tag === 'NotFound' ? 404 : 503,
-      )
+      return missing(c, removed.failure)
     }
     // The removed machine's key no longer opens a session; its open one ends now.
     await links.disconnect(id)
@@ -355,9 +371,7 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     const owner = await manager(c)
     if (typeof owner !== 'string') return owner
     const servers = await store.localServers(owner)
-    return servers.ok
-      ? c.json({ localServers: servers.value })
-      : c.json({ error: 'StorageUnavailable' }, 503)
+    return servers.ok ? c.json({ localServers: servers.value }) : refuse(c, 'StorageUnavailable')
   })
 
   app.put('/local-servers/:name', async (c) => {
@@ -365,14 +379,18 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     if (typeof owner !== 'string') return owner
     const candidate = [{ ...(await body(c)), name: c.req.param('name') }]
     if (!isLocalServers(candidate))
-      return c.json({ error: 'command must be text and args a list of text' }, 400)
+      return refuse(
+        c,
+        'InvalidRequest',
+        'The command must be a text and its arguments a list of texts.',
+      )
     const [server] = candidate as [(typeof candidate)[number]]
     const put = await store.putLocalServer(owner, {
       name: server.name,
       command: server.command,
       args: server.args,
     })
-    if (!put.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    if (!put.ok) return refuse(c, 'StorageUnavailable')
     await pushLocalServers(owner)
     return c.body(null, 204)
   })
@@ -382,10 +400,7 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     if (typeof owner !== 'string') return owner
     const removed = await store.removeLocalServer(owner, c.req.param('name'))
     if (!removed.ok) {
-      return c.json(
-        { error: removed.failure._tag },
-        removed.failure._tag === 'NotFound' ? 404 : 503,
-      )
+      return missing(c, removed.failure)
     }
     await pushLocalServers(owner)
     return c.body(null, 204)

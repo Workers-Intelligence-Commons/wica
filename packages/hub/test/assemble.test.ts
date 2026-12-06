@@ -426,3 +426,18 @@ test("a machine shared with an organization reaches its members' agents, not its
   expect(received).toEqual([`echo ${bob}`])
   await hub.close()
 })
+
+test('a single-person hub still stops an agent at its daily wake-ups', async () => {
+  const hub = await assembled('none')
+  const created = await hub.agents.create('ada', { name: 'Looper' })
+  if (!created.ok) throw new Error('no agent')
+  const token = await hub.agents.newWebhook('ada', created.value.id)
+  if (!token.ok) throw new Error('no webhook')
+  // The hub's default limit is 100 wake-ups a day: the 101st webhook call wakes nothing.
+  for (let index = 0; index < 101; index++) {
+    await hub.agents.receiveWebhook(token.value, `call ${index}`, `request ${index}`)
+    await hub.settle()
+  }
+  expect(hub.calls()).toBe(100)
+  await hub.close()
+})

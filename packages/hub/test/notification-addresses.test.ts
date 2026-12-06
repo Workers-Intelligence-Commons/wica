@@ -114,3 +114,50 @@ test('a link opened by someone else, signed in as another person, confirms nothi
   expect(forged.headers.get('location')).toBe('/settings/notifications?error=UnknownConfirmation')
   expect(await shown()).toEqual([target('bob@example.org', { confirmed: false })])
 })
+
+test('an address removed and given again waits for the link it already has', async () => {
+  outbox.length = 0
+  await save([target('carol@example.org')])
+  expect(outbox).toHaveLength(1)
+  expect((await save([])).status).toBe(204)
+  expect((await save([target('carol@example.org')])).status).toBe(204)
+  expect(outbox).toHaveLength(1)
+  // The first link still confirms it.
+  const link = new URL(/https?:\/\/\S+/.exec(outbox[0]!.text)![0])
+  await asPerson(`${link.pathname}${link.search}`)
+  expect(await shown()).toEqual([target('carol@example.org', { confirmed: true })])
+})
+
+test('a person has the hub send a few confirmations a day, to a few targets', async () => {
+  outbox.length = 0
+  // ada, bob and carol had theirs today; two more go out, the next is refused.
+  expect((await save([target('dan@example.org'), target('eve@example.org')])).status).toBe(204)
+  const refused = await save([target('fay@example.org')])
+  expect(refused.status).toBe(429)
+  expect(((await refused.json()) as { error: string }).error).toBe('DailyLimitReached')
+  expect(outbox.map((e) => e.to)).toEqual(['dan@example.org', 'eve@example.org'])
+  // A request cannot hand the hub a clean record of what it sent.
+  const forged = await asPerson('/api/settings/notifications', {
+    method: 'PUT',
+    body: JSON.stringify({
+      targets: [target('gus@example.org')],
+      quietHours: null,
+      confirmationsSent: [],
+    }),
+  })
+  expect(forged.status).toBe(429)
+  expect(
+    JSON.stringify(await (await asPerson('/api/settings/notifications')).json()),
+  ).not.toContain('confirmationsSent')
+  const many = Array.from({ length: 11 }, (_, n) => target(`h${n}@example.org`))
+  expect((await save(many)).status).toBe(400)
+})
+
+const ntfy = (server: string) => ({ channel: 'ntfy', server, topic: 'news', minimum: 'low' })
+
+test('a notification server is a web address', async () => {
+  expect((await save([ntfy('file:///etc/passwd')])).status).toBe(400)
+  expect((await save([ntfy('not an address')])).status).toBe(400)
+  // A web address passes the reading; this hub then refuses ntfy, which it does not send on.
+  expect((await save([ntfy('https://ntfy.sh')])).status).toBe(404)
+})

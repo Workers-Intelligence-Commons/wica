@@ -131,6 +131,21 @@ describe('the settings of a hosted hub', () => {
   })
 })
 
+test('ntfy and Web Push post through the fetch the platform limits', async () => {
+  const posted: string[] = []
+  const outward = (async (url: string | URL | Request) => {
+    posted.push(String(url))
+    return new Response(null, { status: 201 })
+  }) as typeof fetch
+  const [ntfy] = channelsSetting({}, now, null, outward)
+  const sent = await ntfy!.send(
+    { channel: 'ntfy', server: 'http://10.0.0.1', topic: 'alerts', minimum: 'low' },
+    { personId: 'ada', agentId: 'a1', title: 'Hi', text: 'Hello', urgency: 'normal' },
+  )
+  expect(sent.ok).toBe(true)
+  expect(posted).toEqual(['http://10.0.0.1/alerts'])
+})
+
 describe('email (ADR 0021)', () => {
   const sender = { send: async () => ({ ok: true as const, value: undefined }) }
 

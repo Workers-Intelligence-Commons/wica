@@ -166,15 +166,18 @@ export async function composeHub(
   const scim = scimSetting(settings)
   const masterKey = masterKeySetting(settings)
   const embeddings = embeddingsSetting(settings)
-  const secrets = masterKey ? createSecrets({ store: ports.secrets, masterKey, now }) : null
-  // A master key that changed leaves data keys under the older one until they are rewrapped.
-  if (secrets) await rewrapDataKeysAtStart(secrets, (line) => console.error(line))
-  // The hub sits on the deployment's network: the addresses people give it, of Connectors and of
-  // machine endpoints, may reach only public addresses.
+  // The hub sits on the deployment's network: the addresses people give it, of Connectors, of
+  // machine endpoints, of notification servers and of the token endpoints that refresh a
+  // Connector's sign-in, may reach only public addresses.
   const outward = publicOnlyFetch({
     resolve: async (hostname) =>
       (await lookup(hostname, { all: true, verbatim: true })).map((found) => found.address),
   })
+  const secrets = masterKey
+    ? createSecrets({ store: ports.secrets, masterKey, now, fetch: outward })
+    : null
+  // A master key that changed leaves data keys under the older one until they are rewrapped.
+  if (secrets) await rewrapDataKeysAtStart(secrets, (line) => console.error(line))
   const hub = assembleHub({
     ports,
     agentsStorage: postgresAgentsStorage(db),
@@ -195,7 +198,7 @@ export async function composeHub(
       },
     },
     connectors: { fetch: outward },
-    channels: channelsSetting(settings, now, email),
+    channels: channelsSetting(settings, now, email, outward),
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),

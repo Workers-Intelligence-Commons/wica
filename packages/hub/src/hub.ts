@@ -28,6 +28,7 @@ import { connectorRoutes } from './connectors/routes.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import { machineCalls } from './machines/calls.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
+import { MACHINES_SERVER } from './machines/tools.ts'
 import type { MachineCalls, MachineLinks, MachineStore } from './machines/port.ts'
 import {
   type ManagerRefusal,
@@ -176,6 +177,7 @@ export function createHub({
         orgs: ports.orgs,
         now,
         newId: agents.newId,
+        reservedNames: [MACHINES_SERVER],
         ...(connectors?.allow ? { allow: connectors.allow } : {}),
         ...(secrets
           ? {

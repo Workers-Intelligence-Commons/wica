@@ -55,6 +55,9 @@ export type ApiErrorTag =
   | 'UnknownConnector'
   | 'NameTaken'
   | 'UnknownConfirmation'
+  | 'UnknownMachine'
+  | 'UnknownPairing'
+  | 'PairingClosed'
   | 'SignInFailed'
   | 'StorageUnavailable'
 
@@ -78,6 +81,9 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownConnector: 404,
   NameTaken: 409,
   UnknownConfirmation: 404,
+  UnknownMachine: 404,
+  UnknownPairing: 404,
+  PairingClosed: 410,
   SignInFailed: 502,
   StorageUnavailable: 503,
 }

@@ -41,7 +41,10 @@ export const secretView = (secret: SecretInfo): SecretView => ({
  * A person's notification settings as the API shows them: an address that asks for proof says
  * whether it has it, and never shows the secret of its link.
  */
-export const notificationSettingsView = (settings: NotificationSettings) => ({
+export const notificationSettingsView = ({
+  confirmationsSent: _sent,
+  ...settings
+}: NotificationSettings) => ({
   ...settings,
   targets: settings.targets.map((target) => {
     if (target.channel !== 'email' || target.confirmation === undefined) return target

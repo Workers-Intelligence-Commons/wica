@@ -103,6 +103,7 @@ const failureText: Record<AgentFailure['_tag'], string> = {
   NotAMember: 'The person is not a member of this organization.',
   AlreadyPromoted: 'This loose thread is already an agent.',
   NotOffered: 'This hub does not offer this.',
+  DailyLimitReached: 'The hub reached its limit for today.',
 }
 
 const refused = (failure: AgentFailure): ToolResult =>

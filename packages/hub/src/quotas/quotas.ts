@@ -9,6 +9,9 @@ export type QuotaOptions = {
 
 const DAY = 86_400_000
 
+/** Wake-ups an agent may take per day when neither it nor the operator set a limit. */
+export const DEFAULT_DAILY_WAKES = 100
+
 /** The quotas of the hub over `store`, with the period and default wake-up limit of the hub. */
 export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
   return {

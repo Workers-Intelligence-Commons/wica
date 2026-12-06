@@ -345,6 +345,12 @@ test('the hub refuses an address it does not connect, a taken name, and a sign-i
   expect(added.status).toBe(201)
   const again = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
   expect([again.status, again.body?.['error']]).toEqual([409, 'NameTaken'])
+  // The Machines MCP names its tools `machines__<tool>`: a Connector of that name would pass for
+  // it, and a person's rule that allows machine tools would allow the Connector's.
+  const machines = await ada('POST', '/api/connectors', { name: 'machines', url: MCP_URL })
+  expect([machines.status, machines.body?.['error']]).toEqual([409, 'NameTaken'])
+  const renamed = await ada('PATCH', `/api/connectors/${added.body?.['id']}`, { name: 'machines' })
+  expect([renamed.status, renamed.body?.['error']]).toEqual([409, 'NameTaken'])
 
   // An authorization server that registers the hub with a secret: the hub would keep it in clear.
   t.server.settings.confidential = true

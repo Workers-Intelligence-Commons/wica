@@ -53,10 +53,10 @@ export type AssembleDeps = {
   /** How deep a tree of sub-agents grows; no limit when absent. */
   readonly maxDepth?: number
   /**
-   * Decides which of its own tools and lineage an agent receives; absent, it receives them all.
-   * The sources of `toolSources` come already gated.
+   * Decides which of its own tools and lineage an agent receives. The sources of `toolSources`
+   * come already gated.
    */
-  readonly authorization?: Authorization
+  readonly authorization: Authorization
 }
 
 const REFUSED: ToolRun = {
@@ -88,13 +88,12 @@ export function gatedTools(
 
 /** `tools` given to `agent` only when its person may do `action` on `resource`. */
 export function toolsFor(
-  authorization: Authorization | undefined,
+  authorization: Authorization,
   agent: Agent,
   action: Action,
   resource: Resource,
   tools: ToolsPort,
 ): ToolsPort {
-  if (!authorization) return tools
   return gatedTools(tools, () => authorization.may(asAgent(agent), action, resource))
 }
 

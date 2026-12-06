@@ -98,3 +98,27 @@ test('answers itself a request that names no person', async () => {
   expect((await hub.front.request('/agents/hooks/unknown', { method: 'POST' })).status).toBe(404)
   expect(hub.forwarded).toEqual([])
 })
+
+test("a failed tick sets the person's alarm again a minute later", async () => {
+  const hubDb = await databases.sqlite()
+  const objectDb = await databases.sqlite()
+  closing.push(hubDb.close)
+  const at = new Date('2026-03-02T09:00:00Z')
+  const alarms: (Date | null)[] = []
+  const object = personAgents({
+    hubDb: hubDb.db,
+    agentsDb: objectDb.db,
+    personId: 'local',
+    auth: mode,
+    model: scriptedModel(() => [{ type: 'text', text: 'Noted.' }]),
+    dailyWakes: 10,
+    prices: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
+    now: () => at,
+    background: () => {},
+    setAlarm: async (next) => void alarms.push(next),
+  })
+  // The object's storage becomes unavailable, so its tick fails.
+  await objectDb.close()
+  await object.alarm()
+  expect(alarms).toEqual([new Date('2026-03-02T09:01:00Z')])
+})

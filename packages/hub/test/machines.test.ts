@@ -63,6 +63,12 @@ async function connected(hub: TestHub, machine: TestMachine) {
   return { state, ...run }
 }
 
+/** A refusal's status and tag. */
+const refusalOf = async (response: Response) => [
+  response.status,
+  ((await response.json()) as { error: string }).error,
+]
+
 describe('pairing', () => {
   test('a machine without a browser shows a code, and the hub keeps only its public key', async () => {
     const { hub, machine } = await setUp()
@@ -132,10 +138,18 @@ describe('pairing', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ name: 'x', suite: defaultSuite.id, publicKey, proof, callback }),
-      }).then(async (r) => [r.status, ((await r.json()) as { error?: string }).error])
-    expect(await request(await sign(other.value.privateKey))).toEqual([400, 'BadProof'])
+      }).then(async (r) => {
+        const refusal = (await r.json()) as { error?: string; reason?: string }
+        return [r.status, refusal.error, refusal.reason]
+      })
+    expect(await request(await sign(other.value.privateKey))).toEqual([
+      400,
+      'InvalidRequest',
+      'BadProof',
+    ])
     expect(await request(await sign(keys.value.privateKey), 'https://evil.example/steal')).toEqual([
       400,
+      'InvalidRequest',
       'BadCallback',
     ])
     expect((await request(await sign(keys.value.privateKey)))[0]).toBe(201)
@@ -158,6 +172,19 @@ describe('pairing', () => {
     expect((await hub.approve(code.toLowerCase().replace('-', ''))).status).toBe(200)
     expect((await hub.approve(code, 'eve')).status).toBe(410)
     expect((await paired).ok).toBe(true)
+  })
+
+  test('the machine endpoints refuse with the API refusals the client reads', async () => {
+    const { hub } = await setUp()
+    expect(await refusalOf(await fetch(`${hub.url}/machines`))).toEqual([401, 'Unauthenticated'])
+    const asAda = { [PERSON_HEADER]: 'ada' }
+    expect(
+      await refusalOf(
+        await fetch(`${hub.url}/machines/nothing`, { method: 'DELETE', headers: asAda }),
+      ),
+    ).toEqual([404, 'UnknownMachine'])
+    const approved = await hub.approve('NOPE-CODE')
+    expect([approved.status, approved.body['error']]).toEqual([404, 'UnknownPairing'])
   })
 })
 

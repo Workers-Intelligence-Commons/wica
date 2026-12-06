@@ -90,6 +90,9 @@ export const durableObjectUpgradeWebSocket = defineWebSocketHelper(async (c, eve
 
 const newId = () => crypto.randomUUID()
 
+/** How long after a failed tick the alarm tries again, as `tickForever` waits at most. */
+const RETRY_FAILED_TICK_MS = 60_000
+
 export type PersonAgentsOptions = {
   /** The hub's database, D1, where the person's credentials, quotas and secrets are. */
   readonly hubDb: SqliteDatabase
@@ -170,10 +173,15 @@ export function personAgents(options: PersonAgentsOptions): {
         }
       : {}),
   })
-  /** Fires what is due, then sets the alarm for the next timer. */
+  /**
+   * Fires what is due, then sets the alarm for the next timer. A tick that failed sets the alarm a
+   * minute later, since an alarm handler that returns is not retried and no alarm would follow.
+   */
   const tick = async () => {
     const ticked = await hub.agents.tick()
-    if (ticked.ok) await options.setAlarm(ticked.value)
+    await options.setAlarm(
+      ticked.ok ? ticked.value : new Date(now().getTime() + RETRY_FAILED_TICK_MS),
+    )
   }
   return {
     async fetch(request) {

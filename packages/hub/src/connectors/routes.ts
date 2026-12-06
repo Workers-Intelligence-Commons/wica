@@ -46,6 +46,11 @@ export type ConnectorRoutesOptions = {
   readonly newId: () => string
   /** Which server addresses people may connect; only `https:` ones when absent. */
   readonly allow?: (url: URL) => boolean
+  /**
+   * Names no Connector may take: the prefixes of the hub's own tool sources, whose tools a
+   * Connector of that name would pass for, permission rules included.
+   */
+  readonly reservedNames?: readonly string[]
 }
 
 type Env = { Variables: { principal: Principal; person: string } }
@@ -60,6 +65,7 @@ const body = (c: Context): Promise<unknown> => c.req.json().catch(() => undefine
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const KEY_MAX = 10_000
+const RESERVED = 'The hub names its own tools with this name.'
 
 function readOwner(value: unknown): OwnerView | null {
   if (!isRecord(value)) return null
@@ -164,6 +170,7 @@ const answer = (c: Context, result: Result<Connector, ConnectorStoreFailure>, st
 export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
   const { authenticator, authorization, store, orgs, secrets, signIn, now } = options
   const allow = options.allow ?? ((url: URL) => url.protocol === 'https:')
+  const reserved = new Set(options.reservedNames ?? [])
   const app = new Hono<Env>()
 
   app.use(async (c, next) => {
@@ -248,6 +255,7 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (refused) return refused
     const given = readNew(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
+    if (reserved.has(given.name)) return refuse(c, 'NameTaken', RESERVED)
     const owner = ownerOf(given.owner ?? { kind: 'person', id: c.var.person })
     const allowed = await may(c, creating(owner), ownerResource(owner))
     if (allowed === null) return refuse(c, 'StorageUnavailable')
@@ -318,6 +326,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (connector instanceof Response) return connector
     const patch = readPatch(await body(c))
     if (patch === null) return refuse(c, 'InvalidRequest')
+    if (patch.name !== undefined && reserved.has(patch.name))
+      return refuse(c, 'NameTaken', RESERVED)
     const url = patch.url === undefined ? undefined : address(patch.url)
     if (url === null) return refuse(c, 'InvalidRequest', 'This hub does not connect this address.')
     const placement =

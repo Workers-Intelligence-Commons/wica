@@ -23,7 +23,7 @@ import { toolsFor } from '../agents/assemble.ts'
 import { asAgent } from '../authz/port.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
-import { createQuotas } from '../quotas/quotas.ts'
+import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
 import type { Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
@@ -31,11 +31,17 @@ import type { Wake } from '../sync/port.ts'
 export type { TokenPrices }
 
 /**
- * How the hub counts what agents use. A single-person hub counts nothing (ADR 0003); a hub of
+ * How the hub counts what agents use. A single-person hub counts no spending (ADR 0003); a hub of
  * several people checks every cap before a model call and records its cost after it (ADR 0005).
+ * Both keep the daily limit of wake-ups, which stops an agent that wakes itself in a loop (ADR
+ * 0014): it is a guard, not a spending cap.
  */
 export type QuotaSettings =
-  | { readonly kind: 'none' }
+  | {
+      readonly kind: 'none'
+      /** Wake-ups an agent may take per day when it has no limit of its own; 100 when absent. */
+      readonly dailyWakes?: number
+    }
   | {
       readonly kind: 'caps'
       /** Wake-ups an agent may take per day when it has no limit of its own. */
@@ -139,7 +145,7 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
   const settings = options.quotas
   const quotas = createQuotas(ports.quotas, {
     period: settings.kind === 'caps' ? (settings.period ?? { kind: 'month' }) : { kind: 'month' },
-    dailyWakes: settings.kind === 'caps' ? settings.dailyWakes : Number.MAX_SAFE_INTEGER,
+    dailyWakes: settings.dailyWakes ?? DEFAULT_DAILY_WAKES,
   })
   // The agents are built below with a model and tools that need them back: a sub-agent's path
   // reads the store, and a background call's outcome wakes its agent.

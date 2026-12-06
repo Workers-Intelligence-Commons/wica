@@ -51,6 +51,7 @@ function refusal(c: Context, failure: AgentFailure) {
     case 'InvalidTimer':
     case 'InvalidLimit':
     case 'NotOffered':
+    case 'DailyLimitReached':
       return refuse(c, failure._tag, failure.reason)
     default:
       return refuse(c, failure._tag)

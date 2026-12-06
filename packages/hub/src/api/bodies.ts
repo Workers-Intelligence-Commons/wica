@@ -190,12 +190,19 @@ export function readWakeLimit(body: unknown): { daily: number | null } | null {
 const URGENCIES = ['low', 'normal', 'high']
 const isUrgency = (value: unknown) => typeof value === 'string' && URGENCIES.includes(value)
 
+/** An address the hub may post a notification to: http or https, nothing else. */
+const isWebAddress = (value: unknown): boolean => {
+  if (typeof value !== 'string' || !URL.canParse(value)) return false
+  const { protocol } = new URL(value)
+  return protocol === 'https:' || protocol === 'http:'
+}
+
 const isTarget = (value: unknown): boolean => {
   if (!isRecord(value) || !isUrgency(value.minimum)) return false
   switch (value.channel) {
     case 'web-push':
       return (
-        typeof value.endpoint === 'string' &&
+        isWebAddress(value.endpoint) &&
         isRecord(value.keys) &&
         typeof value.keys.p256dh === 'string' &&
         typeof value.keys.auth === 'string'
@@ -203,7 +210,7 @@ const isTarget = (value: unknown): boolean => {
     case 'email':
       return typeof value.address === 'string' && isOneAddress(value.address)
     case 'ntfy':
-      return typeof value.server === 'string' && typeof value.topic === 'string'
+      return isWebAddress(value.server) && typeof value.topic === 'string'
     default:
       return false
   }
@@ -212,8 +219,17 @@ const isTarget = (value: unknown): boolean => {
 const minute = (value: unknown) =>
   Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < 24 * 60
 
+/** Targets a person may set: enough for their devices and addresses, few enough to send to. */
+const MAX_TARGETS = 10
+
 export function readNotificationSettings(body: unknown): NotificationSettings | null {
-  if (!isRecord(body) || !Array.isArray(body.targets) || !body.targets.every(isTarget)) return null
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.targets) ||
+    body.targets.length > MAX_TARGETS ||
+    !body.targets.every(isTarget)
+  )
+    return null
   const quiet = body.quietHours
   if (
     quiet !== null &&
@@ -226,7 +242,10 @@ export function readNotificationSettings(body: unknown): NotificationSettings | 
     )
   )
     return null
-  return body as NotificationSettings
+  return {
+    targets: body.targets as NotificationSettings['targets'],
+    quietHours: quiet as NotificationSettings['quietHours'],
+  }
 }
 
 export function readRules(body: unknown): readonly PermissionRule[] | null {

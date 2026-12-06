@@ -40,6 +40,12 @@ export function describe(failure: ClientFailure): string {
       return 'A Connector with this name exists already. Choose another name.'
     case 'UnknownConfirmation':
       return 'This confirmation link is used up or was replaced. Add the address again.'
+    case 'UnknownMachine':
+      return failure.reason ?? 'This machine does not exist, or is not yours.'
+    case 'UnknownPairing':
+      return 'This pairing does not exist. Start it again from the machine.'
+    case 'PairingClosed':
+      return 'This pairing code expired or was used. Start the pairing again from the machine.'
     case 'SignInFailed':
       return "The server's sign-in refused the hub, or answered in a way the hub cannot follow."
     case 'StorageUnavailable':

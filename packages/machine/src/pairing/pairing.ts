@@ -164,7 +164,11 @@ async function approve(
     if (!created.ok) return created
     const { status, body } = created.value
     if (status !== 201)
-      return fail({ _tag: 'HubRefused', status, message: String(body.error ?? '') })
+      return fail({
+        _tag: 'HubRefused',
+        status,
+        message: String(body.reason ?? body.error ?? ''),
+      })
     const prompt = {
       code: String(body.code),
       url: String(body.url),

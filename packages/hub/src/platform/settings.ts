@@ -26,6 +26,7 @@ import type {
 } from '../email/adapters/cloudflare/sender.ts'
 import type { EmailSender } from '../email/port.ts'
 import type { TokenPrices } from '../quotas/model.ts'
+import { DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
 import type { MasterKey } from '../secrets/port.ts'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
@@ -201,21 +202,24 @@ export function instanceSetting(settings: Settings): Instance {
 
 /**
  * The channels that carry notifications: ntfy, which needs nothing of the hub, Web Push once its
- * VAPID keys are set, and email once the platform has an email sender (ADR 0021).
+ * VAPID keys are set, and email once the platform has an email sender (ADR 0021). ntfy and Web Push
+ * post to addresses people give, so they go through `outward`, which a platform on a private
+ * network limits to public addresses.
  */
 export function channelsSetting(
   settings: Settings,
   now: () => Date,
   email: EmailSender | null,
+  outward: typeof fetch = fetch,
 ): NotificationChannel[] {
-  const channels: NotificationChannel[] = [ntfyChannel()]
+  const channels: NotificationChannel[] = [ntfyChannel({ fetch: outward })]
   if (email) channels.push(emailChannel({ sender: email }))
   const vapid = group(settings, {
     publicKey: 'WICA_VAPID_PUBLIC_KEY',
     privateKey: 'WICA_VAPID_PRIVATE_KEY',
     subject: 'WICA_VAPID_SUBJECT',
   })
-  if (vapid) channels.push(webPushChannel({ vapid, now }))
+  if (vapid) channels.push(webPushChannel({ vapid, now, fetch: outward }))
   return channels
 }
 
@@ -337,7 +341,7 @@ export function masterKeySetting(settings: Settings): MasterKey | null {
 /** Wake-ups an agent may take per day when it has no limit of its own: `WICA_DAILY_WAKES`, 100. */
 export function dailyWakesSetting(settings: Settings): number {
   const raw = value(settings, 'WICA_DAILY_WAKES')
-  if (raw === null) return 100
+  if (raw === null) return DEFAULT_DAILY_WAKES
   const parsed = Number(raw)
   if (!Number.isSafeInteger(parsed) || parsed < 0)
     throw new Error('WICA_DAILY_WAKES must be a whole number')

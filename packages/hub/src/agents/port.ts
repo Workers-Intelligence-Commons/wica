@@ -204,6 +204,19 @@ export type QuietHours = {
 export type NotificationSettings = {
   readonly targets: readonly ChannelTarget[]
   readonly quietHours: QuietHours | null
+  /**
+   * The confirmations the hub sent in the last day, kept by the agents module and never taken
+   * from a request: they bound how many emails a person can have the hub send.
+   */
+  readonly confirmationsSent?: readonly SentConfirmation[]
+}
+
+/** A confirmation link the hub sent to an address. */
+export type SentConfirmation = {
+  readonly address: string
+  /** SHA-256 of the link's secret, base64url. */
+  readonly tokenHash: string
+  readonly sentAt: string
 }
 
 /** A notification held until the end of quiet hours. */
@@ -413,6 +426,8 @@ export type AgentFailure =
   | { readonly _tag: 'AlreadyPromoted'; readonly agentId: string; readonly promotedTo: string }
   /** The hub has no such thing, such as a notification channel it does not send on. */
   | { readonly _tag: 'NotOffered'; readonly reason: string }
+  /** The person had the hub send as many confirmation emails as it sends in a day. */
+  | { readonly _tag: 'DailyLimitReached'; readonly reason: string }
 
 /** What a person asks of a new agent. */
 export type NewAgent = {

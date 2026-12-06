@@ -306,6 +306,9 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
         const settings = {
           targets: [{ channel: 'email', address: 'ada@example.org', minimum: 'normal' } as const],
           quietHours: { from: 1320, to: 420, timeZone: 'Europe/Paris', passes: 'high' } as const,
+          confirmationsSent: [
+            { address: 'ada@example.org', tokenHash: 'hash', sentAt: '2026-03-02T09:00:00.000Z' },
+          ],
         }
         value(await store.setNotificationSettings('ada', settings))
         value(await store.setPermissionRules('ada', [{ tool: 'notion__*', answer: 'allow' }]))
