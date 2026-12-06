@@ -64,6 +64,13 @@
       "when": 1796555449003,
       "tag": "0008_directory_groups",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796557151799,
+      "tag": "0009_machine_endpoints",
+      "breakpoints": true
     }
   ]
 }

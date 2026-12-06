@@ -2,27 +2,63 @@ import { isLocalServers } from '@workers-intelligence-commons/wica-machine/proto
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import { type Context, Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
-import type { MachineLinks } from './links.ts'
 import { pairings } from './pairing.ts'
-import type { MachineDescription, MachineStore, MachineTask } from './port.ts'
+import type {
+  LinkHost,
+  MachineDescription,
+  MachineLinks,
+  MachineStore,
+  MachineTask,
+} from './port.ts'
 import { acceptMachine, type SessionInput } from './session.ts'
+
+/** What a machine's session needs where the machine's socket arrives. */
+export type MachineSocketOptions = {
+  readonly store: MachineStore
+  /** Where the sessions hand the connections of the machines that proved themselves. */
+  readonly host: LinkHost
+  /** The suites this hub's runtime offers. */
+  readonly suites: readonly Suite[]
+  /** The suite new keys use, chosen by a setting of the hub. */
+  readonly suite: Suite
+  /** The platform's WebSocket upgrade, which the composition root chooses. */
+  readonly upgradeWebSocket: UpgradeWebSocket
+  readonly now: () => Date
+  readonly heartbeatMs?: number
+  readonly tasksGone?: (tasks: readonly MachineTask[]) => void
+}
+
+/**
+ * Where machines' sockets go: into this process, or forwarded to where the platform keeps each
+ * machine's connection, such as the machine's Durable Object on Cloudflare.
+ */
+export type MachineSockets =
+  | ({ readonly kind: 'here' } & Omit<MachineSocketOptions, 'store' | 'now'>)
+  | {
+      readonly kind: 'forward'
+      readonly forward: (machineId: string, request: Request) => Promise<Response>
+    }
 
 export type MachinesRoutesOptions = {
   readonly store: MachineStore
+  /** The hub's way to the connected machines, wherever their connection lives. */
   readonly links: MachineLinks
-  /** The suites this hub's runtime offers. */
+  readonly sockets: MachineSockets
+  /** The suites this hub's runtime offers, to check the keys of pairings. */
   readonly suites: readonly Suite[]
   /** The suite new keys use, chosen by a setting of the hub. */
   readonly suite: Suite
   /** The signed-in person of a request, or `null`. */
   readonly person: (c: Context) => Promise<string | null>
-  /** The platform's WebSocket upgrade, which the composition root chooses. */
-  readonly upgradeWebSocket: UpgradeWebSocket
   readonly now: () => Date
-  readonly heartbeatMs?: number
   /** The interface's page where a person approves a code, as a path on the hub. */
   readonly approvalPage?: (code: string) => string
-  readonly tasksGone?: (tasks: readonly MachineTask[]) => void
+  /**
+   * Which addresses a person may register as an endpoint, an MCP server the hub reaches over
+   * HTTP. Absent, nobody registers an endpoint.
+   */
+  readonly endpoints?: { readonly allow: (url: URL) => boolean }
+  readonly newId?: () => string
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -40,17 +76,61 @@ const body = async (c: Context): Promise<Record<string, unknown>> => {
 }
 
 /**
- * The machine endpoints: pairing, the machine's WebSocket, and the person's machines and Local
- * servers.
+ * The endpoint where a machine opens its socket, at `/connect/:machineId`. The address names the
+ * machine so a platform can route the socket before the handshake; the session refuses a machine
+ * that proves another identity.
+ */
+export function machineSocketRoutes(options: MachineSocketOptions): Hono {
+  return new Hono().get('/connect/:machineId', (c, next) => {
+    const machineId = c.req.param('machineId')
+    return options.upgradeWebSocket(() => {
+      let session: SessionInput | null = null
+      return {
+        onOpen: (_event, ws) => {
+          session = acceptMachine(
+            { send: (text) => ws.send(text), close: (code, reason) => ws.close(code, reason) },
+            {
+              store: options.store,
+              host: options.host,
+              machineId,
+              suites: options.suites,
+              suite: options.suite,
+              now: options.now,
+              heartbeatMs: options.heartbeatMs ?? 15_000,
+              ...(options.tasksGone ? { tasksGone: options.tasksGone } : {}),
+            },
+          )
+        },
+        onMessage: (event) => {
+          if (typeof event.data === 'string') session?.receive(event.data)
+        },
+        onClose: (event) => session?.closed(event.code, event.reason),
+      }
+    })(c, next)
+  })
+}
+
+/**
+ * The machine endpoints: pairing, the machine's WebSocket, the person's machines and Local
+ * servers, and the endpoints they registered.
  */
 export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   const { store, links, now } = options
+  const newId = options.newId ?? (() => crypto.randomUUID())
   const pairing = pairings({ store, suites: options.suites, now })
   const approvalPage = options.approvalPage ?? ((code) => `/pair?code=${encodeURIComponent(code)}`)
 
   const pushLocalServers = async (owner: string) => {
-    const servers = await store.localServers(owner)
-    if (servers.ok) for (const link of links.forOwner(owner)) link.pushLocalServers(servers.value)
+    const [servers, machines] = await Promise.all([
+      store.localServers(owner),
+      store.machines(owner),
+    ])
+    if (!servers.ok || !machines.ok) return
+    await Promise.all(machines.value.map((m) => links.pushLocalServers(m.id, servers.value)))
+  }
+  const online = async (id: string) => {
+    const found = await links.online(id)
+    return found.ok && found.value
   }
 
   const app = new Hono()
@@ -112,31 +192,12 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     return c.json({ machine: { id: machine.id, name: machine.name }, redirect })
   })
 
-  app.get('/connect', (c, next) =>
-    options.upgradeWebSocket(() => {
-      let session: SessionInput | null = null
-      return {
-        onOpen: (_event, ws) => {
-          session = acceptMachine(
-            { send: (text) => ws.send(text), close: (code, reason) => ws.close(code, reason) },
-            {
-              store,
-              links,
-              suites: options.suites,
-              suite: options.suite,
-              now,
-              heartbeatMs: options.heartbeatMs ?? 15_000,
-              ...(options.tasksGone ? { tasksGone: options.tasksGone } : {}),
-            },
-          )
-        },
-        onMessage: (event) => {
-          if (typeof event.data === 'string') session?.receive(event.data)
-        },
-        onClose: (event) => session?.closed(event.code, event.reason),
-      }
-    })(c, next),
-  )
+  const sockets = options.sockets
+  if (sockets.kind === 'here') {
+    app.route('/', machineSocketRoutes({ ...sockets, store, now }))
+  } else {
+    app.get('/connect/:machineId', (c) => sockets.forward(c.req.param('machineId'), c.req.raw))
+  }
 
   app.get('/', async (c) => {
     const owner = await options.person(c)
@@ -144,15 +205,72 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     const machines = await store.machines(owner)
     if (!machines.ok) return c.json({ error: 'StorageUnavailable' }, 503)
     return c.json({
-      machines: machines.value.map((m) => ({
-        id: m.id,
-        name: m.name,
-        suite: m.suite,
-        online: links.isOnline(m.id),
-        lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
-        description: m.description,
-      })),
+      machines: await Promise.all(
+        machines.value.map(async (m) => ({
+          id: m.id,
+          name: m.name,
+          suite: m.suite,
+          online: await online(m.id),
+          lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
+          description: m.description,
+        })),
+      ),
     })
+  })
+
+  app.get('/endpoints', async (c) => {
+    const owner = await options.person(c)
+    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const endpoints = await store.endpoints(owner)
+    if (!endpoints.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    return c.json({
+      endpoints: await Promise.all(
+        endpoints.value.map(async (e) => ({
+          id: e.id,
+          name: e.name,
+          url: e.url,
+          online: await online(e.id),
+          createdAt: e.createdAt.toISOString(),
+        })),
+      ),
+    })
+  })
+
+  app.post('/endpoints', async (c) => {
+    const owner = await options.person(c)
+    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    if (!options.endpoints) return c.json({ error: 'this hub registers no endpoint' }, 403)
+    const { name, url } = await body(c)
+    if (typeof name !== 'string' || name.trim() === '' || name.length > 200)
+      return c.json({ error: 'name must be a short text' }, 400)
+    const parsed = typeof url === 'string' && URL.canParse(url) ? new URL(url) : null
+    if (parsed === null || !['http:', 'https:'].includes(parsed.protocol))
+      return c.json({ error: 'url must be an http or https address' }, 400)
+    if (!options.endpoints.allow(parsed))
+      return c.json({ error: 'this hub does not reach that address' }, 400)
+    const id = newId()
+    const put = await store.putEndpoint({
+      id,
+      owner,
+      name: name.trim(),
+      url: parsed.toString(),
+      createdAt: now(),
+    })
+    if (!put.ok) return c.json({ error: 'StorageUnavailable' }, 503)
+    return c.json({ id }, 201)
+  })
+
+  app.delete('/endpoints/:id', async (c) => {
+    const owner = await options.person(c)
+    if (owner === null) return c.json({ error: 'sign in' }, 401)
+    const removed = await store.removeEndpoint(owner, c.req.param('id'))
+    if (!removed.ok) {
+      return c.json(
+        { error: removed.failure._tag },
+        removed.failure._tag === 'NotFound' ? 404 : 503,
+      )
+    }
+    return c.body(null, 204)
   })
 
   app.delete('/:id', async (c) => {
@@ -166,7 +284,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
         removed.failure._tag === 'NotFound' ? 404 : 503,
       )
     }
-    links.get(id)?.close()
+    // The removed machine's key no longer opens a session; its open one ends now.
+    await links.disconnect(id)
     return c.body(null, 204)
   })
 

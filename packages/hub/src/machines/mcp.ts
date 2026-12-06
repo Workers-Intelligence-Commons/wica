@@ -4,13 +4,13 @@
 
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '@workers-intelligence-commons/wica-machine/protocol'
-import type { MachineLinks } from './links.ts'
 import type { Result } from '../result.ts'
 import type {
   CallFailure,
   CallMode,
   Machine,
   MachineCalls,
+  MachineLinks,
   MachineStore,
   ToolResult,
 } from './port.ts'
@@ -100,6 +100,7 @@ function failed(failure: CallFailure): ToolResult {
     ConnectionLost: () =>
       `The connection to ${'machine' in failure ? failure.machine : ''} dropped during the call; it may have acted.`,
     StorageUnavailable: () => 'The hub cannot reach its storage.',
+    LinkUnavailable: () => 'The hub cannot reach the connections of its machines.',
   }[failure._tag]()
   return { ...text(message, true), _meta: { [CALL_FAILURE_META]: failure._tag } }
 }
@@ -109,11 +110,11 @@ export type MachinesMcpContext = {
   /** The conversation whose agent uses this server; the processes it starts belong to it. */
   readonly conversationId: string
   /**
-   * Whether the conversation may use the machine, as the authorization decides; absent, it uses
-   * every machine of `owner`. A machine it may not use looks unknown.
+   * Whether the conversation may use the machine or endpoint, as the authorization decides;
+   * absent, it uses every machine and endpoint of `owner`. One it may not use looks unknown.
    */
   readonly mayUse?: (
-    machine: Machine,
+    machine: Pick<Machine, 'id' | 'owner'>,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
 }
 
@@ -144,19 +145,44 @@ export async function callMachinesTool(
   if (name === 'list_machines') {
     const machines = await deps.store.machines(context.owner)
     if (!machines.ok) return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause })
-    const usable: Machine[] = []
-    for (const m of machines.value) {
-      const allowed = context.mayUse ? await context.mayUse(m) : { ok: true as const, value: true }
-      if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
-      if (allowed.value) usable.push(m)
+    const endpoints = await deps.store.endpoints(context.owner)
+    if (!endpoints.ok) return failed({ _tag: 'StorageUnavailable', cause: endpoints.failure.cause })
+    const usable = async <T extends { readonly id: string }>(targets: readonly T[]) => {
+      const kept: T[] = []
+      for (const target of targets) {
+        const allowed = context.mayUse
+          ? await context.mayUse({ id: target.id, owner: context.owner })
+          : { ok: true as const, value: true }
+        if (!allowed.ok) return allowed
+        if (allowed.value) kept.push(target)
+      }
+      return { ok: true as const, value: kept }
     }
-    const listed = usable.map((m) => ({
-      id: m.id,
-      name: m.name,
-      online: deps.links.isOnline(m.id),
-      lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
-      description: m.description,
-    }))
+    const machinesUsed = await usable(machines.value)
+    if (!machinesUsed.ok)
+      return failed({ _tag: 'StorageUnavailable', cause: machinesUsed.failure.cause })
+    const endpointsUsed = await usable(endpoints.value)
+    if (!endpointsUsed.ok)
+      return failed({ _tag: 'StorageUnavailable', cause: endpointsUsed.failure.cause })
+    const online = async (id: string) => {
+      const found = await deps.links.online(id)
+      return found.ok && found.value
+    }
+    const listed = await Promise.all([
+      ...machinesUsed.value.map(async (m) => ({
+        id: m.id,
+        name: m.name,
+        online: await online(m.id),
+        lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
+        description: m.description,
+      })),
+      ...endpointsUsed.value.map(async (e) => ({
+        id: e.id,
+        name: e.name,
+        online: await online(e.id),
+        url: e.url,
+      })),
+    ])
     return text(JSON.stringify(listed, null, 2))
   }
   const tool = FORWARDED.find((t) => t.name === name)
@@ -166,7 +192,7 @@ export async function callMachinesTool(
   if (context.mayUse) {
     const found = await deps.calls.find(context.owner, machine)
     if (!found.ok) return failed(found.failure)
-    const allowed = await context.mayUse(found.value)
+    const allowed = await context.mayUse({ id: found.value.id, owner: context.owner })
     if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
     if (!allowed.value) return failed({ _tag: 'UnknownMachine', machine })
   }

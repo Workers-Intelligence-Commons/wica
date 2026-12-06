@@ -111,7 +111,7 @@ class Connection implements MachineConnection {
     let phase: 'challenge' | 'welcome' | 'ready' = 'challenge'
     let transport: WireTransport | null = null
     const openSocket = this.#options.openSocket ?? openWebSocket
-    const socket = openSocket(connectUrl(this.#state.hub), {
+    const socket = openSocket(connectUrl(this.#state.hub, this.#state.machineId), {
       open: () => {},
       text: (text) => wire.receive(text),
       close: (code, reason) => wire.closedBySocket(code, reason),

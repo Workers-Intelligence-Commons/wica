@@ -16,14 +16,16 @@ import {
   createConsents,
   createHub,
   type Instance,
-  MachineLinks,
   type SignInMethod,
 } from '@workers-intelligence-commons/wica-hub'
 import {
   createSecrets,
   environmentMasterKey,
 } from '@workers-intelligence-commons/wica-hub/platform/secrets'
-import { inProcessWake } from '@workers-intelligence-commons/wica-hub/platform/process'
+import {
+  inProcessLinks,
+  inProcessWake,
+} from '@workers-intelligence-commons/wica-hub/platform/process'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
 import {
   sqliteAccountsDatabase,
@@ -97,6 +99,7 @@ export async function startDemoHub(mode: DemoMode, port = 0) {
   ]
   const instance: Instance =
     mode === 'official' ? { kind: 'official', texts: [], contribution } : { kind: 'self-hosted' }
+  const machineLinks = inProcessLinks()
   const hub = createHub({
     ports,
     auth: {
@@ -113,7 +116,14 @@ export async function startDemoHub(mode: DemoMode, port = 0) {
       sockets: { server: runtime.server, upgradeWebSocket },
     },
     machines: {
-      links: new MachineLinks(),
+      links: machineLinks,
+      sockets: {
+        kind: 'here',
+        host: machineLinks,
+        suites: webSuites,
+        suite: defaultSuite,
+        upgradeWebSocket,
+      },
       suites: webSuites,
       suite: defaultSuite,
       // The machine endpoints ask who signed in the way the API does: the session's person.
@@ -125,7 +135,6 @@ export async function startDemoHub(mode: DemoMode, port = 0) {
         const { principal } = (await answer.json()) as { principal: { personId?: string } }
         return principal.personId ?? null
       },
-      upgradeWebSocket,
     },
     secrets: createSecrets({
       store: ports.secrets,

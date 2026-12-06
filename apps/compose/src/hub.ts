@@ -6,7 +6,6 @@
 import { upgradeWebSocket } from '@hono/node-server'
 import {
   createConsents,
-  MachineLinks,
   type PostgresDatabase,
   type SignInMethod,
 } from '@workers-intelligence-commons/wica-hub'
@@ -23,6 +22,7 @@ import {
   postgresAgentsStorage,
   type PostgresNotifications,
   postgresPorts,
+  postgresLinks,
   postgresWake,
 } from '@workers-intelligence-commons/wica-hub/platform/postgres'
 import {
@@ -43,6 +43,7 @@ import {
   type Settings,
   smtpSetting,
 } from '@workers-intelligence-commons/wica-hub/platform/settings'
+import { withEndpointLinks } from '@workers-intelligence-commons/wica-hub/platform/links'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
 import { smtpSender } from '@workers-intelligence-commons/wica-hub/platform/smtp'
 import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
@@ -132,7 +133,16 @@ export async function composeHub(
   const woken = await postgresWake(notifications)
   if (!woken.ok)
     throw new Error('could not listen to Postgres notifications', { cause: woken.failure })
-  const { wake, close } = woken.value
+  const { wake, close: closeWake } = woken.value
+  // A machine's socket lands in one process; the other processes reach it through Postgres.
+  const linked = await postgresLinks(notifications)
+  if (!linked.ok)
+    throw new Error('could not listen to Postgres notifications', { cause: linked.failure })
+  const sockets = linked.value.links
+  const close = async () => {
+    await linked.value.close()
+    await closeWake()
+  }
   const model = defaultModel(config.model)
   const smtp = smtpSetting(settings)
   // With a sender, the accounts send their links by email and email carries notifications.
@@ -166,10 +176,15 @@ export async function composeHub(
     now,
     defaultModel: model,
     quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
-    // Machines connect to this process, whose agents reach them through the Machines MCP.
+    // The agents reach the machines through the Machines MCP, whichever process holds them.
     machines: {
-      links: new MachineLinks(),
-      routes: { suites: SUITES, suite: machineSuiteSetting(settings, SUITES) },
+      links: withEndpointLinks(ports.machines, sockets),
+      routes: {
+        host: sockets,
+        suites: SUITES,
+        suite: machineSuiteSetting(settings, SUITES),
+        endpoints: { allow: (url) => url.protocol === 'https:' },
+      },
     },
     channels: channelsSetting(settings, now, email),
     ...(embeddings ? { embeddings } : {}),

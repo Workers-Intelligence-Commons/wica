@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test'
 import { listedTools } from '@workers-intelligence-commons/harness'
 import { Effect } from 'effect'
-import { MachineLinks } from '../src/machines/links.ts'
+import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import type { MachineCall, MachineCalls, MachineStore } from '../src/machines/port.ts'
 import { type MachinesToolsDeps, machinesTools } from '../src/machines/tools.ts'
 import { ok } from '../src/result.ts'
@@ -36,7 +36,7 @@ test('a background call waits for the machine and wakes its agent with the outco
   const tools = machinesTools(
     {
       store: {} as MachineStore,
-      links: new MachineLinks(),
+      links: inProcessLinks(),
       calls,
       now: () => now,
       backgroundWaitMs: 60_000,
@@ -77,7 +77,7 @@ function backgroundTools(calls: MachineCalls, outcome: MachinesToolsDeps['outcom
   const tools = machinesTools(
     {
       store: {} as MachineStore,
-      links: new MachineLinks(),
+      links: inProcessLinks(),
       calls,
       now: () => now,
       background: (w) => void work.push(w),

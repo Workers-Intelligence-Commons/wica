@@ -11,7 +11,7 @@ import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { databases } from './storage.ts'
 import { toolsFromPromise } from '@workers-intelligence-commons/harness'
-import { MachineLinks } from '../src/machines/links.ts'
+import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 
 const MILLION = 1_000_000
 
@@ -201,7 +201,7 @@ test("a person's agent reaches their machines and Connectors, a guest's thread n
     run: async () => ({ type: 'done', output: [] }),
   })
   const hub = await assembled('none', {
-    machines: { links: new MachineLinks() },
+    machines: { links: inProcessLinks() },
     toolSources: () => [connector],
   })
   const agent = await hub.agents.create('ada', { name: 'Hands' })

@@ -36,9 +36,16 @@ export const openWebSocket: OpenSocket = (url, events) => {
   }
 }
 
-/** The WebSocket address of a hub's machine endpoint, from the hub's address. */
-export function connectUrl(hub: string): string {
-  const url = new URL('machines/connect', hub.endsWith('/') ? hub : `${hub}/`)
+/**
+ * The WebSocket address where `machineId` connects to a hub, from the hub's address. The address
+ * names the machine so that a hub such as Cloudflare's routes the socket to where the machine's
+ * connection lives before the handshake proves who connects.
+ */
+export function connectUrl(hub: string, machineId: string): string {
+  const url = new URL(
+    `machines/connect/${encodeURIComponent(machineId)}`,
+    hub.endsWith('/') ? hub : `${hub}/`,
+  )
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return url.toString()
 }

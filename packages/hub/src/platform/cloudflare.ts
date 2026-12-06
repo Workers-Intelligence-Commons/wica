@@ -1,10 +1,22 @@
 // The adapters of Cloudflare. The Worker serves the hub on D1 and forwards the agent endpoints to
 // the Durable Object of the request's person, which holds that person's agents, conversations and
-// streams in its own SQLite, and serves their sockets.
+// streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
+// machine's own Durable Object, through which the Worker and the people's objects reach it.
 
 import type { ModelPort } from '@workers-intelligence-commons/harness'
-import type { Hono } from 'hono'
+import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
+import {
+  durableObjectLinks,
+  isLinkRequest,
+  type MachineObjects,
+  receiveLinkRequest,
+} from '../machines/adapters/durable-object/links.ts'
+import { inProcessLinks } from '../machines/adapters/in-process/links.ts'
+import type { MachineLinks } from '../machines/port.ts'
+import { machineSocketRoutes } from '../machines/routes.ts'
+import { withEndpointLinks } from './links.ts'
 import type { AuthMode } from '../auth/routes.ts'
 import type { Embeddings, NotificationChannel } from '../agents/port.ts'
 import { createConsents } from '../consent/consents.ts'
@@ -26,6 +38,10 @@ export {
   receiveWake,
   type StreamObjects,
 } from '../sync/adapters/durable-object/wake.ts'
+export {
+  durableObjectLinks,
+  type MachineObjects,
+} from '../machines/adapters/durable-object/links.ts'
 export { inProcessWake } from '../sync/adapters/in-process/wake.ts'
 export { personOfToken, personToken } from '../people.ts'
 
@@ -104,6 +120,8 @@ export type PersonAgentsOptions = {
   readonly background: (work: Promise<unknown>) => void
   /** Sets the object's alarm, or deletes it for `null`. */
   readonly setAlarm: (at: Date | null) => Promise<void>
+  /** The machines' objects; absent, the person's agents have no Machines MCP. */
+  readonly machines?: MachineObjects
 }
 
 /**
@@ -142,6 +160,10 @@ export function personAgents(options: PersonAgentsOptions): {
     ...(options.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: options.guestDailyMessages }),
+    // The agents reach the person's machines through each machine's object.
+    ...(options.machines
+      ? { machines: { links: cloudflareMachineLinks(options.hubDb, options.machines) } }
+      : {}),
   })
   /** Fires what is due, then sets the alarm for the next timer. */
   const tick = async () => {
@@ -158,20 +180,84 @@ export function personAgents(options: PersonAgentsOptions): {
   }
 }
 
-/** The Worker's hub: everything on D1, and the agent endpoints forwarded to each person's object. */
+/** The suites of machine keys a Worker runs: those of WebCrypto. */
+export const machineSuites: readonly Suite[] = webSuites
+
+/** The machines on Cloudflare: each machine's socket lives in the machine's own Durable Object. */
+export type CloudflareMachines = {
+  readonly objects: MachineObjects
+  /** The suite new keys use, chosen by a setting of the hub. */
+  readonly suite: Suite
+}
+
+/** The hub's way to every machine: through its object, or over HTTP for an endpoint. */
+export const cloudflareMachineLinks = (db: SqliteDatabase, objects: MachineObjects): MachineLinks =>
+  withEndpointLinks(sqlitePorts(db).machines, durableObjectLinks(objects))
+
+/**
+ * The Worker's hub: everything on D1, the agent endpoints forwarded to each person's object, and
+ * each machine's socket forwarded to the machine's object, which the address names.
+ */
 export function cloudflareFront(
-  options: Pick<HubOptions, 'auth' | 'now' | 'machines'> & {
+  options: Pick<HubOptions, 'auth' | 'now'> & {
     readonly db: SqliteDatabase
     readonly forward: (personId: string, request: Request) => Promise<Response>
     /** The instance's first admins, the same as the Durable Objects'. */
     readonly authorization?: AuthorizationSettings
+    readonly machines?: CloudflareMachines
   },
 ): Hono {
+  const machines = options.machines
   return createHub({
     ports: sqlitePorts(options.db, options.authorization),
     auth: options.auth,
     now: options.now,
-    ...(options.machines ? { machines: options.machines } : {}),
+    ...(machines
+      ? {
+          machines: {
+            links: cloudflareMachineLinks(options.db, machines.objects),
+            sockets: {
+              kind: 'forward',
+              forward: (machineId, request) => machines.objects.get(machineId).fetch(request),
+            },
+            suites: machineSuites,
+            suite: machines.suite,
+            // A Worker reaches only public addresses, so an endpoint needs a certificate.
+            endpoints: { allow: (url) => url.protocol === 'https:' },
+          },
+        }
+      : {}),
     people: { forward: options.forward },
   })
+}
+
+/**
+ * The Durable Object of one machine: it holds the machine's socket, which the Worker forwards to
+ * it at `/machines/connect/:machineId`, and answers the links of the Worker and of the people's
+ * objects.
+ */
+export function machineObject(options: {
+  /** The hub's database, D1, where the machine's key and its owner's Local servers are. */
+  readonly db: SqliteDatabase
+  readonly suite: Suite
+  readonly now: () => Date
+  readonly heartbeatMs?: number
+}): { readonly fetch: (request: Request) => Promise<Response> } {
+  const local = inProcessLinks()
+  const sockets = new Hono().route(
+    '/machines',
+    machineSocketRoutes({
+      store: sqlitePorts(options.db).machines,
+      host: local,
+      suites: machineSuites,
+      suite: options.suite,
+      upgradeWebSocket: durableObjectUpgradeWebSocket,
+      now: options.now,
+      ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
+    }),
+  )
+  return {
+    fetch: async (request) =>
+      isLinkRequest(request) ? receiveLinkRequest(request, local) : sockets.fetch(request),
+  }
 }

@@ -3,7 +3,13 @@ import { fail, ok } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
 import type { MachineStore } from '../../port.ts'
 import { descriptionText, toLocalServer, toMachine, toPairing, toTask } from '../rows.ts'
-import { machineLocalServers, machinePairings, machines, machineTasks } from './schema.ts'
+import {
+  machineEndpoints,
+  machineLocalServers,
+  machinePairings,
+  machines,
+  machineTasks,
+} from './schema.ts'
 
 const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as const, cause })
 
@@ -207,6 +213,51 @@ export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
           .where(eq(machineTasks.machineId, machineId))
           .orderBy(asc(machineTasks.createdAt), asc(machineTasks.taskId))
         return ok(rows.map(toTask))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async putEndpoint(endpoint) {
+      try {
+        await db
+          .insert(machineEndpoints)
+          .values(endpoint)
+          .onConflictDoUpdate({
+            target: machineEndpoints.id,
+            set: { name: endpoint.name, url: endpoint.url },
+          })
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async endpoint(id) {
+      try {
+        const [row] = await db.select().from(machineEndpoints).where(eq(machineEndpoints.id, id))
+        return ok(row ? { ...row } : null)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async endpoints(owner) {
+      try {
+        const rows = await db
+          .select()
+          .from(machineEndpoints)
+          .where(eq(machineEndpoints.owner, owner))
+          .orderBy(asc(machineEndpoints.name), asc(machineEndpoints.id))
+        return ok(rows.map((row) => ({ ...row })))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async removeEndpoint(owner, id) {
+      try {
+        const removed = await db
+          .delete(machineEndpoints)
+          .where(and(eq(machineEndpoints.owner, owner), eq(machineEndpoints.id, id)))
+          .returning({ id: machineEndpoints.id })
+        return removed.length === 0 ? fail({ _tag: 'NotFound' }) : ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }

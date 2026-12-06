@@ -58,3 +58,16 @@ export const machineTasks = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.machineId, t.taskId] })],
 )
+
+/** The MCP servers people registered at an address, which the hub reaches over HTTP. */
+export const machineEndpoints = sqliteTable(
+  'machine_endpoints',
+  {
+    id: text('id').primaryKey(),
+    owner: text('owner').notNull(),
+    name: text('name').notNull(),
+    url: text('url').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [index('machine_endpoints_owner').on(t.owner)],
+)

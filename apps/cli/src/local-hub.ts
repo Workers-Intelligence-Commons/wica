@@ -11,11 +11,7 @@ import {
   modelFromPromise,
   ModelFailed,
 } from '@workers-intelligence-commons/harness'
-import {
-  MachineLinks,
-  type MasterKey,
-  type SqliteSyncDatabase,
-} from '@workers-intelligence-commons/wica-hub'
+import { type MasterKey, type SqliteSyncDatabase } from '@workers-intelligence-commons/wica-hub'
 import { assembleHub } from '@workers-intelligence-commons/wica-hub/platform/assemble'
 import type { EmailSender } from '@workers-intelligence-commons/wica-hub/platform/email'
 import {
@@ -26,7 +22,11 @@ import {
   createSecrets,
   keychainMasterKey,
 } from '@workers-intelligence-commons/wica-hub/platform/secrets'
-import { inProcessWake } from '@workers-intelligence-commons/wica-hub/platform/process'
+import { withEndpointLinks } from '@workers-intelligence-commons/wica-hub/platform/links'
+import {
+  inProcessLinks,
+  inProcessWake,
+} from '@workers-intelligence-commons/wica-hub/platform/process'
 import {
   sqliteAgentsStorage,
   sqlitePorts,
@@ -138,6 +138,7 @@ export function localHub(options: LocalHubOptions): LocalHub {
   const now = options.now ?? (() => new Date())
   const wake = inProcessWake()
   const ports = sqlitePorts(options.db)
+  const sockets = inProcessLinks()
   const hub = assembleHub({
     ports,
     agentsStorage: sqliteAgentsStorage(options.db),
@@ -154,8 +155,15 @@ export function localHub(options: LocalHubOptions): LocalHub {
       : {}),
     // The machines this hub pairs are the tools of its agents.
     machines: {
-      links: new MachineLinks(),
-      routes: { suites: options.suites, suite: options.suite },
+      links: withEndpointLinks(ports.machines, sockets),
+      routes: {
+        host: sockets,
+        suites: options.suites,
+        suite: options.suite,
+        // The one person of this hub runs it on their own computer, whose network they reach
+        // anyway: any address of an MCP server they register is theirs to reach.
+        endpoints: { allow: () => true },
+      },
     },
   })
   const app = new Hono().route('/', hub.app)

@@ -13,6 +13,9 @@ import {
 import { defaultModel } from '@workers-intelligence-commons/wica-hub/platform/models'
 import {
   cloudflareFront,
+  type MachineObjects,
+  machineObject,
+  machineSuites,
   personAgents,
 } from '@workers-intelligence-commons/wica-hub/platform/cloudflare'
 import {
@@ -22,6 +25,7 @@ import {
   emailFromSetting,
   embeddingsSetting,
   instanceSetting,
+  machineSuiteSetting,
   masterKeySetting,
   pricesSetting,
   providerSignIns,
@@ -40,6 +44,7 @@ import { migrations } from './migrations.ts'
 type Env = {
   readonly DB: D1Database
   readonly PEOPLE: DurableObjectNamespace
+  readonly MACHINES: DurableObjectNamespace
   readonly WICA_MODEL_URL: string
   readonly WICA_MODEL: string
   readonly WICA_API_KEY?: string
@@ -58,6 +63,17 @@ type Env = {
 const PERSON_HEADER = 'x-wica-person'
 
 const now = () => new Date()
+
+/** Each machine's Durable Object, named by the machine's identifier. */
+const machineObjects = (env: Env): MachineObjects => ({
+  get(machineId) {
+    const object = env.MACHINES.get(env.MACHINES.idFromName(machineId))
+    // Workers' own Request and Response are the ones the object's stub takes and gives.
+    return {
+      fetch: async (request) => (await object.fetch(request as never)) as unknown as Response,
+    }
+  },
+})
 
 /** The deployment's text settings, which turn the hub's adapters on (`platform/settings`). */
 const settingsOf = (env: Env): Settings =>
@@ -114,6 +130,10 @@ export default {
       auth: { mode: authMode(env) },
       authorization: { firstAdmins: firstAdminsSetting(settingsOf(env)) },
       now: () => new Date(),
+      machines: {
+        objects: machineObjects(env),
+        suite: machineSuiteSetting(settingsOf(env), machineSuites),
+      },
       async forward(personId, original) {
         const forwarded = new Request(original)
         forwarded.headers.set(PERSON_HEADER, personId)
@@ -183,6 +203,7 @@ export class PersonObject {
         if (at === null) await this.#state.storage.deleteAlarm()
         else await this.#state.storage.setAlarm(at)
       },
+      machines: machineObjects(env),
     })
   }
 
@@ -195,5 +216,25 @@ export class PersonObject {
   async alarm(): Promise<void> {
     const agents = await this.#ready(null)
     await agents?.alarm()
+  }
+}
+
+/**
+ * The Durable Object of one machine: it holds the machine's socket, which the Worker forwards to it,
+ * and carries the calls of the Worker and of the people's objects to the machine (ADR 0012).
+ */
+export class MachineObject {
+  readonly #object: ReturnType<typeof machineObject>
+
+  constructor(_state: DurableObjectState, env: Env) {
+    this.#object = machineObject({
+      db: d1(env.DB),
+      suite: machineSuiteSetting(settingsOf(env), machineSuites),
+      now,
+    })
+  }
+
+  fetch(request: Request): Promise<Response> {
+    return this.#object.fetch(request)
   }
 }

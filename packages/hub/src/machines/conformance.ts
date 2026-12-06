@@ -1,8 +1,23 @@
 import { describe, expect, test } from 'bun:test'
+import { createMcpHandler, Server } from '@modelcontextprotocol/server'
+import { ok } from '../result.ts'
 import type { ConformanceDatabases } from '../storage.ts'
+import { durableObjectLinks, receiveLinkRequest } from './adapters/durable-object/links.ts'
+import { httpLinks } from './adapters/http/links.ts'
+import { type InProcessLinks, inProcessLinks } from './adapters/in-process/links.ts'
 import { postgresMachineStore } from './adapters/postgres/store.ts'
+import { type PostgresNotifications, postgresLinks } from './adapters/postgres-notify/links.ts'
 import { sqliteMachineStore } from './adapters/sqlite/store.ts'
-import type { MachineDescription, MachineStore, Pairing } from './port.ts'
+import type {
+  LinkHost,
+  LocalServerConfig,
+  MachineConnection,
+  MachineDescription,
+  MachineLinks,
+  MachineStore,
+  Pairing,
+  ToolResult,
+} from './port.ts'
 
 type OpenStore = () => Promise<{ store: MachineStore; close: () => Promise<void> }>
 
@@ -262,11 +277,430 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('holds the endpoints of each person, and only their owner removes one', async () => {
+        const { store, close } = await open()
+        const tunnel = {
+          id: 'e1',
+          owner: 'ada',
+          name: 'tunnel',
+          url: 'https://ada.example.ts.net/mcp',
+          createdAt: at(1),
+        }
+        const server = { ...tunnel, id: 'e2', name: 'build-server', url: 'http://10.0.0.2/mcp' }
+        expect(tag(await store.putEndpoint(tunnel))).toBe('ok')
+        expect(tag(await store.putEndpoint(server))).toBe('ok')
+        await store.putEndpoint({ ...tunnel, id: 'e3', owner: 'bob' })
+        expect(await store.endpoint('e1')).toEqual({ ok: true, value: tunnel })
+        expect(await store.endpoint('none')).toEqual({ ok: true, value: null })
+        expect(await store.endpoints('ada')).toEqual({ ok: true, value: [server, tunnel] })
+        expect(tag(await store.removeEndpoint('bob', 'e1'))).toBe('NotFound')
+        expect(tag(await store.removeEndpoint('ada', 'e1'))).toBe('ok')
+        expect(await store.endpoint('e1')).toEqual({ ok: true, value: null })
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()
         expect(tag(await store.machines('ada'))).toBe('StorageUnavailable')
         expect(tag(await store.createPairing(pairing()))).toBe('StorageUnavailable')
+        expect(tag(await store.endpoints('ada'))).toBe('StorageUnavailable')
+      })
+    })
+  }
+}
+
+/**
+ * A machine as the links see it: `echo` answers its input, `slow` runs until `release` or until
+ * its call is aborted, and `big` answers a large text.
+ */
+class FakeMachine {
+  readonly calls: { tool: string; input: Record<string, unknown> }[] = []
+  readonly pushes: (readonly LocalServerConfig[])[] = []
+  aborted = 0
+  closed = false
+  readonly #running = new Set<(error: Error) => void>()
+  readonly #waiting = new Set<() => void>()
+
+  readonly id: string
+
+  constructor(id: string) {
+    this.id = id
+  }
+
+  run(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult> {
+    this.calls.push({ tool, input })
+    if (tool === 'big') {
+      const text = `${BIG_LINE.repeat(20_000)}${String(input.end)}`
+      return Promise.resolve({ content: [{ type: 'text', text }] })
+    }
+    if (tool !== 'slow') {
+      return Promise.resolve({ content: [{ type: 'text', text: JSON.stringify({ tool, input }) }] })
+    }
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        this.#running.delete(lost)
+        this.#waiting.delete(release)
+        signal?.removeEventListener('abort', abort)
+      }
+      const release = () => {
+        done()
+        resolve({ content: [{ type: 'text', text: 'done' }] })
+      }
+      const lost = (error: Error) => {
+        done()
+        reject(error)
+      }
+      const abort = () => {
+        this.aborted++
+        lost(new Error('aborted'))
+      }
+      this.#running.add(lost)
+      this.#waiting.add(release)
+      signal?.addEventListener('abort', abort, { once: true })
+    })
+  }
+
+  /** Whether a `slow` call is running. */
+  get busy(): boolean {
+    return this.#waiting.size > 0
+  }
+
+  /** Fails every running call, as a socket that drops does. */
+  drop(): void {
+    for (const lost of this.#running) lost(new Error('the connection dropped'))
+  }
+
+  /** The machine's connection over a socket, which `host` holds. */
+  connection(host: LinkHost): MachineConnection {
+    const connection: MachineConnection = {
+      machineId: this.id,
+      owner: 'ada',
+      call: (tool, input, signal) => this.run(tool, input, signal),
+      pushLocalServers: (servers) => void this.pushes.push(servers),
+      close: () => {
+        this.closed = true
+        host.detach(connection)
+      },
+    }
+    return connection
+  }
+}
+
+const BIG_LINE = 'é✓ "quoted" \n'
+
+/** One adapter's links, and the way a machine connects to them. */
+type LinksWorld = {
+  /** The links the hub calls through, from wherever the adapter puts the caller. */
+  readonly links: MachineLinks
+  /** Connects `machine`, as its socket arriving or its server starting would. */
+  connect(machine: FakeMachine): void
+  /** Drops `machine`'s connection, failing its running calls. */
+  drop(machine: FakeMachine): void
+  /** Whether the machine keeps a connection that carries Local servers and can be closed. */
+  readonly sockets: boolean
+  close(): Promise<void>
+}
+
+async function eventually(check: () => Promise<boolean> | boolean, what: string) {
+  const until = Date.now() + 3000
+  while (!(await check())) {
+    if (Date.now() > until) throw new Error(`${what} did not happen`)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+const soon = (ms: number) => new Date(Date.now() + ms)
+
+const isOnline = async (links: MachineLinks, machineId: string, expected: boolean) => {
+  const online = await links.online(machineId)
+  return online.ok && online.value === expected
+}
+
+const socketWorld = (
+  links: MachineLinks,
+  hostOf: (machineId: string) => LinkHost,
+  close: () => Promise<void> = async () => {},
+): LinksWorld => {
+  const held = new Map<string, MachineConnection>()
+  return {
+    links,
+    sockets: true,
+    connect(machine) {
+      const connection = machine.connection(hostOf(machine.id))
+      held.set(machine.id, connection)
+      hostOf(machine.id).attach(connection)
+    },
+    drop(machine) {
+      machine.drop()
+      const connection = held.get(machine.id)
+      if (connection) hostOf(machine.id).detach(connection)
+    },
+    close,
+  }
+}
+
+/** The MCP server of `machine` over Streamable HTTP, as a person's endpoint serves it. */
+const serverOf = (machine: FakeMachine) =>
+  createMcpHandler(() => {
+    const server = new Server(
+      { name: machine.id, version: '0.0.0' },
+      { capabilities: { tools: {} } },
+    )
+    server.setRequestHandler('tools/list', async () => ({ tools: [] }))
+    server.setRequestHandler('tools/call', async (request, ctx) => {
+      const signal = (ctx as { mcpReq?: { signal?: AbortSignal } }).mcpReq?.signal
+      const input = (request.params.arguments ?? {}) as Record<string, unknown>
+      return (await machine.run(request.params.name, input, signal)) as never
+    })
+    return server
+  })
+
+/** Endpoints served in memory: each machine's MCP server answers at its own address. */
+function httpWorld(): LinksWorld {
+  const up = new Map<
+    string,
+    { handler: ReturnType<typeof serverOf>; inflight: Set<(e: Error) => void> }
+  >()
+  const fakeFetch = (url: string | URL, init?: RequestInit): Promise<Response> => {
+    const host = new URL(url).hostname
+    const entry = up.get(host.slice(0, host.indexOf('.')))
+    if (!entry) return Promise.reject(new TypeError('fetch failed'))
+    return new Promise((resolve, reject) => {
+      entry.inflight.add(reject)
+      entry.handler
+        .fetch(new Request(url, init))
+        .then(resolve, reject)
+        .finally(() => entry.inflight.delete(reject))
+    })
+  }
+  return {
+    links: httpLinks({
+      endpoint: async (machineId) => ok({ url: `https://${machineId}.endpoints.test/mcp` }),
+      fetch: fakeFetch,
+      retryMs: 10,
+    }),
+    sockets: false,
+    connect(machine) {
+      up.set(machine.id, { handler: serverOf(machine), inflight: new Set() })
+    },
+    drop(machine) {
+      const entry = up.get(machine.id)
+      up.delete(machine.id)
+      for (const reject of entry?.inflight ?? []) reject(new TypeError('network lost'))
+      machine.drop()
+    },
+    close: async () => {},
+  }
+}
+
+const tagOf = (result: { ok: boolean; failure?: { _tag: string } }) =>
+  result.ok ? 'ok' : result.failure?._tag
+
+const textOf = (result: { ok: boolean; value?: ToolResult }) =>
+  result.ok ? ((result.value?.content[0] as { text?: string } | undefined)?.text ?? null) : null
+
+/** Runs the behavior `MachineLinks` promises against every adapter of the port. */
+export function machineLinksConformance(
+  postgres: () => Promise<{ pg: PostgresNotifications; close: () => Promise<void> }>,
+): void {
+  const adapters: Record<string, () => Promise<LinksWorld>> = {
+    'in-process': async () => {
+      const links = inProcessLinks()
+      return socketWorld(links, () => links)
+    },
+    'Durable Object': async () => {
+      const locals = new Map<string, InProcessLinks>()
+      const local = (machineId: string) => {
+        const found = locals.get(machineId) ?? inProcessLinks()
+        locals.set(machineId, found)
+        return found
+      }
+      const links = durableObjectLinks({
+        get: (machineId) => ({ fetch: (request) => receiveLinkRequest(request, local(machineId)) }),
+      })
+      return socketWorld(links, local)
+    },
+    'Postgres LISTEN/NOTIFY': async () => {
+      const { pg, close } = await postgres()
+      const options = { presenceMs: 50, ackMs: 500 }
+      const holding = await postgresLinks(pg, options)
+      const calling = await postgresLinks(pg, options)
+      if (!holding.ok || !calling.ok) throw new Error('the Postgres links did not start')
+      return socketWorld(
+        calling.value.links,
+        () => holding.value.links,
+        async () => {
+          await holding.value.close()
+          await calling.value.close()
+          await close()
+        },
+      )
+    },
+    'HTTP endpoint': async () => httpWorld(),
+  }
+
+  for (const [name, open] of Object.entries(adapters)) {
+    describe(`MachineLinks on ${name}`, () => {
+      test('a call reaches the connected machine and brings back its result', async () => {
+        const world = await open()
+        const machine = new FakeMachine('m1')
+        world.connect(machine)
+        await eventually(() => isOnline(world.links, 'm1', true), 'm1 online')
+        const result = await world.links.call('m1', {
+          tool: 'echo',
+          input: { path: 'a.txt' },
+          wait: null,
+        })
+        expect(JSON.parse(textOf(result) ?? 'null')).toEqual({
+          tool: 'echo',
+          input: { path: 'a.txt' },
+        })
+        expect(machine.calls).toEqual([{ tool: 'echo', input: { path: 'a.txt' } }])
+        await world.close()
+      })
+
+      test('an awaited call to a machine not connected fails at once with MachineOffline', async () => {
+        const world = await open()
+        expect(await world.links.online('m1')).toEqual({ ok: true, value: false })
+        const result = await world.links.call('m1', { tool: 'echo', input: {}, wait: null })
+        expect(tagOf(result)).toBe('MachineOffline')
+        await world.close()
+      })
+
+      test('a waiting call runs once the machine connects', async () => {
+        const world = await open()
+        const machine = new FakeMachine('m1')
+        const call = world.links.call('m1', { tool: 'echo', input: { n: 1 }, wait: soon(2000) })
+        await sleep(30)
+        expect(machine.calls).toEqual([])
+        world.connect(machine)
+        expect(tagOf(await call)).toBe('ok')
+        expect(machine.calls).toEqual([{ tool: 'echo', input: { n: 1 } }])
+        await world.close()
+      })
+
+      test('a waiting call ends with DeadlineExceeded when the machine does not come in time', async () => {
+        const world = await open()
+        const result = await world.links.call('m1', { tool: 'echo', input: {}, wait: soon(60) })
+        expect(tagOf(result)).toBe('DeadlineExceeded')
+        await world.close()
+      })
+
+      test('aborting a waiting call ends it with DeadlineExceeded, and nothing runs', async () => {
+        const world = await open()
+        const machine = new FakeMachine('m1')
+        const controller = new AbortController()
+        const call = world.links.call('m1', {
+          tool: 'echo',
+          input: {},
+          wait: soon(5000),
+          signal: controller.signal,
+        })
+        await sleep(20)
+        controller.abort()
+        expect(tagOf(await call)).toBe('DeadlineExceeded')
+        world.connect(machine)
+        await sleep(50)
+        expect(machine.calls).toEqual([])
+        await world.close()
+      })
+
+      test('aborting a running call ends it with ConnectionLost', async () => {
+        const world = await open()
+        const machine = new FakeMachine('m1')
+        world.connect(machine)
+        const controller = new AbortController()
+        const call = world.links.call('m1', {
+          tool: 'slow',
+          input: {},
+          wait: soon(2000),
+          signal: controller.signal,
+        })
+        await eventually(() => machine.busy, 'the slow call')
+        controller.abort()
+        expect(tagOf(await call)).toBe('ConnectionLost')
+        if (world.sockets) await eventually(() => machine.aborted === 1, 'the abort on the machine')
+        await world.close()
+      })
+
+      test('a connection that drops during a call ends it with ConnectionLost', async () => {
+        const world = await open()
+        const machine = new FakeMachine('m1')
+        world.connect(machine)
+        const call = world.links.call('m1', { tool: 'slow', input: {}, wait: soon(2000) })
+        await eventually(() => machine.busy, 'the slow call')
+        world.drop(machine)
+        expect(tagOf(await call)).toBe('ConnectionLost')
+        await eventually(() => isOnline(world.links, 'm1', false), 'm1 offline')
+        await world.close()
+      })
+
+      test('large inputs and results cross whole', async () => {
+        const world = await open()
+        const machine = new FakeMachine('m1')
+        world.connect(machine)
+        const content = 'ligne “é” ✓\n'.repeat(20_000)
+        const result = await world.links.call('m1', {
+          tool: 'big',
+          input: { content, end: 'fin' },
+          wait: soon(5000),
+        })
+        expect(textOf(result)).toBe(`${BIG_LINE.repeat(20_000)}fin`)
+        expect(machine.calls[0]?.input.content).toBe(content)
+        await world.close()
+      })
+
+      test('each call reaches the machine it names', async () => {
+        const world = await open()
+        const first = new FakeMachine('m1')
+        const second = new FakeMachine('m2')
+        world.connect(first)
+        world.connect(second)
+        const [a, b] = await Promise.all([
+          world.links.call('m1', { tool: 'echo', input: { to: 1 }, wait: soon(2000) }),
+          world.links.call('m2', { tool: 'echo', input: { to: 2 }, wait: soon(2000) }),
+        ])
+        expect([tagOf(a), tagOf(b)]).toEqual(['ok', 'ok'])
+        expect(first.calls).toEqual([{ tool: 'echo', input: { to: 1 } }])
+        expect(second.calls).toEqual([{ tool: 'echo', input: { to: 2 } }])
+        await world.close()
+      })
+
+      test('Local servers and disconnecting reach the connection, and do nothing without one', async () => {
+        const world = await open()
+        const servers = [{ name: 'git', command: 'uvx', args: ['mcp-server-git'] }]
+        expect(await world.links.pushLocalServers('m1', servers)).toEqual(ok(undefined))
+        expect(await world.links.disconnect('m1')).toEqual(ok(undefined))
+        const machine = new FakeMachine('m1')
+        world.connect(machine)
+        await eventually(() => isOnline(world.links, 'm1', true), 'm1 online')
+        expect(await world.links.pushLocalServers('m1', servers)).toEqual(ok(undefined))
+        expect(await world.links.disconnect('m1')).toEqual(ok(undefined))
+        if (world.sockets) {
+          await eventually(() => machine.pushes.length === 1 && machine.closed, 'push and close')
+          expect(machine.pushes).toEqual([servers])
+          await eventually(() => isOnline(world.links, 'm1', false), 'm1 offline')
+        }
+        await world.close()
+      })
+
+      test('a newer connection of a machine replaces the older one, which is closed', async () => {
+        const world = await open()
+        if (world.sockets) {
+          const older = new FakeMachine('m1')
+          const newer = new FakeMachine('m1')
+          world.connect(older)
+          world.connect(newer)
+          expect(older.closed).toBe(true)
+          const result = await world.links.call('m1', { tool: 'echo', input: {}, wait: soon(2000) })
+          expect(tagOf(result)).toBe('ok')
+          expect(older.calls).toEqual([])
+          expect(newer.calls.length).toBe(1)
+        }
+        await world.close()
       })
     })
   }
