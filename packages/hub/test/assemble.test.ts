@@ -10,6 +10,8 @@ import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
 import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { databases } from './storage.ts'
+import { toolsFromPromise } from '@workers-intelligence-commons/harness'
+import { MachineLinks } from '../src/machines/links.ts'
 
 const MILLION = 1_000_000
 
@@ -53,6 +55,7 @@ async function assembled(
   })
   return {
     agents: hub.agents,
+    model,
     calls: () => calls,
     settle: async () => {
       while (pending.size > 0) await Promise.all(pending)
@@ -183,4 +186,35 @@ test('a process that ended when its machine restarted wakes its conversation onc
       'gone:laptop:t1',
     ],
   ])
+})
+
+test("a person's agent reaches their machines and Connectors, a guest's thread neither", async () => {
+  const connector = toolsFromPromise({
+    list: () => [
+      {
+        name: 'notion__search',
+        description: 'Search',
+        inputSchema: { type: 'object' },
+        modes: ['awaited'],
+      },
+    ],
+    run: async () => ({ type: 'done', output: [] }),
+  })
+  const hub = await assembled('none', {
+    machines: { links: new MachineLinks() },
+    toolSources: () => [connector],
+  })
+  const agent = await hub.agents.create('ada', { name: 'Hands' })
+  const thread = await hub.agents.startThread('guest:g1', 'Hi')
+  if (!agent.ok || !thread.ok) throw new Error('nothing created')
+  await hub.agents.send('ada', agent.value.id, say('Hello.'))
+  await hub.agents.send('guest:g1', thread.value.id, say('Hello.'))
+  await hub.settle()
+  const names = (id: string) =>
+    hub.model.requests.find((r) => r.conversationId === id)?.tools.map((t) => t.name) ?? []
+  expect(names(agent.value.id)).toEqual(
+    expect.arrayContaining(['machines__list_machines', 'notion__search']),
+  )
+  expect(names(thread.value.id)).toEqual([])
+  await hub.close()
 })

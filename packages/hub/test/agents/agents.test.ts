@@ -414,3 +414,38 @@ describe('a loose thread', () => {
     await fx.close()
   })
 })
+
+describe("an agent's tools", () => {
+  test("a guest's loose thread receives no tool, a person's thread its own", async () => {
+    const fx = await agentsFixture({ script: () => reply('Hi.') })
+    const guestThread = value(await fx.agents.startThread('guest:g1', 'Hello'))
+    const personThread = value(await fx.agents.startThread('ada', 'Hello'))
+    value(await fx.agents.send('guest:g1', guestThread.id, say('Hi')))
+    value(await fx.agents.send('ada', personThread.id, say('Hi')))
+    await fx.settle()
+    const toolsOf = (conversationId: string) =>
+      fx.model.requests.find((r) => r.conversationId === conversationId)?.tools.length
+    expect(toolsOf(guestThread.id)).toBe(0)
+    expect(toolsOf(personThread.id)).toBeGreaterThan(0)
+    await fx.close()
+  })
+
+  test("an agent whose person may use nothing receives none of the hub's own tools", async () => {
+    const fx = await agentsFixture({
+      script: () => reply('Hi.'),
+      toolSources: () => [
+        toolsFromPromise({ list: () => [tool('outside')], run: async () => ({ type: 'running' }) }),
+      ],
+      authorization: {
+        may: async (_principal, action) => ({ ok: true, value: action.endsWith('.see') }),
+      },
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Bare' }))
+    value(await fx.agents.send('ada', agent.id, say('Hi')))
+    await fx.settle()
+    const names = fx.model.requests[0]?.tools.map((t) => t.name) ?? []
+    // The hub's own tools and lineage are gated; a source is the platform's to gate.
+    expect(names).toEqual(['outside'])
+    await fx.close()
+  })
+})

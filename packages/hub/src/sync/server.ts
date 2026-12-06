@@ -38,10 +38,10 @@ export const defaultSyncServerOptions: SyncServerOptions = {
   rightsRecheckMs: 30_000,
 }
 
-export type SyncServerDependencies = {
+export type SyncServerDependencies<Viewer = string> = {
   readonly log: SyncLog
   readonly wake: Wake
-  readonly rights: StreamRights
+  readonly rights: StreamRights<Viewer>
   readonly timers: Timers
   readonly options?: Partial<SyncServerOptions>
 }
@@ -60,13 +60,13 @@ export type SyncConnection = {
  */
 export type CredentialCheck = () => Promise<boolean | null>
 
-export type SyncServer = {
+export type SyncServer<Viewer = string> = {
   /**
    * Serves `stream` to `viewer`, already authenticated, over `socket`. With `credential`, each
    * check of the rights also checks that the credential still holds.
    */
   accept(
-    viewer: string,
+    viewer: Viewer,
     stream: string,
     socket: ServerSocket,
     credential?: CredentialCheck,
@@ -83,7 +83,9 @@ type StreamPeers = {
 
 type Connection = { onWake(event: WakeEvent): void; liveChannels(): readonly string[] }
 
-export function createSyncServer(dependencies: SyncServerDependencies): SyncServer {
+export function createSyncServer<Viewer = string>(
+  dependencies: SyncServerDependencies<Viewer>,
+): SyncServer<Viewer> {
   const { log, wake, rights, timers } = dependencies
   const options = { ...defaultSyncServerOptions, ...dependencies.options }
   const streams = new Map<string, StreamPeers>()
@@ -115,7 +117,7 @@ export function createSyncServer(dependencies: SyncServerDependencies): SyncServ
   }
 
   function accept(
-    viewer: string,
+    viewer: Viewer,
     stream: string,
     socket: ServerSocket,
     credential?: CredentialCheck,

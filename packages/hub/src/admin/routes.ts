@@ -1,0 +1,221 @@
+import {
+  API_ERROR_STATUS,
+  type ApiError,
+  type ApiErrorTag,
+} from '@workers-intelligence-commons/wica-hub-client/api'
+import { type Context, Hono } from 'hono'
+import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import type { Principal } from '../auth/port.ts'
+import type { Action, Resource } from '../authz/port.ts'
+import { type Member, type Organization, type OrgFailure, ROLES, type Role } from '../orgs/port.ts'
+import { type Cap, parseCap, type QuotaFailure, type QuotaPath } from '../quotas/port.ts'
+import type { Result } from '../result.ts'
+import type { AdminOptions } from './port.ts'
+
+type Env = { Variables: { principal: Principal } }
+
+const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
+  c.json(
+    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
+    API_ERROR_STATUS[error] as ContentfulStatusCode,
+  )
+
+const body = (c: Context): Promise<unknown> => c.req.json().catch(() => undefined)
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+const ID = /^[a-z0-9][a-z0-9-]{0,62}$/
+const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
+
+const organizationView = (organization: Organization) => ({
+  id: organization.id,
+  name: organization.name,
+  createdAt: organization.createdAt.toISOString(),
+})
+
+const INSTANCE: Resource = { kind: 'instance' }
+const organization = (id: string): Resource => ({ kind: 'organization', id })
+
+/** The refusal of a failure of the organizations' storage. */
+const failed = (c: Context, failure: OrgFailure) => {
+  switch (failure._tag) {
+    case 'UnknownOrganization':
+      return refuse(c, 'UnknownOrganization')
+    case 'OrganizationExists':
+      return refuse(c, 'OrganizationExists')
+    case 'StorageUnavailable':
+      return refuse(c, 'StorageUnavailable')
+  }
+}
+
+const done = (c: Context, result: Result<unknown, OrgFailure>) =>
+  result.ok ? c.body(null, 204) : failed(c, result.failure)
+
+/**
+ * The administration routes, mounted under `/api/admin`. Each asks the authorization before it
+ * acts: the instance's admins create organizations and name other admins, an organization's admins
+ * and owners manage its members, and only its owners make or remove owners.
+ */
+export function adminRoutes(options: AdminOptions): Hono<Env> {
+  const { authenticator, authorization, orgs, quotas, now } = options
+  const app = new Hono<Env>()
+
+  app.use(async (c, next) => {
+    const found = await authenticator.authenticate(c.req.raw)
+    if (!found.ok) return refuse(c, 'StorageUnavailable')
+    if (found.value === null) return refuse(c, 'Unauthenticated')
+    c.set('principal', found.value)
+    await next()
+  })
+
+  /** `null` when the principal may do `action` on `resource`, or the refusal to send. */
+  const deny = async (c: Context<Env>, action: Action, resource: Resource) => {
+    const answer = await authorization.may(c.var.principal, action, resource)
+    if (!answer.ok) return refuse(c, 'StorageUnavailable')
+    return answer.value ? null : refuse(c, 'Forbidden')
+  }
+  /** Sets the cap at `path`, answering with the quotas' refusal of an invalid one. */
+  const setCap = async (c: Context, path: QuotaPath) => {
+    const cap = readCapBody(await body(c))
+    if (cap === undefined) return refuse(c, 'InvalidRequest')
+    const set = await quotas.setCap(path, cap)
+    if (set.ok) return c.body(null, 204)
+    return capRefusal(c, set.failure)
+  }
+
+  // Organizations.
+  app.get('/organizations', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const list = await orgs.organizations()
+    if (!list.ok) return failed(c, list.failure)
+    return c.json({ organizations: list.value.map(organizationView) })
+  })
+  app.post('/organizations', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const given = await body(c)
+    if (!isRecord(given) || typeof given.id !== 'string' || !ID.test(given.id)) {
+      return refuse(
+        c,
+        'InvalidRequest',
+        'An organization needs an id of lowercase letters, digits and dashes.',
+      )
+    }
+    const name = typeof given.name === 'string' ? given.name.trim() : ''
+    if (name === '' || name.length > 100) return refuse(c, 'InvalidRequest')
+    if (given.owner !== undefined && typeof given.owner !== 'string')
+      return refuse(c, 'InvalidRequest')
+    const created = await orgs.createOrganization({ id: given.id, name, createdAt: now() })
+    if (!created.ok) return failed(c, created.failure)
+    // An organization starts with an owner, by default the admin who created it.
+    const { principal } = c.var
+    const owner =
+      (given.owner as string | undefined) ??
+      (principal.kind === 'guest' ? null : principal.personId)
+    if (owner !== null) {
+      const set = await orgs.setMember(given.id, { personId: owner, role: 'owner' })
+      if (!set.ok) return failed(c, set.failure)
+    }
+    return c.json(organizationView(created.value), 201)
+  })
+  app.get('/organizations/:org', async (c) => {
+    const id = c.req.param('org')
+    const refused = await deny(c, 'organization.see', organization(id))
+    if (refused) return refused
+    const found = await orgs.organization(id)
+    if (!found.ok) return failed(c, found.failure)
+    if (found.value === null) return refuse(c, 'UnknownOrganization')
+    const members = await orgs.members(id)
+    if (!members.ok) return failed(c, members.failure)
+    return c.json({ ...organizationView(found.value), members: members.value })
+  })
+
+  // Members and their roles.
+  /**
+   * `null` when the principal may change the member `personId` to `role`, or remove them with
+   * `null`: owners alone touch an owner.
+   */
+  const mayChange = async (c: Context<Env>, id: string, personId: string, role: Role | null) => {
+    const refused = await deny(c, 'organization.administer', organization(id))
+    if (refused) return refused
+    const members = await orgs.members(id)
+    if (!members.ok) return failed(c, members.failure)
+    const current = members.value.find((m: Member) => m.personId === personId)?.role
+    if (role === 'owner' || current === 'owner')
+      return deny(c, 'organization.own', organization(id))
+    return null
+  }
+  app.put('/organizations/:org/members/:person', async (c) => {
+    const id = c.req.param('org')
+    const personId = c.req.param('person')
+    const given = await body(c)
+    const role = isRecord(given) ? given.role : undefined
+    const refused = await mayChange(c, id, personId, isRole(role) ? role : null)
+    if (refused) return refused
+    if (!isRole(role)) return refuse(c, 'InvalidRequest', `A role is one of ${ROLES.join(', ')}.`)
+    return done(c, await orgs.setMember(id, { personId, role }))
+  })
+  app.delete('/organizations/:org/members/:person', async (c) => {
+    const id = c.req.param('org')
+    const personId = c.req.param('person')
+    const refused = await mayChange(c, id, personId, null)
+    if (refused) return refused
+    return done(c, await orgs.removeMember(id, personId))
+  })
+
+  // Caps above the agent (ADR 0005): the instance, an organization, a member, a person.
+  app.put('/instance/cap', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    return refused ?? setCap(c, [])
+  })
+  app.put('/organizations/:org/cap', async (c) => {
+    const id = c.req.param('org')
+    const refused = await deny(c, 'quota.set', organization(id))
+    return refused ?? setCap(c, [`organization:${id}`])
+  })
+  app.put('/organizations/:org/members/:person/cap', async (c) => {
+    const id = c.req.param('org')
+    const refused = await deny(c, 'quota.set', organization(id))
+    return refused ?? setCap(c, [`organization:${id}`, `person:${c.req.param('person')}`])
+  })
+  app.put('/people/:person/cap', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    return refused ?? setCap(c, [`person:${c.req.param('person')}`])
+  })
+
+  // The instance's admins named through the API; the setting's first admins stay admins.
+  app.get('/instance/admins', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const admins = await orgs.instanceAdmins()
+    return admins.ok ? c.json({ admins: admins.value }) : failed(c, admins.failure)
+  })
+  app.put('/instance/admins/:person', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    return done(c, await orgs.setInstanceAdmin(c.req.param('person'), true))
+  })
+  app.delete('/instance/admins/:person', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    return done(c, await orgs.setInstanceAdmin(c.req.param('person'), false))
+  })
+
+  return app
+}
+
+/** The cap of a body `{ cap }`: a cap, `null` to remove it, or `undefined` when malformed. */
+function readCapBody(value: unknown): Cap | null | undefined {
+  if (!isRecord(value)) return undefined
+  if (value.cap === null) return null
+  return parseCap(value.cap) ?? undefined
+}
+
+function capRefusal(c: Context, failure: QuotaFailure) {
+  switch (failure._tag) {
+    case 'StorageUnavailable':
+      return refuse(c, 'StorageUnavailable')
+    default:
+      return refuse(c, 'InvalidLimit', failure._tag)
+  }
+}

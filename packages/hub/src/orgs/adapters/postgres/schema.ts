@@ -1,4 +1,5 @@
 import { pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
+import { ROLES } from '../../port.ts'
 
 export const organizations = pgTable('organizations', {
   id: text('id').primaryKey(),
@@ -13,7 +14,7 @@ export const memberships = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     personId: text('person_id').notNull(),
-    role: text('role', { enum: ['admin', 'member'] }).notNull(),
+    role: text('role', { enum: ROLES }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.organizationId, t.personId] })],
 )
@@ -21,3 +22,19 @@ export const memberships = pgTable(
 export const instanceAdmins = pgTable('instance_admins', {
   personId: text('person_id').primaryKey(),
 })
+
+export const directoryGroups = pgTable('directory_groups', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+})
+
+export const directoryGroupMembers = pgTable(
+  'directory_group_members',
+  {
+    groupId: text('group_id')
+      .notNull()
+      .references(() => directoryGroups.id, { onDelete: 'cascade' }),
+    personId: text('person_id').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.personId] })],
+)

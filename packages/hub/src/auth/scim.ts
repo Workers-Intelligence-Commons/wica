@@ -1,12 +1,15 @@
 import { type Context, Hono } from 'hono'
+import { type DirectoryGroup, type OrgStore, ROLES, type Role } from '../orgs/port.ts'
 import type { Clock } from './authenticator.ts'
 import type { AuthStores, Person } from './port.ts'
 import { bearer, sameSecret } from './tokens.ts'
 
-// SCIM 2.0 provisioning of people (RFC 7643, RFC 7644), Users only. A company's directory creates
-// a person together with their identity at the company's sign-in method, so that the person's
-// first sign-in through SAML, LDAP or OIDC finds them. Removing a user deactivates the person: their
-// sessions end, and their API keys and OAuth tokens stop working while they stay deactivated.
+// SCIM 2.0 provisioning of people (RFC 7643, RFC 7644), Users and Groups. A company's directory
+// creates a person together with their identity at the company's sign-in method, so that the
+// person's first sign-in through SAML, LDAP or OIDC finds them. Removing a user deactivates the
+// person: their sessions end, and their API keys and OAuth tokens stop working while they stay
+// deactivated. A group the instance's setting maps to a role in an organization gives that role to
+// its members (ADR 0020): in such an organization, the directory decides who is a member.
 
 export type ScimOptions = {
   /** The bearer token the directory sends, configured on both sides. */
@@ -16,7 +19,16 @@ export type ScimOptions = {
    * subject that method proves (the SAML NameID, the LDAP username, the OIDC `sub`).
    */
   readonly method: string
+  /**
+   * The role each group gives, by the group's display name, in an organization created on first
+   * use. A person in several groups of one organization takes the widest role. Absent, groups are
+   * kept and give no role.
+   */
+  readonly groups?: Readonly<Record<string, GroupRole>>
 }
+
+/** The role a group of the directory gives its members in an organization. */
+export type GroupRole = { readonly organization: string; readonly role: Role }
 
 const USER = 'urn:ietf:params:scim:schemas:core:2.0:User'
 const LIST = 'urn:ietf:params:scim:api:messages:2.0:ListResponse'
@@ -59,7 +71,12 @@ const resource = (c: Context, person: Person, userName: string) => ({
   },
 })
 
-export function scimRoutes(stores: AuthStores, now: Clock, options: ScimOptions): Hono {
+export function scimRoutes(
+  stores: AuthStores,
+  now: Clock,
+  options: ScimOptions,
+  orgs?: OrgStore,
+): Hono {
   const app = new Hono()
   /** The person `id` and the userName the directory gave them, or `null`. */
   async function provisioned(id: string) {
@@ -197,6 +214,8 @@ export function scimRoutes(stores: AuthStores, now: Clock, options: ScimOptions)
     return c.json(resource(c, updated.value.person, updated.value.userName))
   })
 
+  if (orgs) groupRoutes(app, orgs, now, options.groups ?? {})
+
   app.delete('/Users/:id', async (c) => {
     const id = c.req.param('id')
     const found = await provisioned(id)
@@ -208,4 +227,202 @@ export function scimRoutes(stores: AuthStores, now: Clock, options: ScimOptions)
   })
 
   return app
+}
+
+const GROUP = 'urn:ietf:params:scim:schemas:core:2.0:Group'
+
+type ScimGroup = { displayName?: unknown; members?: unknown }
+
+/** The person ids of a SCIM `members` value, `[{ value }]`; `null` when malformed. */
+function memberIds(value: unknown): string[] | null {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) return null
+  const ids = value.map((m) =>
+    typeof m === 'object' && m !== null ? text((m as { value?: unknown }).value) : null,
+  )
+  return ids.every((id) => id !== null) ? (ids as string[]) : null
+}
+
+const groupResource = (c: Context, group: DirectoryGroup) => ({
+  schemas: [GROUP],
+  id: group.id,
+  displayName: group.name,
+  members: group.members.map((value) => ({ value })),
+  meta: {
+    resourceType: 'Group',
+    location: new URL(`/scim/v2/Groups/${group.id}`, c.req.url).href,
+  },
+})
+
+/** Ranks of the roles, the widest first, as `ROLES` lists them. */
+const rank = (role: Role) => ROLES.indexOf(role)
+
+/**
+ * The directory's groups, and the roles they give: after each change, the roles of the people the
+ * change touched are set again from all their groups.
+ */
+function groupRoutes(
+  app: Hono,
+  orgs: OrgStore,
+  now: Clock,
+  mapping: Readonly<Record<string, GroupRole>>,
+): void {
+  const organizations = [...new Set(Object.values(mapping).map((m) => m.organization))]
+
+  /** Sets the role of each person in each mapped organization from the groups they are in. */
+  async function settle(people: Iterable<string>): Promise<boolean> {
+    for (const organization of organizations) {
+      const found = await orgs.organization(organization)
+      if (!found.ok) return false
+      if (found.value === null) {
+        const created = await orgs.createOrganization({
+          id: organization,
+          name: organization,
+          createdAt: now(),
+        })
+        if (!created.ok && created.failure._tag !== 'OrganizationExists') return false
+      }
+    }
+    for (const personId of people) {
+      const groups = await orgs.groupsOf(personId)
+      if (!groups.ok) return false
+      for (const organization of organizations) {
+        const roles = groups.value
+          .map((g) => mapping[g.name])
+          .filter((m) => m !== undefined && m.organization === organization)
+          .map((m) => m!.role)
+          .toSorted((a, b) => rank(a) - rank(b))
+        const role = roles[0]
+        const changed =
+          role === undefined
+            ? await orgs.removeMember(organization, personId)
+            : await orgs.setMember(organization, { personId, role })
+        if (!changed.ok) return false
+      }
+    }
+    return true
+  }
+
+  /** Answers with the group after settling the roles of `touched`. */
+  async function answer(
+    c: Context,
+    group: DirectoryGroup,
+    touched: Iterable<string>,
+    status: 200 | 201 = 200,
+  ) {
+    if (!(await settle(touched))) return error(c, 503, 'Storage unavailable.')
+    return c.json(groupResource(c, group), status)
+  }
+
+  app.get('/Groups', async (c) => {
+    const listed = await orgs.groups()
+    if (!listed.ok) return error(c, 503, 'Storage unavailable.')
+    // The filter directories send before creating a group: `displayName eq "..."`.
+    const filter = c.req.query('filter')
+    const match = filter?.match(/^displayName eq "([^"]*)"$/i)
+    if (filter !== undefined && !match) return error(c, 400, 'Only `displayName eq` is supported.')
+    const resources = listed.value
+      .filter((g) => !match || g.name === match[1])
+      .map((g) => groupResource(c, g))
+    return c.json({
+      schemas: [LIST],
+      totalResults: resources.length,
+      startIndex: 1,
+      itemsPerPage: resources.length,
+      Resources: resources,
+    })
+  })
+
+  app.post('/Groups', async (c) => {
+    const given = (await c.req.json().catch(() => ({}))) as ScimGroup
+    const name = text(given.displayName)
+    const members = memberIds(given.members)
+    if (name === null || members === null) return error(c, 400, 'displayName is required.')
+    const put = await orgs.putGroup({ id: crypto.randomUUID(), name, members })
+    if (!put.ok) return error(c, 503, 'Storage unavailable.')
+    return answer(c, put.value, put.value.members, 201)
+  })
+
+  app.get('/Groups/:id', async (c) => {
+    const found = await orgs.group(c.req.param('id'))
+    if (!found.ok) return error(c, 503, 'Storage unavailable.')
+    if (found.value === null) return error(c, 404, 'No such group.')
+    return c.json(groupResource(c, found.value))
+  })
+
+  app.put('/Groups/:id', async (c) => {
+    const found = await orgs.group(c.req.param('id'))
+    if (!found.ok) return error(c, 503, 'Storage unavailable.')
+    if (found.value === null) return error(c, 404, 'No such group.')
+    const given = (await c.req.json().catch(() => ({}))) as ScimGroup
+    const name = text(given.displayName) ?? found.value.name
+    const members = memberIds(given.members)
+    if (members === null) return error(c, 400, 'members must be a list of { value }.')
+    const put = await orgs.putGroup({ id: found.value.id, name, members })
+    if (!put.ok) return error(c, 503, 'Storage unavailable.')
+    return answer(c, put.value, [...found.value.members, ...put.value.members])
+  })
+
+  // The operations directories send: members added and removed, and the display name replaced.
+  app.patch('/Groups/:id', async (c) => {
+    const found = await orgs.group(c.req.param('id'))
+    if (!found.ok) return error(c, 503, 'Storage unavailable.')
+    if (found.value === null) return error(c, 404, 'No such group.')
+    const body = (await c.req.json().catch(() => ({}))) as {
+      schemas?: unknown
+      Operations?: { op?: unknown; path?: unknown; value?: unknown }[]
+    }
+    if (!Array.isArray(body.schemas) || !body.schemas.includes(PATCH))
+      return error(c, 400, 'A PatchOp was expected.')
+    let group = found.value
+    const touched = new Set(group.members)
+    for (const operation of body.Operations ?? []) {
+      const op = typeof operation.op === 'string' ? operation.op.toLowerCase() : ''
+      const path = typeof operation.path === 'string' ? operation.path : ''
+      // `members[value eq "id"]` names one member to remove.
+      const one = path.match(/^members\[value eq "([^"]*)"\]$/i)
+      let add: string[] = []
+      let remove: string[] = []
+      let name: string | null = null
+      if (one && op === 'remove') remove = [one[1]!]
+      else if (path === 'members' || path === '') {
+        const value =
+          path === '' && typeof operation.value === 'object' && operation.value !== null
+            ? (operation.value as ScimGroup)
+            : { members: operation.value }
+        if (path === '') name = text(value.displayName)
+        const ids = memberIds(value.members)
+        if (ids === null) return error(c, 400, 'members must be a list of { value }.')
+        if (op === 'add') add = ids
+        else if (op === 'remove')
+          remove = path === 'members' && ids.length === 0 ? [...group.members] : ids
+        else if (op === 'replace' && value.members !== undefined) {
+          add = ids
+          remove = group.members.filter((m) => !ids.includes(m))
+        }
+      } else if (path === 'displayName' && op !== 'remove') name = text(operation.value)
+      if (name !== null) {
+        const renamed = await orgs.putGroup({ ...group, name })
+        if (!renamed.ok) return error(c, 503, 'Storage unavailable.')
+        group = renamed.value
+      }
+      if (add.length > 0 || remove.length > 0) {
+        const changed = await orgs.changeGroupMembers(group.id, add, remove)
+        if (!changed.ok || changed.value === null) return error(c, 503, 'Storage unavailable.')
+        group = changed.value
+      }
+      for (const id of [...add, ...remove]) touched.add(id)
+    }
+    return answer(c, group, touched)
+  })
+
+  app.delete('/Groups/:id', async (c) => {
+    const found = await orgs.group(c.req.param('id'))
+    if (!found.ok) return error(c, 503, 'Storage unavailable.')
+    if (found.value === null) return error(c, 404, 'No such group.')
+    const removed = await orgs.removeGroup(found.value.id)
+    if (!removed.ok || !(await settle(found.value.members)))
+      return error(c, 503, 'Storage unavailable.')
+    return c.body(null, 204)
+  })
 }

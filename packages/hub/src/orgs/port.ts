@@ -15,8 +15,12 @@ export type Visibility =
 /** Where a resource sits: its owner and its visibility. */
 export type Placement = { readonly owner: Owner; readonly visibility: Visibility }
 
-/** An admin manages what the organization owns; a member only uses what it shares. */
-export type Role = 'admin' | 'member'
+/**
+ * The fixed roles of a person within an organization (ADR 0020), from the widest to the narrowest:
+ * what each role may do is the authorization module's decision; this module only stores them.
+ */
+export const ROLES = ['owner', 'admin', 'member', 'viewer'] as const
+export type Role = (typeof ROLES)[number]
 
 /** A person as the rights see them: their organizations, and whether they run the instance. */
 export type Viewer = {
@@ -30,14 +34,27 @@ export type Organization = { readonly id: string; readonly name: string; readonl
 
 export type Member = { readonly personId: string; readonly role: Role }
 
+/**
+ * A group of a company's directory, as SCIM provisions it, with its members. The roles a group
+ * gives are a setting of the instance, not stored here.
+ */
+export type DirectoryGroup = {
+  readonly id: string
+  readonly name: string
+  /** Person ids, ordered. */
+  readonly members: readonly string[]
+}
+
 export type OrgFailure =
   | { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
   | { readonly _tag: 'OrganizationExists'; readonly organizationId: string }
   | { readonly _tag: 'UnknownOrganization'; readonly organizationId: string }
 
 /**
- * Storage of organizations, their members and the instance's admins. People are named by the id
- * the authentication module gives them. On failure nothing has changed.
+ * Storage of organizations, their members, the instance's admins and the directory's groups.
+ * People are named by the id the authentication module gives them. On failure nothing has
+ * changed, except for `putGroup` and `changeGroupMembers`, which change members one by one: a
+ * failure may leave some changed, and sending the same request again finishes it.
  */
 export interface OrgStore {
   /** Fails with `OrganizationExists` when the id is taken. */
@@ -51,41 +68,35 @@ export interface OrgStore {
   /** The members of the organization, ordered by person id; fails for an unknown organization. */
   members(organizationId: string): Promise<Result<readonly Member[], OrgFailure>>
   setInstanceAdmin(personId: string, admin: boolean): Promise<Result<void, OrgFailure>>
+  /** The instance's admins stored by the API, ordered; the setting's first admins are not here. */
+  instanceAdmins(): Promise<Result<readonly string[], OrgFailure>>
   /** The person as the rights see them; a person the store does not know has no rights. */
   viewer(personId: string): Promise<Result<Viewer, OrgFailure>>
-}
+  /** Every organization, ordered by id. */
+  organizations(): Promise<Result<readonly Organization[], OrgFailure>>
 
-/** Whether `viewer` may use a resource placed at `placement`. */
-export function canSee(viewer: Viewer, placement: Placement): boolean {
-  if (placement.owner.kind === 'person' && placement.owner.personId === viewer.personId) return true
-  switch (placement.visibility.level) {
-    case 'private':
-      return isInOwner(viewer, placement.owner)
-    case 'organization':
-      return viewer.organizations.has(placement.visibility.organizationId)
-    case 'instance':
-      return true
-  }
-}
-
-/**
- * Whether `viewer` may change or remove what `owner` owns: a person their own resources, an
- * organization's admins its resources, the instance's admins the instance's resources.
- */
-export function canManage(viewer: Viewer, owner: Owner): boolean {
-  switch (owner.kind) {
-    case 'person':
-      return owner.personId === viewer.personId
-    case 'organization':
-      return viewer.organizations.get(owner.organizationId) === 'admin'
-    case 'instance':
-      return viewer.instanceAdmin
-  }
+  /** Creates the group, or replaces its name and its members when the id exists. */
+  putGroup(group: DirectoryGroup): Promise<Result<DirectoryGroup, OrgFailure>>
+  /** The group, or `null` when there is none with this id. */
+  group(id: string): Promise<Result<DirectoryGroup | null, OrgFailure>>
+  /** Every group, ordered by id. */
+  groups(): Promise<Result<readonly DirectoryGroup[], OrgFailure>>
+  /**
+   * Adds and removes members of the group; `null` when the group does not exist, and then nothing
+   * changed. Adding a member twice or removing an absent one changes nothing.
+   */
+  changeGroupMembers(
+    id: string,
+    add: readonly string[],
+    remove: readonly string[],
+  ): Promise<Result<DirectoryGroup | null, OrgFailure>>
+  /** Removes the group; removing an absent group changes nothing. */
+  removeGroup(id: string): Promise<Result<void, OrgFailure>>
+  /** The groups the person belongs to, ordered by id. */
+  groupsOf(personId: string): Promise<Result<readonly DirectoryGroup[], OrgFailure>>
 }
 
 export type PlacementFailure =
-  /** The viewer may not manage what this owner owns. */
-  | { readonly _tag: 'NotManager' }
   /** The visibility is narrower than the owner, such as an organization's resource kept private. */
   | { readonly _tag: 'VisibilityBelowOwner' }
   /** An organization's resource shared with another organization. */
@@ -94,16 +105,16 @@ export type PlacementFailure =
   | { readonly _tag: 'NotAMember'; readonly organizationId: string }
 
 /**
- * Checks that `viewer` may place a resource at `placement`, when creating it or changing its
- * owner or visibility. A person shares with themselves, an organization they belong to or the
- * instance; an organization with itself or the instance; the instance with the instance.
+ * Checks that a placement holds together, when `viewer` creates a resource or changes its owner or
+ * visibility: a person shares with themselves, an organization they belong to or the instance; an
+ * organization with itself or the instance; the instance with the instance. Whether `viewer` may
+ * manage what the owner owns is the authorization module's decision.
  */
 export function checkPlacement(
   viewer: Viewer,
   placement: Placement,
 ): Result<Placement, PlacementFailure> {
   const { owner, visibility } = placement
-  if (!canManage(viewer, owner)) return fail({ _tag: 'NotManager' })
   if (visibility.level === 'instance') return ok(placement)
   switch (owner.kind) {
     case 'instance':
@@ -120,16 +131,5 @@ export function checkPlacement(
       )
         return fail({ _tag: 'NotAMember', organizationId: visibility.organizationId })
       return ok(placement)
-  }
-}
-
-function isInOwner(viewer: Viewer, owner: Owner): boolean {
-  switch (owner.kind) {
-    case 'person':
-      return owner.personId === viewer.personId
-    case 'organization':
-      return viewer.organizations.has(owner.organizationId)
-    case 'instance':
-      return true
   }
 }

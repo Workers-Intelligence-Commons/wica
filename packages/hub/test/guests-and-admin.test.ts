@@ -1,0 +1,191 @@
+// Guests and administration through the API, with the hub's real authorization (ADR 0016, 0020).
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { reply } from '@workers-intelligence-commons/testing'
+import { indexStream } from '@workers-intelligence-commons/wica-hub-client/protocol'
+import { type RunningHub, startSinglePersonHub } from './fixtures/hub.ts'
+
+let hub: RunningHub
+let cookie: string
+
+const call = (path: string, headers: Record<string, string>, init: RequestInit = {}) =>
+  fetch(`${hub.url}${path}`, {
+    ...init,
+    headers: { 'content-type': 'application/json', ...headers, ...init.headers },
+  })
+const asPerson = (path: string, init: RequestInit = {}) => call(path, { cookie }, init)
+const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) })
+
+async function newGuest() {
+  const taken = await fetch(`${hub.url}/auth/guests`, { method: 'POST' })
+  const { id, secret } = (await taken.json()) as { id: string; secret: string }
+  return (path: string, init: RequestInit = {}) =>
+    call(path, { 'x-wica-guest': `${id}.${secret}` }, init)
+}
+
+beforeAll(async () => {
+  hub = await startSinglePersonHub(() => reply('Hello.'), { guestDailyMessages: 2 })
+  cookie = await hub.launch()
+})
+
+afterAll(async () => {
+  await hub.settle()
+  await hub.stop()
+})
+
+describe('a guest', () => {
+  test("talks in its own loose threads on the instance's model, up to its daily count", async () => {
+    const asGuest = await newGuest()
+    const started = await asGuest('/api/threads', { method: 'POST', ...json({ title: 'Hi' }) })
+    expect(started.status).toBe(201)
+    const thread = (await started.json()) as { id: string; model: string | null }
+    // The thread names no model of its own: it calls the instance's.
+    expect(thread.model).toBeNull()
+    const send = (text: string) =>
+      asGuest(`/api/agents/${thread.id}/messages`, {
+        method: 'POST',
+        ...json({ parts: [{ type: 'text', text }] }),
+      })
+    expect((await send('One')).status).toBe(204)
+    expect((await send('Two')).status).toBe(204)
+    const third = await send('Three')
+    expect(third.status).toBe(429)
+    expect(((await third.json()) as { error: string }).error).toBe('DailyLimitReached')
+    expect(
+      (await asGuest(`/api/streams/${encodeURIComponent(`conversation:${thread.id}`)}`)).status,
+    ).toBe(200)
+    await hub.settle()
+  })
+
+  test('has no agent, no promotion, no settings, and nothing of anyone else', async () => {
+    const asGuest = await newGuest()
+    const other = await newGuest()
+    const thread = (await (
+      await asGuest('/api/threads', { method: 'POST', ...json({ title: 'Mine' }) })
+    ).json()) as { id: string }
+    const agent = (await (
+      await asPerson('/api/agents', { method: 'POST', ...json({ name: 'Private' }) })
+    ).json()) as { id: string }
+    const statuses = {
+      createAgent: (await asGuest('/api/agents', { method: 'POST', ...json({ name: 'X' }) }))
+        .status,
+      promote: (
+        await asGuest(`/api/threads/${thread.id}/promote`, {
+          method: 'POST',
+          ...json({ name: 'X' }),
+        })
+      ).status,
+      settings: (await asGuest('/api/settings/notifications')).status,
+      someoneElsesAgent: (await asGuest(`/api/agents/${agent.id}`)).status,
+      anotherGuestsThread: (await other(`/api/agents/${thread.id}`)).status,
+      personsIndex: (await asGuest(`/api/streams/${encodeURIComponent(indexStream('local'))}`))
+        .status,
+      administration: (await asGuest('/api/admin/organizations')).status,
+    }
+    expect(statuses).toEqual({
+      createAgent: 403,
+      promote: 403,
+      settings: 403,
+      someoneElsesAgent: 404,
+      anotherGuestsThread: 404,
+      personsIndex: 403,
+      administration: 403,
+    })
+  })
+})
+
+describe('administration', () => {
+  test("the instance's admins create organizations, whose creator becomes owner", async () => {
+    expect((await asPerson('/api/admin/organizations')).status).toBe(403)
+    await hub.ports.orgs.setInstanceAdmin('local', true)
+    const created = await asPerson('/api/admin/organizations', {
+      method: 'POST',
+      ...json({ id: 'globex', name: 'Globex' }),
+    })
+    expect(created.status).toBe(201)
+    const again = await asPerson('/api/admin/organizations', {
+      method: 'POST',
+      ...json({ id: 'globex', name: 'Globex' }),
+    })
+    expect(again.status).toBe(409)
+    const shown = (await (await asPerson('/api/admin/organizations/globex')).json()) as {
+      members: unknown
+    }
+    expect(shown.members).toEqual([{ personId: 'local', role: 'owner' }])
+    expect((await asPerson('/api/admin/instance/admins')).status).toBe(200)
+    await hub.ports.orgs.setInstanceAdmin('local', false)
+  })
+
+  test("an organization's admin manages members and caps, and only owners touch owners", async () => {
+    const { orgs } = hub.ports
+    await orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
+    await orgs.setMember('acme', { personId: 'olga', role: 'owner' })
+    await orgs.setMember('acme', { personId: 'local', role: 'admin' })
+    await orgs.createOrganization({ id: 'initech', name: 'Initech', createdAt: new Date() })
+    const put = (path: string, body: unknown) => asPerson(path, { method: 'PUT', ...json(body) })
+    const statuses = {
+      addMember: (await put('/api/admin/organizations/acme/members/bob', { role: 'member' }))
+        .status,
+      makeViewer: (await put('/api/admin/organizations/acme/members/bob', { role: 'viewer' }))
+        .status,
+      badRole: (await put('/api/admin/organizations/acme/members/bob', { role: 'boss' })).status,
+      makeOwner: (await put('/api/admin/organizations/acme/members/bob', { role: 'owner' })).status,
+      removeOwner: (
+        await asPerson('/api/admin/organizations/acme/members/olga', { method: 'DELETE' })
+      ).status,
+      orgCap: (
+        await put('/api/admin/organizations/acme/cap', { cap: { kind: 'amount', amount: 10 } })
+      ).status,
+      memberCap: (
+        await put('/api/admin/organizations/acme/members/bob/cap', {
+          cap: { kind: 'share', share: 0.25 },
+        })
+      ).status,
+      invalidCap: (
+        await put('/api/admin/organizations/acme/cap', { cap: { kind: 'share', share: 2 } })
+      ).status,
+      instanceCap: (await put('/api/admin/instance/cap', { cap: { kind: 'amount', amount: 1 } }))
+        .status,
+      otherOrganization: (await asPerson('/api/admin/organizations/initech')).status,
+    }
+    expect(statuses).toEqual({
+      addMember: 204,
+      makeViewer: 204,
+      badRole: 400,
+      makeOwner: 403,
+      removeOwner: 403,
+      orgCap: 204,
+      memberCap: 204,
+      invalidCap: 422,
+      instanceCap: 403,
+      otherOrganization: 403,
+    })
+    const members = await orgs.members('acme')
+    expect(members.ok && members.value).toEqual([
+      { personId: 'bob', role: 'viewer' },
+      { personId: 'local', role: 'admin' },
+      { personId: 'olga', role: 'owner' },
+    ])
+  })
+
+  test("an API key for agents administers nothing, even its person's organization", async () => {
+    await hub.ports.orgs.createOrganization({ id: 'keyed', name: 'Keyed', createdAt: new Date() })
+    await hub.ports.orgs.setMember('keyed', { personId: 'local', role: 'owner' })
+    const key = await asPerson('/auth/api-keys', {
+      method: 'POST',
+      ...json({ name: 'script', rights: ['agents'] }),
+    })
+    const { token } = (await key.json()) as { token: string }
+    const asKey = (path: string, init: RequestInit = {}) =>
+      call(path, { authorization: `Bearer ${token}` }, init)
+    expect((await asKey('/api/agents')).status).toBe(200)
+    expect(
+      (
+        await asKey('/api/admin/organizations/keyed/members/bob', {
+          method: 'PUT',
+          ...json({ role: 'member' }),
+        })
+      ).status,
+    ).toBe(403)
+  })
+})

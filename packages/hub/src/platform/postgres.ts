@@ -4,6 +4,7 @@ import { postgresHealthStore } from '../health/adapters/postgres/store.ts'
 import { postgresSecretStore } from '../secrets/adapters/postgres/store.ts'
 import { postgresMachineStore } from '../machines/adapters/postgres/store.ts'
 import type { HubPorts } from '../hub.ts'
+import { type AuthorizationSettings, hubAuthorization } from './authorization.ts'
 import { postgresOrgStore } from '../orgs/adapters/postgres/store.ts'
 import { postgresQuotaStore } from '../quotas/adapters/postgres/store.ts'
 import type { PostgresDatabase } from '../storage.ts'
@@ -13,11 +14,17 @@ import { postgresSyncLog as logOf } from '../sync/adapters/postgres/log.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on Postgres, for Compose and any Postgres host. */
-export function postgresPorts(db: PostgresDatabase): HubPorts {
+export function postgresPorts(
+  db: PostgresDatabase,
+  settings: AuthorizationSettings = {},
+): HubPorts {
+  const auth = postgresAuthStores(db)
+  const orgs = postgresOrgStore(db)
   return {
     health: postgresHealthStore(db),
-    auth: postgresAuthStores(db),
-    orgs: postgresOrgStore(db),
+    auth,
+    orgs,
+    authorization: hubAuthorization(orgs, auth.people, settings),
     quotas: postgresQuotaStore(db),
     consent: postgresConsentStore(db),
     secrets: postgresSecretStore(db),

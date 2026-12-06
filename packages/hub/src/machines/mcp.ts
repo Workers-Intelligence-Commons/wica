@@ -5,7 +5,15 @@
 import { Server } from '@modelcontextprotocol/server'
 import { MACHINE_TOOLS } from '@workers-intelligence-commons/wica-machine/protocol'
 import type { MachineLinks } from './links.ts'
-import type { CallFailure, CallMode, MachineCalls, MachineStore, ToolResult } from './port.ts'
+import type { Result } from '../result.ts'
+import type {
+  CallFailure,
+  CallMode,
+  Machine,
+  MachineCalls,
+  MachineStore,
+  ToolResult,
+} from './port.ts'
 
 const MACHINE = {
   type: 'string',
@@ -100,6 +108,13 @@ export type MachinesMcpContext = {
   readonly owner: string
   /** The conversation whose agent uses this server; the processes it starts belong to it. */
   readonly conversationId: string
+  /**
+   * Whether the conversation may use the machine, as the authorization decides; absent, it uses
+   * every machine of `owner`. A machine it may not use looks unknown.
+   */
+  readonly mayUse?: (
+    machine: Machine,
+  ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
 }
 
 export type MachinesToolDeps = {
@@ -129,7 +144,13 @@ export async function callMachinesTool(
   if (name === 'list_machines') {
     const machines = await deps.store.machines(context.owner)
     if (!machines.ok) return failed({ _tag: 'StorageUnavailable', cause: machines.failure.cause })
-    const listed = machines.value.map((m) => ({
+    const usable: Machine[] = []
+    for (const m of machines.value) {
+      const allowed = context.mayUse ? await context.mayUse(m) : { ok: true as const, value: true }
+      if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+      if (allowed.value) usable.push(m)
+    }
+    const listed = usable.map((m) => ({
       id: m.id,
       name: m.name,
       online: deps.links.isOnline(m.id),
@@ -142,6 +163,13 @@ export async function callMachinesTool(
   if (tool === undefined) return text(`No tool is named ${name}.`, true)
   const { machine, ...rest } = input
   if (typeof machine !== 'string') return text('"machine" must be text.', true)
+  if (context.mayUse) {
+    const found = await deps.calls.find(context.owner, machine)
+    if (!found.ok) return failed(found.failure)
+    const allowed = await context.mayUse(found.value)
+    if (!allowed.ok) return failed({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+    if (!allowed.value) return failed({ _tag: 'UnknownMachine', machine })
+  }
   const result = await deps.calls.call({
     owner: context.owner,
     machine,

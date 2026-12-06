@@ -1,6 +1,8 @@
 import type { Item, PromiseJournal, ToolsPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { createAgents } from '../../src/agents/agents.ts'
+import { fixedRolesAuthorization } from '../../src/authz/adapters/fixed-roles/authorization.ts'
+import type { Authorization } from '../../src/authz/port.ts'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
 import { sqliteAgentStore } from '../../src/agents/adapters/sqlite/store.ts'
 import type { Notification, NotificationChannel } from '../../src/agents/port.ts'
@@ -35,6 +37,8 @@ export async function agentsFixture(options: {
   readonly memberships?: Readonly<Record<string, readonly string[]>>
   /** Wraps the journal, for instance to make it fail. */
   readonly journal?: (journal: PromiseJournal) => PromiseJournal
+  /** Decides instead of the fixed roles over `memberships`. */
+  readonly authorization?: Authorization
 }) {
   const { db, close } = await databases.sqlite()
   const store = sqliteAgentStore(db, sqliteSyncLog)
@@ -66,16 +70,20 @@ export async function agentsFixture(options: {
       setCap: async () => ok(undefined),
       setWakeLimit: async () => ok(undefined),
     },
-    orgs: {
-      viewer: async (personId) =>
-        ok({
-          personId,
-          instanceAdmin: false,
-          organizations: new Map(
-            (options.memberships?.[personId] ?? []).map((id) => [id, 'member' as const]),
-          ),
-        }),
-    },
+    authorization:
+      options.authorization ??
+      fixedRolesAuthorization({
+        orgs: {
+          viewer: async (personId) =>
+            ok({
+              personId,
+              instanceAdmin: false,
+              organizations: new Map(
+                (options.memberships?.[personId] ?? []).map((id) => [id, 'member' as const]),
+              ),
+            }),
+        },
+      }),
     streamOf: (id) => `conversation:${id}`,
     now: () => clock.now,
     newId: () => `id${++ids}`,

@@ -77,3 +77,101 @@ describe('SCIM provisioning', () => {
     expect((await fetch(scim('GET', '/Users/nobody'))).status).toBe(404)
   })
 })
+
+const PATCH_OP = 'urn:ietf:params:scim:api:messages:2.0:PatchOp'
+
+/** A directory whose groups give roles in `acme`, and two provisioned users. */
+async function withGroups() {
+  const hub = await testHub({
+    kind: 'hub',
+    methods: [trustingMethod('corp')],
+    scim: {
+      token: 'directory-token',
+      method: 'corp',
+      groups: {
+        Engineering: { organization: 'acme', role: 'member' },
+        Leads: { organization: 'acme', role: 'admin' },
+      },
+    },
+  })
+  const user = async (userName: string) =>
+    ((await (await hub.fetch(scim('POST', '/Users', { userName }))).json()) as { id: string }).id
+  const roles = async () => {
+    const members = await hub.orgs.members('acme')
+    return members.ok ? members.value : members.failure._tag
+  }
+  return { ...hub, ada: await user('ada'), bob: await user('bob'), roles }
+}
+const byPerson = <T extends { personId: string }>(list: T[]) =>
+  list.toSorted((a, b) => (a.personId < b.personId ? -1 : 1))
+
+describe('SCIM groups', () => {
+  test("gives a group's members the role the setting maps it to, the widest when several", async () => {
+    const { fetch, ada, bob, roles } = await withGroups()
+    const engineering = await fetch(
+      scim('POST', '/Groups', { displayName: 'Engineering', members: [{ value: ada }] }),
+    )
+    expect(engineering.status).toBe(201)
+    const group = (await engineering.json()) as { id: string; members: { value: string }[] }
+    expect(group.members).toEqual([{ value: ada }])
+    // The organization did not exist: the first group that names it creates it.
+    expect(await roles()).toEqual([{ personId: ada, role: 'member' }])
+    const leads = (await (
+      await fetch(scim('POST', '/Groups', { displayName: 'Leads', members: [{ value: ada }] }))
+    ).json()) as { id: string }
+    expect(await roles()).toEqual([{ personId: ada, role: 'admin' }])
+
+    await fetch(
+      scim('PATCH', `/Groups/${group.id}`, {
+        schemas: [PATCH_OP],
+        Operations: [{ op: 'add', path: 'members', value: [{ value: bob }] }],
+      }),
+    )
+    await fetch(
+      scim('PATCH', `/Groups/${leads.id}`, {
+        schemas: [PATCH_OP],
+        Operations: [{ op: 'remove', path: `members[value eq "${ada}"]` }],
+      }),
+    )
+    expect(await roles()).toEqual(
+      byPerson([
+        { personId: ada, role: 'member' },
+        { personId: bob, role: 'member' },
+      ]),
+    )
+    expect((await fetch(scim('DELETE', `/Groups/${group.id}`))).status).toBe(204)
+    expect(await roles()).toEqual([])
+  })
+
+  test('keeps groups that give no role, and finds a group by its display name', async () => {
+    const { fetch, ada, roles } = await withGroups()
+    await fetch(scim('POST', '/Groups', { displayName: 'Lunch club', members: [{ value: ada }] }))
+    // A group the setting does not name still creates the organizations the setting names.
+    expect(await roles()).toEqual([])
+    const filter = encodeURIComponent('displayName eq "Lunch club"')
+    const found = (await (await fetch(scim('GET', `/Groups?filter=${filter}`))).json()) as {
+      totalResults: number
+      Resources: { displayName: string }[]
+    }
+    expect(found.totalResults).toBe(1)
+    expect(found.Resources[0]?.displayName).toBe('Lunch club')
+    expect((await fetch(scim('GET', '/Groups/nothing'))).status).toBe(404)
+  })
+
+  test('replacing a group sets its members and its name, and so its role', async () => {
+    const { fetch, ada, bob, roles } = await withGroups()
+    const group = (await (
+      await fetch(
+        scim('POST', '/Groups', { displayName: 'Engineering', members: [{ value: ada }] }),
+      )
+    ).json()) as { id: string }
+    const replaced = await fetch(
+      scim('PUT', `/Groups/${group.id}`, { displayName: 'Leads', members: [{ value: bob }] }),
+    )
+    expect(await replaced.json()).toMatchObject({
+      displayName: 'Leads',
+      members: [{ value: bob }],
+    })
+    expect(await roles()).toEqual([{ personId: bob, role: 'admin' }])
+  })
+})

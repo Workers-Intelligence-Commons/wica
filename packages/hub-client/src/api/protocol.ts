@@ -24,6 +24,9 @@ export const API_PREFIX = '/api'
  * - `NotOffered` (404): this hub does not run the feature, such as secrets on a hub without a
  *   master key, or the contributor setting outside the official instance;
  * - `OutdatedVersion` (409): the person answered a text that changed since they read it;
+ * - `UnknownOrganization` (404) and `OrganizationExists` (409): an administration route named an
+ *   organization that does not exist, or created one whose id is taken;
+ * - `DailyLimitReached` (429): a guest sent its messages of the day;
  * - `StorageUnavailable` (503): the hub could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -39,6 +42,9 @@ export type ApiErrorTag =
   | 'AlreadyPromoted'
   | 'NotOffered'
   | 'OutdatedVersion'
+  | 'UnknownOrganization'
+  | 'OrganizationExists'
+  | 'DailyLimitReached'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -54,6 +60,9 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   AlreadyPromoted: 409,
   NotOffered: 404,
   OutdatedVersion: 409,
+  UnknownOrganization: 404,
+  OrganizationExists: 409,
+  DailyLimitReached: 429,
   StorageUnavailable: 503,
 }
 

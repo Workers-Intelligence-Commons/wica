@@ -26,6 +26,12 @@ export function describe(failure: ClientFailure): string {
       return 'This hub does not offer this.'
     case 'OutdatedVersion':
       return failure.reason ?? 'The text changed since you read it.'
+    case 'UnknownOrganization':
+      return 'This organization does not exist.'
+    case 'OrganizationExists':
+      return 'An organization with this identifier exists already.'
+    case 'DailyLimitReached':
+      return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
     case 'StorageUnavailable':
       return 'The hub cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':

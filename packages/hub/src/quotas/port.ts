@@ -29,6 +29,17 @@ export type Cap =
   | { readonly kind: 'amount'; readonly amount: number }
   | { readonly kind: 'share'; readonly share: number }
 
+const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** A cap as JSON gives it, `{ kind: 'amount', amount }` or `{ kind: 'share', share }`, or `null`. */
+export function parseCap(value: unknown): Cap | null {
+  if (typeof value !== 'object' || value === null) return null
+  const cap = value as Record<string, unknown>
+  if (cap.kind === 'amount' && isNumber(cap.amount)) return { kind: 'amount', amount: cap.amount }
+  if (cap.kind === 'share' && isNumber(cap.share)) return { kind: 'share', share: cap.share }
+  return null
+}
+
 /** The window usage counts in, in UTC. Every node of a tree shares it. */
 export type QuotaPeriod =
   | { readonly kind: 'day' }

@@ -2,7 +2,9 @@ import { type Item } from '@workers-intelligence-commons/harness'
 import type { ConversationEntry } from '@workers-intelligence-commons/wica-hub-client/api'
 import { conversationStream } from '@workers-intelligence-commons/wica-hub-client/protocol'
 import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server'
-import type { AgentFailure } from '../agents/port.ts'
+import { type Agent, type AgentFailure, agentResource, seeing, talking } from '../agents/port.ts'
+import type { Principal } from '../auth/port.ts'
+import { type Action, ownerIdOf } from '../authz/port.ts'
 import type { HubMcpOptions } from './port.ts'
 import { readTaskId, type TaskRef, type TaskState, taskId, taskState } from './tasks.ts'
 
@@ -185,17 +187,43 @@ function resultOf(state: TaskState): ToolResult | null {
   }
 }
 
-/** A Hub MCP server for one request of `personId`. */
-export function hubMcpServer(options: HubMcpOptions, personId: string): Server {
-  const { agents, log, now } = options
+const unknown = (agentId: string) => refused({ _tag: 'UnknownAgent', agentId })
+const unavailable = (cause: unknown) => refused({ _tag: 'StorageUnavailable', cause })
+const isAgent = (value: Agent | ToolResult): value is Agent => 'id' in value
+
+/**
+ * A Hub MCP server for one request of `principal`; each tool asks the authorization before it
+ * acts.
+ */
+export function hubMcpServer(options: HubMcpOptions, principal: Principal): Server {
+  const { agents, authorization, log, now } = options
+
+  /** The agent once the principal may do `action` on it; one it may not see looks unknown. */
+  async function reach(
+    agentId: string,
+    action: (agent: Agent) => Action,
+  ): Promise<Agent | ToolResult> {
+    const found = await agents.find(agentId)
+    if (!found.ok) return refused(found.failure)
+    const agent = found.value
+    if (agent === null) return unknown(agentId)
+    for (const wanted of [seeing(agent), action(agent)]) {
+      const allowed = await authorization.may(principal, wanted, agentResource(agent))
+      if (!allowed.ok) return unavailable(allowed.failure.cause)
+      if (!allowed.value)
+        return wanted === seeing(agent) ? unknown(agentId) : refused({ _tag: 'Forbidden', agentId })
+    }
+    return agent
+  }
+
   const pollIntervalMs = options.pollIntervalMs ?? 2000
   const resultWaitMs = options.resultWaitMs ?? 30_000
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)))
 
   /** The items of the person's agent, in order, or why they cannot be read. */
   async function items(agentId: string): Promise<{ seq: number; item: Item }[] | ToolResult> {
-    const agent = await agents.get(personId, agentId)
-    if (!agent.ok) return refused(agent.failure)
+    const agent = await reach(agentId, seeing)
+    if (!isAgent(agent)) return agent
     const snapshot = await log.snapshot(conversationStream(agentId))
     if (!snapshot.ok) return refused({ _tag: 'StorageUnavailable', cause: snapshot.failure })
     return snapshot.value.entries
@@ -238,7 +266,9 @@ export function hubMcpServer(options: HubMcpOptions, personId: string): Server {
     const before = await items(agent)
     if (!Array.isArray(before)) return before
     const ref: TaskRef = { agentId: agent, after: before.length, createdAt: now().toISOString() }
-    const sent = await agents.send(personId, agent, [{ type: 'text', text: message }])
+    const target = await reach(agent, talking)
+    if (!isAgent(target)) return target
+    const sent = await agents.send(target.owner, agent, [{ type: 'text', text: message }])
     if (!sent.ok) return refused(sent.failure)
     const working: TaskState = {
       status: 'working',
@@ -281,7 +311,9 @@ export function hubMcpServer(options: HubMcpOptions, personId: string): Server {
     const { agent, note, at, inMinutes, everyMinutes } = input
     if (typeof agent !== 'string' || typeof note !== 'string')
       return text('"agent" and "note" must be text.', true)
-    const set = await agents.setTimer(personId, agent, {
+    const target = await reach(agent, () => 'agent.manage')
+    if (!isAgent(target)) return target
+    const set = await agents.setTimer(target.owner, agent, {
       note,
       ...(typeof at === 'string' ? { at } : {}),
       ...(typeof inMinutes === 'number' ? { inMinutes } : {}),
@@ -315,7 +347,14 @@ export function hubMcpServer(options: HubMcpOptions, personId: string): Server {
     const input = (request.params.arguments ?? {}) as Record<string, unknown>
     switch (request.params.name) {
       case 'list_agents': {
-        const list = await agents.list(personId)
+        const person = ownerIdOf(principal)
+        const allowed = await authorization.may(principal, 'agent.see', {
+          kind: 'person',
+          id: person,
+        })
+        if (!allowed.ok) return unavailable(allowed.failure.cause) as never
+        if (!allowed.value) return refused({ _tag: 'Forbidden', agentId: '' }) as never
+        const list = await agents.list(person)
         if (!list.ok) return refused(list.failure) as never
         return json({
           agents: list.value.map((a) => ({ id: a.id, name: a.name, stopped: a.stopped })),
@@ -362,7 +401,9 @@ export function hubMcpServer(options: HubMcpOptions, personId: string): Server {
     params: unknown,
   ) => {
     const ref = taskParams(params)
-    const stopped = await agents.interrupt(personId, ref.agentId)
+    const target = await reach(ref.agentId, talking)
+    if (!isAgent(target)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')
+    const stopped = await agents.interrupt(target.owner, ref.agentId)
     if (!stopped.ok) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')
     return { resultType: 'complete', ...task(ref, await stateOf(ref)) }
   }) as never)

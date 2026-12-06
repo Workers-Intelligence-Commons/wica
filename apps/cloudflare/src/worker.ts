@@ -20,6 +20,8 @@ import {
   pricesSetting,
   providerSignIns,
   scimSetting,
+  firstAdminsSetting,
+  guestDailyMessagesSetting,
   type Settings,
 } from '@workers-intelligence-commons/wica-hub/platform/settings'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
@@ -85,6 +87,7 @@ export default {
     const hub = cloudflareFront({
       db: d1(env.DB),
       auth: { mode: authMode(env) },
+      authorization: { firstAdmins: firstAdminsSetting(settingsOf(env)) },
       now: () => new Date(),
       async forward(personId, original) {
         const forwarded = new Request(original)
@@ -134,6 +137,7 @@ export class PersonObject {
     const settings = settingsOf(env)
     const masterKey = masterKeySetting(settings)
     const embeddings = embeddingsSetting(settings)
+    const guestDailyMessages = guestDailyMessagesSetting(settings)
     return personAgents({
       hubDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
@@ -146,6 +150,8 @@ export class PersonObject {
       ...(masterKey ? { masterKey } : {}),
       ...(embeddings ? { embeddings } : {}),
       instance: instanceSetting(settings),
+      authorization: { firstAdmins: firstAdminsSetting(settings) },
+      ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
       now,
       background: (work) => this.#state.waitUntil(work),
       setAlarm: async (at) => {

@@ -37,6 +37,8 @@ import {
   pricesSetting,
   providerSignIns,
   scimSetting,
+  firstAdminsSetting,
+  guestDailyMessagesSetting,
   type Settings,
 } from '@workers-intelligence-commons/wica-hub/platform/settings'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
@@ -122,7 +124,8 @@ export async function composeHub(
   notifications: PostgresNotifications,
 ): Promise<ComposedHub> {
   const { settings } = config
-  const ports = postgresPorts(db)
+  const ports = postgresPorts(db, { firstAdmins: firstAdminsSetting(settings) })
+  const guestDailyMessages = guestDailyMessagesSetting(settings)
   const woken = await postgresWake(notifications)
   if (!woken.ok)
     throw new Error('could not listen to Postgres notifications', { cause: woken.failure })
@@ -165,6 +168,7 @@ export async function composeHub(
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),
+    ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
   })
   return { app: atPublicOrigin(hub.app, config.publicUrl), agents: hub.agents, close }
 }

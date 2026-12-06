@@ -2,6 +2,7 @@ import type {
   LocalServerConfig,
   MachineDescription,
 } from '@workers-intelligence-commons/wica-machine/protocol'
+import type { Resource } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 
 export type { LocalServerConfig, MachineDescription }
@@ -21,6 +22,18 @@ export type Machine = {
   readonly lastSeenAt: Date | null
   /** The start of the machine the hub saw last; its processes belong to it. */
   readonly bootId: string | null
+}
+
+/** A machine as the authorization sees it (ADR 0004): its person's, visible to them alone. */
+export function machineResource(machine: Pick<Machine, 'id' | 'owner'>): Resource {
+  return {
+    kind: 'machine',
+    id: machine.id,
+    placement: {
+      owner: { kind: 'person', personId: machine.owner },
+      visibility: { level: 'private' },
+    },
+  }
 }
 
 /** A request to pair, waiting for a person to approve its code. */

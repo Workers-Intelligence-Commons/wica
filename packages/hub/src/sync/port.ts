@@ -87,9 +87,12 @@ export interface Wake {
 
 export type RightsFailure = { readonly _tag: 'RightsUnavailable'; readonly cause: unknown }
 
-/** Who may read which stream, as the module that owns rights decides. */
-export interface StreamRights {
-  canRead(viewer: string, stream: string): Promise<Result<boolean, RightsFailure>>
+/**
+ * Who may read which stream, as the module that owns rights decides. The viewer is whatever the
+ * server that accepted the reader authenticated, passed through unchanged.
+ */
+export interface StreamRights<Viewer = string> {
+  canRead(viewer: Viewer, stream: string): Promise<Result<boolean, RightsFailure>>
 }
 
 /** The clock and the timers of the hub, given so a simulation drives them. */

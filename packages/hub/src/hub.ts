@@ -10,7 +10,8 @@ import { hubMcpRoutes } from './hubmcp/routes.ts'
 import { type PeopleOptions, peopleRoutes } from './people.ts'
 import type { SyncLog } from './sync/port.ts'
 import { sameOriginGuard } from './auth/origin.ts'
-import { ALL_RIGHTS, type Authenticator, type AuthStores, within } from './auth/port.ts'
+import type { Authenticator, AuthStores } from './auth/port.ts'
+import { adminRoutes } from './admin/routes.ts'
 import type { AuthPages } from './auth/pages.ts'
 import { type AuthMode, authentication } from './auth/routes.ts'
 import type { ConsentStore } from './consent/port.ts'
@@ -18,7 +19,9 @@ import type { HealthStore } from './health/port.ts'
 import { healthRoutes } from './health/routes.ts'
 import type { Consents } from './consent/port.ts'
 import type { OrgStore } from './orgs/port.ts'
+import type { Authorization } from './authz/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
+import { createQuotas } from './quotas/quotas.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import { machineCalls } from './machines/calls.ts'
 import type { MachineLinks } from './machines/links.ts'
@@ -31,6 +34,8 @@ export type HubPorts = {
   readonly health: HealthStore
   readonly auth: AuthStores
   readonly orgs: OrgStore
+  /** Decides every action of the hub, on the roles `orgs` stores. */
+  readonly authorization: Authorization
   readonly quotas: QuotaStore
   readonly consent: ConsentStore
   readonly secrets: SecretStore
@@ -81,7 +86,12 @@ export type HubOptions = {
    * interface's development server.
    */
   readonly origins?: readonly string[]
+  /** Messages a guest may send per day, counted in UTC days; 20 when absent (ADR 0016). */
+  readonly guestDailyMessages?: number
 }
+
+/** Messages a guest may send per day when the operator sets nothing else. */
+export const GUEST_DAILY_MESSAGES = 20
 
 /** Builds the hub's HTTP server from the adapters a platform chose. */
 export function createHub({
@@ -94,32 +104,61 @@ export function createHub({
   secrets,
   consents,
   origins,
+  guestDailyMessages,
 }: HubOptions): Hono {
-  const { routes, authenticator } = authentication({ stores: ports.auth, now, ...auth })
+  const { routes, authenticator } = authentication({
+    stores: ports.auth,
+    orgs: ports.orgs,
+    now,
+    ...auth,
+  })
+  const { authorization } = ports
   const app = new Hono()
     .use(sameOriginGuard(origins ? { origins } : {}))
     .route('/health', healthRoutes(ports.health, now))
   if (machines) {
-    const person = machines.person ?? (async (c: Context) => personOf(authenticator, c.req.raw))
+    const person =
+      machines.person ??
+      (async (c: Context) => machineManager(authenticator, authorization, c.req.raw))
     app.route('/machines', machinesRoutes({ ...machines, person, store: ports.machines, now }))
   }
+  // Administration reaches the hub's own storage, so it is served here even where each person's
+  // agents live apart.
+  app.route(
+    '/api/admin',
+    adminRoutes({
+      authenticator,
+      authorization,
+      orgs: ports.orgs,
+      // Setting a cap needs neither the period nor the wake-ups' default.
+      quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
+      now,
+    }),
+  )
   if (agents) {
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))
     const { log, sockets } = agents
+    const limit = guestDailyMessages ?? GUEST_DAILY_MESSAGES
     app.route(
       '/api',
       apiRoutes({
         authenticator,
+        authorization,
         agents: agents.agents,
         now,
         log,
-        rights: agentStreamRights(agents.agents),
+        rights: agentStreamRights(agents.agents, authorization),
+        guestMessage: (guestId) =>
+          ports.auth.guests.count([`guest:${guestId}`], now().toISOString().slice(0, 10), limit),
         ...(secrets ? { secrets } : {}),
         ...(consents ? { consents } : {}),
         ...(sockets ? { sockets } : {}),
       }),
     )
-    app.route('/mcp', hubMcpRoutes({ authenticator, agents: agents.agents, log, now }))
+    app.route(
+      '/mcp',
+      hubMcpRoutes({ authenticator, authorization, agents: agents.agents, log, now }),
+    )
   } else if (people) {
     app.route('/', peopleRoutes(authenticator, people))
   }
@@ -128,13 +167,22 @@ export function createHub({
 
 /**
  * The person a request acts as on their machines, or `null` for a guest, an agent, no credential,
- * or a credential that does not hold every right: pairing a machine and choosing what it runs
- * hand it the person's tool calls, which a narrower API key or OAuth token may not grant.
+ * or one the authorization does not let manage the person's machines: pairing a machine and
+ * choosing what it runs hand it the person's tool calls.
  */
-async function personOf(authenticator: Authenticator, request: Request): Promise<string | null> {
+async function machineManager(
+  authenticator: Authenticator,
+  authorization: Authorization,
+  request: Request,
+): Promise<string | null> {
   const found = await authenticator.authenticate(request)
   if (!found.ok || found.value?.kind !== 'person') return null
-  return within([ALL_RIGHTS], found.value.rights) ? found.value.personId : null
+  const { personId } = found.value
+  const allowed = await authorization.may(found.value, 'machine.manage', {
+    kind: 'person',
+    id: personId,
+  })
+  return allowed.ok && allowed.value ? personId : null
 }
 
 /**

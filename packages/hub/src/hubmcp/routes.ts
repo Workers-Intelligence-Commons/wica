@@ -29,7 +29,7 @@ export function hubMcpRoutes(options: HubMcpOptions): Hono {
       c.header('www-authenticate', `Bearer error="insufficient_scope", scope="${AGENTS_RIGHT}"`)
       return c.json({ error: 'insufficient_scope' }, 403)
     }
-    const handler = createMcpHandler(() => hubMcpServer(options, principal.personId))
+    const handler = createMcpHandler(() => hubMcpServer(options, principal))
     return handler.fetch(c.req.raw)
   })
 }

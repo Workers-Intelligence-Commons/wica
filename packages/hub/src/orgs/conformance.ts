@@ -103,6 +103,77 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('stores each of the four roles, and lists organizations and admins', async () => {
+        const { store, close } = await open()
+        await store.createOrganization({ id: 'beta', name: 'Beta', createdAt })
+        await store.createOrganization(acme)
+        for (const [personId, role] of [
+          ['ada', 'owner'],
+          ['bob', 'admin'],
+          ['cy', 'member'],
+          ['dee', 'viewer'],
+        ] as const)
+          await store.setMember('acme', { personId, role })
+        expect(await store.members('acme')).toEqual({
+          ok: true,
+          value: [
+            { personId: 'ada', role: 'owner' },
+            { personId: 'bob', role: 'admin' },
+            { personId: 'cy', role: 'member' },
+            { personId: 'dee', role: 'viewer' },
+          ],
+        })
+        expect(await store.organizations()).toEqual({
+          ok: true,
+          value: [acme, { id: 'beta', name: 'Beta', createdAt }],
+        })
+        await store.setInstanceAdmin('zed', true)
+        await store.setInstanceAdmin('ada', true)
+        expect(await store.instanceAdmins()).toEqual({ ok: true, value: ['ada', 'zed'] })
+        await close()
+      })
+
+      test("keeps the directory's groups and their members", async () => {
+        const { store, close } = await open()
+        expect(await store.group('g1')).toEqual({ ok: true, value: null })
+        const engineers = { id: 'g1', name: 'Engineers', members: ['bob', 'ada', 'bob'] }
+        expect(await store.putGroup(engineers)).toEqual({
+          ok: true,
+          value: { id: 'g1', name: 'Engineers', members: ['ada', 'bob'] },
+        })
+        await store.putGroup({ id: 'g2', name: 'Admins', members: ['ada'] })
+        expect(await store.groupsOf('ada')).toEqual({
+          ok: true,
+          value: [
+            { id: 'g1', name: 'Engineers', members: ['ada', 'bob'] },
+            { id: 'g2', name: 'Admins', members: ['ada'] },
+          ],
+        })
+        // Replacing a group replaces its name and its members.
+        await store.putGroup({ id: 'g1', name: 'Engineering', members: ['cy', 'bob'] })
+        expect(await store.group('g1')).toEqual({
+          ok: true,
+          value: { id: 'g1', name: 'Engineering', members: ['bob', 'cy'] },
+        })
+        expect(await store.changeGroupMembers('g1', ['dee', 'cy'], ['bob', 'nobody'])).toEqual({
+          ok: true,
+          value: { id: 'g1', name: 'Engineering', members: ['cy', 'dee'] },
+        })
+        expect(await store.changeGroupMembers('missing', ['ada'], [])).toEqual({
+          ok: true,
+          value: null,
+        })
+        expect(await store.group('missing')).toEqual({ ok: true, value: null })
+        await store.removeGroup('g2')
+        await store.removeGroup('g2')
+        expect(await store.groups()).toEqual({
+          ok: true,
+          value: [{ id: 'g1', name: 'Engineering', members: ['cy', 'dee'] }],
+        })
+        expect(await store.groupsOf('ada')).toEqual({ ok: true, value: [] })
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()

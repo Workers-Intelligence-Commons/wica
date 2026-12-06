@@ -5,6 +5,8 @@ import type { Browser, HubRoutes } from '../../src/auth/conformance.ts'
 import type { AuthStores, SignInMethod } from '../../src/auth/port.ts'
 import { type AuthMode, authentication } from '../../src/auth/routes.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
+import { sqliteOrgStore } from '../../src/orgs/adapters/sqlite/store.ts'
+import type { OrgStore } from '../../src/orgs/port.ts'
 import { databases } from '../storage.ts'
 
 export const HUB = 'https://hub.test'
@@ -64,6 +66,7 @@ export function browserOf(sites: Record<string, Site>): Browser & {
 export type TestHub = {
   readonly hub: HubRoutes
   readonly stores: AuthStores
+  readonly orgs: OrgStore
   readonly db: SqliteDatabase
   readonly fetch: Site
 }
@@ -76,7 +79,8 @@ export async function testHub(
   const { db } = await databases.sqlite()
   const stores = sqliteAuthStores(db)
   const resolved: AuthMode = 'kind' in mode ? mode : { kind: 'hub', methods: mode }
-  const { routes } = authentication({ stores, mode: resolved, now })
+  const orgs = sqliteOrgStore(db)
+  const { routes } = authentication({ stores, orgs, mode: resolved, now })
   const fetch: Site = (request) => routes.fetch(request)
   const methods = resolved.kind === 'hub' ? resolved.methods : []
   const hub: HubRoutes = {
@@ -100,5 +104,5 @@ export async function testHub(
       return row?.n ?? 0
     },
   }
-  return { hub, stores, db, fetch }
+  return { hub, stores, orgs, db, fetch }
 }

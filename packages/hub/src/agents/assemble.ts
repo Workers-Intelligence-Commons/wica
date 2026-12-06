@@ -11,6 +11,8 @@ import {
   type PermissionsPort,
   PermissionsFailed,
   type PromiseJournal,
+  ToolFailed,
+  type ToolRun,
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
@@ -26,9 +28,11 @@ import {
 } from '@workers-intelligence-commons/lineage'
 import { ASK_USER_TOOL, askUserTools } from '@workers-intelligence-commons/question-tools'
 import { Effect } from 'effect'
+import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
+import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
 import type { Notifier } from './notifier.ts'
-import type { Agent, AgentStore, Embeddings } from './port.ts'
+import { type Agent, agentResource, type AgentStore, type Embeddings } from './port.ts'
 import { AGENT_TOOL_META, agentTools } from './tools.ts'
 
 export type AssembleDeps = {
@@ -48,6 +52,50 @@ export type AssembleDeps = {
   readonly waitMs?: number
   /** How deep a tree of sub-agents grows; no limit when absent. */
   readonly maxDepth?: number
+  /**
+   * Decides which of its own tools and lineage an agent receives; absent, it receives them all.
+   * The sources of `toolSources` come already gated.
+   */
+  readonly authorization?: Authorization
+}
+
+const REFUSED: ToolRun = {
+  type: 'done',
+  output: [{ type: 'text', text: "The agent's person may not use this tool." }],
+  isError: true,
+}
+
+/**
+ * `tools` behind a decision of the authorization: listed and run only while `allowed` holds, so a
+ * conversation never sees a tool its person may not use, and a call to one is refused.
+ */
+export function gatedTools(
+  tools: ToolsPort,
+  allowed: () => Promise<Result<boolean, { readonly _tag: string }>>,
+): ToolsPort {
+  const check = Effect.flatMap(Effect.promise(allowed), (answer) =>
+    answer.ok
+      ? Effect.succeed(answer.value)
+      : Effect.fail(new ToolFailed({ message: "the hub's rights could not be read" })),
+  )
+  return {
+    list: (conversationId) =>
+      Effect.flatMap(check, (yes) => (yes ? tools.list(conversationId) : Effect.succeed([]))),
+    run: (request) =>
+      Effect.flatMap(check, (yes) => (yes ? tools.run(request) : Effect.succeed(REFUSED))),
+  }
+}
+
+/** `tools` given to `agent` only when its person may do `action` on `resource`. */
+export function toolsFor(
+  authorization: Authorization | undefined,
+  agent: Agent,
+  action: Action,
+  resource: Resource,
+  tools: ToolsPort,
+): ToolsPort {
+  if (!authorization) return tools
+  return gatedTools(tools, () => authorization.may(asAgent(agent), action, resource))
 }
 
 /** Rules after the person's: the hub's own tools and lineage pass, anything else waits for the person. */
@@ -108,13 +156,17 @@ export function assemble(deps: AssembleDeps): {
           ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
         }),
       )
+      const gate = (action: Action, resource: Resource, port: ToolsPort) =>
+        toolsFor(deps.authorization, agent, action, resource, port)
+      const itself = agentResource(agent)
+      const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
+      const space: Resource = { kind: 'person', id: agent.owner }
       const tools =
         agent.kind === 'thread'
-          ? combineTools(own, askUserTools, ...deps.toolSources(agent))
+          ? combineTools(...ownTools, ...deps.toolSources(agent))
           : combineTools(
-              own,
-              askUserTools,
-              lineageTools(lineageOptions),
+              ...ownTools,
+              gate('agent.create', space, lineageTools(lineageOptions)),
               ...deps.toolSources(agent),
             )
       const instructions = [deps.instructions, agent.instructions].filter(Boolean).join('\n\n')

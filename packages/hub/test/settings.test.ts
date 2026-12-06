@@ -8,6 +8,8 @@ import {
   dailyWakesSetting,
   defaultModelSetting,
   embeddingsSetting,
+  firstAdminsSetting,
+  guestDailyMessagesSetting,
   machineSuiteSetting,
   instanceSetting,
   masterKeySetting,
@@ -57,6 +59,38 @@ describe('the settings of a hosted hub', () => {
       token: 't',
       method: 'oidc',
     })
+  })
+
+  test('map the groups of SCIM to roles, name the first admins and count guests, or stop the start', () => {
+    const scim = { WICA_SCIM_TOKEN: 't', WICA_SCIM_METHOD: 'oidc' }
+    expect(
+      scimSetting({
+        ...scim,
+        WICA_SCIM_GROUPS: JSON.stringify({ Eng: { organization: 'acme', role: 'member' } }),
+      }),
+    ).toEqual({
+      token: 't',
+      method: 'oidc',
+      groups: { Eng: { organization: 'acme', role: 'member' } },
+    })
+    for (const groups of ['nope', '[]', '{"Eng":{"organization":"acme","role":"boss"}}'])
+      expect(() => scimSetting({ ...scim, WICA_SCIM_GROUPS: groups })).toThrow('WICA_SCIM_GROUPS')
+    expect(() => scimSetting({ WICA_SCIM_GROUPS: '{}' })).toThrow(
+      'WICA_SCIM_GROUPS needs WICA_SCIM_TOKEN and WICA_SCIM_METHOD',
+    )
+
+    expect(firstAdminsSetting({})).toEqual([])
+    expect(firstAdminsSetting({ WICA_ADMINS: 'github:12345, oidc:ada@acme.example' })).toEqual([
+      { provider: 'github', subject: '12345' },
+      { provider: 'oidc', subject: 'ada@acme.example' },
+    ])
+    expect(() => firstAdminsSetting({ WICA_ADMINS: 'ada' })).toThrow('WICA_ADMINS must list')
+
+    expect(guestDailyMessagesSetting({})).toBeNull()
+    expect(guestDailyMessagesSetting({ WICA_GUEST_DAILY_MESSAGES: '5' })).toBe(5)
+    expect(() => guestDailyMessagesSetting({ WICA_GUEST_DAILY_MESSAGES: '-1' })).toThrow(
+      'WICA_GUEST_DAILY_MESSAGES must be a whole number',
+    )
   })
 
   test('make the hub the official instance only with its texts', () => {

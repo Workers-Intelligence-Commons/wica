@@ -10,6 +10,7 @@ import type {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
+import type { Action, Resource } from '../authz/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 
@@ -51,6 +52,27 @@ export type Agent = {
   readonly promotedTo: string | null
   readonly createdAt: Date
 }
+
+/**
+ * An agent as the authorization sees it (ADR 0004): owned by its person, visible to them alone,
+ * a loose thread as a thread. A guest's thread is owned by the guest's owner id.
+ */
+export function agentResource(agent: Pick<Agent, 'id' | 'owner' | 'kind'>): Resource {
+  return {
+    kind: agent.kind === 'thread' ? 'thread' : 'agent',
+    id: agent.id,
+    placement: {
+      owner: { kind: 'person', personId: agent.owner },
+      visibility: { level: 'private' },
+    },
+  }
+}
+
+/** The action that sees the agent or the loose thread, and the one that talks to it. */
+export const seeing = (agent: Pick<Agent, 'kind'>): Action =>
+  agent.kind === 'thread' ? 'thread.see' : 'agent.see'
+export const talking = (agent: Pick<Agent, 'kind'>): Action =>
+  agent.kind === 'thread' ? 'thread.talk' : 'agent.talk'
 
 /** What can change on an agent after it was created. */
 export type AgentChange = Partial<
@@ -385,7 +407,9 @@ export type PermissionDecision =
 
 /**
  * The agents of the hub, as the hub's API and other modules use them. Every operation that names
- * a person acts only on that person's agents, and fails with `Forbidden` on someone else's.
+ * a person acts only on that person's agents, and fails with `Forbidden` on someone else's; who
+ * may act as that person on an agent is the authorization module's decision, which callers ask
+ * first. A guest's loose threads belong to the guest's owner id.
  * Operations that wake an agent queue the wake-up and return; the agent runs in the background.
  */
 export interface Agents {
@@ -393,6 +417,11 @@ export interface Agents {
   /** The person's agents, without sub-agents and loose threads. */
   list(personId: string): Promise<Result<readonly Agent[], AgentFailure>>
   get(personId: string, agentId: string): Promise<Result<Agent, AgentFailure>>
+  /**
+   * The agent or loose thread, whoever it belongs to, or `null`: what the authorization decides
+   * on before a caller acts as its owner.
+   */
+  find(agentId: string): Promise<Result<Agent | null, AgentFailure>>
   /** The sub-agents an agent started, which the hub shows under it. */
   children(personId: string, agentId: string): Promise<Result<readonly Agent[], AgentFailure>>
   rename(personId: string, agentId: string, name: string): Promise<Result<Agent, AgentFailure>>

@@ -19,6 +19,7 @@ import { assembleHub } from './assemble.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { inProcessWake } from '../sync/adapters/in-process/wake.ts'
 import { sqliteAgentsStorage, sqlitePorts } from './sqlite.ts'
+import type { AuthorizationSettings } from './authorization.ts'
 
 export {
   durableObjectWake,
@@ -94,6 +95,10 @@ export type PersonAgentsOptions = {
   readonly masterKey?: MasterKey
   /** Whether the hub is the official instance, with its texts. */
   readonly instance?: Instance
+  /** The instance's first admins, the same as the Worker's. */
+  readonly authorization?: AuthorizationSettings
+  /** Messages a guest may send per day; the hub's default when absent. */
+  readonly guestDailyMessages?: number
   readonly now: () => Date
   /** Keeps work going after a request answered: the object's `waitUntil`. */
   readonly background: (work: Promise<unknown>) => void
@@ -111,7 +116,7 @@ export function personAgents(options: PersonAgentsOptions): {
 } {
   const { now } = options
   const wake = inProcessWake()
-  const ports = sqlitePorts(options.hubDb)
+  const ports = sqlitePorts(options.hubDb, options.authorization)
   const secrets = options.masterKey
     ? createSecrets({ store: ports.secrets, masterKey: options.masterKey, now })
     : null
@@ -134,6 +139,9 @@ export function personAgents(options: PersonAgentsOptions): {
     // The Worker reads the person from the token, to send the webhook to this object.
     newToken: () => personToken(options.personId, newId().replaceAll('-', '')),
     background: options.background,
+    ...(options.guestDailyMessages === undefined
+      ? {}
+      : { guestDailyMessages: options.guestDailyMessages }),
   })
   /** Fires what is due, then sets the alarm for the next timer. */
   const tick = async () => {
@@ -155,10 +163,12 @@ export function cloudflareFront(
   options: Pick<HubOptions, 'auth' | 'now' | 'machines'> & {
     readonly db: SqliteDatabase
     readonly forward: (personId: string, request: Request) => Promise<Response>
+    /** The instance's first admins, the same as the Durable Objects'. */
+    readonly authorization?: AuthorizationSettings
   },
 ): Hono {
   return createHub({
-    ports: sqlitePorts(options.db),
+    ports: sqlitePorts(options.db, options.authorization),
     auth: options.auth,
     now: options.now,
     ...(options.machines ? { machines: options.machines } : {}),

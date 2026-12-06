@@ -1,5 +1,4 @@
 import {
-  AGENTS_RIGHT,
   API_ERROR_STATUS,
   type ApiError,
   type ApiErrorTag,
@@ -7,9 +6,10 @@ import {
 } from '@workers-intelligence-commons/wica-hub-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import type { AgentFailure } from '../agents/port.ts'
+import { type Agent, type AgentFailure, agentResource, seeing, talking } from '../agents/port.ts'
+import type { Principal } from '../auth/port.ts'
+import { type Action, ownerIdOf, type Resource } from '../authz/port.ts'
 import type { Contribution } from '../consent/port.ts'
-import { within } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 import {
   readAnswer,
@@ -90,164 +90,275 @@ const contributionView = (mark: Contribution) => ({
 /** The owner of a person's secrets. */
 const owner = (person: string) => ({ kind: 'person' as const, id: person })
 
+/** A secret of the person, as the authorization sees it: theirs, visible to them alone. */
+const secretResource = (person: string, name: string): Resource => ({
+  kind: 'secret',
+  id: name,
+  placement: { owner: { kind: 'person', personId: person }, visibility: { level: 'private' } },
+})
+
+type Env = {
+  Variables: {
+    principal: Principal
+    /** Whose agents, threads and settings the request reaches: the person's, or a guest's. */
+    person: string
+  }
+}
+
 /**
- * The public API, mounted under `/api`. Every action needs a person whose credential holds the
- * `agents` right; a session in the browser holds every right.
+ * The public API, mounted under `/api`. Every route asks the authorization before it acts, as the
+ * request's principal: a person, an agent, or a guest, which reaches only its own loose threads.
  */
-export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: string } }> {
-  const { authenticator, agents, log, rights } = options
+export function apiRoutes(options: ApiOptions): Hono<Env> {
+  const { authenticator, authorization, agents, log, rights } = options
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
-  const app = new Hono<{ Variables: { person: string } }>()
+  const app = new Hono<Env>()
 
   app.use(async (c, next) => {
     const found = await authenticator.authenticate(c.req.raw)
     if (!found.ok) return refuse(c, 'StorageUnavailable')
     const principal = found.value
     if (principal === null) return refuse(c, 'Unauthenticated')
-    if (principal.kind !== 'person' || !within([AGENTS_RIGHT], principal.rights))
-      return refuse(c, 'Forbidden')
-    c.set('person', principal.personId)
+    c.set('principal', principal)
+    c.set('person', ownerIdOf(principal))
     await next()
   })
 
-  /** Answers with `view` of the value, or the refusal of the failure. */
+  /** `null` when the principal may do `action` on `resource`, or the refusal to send. */
+  const deny = async (c: Context<Env>, action: Action, resource: Resource) => {
+    const decided = await authorization.may(c.var.principal, action, resource)
+    if (!decided.ok) return refuse(c, 'StorageUnavailable')
+    return decided.value ? null : refuse(c, 'Forbidden')
+  }
+  /** What the request's person owns as a whole: their settings, lists and new agents. */
+  const self = (c: Context<Env>): Resource => ({ kind: 'person', id: c.var.person })
 
-  app.get('/agents', (c) =>
-    answer(c, agents.list(c.var.person), (list) => ({ agents: list.map(agentView) })),
-  )
+  /**
+   * The agent or loose thread of the route's `:id` once the principal may do `action` on it, or
+   * the refusal: one it may not even see looks unknown.
+   */
+  const reach = async (
+    c: Context<Env>,
+    action: Action | ((agent: Agent) => Action),
+  ): Promise<Agent | Response> => {
+    const found = await agents.find(c.req.param('id') ?? '')
+    if (!found.ok) return refusal(c, found.failure)
+    const agent = found.value
+    if (agent === null) return refuse(c, 'UnknownAgent')
+    const resource = agentResource(agent)
+    const seen = await authorization.may(c.var.principal, seeing(agent), resource)
+    if (!seen.ok) return refuse(c, 'StorageUnavailable')
+    if (!seen.value) return refuse(c, 'UnknownAgent')
+    const wanted = typeof action === 'function' ? action(agent) : action
+    if (wanted === seeing(agent)) return agent
+    return (await deny(c, wanted, resource)) ?? agent
+  }
+
+  app.get('/agents', async (c) => {
+    const refused = await deny(c, 'agent.see', self(c))
+    if (refused) return refused
+    return answer(c, agents.list(c.var.person), (list) => ({ agents: list.map(agentView) }))
+  })
   app.post('/agents', async (c) => {
+    const refused = await deny(c, 'agent.create', self(c))
+    if (refused) return refused
     const request = readNewAgent(await body(c))
     if (request === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.create(c.var.person, request), agentView, 201)
   })
-  app.get('/agents/:id', (c) => answer(c, agents.get(c.var.person, c.req.param('id')), agentView))
+  app.get('/agents/:id', async (c) => {
+    const agent = await reach(c, seeing)
+    if (agent instanceof Response) return agent
+    return c.json(agentView(agent))
+  })
   app.patch('/agents/:id', async (c) => {
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
     const patch = readPatch(await body(c))
     if (patch === null) return refuse(c, 'InvalidRequest')
-    const id = c.req.param('id')
+    const { owner: person, id } = agent
     if (patch.name !== undefined) {
-      const renamed = await agents.rename(c.var.person, id, patch.name)
+      const renamed = await agents.rename(person, id, patch.name)
       if (!renamed.ok) return refusal(c, renamed.failure)
     }
     if (patch.stopped !== undefined) {
-      const changed = await agents.setStopped(c.var.person, id, patch.stopped)
+      const changed = await agents.setStopped(person, id, patch.stopped)
       if (!changed.ok) return refusal(c, changed.failure)
     }
-    return answer(c, agents.get(c.var.person, id), agentView)
+    return answer(c, agents.get(person, id), agentView)
   })
-  app.get('/agents/:id/children', (c) =>
-    answer(c, agents.children(c.var.person, c.req.param('id')), (list) => ({
+  app.get('/agents/:id/children', async (c) => {
+    const agent = await reach(c, seeing)
+    if (agent instanceof Response) return agent
+    return answer(c, agents.children(agent.owner, agent.id), (list) => ({
       agents: list.map(agentView),
-    })),
-  )
+    }))
+  })
+
+  /** A guest's message counts toward its daily count; `null` when it may send it. */
+  const counted = async (c: Context<Env>) => {
+    const { principal } = c.var
+    if (principal.kind !== 'guest') return null
+    if (!options.guestMessage) return refuse(c, 'DailyLimitReached')
+    const room = await options.guestMessage(principal.guestId)
+    if (!room.ok) return refuse(c, 'StorageUnavailable')
+    return room.value ? null : refuse(c, 'DailyLimitReached', 'Come back tomorrow, or sign in.')
+  }
 
   app.post('/agents/:id/messages', async (c) => {
+    const agent = await reach(c, talking)
+    if (agent instanceof Response) return agent
     const message = readSend(await body(c))
     if (message === null) return refuse(c, 'InvalidRequest')
+    const limited = await counted(c)
+    if (limited) return limited
     const { parts, reasoning, id } = message
-    return answer(c, agents.send(c.var.person, c.req.param('id'), parts, reasoning, id), nothing)
+    return answer(c, agents.send(agent.owner, agent.id, parts, reasoning, id), nothing)
   })
   app.post('/agents/:id/decisions', async (c) => {
+    const agent = await reach(c, talking)
+    if (agent instanceof Response) return agent
     const decision = readDecision(await body(c))
     if (decision === null) return refuse(c, 'InvalidRequest')
     return answer(
       c,
-      agents.decide(c.var.person, c.req.param('id'), decision.callId, decision.decision),
+      agents.decide(agent.owner, agent.id, decision.callId, decision.decision),
       nothing,
     )
   })
   app.post('/agents/:id/answers', async (c) => {
+    const agent = await reach(c, talking)
+    if (agent instanceof Response) return agent
     const given = readAnswer(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
-    return answer(
-      c,
-      agents.answer(c.var.person, c.req.param('id'), given.callId, given.answer),
-      nothing,
-    )
+    return answer(c, agents.answer(agent.owner, agent.id, given.callId, given.answer), nothing)
   })
-  app.post('/agents/:id/interrupt', (c) =>
-    answer(c, agents.interrupt(c.var.person, c.req.param('id')), nothing),
-  )
-  app.post('/agents/:id/resume', (c) =>
-    answer(c, agents.resume(c.var.person, c.req.param('id')), nothing),
-  )
+  app.post('/agents/:id/interrupt', async (c) => {
+    const agent = await reach(c, talking)
+    if (agent instanceof Response) return agent
+    return answer(c, agents.interrupt(agent.owner, agent.id), nothing)
+  })
+  app.post('/agents/:id/resume', async (c) => {
+    const agent = await reach(c, talking)
+    if (agent instanceof Response) return agent
+    return answer(c, agents.resume(agent.owner, agent.id), nothing)
+  })
 
-  app.get('/agents/:id/timers', (c) =>
-    answer(c, agents.timers(c.var.person, c.req.param('id')), (list) => ({
+  app.get('/agents/:id/timers', async (c) => {
+    const agent = await reach(c, seeing)
+    if (agent instanceof Response) return agent
+    return answer(c, agents.timers(agent.owner, agent.id), (list) => ({
       timers: list.map(timerView),
-    })),
-  )
+    }))
+  })
   app.post('/agents/:id/timers', async (c) => {
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
     const timer = readTimer(await body(c))
     if (timer === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.setTimer(c.var.person, c.req.param('id'), timer), timerView, 201)
+    return answer(c, agents.setTimer(agent.owner, agent.id, timer), timerView, 201)
   })
-  app.delete('/agents/:id/timers/:timer', (c) =>
-    answer(
+  app.delete('/agents/:id/timers/:timer', async (c) => {
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
+    return answer(
       c,
-      agents.cancelTimer(c.var.person, c.req.param('id'), c.req.param('timer')),
-      (cancelled) => ({ cancelled }),
-    ),
-  )
+      agents.cancelTimer(agent.owner, agent.id, c.req.param('timer')),
+      (cancelled) => ({
+        cancelled,
+      }),
+    )
+  })
 
-  app.get('/agents/:id/memory', (c) =>
-    answer(c, agents.memory(c.var.person, c.req.param('id')), (text) => ({ text })),
-  )
+  app.get('/agents/:id/memory', async (c) => {
+    const agent = await reach(c, seeing)
+    if (agent instanceof Response) return agent
+    return answer(c, agents.memory(agent.owner, agent.id), (text) => ({ text }))
+  })
   app.put('/agents/:id/memory', async (c) => {
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
     const text = readMemory(await body(c))
     if (text === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.setMemory(c.var.person, c.req.param('id'), text), nothing)
+    return answer(c, agents.setMemory(agent.owner, agent.id, text), nothing)
   })
-  app.post('/agents/:id/webhook', (c) =>
-    answer(
+  app.post('/agents/:id/webhook', async (c) => {
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
+    return answer(
       c,
-      agents.newWebhook(c.var.person, c.req.param('id')),
+      agents.newWebhook(agent.owner, agent.id),
       (token) => ({ token, url: new URL(webhookPath(token), c.req.url).href }),
       201,
-    ),
-  )
+    )
+  })
   app.put('/agents/:id/budget', async (c) => {
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
     const given = readCap(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.setBudget(c.var.person, c.req.param('id'), given.cap), nothing)
+    return answer(c, agents.setBudget(agent.owner, agent.id, given.cap), nothing)
   })
   app.put('/agents/:id/wake-limit', async (c) => {
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
     const given = readWakeLimit(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.setWakeLimit(c.var.person, c.req.param('id'), given.daily), nothing)
+    return answer(c, agents.setWakeLimit(agent.owner, agent.id, given.daily), nothing)
   })
 
   app.post('/threads', async (c) => {
+    const refused = await deny(c, 'thread.start', self(c))
+    if (refused) return refused
     const title = readTitle(await body(c))
     if (title === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.startThread(c.var.person, title), agentView, 201)
   })
-  app.get('/threads', (c) =>
-    answer(c, agents.searchThreads(c.var.person, c.req.query('q') ?? ''), (list) => ({
+  app.get('/threads', async (c) => {
+    const refused = await deny(c, 'thread.see', self(c))
+    if (refused) return refused
+    return answer(c, agents.searchThreads(c.var.person, c.req.query('q') ?? ''), (list) => ({
       threads: list.map(agentView),
-    })),
-  )
+    }))
+  })
   app.post('/threads/:id/promote', async (c) => {
+    const thread = await reach(c, 'thread.promote')
+    if (thread instanceof Response) return thread
+    const refused = await deny(c, 'agent.create', { kind: 'person', id: thread.owner })
+    if (refused) return refused
     const request = readNewAgent(await body(c))
     if (request === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.promoteThread(c.var.person, c.req.param('id'), request), agentView, 201)
+    return answer(c, agents.promoteThread(thread.owner, thread.id, request), agentView, 201)
   })
 
-  app.get('/settings/notifications', (c) =>
-    answer(c, agents.notificationSettings(c.var.person), (settings) => settings),
-  )
-  app.get('/settings/notification-channels', (c) =>
-    c.json({ channels: agents.notificationChannels() }),
-  )
-  app.put('/settings/notifications', async (c) => {
-    const settings = readNotificationSettings(await body(c))
-    if (settings === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.setNotificationSettings(c.var.person, settings), nothing)
+  /** `null` when the principal may change the request's person's own settings. */
+  const settings = (c: Context<Env>) => deny(c, 'settings.manage', self(c))
+
+  app.get('/settings/notifications', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
+    return answer(c, agents.notificationSettings(c.var.person), (found) => found)
   })
-  app.get('/settings/permissions', (c) =>
-    answer(c, agents.permissionRules(c.var.person), (rules) => ({ rules })),
-  )
+  app.get('/settings/notification-channels', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
+    return c.json({ channels: agents.notificationChannels() })
+  })
+  app.put('/settings/notifications', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
+    const given = readNotificationSettings(await body(c))
+    if (given === null) return refuse(c, 'InvalidRequest')
+    return answer(c, agents.setNotificationSettings(c.var.person, given), nothing)
+  })
+  app.get('/settings/permissions', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
+    return answer(c, agents.permissionRules(c.var.person), (rules) => ({ rules }))
+  })
   app.put('/settings/permissions', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
     const rules = readRules(await body(c))
     if (rules === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.setPermissionRules(c.var.person, rules), nothing)
@@ -256,14 +367,18 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
   // The person's secrets: the value goes in and never comes back (ADR 0013).
   const { secrets, consents } = options
   app.get('/settings/secrets', async (c) => {
+    const refused = await deny(c, 'secret.manage', self(c))
+    if (refused) return refused
     if (!secrets) return refuse(c, 'NotOffered')
     const list = await secrets.list(owner(c.var.person))
     if (!list.ok) return refuse(c, 'StorageUnavailable')
     return c.json({ secrets: list.value.map(secretView) })
   })
   app.put('/settings/secrets/:name', async (c) => {
-    if (!secrets) return refuse(c, 'NotOffered')
     const name = readSecretName(c.req.param('name'))
+    const refused = await deny(c, 'secret.manage', secretResource(c.var.person, name ?? ''))
+    if (refused) return refused
+    if (!secrets) return refuse(c, 'NotOffered')
     const value = readSecretValue(await body(c))
     if (name === null || value === null) return refuse(c, 'InvalidRequest')
     const written = await secrets.write(
@@ -274,8 +389,10 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
     return c.json(secretView(written.value))
   })
   app.delete('/settings/secrets/:name', async (c) => {
-    if (!secrets) return refuse(c, 'NotOffered')
     const name = readSecretName(c.req.param('name'))
+    const refused = await deny(c, 'secret.manage', secretResource(c.var.person, name ?? ''))
+    if (refused) return refused
+    if (!secrets) return refuse(c, 'NotOffered')
     if (name === null) return refuse(c, 'InvalidRequest')
     // Removing a secret that is not there leaves the same state: no secret of that name.
     const removed = await secrets.remove({ owner: owner(c.var.person), name })
@@ -284,11 +401,15 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
 
   // The association's texts, which every account of the official instance accepts (ADR 0015).
   app.get('/settings/consents', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
     if (!consents) return c.json({ texts: [] })
     const pending = await consents.pending(c.var.person)
     return pending.ok ? c.json({ texts: pending.value }) : refuse(c, 'StorageUnavailable')
   })
   app.put('/settings/consents/:id', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
     const read = readConsent(await body(c))
     if (read === null) return refuse(c, 'InvalidRequest')
     if (!consents) return refuse(c, 'NotOffered')
@@ -311,11 +432,10 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
 
   // A person who contributes gives a conversation, an agent's or a loose thread's, to the commons.
   app.put('/agents/:id/contribution', async (c) => {
-    const id = c.req.param('id')
-    const agent = await agents.get(c.var.person, id)
-    if (!agent.ok) return refusal(c, agent.failure)
+    const agent = await reach(c, 'agent.manage')
+    if (agent instanceof Response) return agent
     if (!consents) return refuse(c, 'NotOffered')
-    const marked = await consents.markContributed(id, c.var.person, options.now())
+    const marked = await consents.markContributed(agent.id, agent.owner, options.now())
     if (marked.ok) return c.json(contributionView(marked.value))
     switch (marked.failure._tag) {
       case 'StorageUnavailable':
@@ -327,11 +447,10 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
     }
   })
   app.get('/agents/:id/contribution', async (c) => {
-    const id = c.req.param('id')
-    const agent = await agents.get(c.var.person, id)
-    if (!agent.ok) return refusal(c, agent.failure)
+    const agent = await reach(c, seeing)
+    if (agent instanceof Response) return agent
     if (!consents) return refuse(c, 'NotOffered')
-    const mark = await consents.contribution(id)
+    const mark = await consents.contribution(agent.id)
     if (mark.ok) return c.json(mark.value === null ? null : contributionView(mark.value))
     return refuse(
       c,
@@ -345,10 +464,14 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
       ? consents.contributor(person)
       : { ok: true as const, value: { shown: false as const } }
   app.get('/settings/contributor', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
     const setting = await contributor(c.var.person)
     return setting.ok ? c.json(setting.value) : refuse(c, 'StorageUnavailable')
   })
   app.put('/settings/contributor', async (c) => {
+    const refused = await settings(c)
+    if (refused) return refused
     const wanted = readContributor(await body(c))
     if (wanted === null) return refuse(c, 'InvalidRequest')
     const setting = await contributor(c.var.person)
@@ -369,15 +492,15 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
   })
 
   /** Whether the person reads the stream, or the refusal to send instead. */
-  const mayRead = async (c: Context, person: string, stream: string) => {
-    const allowed = await rights.canRead(person, stream)
+  const mayRead = async (c: Context, principal: Principal, stream: string) => {
+    const allowed = await rights.canRead(principal, stream)
     if (!allowed.ok) return refuse(c, 'StorageUnavailable')
     return allowed.value ? null : refuse(c, 'Forbidden')
   }
 
   app.get('/streams/:stream', async (c) => {
     const stream = c.req.param('stream')
-    const refused = await mayRead(c, c.var.person, stream)
+    const refused = await mayRead(c, c.var.principal, stream)
     if (refused) return refused
     const after = c.req.query('after')
     const position = after === undefined ? null : Number(after)
@@ -397,8 +520,8 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
   if (sockets) {
     app.get('/streams/:stream/socket', async (c, next) => {
       const stream = c.req.param('stream')
-      const person = c.var.person
-      const refused = await mayRead(c, person, stream)
+      const { principal } = c.var
+      const refused = await mayRead(c, principal, stream)
       if (refused) return refused
       // The socket stays open long after its request: each check of the rights authenticates the
       // request again, so a revoked key, a closed session or a deactivated person stops reading.
@@ -406,19 +529,14 @@ export function apiRoutes(options: ApiOptions): Hono<{ Variables: { person: stri
       const credential = async () => {
         const found = await authenticator.authenticate(upgrade)
         if (!found.ok) return null
-        const principal = found.value
-        return (
-          principal?.kind === 'person' &&
-          principal.personId === person &&
-          within([AGENTS_RIGHT], principal.rights)
-        )
+        return found.value !== null && ownerIdOf(found.value) === ownerIdOf(principal)
       }
       return sockets.upgradeWebSocket(() => {
         let connection: StreamConnection | null = null
         return {
           onOpen: (_event, ws) => {
             connection = sockets.server.accept(
-              person,
+              principal,
               stream,
               {
                 send: (text) => ws.send(text),

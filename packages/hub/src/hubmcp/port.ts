@@ -3,11 +3,14 @@
 
 import type { Agents } from '../agents/port.ts'
 import type { Authenticator } from '../auth/port.ts'
+import type { Authorization } from '../authz/port.ts'
 import type { SyncLog } from '../sync/port.ts'
 
 export type HubMcpOptions = {
   /** Tells who a request acts as; the Hub MCP serves only people, through a bearer token. */
   readonly authenticator: Authenticator
+  /** Decides each tool's action before it acts. */
+  readonly authorization: Authorization
   readonly agents: Agents
   /** The streams' log, from which the conversations are read. */
   readonly log: SyncLog

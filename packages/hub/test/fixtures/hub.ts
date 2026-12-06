@@ -10,6 +10,7 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
 import { databases } from '../storage.ts'
+import type { Authorization } from '../../src/authz/port.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
@@ -27,6 +28,10 @@ export type HubExtras = {
   readonly instance?: Instance
   /** How often an open stream checks its reader's rights again. */
   readonly rightsRecheckMs?: number
+  /** Wraps the hub's authorization, for instance to record what it is asked. */
+  readonly authorization?: (real: Authorization) => Authorization
+  /** Messages a guest may send per day. */
+  readonly guestDailyMessages?: number
 }
 
 export async function startSinglePersonHub(script: Script, extras: HubExtras = {}) {
@@ -34,7 +39,12 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
   const wake = inProcessWake()
   let ids = 0
   const pending = new Set<Promise<unknown>>()
+  const stored = sqlitePorts(db)
+  const ports = extras.authorization
+    ? { ...stored, authorization: extras.authorization(stored.authorization) }
+    : stored
   const runtime = agentsRuntime({
+    authorization: ports.authorization,
     storage: sqliteAgentsStorage(db),
     wake,
     model: () => scriptedModel(script),
@@ -59,7 +69,6 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
       pending.add(tracked)
     },
   })
-  const ports = sqlitePorts(db)
   const hub = createHub({
     ports,
     ...(extras.secrets
@@ -73,6 +82,9 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
       : {}),
     ...(extras.instance ? { consents: createConsents(ports.consent, extras.instance) } : {}),
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
+    ...(extras.guestDailyMessages === undefined
+      ? {}
+      : { guestDailyMessages: extras.guestDailyMessages }),
     now,
     agents: {
       agents: runtime.agents,
@@ -98,6 +110,9 @@ export async function startSinglePersonHub(script: Script, extras: HubExtras = {
     url,
     launch,
     runtime,
+    /** The hub's HTTP server, whose routes a test walks. */
+    app: hub,
+    ports,
     /** Waits until no background work of the agents is left. */
     async settle() {
       while (pending.size > 0) await Promise.all(pending)

@@ -5,7 +5,7 @@ import type { ModelPort, PromiseJournal, ToolsPort } from '@workers-intelligence
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { LineageFailed, lineageFromPromise } from '@workers-intelligence-commons/lineage'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
-import type { OrgStore } from '../orgs/port.ts'
+import { asPerson, type Authorization } from '../authz/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { assemble } from './assemble.ts'
@@ -45,10 +45,10 @@ export type AgentsDeps = {
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
-   * The organizations each person belongs to. An agent spends for an organization only when its
-   * person is a member; without it, no agent spends for one.
+   * Decides whether a person may create an agent that spends for an organization, and which tools
+   * each agent receives; without it, no agent spends for an organization and each keeps its tools.
    */
-  readonly orgs?: Pick<OrgStore, 'viewer'>
+  readonly authorization?: Authorization
   readonly hubRules?: readonly PermissionRule[]
   readonly instructions?: string
   readonly embeddings?: Embeddings
@@ -113,6 +113,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     toolSources: deps.toolSources,
     lineage,
     hubRules: deps.hubRules ?? [],
+    ...(deps.authorization ? { authorization: deps.authorization } : {}),
     ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
     ...(deps.instructions === undefined ? {} : { instructions: deps.instructions }),
     ...(deps.waitMs === undefined ? {} : { waitMs: deps.waitMs }),
@@ -176,22 +177,20 @@ export function createAgents(deps: AgentsDeps): Agents & {
     }
   }
 
-  /** Refuses an organization the person is not a member of. */
+  /** Refuses an organization the person may not create agents for. */
   async function mayPlace(
     personId: string,
     request: NewAgent,
   ): Promise<Result<void, AgentFailure>> {
     const organizationId = request.organizationId ?? null
     if (organizationId === null) return ok(undefined)
-    if (!deps.orgs) return fail({ _tag: 'NotAMember', organizationId })
-    const viewer = await deps.orgs.viewer(personId)
-    if (!viewer.ok) {
-      const cause = 'cause' in viewer.failure ? viewer.failure.cause : viewer.failure
-      return fail({ _tag: 'StorageUnavailable', cause })
-    }
-    return viewer.value.organizations.has(organizationId)
-      ? ok(undefined)
-      : fail({ _tag: 'NotAMember', organizationId })
+    if (!deps.authorization) return fail({ _tag: 'NotAMember', organizationId })
+    const allowed = await deps.authorization.may(asPerson(personId), 'agent.create', {
+      kind: 'organization',
+      id: organizationId,
+    })
+    if (!allowed.ok) return fail({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+    return allowed.value ? ok(undefined) : fail({ _tag: 'NotAMember', organizationId })
   }
 
   async function fireTimers(): Promise<Result<void, AgentFailure>> {
@@ -222,6 +221,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     list: (personId) => store.agentsOf(personId, 'agent'),
     get: owned,
+    find: (agentId) => store.agent(agentId),
     async children(personId, agentId) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent

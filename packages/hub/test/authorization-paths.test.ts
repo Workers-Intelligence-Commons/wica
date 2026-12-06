@@ -1,0 +1,144 @@
+// Every way into the hub asks the authorization (ADR 0020): each route of the API and of the
+// administration, each tool of the Hub MCP, and each stream that opens. A hub whose authorization
+// answers no to everything must refuse every one of them, after asking.
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import { reply } from '@workers-intelligence-commons/testing'
+import { indexStream } from '@workers-intelligence-commons/wica-hub-client/protocol'
+import type { Action, Authorization } from '../src/authz/port.ts'
+import { HUB_MCP_TOOLS } from '../src/hubmcp/server.ts'
+import { ok } from '../src/result.ts'
+import { type RunningHub, startSinglePersonHub } from './fixtures/hub.ts'
+
+/** The hub's real authorization, which records each action asked and can be made to refuse all. */
+const gate = { refuseAll: false, asked: [] as Action[] }
+const recording = (real: Authorization): Authorization => ({
+  async may(principal, action, resource) {
+    gate.asked.push(action)
+    return gate.refuseAll ? ok(false) : real.may(principal, action, resource)
+  },
+})
+
+let hub: RunningHub
+let cookie: string
+let apiKey: string
+let agentId: string
+let threadId: string
+
+const asPerson = (path: string, init: RequestInit = {}) =>
+  fetch(`${hub.url}${path}`, {
+    ...init,
+    headers: { cookie, 'content-type': 'application/json', ...init.headers },
+  })
+
+beforeAll(async () => {
+  hub = await startSinglePersonHub(() => reply('Noted.'), { authorization: recording })
+  cookie = await hub.launch()
+  const key = await asPerson('/auth/api-keys', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'walk', rights: ['hub'] }),
+  })
+  apiKey = ((await key.json()) as { token: string }).token
+  const agent = await asPerson('/api/agents', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Walker' }),
+  })
+  agentId = ((await agent.json()) as { id: string }).id
+  const thread = await asPerson('/api/threads', {
+    method: 'POST',
+    body: JSON.stringify({ title: 'A question' }),
+  })
+  threadId = ((await thread.json()) as { id: string }).id
+  await hub.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
+  await hub.ports.orgs.setMember('acme', { personId: 'local', role: 'owner' })
+  await hub.ports.orgs.setInstanceAdmin('local', true)
+})
+
+afterAll(async () => {
+  gate.refuseAll = false
+  await hub.settle()
+  await hub.stop()
+})
+
+/** A path of a route with its parameters filled with things that exist. */
+function filled(path: string): string {
+  return path
+    .replace('/threads/:id', `/threads/${threadId}`)
+    .replace(':id', path.startsWith('/api/settings/consents') ? 'terms' : agentId)
+    .replace(':timer', 'timer-1')
+    .replace(':name', 'model:anthropic')
+    .replace(':org', 'acme')
+    .replace(':person', 'local')
+    .replace(':stream', encodeURIComponent(indexStream('local')))
+}
+
+describe('a hub whose authorization refuses everything', () => {
+  test('refuses every route of the API and of the administration, after asking', async () => {
+    const routes = hub.app.routes.filter(
+      (r) => r.path.startsWith('/api/') && r.method !== 'ALL' && !r.path.endsWith('*'),
+    )
+    // The walk covers what the API serves, not a list that could fall behind it.
+    expect(routes.length).toBeGreaterThan(40)
+    gate.refuseAll = true
+    const answers: string[] = []
+    for (const route of routes) {
+      gate.asked = []
+      const response = await asPerson(filled(route.path), {
+        method: route.method,
+        ...(route.method === 'GET' ? {} : { body: '{}' }),
+      })
+      const answer = `${route.method} ${route.path} ${response.status} asked:${gate.asked.length > 0}`
+      answers.push(answer)
+    }
+    gate.refuseAll = false
+    // Someone else's agent looks unknown (404); anything else is forbidden (403).
+    for (const answer of answers) expect(answer).toMatch(/ (403|404) asked:true$/)
+  })
+
+  test('refuses every tool of the Hub MCP, after asking', async () => {
+    const client = new Client({ name: 'walk', version: '0' })
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${hub.url}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${apiKey}` } },
+      }),
+    )
+    gate.refuseAll = true
+    for (const tool of HUB_MCP_TOOLS) {
+      gate.asked = []
+      const result = await client.callTool({
+        name: tool.name,
+        arguments: { agent: agentId, text: 'Hello', note: 'Later', inMinutes: 5 },
+      })
+      expect({ tool: tool.name, isError: result.isError, asked: gate.asked.length > 0 }).toEqual({
+        tool: tool.name,
+        isError: true,
+        asked: true,
+      })
+    }
+    gate.refuseAll = false
+    await client.close()
+  })
+
+  test('opens no stream, over HTTP or a socket', async () => {
+    gate.refuseAll = true
+    for (const stream of [indexStream('local'), `conversation:${agentId}`]) {
+      for (const path of ['', '/socket']) {
+        gate.asked = []
+        const response = await asPerson(`/api/streams/${encodeURIComponent(stream)}${path}`)
+        expect([response.status, gate.asked.length > 0]).toEqual([403, true])
+      }
+    }
+    gate.refuseAll = false
+  })
+})
+
+describe('the same hub with its real authorization', () => {
+  test('lets its person through the routes the walk refused', async () => {
+    expect((await asPerson(`/api/agents/${agentId}`)).status).toBe(200)
+    expect(
+      (await asPerson(`/api/streams/${encodeURIComponent(indexStream('local'))}`)).status,
+    ).toBe(200)
+    expect((await asPerson('/api/admin/organizations/acme')).status).toBe(200)
+  })
+})

@@ -17,6 +17,7 @@ import {
   type SignInMethod,
   within,
 } from './port.ts'
+import type { OrgStore } from '../orgs/port.ts'
 import { type ScimOptions, scimRoutes } from './scim.ts'
 import { signInContext } from './sign-in.ts'
 import { hashToken, PREFIX, randomToken, sameSecret } from './tokens.ts'
@@ -36,6 +37,8 @@ export type AuthMode =
 
 export type AuthOptions = {
   readonly stores: AuthStores
+  /** Where SCIM keeps the directory's groups and the roles they give; absent, SCIM has no groups. */
+  readonly orgs?: OrgStore
   readonly mode: AuthMode
   readonly now: Clock
   readonly pages?: Partial<AuthPages>
@@ -244,7 +247,8 @@ export function authentication(options: AuthOptions): {
   }
 
   app.route('/', oauthServerRoutes({ stores, now, pages, authenticate: browserPerson }))
-  if (mode.kind === 'hub' && mode.scim) app.route('/scim/v2', scimRoutes(stores, now, mode.scim))
+  if (mode.kind === 'hub' && mode.scim)
+    app.route('/scim/v2', scimRoutes(stores, now, mode.scim, options.orgs))
 
   return { routes: app, authenticator }
 }

@@ -5,10 +5,14 @@
 import type { ApiError } from '@workers-intelligence-commons/wica-hub-client/api'
 import { type Context, Hono } from 'hono'
 import type { Authenticator } from './auth/port.ts'
+import { ownerIdOf } from './authz/port.ts'
 import { mcpChallenge } from './hubmcp/routes.ts'
 
 export type PeopleOptions = {
-  /** Sends `request` to where the agents of `personId` live, and gives back its answer. */
+  /**
+   * Sends `request` to where the agents of `personId` live, and gives back its answer. A guest's
+   * loose threads live under the guest's owner id.
+   */
   readonly forward: (personId: string, request: Request) => Promise<Response>
 }
 
@@ -47,15 +51,19 @@ const unauthenticated = (c: Context) => c.json({ error: 'Unauthenticated' } sati
  */
 export function peopleRoutes(authenticator: Authenticator, options: PeopleOptions): Hono {
   const app = new Hono()
-  const toPerson = async (c: Context, refuse: (c: Context) => Response) => {
+  const toPerson = async (
+    c: Context,
+    refuse: (c: Context) => Response,
+    guests: 'forward' | 'refuse',
+  ) => {
     const found = await authenticator.authenticate(c.req.raw)
     if (!found.ok) return c.json({ error: 'StorageUnavailable' } satisfies ApiError, 503)
     const principal = found.value
-    if (principal?.kind !== 'person') return refuse(c)
-    return options.forward(principal.personId, c.req.raw)
+    if (principal === null || (principal.kind === 'guest' && guests === 'refuse')) return refuse(c)
+    return options.forward(ownerIdOf(principal), c.req.raw)
   }
-  app.all('/api/*', (c) => toPerson(c, unauthenticated))
-  app.all('/mcp', (c) => toPerson(c, mcpChallenge))
+  app.all('/api/*', (c) => toPerson(c, unauthenticated, 'forward'))
+  app.all('/mcp', (c) => toPerson(c, mcpChallenge, 'refuse'))
   app.post('/agents/hooks/:token', (c) => {
     const person = personOfToken(c.req.param('token'))
     return person === null ? c.json({ status: 'unknown' }, 404) : options.forward(person, c.req.raw)

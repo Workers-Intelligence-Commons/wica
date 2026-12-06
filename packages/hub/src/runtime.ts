@@ -6,6 +6,8 @@ import type { PromiseJournal } from '@workers-intelligence-commons/harness'
 import { conversationStream } from '@workers-intelligence-commons/wica-hub-client/protocol'
 import { createAgents, type AgentsDeps } from './agents/agents.ts'
 import type { AgentStore } from './agents/port.ts'
+import type { Principal } from './auth/port.ts'
+import type { Authorization } from './authz/port.ts'
 import { agentStreamRights } from './api/rights.ts'
 import type { StreamServer } from './api/port.ts'
 import { createSyncServer, type SyncServerOptions } from './sync/server.ts'
@@ -28,7 +30,12 @@ export const realTimers: Timers = {
   },
 }
 
-export type AgentsRuntimeOptions = Omit<AgentsDeps, 'store' | 'journal' | 'live' | 'streamOf'> & {
+export type AgentsRuntimeOptions = Omit<
+  AgentsDeps,
+  'store' | 'journal' | 'live' | 'streamOf' | 'authorization'
+> & {
+  /** Decides who reads which stream, and which tools each agent receives. */
+  readonly authorization: Authorization
   /** The storage, whose journal wakes the readers of a stream it changed with `changed`. */
   readonly storage: (changed: (stream: string) => Promise<void>) => AgentsStorage
   readonly wake: Wake
@@ -75,10 +82,10 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     live: syncWriter(log, wake),
     streamOf: conversationStream,
   })
-  const server: StreamServer = createSyncServer({
+  const server: StreamServer = createSyncServer<Principal>({
     log,
     wake,
-    rights: agentStreamRights(agents),
+    rights: agentStreamRights(agents, deps.authorization),
     timers: timers ?? realTimers,
     ...(sync ? { options: sync } : {}),
   })

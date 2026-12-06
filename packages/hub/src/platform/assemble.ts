@@ -17,6 +17,9 @@ import { machineCalls } from '../machines/calls.ts'
 import type { MachineLinks } from '../machines/links.ts'
 import type { MachineTask } from '../machines/port.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
+import { machineResource } from '../machines/port.ts'
+import { toolsFor } from '../agents/assemble.ts'
+import { asAgent } from '../authz/port.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas } from '../quotas/quotas.ts'
@@ -81,6 +84,8 @@ export type AssembleHubOptions = {
   /** Keeps work going after a request answered, such as `waitUntil` on Cloudflare. */
   readonly background?: (work: Promise<unknown>) => void
   readonly newId?: () => string
+  /** Messages a guest may send per day; the hub's default when absent. */
+  readonly guestDailyMessages?: number
 }
 
 export type AssembledHub = {
@@ -149,8 +154,13 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
   const calls = machines
     ? machineCalls({ store: ports.machines, links: machines.links, now })
     : null
+  const { authorization } = ports
   const toolSources = (agent: Agent): readonly ToolsPort[] => {
-    const others = options.toolSources?.(agent) ?? []
+    const space = { kind: 'person', id: agent.owner } as const
+    // The other sources are the person's Connectors, used as a whole.
+    const others = (options.toolSources?.(agent) ?? []).map((tools) =>
+      toolsFor(authorization, agent, 'connector.use', space, tools),
+    )
     if (!machines || !calls) return others
     const tools = machinesTools(
       {
@@ -165,9 +175,14 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
         outcome: async (conversationId, callId, output, isError) =>
           late.agents?.backgroundOutcome(conversationId, callId, output, isError),
       },
-      { owner: agent.owner, conversationId: agent.id },
+      {
+        owner: agent.owner,
+        conversationId: agent.id,
+        mayUse: (machine) =>
+          authorization.may(asAgent(agent), 'machine.use', machineResource(machine)),
+      },
     )
-    return [tools, ...others]
+    return [toolsFor(authorization, agent, 'machine.use', space, tools), ...others]
   }
 
   const runtime = agentsRuntime({
@@ -181,7 +196,7 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     toolSources,
     channels: options.channels ?? [],
     quotas,
-    orgs: ports.orgs,
+    authorization,
     now,
     newId,
     newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
@@ -213,6 +228,9 @@ export function assembleHub(options: AssembleHubOptions): AssembledHub {
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),
+    ...(options.guestDailyMessages === undefined
+      ? {}
+      : { guestDailyMessages: options.guestDailyMessages }),
   })
   return { app, agents: runtime.agents }
 }

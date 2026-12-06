@@ -17,6 +17,7 @@ import type {
 } from '@workers-intelligence-commons/wica-hub-client/api'
 
 import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
+import { parseCap } from '../quotas/port.ts'
 
 type Record_ = Record<string, unknown>
 
@@ -150,13 +151,9 @@ export function readTimer(body: unknown): TimerBody | null {
 
 export function readCap(body: unknown): { cap: Cap | null } | null {
   if (!isRecord(body)) return null
-  const { cap } = body
-  if (cap === null) return { cap: null }
-  if (isRecord(cap) && cap.kind === 'amount' && isNumber(cap.amount))
-    return { cap: { kind: 'amount', amount: cap.amount as number } }
-  if (isRecord(cap) && cap.kind === 'share' && isNumber(cap.share))
-    return { cap: { kind: 'share', share: cap.share as number } }
-  return null
+  if (body.cap === null) return { cap: null }
+  const cap = parseCap(body.cap)
+  return cap === null ? null : { cap }
 }
 
 export function readWakeLimit(body: unknown): { daily: number | null } | null {

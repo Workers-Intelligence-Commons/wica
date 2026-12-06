@@ -5,9 +5,11 @@
 
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agents } from '../agents/port.ts'
-import type { Authenticator } from '../auth/port.ts'
+import type { Authenticator, Principal } from '../auth/port.ts'
+import type { Authorization } from '../authz/port.ts'
 import type { Consents } from '../consent/port.ts'
 import type { Secrets } from '../secrets/port.ts'
+import type { Result } from '../result.ts'
 import type { ServerSocket, StreamRights, SyncLog } from '../sync/port.ts'
 
 /** The server side of one stream's socket, as the sync module serves it. */
@@ -17,7 +19,7 @@ export type StreamConnection = { receive(text: string): void; closed(): void }
 export interface StreamServer {
   /** With `credential`, each check of the rights also checks the reader's credential. */
   accept(
-    viewer: string,
+    viewer: Principal,
     stream: string,
     socket: ServerSocket,
     credential?: () => Promise<boolean | null>,
@@ -26,13 +28,15 @@ export interface StreamServer {
 
 export type ApiOptions = {
   readonly authenticator: Authenticator
+  /** Decides every route before it acts. */
+  readonly authorization: Authorization
   readonly agents: Agents
   /** The hub's clock, which dates consents. */
   readonly now: () => Date
   /** The streams' log, which HTTP reads use. */
   readonly log: SyncLog
   /** Who may read which stream; the same rights the stream server checks. */
-  readonly rights: StreamRights
+  readonly rights: StreamRights<Principal>
   /** Absent, the API serves streams over HTTP only. */
   readonly sockets?: {
     readonly server: StreamServer
@@ -48,4 +52,9 @@ export type ApiOptions = {
   readonly consents?: Consents
   /** The path of the agents' webhook addresses, joined to the hub's origin with the token. */
   readonly webhookPath?: (token: string) => string
+  /**
+   * Counts one message of a guest today: `false` when the guest has reached its daily count.
+   * Absent, guests send nothing.
+   */
+  readonly guestMessage?: (guestId: string) => Promise<Result<boolean, { readonly _tag: string }>>
 }

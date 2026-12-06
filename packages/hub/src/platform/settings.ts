@@ -14,8 +14,9 @@ import {
   microsoftSignIn,
   oidcSignIn,
 } from '../auth/adapters/oauth-client/presets.ts'
-import type { SignInMethod } from '../auth/port.ts'
-import type { ScimOptions } from '../auth/scim.ts'
+import type { Identity, SignInMethod } from '../auth/port.ts'
+import type { GroupRole, ScimOptions } from '../auth/scim.ts'
+import { ROLES, type Role } from '../orgs/port.ts'
 import type { ConsentText, Instance } from '../consent/port.ts'
 import type { TokenPrices } from '../quotas/model.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
@@ -95,9 +96,74 @@ export function providerSignIns(settings: Settings): SignInMethod[] {
   return methods
 }
 
-/** SCIM provisioning, when its token and the method whose identities it provisions are set. */
+/**
+ * SCIM provisioning, when its token and the method whose identities it provisions are set. With
+ * `WICA_SCIM_GROUPS`, JSON such as `{ "Engineering": { "organization": "acme", "role": "member" } }`,
+ * each group of the directory named there gives its members that role.
+ */
 export function scimSetting(settings: Settings): ScimOptions | null {
-  return group(settings, { token: 'WICA_SCIM_TOKEN', method: 'WICA_SCIM_METHOD' })
+  const found = group(settings, { token: 'WICA_SCIM_TOKEN', method: 'WICA_SCIM_METHOD' })
+  const raw = value(settings, 'WICA_SCIM_GROUPS')
+  if (found === null) {
+    if (raw !== null) throw new Error('WICA_SCIM_GROUPS needs WICA_SCIM_TOKEN and WICA_SCIM_METHOD')
+    return null
+  }
+  return raw === null ? found : { ...found, groups: groupRoles(raw) }
+}
+
+const ORGANIZATION_ID = /^[a-z0-9][a-z0-9-]{0,62}$/
+
+const invalid = () =>
+  new Error(
+    `WICA_SCIM_GROUPS must map group names to { "organization": "<id>", "role": "${ROLES.join('" | "')}" }`,
+  )
+
+function groupRoles(raw: string): Record<string, GroupRole> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw invalid()
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw invalid()
+  const roles: Record<string, GroupRole> = {}
+  for (const [name, entry] of Object.entries(parsed)) {
+    const { organization, role } = (entry ?? {}) as { organization?: unknown; role?: unknown }
+    if (typeof organization !== 'string' || !ORGANIZATION_ID.test(organization)) throw invalid()
+    if (!ROLES.includes(role as Role)) throw invalid()
+    roles[name] = { organization, role: role as Role }
+  }
+  return roles
+}
+
+/**
+ * The instance's first admins: `WICA_ADMINS`, identities separated by commas, each the sign-in
+ * method's id, a colon, and the subject it proves, such as `github:12345` or `oidc:ada@acme.example`.
+ * The people they sign in are admins of the instance whatever the API stores.
+ */
+export function firstAdminsSetting(settings: Settings): Identity[] {
+  const raw = value(settings, 'WICA_ADMINS')
+  if (raw === null) return []
+  return raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== '')
+    .map((entry) => {
+      const colon = entry.indexOf(':')
+      if (colon <= 0 || colon === entry.length - 1)
+        throw new Error(`WICA_ADMINS must list <method>:<subject>, not ${entry}`)
+      return { provider: entry.slice(0, colon), subject: entry.slice(colon + 1) }
+    })
+}
+
+/** Messages a guest may send per day: `WICA_GUEST_DAILY_MESSAGES`, the hub's default when unset. */
+export function guestDailyMessagesSetting(settings: Settings): number | null {
+  const raw = value(settings, 'WICA_GUEST_DAILY_MESSAGES')
+  if (raw === null) return null
+  const parsed = Number(raw)
+  if (!Number.isSafeInteger(parsed) || parsed < 0)
+    throw new Error('WICA_GUEST_DAILY_MESSAGES must be a whole number')
+  return parsed
 }
 
 const isText = (text: unknown): text is ConsentText => {

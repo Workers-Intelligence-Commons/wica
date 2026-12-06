@@ -4,6 +4,7 @@ import { sqliteHealthStore } from '../health/adapters/sqlite/store.ts'
 import { sqliteSecretStore } from '../secrets/adapters/sqlite/store.ts'
 import { sqliteMachineStore } from '../machines/adapters/sqlite/store.ts'
 import type { HubPorts } from '../hub.ts'
+import { type AuthorizationSettings, hubAuthorization } from './authorization.ts'
 import { sqliteOrgStore } from '../orgs/adapters/sqlite/store.ts'
 import { sqliteQuotaStore } from '../quotas/adapters/sqlite/store.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
@@ -13,11 +14,14 @@ import { sqliteSyncLog as logOf } from '../sync/adapters/sqlite/log.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on SQLite, for D1, Durable Objects and the local hub. */
-export function sqlitePorts(db: SqliteDatabase): HubPorts {
+export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings = {}): HubPorts {
+  const auth = sqliteAuthStores(db)
+  const orgs = sqliteOrgStore(db)
   return {
     health: sqliteHealthStore(db),
-    auth: sqliteAuthStores(db),
-    orgs: sqliteOrgStore(db),
+    auth,
+    orgs,
+    authorization: hubAuthorization(orgs, auth.people, settings),
     quotas: sqliteQuotaStore(db),
     consent: sqliteConsentStore(db),
     secrets: sqliteSecretStore(db),
