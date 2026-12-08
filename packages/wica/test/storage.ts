@@ -9,6 +9,7 @@ import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
 import { Miniflare } from 'miniflare'
 import type { ConformanceDatabases } from '../src/storage.ts'
+import { stopWithRun } from './miniflare.ts'
 
 const migrations = (dialect: string) =>
   fileURLToPath(new URL(`../migrations/${dialect}`, import.meta.url))
@@ -22,26 +23,28 @@ type D1 = Parameters<typeof drizzleD1>[0]
 let sharedD1: Promise<{ readonly d1: D1; readonly tables: readonly string[] }> | undefined
 
 async function startD1() {
-  const miniflare = new Miniflare({
-    workers: [
-      {
-        config: {
-          name: 'conformance',
-          compatibilityDate: '2026-01-01',
-          manifest: {
-            mainModule: 'index.js',
-            modules: {
-              'index.js': {
-                type: 'esm',
-                contents: 'export default { fetch: () => new Response() }',
+  const miniflare = stopWithRun(
+    new Miniflare({
+      workers: [
+        {
+          config: {
+            name: 'conformance',
+            compatibilityDate: '2026-01-01',
+            manifest: {
+              mainModule: 'index.js',
+              modules: {
+                'index.js': {
+                  type: 'esm',
+                  contents: 'export default { fetch: () => new Response() }',
+                },
               },
             },
+            env: { DB: { type: 'd1', id: 'conformance' } },
           },
-          env: { DB: { type: 'd1', id: 'conformance' } },
         },
-      },
-    ],
-  })
+      ],
+    }),
+  )
   const d1 = (await miniflare.getD1Database('DB')) as unknown as D1
   await migrateD1(drizzleD1(d1), { migrationsFolder: migrations('sqlite') })
   const listed = await d1

@@ -4,3 +4,4 @@ linker = "isolated"
 [test]
 # The submodules run their own tests.
 pathIgnorePatterns = ["vendor/**", "**/node_modules/**"]
+preload = ["./test/stop-miniflare.ts"]

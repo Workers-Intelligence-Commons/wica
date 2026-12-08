@@ -12,6 +12,7 @@ import {
 import { Miniflare } from 'miniflare'
 import type { AgentStore } from '../../src/agents/port.ts'
 import type { SyncLog } from '../../src/sync/port.ts'
+import { stopWithRun } from '../miniflare.ts'
 import { type Answer, type Call, decode, encode } from './codec.ts'
 
 const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -47,26 +48,27 @@ async function start(): Promise<Namespace> {
   const [output] = built.outputs
   if (!output) throw new Error('the Durable Object built to nothing')
   const source = `const MIGRATIONS = ${JSON.stringify(migrations())};\n${await output.text()}`
-  const miniflare = new Miniflare({
-    workers: [
-      {
-        config: {
-          name: 'storage',
-          compatibilityDate: '2026-01-01',
-          compatibilityFlags: ['nodejs_compat'],
-          manifest: {
-            mainModule: 'object.js',
-            modules: { 'object.js': { type: 'esm', contents: source } },
-          },
-          exports: { StorageObject: { type: 'durable-object', storage: 'sqlite' } },
-          env: {
-            STORAGE: { type: 'durable-object', worker: 'storage', exportName: 'StorageObject' },
+  const miniflare = stopWithRun(
+    new Miniflare({
+      workers: [
+        {
+          config: {
+            name: 'storage',
+            compatibilityDate: '2026-01-01',
+            compatibilityFlags: ['nodejs_compat'],
+            manifest: {
+              mainModule: 'object.js',
+              modules: { 'object.js': { type: 'esm', contents: source } },
+            },
+            exports: { StorageObject: { type: 'durable-object', storage: 'sqlite' } },
+            env: {
+              STORAGE: { type: 'durable-object', worker: 'storage', exportName: 'StorageObject' },
+            },
           },
         },
-      },
-    ],
-  })
-  process.once('beforeExit', () => void miniflare.dispose())
+      ],
+    }),
+  )
   return miniflare.getDurableObjectNamespace('STORAGE')
 }
 
