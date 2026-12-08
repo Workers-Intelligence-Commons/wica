@@ -26,4 +26,10 @@ export {
   useModels,
   useModelSignIn,
 } from './models.ts'
+export {
+  type ConnectorsState,
+  type Loaded as LoadedConnectors,
+  useConnectorCatalog,
+  useConnectors,
+} from './connectors.ts'
 export { type StreamSnapshot, streamStore } from './stream.ts'

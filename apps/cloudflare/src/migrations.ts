@@ -19,6 +19,7 @@ import m0013 from '@workers-intelligence-commons/wica/migrations/sqlite/0013_mac
 import m0014 from '@workers-intelligence-commons/wica/migrations/sqlite/0014_rename_values_to_wica.sql'
 import m0015 from '@workers-intelligence-commons/wica/migrations/sqlite/0015_model_access.sql'
 import m0016 from '@workers-intelligence-commons/wica/migrations/sqlite/0016_conversations.sql'
+import m0017 from '@workers-intelligence-commons/wica/migrations/sqlite/0017_connector_accounts.sql'
 
 export const migrations = {
   journal,
@@ -40,5 +41,6 @@ export const migrations = {
     m0014,
     m0015,
     m0016,
+    m0017,
   },
 }

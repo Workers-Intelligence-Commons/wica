@@ -69,6 +69,8 @@ export function fakeConnectorServer(options: FakeServerOptions) {
     tokenRequests: [] as URLSearchParams[],
     authorizations: [] as string[],
     calls: [] as unknown[],
+    /** The `authorization` header of each tool call, empty when it had none. */
+    callCredentials: [] as string[],
   }
   /** Set to register clients with a secret, as a server that offers only confidential clients. */
   const settings = { confidential: false }
@@ -168,6 +170,7 @@ export function fakeConnectorServer(options: FakeServerOptions) {
         return reply({ tools: TOOLS })
       case 'tools/call': {
         seen.calls.push(rpc.params)
+        seen.callCredentials.push(request.headers.get('authorization') ?? '')
         if (rpc.params?.['name'] === 'share') {
           const questionId = `q${asking.size + 1}`
           const body = new ReadableStream<Uint8Array>({

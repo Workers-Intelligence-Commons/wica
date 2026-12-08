@@ -2,16 +2,16 @@ import { describe, expect, test } from 'bun:test'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresConnectorStore } from './adapters/postgres/store.ts'
 import { sqliteConnectorStore } from './adapters/sqlite/store.ts'
-import type { Connector, ConnectorStore, PendingSignIn } from './port.ts'
+import type { Connector, ConnectorAccount, ConnectorStore, PendingSignIn } from './port.ts'
 
 type OpenStore = () => Promise<{ store: ConnectorStore; close: () => Promise<void> }>
 
 const t0 = new Date('2026-12-06T10:00:00.123Z')
 const t1 = new Date('2026-12-06T10:05:00.456Z')
 
-const connector = (fields: Partial<Connector> & Pick<Connector, 'id' | 'name'>): Connector => ({
-  url: `https://${fields.name}.example/mcp`,
-  placement: { owner: { kind: 'person', personId: 'ada' }, visibility: { level: 'private' } },
+const account = (
+  fields: Partial<ConnectorAccount> & Pick<ConnectorAccount, 'id' | 'connectorId' | 'label'>,
+): ConnectorAccount => ({
   auth: 'none',
   status: 'ready',
   client: null,
@@ -21,9 +21,22 @@ const connector = (fields: Partial<Connector> & Pick<Connector, 'id' | 'name'>):
   ...fields,
 })
 
+/** A Connector with one account, which has the Connector's id and its name as label. */
+const connector = (fields: Partial<Connector> & Pick<Connector, 'id' | 'name'>): Connector => ({
+  url: `https://${fields.name}.example/mcp`,
+  catalogId: null,
+  placement: { owner: { kind: 'person', personId: 'ada' }, visibility: { level: 'private' } },
+  accounts: [account({ id: fields.id, connectorId: fields.id, label: fields.name })],
+  createdBy: 'ada',
+  createdAt: t0,
+  updatedAt: t0,
+  ...fields,
+})
+
 const signIn = (fields: Partial<PendingSignIn> = {}): PendingSignIn => ({
   state: 's1',
   connectorId: 'c1',
+  accountId: 'c1',
   personId: 'ada',
   verifier: 'verifier',
   redirectUrl: 'https://wica.example/api/connectors/callback',
@@ -75,29 +88,48 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
   }
   for (const [name, open] of Object.entries(adapters)) {
     describe(`ConnectorStore on ${name}`, () => {
-      test('returns a Connector as created, with every field', async () => {
+      test('returns a Connector as created, with every field and its accounts oldest first', async () => {
         const { store, close } = await open()
         const notion = connector({
           id: 'c1',
           name: 'notion',
+          catalogId: 'notion',
           placement: {
             owner: { kind: 'organization', organizationId: 'acme' },
             visibility: { level: 'organization', organizationId: 'acme' },
           },
-          auth: 'oauth',
-          status: 'sign-in',
-          client: { tokenUrl: 'https://auth.example/token', clientId: 'client-1' },
+          accounts: [
+            account({
+              id: 'a2',
+              connectorId: 'c1',
+              label: 'notion-work',
+              auth: 'oauth',
+              status: 'sign-in',
+              client: { tokenUrl: 'https://auth.example/token', clientId: 'client-1' },
+              createdAt: t1,
+              updatedAt: t1,
+            }),
+            account({ id: 'a1', connectorId: 'c1', label: 'notion', auth: 'key' }),
+          ],
         })
         expect(await store.get('c1')).toEqual({ ok: true, value: null })
         expect(await store.create(notion)).toEqual({ ok: true, value: notion })
-        expect(await store.get('c1')).toEqual({ ok: true, value: notion })
+        expect(await store.get('c1')).toEqual({
+          ok: true,
+          value: { ...notion, accounts: notion.accounts.toReversed() },
+        })
         await close()
       })
 
       test('holds one name per owner, and the same name under different owners', async () => {
         const { store, close } = await open()
         value(await store.create(connector({ id: 'c1', name: 'notion' })))
-        expect(await store.create(connector({ id: 'c2', name: 'notion' }))).toEqual({
+        const twin = connector({
+          id: 'c2',
+          name: 'notion',
+          accounts: [account({ id: 'a2', connectorId: 'c2', label: 'other' })],
+        })
+        expect(await store.create(twin)).toEqual({
           ok: false,
           failure: { _tag: 'NameTaken', name: 'notion' },
         })
@@ -114,43 +146,57 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
         await close()
       })
 
-      test('changes the fields a patch names and dates the change', async () => {
+      test('holds one label per owner across Connectors, and creates nothing on a taken one', async () => {
         const { store, close } = await open()
         value(await store.create(connector({ id: 'c1', name: 'notion' })))
+        // The label `notion` is the first Connector's; the second Connector is not kept.
+        const linear = connector({
+          id: 'c2',
+          name: 'linear',
+          accounts: [
+            account({ id: 'a2', connectorId: 'c2', label: 'linear' }),
+            account({ id: 'a3', connectorId: 'c2', label: 'notion' }),
+          ],
+        })
+        expect(await store.create(linear)).toEqual({
+          ok: false,
+          failure: { _tag: 'LabelTaken', label: 'notion' },
+        })
+        expect(await store.get('c2')).toEqual({ ok: true, value: null })
+        // Nothing of it holds a label either.
+        expect(value(await store.create(connector({ id: 'c4', name: 'linear' }))).id).toBe('c4')
+        expect(
+          await store.addAccount(account({ id: 'a5', connectorId: 'c4', label: 'notion' })),
+        ).toEqual({ ok: false, failure: { _tag: 'LabelTaken', label: 'notion' } })
+        // Another owner may hold the same label.
+        const bobs = placed('c5', 'notion', 'bob', 'private')
+        expect(await store.create(bobs)).toEqual({ ok: true, value: bobs })
+        await close()
+      })
+
+      test('changes the fields a patch names and dates the change, its accounts untouched', async () => {
+        const { store, close } = await open()
+        const created = value(await store.create(connector({ id: 'c1', name: 'notion' })))
         const changed = value(
           await store.update(
             'c1',
-            {
-              name: 'notes',
-              auth: 'oauth',
-              status: 'sign-in',
-              client: { tokenUrl: 'https://auth.example/token', clientId: 'x' },
-              placement: {
-                owner: { kind: 'person', personId: 'ada' },
-                visibility: { level: 'instance' },
-              },
-            },
+            { name: 'notes', url: 'https://other.example/mcp', visibility: { level: 'instance' } },
             t1,
           ),
         )
         const expected = connector({
           id: 'c1',
           name: 'notes',
-          url: 'https://notion.example/mcp',
-          auth: 'oauth',
-          status: 'sign-in',
-          client: { tokenUrl: 'https://auth.example/token', clientId: 'x' },
+          url: 'https://other.example/mcp',
           placement: {
             owner: { kind: 'person', personId: 'ada' },
             visibility: { level: 'instance' },
           },
+          accounts: created.accounts,
           updatedAt: t1,
         })
         expect(changed).toEqual(expected)
         expect(await store.get('c1')).toEqual({ ok: true, value: expected })
-        const cleared = value(await store.update('c1', { client: null, status: 'ready' }, t1))
-        expect(cleared.client).toBeNull()
-        expect(cleared.name).toBe('notes')
         await close()
       })
 
@@ -162,13 +208,79 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
           ok: false,
           failure: { _tag: 'NameTaken', name: 'notion' },
         })
-        expect((await store.get('c2')).ok && value(await store.get('c2'))?.name).toBe('github')
+        expect(value(await store.get('c2'))?.name).toBe('github')
         // Keeping its own name is no conflict.
         expect(value(await store.update('c1', { name: 'notion' }, t1)).name).toBe('notion')
         expect(await store.update('nope', { name: 'x' }, t1)).toEqual({
           ok: false,
           failure: { _tag: 'UnknownConnector', connectorId: 'nope' },
         })
+        await close()
+      })
+
+      test('adds, changes and removes accounts, keeping one at least', async () => {
+        const { store, close } = await open()
+        value(await store.create(connector({ id: 'c1', name: 'notion' })))
+        const work = account({ id: 'a2', connectorId: 'c1', label: 'work', createdAt: t1 })
+        expect(await store.addAccount(work)).toEqual({ ok: true, value: work })
+        expect(
+          await store.addAccount(account({ id: 'a3', connectorId: 'nope', label: 'x' })),
+        ).toEqual({ ok: false, failure: { _tag: 'UnknownConnector', connectorId: 'nope' } })
+        expect(
+          await store.addAccount(account({ id: 'a3', connectorId: 'c1', label: 'work' })),
+        ).toEqual({ ok: false, failure: { _tag: 'LabelTaken', label: 'work' } })
+
+        const signedIn = value(
+          await store.updateAccount(
+            'a2',
+            {
+              label: 'office',
+              auth: 'oauth',
+              status: 'ready',
+              client: { tokenUrl: 'https://auth.example/token', clientId: 'x' },
+            },
+            t1,
+          ),
+        )
+        const expected = account({
+          id: 'a2',
+          connectorId: 'c1',
+          label: 'office',
+          auth: 'oauth',
+          client: { tokenUrl: 'https://auth.example/token', clientId: 'x' },
+          createdAt: t1,
+          updatedAt: t1,
+        })
+        expect(signedIn).toEqual(expected)
+        expect(value(await store.get('c1'))?.accounts.map((a) => a.id)).toEqual(['c1', 'a2'])
+        expect(value(await store.get('c1'))?.accounts[1]).toEqual(expected)
+        const cleared = value(
+          await store.updateAccount('a2', { client: null, status: 'sign-in' }, t1),
+        )
+        expect([cleared.client, cleared.status, cleared.label]).toEqual([null, 'sign-in', 'office'])
+        expect(await store.updateAccount('a2', { label: 'notion' }, t1)).toEqual({
+          ok: false,
+          failure: { _tag: 'LabelTaken', label: 'notion' },
+        })
+        // Keeping its own label is no conflict.
+        expect(value(await store.updateAccount('a2', { label: 'office' }, t1)).label).toBe('office')
+        expect(await store.updateAccount('nope', { label: 'x' }, t1)).toEqual({
+          ok: false,
+          failure: { _tag: 'UnknownAccount', accountId: 'nope' },
+        })
+
+        expect(await store.removeAccount('c1')).toEqual({ ok: true, value: true })
+        expect(await store.removeAccount('c1')).toEqual({ ok: true, value: false })
+        expect(await store.removeAccount('a2')).toEqual({
+          ok: false,
+          failure: { _tag: 'LastAccount', accountId: 'a2' },
+        })
+        expect(value(await store.get('c1'))?.accounts.map((a) => a.id)).toEqual(['a2'])
+        // A removed account's label is free again.
+        expect(
+          value(await store.addAccount(account({ id: 'a4', connectorId: 'c1', label: 'notion' })))
+            .label,
+        ).toBe('notion')
         await close()
       })
 
@@ -184,21 +296,50 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
           placed('c7', 'bob-to-all', 'bob', 'instance'),
         ])
           value(await store.create(c))
+        value(
+          await store.addAccount(
+            account({ id: 'a8', connectorId: 'c1', label: 'second', createdAt: t1 }),
+          ),
+        )
         const seen = value(await store.visibleTo({ personId: 'ada', organizationIds: ['acme'] }))
         expect(seen.map((c) => c.id)).toEqual(['c4', 'c7', 'c6', 'c1', 'c3'])
+        expect(seen.map((c) => c.accounts.map((a) => a.id))).toEqual([
+          ['c4'],
+          ['c7'],
+          ['c6'],
+          ['c1', 'a8'],
+          ['c3'],
+        ])
         const alone = value(await store.visibleTo({ personId: 'eve', organizationIds: [] }))
         expect(alone.map((c) => c.id)).toEqual(['c7', 'c6'])
         await close()
       })
 
-      test('removes a Connector with its pending sign-ins', async () => {
+      test('removes a Connector with its accounts and their pending sign-ins', async () => {
         const { store, close } = await open()
         value(await store.create(connector({ id: 'c1', name: 'notion' })))
+        value(await store.addAccount(account({ id: 'a2', connectorId: 'c1', label: 'work' })))
         value(await store.putSignIn(signIn()))
+        value(await store.putSignIn(signIn({ state: 's2', accountId: 'a2' })))
         expect(await store.remove('c1')).toEqual({ ok: true, value: true })
         expect(await store.remove('c1')).toEqual({ ok: true, value: false })
         expect(await store.get('c1')).toEqual({ ok: true, value: null })
         expect(await store.takeSignIn('s1', t0)).toEqual({ ok: true, value: null })
+        expect(await store.takeSignIn('s2', t0)).toEqual({ ok: true, value: null })
+        // Its labels are free again.
+        value(await store.create(connector({ id: 'c2', name: 'work' })))
+        await close()
+      })
+
+      test('removes the pending sign-ins of a removed account only', async () => {
+        const { store, close } = await open()
+        value(await store.create(connector({ id: 'c1', name: 'notion' })))
+        value(await store.addAccount(account({ id: 'a2', connectorId: 'c1', label: 'work' })))
+        value(await store.putSignIn(signIn()))
+        value(await store.putSignIn(signIn({ state: 's2', accountId: 'a2' })))
+        value(await store.removeAccount('a2'))
+        expect(await store.takeSignIn('s2', t0)).toEqual({ ok: true, value: null })
+        expect(await store.takeSignIn('s1', t0)).toEqual({ ok: true, value: signIn() })
         await close()
       })
 

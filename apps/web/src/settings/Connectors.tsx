@@ -66,13 +66,13 @@ export function Connectors() {
     return done
   }
 
-  const signIn = async (connectorId: string) => {
-    const started = await act(() => client.signInConnector(connectorId))
+  const signIn = async (connectorId: string, accountId: string) => {
+    const started = await act(() => client.signInConnector(connectorId, accountId))
     if (started.ok) location.assign(started.value.url)
   }
-  const saveKey = (connectorId: string) => {
+  const saveKey = (connectorId: string, accountId: string) => {
     if (busy || !key.trim()) return
-    void act(() => client.setConnectorKey(connectorId, { value: key })).then((done) => {
+    void act(() => client.setConnectorKey(connectorId, accountId, { value: key })).then((done) => {
       if (!done.ok) return
       setKey('')
       setKeyFor(null)
@@ -93,7 +93,7 @@ export function Connectors() {
       <P>
         Remote MCP servers your agents use, such as Notion. Add the server's address, then sign in
         if it asks: Wica keeps the access and never shows it again. Tools appear to your agents as{' '}
-        <Ledger>name__tool</Ledger>.
+        <Ledger>name__tool</Ledger>, named after each account.
       </P>
       {outcome ? (
         <WebView role="status">
@@ -109,37 +109,11 @@ export function Connectors() {
               {connectors.map((connector) => (
                 <RowItem key={connector.id}>
                   <WebText style={text.cue}>{connector.name}</WebText>
-                  <Badge status={connector.status === 'ready' ? 'admitted' : 'pending'}>
-                    {connector.status === 'ready' ? 'ready' : 'sign in needed'}
-                  </Badge>
                   <Aside>
                     {connector.url}, {ownerText(connector)}
                   </Aside>
                   {connector.manage ? (
                     <Row gap={space[1]}>
-                      <Button
-                        variant="quiet"
-                        disabled={busy}
-                        onClick={() => void signIn(connector.id)}
-                      >
-                        Sign in
-                      </Button>
-                      <Button
-                        variant="quiet"
-                        disabled={busy}
-                        onClick={() => setKeyFor(keyFor === connector.id ? null : connector.id)}
-                      >
-                        Use a key
-                      </Button>
-                      {connector.auth === 'none' ? null : (
-                        <Button
-                          variant="quiet"
-                          disabled={busy}
-                          onClick={() => void act(() => client.signOutConnector(connector.id))}
-                        >
-                          Sign out
-                        </Button>
-                      )}
                       <Button
                         variant="quiet"
                         disabled={busy}
@@ -149,27 +123,66 @@ export function Connectors() {
                       </Button>
                     </Row>
                   ) : null}
-                  {keyFor === connector.id ? (
-                    <View style={styles.keyForm}>
-                      <SecretField
-                        label="Key"
-                        hint="Sent to this server only, as a bearer token."
-                        value={key}
-                        onChange={(e) => setKey(e.target.value)}
-                        required
-                        {...submitOnEnter(() => saveKey(connector.id))}
-                      />
-                      <Row>
-                        <Button
-                          variant="primary"
-                          disabled={busy || !key.trim()}
-                          onClick={() => saveKey(connector.id)}
-                        >
-                          Save the key
-                        </Button>
+                  {connector.accounts.map((account) => (
+                    <View key={account.id} style={styles.account}>
+                      <Row gap={space[1]}>
+                        <Ledger>{account.label}__tool</Ledger>
+                        <Badge status={account.status === 'ready' ? 'admitted' : 'pending'}>
+                          {account.status === 'ready' ? 'ready' : 'sign in needed'}
+                        </Badge>
                       </Row>
+                      {connector.manage ? (
+                        <Row gap={space[1]}>
+                          <Button
+                            variant="quiet"
+                            disabled={busy}
+                            onClick={() => void signIn(connector.id, account.id)}
+                          >
+                            Sign in
+                          </Button>
+                          <Button
+                            variant="quiet"
+                            disabled={busy}
+                            onClick={() => setKeyFor(keyFor === account.id ? null : account.id)}
+                          >
+                            Use a key
+                          </Button>
+                          {account.auth === 'none' ? null : (
+                            <Button
+                              variant="quiet"
+                              disabled={busy}
+                              onClick={() =>
+                                void act(() => client.signOutConnector(connector.id, account.id))
+                              }
+                            >
+                              Sign out
+                            </Button>
+                          )}
+                        </Row>
+                      ) : null}
+                      {keyFor === account.id ? (
+                        <View style={styles.keyForm}>
+                          <SecretField
+                            label="Key"
+                            hint="Sent to this server only, as a bearer token."
+                            value={key}
+                            onChange={(e) => setKey(e.target.value)}
+                            required
+                            {...submitOnEnter(() => saveKey(connector.id, account.id))}
+                          />
+                          <Row>
+                            <Button
+                              variant="primary"
+                              disabled={busy || !key.trim()}
+                              onClick={() => saveKey(connector.id, account.id)}
+                            >
+                              Save the key
+                            </Button>
+                          </Row>
+                        </View>
+                      ) : null}
                     </View>
-                  ) : null}
+                  ))}
                 </RowItem>
               ))}
             </Rows>
@@ -206,4 +219,5 @@ export function Connectors() {
 
 const styles = StyleSheet.create({
   keyForm: { flexBasis: '100%', gap: space[3] },
+  account: { flexBasis: '100%', gap: space[1] },
 })
