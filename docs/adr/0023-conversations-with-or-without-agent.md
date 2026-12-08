@@ -1,0 +1,23 @@
+# 0023. A conversation has an agent or none, and editing a message branches it
+
+Status: accepted, 2026-12-08. It replaces the section "Loose threads hold small questions outside any agent" of [ADR 0014](0014-agents-only.md).
+
+## Context
+
+[ADR 0014](0014-agents-only.md) made the loose thread a kind of its own for conversations attached to no agent. That kind needs its own paths in the API, the authorization and the interface, although such a conversation differs from an agent's conversation only by having no agent. People also want to edit an earlier message, while the harness of WIC Agent SDK only adds to a conversation's journal at its end.
+
+## Decision
+
+### A conversation without an agent is an ordinary conversation
+
+A conversation has an agent or none. A conversation with no agent goes through the same API, the same rules and the same screens as an agent's conversation, with its agent left empty. Each agent still has exactly one conversation.
+
+A conversation with no agent starts empty and has no pinned memory, no timer and no sub-agent. The person's agents can search such conversations by title and read them, and a person can contribute them to the commons. A button gives such a conversation an agent, which takes the conversation as its own.
+
+### Editing an earlier message creates a branch
+
+Editing an earlier message creates a new conversation, a branch. The branch copies the journal up to that message, then holds the edited message. The original conversation stays as it was, so every journal still only grows at its end. A branch has no agent, even when it comes from an agent's conversation, because each agent has one conversation.
+
+## Consequences
+
+The API and the interface have one path for every conversation. The harness needs no way to cut a journal.

@@ -1,6 +1,6 @@
 # 0014. The hub shows agents and loose threads, not conversations
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. Its section on loose threads is replaced by [ADR 0023](0023-conversations-with-or-without-agent.md).
 
 ## Context
 
