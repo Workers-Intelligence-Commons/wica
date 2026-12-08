@@ -181,37 +181,6 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
         await close()
       })
 
-      test('gives a conversation without agent one agent, once', async () => {
-        const { value: store, log, close } = await open()
-        value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
-        const given = {
-          title: 'Accountant',
-          instructions: 'Do the taxes.',
-          model: 'm',
-          toolMode: 'open' as const,
-          organizationId: null,
-        }
-        const both = await Promise.all([
-          store.giveAgent('c1', given),
-          store.giveAgent('c1', { ...given, title: 'Other' }),
-        ])
-        const answers = both.map(value)
-        expect(answers.filter((a) => a === null)).toHaveLength(1)
-        const winner = answers.find((a) => a !== null)
-        const expected = agent({ id: 'c1', ...given, title: winner?.title ?? '' })
-        expect(winner).toEqual(expected)
-        expect(value(await store.conversation('c1'))).toEqual(expected)
-        // Its index entry becomes the agent's.
-        const snapshot = value(await log.snapshot(indexStream('ada')))
-        expect(snapshot.entries.map((e) => e.key)).toEqual(['agent:c1'])
-        expect(value(await store.giveAgent('c1', given))).toBeNull()
-        expect(await store.giveAgent('nobody', given)).toEqual({
-          ok: false,
-          failure: { _tag: 'UnknownConversation', conversationId: 'nobody' },
-        })
-        await close()
-      })
-
       test("gives one owner's conversations without agent to another, and nothing else", async () => {
         const { value: store, log, close } = await open()
         value(await store.createConversation(agent({ id: 'g1', owner: 'guest:x', agent: null })))

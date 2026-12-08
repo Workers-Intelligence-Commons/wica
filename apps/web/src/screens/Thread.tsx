@@ -1,5 +1,5 @@
 // A conversation without agent: a small question outside any agent (ADR 0023). This page starts
-// a new one, shows one by its address, and gives it an agent, which takes it as its own. The
+// a new one, shows one by its address, and gives it an agent, whose conversation goes on from it. The
 // interface that lists them comes with the interface's rework.
 
 import type { ConversationView } from '@workers-intelligence-commons/wica-client'
@@ -121,7 +121,7 @@ function OpenThread(props: { readonly threadId: string }) {
         fromThread={thread.id}
         defaultName={thread.title}
         onClose={() => setPromoting(false)}
-        onCreated={(agentId) => navigate({ page: 'agent', agentId }, { replace: true })}
+        onCreated={(agentId) => navigate({ page: 'agent', agentId }, { replace: false })}
       />
     </Page>
   )

@@ -678,6 +678,10 @@ export type ConversationPatchBody = { readonly title?: string; readonly stopped?
  * names the action, as in `SendBody`, so that the edit sent again makes one branch.
  */
 export type EditBody = {
+  /**
+   * The person's message the edit replaces. Without `parts`, it may also be an item of a reply,
+   * which answers the person's last message before it.
+   */
   readonly itemId: string
   /** The edited message; absent, the message stays as it was and its answer is made again. */
   readonly parts?: readonly Part[]

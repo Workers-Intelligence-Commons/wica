@@ -82,12 +82,6 @@ export type ConversationChange = Partial<
   Pick<Conversation, 'title' | 'model' | 'stopped' | 'webhookToken'>
 >
 
-/** What a conversation without agent takes on when it receives one. */
-export type GivenAgent = Pick<
-  Conversation,
-  'title' | 'instructions' | 'model' | 'toolMode' | 'organizationId'
->
-
 /** Who set a timer. */
 export type TimerSetter = 'agent' | 'person'
 
@@ -266,15 +260,6 @@ export interface AgentStore {
     id: string,
     change: ConversationChange,
   ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation>>
-  /**
-   * Gives the conversation `id` an agent of kind `agent` as one step, if it has none: `null` when
-   * it has one already, such as when another request gave it one first, and then nothing changes.
-   * Its index entry becomes the agent's.
-   */
-  giveAgent(
-    id: string,
-    agent: GivenAgent,
-  ): Promise<Result<Conversation | null, StorageUnavailable | UnknownConversation>>
   agentByWebhook(token: string): Promise<Result<Conversation | null, StorageUnavailable>>
   /**
    * Gives every conversation without agent of `from` to `to`, as one step, such as a guest's
@@ -490,9 +475,12 @@ export type PermissionDecision =
   | { readonly answer: 'allow' }
   | { readonly answer: 'deny'; readonly reason: string }
 
-/** The person's message that replaces an earlier one in a branch. */
+/** The person's message that replaces an earlier one in a branch, or a reply made again. */
 export type EditedMessage = {
-  /** The person's message the edit replaces, an item of the conversation's journal. */
+  /**
+   * The person's message the edit replaces, an item of the conversation's journal. Without
+   * `parts`, it may also be an item of a reply, which answers the person's last message before it.
+   */
   readonly itemId: string
   /** The edited message; absent, the message as it was, whose answer is made again. */
   readonly parts?: readonly Part[]
@@ -565,8 +553,10 @@ export interface Agents {
     query: string,
   ): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
-   * Gives a conversation without agent an agent, which takes the conversation as its own: the
-   * conversation keeps its identifier and its journal. Fails with `HasAgent` when it has one.
+   * Gives a conversation without agent an agent (ADR 0023): creates the agent, whose conversation
+   * opens with its instructions and tools, then holds the conversation's journal. The conversation
+   * stays as it was. A conversation is given one agent: given again, it answers the same agent.
+   * Fails with `HasAgent` on a conversation that has an agent.
    */
   giveAgent(
     personId: string,
@@ -574,9 +564,10 @@ export interface Agents {
     agent: NewAgent,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
-   * Edits an earlier message of the person: makes a branch, a new conversation without agent
-   * whose journal copies the conversation's up to that message, then holds the edited message,
-   * which starts a run. The conversation itself does not change.
+   * Edits an earlier message of the person, or regenerates a reply: makes a branch, a new
+   * conversation without agent whose journal copies the conversation's up to that message, then
+   * holds the edited message, or the message as it was, which starts a run. The conversation
+   * itself does not change.
    */
   branch(
     personId: string,

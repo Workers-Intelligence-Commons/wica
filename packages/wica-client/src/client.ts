@@ -281,6 +281,16 @@ export function createWicaClient(options: WicaClientOptions) {
     return created
   }
 
+  /** Makes a branch, sent again once if the network failed: Wica makes one branch either way. */
+  async function branch(conversationId: string, body: EditBody): ClientResult<ConversationView> {
+    const id = body.id ?? (await actionId(conversationId, body, random))
+    const named = { ...body, id }
+    const sent = await call<ConversationView>('POST', apiPaths.branches(conversationId), named)
+    if (!sent.ok && sent.failure._tag === 'NetworkFailed')
+      return call<ConversationView>('POST', apiPaths.branches(conversationId), named)
+    return sent
+  }
+
   return {
     url: base,
 
@@ -413,7 +423,10 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('GET', apiPaths.conversation(conversationId)),
     updateConversation: (conversationId: string, body: ConversationPatchBody) =>
       call<ConversationView>('PATCH', apiPaths.conversation(conversationId), body),
-    /** Gives a conversation without agent an agent, which takes the conversation as its own. */
+    /**
+     * Gives a conversation without agent an agent: Wica creates the agent, whose conversation opens
+     * with its instructions and tools, then holds this conversation's. This conversation stays.
+     */
     giveAgent: (conversationId: string, body: NewAgentBody) =>
       call<AgentView>('PUT', apiPaths.conversationAgent(conversationId), body),
     /**
@@ -423,14 +436,17 @@ export function createWicaClient(options: WicaClientOptions) {
      * an identifier computed from it, unless the body names one, and sent again once if the
      * network failed: Wica makes one branch either way.
      */
-    async edit(conversationId: string, body: EditBody): ClientResult<ConversationView> {
-      const id = body.id ?? (await actionId(conversationId, body, random))
-      const named = { ...body, id }
-      const sent = await call<ConversationView>('POST', apiPaths.branches(conversationId), named)
-      if (!sent.ok && sent.failure._tag === 'NetworkFailed')
-        return call<ConversationView>('POST', apiPaths.branches(conversationId), named)
-      return sent
-    },
+    edit: branch,
+    /**
+     * Regenerates a reply as a branch (ADR 0023): Wica makes a new conversation without agent
+     * that copies this one up to the message the reply answers, and answers that message again.
+     * `itemId` names any item of the reply, or the message itself. The conversation stays as it
+     * was.
+     */
+    regenerate: (
+      conversationId: string,
+      body: Omit<EditBody, 'parts'>,
+    ): ClientResult<ConversationView> => branch(conversationId, body),
     /**
      * Sends a message under an identifier computed from it, unless the body names one, and sends
      * it again once if the network failed: Wica delivers it once either way.

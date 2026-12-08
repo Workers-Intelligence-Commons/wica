@@ -15,6 +15,7 @@ export {
   useConversation,
   useConversations,
   useEdit,
+  useRegenerate,
   useGiveAgent,
   useSend,
   useSession,

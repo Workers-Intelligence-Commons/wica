@@ -178,7 +178,27 @@ export function useEdit(
   return useAction(edit)
 }
 
-/** Gives a conversation without agent an agent, which takes the conversation as its own. */
+/**
+ * Regenerates a reply of a conversation: the action answers the branch Wica made, which answers
+ * the person's message again and runs.
+ */
+export function useRegenerate(
+  conversationId: string,
+): ActionState<ConversationView, [itemId: string, model?: string, reasoning?: ReasoningLevel]> {
+  const client = useWicaClient()
+  const regenerate = useCallback(
+    (itemId: string, model?: string, reasoning?: ReasoningLevel) =>
+      client.regenerate(conversationId, {
+        itemId,
+        ...(model === undefined ? {} : { model }),
+        ...(reasoning === undefined ? {} : { reasoning }),
+      }),
+    [client, conversationId],
+  )
+  return useAction(regenerate)
+}
+
+/** Gives a conversation without agent an agent, whose own conversation goes on from it. */
 export function useGiveAgent(
   conversationId: string,
 ): ActionState<AgentView, [agent: NewAgentBody]> {

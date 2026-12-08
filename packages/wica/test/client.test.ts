@@ -185,9 +185,11 @@ describe('the client against a single-person instance', () => {
       [started.id],
     )
     const given = value(await client.giveAgent(started.id, { name: 'Travel' }))
-    expect(given).toMatchObject({ id: started.id, kind: 'agent', name: 'Travel' })
-    await until(() => agents.has(started.id) && !conversations.has(started.id))
-    expect(await client.giveAgent(started.id, { name: 'Travel' })).toEqual({
+    expect(given).toMatchObject({ kind: 'agent', name: 'Travel' })
+    // The agent has its own conversation; the one it came from stays.
+    await until(() => agents.has(given.id) && conversations.has(started.id))
+    expect(value(await client.giveAgent(started.id, { name: 'Travel' })).id).toBe(given.id)
+    expect(await client.giveAgent(given.id, { name: 'Travel' })).toEqual({
       ok: false,
       failure: { _tag: 'HasAgent' },
     })
@@ -240,14 +242,16 @@ describe('the client against a single-person instance', () => {
     ).toEqual({ ok: false, failure: { _tag: 'UnknownMessage' } })
   })
 
-  test('makes the answer to an earlier message again, in a branch that keeps the message', async () => {
+  test('regenerates a reply in a branch that keeps the message it answers', async () => {
     const started = value(await client.startConversation('Again'))
     value(await client.send(started.id, { parts: [{ type: 'text', text: 'Hello' }] }))
     const original = client.conversation(started.id)
     await original.preload()
     await until(() => original.size === 3)
     const message = original.toArray.find((row) => row.item.kind === 'message')
-    const branch = value(await client.edit(started.id, { itemId: message?.id ?? '' }))
+    const answer = original.toArray.find((row) => row.item.kind === 'text')
+    const branch = value(await client.regenerate(started.id, { itemId: answer?.id ?? '' }))
+    expect(branch.branchedFrom).toEqual({ conversationId: started.id, itemId: message?.id ?? '' })
     const copy = client.conversation(branch.id)
     await copy.preload()
     const said = () =>
