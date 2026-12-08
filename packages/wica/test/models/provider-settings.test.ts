@@ -51,6 +51,7 @@ async function setUp(modelFetch?: typeof fetch) {
     now: () => new Date(),
     newId: () => 'sign-in',
     secrets,
+    ...(modelFetch ? { fetch: modelFetch } : {}),
   })
   /** Sends a message to a new agent of Ada's on the Azure model, and waits until it is answered. */
   const call = async () => {
@@ -70,8 +71,19 @@ async function setUp(modelFetch?: typeof fetch) {
   }
 }
 
+/** A provider that refuses every key, at the addresses it records. */
+function refusingFetch() {
+  const sent: string[] = []
+  const fetch = (async (input: string | URL | Request) => {
+    sent.push(input instanceof Request ? input.url : String(input))
+    return new Response('refused', { status: 403 })
+  }) as typeof globalThis.fetch
+  return { sent, fetch }
+}
+
 test('a key refuses a setting its provider does not take, or an address that is not https', async () => {
-  const t = await setUp()
+  const provider = refusingFetch()
+  const t = await setUp(provider.fetch)
   for (const env of [
     { AZURE_OPENAI_BASE_URL: 'http://127.0.0.1:9/internal' },
     { AWS_PROFILE: 'default' },
@@ -83,11 +95,15 @@ test('a key refuses a setting its provider does not take, or an address that is 
   }
   const view = await t.access.access(ada)
   expect(view.ok && view.value.providers.find((p) => p.id === 'azure')?.connection).toBeNull()
+  // Only settings the provider takes reach it, which then checks the key.
+  expect(provider.sent).toEqual([])
   const fine = await t.access.connectKey(ada, 'azure', 'k', {
     AZURE_OPENAI_RESOURCE_NAME: 'my-resource',
     AZURE_OPENAI_BASE_URL: 'https://my-resource.openai.azure.com/openai/v1',
   })
-  expect(fine.ok).toBe(true)
+  expect(fine.ok ? 'ok' : fine.failure._tag).toBe('KeyRefused')
+  expect(provider.sent).toHaveLength(1)
+  expect(provider.sent[0]?.startsWith('https://my-resource.openai.azure.com/openai/v1')).toBe(true)
   await t.close()
 })
 
@@ -114,17 +130,19 @@ test('a key stored with a setting it may not carry is never used, so its address
   await t.close()
 })
 
-test("a provider's calls go through the fetch the platform gives model calls", async () => {
-  const sent: string[] = []
-  const recording = async (input: string | URL | Request) => {
-    sent.push(input instanceof Request ? input.url : String(input))
-    return new Response('refused', { status: 403 })
-  }
-  const t = await setUp(recording as typeof fetch)
-  const connected = await t.access.connectKey(ada, 'azure', 'k', {
-    AZURE_OPENAI_BASE_URL: 'https://deployment.example/openai/v1',
-  })
-  expect(connected.ok).toBe(true)
+test("a provider's calls, and the check of a key, go through the fetch the platform gives model calls", async () => {
+  const { sent, fetch } = refusingFetch()
+  const t = await setUp(fetch)
+  const env = { AZURE_OPENAI_BASE_URL: 'https://deployment.example/openai/v1' }
+  const connected = await t.access.connectKey(ada, 'azure', 'k', env)
+  expect(connected.ok ? 'ok' : connected.failure._tag).toBe('KeyRefused')
+  expect(sent).toHaveLength(1)
+  // As a key the provider accepted when it was connected, and refuses now.
+  const written = await t.secrets.write(
+    { owner: ada, name: 'model:azure' },
+    { kind: 'key', key: 'k', env },
+  )
+  expect(written.ok).toBe(true)
   await t.call()
   expect(sent.length).toBeGreaterThan(0)
   expect(sent.every((url) => url.startsWith('https://deployment.example/openai/v1'))).toBe(true)

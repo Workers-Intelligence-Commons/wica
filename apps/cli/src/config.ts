@@ -2,8 +2,11 @@
 // read once at start. A malformed one stops the command with a message naming it.
 
 import { fileURLToPath } from 'node:url'
-import { type DefaultModelOptions } from '@workers-intelligence-commons/wica/platform/models'
-import { smtpSetting } from '@workers-intelligence-commons/wica/platform/settings'
+import type { DefaultModelOptions } from '@workers-intelligence-commons/wica/platform/models'
+import {
+  defaultModelSetting,
+  smtpSetting,
+} from '@workers-intelligence-commons/wica/platform/settings'
 import type { SmtpOptions } from '@workers-intelligence-commons/wica/platform/smtp'
 import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
@@ -118,23 +121,20 @@ export type LocalServerSettings = {
 export function readLocalServerSettings(
   env: Readonly<Record<string, string | undefined>>,
 ): LocalServerSettings {
-  const baseUrl = env.WICA_MODEL_URL
-  const model = env.WICA_MODEL
-  if (Boolean(baseUrl) !== Boolean(model))
-    throw new UsageError('WICA_MODEL_URL and WICA_MODEL are set together or not at all')
   const suiteId = env.WICA_MACHINE_SUITE || defaultSuite.id
   const suite = SUITES.find((s) => s.id === suiteId)
   if (suite === undefined)
     throw new UsageError(`WICA_MACHINE_SUITE names no known suite: ${suiteId}`)
-  const apiKey = env.WICA_API_KEY
   let smtp: SmtpOptions | null
+  let model: DefaultModelOptions | null
   try {
     smtp = smtpSetting(env)
+    model = defaultModelSetting(env)
   } catch (error) {
     throw new UsageError((error as Error).message)
   }
   return {
-    model: baseUrl && model ? { baseUrl, model, ...(apiKey ? { apiKey } : {}) } : null,
+    model,
     suite,
     web: env.WICA_WEB || fileURLToPath(new URL('../../web/dist', import.meta.url)),
     smtp,

@@ -48,6 +48,7 @@ import {
   TEST_PROVIDER,
 } from './port.ts'
 import {
+  checkKey,
   oauthCredential,
   oauthMaterial,
   piCredential,
@@ -492,10 +493,25 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (refused !== null)
         return fail({ _tag: 'RefusedSetting', provider: providerId, name: refused })
       if (!secrets) return fail({ _tag: 'NoSecrets' })
-      const written = await secrets.write(
-        { owner, name: modelSecretName(providerId) },
-        { kind: 'key', key, ...(env ? { env } : {}) },
-      )
+      // One call to the provider first, so a wrong key is refused while the person is there.
+      const material = { kind: 'key', key, ...(env ? { env } : {}) } as const
+      const credential = await piCredential(
+        provider,
+        material,
+        AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+      ).catch(() => null)
+      if (credential === null)
+        return fail({
+          _tag: 'KeyRefused',
+          provider: providerId,
+          reason: `${provider.name} cannot use this key.`,
+        })
+      const checked = await checkKey(provider, credential, options.fetch)
+      if (checked.kind === 'refused')
+        return fail({ _tag: 'KeyRefused', provider: providerId, reason: checked.reason })
+      if (checked.kind === 'unreachable')
+        return fail({ _tag: 'ProviderUnreachable', provider: providerId, reason: checked.reason })
+      const written = await secrets.write({ owner, name: modelSecretName(providerId) }, material)
       if (!written.ok) return fail({ _tag: 'SecretsUnavailable', cause: written.failure })
       return ok({ provider: accessView(provider, written.value), notice: TERMS_NOTICE })
     },

@@ -349,21 +349,18 @@ export function dailyWakesSetting(settings: Settings): number {
 }
 
 /**
- * The model of every agent that names none: `WICA_MODEL` served at `WICA_MODEL_URL`, with the key
- * `WICA_API_KEY` when set. A hosted instance needs one.
+ * The model of every agent that names none (ADR 0022): `WICA_MODEL` served at `WICA_MODEL_URL`,
+ * with the key `WICA_API_KEY` when set. Both are set or neither is; with neither, `null`, and such
+ * an agent calls the Test provider.
  */
-export function defaultModelSetting(settings: Settings): DefaultModelOptions {
-  const required = (name: string) => {
-    const found = value(settings, name)
-    if (found === null) throw new Error(`${name} is not set`)
-    return found
-  }
+export function defaultModelSetting(settings: Settings): DefaultModelOptions | null {
+  const baseUrl = value(settings, 'WICA_MODEL_URL')
+  const model = value(settings, 'WICA_MODEL')
+  if (baseUrl === null && model === null) return null
+  if (baseUrl === null) throw new Error('WICA_MODEL_URL is not set')
+  if (model === null) throw new Error('WICA_MODEL is not set')
   const apiKey = value(settings, 'WICA_API_KEY')
-  return {
-    baseUrl: required('WICA_MODEL_URL'),
-    model: required('WICA_MODEL'),
-    ...(apiKey ? { apiKey } : {}),
-  }
+  return { baseUrl, model, ...(apiKey ? { apiKey } : {}) }
 }
 
 /** The suite new machine keys use: the one `WICA_MACHINE_SUITE` names among `suites`, or the first. */

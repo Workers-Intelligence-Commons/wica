@@ -119,8 +119,25 @@ export type RefusedSetting = {
   readonly name: string
 }
 
+/** The provider refused the key when Wica called it once with it; nothing was kept. */
+export type KeyRefused = {
+  readonly _tag: 'KeyRefused'
+  readonly provider: string
+  /** Why, in the provider's words when it gave some. */
+  readonly reason: string
+}
+
+/** The provider could not be reached, or failed on its side, so the key could not be checked. */
+export type ProviderUnreachable = {
+  readonly _tag: 'ProviderUnreachable'
+  readonly provider: string
+  readonly reason: string
+}
+
 export type ModelAccessFailure =
   | RefusedSetting
+  | KeyRefused
+  | ProviderUnreachable
   | StorageUnavailable
   | UnknownProvider
   | UnknownSignIn
@@ -151,7 +168,10 @@ export interface ModelAccess {
   ): Promise<Result<boolean, ModelAccessFailure>>
   /** Every provider, with how `owner` reaches it. */
   access(owner: Owner): Promise<Result<ModelAccessView, ModelAccessFailure>>
-  /** Stores an API key for the provider, replacing what the owner had for it. */
+  /**
+   * Checks an API key with one call to the provider, then stores it for the provider, replacing
+   * what the owner had for it. A key the provider refuses, or cannot check, is not stored.
+   */
   connectKey(
     owner: Owner,
     provider: string,

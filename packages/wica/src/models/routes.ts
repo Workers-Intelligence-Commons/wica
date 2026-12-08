@@ -57,6 +57,10 @@ const refusal = (c: Context, failure: ModelAccessFailure) => {
         'InvalidRequest',
         `This provider takes no setting ${failure.name} of this form.`,
       )
+    case 'KeyRefused':
+      return refuse(c, 'KeyRefused', failure.reason)
+    case 'ProviderUnreachable':
+      return refuse(c, 'ProviderUnreachable', failure.reason)
     case 'UnknownProvider':
       return refuse(c, 'UnknownProvider')
     case 'UnknownSignIn':

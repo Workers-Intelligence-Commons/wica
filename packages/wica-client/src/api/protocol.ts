@@ -42,6 +42,9 @@ export const API_PREFIX = '/api'
  *   what Wica cannot follow;
  * - `UnknownProvider` (404): no provider of models has this identifier, or it offers no such way
  *   to connect;
+ * - `KeyRefused` (422): the provider of models refused the key when Wica called it once with it;
+ * - `ProviderUnreachable` (502): the provider of models could not be reached, or failed on its
+ *   side, so Wica could not check the key and did not keep it;
  * - `UnknownSignIn` (404): no sign-in to a provider of models that the person started waits for
  *   an answer under this identifier;
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
@@ -76,6 +79,8 @@ export type ApiErrorTag =
   | 'PairingClosed'
   | 'SignInFailed'
   | 'UnknownProvider'
+  | 'KeyRefused'
+  | 'ProviderUnreachable'
   | 'UnknownSignIn'
   | 'StorageUnavailable'
 
@@ -109,6 +114,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   PairingClosed: 410,
   SignInFailed: 502,
   UnknownProvider: 404,
+  KeyRefused: 422,
+  ProviderUnreachable: 502,
   UnknownSignIn: 404,
   StorageUnavailable: 503,
 }

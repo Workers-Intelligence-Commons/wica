@@ -45,8 +45,8 @@ type Env = {
   readonly DB: D1Database
   readonly PEOPLE: DurableObjectNamespace
   readonly MACHINES: DurableObjectNamespace
-  readonly WICA_MODEL_URL: string
-  readonly WICA_MODEL: string
+  readonly WICA_MODEL_URL?: string
+  readonly WICA_MODEL?: string
   readonly WICA_API_KEY?: string
   readonly WICA_DAILY_WAKES?: string
   /** Wica's public address, from which the links in emails are made. */
@@ -178,13 +178,14 @@ export class PersonObject {
     const settings = settingsOf(env)
     const masterKey = masterKeySetting(settings)
     const embeddings = embeddingsSetting(settings)
+    const model = defaultModelSetting(settings)
     const guestDailyMessages = guestDailyMessagesSetting(settings)
     return personAgents({
       wicaDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
       personId: person,
       auth: authMode(env),
-      model: defaultModel(defaultModelSetting(settings)),
+      ...(model ? { model: defaultModel(model) } : {}),
       dailyWakes: dailyWakesSetting(settings),
       prices: pricesSetting(settings),
       channels: channelsSetting(settings, now, emailOf(env)),

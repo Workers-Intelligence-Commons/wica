@@ -145,7 +145,6 @@ export async function composeWica(
     await linked.value.close()
     await closeWake()
   }
-  const model = defaultModel(config.model)
   const smtp = smtpSetting(settings)
   // With a sender, the accounts send their links by email and email carries notifications.
   const email = smtp ? smtpSender(smtp) : null
@@ -185,7 +184,7 @@ export async function composeWica(
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) } },
     now,
-    defaultModel: model,
+    ...(config.model ? { defaultModel: defaultModel(config.model) } : {}),
     modelFetch: outward,
     quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
     // The agents reach the machines through the Machines MCP, whichever process holds them.
