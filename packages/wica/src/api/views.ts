@@ -1,25 +1,40 @@
 import type {
   AgentView,
+  ConversationView,
   SecretView,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
-import type { Agent, NotificationSettings, Timer } from '../agents/port.ts'
+import type { Conversation, NotificationSettings, Timer } from '../agents/port.ts'
 import type { SecretInfo } from '../secrets/port.ts'
 
-/** An agent as the API shows it: its webhook's secret stays on Wica. */
-export const agentView = (agent: Agent): AgentView => ({
+/**
+ * An agent as the API shows it, from its conversation, which the routes of agents reach only when
+ * it has an agent: its webhook's secret stays on Wica.
+ */
+export const agentView = (agent: Conversation): AgentView => ({
   id: agent.id,
-  kind: agent.kind,
+  kind: agent.agent ?? 'agent',
   parentId: agent.parentId,
-  name: agent.name,
+  name: agent.title,
   instructions: agent.instructions,
   model: agent.model,
   organizationId: agent.organizationId,
   toolMode: agent.toolMode,
   stopped: agent.stopped,
   hasWebhook: agent.webhookToken !== null,
-  promotedTo: agent.promotedTo,
   createdAt: agent.createdAt.toISOString(),
+})
+
+/** A conversation, with an agent or none, as the API shows it. */
+export const conversationView = (conversation: Conversation): ConversationView => ({
+  id: conversation.id,
+  title: conversation.title,
+  agent: conversation.agent,
+  organizationId: conversation.organizationId,
+  model: conversation.model,
+  stopped: conversation.stopped,
+  branchedFrom: conversation.branchedFrom,
+  createdAt: conversation.createdAt.toISOString(),
 })
 
 export const timerView = (timer: Timer): TimerView => ({

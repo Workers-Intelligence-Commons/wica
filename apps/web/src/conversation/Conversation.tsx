@@ -1,4 +1,4 @@
-// The conversation of an agent or of a loose thread: its journal kept current, the text the model
+// A conversation, of an agent or without one: its journal kept current, the text the model
 // writes as it writes it, the calls that wait for the person, and the composer.
 
 import type { AskUserAnswer, Part } from '@workers-intelligence-commons/wica-client'

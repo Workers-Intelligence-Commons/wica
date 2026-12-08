@@ -79,3 +79,146 @@ describe('the migration that renames stored values to wica', () => {
     client.close()
   })
 })
+
+// ADR 0023 made the conversation the stored unit. A database written before it is migrated up to
+// the migration before, holds agents, a sub-agent and loose threads, and then takes the migration.
+
+/** The statements of each migration of `dialect` up to `last`, in order. */
+const statementsUpTo = (dialect: string, last: number) => {
+  const journal = JSON.parse(readFileSync(`${folder(dialect)}/meta/_journal.json`, 'utf8')) as {
+    entries: { idx: number; tag: string }[]
+  }
+  return journal.entries
+    .filter((entry) => entry.idx <= last)
+    .flatMap((entry) =>
+      readFileSync(`${folder(dialect)}/${entry.tag}.sql`, 'utf8')
+        .split('--> statement-breakpoint')
+        .map((statement) => statement.trim())
+        .filter((statement) => statement.length > 0),
+    )
+}
+
+/** The rows a database held before ADR 0023, with `at` and `yes` as its dialect writes them. */
+const beforeConversations = (at: (minute: number) => string, yes: string, no: string) => {
+  const row = (id: string, owner: string, kind: string, parent: string, name: string, m: number) =>
+    `('${id}', '${owner}', NULL, '${kind}', ${parent}, '${name}', '', NULL, 'fixed', ${no}, NULL, NULL, ${at(m)}, '', 0, NULL, NULL, ${no})`
+  return [
+    `INSERT INTO people (id, name, created_at) VALUES ('ada', 'Ada', ${at(0)})`,
+    `INSERT INTO agents (id, owner, organization_id, kind, parent_id, name, instructions, model, tool_mode, stopped, webhook_token, promoted_to, created_at, memory, queue_seq, claim_holder, claim_until, stop_requested) VALUES
+       ${row('a1', 'ada', 'agent', 'NULL', 'Paperwork', 0)},
+       ${row('s1', 'ada', 'sub-agent', `'a1'`, 'Helper', 1)},
+       ${row('t1', 'ada', 'thread', 'NULL', 'Tax question', 2)},
+       ${row('t2', 'ada', 'thread', 'NULL', 'Train times', 3)},
+       ${row('g1', 'guest:x', 'thread', 'NULL', 'Hello', 4)}`,
+    `UPDATE agents SET stopped = ${yes}, promoted_to = 'a1' WHERE id = 't2'`,
+    // Ada's index held her agent and sub-agent, at positions 1 and 2.
+    `INSERT INTO sync_streams (stream, head, floor) VALUES ('index:ada', 2, 0)`,
+    `INSERT INTO sync_changes (stream, position, key, value) VALUES
+       ('index:ada', 1, 'agent:a1', '{"id":"a1"}'), ('index:ada', 2, 'agent:s1', '{"id":"s1"}')`,
+    `INSERT INTO sync_entries (stream, key, position, value) VALUES
+       ('index:ada', 'agent:a1', 1, '{"id":"a1"}'), ('index:ada', 'agent:s1', 2, '{"id":"s1"}')`,
+    `INSERT INTO api_keys (id, person_id, token_hash, name, rights, created_at) VALUES
+       ('k1', 'ada', 'h1', 'k1', 'thread.see thread.talk agent.see', ${at(0)}),
+       ('k2', 'ada', 'h2', 'k2', 'agent.manage thread.promote wica', ${at(0)})`,
+  ]
+}
+
+const pgTime = (minute: number) => `'${new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString()}'`
+const sqliteTime = (minute: number) => String(Date.UTC(2026, 0, 1, 0, minute))
+
+const conversationReads = {
+  conversations:
+    'SELECT id, agent, title, branched_from AS "branchedFrom" FROM conversations ORDER BY id',
+  streams: 'SELECT stream, head FROM sync_streams ORDER BY stream',
+  changes: 'SELECT stream, position, key FROM sync_changes ORDER BY stream, position',
+  entries: `SELECT stream, key, position, value FROM sync_entries WHERE key LIKE 'conversation:%' ORDER BY stream, key`,
+  rights: 'SELECT id, rights FROM api_keys ORDER BY id',
+}
+
+const listed = (id: string, title: string, minute: number, stopped: boolean) => ({
+  id,
+  organizationId: null,
+  model: null,
+  stopped,
+  createdAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString(),
+  title,
+  branchedFrom: null,
+})
+
+function expectConversations(read: Record<keyof typeof conversationReads, unknown[]>) {
+  expect(read.conversations).toEqual([
+    { id: 'a1', agent: 'agent', title: 'Paperwork', branchedFrom: null },
+    { id: 'g1', agent: null, title: 'Hello', branchedFrom: null },
+    { id: 's1', agent: 'sub-agent', title: 'Helper', branchedFrom: null },
+    { id: 't1', agent: null, title: 'Tax question', branchedFrom: null },
+    { id: 't2', agent: null, title: 'Train times', branchedFrom: null },
+  ])
+  expect(read.streams).toEqual([
+    { stream: 'index:ada', head: 4 },
+    { stream: 'index:guest:x', head: 1 },
+  ])
+  expect(read.changes).toEqual([
+    { stream: 'index:ada', position: 1, key: 'agent:a1' },
+    { stream: 'index:ada', position: 2, key: 'agent:s1' },
+    { stream: 'index:ada', position: 3, key: 'conversation:t1' },
+    { stream: 'index:ada', position: 4, key: 'conversation:t2' },
+    { stream: 'index:guest:x', position: 1, key: 'conversation:g1' },
+  ])
+  const entries = read.entries as { stream: string; key: string; position: number; value: string }[]
+  expect(entries.map(({ value, ...rest }) => ({ ...rest, value: JSON.parse(value) }))).toEqual([
+    {
+      stream: 'index:ada',
+      key: 'conversation:t1',
+      position: 3,
+      value: listed('t1', 'Tax question', 2, false),
+    },
+    {
+      stream: 'index:ada',
+      key: 'conversation:t2',
+      position: 4,
+      value: listed('t2', 'Train times', 3, true),
+    },
+    {
+      stream: 'index:guest:x',
+      key: 'conversation:g1',
+      position: 1,
+      value: listed('g1', 'Hello', 4, false),
+    },
+  ])
+  expect(read.rights).toEqual([
+    { id: 'k1', rights: 'conversation.see conversation.talk conversation.see' },
+    { id: 'k2', rights: 'agent.manage conversation.manage conversation.manage wica' },
+  ])
+}
+
+describe('the migration that makes the conversation the stored unit', () => {
+  test('on Postgres', async () => {
+    const client = new PGlite()
+    for (const statement of [
+      ...statementsUpTo('postgres', 14),
+      ...beforeConversations(pgTime, 'true', 'false'),
+      ...statementsUpTo('postgres', 15).slice(statementsUpTo('postgres', 14).length),
+    ])
+      await client.exec(statement)
+    const read: Record<string, unknown[]> = {}
+    for (const [name, sql] of Object.entries(conversationReads))
+      read[name] = (await client.query(sql)).rows
+    expectConversations(read as Record<keyof typeof conversationReads, unknown[]>)
+    await client.close()
+  })
+
+  test('on SQLite', () => {
+    const client = new Database(':memory:')
+    for (const statement of [
+      ...statementsUpTo('sqlite', 14),
+      ...beforeConversations(sqliteTime, '1', '0'),
+      ...statementsUpTo('sqlite', 15).slice(statementsUpTo('sqlite', 14).length),
+    ])
+      client.run(statement)
+    const read: Record<string, unknown[]> = {}
+    for (const [name, sql] of Object.entries(conversationReads))
+      read[name] = client.query(sql).all()
+    expectConversations(read as Record<keyof typeof conversationReads, unknown[]>)
+    client.close()
+  })
+})

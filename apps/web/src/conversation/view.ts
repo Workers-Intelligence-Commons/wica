@@ -21,7 +21,7 @@ export type Entry =
     }
   /**
    * What Wica put in the conversation other than the person's words: a wake-up by a timer, a
-   * webhook or a server, or the loose thread the agent was made from.
+   * webhook or a server, or the instructions of an agent given the conversation.
    */
   | { readonly type: 'wake'; readonly key: string; readonly text: string }
   | {
@@ -176,7 +176,7 @@ function entryOf(
     case 'agent_message':
       return { type: 'agent', key, from: item.agent, text: textOf(item.parts) }
     case 'context':
-      // A deferred context, such as the loose thread an agent was made from, waits for the next
+      // A deferred context, such as the instructions of an agent given the conversation, waits for the next
       // model call, and the person sees it in place.
       return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null
     case 'text':

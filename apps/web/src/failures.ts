@@ -9,19 +9,21 @@ export function describe(failure: ClientFailure): string {
       return 'You are signed out. Sign in again.'
     case 'Forbidden':
       return 'You may not do this.'
-    case 'UnknownAgent':
-      return 'This agent does not exist, or is not yours.'
+    case 'UnknownConversation':
+      return 'This conversation does not exist, or is not yours.'
     case 'NotAnAgent':
-      return 'This is a loose thread: make it an agent first.'
+      return 'This conversation has no agent: give it one first.'
+    case 'HasAgent':
+      return 'This conversation already has an agent.'
+    case 'UnknownMessage':
+      return 'This message is no longer in the conversation.'
     case 'AgentStopped':
-      return 'This agent is stopped. Start it again first.'
+      return 'This conversation is stopped. Start it again first.'
     case 'InvalidTimer':
     case 'InvalidLimit':
       return failure.reason ?? 'Wica refused this value.'
     case 'NotAMember':
       return 'You are not a member of this organization.'
-    case 'AlreadyPromoted':
-      return 'This loose thread is already an agent.'
     case 'NotOffered':
       return failure.reason ?? 'This server does not offer this.'
     case 'OutdatedVersion':

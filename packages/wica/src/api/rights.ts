@@ -1,7 +1,7 @@
 import type { Principal } from '../auth/port.ts'
 import { type Authorization, ownerIdOf } from '../authz/port.ts'
 import { conversationStream, indexStream } from '@workers-intelligence-commons/wica-client/protocol'
-import { agentResource, type Agents, seeing } from '../agents/port.ts'
+import { type Agents, conversationResource } from '../agents/port.ts'
 import { fail, ok } from '../result.ts'
 import type { StreamRights } from '../sync/port.ts'
 
@@ -9,7 +9,7 @@ const CONVERSATION = conversationStream('')
 
 /**
  * Who reads which stream, as the authorization decides: the index of a person, by whoever may see
- * that person's agents, and the conversation of an agent or a loose thread, by whoever may see it.
+ * that person's conversations, and a conversation, with an agent or none, by whoever may see it.
  * Any other stream is read by no one.
  */
 export function agentStreamRights(
@@ -20,7 +20,10 @@ export function agentStreamRights(
     async canRead(viewer, stream) {
       const owner = ownerIdOf(viewer)
       if (stream === indexStream(owner)) {
-        const allowed = await authorization.may(viewer, 'agent.see', { kind: 'person', id: owner })
+        const allowed = await authorization.may(viewer, 'conversation.see', {
+          kind: 'person',
+          id: owner,
+        })
         return allowed.ok
           ? allowed
           : fail({ _tag: 'RightsUnavailable', cause: allowed.failure.cause })
@@ -32,9 +35,13 @@ export function agentStreamRights(
           _tag: 'RightsUnavailable',
           cause: 'cause' in found.failure ? found.failure.cause : found.failure,
         })
-      const agent = found.value
-      if (agent === null) return ok(false)
-      const allowed = await authorization.may(viewer, seeing(agent), agentResource(agent))
+      const conversation = found.value
+      if (conversation === null) return ok(false)
+      const allowed = await authorization.may(
+        viewer,
+        'conversation.see',
+        conversationResource(conversation),
+      )
       return allowed.ok
         ? allowed
         : fail({ _tag: 'RightsUnavailable', cause: allowed.failure.cause })

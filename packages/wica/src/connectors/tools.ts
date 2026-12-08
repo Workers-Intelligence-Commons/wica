@@ -17,7 +17,7 @@ import {
 } from '@workers-intelligence-commons/harness'
 import { connectMcp, type McpTools } from '@workers-intelligence-commons/harness/mcp'
 import { Effect } from 'effect'
-import type { Agent } from '../agents/port.ts'
+import type { Conversation } from '../agents/port.ts'
 import { asAgent, type Authorization } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import { SecretUseError, type Secrets } from '../secrets/port.ts'
@@ -77,7 +77,7 @@ export type ConnectorToolsDeps = {
 /** The Connectors of every agent of a process, and a way to close their connections. */
 export type ConnectorTools = {
   /** The tools of `agent`'s Connectors, listed and run only while its person may use them. */
-  readonly forAgent: (agent: Agent) => ToolsPort
+  readonly forAgent: (agent: Conversation) => ToolsPort
   readonly close: () => Promise<void>
 }
 
@@ -193,7 +193,7 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     return watched as typeof fetch
   }
 
-  function openClient(agent: Agent, connector: Connector): Promise<McpTools> {
+  function openClient(agent: Conversation, connector: Connector): Promise<McpTools> {
     const notify = (method: string, params: unknown) => {
       if (HOUSEKEEPING.has(method)) return
       const body = JSON.stringify({ method, ...(params === undefined ? {} : { params }) })
@@ -220,7 +220,7 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   }
 
   /** The Connectors `agent` may use, one per name. */
-  async function usable(agent: Agent): Promise<readonly Connector[]> {
+  async function usable(agent: Conversation): Promise<readonly Connector[]> {
     const organizations = await deps.organizationsOf(agent.owner)
     if (!organizations.ok) throw new Error("the person's organizations could not be read")
     const audience: Audience = { personId: agent.owner, organizationIds: organizations.value }
@@ -242,7 +242,7 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   }
 
   /** The client of each usable Connector, opened or reopened as needed; the others are closed. */
-  async function clients(agent: Agent): Promise<readonly [Connector, McpTools][]> {
+  async function clients(agent: Conversation): Promise<readonly [Connector, McpTools][]> {
     const connectors = await usable(agent)
     const kept = new Set<string>()
     const now = deps.now().getTime()

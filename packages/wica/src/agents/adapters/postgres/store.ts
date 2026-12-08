@@ -2,14 +2,14 @@ import { and, asc, desc, eq, isNull, lte, or, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
-import type { Agent, AgentStore, StorageUnavailable, Wake } from '../../port.ts'
+import type { AgentStore, Conversation, StorageUnavailable, Wake } from '../../port.ts'
 import {
   changedColumns,
   encodeWake,
-  indexChange,
+  indexChanges,
   likePattern,
-  newAgentRow,
-  toAgent,
+  newConversationRow,
+  toConversation,
   toHeld,
   toQuestion,
   toQueuedWake,
@@ -28,7 +28,7 @@ import {
   agentLineageResults,
   agentPersonSettings,
   agentQueue,
-  agents,
+  conversations,
   agentTimers,
 } from './schema.ts'
 
@@ -36,24 +36,26 @@ const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as con
 
 type Tx = PostgresDatabase
 
-const agentColumns = {
-  id: agents.id,
-  owner: agents.owner,
-  organizationId: agents.organizationId,
-  kind: agents.kind,
-  parentId: agents.parentId,
-  name: agents.name,
-  instructions: agents.instructions,
-  model: agents.model,
-  toolMode: agents.toolMode,
-  stopped: agents.stopped,
-  webhookToken: agents.webhookToken,
-  promotedTo: agents.promotedTo,
-  createdAt: agents.createdAt,
+/** The columns that hold the conversation itself, without its queue, claim and memory. */
+const rowColumns = {
+  id: conversations.id,
+  owner: conversations.owner,
+  organizationId: conversations.organizationId,
+  agent: conversations.agent,
+  parentId: conversations.parentId,
+  title: conversations.title,
+  instructions: conversations.instructions,
+  model: conversations.model,
+  toolMode: conversations.toolMode,
+  stopped: conversations.stopped,
+  webhookToken: conversations.webhookToken,
+  branchedFrom: conversations.branchedFrom,
+  branchedAt: conversations.branchedAt,
+  createdAt: conversations.createdAt,
 }
 
-const agentRow = async (tx: Tx, id: string) => {
-  const [row] = await tx.select(agentColumns).from(agents).where(eq(agents.id, id))
+const conversationRow = async (tx: Tx, id: string) => {
+  const [row] = await tx.select(rowColumns).from(conversations).where(eq(conversations.id, id))
   return row
 }
 
@@ -66,13 +68,13 @@ async function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
       .where(and(eq(agentQueue.agentId, agentId), eq(agentQueue.key, wake.key)))
     if (existing) return toQueuedWake(existing)
   }
-  // The update locks the agent's row, so wake-ups of one agent are numbered one after another.
+  // The update locks the conversation's row, so its wake-ups are numbered one after another.
   const [counter] = await tx
-    .update(agents)
-    .set({ queueSeq: sql`${agents.queueSeq} + 1` })
-    .where(eq(agents.id, agentId))
-    .returning({ seq: agents.queueSeq })
-  if (counter === undefined) throw new Error(`no agent ${agentId}`)
+    .update(conversations)
+    .set({ queueSeq: sql`${conversations.queueSeq} + 1` })
+    .where(eq(conversations.id, agentId))
+    .returning({ seq: conversations.queueSeq })
+  if (counter === undefined) throw new Error(`no conversation ${agentId}`)
   const row = {
     agentId,
     seq: counter.seq,
@@ -85,9 +87,9 @@ async function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
 }
 
 /**
- * The agents' storage on Postgres. A change to an agent and its change to the index stream commit
- * in one transaction. `changed` wakes the readers of the streams a transaction changed, once it
- * committed, so that they find the change.
+ * The conversations' storage on Postgres. A change to a conversation and its change to the index
+ * stream commit in one transaction. `changed` wakes the readers of the streams a transaction
+ * changed, once it committed, so that they find the change.
  */
 export function postgresAgentStore(
   db: PostgresDatabase,
@@ -124,18 +126,17 @@ export function postgresAgentStore(
   }
 
   return {
-    async createAgent(agent) {
+    async createConversation(conversation) {
       return withIndex(async (tx, index) => {
-        await tx.insert(agents).values(newAgentRow(agent))
-        const entry = indexChange(agent)
-        if (entry) await index(entry.stream, entry.change)
-        return agent
+        await tx.insert(conversations).values(newConversationRow(conversation))
+        for (const entry of indexChanges(conversation)) await index(entry.stream, entry.change)
+        return conversation
       })
     },
-    async agent(id) {
+    async conversation(id) {
       try {
-        const row = await agentRow(db, id)
-        return ok(row ? toAgent(row) : null)
+        const row = await conversationRow(db, id)
+        return ok(row ? toConversation(row) : null)
       } catch (cause) {
         return unavailable(cause)
       }
@@ -143,11 +144,11 @@ export function postgresAgentStore(
     async agentsOf(owner, kind) {
       try {
         const rows = await db
-          .select(agentColumns)
-          .from(agents)
-          .where(and(eq(agents.owner, owner), eq(agents.kind, kind)))
-          .orderBy(asc(agents.createdAt), asc(agents.id))
-        return ok(rows.map(toAgent))
+          .select(rowColumns)
+          .from(conversations)
+          .where(and(eq(conversations.owner, owner), eq(conversations.agent, kind)))
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
+        return ok(rows.map(toConversation))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -155,68 +156,76 @@ export function postgresAgentStore(
     async childrenOf(parentId) {
       try {
         const rows = await db
-          .select(agentColumns)
-          .from(agents)
-          .where(eq(agents.parentId, parentId))
-          .orderBy(asc(agents.createdAt), asc(agents.id))
-
-        return ok(rows.map(toAgent))
+          .select(rowColumns)
+          .from(conversations)
+          .where(eq(conversations.parentId, parentId))
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
+        return ok(rows.map(toConversation))
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async updateAgent(id, change) {
+    async updateConversation(id, change) {
       const result = await withIndex(async (tx, index) => {
-        const row = await agentRow(tx, id)
+        const row = await conversationRow(tx, id)
         if (row === undefined) return null
         const columns = changedColumns(change)
         if (Object.keys(columns).length > 0) {
-          await tx.update(agents).set(columns).where(eq(agents.id, id))
+          await tx.update(conversations).set(columns).where(eq(conversations.id, id))
         }
-        const after = { ...toAgent(row), ...columns } as Agent
-        const entry = indexChange(after)
-        if (entry) await index(entry.stream, entry.change)
+        const after: Conversation = { ...toConversation(row), ...columns }
+        for (const entry of indexChanges(after)) await index(entry.stream, entry.change)
         return after
       })
       if (!result.ok) return result
-      return result.value === null ? fail({ _tag: 'UnknownAgent', agentId: id }) : ok(result.value)
+      return result.value === null
+        ? fail({ _tag: 'UnknownConversation', conversationId: id })
+        : ok(result.value)
     },
-    async claimPromotion(threadId, agentId) {
-      try {
-        const claimed = await db
-          .update(agents)
-          .set({ promotedTo: agentId })
-          .where(and(eq(agents.id, threadId), isNull(agents.promotedTo)))
-          .returning({ id: agents.id })
-        return ok(claimed.length > 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+    async giveAgent(id, agent) {
+      const result = await withIndex(async (tx, index) => {
+        // The update takes the row only while it has no agent, so two requests give it one agent.
+        const [given] = await tx
+          .update(conversations)
+          .set({ ...agent, agent: 'agent' })
+          .where(and(eq(conversations.id, id), isNull(conversations.agent)))
+          .returning({ id: conversations.id })
+        const row = await conversationRow(tx, id)
+        if (row === undefined) return 'unknown' as const
+        if (given === undefined) return null
+        const after = toConversation(row)
+        const before: Conversation = { ...after, agent: null }
+        for (const entry of indexChanges(after, before)) await index(entry.stream, entry.change)
+        return after
+      })
+      if (!result.ok) return result
+      return result.value === 'unknown'
+        ? fail({ _tag: 'UnknownConversation', conversationId: id })
+        : ok(result.value)
     },
     async agentByWebhook(token) {
       try {
         const [row] = await db
-          .select(agentColumns)
-          .from(agents)
-          .where(eq(agents.webhookToken, token))
-        return ok(row ? toAgent(row) : null)
+          .select(rowColumns)
+          .from(conversations)
+          .where(eq(conversations.webhookToken, token))
+        return ok(row ? toConversation(row) : null)
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async searchThreads(owner, query, limit) {
+    async searchConversations(owner, query, limit) {
       try {
         const words = titleWords(query).map(
-          (w) => sql`lower(${agents.name}) like ${likePattern(w)} escape '\\'`,
+          (w) => sql`lower(${conversations.title}) like ${likePattern(w)} escape '\\'`,
         )
         const rows = await db
-          .select(agentColumns)
-          .from(agents)
-          .where(and(eq(agents.owner, owner), eq(agents.kind, 'thread'), ...words))
-          .orderBy(desc(agents.createdAt), asc(agents.id))
+          .select(rowColumns)
+          .from(conversations)
+          .where(and(eq(conversations.owner, owner), isNull(conversations.agent), ...words))
+          .orderBy(desc(conversations.createdAt), asc(conversations.id))
           .limit(limit)
-
-        return ok(rows.map(toAgent))
+        return ok(rows.map(toConversation))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -225,9 +234,9 @@ export function postgresAgentStore(
     async memory(agentId) {
       try {
         const [row] = await db
-          .select({ memory: agents.memory })
-          .from(agents)
-          .where(eq(agents.id, agentId))
+          .select({ memory: conversations.memory })
+          .from(conversations)
+          .where(eq(conversations.id, agentId))
         return ok(row?.memory ?? '')
       } catch (cause) {
         return unavailable(cause)
@@ -235,7 +244,7 @@ export function postgresAgentStore(
     },
     async setMemory(agentId, text) {
       try {
-        await db.update(agents).set({ memory: text }).where(eq(agents.id, agentId))
+        await db.update(conversations).set({ memory: text }).where(eq(conversations.id, agentId))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -289,25 +298,25 @@ export function postgresAgentStore(
     async claim(agentId, holder, now, until) {
       try {
         const [row] = await db
-          .update(agents)
+          .update(conversations)
           .set({ claimHolder: holder, claimUntil: until })
           .where(
             and(
-              eq(agents.id, agentId),
+              eq(conversations.id, agentId),
               or(
-                isNull(agents.claimHolder),
-                eq(agents.claimHolder, holder),
-                lte(agents.claimUntil, now),
+                isNull(conversations.claimHolder),
+                eq(conversations.claimHolder, holder),
+                lte(conversations.claimUntil, now),
               ),
             ),
           )
-          .returning({ id: agents.id })
+          .returning({ id: conversations.id })
 
         if (row !== undefined) return ok(undefined)
         const [current] = await db
-          .select({ holder: agents.claimHolder })
-          .from(agents)
-          .where(eq(agents.id, agentId))
+          .select({ holder: conversations.claimHolder })
+          .from(conversations)
+          .where(eq(conversations.id, agentId))
 
         if (current === undefined) return unavailable(`no agent ${agentId}`)
         return fail({ _tag: 'ClaimTaken', holder: current.holder ?? '' })
@@ -318,9 +327,9 @@ export function postgresAgentStore(
     async release(agentId, holder) {
       try {
         await db
-          .update(agents)
+          .update(conversations)
           .set({ claimHolder: null, claimUntil: null })
-          .where(and(eq(agents.id, agentId), eq(agents.claimHolder, holder)))
+          .where(and(eq(conversations.id, agentId), eq(conversations.claimHolder, holder)))
 
         return ok(undefined)
       } catch (cause) {
@@ -329,7 +338,10 @@ export function postgresAgentStore(
     },
     async requestStop(agentId) {
       try {
-        await db.update(agents).set({ stopRequested: true }).where(eq(agents.id, agentId))
+        await db
+          .update(conversations)
+          .set({ stopRequested: true })
+          .where(eq(conversations.id, agentId))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -338,10 +350,10 @@ export function postgresAgentStore(
     async takeStop(agentId) {
       try {
         const [row] = await db
-          .update(agents)
+          .update(conversations)
           .set({ stopRequested: false })
-          .where(and(eq(agents.id, agentId), eq(agents.stopRequested, true)))
-          .returning({ id: agents.id })
+          .where(and(eq(conversations.id, agentId), eq(conversations.stopRequested, true)))
+          .returning({ id: conversations.id })
 
         return ok(row !== undefined)
       } catch (cause) {

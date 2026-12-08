@@ -1,8 +1,8 @@
-// A loose thread: a small question outside any agent (ADR 0014). Wica keeps loose threads
-// without listing them, so this page starts a new one, shows one by its address, and turns it into
-// an agent whose conversation starts with the thread.
+// A conversation without agent: a small question outside any agent (ADR 0023). This page starts
+// a new one, shows one by its address, and gives it an agent, which takes it as its own. The
+// interface that lists them comes with the interface's rework.
 
-import type { AgentView } from '@workers-intelligence-commons/wica-client'
+import type { ConversationView } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
@@ -35,7 +35,7 @@ function StartThread() {
   const start = () => {
     if (busy || !title.trim()) return
     setBusy(true)
-    void client.startThread(title.trim()).then((started) => {
+    void client.startConversation(title.trim()).then((started) => {
       setBusy(false)
       if (started.ok) navigate({ page: 'thread', threadId: started.value.id }, { replace: true })
       else setFailure(describe(started.failure))
@@ -46,7 +46,7 @@ function StartThread() {
       <TopBar title="A quick question" />
       <PageBody>
         <P>
-          A loose thread belongs to no agent: it starts empty, with no memory and no timer. Your
+          This conversation belongs to no agent: it starts empty, with no memory and no timer. Your
           agents can find it by its title later.
         </P>
         <TextInput
@@ -60,7 +60,7 @@ function StartThread() {
         <Failure>{failure}</Failure>
         <Row>
           <Button variant="primary" disabled={busy || !title.trim()} onClick={start}>
-            Start the thread
+            Start the conversation
           </Button>
         </Row>
       </PageBody>
@@ -70,12 +70,12 @@ function StartThread() {
 
 function OpenThread(props: { readonly threadId: string }) {
   const client = useWicaClient()
-  const [thread, setThread] = useState<AgentView | null>(null)
+  const [thread, setThread] = useState<ConversationView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [promoting, setPromoting] = useState(false)
   useEffect(() => {
     let current = true
-    void client.agent(props.threadId).then((found) => {
+    void client.conversationInfo(props.threadId).then((found) => {
       if (!current) return
       if (found.ok) setThread(found.value)
       else setFailure(describe(found.failure))
@@ -93,14 +93,14 @@ function OpenThread(props: { readonly threadId: string }) {
         </PageBody>
       </Page>
     )
-  if (thread === null) return <Skeleton lines={6} label="Loading the thread" />
-  if (thread.promotedTo !== null)
+  if (thread === null) return <Skeleton lines={6} label="Loading the conversation" />
+  if (thread.agent !== null)
     return (
       <Page>
         <PageBody>
           <P>
-            This thread became an agent.{' '}
-            <Link to={{ page: 'agent', agentId: thread.promotedTo }}>Go to the agent</Link>.
+            This conversation has an agent.{' '}
+            <Link to={{ page: 'agent', agentId: thread.id }}>Go to the agent</Link>.
           </P>
         </PageBody>
       </Page>
@@ -108,18 +108,18 @@ function OpenThread(props: { readonly threadId: string }) {
 
   return (
     <Page>
-      <TopBar title={thread.name}>
-        <Aside>loose thread</Aside>
+      <TopBar title={thread.title}>
+        <Aside>without agent</Aside>
         <Spacer />
         <Button variant="ink" onClick={() => setPromoting(true)}>
-          Make it an agent
+          Give it an agent
         </Button>
       </TopBar>
       <Conversation agentId={thread.id} />
       <NewAgent
         open={promoting}
         fromThread={thread.id}
-        defaultName={thread.name}
+        defaultName={thread.title}
         onClose={() => setPromoting(false)}
         onCreated={(agentId) => navigate({ page: 'agent', agentId }, { replace: true })}
       />

@@ -13,8 +13,8 @@ import { sqliteJournal } from './adapters/sqlite/journal.ts'
 import { sqliteAgentStore } from './adapters/sqlite/store.ts'
 import { webPushChannel } from './adapters/web-push/channel.ts'
 import type {
-  Agent,
   AgentStore,
+  Conversation,
   ChannelTarget,
   Embeddings,
   Notification,
@@ -33,19 +33,19 @@ type Opened<T> = { value: T; log: SyncLog; close: () => Promise<void> }
 
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 5, 10, minutes))
 
-const agent = (overrides: Partial<Agent> = {}): Agent => ({
+const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   id: 'a1',
   owner: 'ada',
   organizationId: null,
-  kind: 'agent',
+  agent: 'agent',
   parentId: null,
-  name: 'Paperwork',
+  title: 'Paperwork',
   instructions: 'Keep the papers in order.',
   model: null,
   toolMode: 'fixed',
   stopped: false,
   webhookToken: null,
-  promotedTo: null,
+  branchedFrom: null,
   createdAt: at(0),
   ...overrides,
 })
@@ -89,31 +89,54 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
 
   for (const [name, open] of Object.entries(adapters)) {
     describe(`AgentStore on ${name}`, () => {
-      test('keeps agents, lists them by kind and finds sub-agents under their parent', async () => {
+      test('keeps conversations, lists agents by kind and finds sub-agents under their parent', async () => {
         const { value: store, close } = await open()
-        value(await store.createAgent(agent()))
-        value(await store.createAgent(agent({ id: 'a2', createdAt: at(1) })))
-        value(await store.createAgent(agent({ id: 's1', kind: 'sub-agent', parentId: 'a1' })))
-        value(await store.createAgent(agent({ id: 'th', kind: 'thread', name: 'Tax question' })))
-        value(await store.createAgent(agent({ id: 'b1', owner: 'bob' })))
-        expect(value(await store.agent('a1'))).toEqual(agent())
-        expect(value(await store.agent('nobody'))).toBeNull()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(agent({ id: 'a2', createdAt: at(1) })))
+        value(
+          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
+        )
+        value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
+        value(await store.createConversation(agent({ id: 'b1', owner: 'bob' })))
+        expect(value(await store.conversation('a1'))).toEqual(agent())
+        expect(value(await store.conversation('c1'))).toEqual(
+          agent({ id: 'c1', agent: null, title: 'Tax' }),
+        )
+        expect(value(await store.conversation('nobody'))).toBeNull()
         expect(value(await store.agentsOf('ada', 'agent')).map((a) => a.id)).toEqual(['a1', 'a2'])
-        expect(value(await store.agentsOf('ada', 'thread')).map((a) => a.id)).toEqual(['th'])
+        expect(value(await store.agentsOf('ada', 'sub-agent')).map((a) => a.id)).toEqual(['s1'])
         expect(value(await store.childrenOf('a1')).map((a) => a.id)).toEqual(['s1'])
         await close()
       })
 
-      test('writes agents and sub-agents into the index stream, and never a loose thread', async () => {
+      test('keeps where a branch comes from', async () => {
+        const { value: store, close } = await open()
+        const branch = agent({
+          id: 'c2',
+          agent: null,
+          branchedFrom: { conversationId: 'a1', itemId: 'i3' },
+        })
+        value(await store.createConversation(branch))
+        expect(value(await store.conversation('c2'))).toEqual(branch)
+        await close()
+      })
+
+      test('writes every conversation into the index stream, by whether it has an agent', async () => {
         const { value: store, log, close } = await open()
-        value(await store.createAgent(agent()))
-        value(await store.createAgent(agent({ id: 's1', kind: 'sub-agent', parentId: 'a1' })))
-        value(await store.createAgent(agent({ id: 'th', kind: 'thread' })))
-        value(await store.updateAgent('a1', { name: 'Papers', webhookToken: 'secret' }))
-        value(await store.updateAgent('th', { name: 'Still a thread' }))
+        value(await store.createConversation(agent()))
+        value(
+          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
+        )
+        value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
+        value(await store.updateConversation('a1', { title: 'Papers', webhookToken: 'secret' }))
+        value(await store.updateConversation('c1', { title: 'Taxes' }))
         const snapshot = value(await log.snapshot(indexStream('ada')))
-        expect(snapshot.head).toBe(3)
-        expect(snapshot.entries.map((e) => e.key)).toEqual(['agent:a1', 'agent:s1'])
+        expect(snapshot.head).toBe(5)
+        expect(snapshot.entries.map((e) => e.key)).toEqual([
+          'agent:a1',
+          'agent:s1',
+          'conversation:c1',
+        ])
         expect(snapshot.entries[0]?.value).toEqual({
           id: 'a1',
           kind: 'agent',
@@ -123,6 +146,15 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
           organizationId: null,
           stopped: false,
           hasWebhook: true,
+          createdAt: at(0).toISOString(),
+        })
+        expect(snapshot.entries[2]?.value).toEqual({
+          id: 'c1',
+          title: 'Taxes',
+          model: null,
+          organizationId: null,
+          stopped: false,
+          branchedFrom: null,
           createdAt: at(0).toISOString(),
         })
         expect(JSON.stringify(snapshot.entries)).not.toContain('secret')
@@ -143,57 +175,70 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
           found.push(await Promise.race([read, late]))
         })
         holder.log = log
-        value(await store.createAgent(agent()))
-        value(await store.updateAgent('a1', { name: 'Papers' }))
+        value(await store.createConversation(agent()))
+        value(await store.updateConversation('a1', { title: 'Papers' }))
         expect(found).toEqual([1, 2])
         await close()
       })
 
-      test('marks a loose thread as promoted once', async () => {
-        const { value: store, close } = await open()
-        value(await store.createAgent(agent({ id: 'th', kind: 'thread' })))
+      test('gives a conversation without agent one agent, once', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
+        const given = {
+          title: 'Accountant',
+          instructions: 'Do the taxes.',
+          model: 'm',
+          toolMode: 'open' as const,
+          organizationId: null,
+        }
         const both = await Promise.all([
-          store.claimPromotion('th', 'a1'),
-          store.claimPromotion('th', 'a2'),
+          store.giveAgent('c1', given),
+          store.giveAgent('c1', { ...given, title: 'Other' }),
         ])
-        expect(both.map(value).toSorted()).toEqual([false, true])
-        const winner = both[0] && value(both[0]) ? 'a1' : 'a2'
-        expect(value(await store.agent('th'))?.promotedTo).toBe(winner)
-        expect(value(await store.claimPromotion('nobody', 'a3'))).toBe(false)
-        await close()
-      })
-
-      test('changes an agent, finds it by its webhook address, and refuses an unknown one', async () => {
-        const { value: store, close } = await open()
-        value(await store.createAgent(agent()))
-        const changed = value(
-          await store.updateAgent('a1', { stopped: true, webhookToken: 'tok', model: 'm' }),
-        )
-        expect(changed).toEqual(agent({ stopped: true, webhookToken: 'tok', model: 'm' }))
-        expect(value(await store.agentByWebhook('tok'))?.id).toBe('a1')
-        expect(value(await store.agentByWebhook('other'))).toBeNull()
-        expect(await store.updateAgent('nobody', { name: 'x' })).toEqual({
+        const answers = both.map(value)
+        expect(answers.filter((a) => a === null)).toHaveLength(1)
+        const winner = answers.find((a) => a !== null)
+        const expected = agent({ id: 'c1', ...given, title: winner?.title ?? '' })
+        expect(winner).toEqual(expected)
+        expect(value(await store.conversation('c1'))).toEqual(expected)
+        // Its index entry becomes the agent's.
+        const snapshot = value(await log.snapshot(indexStream('ada')))
+        expect(snapshot.entries.map((e) => e.key)).toEqual(['agent:c1'])
+        expect(value(await store.giveAgent('c1', given))).toBeNull()
+        expect(await store.giveAgent('nobody', given)).toEqual({
           ok: false,
-          failure: { _tag: 'UnknownAgent', agentId: 'nobody' },
+          failure: { _tag: 'UnknownConversation', conversationId: 'nobody' },
         })
         await close()
       })
 
-      test("searches the person's loose threads by every word of their title", async () => {
+      test('changes a conversation, finds an agent by its webhook address, and refuses an unknown one', async () => {
         const { value: store, close } = await open()
-        value(await store.createAgent(agent({ id: 't1', kind: 'thread', name: 'Tax form 2025' })))
-        value(
-          await store.createAgent(
-            agent({ id: 't2', kind: 'thread', name: 'tax refund', createdAt: at(2) }),
-          ),
+        value(await store.createConversation(agent()))
+        const changed = value(
+          await store.updateConversation('a1', { stopped: true, webhookToken: 'tok', model: 'm' }),
         )
-        value(await store.createAgent(agent({ id: 't3', kind: 'thread', name: '100% done_x' })))
-        value(await store.createAgent(agent({ id: 'a9', name: 'Tax agent' })))
-        value(
-          await store.createAgent(agent({ id: 'b1', owner: 'bob', kind: 'thread', name: 'tax' })),
-        )
+        expect(changed).toEqual(agent({ stopped: true, webhookToken: 'tok', model: 'm' }))
+        expect(value(await store.agentByWebhook('tok'))?.id).toBe('a1')
+        expect(value(await store.agentByWebhook('other'))).toBeNull()
+        expect(await store.updateConversation('nobody', { title: 'x' })).toEqual({
+          ok: false,
+          failure: { _tag: 'UnknownConversation', conversationId: 'nobody' },
+        })
+        await close()
+      })
+
+      test("searches the person's conversations without agent by every word of their title", async () => {
+        const { value: store, close } = await open()
+        const without = (id: string, title: string, more: Partial<Conversation> = {}) =>
+          store.createConversation(agent({ id, agent: null, title, ...more }))
+        value(await without('t1', 'Tax form 2025'))
+        value(await without('t2', 'tax refund', { createdAt: at(2) }))
+        value(await without('t3', '100% done_x'))
+        value(await store.createConversation(agent({ id: 'a9', title: 'Tax agent' })))
+        value(await without('b1', 'tax', { owner: 'bob' }))
         const ids = async (query: string) =>
-          value(await store.searchThreads('ada', query, 10)).map((t) => t.id)
+          value(await store.searchConversations('ada', query, 10)).map((t) => t.id)
         expect(await ids('TAX')).toEqual(['t2', 't1'])
         expect(await ids('tax form')).toEqual(['t1'])
         expect(await ids('%')).toEqual(['t3'])
@@ -204,7 +249,7 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
 
       test('keeps a pinned memory, empty at first', async () => {
         const { value: store, close } = await open()
-        value(await store.createAgent(agent()))
+        value(await store.createConversation(agent()))
         expect(value(await store.memory('a1'))).toBe('')
         value(await store.setMemory('a1', 'The accountant is Zoé.'))
         expect(value(await store.memory('a1'))).toBe('The accountant is Zoé.')
@@ -213,8 +258,8 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
 
       test('queues wake-ups in order, once per key, and removes them', async () => {
         const { value: store, close } = await open()
-        value(await store.createAgent(agent()))
-        value(await store.createAgent(agent({ id: 'a2' })))
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(agent({ id: 'a2' })))
         const first = value(await store.enqueue('a1', message('one', 'k1'), at(1)))
         const second = value(await store.enqueue('a1', message('two'), at(2)))
         const again = value(await store.enqueue('a1', message('one again', 'k1'), at(3)))
@@ -240,7 +285,7 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
 
       test('gives the claim on an agent to one holder until it expires or is released', async () => {
         const { value: store, close } = await open()
-        value(await store.createAgent(agent()))
+        value(await store.createConversation(agent()))
         expect(await store.claim('a1', 'p1', at(0), at(10))).toEqual({ ok: true, value: undefined })
         expect(await store.claim('a1', 'p2', at(5), at(15))).toEqual({
           ok: false,
@@ -257,7 +302,7 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
 
       test('reads a stop request once', async () => {
         const { value: store, close } = await open()
-        value(await store.createAgent(agent()))
+        value(await store.createConversation(agent()))
         expect(value(await store.takeStop('a1'))).toBe(false)
         value(await store.requestStop('a1'))
         expect(value(await store.takeStop('a1'))).toBe(true)
@@ -267,7 +312,7 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
 
       test('keeps timers, finds the due ones, and fires each one once', async () => {
         const { value: store, close } = await open()
-        value(await store.createAgent(agent()))
+        value(await store.createConversation(agent()))
         expect(value(await store.nextTimerAt())).toBeNull()
         value(await store.setTimer(timer()))
         value(await store.setTimer(timer({ id: 't2', nextAt: at(10), everyMs: 3_600_000 })))
@@ -381,7 +426,7 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { value: store, close } = await open()
         await close()
-        const result = await store.agent('a1')
+        const result = await store.conversation('a1')
         expect(result.ok ? undefined : result.failure._tag).toBe('StorageUnavailable')
       })
     })

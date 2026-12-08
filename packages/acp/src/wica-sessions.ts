@@ -1,5 +1,5 @@
-// The editor's sessions over a server (ADR 0017): each session is a view on the conversation of one
-// agent or one loose thread, which Wica runs. An input becomes Wica's matching action, and
+// The editor's sessions over a server (ADR 0017): each session is a view on one conversation, of
+// an agent or without one, which Wica runs. An input becomes Wica's matching action, and
 // the events are read back from the conversation's stream until the conversation waits for the
 // editor or for nothing.
 
@@ -37,7 +37,7 @@ export type WicaSessionsOptions = {
   readonly record: SessionRecord
   /** A new session's identifier. */
   readonly newId: () => string
-  /** The title of the loose thread a new session opens, from the editor's working folder. */
+  /** The title of the conversation a new session opens, from the editor's working folder. */
   readonly title: (cwd: string) => string
   /** How long the conversation's stream may take to open before an input fails. */
   readonly followWithinMs: number
@@ -134,19 +134,22 @@ type Queue = ReturnType<typeof eventQueue>
 
 export function wicaSessions(options: WicaSessionsOptions): {
   readonly sessions: AcpSessions
-  /** Opens a session for the editor's working folder; its thread starts with its first input. */
+  /**
+   * Opens a session for the editor's working folder; its conversation starts with its first
+   * input.
+   */
   readonly newSession: (session: { cwd: string }) => string
 } {
   const { client, record } = options
-  /** Sessions opened in this run whose thread Wica has not started yet. */
+  /** Sessions opened in this run whose conversation Wica has not started yet. */
   const opening = new Map<string, { cwd: string; agentId?: Promise<string | ClientFailure> }>()
 
-  /** The Wica conversation behind a session: its own thread, or an agent the editor names. */
+  /** The Wica conversation behind a session: its own, or an agent's the editor names. */
   async function agentOf(sessionId: string): Promise<string | ClientFailure> {
     const pending = opening.get(sessionId)
     if (pending === undefined) return (await record.get(sessionId)) ?? sessionId
     pending.agentId ??= (async () => {
-      const started = await client.startThread(options.title(pending.cwd))
+      const started = await client.startConversation(options.title(pending.cwd))
       if (!started.ok) return started.failure
       await record.set(sessionId, started.value.id)
       return started.value.id
@@ -323,7 +326,7 @@ export function wicaSessions(options: WicaSessionsOptions): {
         const found = await items(agentId)
         if (Array.isArray(found)) return replay(found)
         // A conversation the person cannot reach is, for the editor, a session that does not exist.
-        if (found._tag === 'UnknownAgent' || found._tag === 'Forbidden') return replay([])
+        if (found._tag === 'UnknownConversation' || found._tag === 'Forbidden') return replay([])
         return new JournalFailed({ message: `Wica refused: ${describe(found)}` })
       },
     },

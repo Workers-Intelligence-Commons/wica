@@ -4,7 +4,7 @@
 import type { Input, InputBody } from '@workers-intelligence-commons/harness'
 import { LineageFailed, type PromiseLineage } from '@workers-intelligence-commons/lineage'
 import type { Result } from '../result.ts'
-import type { Agent, AgentStore, Wake } from './port.ts'
+import type { Conversation, AgentStore, Wake } from './port.ts'
 
 export type LineageDeps = {
   readonly store: AgentStore
@@ -18,7 +18,7 @@ export type LineageDeps = {
   /** Messages between agents one tree may send. */
   readonly budget: number
   /** Instructions of a sub-agent, after its parent's task. */
-  readonly instructions: (parent: Agent) => string
+  readonly instructions: (parent: Conversation) => string
 }
 
 /** The identifier lineage gives the child a `create_child` call creates, by default. */
@@ -30,8 +30,8 @@ async function value<A>(result: Promise<Result<A, { readonly _tag: string }>>): 
   return r.value
 }
 
-async function known(store: AgentStore, id: string): Promise<Agent> {
-  const agent = await value(store.agent(id))
+async function known(store: AgentStore, id: string): Promise<Conversation> {
+  const agent = await value(store.conversation(id))
   if (agent === null) throw new LineageFailed({ message: `there is no conversation ${id}` })
   return agent
 }
@@ -55,29 +55,29 @@ export function agentLineage(deps: LineageDeps): PromiseLineage {
   const { store } = deps
   return {
     async create({ id, parent, name, at }) {
-      const existing = await value(store.agent(id))
+      const existing = await value(store.conversation(id))
       if (existing !== null) return
       const parentAgent = await known(store, parent)
       await value(
-        store.createAgent({
+        store.createConversation({
           id,
           owner: parentAgent.owner,
           organizationId: parentAgent.organizationId,
-          kind: 'sub-agent',
+          agent: 'sub-agent',
           parentId: parent,
-          name,
+          title: name,
           instructions: deps.instructions(parentAgent),
           model: parentAgent.model,
           toolMode: parentAgent.toolMode,
           stopped: false,
           webhookToken: null,
-          promotedTo: null,
+          branchedFrom: null,
           createdAt: new Date(at),
         }),
       )
     },
     async parentOf(id) {
-      const agent = await value(store.agent(id))
+      const agent = await value(store.conversation(id))
       return agent?.parentId ?? null
     },
     async childrenOf(id) {
@@ -88,14 +88,14 @@ export function agentLineage(deps: LineageDeps): PromiseLineage {
       // A sub-agent ends with its task: once the outcome of the call that created it reaches its
       // parent, it takes no more input.
       if (input.type === 'tool_outcome') {
-        const child = await value(store.agent(childIdOf(id, input.callId)))
-        if (child?.kind === 'sub-agent' && child.parentId === id && !child.stopped) {
-          await value(store.updateAgent(child.id, { stopped: true }))
+        const child = await value(store.conversation(childIdOf(id, input.callId)))
+        if (child?.agent === 'sub-agent' && child.parentId === id && !child.stopped) {
+          await value(store.updateConversation(child.id, { stopped: true }))
         }
       }
     },
     async stop(id) {
-      await value(store.updateAgent(id, { stopped: true }))
+      await value(store.updateConversation(id, { stopped: true }))
       await deps.interrupt(id)
     },
     async budgetLeft(tree) {

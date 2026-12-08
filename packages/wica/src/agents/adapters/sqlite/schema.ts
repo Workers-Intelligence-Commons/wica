@@ -3,33 +3,40 @@ import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'driz
 const at = (name: string) => integer(name, { mode: 'timestamp_ms' })
 const boolean = (name: string) => integer(name, { mode: 'boolean' })
 
-export const agents = sqliteTable(
-  'agents',
+/**
+ * Conversations, with an agent or none (ADR 0023). An agent and its conversation share one row, so
+ * each agent has exactly one conversation.
+ */
+export const conversations = sqliteTable(
+  'conversations',
   {
     id: text('id').primaryKey(),
     owner: text('owner').notNull(),
     organizationId: text('organization_id'),
-    kind: text('kind').notNull(),
+    /** `agent` or `sub-agent`; `null` for a conversation without agent. */
+    agent: text('agent'),
     parentId: text('parent_id'),
-    name: text('name').notNull(),
+    title: text('title').notNull(),
     instructions: text('instructions').notNull(),
     model: text('model'),
     toolMode: text('tool_mode').notNull(),
     stopped: boolean('stopped').notNull(),
     webhookToken: text('webhook_token'),
-    promotedTo: text('promoted_to'),
+    /** For a branch, the conversation it was made from and the message whose edit made it. */
+    branchedFrom: text('branched_from'),
+    branchedAt: text('branched_at'),
     createdAt: at('created_at').notNull(),
     memory: text('memory').notNull(),
-    /** The last number given to a wake-up of the agent's queue. */
+    /** The last number given to a wake-up of the conversation's queue. */
     queueSeq: integer('queue_seq').notNull(),
     claimHolder: text('claim_holder'),
     claimUntil: at('claim_until'),
     stopRequested: boolean('stop_requested').notNull(),
   },
   (t) => [
-    index('agents_owner_kind').on(t.owner, t.kind),
-    index('agents_parent').on(t.parentId),
-    uniqueIndex('agents_webhook_token').on(t.webhookToken),
+    index('conversations_owner_agent').on(t.owner, t.agent),
+    index('conversations_parent').on(t.parentId),
+    uniqueIndex('conversations_webhook_token').on(t.webhookToken),
   ],
 )
 

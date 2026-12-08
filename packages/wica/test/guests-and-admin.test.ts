@@ -37,15 +37,18 @@ afterAll(async () => {
 })
 
 describe('a guest', () => {
-  test("talks in its own loose threads on the instance's model, up to its daily count", async () => {
+  test("talks in its own conversations on the instance's model, up to its daily count", async () => {
     const asGuest = await newGuest()
-    const started = await asGuest('/api/threads', { method: 'POST', ...json({ title: 'Hi' }) })
+    const started = await asGuest('/api/conversations', {
+      method: 'POST',
+      ...json({ title: 'Hi' }),
+    })
     expect(started.status).toBe(201)
     const thread = (await started.json()) as { id: string; model: string | null }
-    // The thread names no model of its own: it calls the instance's.
+    // The conversation names no model of its own: it calls the instance's.
     expect(thread.model).toBeNull()
     const send = (text: string) =>
-      asGuest(`/api/agents/${thread.id}/messages`, {
+      asGuest(`/api/conversations/${thread.id}/messages`, {
         method: 'POST',
         ...json({ parts: [{ type: 'text', text }] }),
       })
@@ -57,14 +60,23 @@ describe('a guest', () => {
     expect(
       (await asGuest(`/api/streams/${encodeURIComponent(`conversation:${thread.id}`)}`)).status,
     ).toBe(200)
+    // Its own index lists its conversations.
+    const session = (await (await asGuest('/auth/session')).json()) as {
+      principal: { guestId: string }
+    }
+    const index = await asGuest(
+      `/api/streams/${encodeURIComponent(indexStream(`guest:${session.principal.guestId}`))}`,
+    )
+    expect(index.status).toBe(200)
+    expect(JSON.stringify(await index.json())).toContain(`conversation:${thread.id}`)
     await wica.settle()
   })
 
-  test('has no agent, no promotion, no settings, and nothing of anyone else', async () => {
+  test('has no agent, no settings, and nothing of anyone else', async () => {
     const asGuest = await newGuest()
     const other = await newGuest()
     const thread = (await (
-      await asGuest('/api/threads', { method: 'POST', ...json({ title: 'Mine' }) })
+      await asGuest('/api/conversations', { method: 'POST', ...json({ title: 'Mine' }) })
     ).json()) as { id: string }
     const agent = (await (
       await asPerson('/api/agents', { method: 'POST', ...json({ name: 'Private' }) })
@@ -72,22 +84,22 @@ describe('a guest', () => {
     const statuses = {
       createAgent: (await asGuest('/api/agents', { method: 'POST', ...json({ name: 'X' }) }))
         .status,
-      promote: (
-        await asGuest(`/api/threads/${thread.id}/promote`, {
-          method: 'POST',
+      giveAgent: (
+        await asGuest(`/api/conversations/${thread.id}/agent`, {
+          method: 'PUT',
           ...json({ name: 'X' }),
         })
       ).status,
       settings: (await asGuest('/api/settings/notifications')).status,
       someoneElsesAgent: (await asGuest(`/api/agents/${agent.id}`)).status,
-      anotherGuestsThread: (await other(`/api/agents/${thread.id}`)).status,
+      anotherGuestsThread: (await other(`/api/conversations/${thread.id}`)).status,
       personsIndex: (await asGuest(`/api/streams/${encodeURIComponent(indexStream('local'))}`))
         .status,
       administration: (await asGuest('/api/admin/organizations')).status,
     }
     expect(statuses).toEqual({
       createAgent: 403,
-      promote: 403,
+      giveAgent: 403,
       settings: 403,
       someoneElsesAgent: 404,
       anotherGuestsThread: 404,

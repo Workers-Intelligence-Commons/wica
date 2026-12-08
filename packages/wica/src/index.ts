@@ -60,7 +60,7 @@ export { syncWriter, type SyncWriter } from './sync/writer.ts'
 export { createAgents, type AgentsDeps } from './agents/agents.ts'
 export { secretModel } from './agents/model.ts'
 export type {
-  Agent,
+  Conversation,
   AgentFailure,
   Agents,
   AgentStore,

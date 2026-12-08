@@ -2,14 +2,15 @@ import { and, asc, desc, eq, isNull, lte, or, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteSyncDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/port.ts'
-import type { Agent, AgentStore, StorageUnavailable, Wake } from '../../port.ts'
+import type { AgentStore, Conversation, StorageUnavailable, Wake } from '../../port.ts'
 import {
   changedColumns,
+  conversationColumns,
   encodeWake,
-  indexChange,
+  indexChanges,
   likePattern,
-  newAgentRow,
-  toAgent,
+  newConversationRow,
+  toConversation,
   toHeld,
   toQuestion,
   toQueuedWake,
@@ -28,7 +29,7 @@ import {
   agentLineageResults,
   agentPersonSettings,
   agentQueue,
-  agents,
+  conversations,
   agentTimers,
 } from './schema.ts'
 
@@ -36,24 +37,26 @@ const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable' as con
 
 type Tx = SqliteSyncDatabase
 
-const agentColumns = {
-  id: agents.id,
-  owner: agents.owner,
-  organizationId: agents.organizationId,
-  kind: agents.kind,
-  parentId: agents.parentId,
-  name: agents.name,
-  instructions: agents.instructions,
-  model: agents.model,
-  toolMode: agents.toolMode,
-  stopped: agents.stopped,
-  webhookToken: agents.webhookToken,
-  promotedTo: agents.promotedTo,
-  createdAt: agents.createdAt,
+/** The columns that hold the conversation itself, without its queue, claim and memory. */
+const rowColumns = {
+  id: conversations.id,
+  owner: conversations.owner,
+  organizationId: conversations.organizationId,
+  agent: conversations.agent,
+  parentId: conversations.parentId,
+  title: conversations.title,
+  instructions: conversations.instructions,
+  model: conversations.model,
+  toolMode: conversations.toolMode,
+  stopped: conversations.stopped,
+  webhookToken: conversations.webhookToken,
+  branchedFrom: conversations.branchedFrom,
+  branchedAt: conversations.branchedAt,
+  createdAt: conversations.createdAt,
 }
 
-const agentRow = (tx: Tx, id: string) =>
-  tx.select(agentColumns).from(agents).where(eq(agents.id, id)).get()
+const conversationRow = (tx: Tx, id: string) =>
+  tx.select(rowColumns).from(conversations).where(eq(conversations.id, id)).get()
 
 /** Queues a wake-up inside a transaction; with a key already queued, returns that one. */
 function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
@@ -66,12 +69,12 @@ function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
     if (existing) return toQueuedWake(existing)
   }
   const counter = tx
-    .update(agents)
-    .set({ queueSeq: sql`${agents.queueSeq} + 1` })
-    .where(eq(agents.id, agentId))
-    .returning({ seq: agents.queueSeq })
+    .update(conversations)
+    .set({ queueSeq: sql`${conversations.queueSeq} + 1` })
+    .where(eq(conversations.id, agentId))
+    .returning({ seq: conversations.queueSeq })
     .get()
-  if (counter === undefined) throw new Error(`no agent ${agentId}`)
+  if (counter === undefined) throw new Error(`no conversation ${agentId}`)
   const row = {
     agentId,
     seq: counter.seq,
@@ -84,8 +87,8 @@ function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
 }
 
 /**
- * The agents' storage on SQLite with a synchronous driver, which Durable Objects and bun:sqlite
- * give. A change to an agent and its change to the index stream run in one transaction.
+ * The conversations' storage on SQLite with a synchronous driver, which Durable Objects and bun:sqlite
+ * give. A change to a conversation and its change to the index stream run in one transaction.
  * `changed` wakes the readers of the streams a transaction changed, once it committed.
  */
 export function sqliteAgentStore(
@@ -133,21 +136,20 @@ export function sqliteAgentStore(
     db.select().from(agentPersonSettings).where(eq(agentPersonSettings.personId, personId)).get()
 
   return {
-    async createAgent(agent) {
+    async createConversation(conversation) {
       return withIndex(
         (tx, index) => {
-          tx.insert(agents).values(newAgentRow(agent)).run()
-          const entry = indexChange(agent)
-          if (entry) index(entry.stream, entry.change)
-          return agent
+          tx.insert(conversations).values(newConversationRow(conversation)).run()
+          for (const entry of indexChanges(conversation)) index(entry.stream, entry.change)
+          return conversation
         },
-        () => db.delete(agents).where(eq(agents.id, agent.id)).run(),
+        () => db.delete(conversations).where(eq(conversations.id, conversation.id)).run(),
       )
     },
-    async agent(id) {
+    async conversation(id) {
       try {
-        const row = agentRow(db, id)
-        return ok(row ? toAgent(row) : null)
+        const row = conversationRow(db, id)
+        return ok(row ? toConversation(row) : null)
       } catch (cause) {
         return unavailable(cause)
       }
@@ -155,12 +157,12 @@ export function sqliteAgentStore(
     async agentsOf(owner, kind) {
       try {
         const rows = db
-          .select(agentColumns)
-          .from(agents)
-          .where(and(eq(agents.owner, owner), eq(agents.kind, kind)))
-          .orderBy(asc(agents.createdAt), asc(agents.id))
+          .select(rowColumns)
+          .from(conversations)
+          .where(and(eq(conversations.owner, owner), eq(conversations.agent, kind)))
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
           .all()
-        return ok(rows.map(toAgent))
+        return ok(rows.map(toConversation))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -168,73 +170,98 @@ export function sqliteAgentStore(
     async childrenOf(parentId) {
       try {
         const rows = db
-          .select(agentColumns)
-          .from(agents)
-          .where(eq(agents.parentId, parentId))
-          .orderBy(asc(agents.createdAt), asc(agents.id))
+          .select(rowColumns)
+          .from(conversations)
+          .where(eq(conversations.parentId, parentId))
+          .orderBy(asc(conversations.createdAt), asc(conversations.id))
           .all()
-        return ok(rows.map(toAgent))
+        return ok(rows.map(toConversation))
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async updateAgent(id, change) {
-      let before: Agent | undefined
+    async updateConversation(id, change) {
+      let before: Conversation | undefined
       const result = await withIndex(
         (tx, index) => {
-          const row = agentRow(tx, id)
+          const row = conversationRow(tx, id)
           if (row === undefined) return null
-          before = toAgent(row)
+          before = toConversation(row)
           const columns = changedColumns(change)
           if (Object.keys(columns).length > 0) {
-            tx.update(agents).set(columns).where(eq(agents.id, id)).run()
+            tx.update(conversations).set(columns).where(eq(conversations.id, id)).run()
           }
-          const after = { ...before, ...columns } as Agent
-          const entry = indexChange(after)
-          if (entry) index(entry.stream, entry.change)
+          const after: Conversation = { ...before, ...columns }
+          for (const entry of indexChanges(after)) index(entry.stream, entry.change)
           return after
         },
         () => {
-          if (before) db.update(agents).set(before).where(eq(agents.id, id)).run()
+          if (before)
+            db.update(conversations)
+              .set(conversationColumns(before))
+              .where(eq(conversations.id, id))
+              .run()
         },
       )
       if (!result.ok) return result
-      return result.value === null ? fail({ _tag: 'UnknownAgent', agentId: id }) : ok(result.value)
+      return result.value === null
+        ? fail({ _tag: 'UnknownConversation', conversationId: id })
+        : ok(result.value)
     },
-    async claimPromotion(threadId, agentId) {
-      try {
-        const claimed = db
-          .update(agents)
-          .set({ promotedTo: agentId })
-          .where(and(eq(agents.id, threadId), isNull(agents.promotedTo)))
-          .returning({ id: agents.id })
-          .all()
-        return ok(claimed.length > 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+    async giveAgent(id, agent) {
+      let before: Conversation | undefined
+      const result = await withIndex(
+        (tx, index) => {
+          const row = conversationRow(tx, id)
+          if (row === undefined) return 'unknown' as const
+          before = toConversation(row)
+          if (before.agent !== null) return null
+          const after: Conversation = { ...before, ...agent, agent: 'agent' }
+          tx.update(conversations)
+            .set({ ...agent, agent: 'agent' })
+            .where(and(eq(conversations.id, id), isNull(conversations.agent)))
+            .run()
+          for (const entry of indexChanges(after, before)) index(entry.stream, entry.change)
+          return after
+        },
+        () => {
+          if (before?.agent === null)
+            db.update(conversations)
+              .set(conversationColumns(before))
+              .where(eq(conversations.id, id))
+              .run()
+        },
+      )
+      if (!result.ok) return result
+      return result.value === 'unknown'
+        ? fail({ _tag: 'UnknownConversation', conversationId: id })
+        : ok(result.value)
     },
     async agentByWebhook(token) {
       try {
-        const row = db.select(agentColumns).from(agents).where(eq(agents.webhookToken, token)).get()
-        return ok(row ? toAgent(row) : null)
+        const row = db
+          .select(rowColumns)
+          .from(conversations)
+          .where(eq(conversations.webhookToken, token))
+          .get()
+        return ok(row ? toConversation(row) : null)
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async searchThreads(owner, query, limit) {
+    async searchConversations(owner, query, limit) {
       try {
         const words = titleWords(query).map(
-          (w) => sql`lower(${agents.name}) like ${likePattern(w)} escape '\\'`,
+          (w) => sql`lower(${conversations.title}) like ${likePattern(w)} escape '\\'`,
         )
         const rows = db
-          .select(agentColumns)
-          .from(agents)
-          .where(and(eq(agents.owner, owner), eq(agents.kind, 'thread'), ...words))
-          .orderBy(desc(agents.createdAt), asc(agents.id))
+          .select(rowColumns)
+          .from(conversations)
+          .where(and(eq(conversations.owner, owner), isNull(conversations.agent), ...words))
+          .orderBy(desc(conversations.createdAt), asc(conversations.id))
           .limit(limit)
           .all()
-        return ok(rows.map(toAgent))
+        return ok(rows.map(toConversation))
       } catch (cause) {
         return unavailable(cause)
       }
@@ -243,9 +270,9 @@ export function sqliteAgentStore(
     async memory(agentId) {
       try {
         const row = db
-          .select({ memory: agents.memory })
-          .from(agents)
-          .where(eq(agents.id, agentId))
+          .select({ memory: conversations.memory })
+          .from(conversations)
+          .where(eq(conversations.id, agentId))
           .get()
         return ok(row?.memory ?? '')
       } catch (cause) {
@@ -254,7 +281,7 @@ export function sqliteAgentStore(
     },
     async setMemory(agentId, text) {
       try {
-        db.update(agents).set({ memory: text }).where(eq(agents.id, agentId)).run()
+        db.update(conversations).set({ memory: text }).where(eq(conversations.id, agentId)).run()
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -307,25 +334,25 @@ export function sqliteAgentStore(
     async claim(agentId, holder, now, until) {
       try {
         const row = db
-          .update(agents)
+          .update(conversations)
           .set({ claimHolder: holder, claimUntil: until })
           .where(
             and(
-              eq(agents.id, agentId),
+              eq(conversations.id, agentId),
               or(
-                isNull(agents.claimHolder),
-                eq(agents.claimHolder, holder),
-                lte(agents.claimUntil, now),
+                isNull(conversations.claimHolder),
+                eq(conversations.claimHolder, holder),
+                lte(conversations.claimUntil, now),
               ),
             ),
           )
-          .returning({ id: agents.id })
+          .returning({ id: conversations.id })
           .get()
         if (row !== undefined) return ok(undefined)
         const current = db
-          .select({ holder: agents.claimHolder })
-          .from(agents)
-          .where(eq(agents.id, agentId))
+          .select({ holder: conversations.claimHolder })
+          .from(conversations)
+          .where(eq(conversations.id, agentId))
           .get()
         if (current === undefined) return unavailable(`no agent ${agentId}`)
         return fail({ _tag: 'ClaimTaken', holder: current.holder ?? '' })
@@ -335,9 +362,9 @@ export function sqliteAgentStore(
     },
     async release(agentId, holder) {
       try {
-        db.update(agents)
+        db.update(conversations)
           .set({ claimHolder: null, claimUntil: null })
-          .where(and(eq(agents.id, agentId), eq(agents.claimHolder, holder)))
+          .where(and(eq(conversations.id, agentId), eq(conversations.claimHolder, holder)))
           .run()
         return ok(undefined)
       } catch (cause) {
@@ -346,7 +373,10 @@ export function sqliteAgentStore(
     },
     async requestStop(agentId) {
       try {
-        db.update(agents).set({ stopRequested: true }).where(eq(agents.id, agentId)).run()
+        db.update(conversations)
+          .set({ stopRequested: true })
+          .where(eq(conversations.id, agentId))
+          .run()
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -355,10 +385,10 @@ export function sqliteAgentStore(
     async takeStop(agentId) {
       try {
         const row = db
-          .update(agents)
+          .update(conversations)
           .set({ stopRequested: false })
-          .where(and(eq(agents.id, agentId), eq(agents.stopRequested, true)))
-          .returning({ id: agents.id })
+          .where(and(eq(conversations.id, agentId), eq(conversations.stopRequested, true)))
+          .returning({ id: conversations.id })
           .get()
         return ok(row !== undefined)
       } catch (cause) {

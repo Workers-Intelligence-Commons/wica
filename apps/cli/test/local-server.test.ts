@@ -185,7 +185,9 @@ describe("Wica's agents", () => {
     const created = await send('/api/agents', 'POST', { name: 'Reader' })
     const { id } = (await created.json()) as { id: string }
     const parts = [{ type: 'text', text: 'Read my note.' }]
-    expect((await send(`/api/agents/${id}/messages`, 'POST', { parts })).status).toBeLessThan(300)
+    expect(
+      (await send(`/api/conversations/${id}/messages`, 'POST', { parts })).status,
+    ).toBeLessThan(300)
     for (let i = 0; i < 200; i++) {
       if (seen !== '') break
       await Bun.sleep(20)

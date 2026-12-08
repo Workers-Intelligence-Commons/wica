@@ -120,7 +120,10 @@ function Content(props: {
             </P>
             <P>
               For a small question that belongs to no agent,{' '}
-              <Link to={{ page: 'thread', threadId: null }}>start a loose thread</Link>.
+              <Link to={{ page: 'thread', threadId: null }}>
+                start a conversation without agent
+              </Link>
+              .
             </P>
           </PageBody>
         </Page>

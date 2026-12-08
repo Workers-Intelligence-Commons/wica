@@ -13,25 +13,27 @@ export type { Principal }
  * rights are sets of these.
  */
 export const ACTIONS = [
-  // Agents, sub-agents and loose threads.
-  /** See an agent, its conversation and its sub-agents; on a person, list their agents. */
-  'agent.see',
-  /** Send to an agent, answer its questions and permissions, stop it and resume it. */
-  'agent.talk',
-  /** Rename, stop, time, budget an agent, give it a webhook, and contribute its conversation. */
+  // Conversations, with an agent or none (ADR 0023), and agents.
+  /**
+   * See a conversation, its agent and its sub-agents; on a person, list their agents and
+   * conversations and search them.
+   */
+  'conversation.see',
+  /**
+   * Send to a conversation, answer its questions and permissions, stop its work and resume it,
+   * and edit an earlier message.
+   */
+  'conversation.talk',
+  /** On a person, start one of their conversations without agent, such as a branch. */
+  'conversation.start',
+  /** Rename, stop and contribute a conversation, and give it an agent. */
+  'conversation.manage',
+  /** Time and budget an agent, give it a webhook, and write its pinned memory. */
   'agent.manage',
   /** Give an agent its own tools: its history, its memory, its notifications and its questions. */
   'agent.tools',
   /** Create an agent: on a person, one of theirs; on an organization, one that spends for it. */
   'agent.create',
-  /** Start a loose thread. */
-  'thread.start',
-  /** See a loose thread and its conversation; on a person, search their threads. */
-  'thread.see',
-  /** Send to a loose thread and answer it. */
-  'thread.talk',
-  /** Turn a loose thread into an agent. */
-  'thread.promote',
   // What agents use.
   'machine.use',
   /** Pair a machine, remove it and choose its Local servers. */
@@ -63,11 +65,11 @@ export const ACTIONS = [
 export type Action = (typeof ACTIONS)[number]
 
 /** The kinds of resource that have an owner and a visibility (ADR 0004). */
-export type PlacedKind = 'agent' | 'thread' | 'machine' | 'model' | 'secret' | 'connector'
+export type PlacedKind = 'conversation' | 'machine' | 'model' | 'secret' | 'connector'
 
 /**
  * What an action is done on. A person stands for what is theirs before it exists or as a whole:
- * their settings, the list of their agents, a new agent or thread.
+ * their settings, the list of their agents, a new agent or conversation.
  */
 export type Resource =
   | { readonly kind: 'instance' }
@@ -111,8 +113,8 @@ export function asPerson(personId: string): Principal {
 }
 
 /**
- * An agent or a loose thread acting for its owner with every right of that owner: an agent of a
- * person, or the guest itself for a guest's thread.
+ * A conversation acting for its owner with every right of that owner: the agent of a
+ * person's conversation, or the guest itself for a guest's conversation.
  */
 export function asAgent(agent: { readonly id: string; readonly owner: string }): Principal {
   if (agent.owner.startsWith(GUEST_OWNER))

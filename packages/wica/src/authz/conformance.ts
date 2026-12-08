@@ -68,7 +68,7 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         const space = { kind: 'person', id: 'bob' } as const
         for (const action of [
           'agent.create',
-          'thread.start',
+          'conversation.start',
           'settings.manage',
           'secret.manage',
           'machine.manage',
@@ -77,10 +77,15 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
             true,
             false,
           ])
-        const agent = placed('agent', byPerson('bob'), privately)
-        for (const action of ['agent.see', 'agent.talk', 'agent.manage'] as const)
+        const conversation = placed('conversation', byPerson('bob'), privately)
+        for (const action of [
+          'conversation.see',
+          'conversation.talk',
+          'conversation.manage',
+          'agent.manage',
+        ] as const)
           expect(
-            await answers([person('bob'), person('ada'), person('olga')], action, agent),
+            await answers([person('bob'), person('ada'), person('olga')], action, conversation),
           ).toEqual([true, false, false])
         // Administration is never done on a person, even one's own.
         expect(await may(person('bob'), 'quota.set', space)).toBe(false)
@@ -123,9 +128,19 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         const machine = placed('machine', byOrg('acme'), toOrg('acme'))
         expect(await answers(team, 'machine.use', machine)).toEqual([true, true, false, false])
         expect(await answers(team, 'machine.manage', machine)).toEqual([true, false, false, false])
-        const agent = placed('agent', byOrg('acme'), toOrg('acme'))
-        expect(await answers(team, 'agent.see', agent)).toEqual([true, true, true, false])
-        expect(await answers(team, 'agent.talk', agent)).toEqual([true, true, false, false])
+        const conversation = placed('conversation', byOrg('acme'), toOrg('acme'))
+        expect(await answers(team, 'conversation.see', conversation)).toEqual([
+          true,
+          true,
+          true,
+          false,
+        ])
+        expect(await answers(team, 'conversation.talk', conversation)).toEqual([
+          true,
+          true,
+          false,
+          false,
+        ])
         await close()
       })
 
@@ -167,8 +182,13 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
           await answers(who, 'organization.own', { kind: 'organization', id: 'beta' }),
         ).toEqual([true, true, false, false])
         // Administering the instance gives nothing over a person's own resources.
-        const agent = placed('agent', byPerson('eve'), privately)
-        expect(await answers(who, 'agent.see', agent)).toEqual([false, false, false, true])
+        const conversation = placed('conversation', byPerson('eve'), privately)
+        expect(await answers(who, 'conversation.see', conversation)).toEqual([
+          false,
+          false,
+          false,
+          true,
+        ])
         await orgs.setInstanceAdmin('bob', false)
         expect(await answers(who, 'instance.administer', { kind: 'instance' })).toEqual([
           false,
@@ -187,10 +207,10 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         const bobs = placed('machine', byPerson('bob'), privately)
         expect(await may(agentOf('bob'), 'machine.use', bobs)).toBe(true)
         expect(await may(agentOf('ada'), 'machine.use', bobs)).toBe(false)
-        const narrow = agentOf('bob', ['agent.see'])
-        const own = placed('agent', byPerson('bob'), privately)
-        expect(await may(narrow, 'agent.see', own)).toBe(true)
-        expect(await may(narrow, 'agent.talk', own)).toBe(false)
+        const narrow = agentOf('bob', ['conversation.see'])
+        const own = placed('conversation', byPerson('bob'), privately)
+        expect(await may(narrow, 'conversation.see', own)).toBe(true)
+        expect(await may(narrow, 'conversation.talk', own)).toBe(false)
         await close()
       })
 
@@ -204,32 +224,38 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         const acme = { kind: 'organization', id: 'acme' } as const
         expect(await may(key, 'organization.administer', acme)).toBe(false)
         expect(await may(person('ada'), 'organization.administer', acme)).toBe(true)
-        expect(await may(person('ada', []), 'agent.see', space)).toBe(false)
+        expect(await may(person('ada', []), 'conversation.see', space)).toBe(false)
         await close()
       })
 
-      test("a guest has its own loose threads and the instance's model, and nothing else", async () => {
+      test("a guest has its own conversations and the instance's model, and nothing else", async () => {
         const { may, close } = await world(open)
         const g = guest('g1')
         const own = { kind: 'person', id: guestOwnerId('g1') } as const
-        expect(await may(g, 'thread.start', own)).toBe(true)
+        expect(await may(g, 'conversation.start', own)).toBe(true)
+        expect(await may(g, 'conversation.see', own)).toBe(true)
         expect(await may(g, 'agent.create', own)).toBe(false)
         expect(await may(g, 'settings.manage', own)).toBe(false)
-        expect(await may(g, 'thread.start', { kind: 'person', id: guestOwnerId('g2') })).toBe(false)
-        const thread = placed('thread', byPerson(guestOwnerId('g1')), privately)
-        expect(await may(g, 'thread.talk', thread)).toBe(true)
-        expect(await may(g, 'thread.promote', thread)).toBe(false)
-        expect(await may(guest('g2'), 'thread.see', thread)).toBe(false)
+        expect(await may(g, 'conversation.start', { kind: 'person', id: guestOwnerId('g2') })).toBe(
+          false,
+        )
+        const conversation = placed('conversation', byPerson(guestOwnerId('g1')), privately)
+        expect(await may(g, 'conversation.talk', conversation)).toBe(true)
+        expect(await may(g, 'conversation.manage', conversation)).toBe(false)
+        expect(await may(g, 'agent.manage', conversation)).toBe(false)
+        expect(await may(guest('g2'), 'conversation.see', conversation)).toBe(false)
         expect(await may(g, 'model.use', placed('model', { kind: 'instance' }, toAll))).toBe(true)
         expect(await may(g, 'model.use', placed('model', byOrg('acme'), toAll))).toBe(false)
-        expect(await may(g, 'agent.see', placed('agent', byPerson('bob'), toAll))).toBe(false)
+        expect(
+          await may(g, 'conversation.see', placed('conversation', byPerson('bob'), toAll)),
+        ).toBe(false)
         await close()
       })
 
       test('fails with RightsUnavailable when the storage is gone', async () => {
         const { authorization, close } = await open()
         await close()
-        const answer = await authorization.may(person('ada'), 'agent.see', {
+        const answer = await authorization.may(person('ada'), 'conversation.see', {
           kind: 'person',
           id: 'ada',
         })

@@ -21,7 +21,7 @@ import { quotaPath } from '../quotas/port.ts'
 import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './compaction.ts'
 import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
-import type { Agent, AgentStore, QueuedWake, StorageUnavailable, Wake } from './port.ts'
+import type { Conversation, AgentStore, QueuedWake, StorageUnavailable, Wake } from './port.ts'
 import { COMPACT } from './tools.ts'
 import { inputOf, withWakeSource } from './wakes.ts'
 
@@ -39,9 +39,9 @@ export type RunnerDeps = {
   /** The journals of every conversation, on the sync streams' storage. */
   readonly journal: PromiseJournal
   /** The harness of an agent over `journal`, as the composition assembles it. */
-  readonly harness: (agent: Agent, journal: PromiseJournal) => Harness
+  readonly harness: (agent: Conversation, journal: PromiseJournal) => Harness
   /** The model that writes the summary of a compaction the agent asked for. */
-  readonly model: (agent: Agent) => ModelPort
+  readonly model: (agent: Conversation) => ModelPort
   readonly notifier: Notifier
   /** Counts wake-ups against each agent's daily limit; without it, there is no limit. */
   readonly quotas?: Pick<Quotas, 'takeWake'>
@@ -79,12 +79,12 @@ const countsAsWake = (wake: Wake) =>
  */
 export async function budgetPath(
   store: AgentStore,
-  agent: Agent,
+  agent: Conversation,
 ): Promise<Result<QuotaPath, StorageUnavailable>> {
   // A sub-agent spends from the agent at the root of its tree.
   let root = agent
   for (let depth = 0; root.parentId !== null && depth < 100; depth++) {
-    const parent = await store.agent(root.parentId)
+    const parent = await store.conversation(root.parentId)
     if (!parent.ok) return parent
     // A sub-agent whose parent is gone is the root of what is left of its tree.
     if (parent.value === null) break
@@ -128,7 +128,7 @@ export function createRunner(deps: RunnerDeps): Runner {
 
   const lease = () => new Date(deps.now().getTime() + leaseMs)
 
-  async function notify(agent: Agent, title: string, text: string) {
+  async function notify(agent: Conversation, title: string, text: string) {
     // A notification that cannot be sent must not stop the agent's queue.
     await deps.notifier.notify({
       personId: agent.owner,
@@ -140,7 +140,11 @@ export function createRunner(deps: RunnerDeps): Runner {
   }
 
   /** One call to `send`, ended early when the agent is stopped here. */
-  async function step(agent: Agent, input: Input, wake: Wake | undefined): Promise<StepResult> {
+  async function step(
+    agent: Conversation,
+    input: Input,
+    wake: Wake | undefined,
+  ): Promise<StepResult> {
     const controller = new AbortController()
     running.set(agent.id, controller)
     const harness = deps.harness(agent, journalFor(deps.journal, input, wake))
@@ -191,7 +195,7 @@ export function createRunner(deps: RunnerDeps): Runner {
 
   /** Runs the compaction asked by `callId` and returns the outcome the call receives. */
   async function compact(
-    agent: Agent,
+    agent: Conversation,
     callId: string,
     keep: string,
   ): Promise<{ text: string; isError: boolean }> {
@@ -255,7 +259,7 @@ export function createRunner(deps: RunnerDeps): Runner {
    * Handles one queued wake-up to the end of its turn. Returns `false` when the queue should wait,
    * because the harness or the storage failed and the wake-up stays queued.
    */
-  async function turn(agent: Agent, wake: QueuedWake): Promise<boolean> {
+  async function turn(agent: Conversation, wake: QueuedWake): Promise<boolean> {
     let input = inputOf(wake, deps.now())
     let current: Wake | undefined = wake
     let pending: number | undefined = wake.seq
@@ -273,7 +277,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
         await notify(
           agent,
-          `${agent.name} could not go on`,
+          `${agent.title} could not go on`,
           `Wica could not run the agent: ${result.failure._tag}.`,
         )
         return false
@@ -294,13 +298,13 @@ export function createRunner(deps: RunnerDeps): Runner {
       switch (final.type) {
         case 'call_back': {
           if (last?.kind === 'model_failed') {
-            await notify(agent, `${agent.name} stopped`, `A model call failed: ${last.error}`)
+            await notify(agent, `${agent.title} stopped`, `A model call failed: ${last.error}`)
             return true
           }
           if (++steps >= maxSteps) {
             await notify(
               agent,
-              `${agent.name} paused`,
+              `${agent.title} paused`,
               `The agent made ${steps} model calls for one input and waits to be resumed.`,
             )
             return true
@@ -360,13 +364,13 @@ export function createRunner(deps: RunnerDeps): Runner {
               (reachedTool(c, toolMode).tool === ASK_USER_TOOL || c.asking !== undefined),
           )
           if (questions.length > 0) {
-            await notify(agent, `${agent.name} asks you`, 'The agent waits for your answer.')
+            await notify(agent, `${agent.title} asks you`, 'The agent waits for your answer.')
           }
           if (permissions.length > 0) {
             const tools = permissions.map((c) => reachedTool(c, toolMode).tool).join(', ')
             await notify(
               agent,
-              `${agent.name} waits for you`,
+              `${agent.title} waits for you`,
               `The agent asks permission to call ${tools}.`,
             )
           }
@@ -375,7 +379,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         case 'context_exceeded':
           await notify(
             agent,
-            `${agent.name} is stuck`,
+            `${agent.title} is stuck`,
             'The last step no longer fits the model; stop it or give it a larger model.',
           )
           return true
@@ -391,7 +395,7 @@ export function createRunner(deps: RunnerDeps): Runner {
    */
   async function work(agentId: string): Promise<'idle' | 'blocked'> {
     for (;;) {
-      const found = await deps.store.agent(agentId)
+      const found = await deps.store.conversation(agentId)
       if (!found.ok) return 'blocked'
       if (found.value === null) return 'idle'
       const agent = found.value
@@ -421,7 +425,7 @@ export function createRunner(deps: RunnerDeps): Runner {
           await deps.store.dequeue(agentId, next.seq)
           await notify(
             agent,
-            `${agent.name} reached its wake-ups`,
+            `${agent.title} reached its wake-ups`,
             `The agent reached its daily limit of ${taken.failure.limit} wake-ups; this one was dropped.`,
           )
           continue
@@ -450,7 +454,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         if (outcome === 'blocked') return
         // A wake-up queued after the queue looked empty, and before the claim was released.
         const queue = await deps.store.queued(agentId)
-        const found = await deps.store.agent(agentId)
+        const found = await deps.store.conversation(agentId)
         if (!queue.ok || queue.value.length === 0) return
         if (!found.ok || found.value === null || found.value.stopped) return
       }

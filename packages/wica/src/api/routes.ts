@@ -6,7 +6,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { type Agent, type AgentFailure, agentResource, seeing, talking } from '../agents/port.ts'
+import { type AgentFailure, type Conversation, conversationResource } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import { type Action, ownerIdOf, type Resource } from '../authz/port.ts'
 import type { Contribution } from '../consent/port.ts'
@@ -21,6 +21,8 @@ import {
   readMemory,
   readNewAgent,
   readNotificationSettings,
+  readConversationPatch,
+  readEdit,
   readPatch,
   readRules,
   readSecretName,
@@ -32,7 +34,13 @@ import {
   readWakeLimit,
 } from './bodies.ts'
 import type { ApiOptions, StreamConnection } from './port.ts'
-import { agentView, notificationSettingsView, secretView, timerView } from './views.ts'
+import {
+  agentView,
+  conversationView,
+  notificationSettingsView,
+  secretView,
+  timerView,
+} from './views.ts'
 
 /** Changes one HTTP read returns at most; a reader asks again from the last one. */
 const PAGE = 500
@@ -43,11 +51,11 @@ const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
     API_ERROR_STATUS[error] as ContentfulStatusCode,
   )
 
-/** The API's refusal for a failure of the agents module. Someone else's agent looks unknown. */
+/** The API's refusal for a failure of the agents module. Someone else's conversation looks unknown. */
 function refusal(c: Context, failure: AgentFailure) {
   switch (failure._tag) {
     case 'Forbidden':
-      return refuse(c, 'UnknownAgent')
+      return refuse(c, 'UnknownConversation')
     case 'InvalidTimer':
     case 'InvalidLimit':
     case 'NotOffered':
@@ -96,14 +104,14 @@ const personal = (person: string): SecretOwner => ({ kind: 'person', id: person 
 type Env = {
   Variables: {
     principal: Principal
-    /** Whose agents, threads and settings the request reaches: the person's, or a guest's. */
+    /** Whose conversations and settings the request reaches: the person's, or a guest's. */
     person: string
   }
 }
 
 /**
  * The public API, mounted under `/api`. Every route asks the authorization before it acts, as the
- * request's principal: a person, an agent, or a guest, which reaches only its own loose threads.
+ * request's principal: a person, an agent, or a guest, which reaches only its own conversations.
  */
 export function apiRoutes(options: ApiOptions): Hono<Env> {
   const { authenticator, authorization, agents, log, rights } = options
@@ -130,28 +138,32 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
   const self = (c: Context<Env>): Resource => ({ kind: 'person', id: c.var.person })
 
   /**
-   * The agent or loose thread of the route's `:id` once the principal may do `action` on it, or
-   * the refusal: one it may not even see looks unknown.
+   * The conversation of the route's `:id` once the principal may do `action` on it, or the
+   * refusal: one it may not even see looks unknown. With `agentOnly`, a conversation without
+   * agent is refused with `NotAnAgent`.
    */
   const reach = async (
     c: Context<Env>,
-    action: Action | ((agent: Agent) => Action),
-  ): Promise<Agent | Response> => {
+    action: Action,
+    agentOnly = false,
+  ): Promise<Conversation | Response> => {
     const found = await agents.find(c.req.param('id') ?? '')
     if (!found.ok) return refusal(c, found.failure)
-    const agent = found.value
-    if (agent === null) return refuse(c, 'UnknownAgent')
-    const resource = agentResource(agent)
-    const seen = await authorization.may(c.var.principal, seeing(agent), resource)
+    const conversation = found.value
+    if (conversation === null) return refuse(c, 'UnknownConversation')
+    const resource = conversationResource(conversation)
+    const seen = await authorization.may(c.var.principal, 'conversation.see', resource)
     if (!seen.ok) return refuse(c, 'StorageUnavailable')
-    if (!seen.value) return refuse(c, 'UnknownAgent')
-    const wanted = typeof action === 'function' ? action(agent) : action
-    if (wanted === seeing(agent)) return agent
-    return (await deny(c, wanted, resource)) ?? agent
+    if (!seen.value) return refuse(c, 'UnknownConversation')
+    if (agentOnly && conversation.agent === null) return refuse(c, 'NotAnAgent')
+    if (action === 'conversation.see') return conversation
+    return (await deny(c, action, resource)) ?? conversation
   }
+  /** The agent of the route's `:id`, as `reach` gives it. */
+  const reachAgent = (c: Context<Env>, action: Action) => reach(c, action, true)
 
   app.get('/agents', async (c) => {
-    const refused = await deny(c, 'agent.see', self(c))
+    const refused = await deny(c, 'conversation.see', self(c))
     if (refused) return refused
     return answer(c, agents.list(c.var.person), (list) => ({ agents: list.map(agentView) }))
   })
@@ -163,33 +175,44 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     return answer(c, agents.create(c.var.person, request), agentView, 201)
   })
   app.get('/agents/:id', async (c) => {
-    const agent = await reach(c, seeing)
+    const agent = await reachAgent(c, 'conversation.see')
     if (agent instanceof Response) return agent
     return c.json(agentView(agent))
   })
   app.patch('/agents/:id', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+    const agent = await reachAgent(c, 'conversation.manage')
     if (agent instanceof Response) return agent
     const patch = readPatch(await body(c))
     if (patch === null) return refuse(c, 'InvalidRequest')
-    const { owner: person, id } = agent
-    if (patch.name !== undefined) {
-      const renamed = await agents.rename(person, id, patch.name)
+    const changed = await change(c, agent, { title: patch.name, stopped: patch.stopped })
+    if (changed) return changed
+    return answer(c, agents.get(agent.owner, agent.id), agentView)
+  })
+  app.get('/agents/:id/children', async (c) => {
+    const agent = await reachAgent(c, 'conversation.see')
+    if (agent instanceof Response) return agent
+    return answer(c, agents.children(agent.owner, agent.id), (list) => ({
+      agents: list.map(agentView),
+    }))
+  })
+
+  /** Renames or stops a conversation; `null` once done, or the refusal. */
+  const change = async (
+    c: Context<Env>,
+    conversation: Conversation,
+    patch: { readonly title?: string | undefined; readonly stopped?: boolean | undefined },
+  ) => {
+    const { owner: person, id } = conversation
+    if (patch.title !== undefined) {
+      const renamed = await agents.rename(person, id, patch.title)
       if (!renamed.ok) return refusal(c, renamed.failure)
     }
     if (patch.stopped !== undefined) {
       const changed = await agents.setStopped(person, id, patch.stopped)
       if (!changed.ok) return refusal(c, changed.failure)
     }
-    return answer(c, agents.get(person, id), agentView)
-  })
-  app.get('/agents/:id/children', async (c) => {
-    const agent = await reach(c, seeing)
-    if (agent instanceof Response) return agent
-    return answer(c, agents.children(agent.owner, agent.id), (list) => ({
-      agents: list.map(agentView),
-    }))
-  })
+    return null
+  }
 
   /** A guest's message counts toward its daily count; `null` when it may send it. */
   const counted = async (c: Context<Env>) => {
@@ -201,68 +224,140 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     return room.value ? null : refuse(c, 'DailyLimitReached', 'Come back tomorrow, or sign in.')
   }
 
-  app.post('/agents/:id/messages', async (c) => {
-    const agent = await reach(c, talking)
-    if (agent instanceof Response) return agent
+  // Every conversation, with an agent or none, takes the same actions (ADR 0023).
+  app.post('/conversations', async (c) => {
+    const refused = await deny(c, 'conversation.start', self(c))
+    if (refused) return refused
+    const title = readTitle(await body(c))
+    if (title === null) return refuse(c, 'InvalidRequest')
+    return answer(c, agents.startConversation(c.var.person, title), conversationView, 201)
+  })
+  app.get('/conversations', async (c) => {
+    const refused = await deny(c, 'conversation.see', self(c))
+    if (refused) return refused
+    return answer(c, agents.searchConversations(c.var.person, c.req.query('q') ?? ''), (list) => ({
+      conversations: list.map(conversationView),
+    }))
+  })
+  app.get('/conversations/:id', async (c) => {
+    const conversation = await reach(c, 'conversation.see')
+    if (conversation instanceof Response) return conversation
+    return c.json(conversationView(conversation))
+  })
+  app.patch('/conversations/:id', async (c) => {
+    const conversation = await reach(c, 'conversation.manage')
+    if (conversation instanceof Response) return conversation
+    const patch = readConversationPatch(await body(c))
+    if (patch === null) return refuse(c, 'InvalidRequest')
+    const changed = await change(c, conversation, patch)
+    if (changed) return changed
+    return answer(c, agents.get(conversation.owner, conversation.id), conversationView)
+  })
+  app.put('/conversations/:id/agent', async (c) => {
+    const conversation = await reach(c, 'conversation.manage')
+    if (conversation instanceof Response) return conversation
+    const refused = await deny(c, 'agent.create', { kind: 'person', id: conversation.owner })
+    if (refused) return refused
+    const request = readNewAgent(await body(c))
+    if (request === null) return refuse(c, 'InvalidRequest')
+    return answer(c, agents.giveAgent(conversation.owner, conversation.id, request), agentView)
+  })
+  app.post('/conversations/:id/branches', async (c) => {
+    const conversation = await reach(c, 'conversation.talk')
+    if (conversation instanceof Response) return conversation
+    const refused = await deny(c, 'conversation.start', { kind: 'person', id: conversation.owner })
+    if (refused) return refused
+    const edit = readEdit(await body(c))
+    if (edit === null) return refuse(c, 'InvalidRequest')
+    const limited = await counted(c)
+    if (limited) return limited
+    const { itemId, parts, reasoning, id } = edit
+    return answer(
+      c,
+      agents.branch(conversation.owner, conversation.id, {
+        itemId,
+        parts,
+        ...(reasoning === undefined ? {} : { reasoning }),
+        ...(id === undefined ? {} : { actionId: id }),
+      }),
+      conversationView,
+      201,
+    )
+  })
+  app.post('/conversations/:id/messages', async (c) => {
+    const conversation = await reach(c, 'conversation.talk')
+    if (conversation instanceof Response) return conversation
     const message = readSend(await body(c))
     if (message === null) return refuse(c, 'InvalidRequest')
     const limited = await counted(c)
     if (limited) return limited
     const { parts, reasoning, id } = message
-    return answer(c, agents.send(agent.owner, agent.id, parts, reasoning, id), nothing)
+    return answer(
+      c,
+      agents.send(conversation.owner, conversation.id, parts, reasoning, id),
+      nothing,
+    )
   })
-  app.post('/agents/:id/decisions', async (c) => {
-    const agent = await reach(c, talking)
-    if (agent instanceof Response) return agent
+  app.post('/conversations/:id/decisions', async (c) => {
+    const conversation = await reach(c, 'conversation.talk')
+    if (conversation instanceof Response) return conversation
     const decision = readDecision(await body(c))
     if (decision === null) return refuse(c, 'InvalidRequest')
     return answer(
       c,
-      agents.decide(agent.owner, agent.id, decision.callId, decision.decision),
+      agents.decide(conversation.owner, conversation.id, decision.callId, decision.decision),
       nothing,
     )
   })
-  app.post('/agents/:id/answers', async (c) => {
-    const agent = await reach(c, talking)
-    if (agent instanceof Response) return agent
+  app.post('/conversations/:id/answers', async (c) => {
+    const conversation = await reach(c, 'conversation.talk')
+    if (conversation instanceof Response) return conversation
     const given = readAnswer(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.answer(agent.owner, agent.id, given.callId, given.answer), nothing)
+    return answer(
+      c,
+      agents.answer(conversation.owner, conversation.id, given.callId, given.answer),
+      nothing,
+    )
   })
-  app.post('/agents/:id/tool-answers', async (c) => {
-    const agent = await reach(c, talking)
-    if (agent instanceof Response) return agent
+  app.post('/conversations/:id/tool-answers', async (c) => {
+    const conversation = await reach(c, 'conversation.talk')
+    if (conversation instanceof Response) return conversation
     const given = readToolAnswer(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.answerTool(agent.owner, agent.id, given.callId, given.answer), nothing)
+    return answer(
+      c,
+      agents.answerTool(conversation.owner, conversation.id, given.callId, given.answer),
+      nothing,
+    )
   })
-  app.post('/agents/:id/interrupt', async (c) => {
-    const agent = await reach(c, talking)
-    if (agent instanceof Response) return agent
-    return answer(c, agents.interrupt(agent.owner, agent.id), nothing)
+  app.post('/conversations/:id/interrupt', async (c) => {
+    const conversation = await reach(c, 'conversation.talk')
+    if (conversation instanceof Response) return conversation
+    return answer(c, agents.interrupt(conversation.owner, conversation.id), nothing)
   })
-  app.post('/agents/:id/resume', async (c) => {
-    const agent = await reach(c, talking)
-    if (agent instanceof Response) return agent
-    return answer(c, agents.resume(agent.owner, agent.id), nothing)
+  app.post('/conversations/:id/resume', async (c) => {
+    const conversation = await reach(c, 'conversation.talk')
+    if (conversation instanceof Response) return conversation
+    return answer(c, agents.resume(conversation.owner, conversation.id), nothing)
   })
 
   app.get('/agents/:id/timers', async (c) => {
-    const agent = await reach(c, seeing)
+    const agent = await reachAgent(c, 'conversation.see')
     if (agent instanceof Response) return agent
     return answer(c, agents.timers(agent.owner, agent.id), (list) => ({
       timers: list.map(timerView),
     }))
   })
   app.post('/agents/:id/timers', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+    const agent = await reachAgent(c, 'agent.manage')
     if (agent instanceof Response) return agent
     const timer = readTimer(await body(c))
     if (timer === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.setTimer(agent.owner, agent.id, timer), timerView, 201)
   })
   app.delete('/agents/:id/timers/:timer', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+    const agent = await reachAgent(c, 'agent.manage')
     if (agent instanceof Response) return agent
     return answer(
       c,
@@ -274,19 +369,19 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
   })
 
   app.get('/agents/:id/memory', async (c) => {
-    const agent = await reach(c, seeing)
+    const agent = await reachAgent(c, 'conversation.see')
     if (agent instanceof Response) return agent
     return answer(c, agents.memory(agent.owner, agent.id), (text) => ({ text }))
   })
   app.put('/agents/:id/memory', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+    const agent = await reachAgent(c, 'agent.manage')
     if (agent instanceof Response) return agent
     const text = readMemory(await body(c))
     if (text === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.setMemory(agent.owner, agent.id, text), nothing)
   })
   app.post('/agents/:id/webhook', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+    const agent = await reachAgent(c, 'agent.manage')
     if (agent instanceof Response) return agent
     return answer(
       c,
@@ -296,42 +391,18 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     )
   })
   app.put('/agents/:id/budget', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+    const agent = await reachAgent(c, 'agent.manage')
     if (agent instanceof Response) return agent
     const given = readCap(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.setBudget(agent.owner, agent.id, given.cap), nothing)
   })
   app.put('/agents/:id/wake-limit', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+    const agent = await reachAgent(c, 'agent.manage')
     if (agent instanceof Response) return agent
     const given = readWakeLimit(await body(c))
     if (given === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.setWakeLimit(agent.owner, agent.id, given.daily), nothing)
-  })
-
-  app.post('/threads', async (c) => {
-    const refused = await deny(c, 'thread.start', self(c))
-    if (refused) return refused
-    const title = readTitle(await body(c))
-    if (title === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.startThread(c.var.person, title), agentView, 201)
-  })
-  app.get('/threads', async (c) => {
-    const refused = await deny(c, 'thread.see', self(c))
-    if (refused) return refused
-    return answer(c, agents.searchThreads(c.var.person, c.req.query('q') ?? ''), (list) => ({
-      threads: list.map(agentView),
-    }))
-  })
-  app.post('/threads/:id/promote', async (c) => {
-    const thread = await reach(c, 'thread.promote')
-    if (thread instanceof Response) return thread
-    const refused = await deny(c, 'agent.create', { kind: 'person', id: thread.owner })
-    if (refused) return refused
-    const request = readNewAgent(await body(c))
-    if (request === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.promoteThread(thread.owner, thread.id, request), agentView, 201)
   })
 
   /** `null` when the principal may change the request's person's own settings. */
@@ -466,9 +537,9 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     }
   })
 
-  // A person who contributes gives a conversation, an agent's or a loose thread's, to the commons.
-  app.put('/agents/:id/contribution', async (c) => {
-    const agent = await reach(c, 'agent.manage')
+  // A person who contributes gives a conversation, with an agent or none, to the commons.
+  app.put('/conversations/:id/contribution', async (c) => {
+    const agent = await reach(c, 'conversation.manage')
     if (agent instanceof Response) return agent
     if (!consents) return refuse(c, 'NotOffered')
     const marked = await consents.markContributed(agent.id, agent.owner, options.now())
@@ -482,8 +553,8 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
         return refuse(c, 'NotOffered')
     }
   })
-  app.get('/agents/:id/contribution', async (c) => {
-    const agent = await reach(c, seeing)
+  app.get('/conversations/:id/contribution', async (c) => {
+    const agent = await reach(c, 'conversation.see')
     if (agent instanceof Response) return agent
     if (!consents) return refuse(c, 'NotOffered')
     const mark = await consents.contribution(agent.id)

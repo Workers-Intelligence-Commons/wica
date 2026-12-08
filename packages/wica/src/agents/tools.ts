@@ -1,6 +1,6 @@
-// The tools Wica gives each agent over its own conversation and its own time (ADR 0014): search
-// its history, compact on request, its pinned memory, its timers, notifying the person, and
-// reading the person's loose threads.
+// The tools Wica gives each conversation over itself (ADR 0014 and 0023): search its history and
+// compact on request; and to an agent, over its own time: its pinned memory, its timers,
+// notifying the person, and reading the person's conversations without agent.
 
 import type {
   Item,
@@ -9,7 +9,7 @@ import type {
   ToolRun,
   ToolSpec,
 } from '@workers-intelligence-commons/harness'
-import type { Agent, AgentStore, Embeddings, Urgency } from './port.ts'
+import type { AgentStore, Conversation, Embeddings, Urgency } from './port.ts'
 import { itemText, searchable, searchItems } from './history.ts'
 import type { Notifier } from './notifier.ts'
 import { plan } from './timers.ts'
@@ -25,8 +25,11 @@ export const NOTIFY = 'notify'
 export const SET_TIMER = 'set_timer'
 export const LIST_TIMERS = 'list_timers'
 export const CANCEL_TIMER = 'cancel_timer'
-export const SEARCH_THREADS = 'search_threads'
-export const READ_THREAD = 'read_thread'
+export const SEARCH_CONVERSATIONS = 'search_conversations'
+export const READ_CONVERSATION = 'read_conversation'
+/** The names these two tools had before ADR 0023, which conversations opened earlier still list. */
+const SEARCH_THREADS = 'search_threads'
+const READ_THREAD = 'read_thread'
 
 const spec = (
   name: string,
@@ -115,26 +118,28 @@ const SPECS: Record<string, ToolSpec> = {
     ['id'],
     false,
   ),
-  [SEARCH_THREADS]: spec(
-    SEARCH_THREADS,
-    "Search the person's loose threads, the small conversations they had outside any agent, by title.",
+  [SEARCH_CONVERSATIONS]: spec(
+    SEARCH_CONVERSATIONS,
+    "Search the person's conversations without agent, the small conversations they had outside any agent, by title.",
     { query: { type: 'string', description: 'Words of the title.' } },
     ['query'],
     true,
   ),
-  [READ_THREAD]: spec(
-    READ_THREAD,
-    "Read one of the person's loose threads.",
-    { id: { type: 'string', description: 'The thread, as search_threads gives it.' } },
+  [READ_CONVERSATION]: spec(
+    READ_CONVERSATION,
+    "Read one of the person's conversations without agent.",
+    {
+      id: { type: 'string', description: 'The conversation, as search_conversations gives it.' },
+    },
     ['id'],
     true,
   ),
 }
 
-/** The tools an agent of each kind has. A loose thread has no memory, no timer and no notification. */
-export function agentToolNames(kind: Agent['kind']): readonly string[] {
+/** The tools a conversation lists: without agent, no memory, no timer and no notification. */
+export function agentToolNames(agent: Conversation['agent']): readonly string[] {
   const own = [SEARCH_HISTORY, COMPACT]
-  if (kind === 'thread') return own
+  if (agent === null) return own
   return [
     ...own,
     READ_MEMORY,
@@ -143,8 +148,8 @@ export function agentToolNames(kind: Agent['kind']): readonly string[] {
     SET_TIMER,
     LIST_TIMERS,
     CANCEL_TIMER,
-    SEARCH_THREADS,
-    READ_THREAD,
+    SEARCH_CONVERSATIONS,
+    READ_CONVERSATION,
   ]
 }
 
@@ -173,8 +178,8 @@ const num = (input: Input, key: string): number | undefined =>
  * Wica's tools for `agent`. `compact_conversation` answers `running`: Wica compacts once the
  * turn waits, and delivers the outcome.
  */
-export function agentTools(agent: Agent, deps: AgentToolsDeps): PromiseTools {
-  const names = agentToolNames(agent.kind)
+export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTools {
+  const names = agentToolNames(agent.agent)
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   async function searchHistory(input: Input): Promise<ToolRun> {
@@ -225,7 +230,7 @@ export function agentTools(agent: Agent, deps: AgentToolsDeps): PromiseTools {
         const sent = await deps.notifier.notify({
           personId: agent.owner,
           agentId: agent.id,
-          title: str(input, 'title') ?? agent.name,
+          title: str(input, 'title') ?? agent.title,
           text: str(input, 'text') ?? '',
           urgency,
         })
@@ -288,26 +293,28 @@ export function agentTools(agent: Agent, deps: AgentToolsDeps): PromiseTools {
           ? done('Timer cancelled.')
           : done('You have no timer with this identifier.', true)
       }
+      case SEARCH_CONVERSATIONS:
       case SEARCH_THREADS: {
-        const found = await deps.store.searchThreads(agent.owner, str(input, 'query') ?? '', 20)
-        if (!found.ok) return failed('search the threads')
-        if (found.value.length === 0) return done('No loose thread has these words in its title.')
+        const found = await deps.store.searchConversations(
+          agent.owner,
+          str(input, 'query') ?? '',
+          20,
+        )
+        if (!found.ok) return failed('search the conversations')
+        if (found.value.length === 0)
+          return done('No conversation without agent has these words in its title.')
         return done(
-          found.value.map((t) => `${t.id}: ${t.name} (${t.createdAt.toISOString()})`).join('\n'),
+          found.value.map((t) => `${t.id}: ${t.title} (${t.createdAt.toISOString()})`).join('\n'),
         )
       }
+      case READ_CONVERSATION:
       case READ_THREAD: {
         const id = str(input, 'id') ?? ''
-        const thread = await deps.store.agent(id)
-        if (!thread.ok) return failed('read the thread')
-        if (
-          thread.value === null ||
-          thread.value.kind !== 'thread' ||
-          thread.value.owner !== agent.owner
-        ) {
-          return done('The person has no loose thread with this identifier.', true)
-        }
-        return done(transcript(await deps.readJournal(id)) || 'The thread is empty.')
+        const found = await deps.store.conversation(id)
+        if (!found.ok) return failed('read the conversation')
+        if (found.value === null || found.value.agent !== null || found.value.owner !== agent.owner)
+          return done('The person has no conversation without agent with this identifier.', true)
+        return done(transcript(await deps.readJournal(id)) || 'The conversation is empty.')
       }
       default:
         return done(`There is no tool named ${request.tool}.`, true)
@@ -320,7 +327,7 @@ export function agentTools(agent: Agent, deps: AgentToolsDeps): PromiseTools {
 const who = (item: Item) =>
   item.kind === 'message' ? 'Person' : item.kind === 'text' ? 'Assistant' : undefined
 
-/** A conversation as plain text, for the agent that reads a loose thread or starts from one. */
+/** A conversation as plain text, for the agent that reads it. */
 export function transcript(items: readonly Item[]): string {
   return items
     .flatMap((item) => {

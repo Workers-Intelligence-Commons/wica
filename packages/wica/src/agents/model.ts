@@ -13,7 +13,7 @@ import { piModel, type PiModelOptions } from '@workers-intelligence-commons/mode
 import { Effect, Stream } from 'effect'
 import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
 import { type Owner, type SecretRef, type Secrets, secretResource } from '../secrets/port.ts'
-import type { Agent } from './port.ts'
+import type { Conversation } from './port.ts'
 
 /** The secret that holds the credential of a provider. */
 export const modelSecretName = (provider: string) => `model:${provider}`
@@ -49,7 +49,7 @@ export function builtinModels(): FindModel {
 }
 
 /** Whose secrets an agent's model calls use: its organization's when it spends for one. */
-export function payerOf(agent: Pick<Agent, 'owner' | 'organizationId'>): Owner {
+export function payerOf(agent: Pick<Conversation, 'owner' | 'organizationId'>): Owner {
   return agent.organizationId === null
     ? { kind: 'person', id: agent.owner }
     : { kind: 'organization', id: agent.organizationId }
@@ -71,7 +71,9 @@ export function refusingModel(reason: string): ModelPort {
  * organization is that organization's, since it pays; a person's named model is theirs; the
  * default model is the instance's, which everyone may use.
  */
-export function modelResource(agent: Pick<Agent, 'owner' | 'organizationId' | 'model'>): Resource {
+export function modelResource(
+  agent: Pick<Conversation, 'owner' | 'organizationId' | 'model'>,
+): Resource {
   const id = agent.model ?? 'default'
   if (agent.organizationId !== null) {
     const organizationId = agent.organizationId
@@ -109,7 +111,7 @@ export function modelResource(agent: Pick<Agent, 'owner' | 'organizationId' | 'm
 export function authorizedModel(
   model: ModelPort,
   authorization: Pick<Authorization, 'may'>,
-  agent: Pick<Agent, 'id' | 'owner'>,
+  agent: Pick<Conversation, 'id' | 'owner'>,
   checks: readonly (readonly [Action, Resource])[],
 ): ModelPort {
   const principal = asAgent(agent)
@@ -166,7 +168,7 @@ export type ModelCatalogOptions = {
  * names `<provider>/<model>`, such as `anthropic/claude-sonnet-4-5`, calls that provider with the
  * key its payer stored as the secret `model:<provider>`, read at the moment of each call.
  */
-export function modelCatalog(options: ModelCatalogOptions): (agent: Agent) => ModelPort {
+export function modelCatalog(options: ModelCatalogOptions): (agent: Conversation) => ModelPort {
   return (agent) => {
     const gate = (port: ModelPort, secret?: SecretRef) =>
       authorizedModel(port, options.authorization, agent, [

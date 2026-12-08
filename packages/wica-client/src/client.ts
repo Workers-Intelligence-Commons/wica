@@ -19,9 +19,14 @@ import {
   type ContributorBody,
   type ContributorView,
   type ConversationEntry,
+  type ConversationPatchBody,
+  type ConversationView,
   type DecisionBody,
+  type EditBody,
   INDEX_AGENT_PREFIX,
+  INDEX_CONVERSATION_PREFIX,
   type IndexAgent,
+  type IndexConversation,
   type MachineView,
   type MemberView,
   type NewAgentBody,
@@ -79,8 +84,11 @@ export type WicaClientOptions = {
   readonly follower?: Partial<FollowerOptions>
 }
 
-/** A row of the agents collection: an agent of the person's index, keyed by its id. */
+/** A row of the agents collection: an agent of the person's index. */
 export type AgentRow = IndexAgent
+
+/** A row of the conversations collection: a conversation without agent of the person's index. */
+export type ConversationRow = IndexConversation
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -174,35 +182,46 @@ export function createWicaClient(options: WicaClientOptions) {
   }
 
   const collections = new Map<string, Collection<object, string>>()
+  /**
+   * The collection of the entries of stream `name` whose key starts with `prefix`, one per stream
+   * and prefix. Rows are keyed by their entry's key without the prefix, which `getKey` gives.
+   */
   function collectionOf<T extends object>(
     name: string,
-    toRow: (key: string, value: unknown) => T | null,
+    prefix: string,
+    toRow: (key: string, value: unknown) => T,
     getKey: (row: T) => string,
   ): Collection<T, string> {
-    const found = collections.get(name)
+    const id = `${prefix}|${name}`
+    const found = collections.get(id)
     if (found) return found as unknown as Collection<T, string>
     const shared = stream(name)
+    const owns = (key: string) => key.startsWith(prefix)
+    const bare = (key: string) => key.slice(prefix.length)
     const created = createCollection(
       streamCollectionOptions<T>({
-        id: name,
+        id,
         follow: (onEvent) =>
           shared.listen((event) => {
-            // Entries this client does not show are left out of the rows.
+            // Entries of another kind, which another collection shows, are left out of the rows.
             if (event.type === 'reset') {
-              const kept = new Map([...event.entries].filter(([k, v]) => toRow(k, v) !== null))
-              onEvent({ type: 'reset', entries: kept })
+              const kept = [...event.entries].filter(([key]) => owns(key))
+              onEvent({
+                type: 'reset',
+                entries: new Map(kept.map(([key, value]) => [bare(key), value])),
+              })
             } else if (event.type === 'changes') {
-              const kept = event.changes.filter(
-                (c) => c.op === 'delete' || toRow(c.key, c.value) !== null,
-              )
+              const kept = event.changes
+                .filter((c) => owns(c.key))
+                .map((c) => ({ ...c, key: bare(c.key) }))
               if (kept.length > 0) onEvent({ type: 'changes', changes: kept })
             } else onEvent(event)
           }),
-        toRow: (key, value) => toRow(key, value) as T,
+        toRow: (key, value) => toRow(key, value),
         getKey,
       }),
     )
-    collections.set(name, created as unknown as Collection<object, string>)
+    collections.set(id, created as unknown as Collection<object, string>)
     return created
   }
 
@@ -317,7 +336,37 @@ export function createWicaClient(options: WicaClientOptions) {
       call<AgentView>('PATCH', apiPaths.agent(agentId), body),
     children: (agentId: string) => call<{ agents: AgentView[] }>('GET', apiPaths.children(agentId)),
 
-    // The conversation
+    // Conversations, with an agent or none (ADR 0023)
+    /** Starts a conversation without agent; the first message follows through `send`. */
+    startConversation: (title: string) =>
+      call<ConversationView>('POST', apiPaths.conversations(), { title }),
+    /** The person's conversations without agent whose title holds every word of `query`. */
+    searchConversations: (query: string) =>
+      call<{ conversations: ConversationView[] }>(
+        'GET',
+        `${apiPaths.conversations()}?q=${encodeURIComponent(query)}`,
+      ),
+    conversationInfo: (conversationId: string) =>
+      call<ConversationView>('GET', apiPaths.conversation(conversationId)),
+    updateConversation: (conversationId: string, body: ConversationPatchBody) =>
+      call<ConversationView>('PATCH', apiPaths.conversation(conversationId), body),
+    /** Gives a conversation without agent an agent, which takes the conversation as its own. */
+    giveAgent: (conversationId: string, body: NewAgentBody) =>
+      call<AgentView>('PUT', apiPaths.conversationAgent(conversationId), body),
+    /**
+     * Edits an earlier message of the person: Wica makes a branch, a new conversation without
+     * agent that holds the edited message in its place, and answers it. The edit is sent under
+     * an identifier computed from it, unless the body names one, and sent again once if the
+     * network failed: Wica makes one branch either way.
+     */
+    async edit(conversationId: string, body: EditBody): ClientResult<ConversationView> {
+      const id = body.id ?? (await actionId(conversationId, body, random))
+      const named = { ...body, id }
+      const sent = await call<ConversationView>('POST', apiPaths.branches(conversationId), named)
+      if (!sent.ok && sent.failure._tag === 'NetworkFailed')
+        return call<ConversationView>('POST', apiPaths.branches(conversationId), named)
+      return sent
+    },
     /**
      * Sends a message under an identifier computed from it, unless the body names one, and sends
      * it again once if the network failed: Wica delivers it once either way.
@@ -355,13 +404,6 @@ export function createWicaClient(options: WicaClientOptions) {
       call('PUT', apiPaths.budget(agentId), { cap }, none),
     setWakeLimit: (agentId: string, daily: number | null) =>
       call('PUT', apiPaths.wakeLimit(agentId), { daily }, none),
-
-    // Loose threads
-    startThread: (title: string) => call<AgentView>('POST', apiPaths.threads(), { title }),
-    searchThreads: (query: string) =>
-      call<{ threads: AgentView[] }>('GET', `${apiPaths.threads()}?q=${encodeURIComponent(query)}`),
-    promoteThread: (threadId: string, body: NewAgentBody) =>
-      call<AgentView>('POST', apiPaths.promote(threadId), body),
 
     // Settings
     notificationSettings: () => call<NotificationSettings>('GET', apiPaths.notifications()),
@@ -414,7 +456,7 @@ export function createWicaClient(options: WicaClientOptions) {
     pendingConsents: () => call<{ texts: ConsentTextView[] }>('GET', apiPaths.consents()),
     acceptConsent: (consentId: string, body: ConsentBody) =>
       call('PUT', apiPaths.consent(consentId), body, none),
-    /** Gives the conversation of an agent or a loose thread to the commons. */
+    /** Gives a conversation, with an agent or none, to the commons. */
     contribute: (agentId: string) =>
       call<ContributionView>('PUT', apiPaths.contribution(agentId), undefined),
     contribution: (agentId: string) =>
@@ -453,19 +495,30 @@ export function createWicaClient(options: WicaClientOptions) {
     agents: (personId: string): Collection<AgentRow, string> =>
       collectionOf<AgentRow>(
         indexStream(personId),
-        (key, value) => (key.startsWith(INDEX_AGENT_PREFIX) ? (value as AgentRow) : null),
+        INDEX_AGENT_PREFIX,
+        (_key, value) => value as AgentRow,
         (row) => row.id,
       ),
 
-    /** The items of an agent's conversation, kept current; order them by `seq`. */
-    conversation: (agentId: string): Collection<ItemRow, string> =>
+    /** The person's conversations without agent, branches included, kept current. */
+    conversations: (personId: string): Collection<ConversationRow, string> =>
+      collectionOf<ConversationRow>(
+        indexStream(personId),
+        INDEX_CONVERSATION_PREFIX,
+        (_key, value) => value as ConversationRow,
+        (row) => row.id,
+      ),
+
+    /** The items of a conversation, kept current; order them by `seq`. */
+    conversation: (conversationId: string): Collection<ItemRow, string> =>
       collectionOf<ItemRow>(
-        conversationStream(agentId),
+        conversationStream(conversationId),
+        '',
         (key, value) => ({ ...(value as ConversationEntry), id: key }),
         (row) => row.id,
       ),
 
-    /** The stream of an agent's conversation, for its live text and its status. */
-    conversationStream: (agentId: string) => stream(conversationStream(agentId)),
+    /** The stream of a conversation, for its live text and its status. */
+    conversationStream: (conversationId: string) => stream(conversationStream(conversationId)),
   }
 }

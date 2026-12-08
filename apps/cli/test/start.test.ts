@@ -73,7 +73,7 @@ test('runs the local server and this machine until it is stopped', async () => {
   expect(machines.machines).toHaveLength(1)
 
   // Without a model, an agent says why it cannot answer.
-  const thread = await client.startThread('Hello')
+  const thread = await client.startConversation('Hello')
   if (!thread.ok) throw new Error('no thread')
   await client.send(thread.value.id, { parts: [{ type: 'text', text: 'Hi' }] })
   const failed = await eventually(

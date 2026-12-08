@@ -1,5 +1,6 @@
-// The agents module (ADR 0007 and 0014): a person's agents, each one long conversation that the SDK
-// harness runs, woken by inputs that wait in a queue, by timers, and by events.
+// The agents module (ADR 0007, 0014 and 0023): a person's conversations, with an agent or none,
+// each one long conversation that the SDK harness runs, woken by inputs that wait in a queue, by
+// timers and by events.
 
 import type {
   InputBody,
@@ -10,73 +11,81 @@ import type {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
-import type { Action, Resource } from '../authz/port.ts'
+import type { Resource } from '../authz/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
-export type UnknownAgent = { readonly _tag: 'UnknownAgent'; readonly agentId: string }
+export type UnknownConversation = {
+  readonly _tag: 'UnknownConversation'
+  readonly conversationId: string
+}
 
 /**
- * - `agent`: one of the person's agents, listed in their index stream.
+ * The agent a conversation belongs to (ADR 0023):
+ * - `agent`: one of the person's agents;
  * - `sub-agent`: started by another agent through lineage; shown under its parent, ends with its
  *   task.
- * - `thread`: a loose thread, a conversation attached to no agent, kept but not listed.
  */
-export type AgentKind = 'agent' | 'sub-agent' | 'thread'
+export type AgentKind = 'agent' | 'sub-agent'
+
+/** Where a branch comes from: the conversation and the person's message whose edit made it. */
+export type BranchOrigin = { readonly conversationId: string; readonly itemId: string }
 
 /**
- * An agent and its conversation, which share one identifier. Whether it is stopped is Wica's
- * state, never the harness's.
+ * A conversation, the unit Wica stores (ADR 0023). It has an agent or none. An agent and its
+ * conversation share one identifier, so each agent has exactly one conversation. Whether it is
+ * stopped is Wica's state, never the harness's.
  */
-export type Agent = {
+export type Conversation = {
   readonly id: string
-  /** The person the agent works for. */
+  /** The person the conversation, and its agent, work for. */
   readonly owner: string
-  /** The organization the agent spends for, when it does. */
+  /** The organization the conversation spends for, when it does. */
   readonly organizationId: string | null
-  readonly kind: AgentKind
+  /** The kind of agent whose conversation this is; `null` for a conversation without agent. */
+  readonly agent: AgentKind | null
   /** The agent that started a sub-agent; `null` for the others. */
   readonly parentId: string | null
-  /** The agent's name, or a loose thread's title. */
-  readonly name: string
+  /** The conversation's title, which is its agent's name when it has one. */
+  readonly title: string
   /** Written into the conversation when it opens, and kept from then on. */
   readonly instructions: string
-  /** The model the agent calls, as Wica's model catalog names it; `null` for Wica's default. */
+  /** The model the conversation calls, as Wica's model catalog names it; `null` for the default. */
   readonly model: string | null
   readonly toolMode: ToolMode
   readonly stopped: boolean
   /** The secret part of the agent's webhook address, or `null` when it has none. */
   readonly webhookToken: string | null
-  /** For a loose thread turned into an agent, that agent. */
-  readonly promotedTo: string | null
+  /** For a branch, the conversation and the message it was made from. */
+  readonly branchedFrom: BranchOrigin | null
   readonly createdAt: Date
 }
 
 /**
- * An agent as the authorization sees it (ADR 0004): owned by its person, visible to them alone,
- * a loose thread as a thread. A guest's thread is owned by the guest's owner id.
+ * A conversation as the authorization sees it (ADR 0004): owned by its person and visible to them
+ * alone, whether it has an agent or not. A guest's conversation is owned by the guest's owner id.
  */
-export function agentResource(agent: Pick<Agent, 'id' | 'owner' | 'kind'>): Resource {
+export function conversationResource(conversation: Pick<Conversation, 'id' | 'owner'>): Resource {
   return {
-    kind: agent.kind === 'thread' ? 'thread' : 'agent',
-    id: agent.id,
+    kind: 'conversation',
+    id: conversation.id,
     placement: {
-      owner: { kind: 'person', personId: agent.owner },
+      owner: { kind: 'person', personId: conversation.owner },
       visibility: { level: 'private' },
     },
   }
 }
 
-/** The action that sees the agent or the loose thread, and the one that talks to it. */
-export const seeing = (agent: Pick<Agent, 'kind'>): Action =>
-  agent.kind === 'thread' ? 'thread.see' : 'agent.see'
-export const talking = (agent: Pick<Agent, 'kind'>): Action =>
-  agent.kind === 'thread' ? 'thread.talk' : 'agent.talk'
+/** What can change on a conversation after it was created. */
+export type ConversationChange = Partial<
+  Pick<Conversation, 'title' | 'model' | 'stopped' | 'webhookToken'>
+>
 
-/** What can change on an agent after it was created. */
-export type AgentChange = Partial<
-  Pick<Agent, 'name' | 'model' | 'stopped' | 'webhookToken' | 'promotedTo'>
+/** What a conversation without agent takes on when it receives one. */
+export type GivenAgent = Pick<
+  Conversation,
+  'title' | 'instructions' | 'model' | 'toolMode' | 'organizationId'
 >
 
 /** Who set a timer. */
@@ -233,36 +242,44 @@ export type LineageQuestion = {
 export type ClaimTaken = { readonly _tag: 'ClaimTaken'; readonly holder: string }
 
 /**
- * Storage of agents, their queues, timers, pinned memories and notification settings. On failure
- * nothing has changed. Creating or changing an agent of kind `agent` or `sub-agent` writes its
- * entry into its person's index stream in the same transaction; a loose thread has none.
+ * Storage of conversations, their agents, queues, timers, pinned memories and notification
+ * settings. On failure nothing has changed. Creating or changing a conversation writes its entry
+ * into its person's index stream in the same transaction: `agent:<id>` for an agent or a
+ * sub-agent, `conversation:<id>` for a conversation without agent.
  */
 export interface AgentStore {
-  createAgent(agent: Agent): Promise<Result<Agent, StorageUnavailable>>
-  agent(id: string): Promise<Result<Agent | null, StorageUnavailable>>
+  createConversation(conversation: Conversation): Promise<Result<Conversation, StorageUnavailable>>
+  conversation(id: string): Promise<Result<Conversation | null, StorageUnavailable>>
   /** The person's agents of `kind`, oldest first. */
-  agentsOf(owner: string, kind: AgentKind): Promise<Result<readonly Agent[], StorageUnavailable>>
+  agentsOf(
+    owner: string,
+    kind: AgentKind,
+  ): Promise<Result<readonly Conversation[], StorageUnavailable>>
   /** The sub-agents `parentId` started, oldest first. */
-  childrenOf(parentId: string): Promise<Result<readonly Agent[], StorageUnavailable>>
-  updateAgent(
+  childrenOf(parentId: string): Promise<Result<readonly Conversation[], StorageUnavailable>>
+  updateConversation(
     id: string,
-    change: AgentChange,
-  ): Promise<Result<Agent, StorageUnavailable | UnknownAgent>>
+    change: ConversationChange,
+  ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation>>
   /**
-   * Marks the loose thread `threadId` as promoted to `agentId` when it was not yet: `false` when
-   * another promotion came first, so that two promotions never both go through.
+   * Gives the conversation `id` an agent of kind `agent` as one step, if it has none: `null` when
+   * it has one already, such as when another request gave it one first, and then nothing changes.
+   * Its index entry becomes the agent's.
    */
-  claimPromotion(threadId: string, agentId: string): Promise<Result<boolean, StorageUnavailable>>
-  agentByWebhook(token: string): Promise<Result<Agent | null, StorageUnavailable>>
+  giveAgent(
+    id: string,
+    agent: GivenAgent,
+  ): Promise<Result<Conversation | null, StorageUnavailable | UnknownConversation>>
+  agentByWebhook(token: string): Promise<Result<Conversation | null, StorageUnavailable>>
   /**
-   * The person's loose threads whose title holds every word of `query`, case ignored, newest
-   * first, at most `limit`.
+   * The person's conversations without agent whose title holds every word of `query`, case
+   * ignored, newest first, at most `limit`.
    */
-  searchThreads(
+  searchConversations(
     owner: string,
     query: string,
     limit: number,
-  ): Promise<Result<readonly Agent[], StorageUnavailable>>
+  ): Promise<Result<readonly Conversation[], StorageUnavailable>>
 
   /** The pinned memory of the agent, empty when it wrote none. */
   memory(agentId: string): Promise<Result<string, StorageUnavailable>>
@@ -408,28 +425,30 @@ export interface Embeddings {
 
 export type AgentFailure =
   | StorageUnavailable
-  | UnknownAgent
-  /** The agent is a loose thread, which has no timer, no pinned memory and no sub-agent. */
-  | { readonly _tag: 'NotAnAgent'; readonly agentId: string }
-  /** The agent belongs to someone else. */
-  | { readonly _tag: 'Forbidden'; readonly agentId: string }
+  | UnknownConversation
+  /** The conversation has no agent, so no timer, no pinned memory and no sub-agent. */
+  | { readonly _tag: 'NotAnAgent'; readonly conversationId: string }
+  /** The conversation belongs to someone else. */
+  | { readonly _tag: 'Forbidden'; readonly conversationId: string }
   /** No target of the person waits for this confirmation. */
   | { readonly _tag: 'UnknownConfirmation' }
-  /** The agent is stopped; it takes no input until it is started again. */
-  | { readonly _tag: 'AgentStopped'; readonly agentId: string }
+  /** The conversation is stopped; it takes no input until it is started again. */
+  | { readonly _tag: 'AgentStopped'; readonly conversationId: string }
   | { readonly _tag: 'InvalidTimer'; readonly reason: string }
   /** A budget or a wake-up limit the quotas refused. */
   | { readonly _tag: 'InvalidLimit'; readonly reason: string }
-  /** The person is not a member of the organization the agent would spend for. */
+  /** The person is not a member of the organization the conversation would spend for. */
   | { readonly _tag: 'NotAMember'; readonly organizationId: string }
-  /** The loose thread already became the agent `promotedTo`. */
-  | { readonly _tag: 'AlreadyPromoted'; readonly agentId: string; readonly promotedTo: string }
+  /** The conversation already has an agent. */
+  | { readonly _tag: 'HasAgent'; readonly conversationId: string }
+  /** The conversation holds no message of the person with this identifier. */
+  | { readonly _tag: 'UnknownMessage'; readonly conversationId: string; readonly itemId: string }
   /** Wica has no such thing, such as a notification channel it does not send on. */
   | { readonly _tag: 'NotOffered'; readonly reason: string }
   /** The person had Wica send as many confirmation emails as it sends in a day. */
   | { readonly _tag: 'DailyLimitReached'; readonly reason: string }
 
-/** What a person asks of a new agent. */
+/** What a person asks of a new agent, or of the agent they give a conversation. */
 export type NewAgent = {
   readonly name: string
   readonly instructions?: string
@@ -451,47 +470,85 @@ export type PermissionDecision =
   | { readonly answer: 'allow' }
   | { readonly answer: 'deny'; readonly reason: string }
 
+/** The person's message that replaces an earlier one in a branch. */
+export type EditedMessage = {
+  /** The person's message the edit replaces, an item of the conversation's journal. */
+  readonly itemId: string
+  readonly parts: readonly Part[]
+  readonly reasoning?: ReasoningLevel
+  /** The client's identifier of the action: an edit sent again under it makes one branch. */
+  readonly actionId?: string
+}
+
 /**
- * The agents of Wica, as Wica's API and other modules use them. Every operation that names
- * a person acts only on that person's agents, and fails with `Forbidden` on someone else's; who
- * may act as that person on an agent is the authorization module's decision, which callers ask
- * first. A guest's loose threads belong to the guest's owner id.
- * Operations that wake an agent queue the wake-up and return; the agent runs in the background.
+ * The conversations and agents of Wica, as Wica's API and other modules use them. A conversation
+ * has an agent or none, and every operation on a conversation works the same on both
+ * (ADR 0023); the operations of an agent fail with `NotAnAgent` on a conversation without one.
+ * Every operation that names a person acts only on that person's conversations, and fails with
+ * `Forbidden` on someone else's; who may act as that person on a conversation is the
+ * authorization module's decision, which callers ask first. A guest's conversations belong to the
+ * guest's owner id. Operations that wake a conversation queue the wake-up and return; it runs in
+ * the background.
  */
 export interface Agents {
-  create(personId: string, agent: NewAgent): Promise<Result<Agent, AgentFailure>>
-  /** The person's agents, without sub-agents and loose threads. */
-  list(personId: string): Promise<Result<readonly Agent[], AgentFailure>>
-  get(personId: string, agentId: string): Promise<Result<Agent, AgentFailure>>
+  create(personId: string, agent: NewAgent): Promise<Result<Conversation, AgentFailure>>
+  /** The person's agents, without sub-agents. */
+  list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
+  get(personId: string, conversationId: string): Promise<Result<Conversation, AgentFailure>>
   /**
-   * The agent or loose thread, whoever it belongs to, or `null`: what the authorization decides
-   * on before a caller acts as its owner.
+   * The conversation, whoever it belongs to, or `null`: what the authorization decides on before
+   * a caller acts as its owner.
    */
-  find(agentId: string): Promise<Result<Agent | null, AgentFailure>>
+  find(conversationId: string): Promise<Result<Conversation | null, AgentFailure>>
   /** The sub-agents an agent started, which Wica shows under it. */
-  children(personId: string, agentId: string): Promise<Result<readonly Agent[], AgentFailure>>
-  rename(personId: string, agentId: string, name: string): Promise<Result<Agent, AgentFailure>>
-  /** A stopped agent takes no input until it is started again; its queue waits. */
-  setStopped(
+  children(
     personId: string,
     agentId: string,
-    stopped: boolean,
-  ): Promise<Result<Agent, AgentFailure>>
-
-  /** Starts a loose thread with a title; the person's first message follows through `send`. */
-  startThread(personId: string, title: string): Promise<Result<Agent, AgentFailure>>
-  searchThreads(personId: string, query: string): Promise<Result<readonly Agent[], AgentFailure>>
-  /** Turns a loose thread into an agent, whose conversation starts with the thread. */
-  promoteThread(
+  ): Promise<Result<readonly Conversation[], AgentFailure>>
+  /** Gives the conversation a new title, which is its agent's name when it has one. */
+  rename(
     personId: string,
-    threadId: string,
+    conversationId: string,
+    title: string,
+  ): Promise<Result<Conversation, AgentFailure>>
+  /** A stopped conversation takes no input until it is started again; its queue waits. */
+  setStopped(
+    personId: string,
+    conversationId: string,
+    stopped: boolean,
+  ): Promise<Result<Conversation, AgentFailure>>
+
+  /** Starts a conversation without agent; the person's first message follows through `send`. */
+  startConversation(personId: string, title: string): Promise<Result<Conversation, AgentFailure>>
+  /** The person's conversations without agent whose title holds every word of `query`. */
+  searchConversations(
+    personId: string,
+    query: string,
+  ): Promise<Result<readonly Conversation[], AgentFailure>>
+  /**
+   * Gives a conversation without agent an agent, which takes the conversation as its own: the
+   * conversation keeps its identifier and its journal. Fails with `HasAgent` when it has one.
+   */
+  giveAgent(
+    personId: string,
+    conversationId: string,
     agent: NewAgent,
-  ): Promise<Result<Agent, AgentFailure>>
+  ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Edits an earlier message of the person: makes a branch, a new conversation without agent
+   * whose journal copies the conversation's up to that message, then holds the edited message,
+   * which starts a run. The conversation itself does not change.
+   */
+  branch(
+    personId: string,
+    conversationId: string,
+    edit: EditedMessage,
+  ): Promise<Result<Conversation, AgentFailure>>
 
   /** A message from the person. While the agent works, it enters at the next model call. */
   send(
     personId: string,
-    agentId: string,
+    conversationId: string,
     parts: readonly Part[],
     reasoning?: ReasoningLevel,
     /** The client's identifier of the action: a message sent again under it is delivered once. */
@@ -500,14 +557,14 @@ export interface Agents {
   /** The person's decision on a call that waits for their permission. */
   decide(
     personId: string,
-    agentId: string,
+    conversationId: string,
     callId: string,
     decision: PermissionDecision,
   ): Promise<Result<void, AgentFailure>>
   /** The person's answer to a question the agent asked with `ask_user`. */
   answer(
     personId: string,
-    agentId: string,
+    conversationId: string,
     callId: string,
     answer: AskUserAnswer,
   ): Promise<Result<void, AgentFailure>>
@@ -517,14 +574,14 @@ export interface Agents {
    */
   answerTool(
     personId: string,
-    agentId: string,
+    conversationId: string,
     callId: string,
     answer: unknown,
   ): Promise<Result<void, AgentFailure>>
   /** The stop button: interrupts the agent's work. */
-  interrupt(personId: string, agentId: string): Promise<Result<void, AgentFailure>>
+  interrupt(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
   /** Goes on with unfinished work, after a failed model call or a paused turn. */
-  resume(personId: string, agentId: string): Promise<Result<void, AgentFailure>>
+  resume(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
 
   setTimer(
     personId: string,

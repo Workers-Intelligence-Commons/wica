@@ -283,12 +283,12 @@ test("a server's question to the person waits, and the call goes on with the ans
   await t.settle()
   expect(t.model.requests).toHaveLength(1)
 
-  const refused = await ada('POST', `/api/agents/${agent.value.id}/tool-answers`, {
+  const refused = await ada('POST', `/api/conversations/${agent.value.id}/tool-answers`, {
     callId: 'c1',
     answer: { q1: { action: 'accept', content: { name: { nested: true } } } },
   })
   expect(refused.status).toBe(400)
-  const answered = await ada('POST', `/api/agents/${agent.value.id}/tool-answers`, {
+  const answered = await ada('POST', `/api/conversations/${agent.value.id}/tool-answers`, {
     callId: 'c1',
     answer: { q1: { action: 'accept', content: { name: 'Bob' } } },
   })
