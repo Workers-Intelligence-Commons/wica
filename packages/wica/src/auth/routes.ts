@@ -97,10 +97,15 @@ export function authentication(options: AuthOptions): {
     }),
   )
   for (const method of methods) {
-    const context = signInContext(stores, now, method.id, {
-      returnTo: pages.home,
-      failedTo: pages.signIn,
-    })
+    // SCIM decides the memberships of the people whose directory it manages (ADR 0030).
+    const scimManaged = mode.kind === 'sign-in' && mode.scim?.method === method.id
+    const context = signInContext(
+      stores,
+      now,
+      method.id,
+      { returnTo: pages.home, failedTo: pages.signIn },
+      options.orgs && !scimManaged ? { orgs: options.orgs } : undefined,
+    )
     app.route(`/auth/methods/${method.id}`, method.routes(context))
   }
 

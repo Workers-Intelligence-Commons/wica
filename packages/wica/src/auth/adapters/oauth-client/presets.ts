@@ -1,6 +1,6 @@
-import { importPKCS8, SignJWT } from 'jose'
+import { importPKCS8, type JWTPayload, SignJWT } from 'jose'
 import type { SignInMethod } from '../../port.ts'
-import { claimsProfile, oauthClientMethod } from './method.ts'
+import { claimedMemberships, claimsProfile, oauthClientMethod } from './method.ts'
 
 // The providers an operator turns on by their client credentials alone, and any OIDC issuer.
 
@@ -28,9 +28,16 @@ export function oidcSignIn(options: {
   readonly clientId: string
   readonly clientSecret?: string
   readonly scope?: string
+  /**
+   * The claim that lists the person's organizations, and the one that gives their roles, read at
+   * each sign-in (ADR 0030); absent, the sign-in gives no membership.
+   */
+  readonly orgsClaim?: string
+  readonly rolesClaim?: string
   readonly fetch?: typeof fetch
 }): SignInMethod {
   const f = options.fetch ?? fetch
+  const { orgsClaim, rolesClaim } = options
   let discovery: Promise<Discovery> | undefined
   const discover = async () => {
     const response = await f(
@@ -51,7 +58,22 @@ export function oidcSignIn(options: {
       scope: options.scope ?? 'openid profile email',
       authorizationEndpoint: found.authorization_endpoint,
       tokenEndpoint: found.token_endpoint,
-      identity: { kind: 'id-token', jwksUri: found.jwks_uri, issuer: found.issuer },
+      identity: {
+        kind: 'id-token',
+        jwksUri: found.jwks_uri,
+        issuer: found.issuer,
+        ...(orgsClaim === undefined
+          ? {}
+          : {
+              profile: (claims: JWTPayload) => {
+                const organizations = claimedMemberships(claims, orgsClaim, rolesClaim)
+                return {
+                  ...claimsProfile(claims),
+                  ...(organizations === undefined ? {} : { organizations }),
+                }
+              },
+            }),
+      },
       fetch: f,
     }
   })

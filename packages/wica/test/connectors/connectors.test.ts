@@ -640,11 +640,11 @@ test('a known server connects from the catalog with no address, and offers only 
     expect.objectContaining({ label: 'linear-work', auth: 'key', status: 'ready' }),
   )
 
-  // Google's servers take only a client registered with Google, which Wica does not offer yet,
-  // so no Connector is made that would wait for a sign-in forever.
+  // Google's servers take only a client registered with Google, which no administrator gave
+  // here, so no Connector is made that would wait for a sign-in forever.
   const drive = await ada('POST', '/api/connectors', { catalogId: 'google-drive' })
   expect([drive.status, drive.body?.['error']]).toEqual([404, 'NotOffered'])
-  // GitHub takes a key, or a registered client: Wica offers no sign-in for it.
+  // GitHub takes a key, or a registered client that nobody gave: it offers no sign-in yet.
   const github = await ada('POST', '/api/connectors', { catalogId: 'github' })
   expect((await ada('POST', `${firstAccount(github.body)}/sign-in`)).body?.['error']).toBe(
     'NotOffered',

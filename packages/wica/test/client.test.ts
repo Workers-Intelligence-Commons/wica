@@ -350,15 +350,58 @@ describe('the client against a single-person instance', () => {
     await wica.ports.orgs.setInstanceAdmin('local', true)
     value(await client.createOrganization({ id: 'acme', name: 'Acme' }))
     expect(value(await client.organizations()).organizations.map((o) => o.id)).toEqual(['acme'])
+    await wica.ports.auth.people.create({ id: 'bob', name: 'Bob', at: new Date() })
+    await wica.ports.auth.people.createWithIdentity(
+      { id: 'cy', name: 'Cy', at: new Date() },
+      { provider: 'accounts', subject: 'cy' },
+    )
+    await wica.ports.auth.people.setEmail(
+      { provider: 'accounts', subject: 'cy' },
+      'cy@acme.example',
+    )
     value(await client.setMember('acme', 'bob', 'viewer'))
+    const me = value(await client.me())
     expect(value(await client.organization('acme')).members).toEqual([
-      { personId: 'bob', role: 'viewer' },
-      { personId: 'local', role: 'owner' },
+      { personId: 'bob', name: 'Bob', role: 'viewer' },
+      { personId: 'local', name: me.name, role: 'owner' },
     ])
+    expect(value(await client.organizationCandidates('acme')).candidates).toEqual([
+      { id: 'cy', name: 'Cy' },
+    ])
+    expect(
+      value(await client.addMember('acme', { email: 'CY@acme.example', role: 'member' })),
+    ).toEqual({ personId: 'cy', name: 'Cy', role: 'member' })
+    expect(
+      await client.addMember('acme', { email: 'nobody@acme.example', role: 'member' }),
+    ).toEqual({ ok: false, failure: { _tag: 'UnknownPerson' } })
+    value(await client.removeMember('acme', 'cy'))
     value(await client.removeMember('acme', 'bob'))
     expect(value(await client.organization('acme')).members).toEqual([
-      { personId: 'local', role: 'owner' },
+      { personId: 'local', name: me.name, role: 'owner' },
     ])
+    // The last owner cannot leave; the limits read back what was set, and nothing is spent yet.
+    expect(await client.leaveOrganization('acme')).toMatchObject({
+      ok: false,
+      failure: { _tag: 'LastOwner' },
+    })
+    value(await client.setOrganizationCap('acme', { kind: 'amount', amount: 50 }))
+    value(await client.setMemberCap('acme', 'local', { kind: 'share', share: 0.5 }))
+    const limits = value(await client.organizationLimits('acme'))
+    expect(limits.organization).toEqual({
+      cap: { kind: 'amount', amount: 50 },
+      limit: 50,
+      spent: 0,
+    })
+    expect(limits.members).toEqual([
+      { personId: 'local', name: me.name, cap: { kind: 'share', share: 0.5 }, limit: 25, spent: 0 },
+    ])
+    value(await client.setInstanceCap({ kind: 'amount', amount: 500 }))
+    expect(value(await client.instanceLimits()).instance).toEqual({
+      cap: { kind: 'amount', amount: 500 },
+      limit: 500,
+      spent: 0,
+    })
+    value(await client.setInstanceCap(null))
     value(await client.setInstanceAdmin('olga', true))
     expect(value(await client.instanceAdmins()).admins).toContain('olga')
     value(await client.setInstanceAdmin('olga', false))

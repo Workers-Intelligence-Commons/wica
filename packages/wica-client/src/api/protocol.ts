@@ -48,6 +48,9 @@ export const API_PREFIX = '/api'
  * - `NotInTrash` (409): only a conversation in the trash can be erased at once;
  * - `SignInAgain` (403): the action needs a sign-in of the last minutes, such as deleting the
  *   account: the person signs in again first;
+ * - `UnknownPerson` (404): no account on this Wica signs in with this email address;
+ * - `AmbiguousEmail` (409): several accounts sign in with this email address, so the person is
+ *   picked by name instead;
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -84,6 +87,8 @@ export type ApiErrorTag =
   | 'InTrash'
   | 'NotInTrash'
   | 'SignInAgain'
+  | 'UnknownPerson'
+  | 'AmbiguousEmail'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -120,6 +125,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   InTrash: 409,
   NotInTrash: 409,
   SignInAgain: 403,
+  UnknownPerson: 404,
+  AmbiguousEmail: 409,
   StorageUnavailable: 503,
 }
 
@@ -135,6 +142,16 @@ export const GUEST_FINGERPRINT_HEADER = 'x-wica-fingerprint'
 
 /** The header of a guest's key: its identifier, a dot, its secret. */
 export const GUEST_HEADER = 'x-wica-guest'
+
+/**
+ * What a guest chat on another site learns from Wica (ADR 0029): the messages a guest may send per
+ * day. Only the sites in Wica's `WICA_EMBED_ORIGINS` may read it, and their requests act as
+ * guests whatever cookie the browser holds.
+ */
+export type EmbedView = { readonly dailyMessages: number }
+
+/** A guest key: its identifier and its secret, sent as `<id>.<secret>` in `GUEST_HEADER`. */
+export type GuestKeyView = { readonly id: string; readonly secret: string }
 
 /** The right an API credential needs; a person's sessions hold every right. */
 export const AGENTS_RIGHT = 'agents'
@@ -301,10 +318,27 @@ export type ModelConnectionView =
     }
   | null
 
+/**
+ * A value a provider needs besides its key, such as the Cloudflare account a key belongs to.
+ * `required`: the provider does not work without it; `secret`: a field that hides what is typed.
+ */
+export type ProviderSettingView = {
+  readonly name: string
+  readonly label: string
+  readonly required: boolean
+  readonly secret: boolean
+}
+
 /** A provider at one level of access, with the ways to connect it. */
 export type ProviderAccessView = ModelProviderView & {
-  /** Present when the provider takes an API key, with the name of that key. */
-  readonly apiKey: { readonly name: string } | null
+  /**
+   * Present when the provider takes an API key, with the name of that key and the other values
+   * the key may carry, which `ModelKeyBody.env` gives by their `name`.
+   */
+  readonly apiKey: {
+    readonly name: string
+    readonly settings: readonly ProviderSettingView[]
+  } | null
   /**
    * Present when the provider offers a sign-in, with its name; `subscription` when it opens a
    * subscription, such as Claude Pro or ChatGPT Plus.
@@ -415,8 +449,50 @@ export type OrganizationView = {
   readonly createdAt: string
 }
 
-/** A member of an organization and their role. */
-export type MemberView = { readonly personId: string; readonly role: RoleName }
+/** A member of an organization, their name and their role. */
+export type MemberView = {
+  readonly personId: string
+  readonly name: string
+  readonly role: RoleName
+}
+
+/**
+ * Adds to an organization the person who signs in with `email`, an address their sign-in vouched
+ * for, such as a confirmed one.
+ */
+export type NewMemberBody = { readonly email: string; readonly role: RoleName }
+
+/** An account an organization's admins may add: one on this Wica that is not a member yet. */
+export type CandidateView = { readonly id: string; readonly name: string }
+
+/**
+ * What a level may spend on models in a month, in the unit of the caps, US dollars (ADR 0028):
+ * its own cap, its limit once the levels above it count, `null` for none, and what it spent.
+ */
+export type SpendingView = {
+  readonly cap: Cap | null
+  readonly limit: number | null
+  readonly spent: number
+}
+
+/** The usage limits of the instance and of each account, since the start of the month. */
+export type InstanceLimitsView = {
+  /** An ISO 8601 date: the start of the month the amounts spent count from. */
+  readonly since: string
+  readonly instance: SpendingView
+  readonly people: readonly (SpendingView & { readonly personId: string; readonly name: string })[]
+}
+
+/** The usage limits of an organization and of each of its members, since the start of the month. */
+export type OrganizationLimitsView = {
+  /** An ISO 8601 date: the start of the month the amounts spent count from. */
+  readonly since: string
+  readonly organization: SpendingView
+  readonly members: readonly (SpendingView & {
+    readonly personId: string
+    readonly name: string
+  })[]
+}
 
 export type NewOrganizationBody = {
   readonly id: string
@@ -577,7 +653,7 @@ export type ConnectorView = {
 /**
  * How a person signs in to a known server: `oauth`, the MCP sign-in, which needs no setup; `key`,
  * a key or token made on the service and pasted; `registered-oauth`, an OAuth sign-in through a
- * client registered with the service beforehand, which Wica does not offer yet.
+ * client registered with the service beforehand, which an administrator of this Wica gives.
  */
 export type ConnectorSignInMethod = 'oauth' | 'key' | 'registered-oauth'
 
@@ -590,13 +666,35 @@ export type CatalogEntryView = {
   readonly url: string
   /** The methods the server accepts, the one to offer first. */
   readonly signIn: readonly ConnectorSignInMethod[]
-  /** Whether Wica can connect the service today: it offers one of its sign-in methods. */
+  /**
+   * Whether Wica can connect the service now: it offers one of its sign-in methods. A service that
+   * needs a registered client waits for an administrator to give it, and shows "Coming soon".
+   */
   readonly available: boolean
   /** The service's mark: one SVG path on a 24 by 24 grid, and its colour as `#rrggbb`. */
   readonly logo: { readonly path: string; readonly color: string }
   /** The service's page about its server. */
   readonly documentation: string
 }
+
+/**
+ * A service whose sign-in goes through a client registered with it, which an administrator of
+ * this Wica gives (ADR 0024); until then the catalog shows the service as not available.
+ */
+export type ConnectorClientView = {
+  /** The catalog entry of the service. */
+  readonly service: string
+  readonly name: string
+  /** Whether an administrator gave the client; its secret never comes back. */
+  readonly configured: boolean
+  /** The address to register with the service as the client's redirect address. */
+  readonly redirectUrl: string
+  /** The service's page where an administrator registers the client. */
+  readonly registration: string
+}
+
+/** The client a service issued, which Wica keeps as a secret of the instance. */
+export type ConnectorClientBody = { readonly clientId: string; readonly clientSecret: string }
 
 /**
  * A skill in the Agent Skills format (agentskills.io): agents see its name and description, and
@@ -965,6 +1063,9 @@ export const apiPaths = {
   /** The credential Wica holds for an account, which removing signs it out. */
   connectorCredential: (connectorId: string, accountId: string) =>
     `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}/credential`,
+  /** The clients registered with services, which this Wica's administrators give. */
+  connectorClients: () => `${API_PREFIX}/connectors/clients`,
+  connectorClient: (service: string) => `${API_PREFIX}/connectors/clients/${segment(service)}`,
   /** Where an authorization server sends the person back after a Connector's sign-in. */
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
   /** The person's account: their name, their roles, and its deletion. */
@@ -997,6 +1098,26 @@ export const apiPaths = {
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}`,
   member: (organizationId: string, personId: string) =>
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members/${segment(personId)}`,
+  /** Adds a member by the email address they sign in with. */
+  members: (organizationId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members`,
+  /** The accounts an organization's admins may add. */
+  candidates: (organizationId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/candidates`,
+  /** The caller's own membership, which removing leaves the organization. */
+  membership: (organizationId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/membership`,
+  /** The usage limits of an organization and its members, and what they spent this month. */
+  organizationLimits: (organizationId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/limits`,
+  organizationCap: (organizationId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/cap`,
+  memberCap: (organizationId: string, personId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members/${segment(personId)}/cap`,
+  /** The usage limits of the instance and every account, and what they spent this month. */
+  instanceLimits: () => `${API_PREFIX}/admin/instance/limits`,
+  instanceCap: () => `${API_PREFIX}/admin/instance/cap`,
+  personCap: (personId: string) => `${API_PREFIX}/admin/people/${segment(personId)}/cap`,
   instanceAdmins: () => `${API_PREFIX}/admin/instance/admins`,
   /** The accounts of the instance, for its admins. */
   accounts: () => `${API_PREFIX}/admin/accounts`,
@@ -1004,6 +1125,10 @@ export const apiPaths = {
   accountPassword: (personId: string) =>
     `${API_PREFIX}/admin/accounts/${segment(personId)}/password`,
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
+  /** A new guest key, which anyone may take (ADR 0016). */
+  guests: () => '/auth/guests',
+  /** What a guest chat on another site needs to know (ADR 0029). */
+  embed: () => '/auth/embed',
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
   signInMethods: () => '/auth/methods',

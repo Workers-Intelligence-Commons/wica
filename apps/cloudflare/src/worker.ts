@@ -33,6 +33,7 @@ import {
   providerSignIns,
   scimSetting,
   firstAdminsSetting,
+  embedOriginsSetting,
   guestDailyMessagesSetting,
   type Settings,
 } from '@workers-intelligence-commons/wica/platform/settings'
@@ -132,9 +133,12 @@ async function toPerson(env: Env, personId: string, original: Request): Promise<
 // Wica on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
 export default {
   fetch(request: Request, env: Env, context: ExecutionContext): Response | Promise<Response> {
+    const guestDailyMessages = guestDailyMessagesSetting(settingsOf(env))
     const wica = cloudflareFront({
       db: d1(env.DB),
       auth: { mode: authMode(env) },
+      embedOrigins: embedOriginsSetting(settingsOf(env)),
+      ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
       authorization: { firstAdmins: firstAdminsSetting(settingsOf(env)) },
       now: () => new Date(),
       machines: {

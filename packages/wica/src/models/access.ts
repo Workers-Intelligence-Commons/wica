@@ -52,6 +52,7 @@ import {
   oauthMaterial,
   piCredential,
   piModelView,
+  providerSettings,
   providerView,
   refusedSetting,
   takesFetch,
@@ -298,7 +299,7 @@ function accessView(provider: Provider, info: SecretInfo | undefined): ProviderA
   const { apiKey, oauth } = provider.auth
   return {
     ...providerView(provider),
-    apiKey: apiKey ? { name: apiKey.name } : null,
+    apiKey: apiKey ? { name: apiKey.name, settings: providerSettings(provider.id) } : null,
     signIn: oauth ? { name: oauth.name, subscription: oauth.isSubscription === true } : null,
     connection: connectionOf(info),
   }

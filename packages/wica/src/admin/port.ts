@@ -12,12 +12,15 @@ export type AdminOptions = {
   /** Decides every route before it acts. */
   readonly authorization: Authorization
   readonly orgs: OrgStore
-  /** Sets the caps; the quotas check that a path and a cap are valid. */
-  readonly quotas: Pick<Quotas, 'setCap'>
+  /** Sets and reads the caps; the quotas check that a path and a cap are valid. */
+  readonly quotas: Pick<Quotas, 'setCap' | 'spending'>
   /** Wica's clock, which dates new organizations. */
   readonly now: () => Date
-  /** The accounts the admins list. */
-  readonly people: Pick<PeopleStore, 'list' | 'identities'>
+  /**
+   * The accounts the admins list, the names of members, and the people an organization's admins
+   * add by their email address.
+   */
+  readonly people: Pick<PeopleStore, 'list' | 'identities' | 'byEmail'>
   /** Ends the sessions of an account whose password an admin set. */
   readonly sessions: Pick<SessionStore, 'closeAll'>
   /**

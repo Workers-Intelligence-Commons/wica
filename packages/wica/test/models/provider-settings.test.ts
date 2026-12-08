@@ -14,7 +14,8 @@ import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { createModelAccess } from '../../src/models/access.ts'
 import { databases } from '../storage.ts'
 
-const azure = builtinProviders().find((p) => p.id === 'azure') as Provider
+const pick = (id: string) => builtinProviders().find((p) => p.id === id) as Provider
+const azure = pick('azure')
 const azureModel = `azure/${azure.getModels()[0]?.id}`
 const ada = { kind: 'person', id: 'ada' } as const
 
@@ -89,6 +90,38 @@ test('a key refuses a setting its provider does not take, or an address that is 
   })
   expect(fine.ok).toBe(true)
   await t.close()
+})
+
+test('the list of providers names the values each key may carry, as the window asks for them', async () => {
+  const { db, close } = await databases.sqlite()
+  const ports = sqlitePorts(db)
+  const access = createModelAccess({
+    store: ports.models,
+    authorization: ports.authorization,
+    providers: [pick('cloudflare-workers-ai'), pick('amazon-bedrock'), azure],
+    now: () => new Date(),
+    newId: () => 'sign-in',
+  })
+  const listed = await access.access(ada)
+  const settings = (id: string) =>
+    listed.ok ? listed.value.providers.find((p) => p.id === id)?.apiKey?.settings : undefined
+  expect(settings('cloudflare-workers-ai')).toEqual([
+    {
+      name: 'CLOUDFLARE_ACCOUNT_ID',
+      label: 'Cloudflare account ID',
+      required: true,
+      secret: false,
+    },
+  ])
+  // An alias pi-ai also reads, such as AWS_DEFAULT_REGION, is not asked for.
+  expect(settings('amazon-bedrock')?.map((s) => [s.name, s.required, s.secret])).toEqual([
+    ['AWS_REGION', true, false],
+    ['AWS_ACCESS_KEY_ID', false, false],
+    ['AWS_SECRET_ACCESS_KEY', false, true],
+    ['AWS_SESSION_TOKEN', false, true],
+  ])
+  expect(settings('azure')?.every((s) => !s.required)).toBe(true)
+  await close()
 })
 
 test('a key stored with a setting it may not carry is never used, so its address gets no call', async () => {

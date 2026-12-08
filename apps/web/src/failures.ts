@@ -70,6 +70,10 @@ export function describe(failure: ClientFailure): string {
       return 'Only a conversation in the trash can be erased. Delete it first.'
     case 'SignInAgain':
       return 'Sign in again, then delete your account within 5 minutes.'
+    case 'UnknownPerson':
+      return 'No account on this Wica uses this address.'
+    case 'AmbiguousEmail':
+      return 'Several accounts use this address. Pick the person from the list instead.'
     case 'StorageUnavailable':
       return 'Wica cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':

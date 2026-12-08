@@ -15,7 +15,10 @@ import {
   type ApiErrorTag,
   apiPaths,
   type Cap,
+  type CandidateView,
   type CatalogEntryView,
+  type ConnectorClientBody,
+  type ConnectorClientView,
   type ConnectorAccountPatchBody,
   type ConnectorKeyBody,
   type ConnectorPatchBody,
@@ -33,7 +36,10 @@ import {
   GUEST_HEADER,
   INDEX_AGENT_PREFIX,
   INDEX_CONVERSATION_PREFIX,
+  type EmbedView,
+  type GuestKeyView,
   type IndexAgent,
+  type InstanceLimitsView,
   type IndexConversation,
   type MachineView,
   type MemberView,
@@ -46,7 +52,9 @@ import {
   type NewAgentBody,
   type NewConnectorAccountBody,
   type NewConnectorBody,
+  type NewMemberBody,
   type NewOrganizationBody,
+  type OrganizationLimitsView,
   type NotificationSettings,
   type OAuthRequestView,
   type OrganizationView,
@@ -568,6 +576,18 @@ export function createWicaClient(options: WicaClientOptions) {
     /** The known servers a person connects with a sign-in and no address. */
     connectorCatalog: () =>
       call<{ entries: CatalogEntryView[] }>('GET', apiPaths.connectorCatalog()),
+    /**
+     * The services that need a client registered with them, and whether an administrator of this
+     * Wica gave it (ADR 0024); for those administrators only.
+     */
+    connectorClients: () =>
+      call<{ clients: ConnectorClientView[] }>('GET', apiPaths.connectorClients()),
+    /** Gives the client a service issued; Wica keeps its secret and never sends it back. */
+    setConnectorClient: (service: string, body: ConnectorClientBody) =>
+      call('PUT', apiPaths.connectorClient(service), body, none),
+    /** Forgets the client of a service, which then waits for a new one. */
+    removeConnectorClient: (service: string) =>
+      call('DELETE', apiPaths.connectorClient(service), undefined, none),
     /** Adds an account to a Connector; answers the Connector with its accounts. */
     addConnectorAccount: (connectorId: string, body: NewConnectorAccountBody) =>
       call<ConnectorView>('POST', apiPaths.connectorAccounts(connectorId), body),
@@ -630,6 +650,13 @@ export function createWicaClient(options: WicaClientOptions) {
      * sign-in; otherwise it fails with `SignInAgain`.
      */
     deleteAccount: () => call('DELETE', apiPaths.me(), undefined, none),
+    /**
+     * A new guest key. A guest's client sends it in `GUEST_HEADER` with each request, as a `fetch`
+     * that adds it does; a guest chat on another site works this way (ADR 0029).
+     */
+    createGuest: () => call<GuestKeyView>('POST', apiPaths.guests(), {}),
+    /** What a guest chat on another site needs to know; `NotOffered` when no site may hold one. */
+    embed: () => call<EmbedView>('GET', apiPaths.embed()),
     /** Everything the account holds, as one JSON document. */
     exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
     /** The address of the same document, for a browser to download as a file. */
@@ -681,6 +708,32 @@ export function createWicaClient(options: WicaClientOptions) {
       call('PUT', apiPaths.member(organizationId, personId), { role }, none),
     removeMember: (organizationId: string, personId: string) =>
       call('DELETE', apiPaths.member(organizationId, personId), undefined, none),
+    /**
+     * Adds the person who signs in with an email address; `UnknownPerson` when nobody does, and
+     * `AmbiguousEmail` when several people do.
+     */
+    addMember: (organizationId: string, body: NewMemberBody) =>
+      call<MemberView>('POST', apiPaths.members(organizationId), body),
+    /** The accounts an organization's admins may add, by name. */
+    organizationCandidates: (organizationId: string) =>
+      call<{ candidates: CandidateView[] }>('GET', apiPaths.candidates(organizationId)),
+    /** Leaves an organization; its last owner cannot. */
+    leaveOrganization: (organizationId: string) =>
+      call('DELETE', apiPaths.membership(organizationId), undefined, none),
+
+    // Usage limits (ADR 0005, 0028): amounts in US dollars per month, or shares of the level above.
+    /** The limits of an organization and its members, and what they spent this month. */
+    organizationLimits: (organizationId: string) =>
+      call<OrganizationLimitsView>('GET', apiPaths.organizationLimits(organizationId)),
+    setOrganizationCap: (organizationId: string, cap: Cap | null) =>
+      call('PUT', apiPaths.organizationCap(organizationId), { cap }, none),
+    setMemberCap: (organizationId: string, personId: string, cap: Cap | null) =>
+      call('PUT', apiPaths.memberCap(organizationId, personId), { cap }, none),
+    /** The limits of this Wica and every account, and what they spent this month. */
+    instanceLimits: () => call<InstanceLimitsView>('GET', apiPaths.instanceLimits()),
+    setInstanceCap: (cap: Cap | null) => call('PUT', apiPaths.instanceCap(), { cap }, none),
+    setPersonCap: (personId: string, cap: Cap | null) =>
+      call('PUT', apiPaths.personCap(personId), { cap }, none),
     instanceAdmins: () => call<{ admins: string[] }>('GET', apiPaths.instanceAdmins()),
     setInstanceAdmin: (personId: string, admin: boolean) =>
       call(admin ? 'PUT' : 'DELETE', apiPaths.instanceAdmin(personId), undefined, none),

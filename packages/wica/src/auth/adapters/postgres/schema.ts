@@ -29,10 +29,13 @@ export const identities = pgTable(
       .notNull()
       .references(() => people.id, { onDelete: 'cascade' }),
     linkedAt: at('linked_at').notNull(),
+    /** The address the provider vouched for at the last sign-in, in lowercase, if any. */
+    email: text('email'),
   },
   (t) => [
     primaryKey({ columns: [t.provider, t.subject] }),
     index('identities_person').on(t.personId),
+    index('identities_email').on(t.email),
   ],
 )
 

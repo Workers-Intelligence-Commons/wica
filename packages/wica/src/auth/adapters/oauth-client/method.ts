@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { createRemoteJWKSet, customFetch, type JWTPayload, jwtVerify } from 'jose'
 import { clearCookie, readCookie, setCookie } from '../../cookies.ts'
-import type { ProvedIdentity, SignInContext, SignInMethod } from '../../port.ts'
+import type { ClaimedMembership, ProvedIdentity, SignInContext, SignInMethod } from '../../port.ts'
 import { base64Url, pkceChallenge } from '../../tokens.ts'
 
 // Signing in as an OAuth client of another provider: any OIDC issuer, and the presets of
@@ -44,16 +44,56 @@ type Flow = { state: string; verifier: string; nonce: string }
 
 const random = () => base64Url(crypto.getRandomValues(new Uint8Array(32)))
 
-/** The identity of standard OIDC claims: `sub`, and the name, username or email for the name. */
+/**
+ * The identity of standard OIDC claims: `sub`, the name, username or email for the name, and the
+ * email when the provider says it verified it.
+ */
 export function claimsProfile(claims: JWTPayload): ProvedIdentity {
   const text = (key: string) => {
     const value = claims[key]
     return typeof value === 'string' && value !== '' ? value : null
   }
+  const email = text('email')
+  const verified = claims.email_verified === true || claims.email_verified === 'true'
   return {
     subject: String(claims.sub),
-    name: text('name') ?? text('preferred_username') ?? text('email') ?? String(claims.sub),
+    name: text('name') ?? text('preferred_username') ?? email ?? String(claims.sub),
+    ...(email !== null && verified ? { email } : {}),
   }
+}
+
+const KNOWN_ROLES = ['owner', 'admin', 'member', 'viewer'] as const
+
+/** The widest of Wica's roles among `roles`, or member when none is one of them (ADR 0030). */
+const roleOf = (roles: readonly unknown[]): ClaimedMembership['role'] =>
+  KNOWN_ROLES.find((role) => roles.includes(role)) ?? 'member'
+
+const listOf = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? value : typeof value === 'string' ? [value] : []
+
+/**
+ * The organizations and roles the claims name, as the operator set them (ADR 0030): the claim
+ * `orgsClaim` lists organization names, or objects `{ name, roles }`; with plain names, the claim
+ * `rolesClaim` gives the roles in each. `undefined` when the claims say nothing of organizations.
+ */
+export function claimedMemberships(
+  claims: JWTPayload,
+  orgsClaim: string,
+  rolesClaim: string | undefined,
+): readonly ClaimedMembership[] | undefined {
+  const raw = claims[orgsClaim]
+  if (raw === undefined) return undefined
+  const shared = rolesClaim === undefined ? [] : listOf(claims[rolesClaim])
+  return listOf(raw).flatMap((entry): ClaimedMembership[] => {
+    if (typeof entry === 'string' && entry.trim() !== '')
+      return [{ name: entry.trim(), role: roleOf(shared) }]
+    if (typeof entry === 'object' && entry !== null) {
+      const { name, roles } = entry as { name?: unknown; roles?: unknown }
+      if (typeof name === 'string' && name.trim() !== '')
+        return [{ name: name.trim(), role: roleOf(roles === undefined ? shared : listOf(roles)) }]
+    }
+    return []
+  })
 }
 
 /**

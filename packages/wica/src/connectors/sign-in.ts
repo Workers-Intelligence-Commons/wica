@@ -2,7 +2,8 @@
 // server's authorization server, registers itself there as a public client, sends the person to
 // sign in with PKCE, and exchanges the code that comes back for tokens, which the secrets module
 // keeps (ADR 0013). The MCP SDK's `auth` does the protocol; this file keeps what it needs between
-// the two halves, and decides where each result goes.
+// the two halves, and decides where each result goes. A service that accepts only a client
+// registered with it signs in through the client an administrator gave (`registered.ts`).
 
 import {
   auth,
@@ -13,6 +14,7 @@ import {
 } from '@modelcontextprotocol/client'
 import { fail, ok, type Result } from '../result.ts'
 import type { MasterKeyUnavailable, OAuthMaterial, Secrets } from '../secrets/port.ts'
+import { catalogEntry, signsInRegistered } from './catalog.ts'
 import {
   type Connector,
   type ConnectorAccount,
@@ -23,6 +25,7 @@ import {
   type UnknownAccount,
   type UnknownConnector,
 } from './port.ts'
+import { authorizationRequest, exchangeCode, registeredClient } from './registered.ts'
 
 /** How long a person has to come back from the authorization server. */
 export const SIGN_IN_TTL_MS = 10 * 60 * 1000
@@ -39,7 +42,14 @@ export type UnknownSignIn = { readonly _tag: 'UnknownSignIn' }
 /** The person may no longer manage the Connector. */
 export type Forbidden = { readonly _tag: 'Forbidden' }
 
-export type StartFailure = StorageUnavailable | AuthorizationFailed | ConfidentialClient
+/** The service needs a registered client, and no administrator gave one. */
+export type ClientMissing = { readonly _tag: 'ClientMissing' }
+
+export type StartFailure =
+  | StorageUnavailable
+  | AuthorizationFailed
+  | ConfidentialClient
+  | ClientMissing
 export type FinishFailure =
   | StorageUnavailable
   | MasterKeyUnavailable
@@ -52,7 +62,8 @@ export type FinishFailure =
 
 export type SignInDeps = {
   readonly store: Pick<ConnectorStore, 'get' | 'updateAccount' | 'putSignIn' | 'takeSignIn'>
-  readonly secrets: Pick<Secrets, 'write'>
+  /** Keeps the tokens, and holds the clients registered with services. */
+  readonly secrets: Pick<Secrets, 'write' | 'material'>
   readonly now: () => Date
   /** Reaches the servers; the global `fetch` when absent. */
   readonly fetch?: typeof fetch
@@ -140,6 +151,9 @@ const material = (tokens: StoredOAuthTokens, now: Date): OAuthMaterial => ({
       : null,
 })
 
+/** What a registered sign-in keeps in place of the MCP SDK's discovery: the catalog entry. */
+type RegisteredDiscovery = { readonly registered: string }
+
 export type ConnectorSignIn = {
   /**
    * Starts the sign-in of `personId` with `account` of `connector`, and returns the address of the
@@ -174,6 +188,33 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
   return {
     async start(connector, account, personId, redirectUrl) {
       const state = newState()
+      const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
+      if (signsInRegistered(entry)) {
+        const client = await registeredClient(deps.secrets, entry.id)
+        if (!client.ok) return fail({ _tag: 'StorageUnavailable', cause: client.failure })
+        if (client.value === null) return fail({ _tag: 'ClientMissing' })
+        const request = await authorizationRequest(
+          entry.registered,
+          client.value.clientId,
+          redirectUrl,
+          state,
+        )
+        const now = deps.now()
+        const kept = await deps.store.putSignIn({
+          state,
+          connectorId: connector.id,
+          accountId: account.id,
+          personId,
+          verifier: request.verifier,
+          redirectUrl,
+          serverUrl: connector.url,
+          clientId: client.value.clientId,
+          discovery: JSON.stringify({ registered: entry.id } satisfies RegisteredDiscovery),
+          createdAt: now,
+          expiresAt: new Date(now.getTime() + SIGN_IN_TTL_MS),
+        })
+        return kept.ok ? ok({ url: request.url }) : kept
+      }
       const held: Held = {}
       try {
         await auth(provider(held, redirectUrl, clientName, state), {
@@ -229,7 +270,36 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
           cause: new Error('the rights could not be read'),
         })
       if (!allowed) return fail({ _tag: 'Forbidden' })
-      const discovery = JSON.parse(signIn.discovery) as OAuthDiscoveryState
+      const kept = JSON.parse(signIn.discovery) as OAuthDiscoveryState | RegisteredDiscovery
+      if ('registered' in kept) {
+        const entry = catalogEntry(kept.registered)
+        if (!signsInRegistered(entry)) return fail({ _tag: 'UnknownSignIn' })
+        const client = await registeredClient(deps.secrets, entry.id)
+        if (!client.ok) return fail({ _tag: 'StorageUnavailable', cause: client.failure })
+        // A client replaced since the sign-in started would not redeem its code.
+        if (client.value === null || client.value.clientId !== signIn.clientId)
+          return fail({ _tag: 'UnknownSignIn' })
+        const tokens = await exchangeCode(
+          fetchFn,
+          entry.registered,
+          client.value,
+          { code, verifier: signIn.verifier, redirectUrl: signIn.redirectUrl },
+          deps.now(),
+        )
+        if (!tokens.ok) return tokens
+        const written = await deps.secrets.write(credentialRef(connector, account), tokens.value)
+        if (!written.ok) return written
+        return deps.store.updateAccount(
+          account.id,
+          {
+            auth: 'oauth',
+            status: 'ready',
+            client: { tokenUrl: entry.registered.tokenUrl, clientId: client.value.clientId },
+          },
+          deps.now(),
+        )
+      }
+      const discovery = kept
       // The SDK stamps a client with the authorization server that registered it, so that it is
       // never used at another one.
       const issuer = discovery.authorizationServerMetadata?.issuer

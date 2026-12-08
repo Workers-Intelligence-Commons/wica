@@ -21,15 +21,18 @@ import { Effect } from 'effect'
 import type { Conversation } from '../agents/port.ts'
 import { asAgent, type Authorization } from '../authz/port.ts'
 import type { Result } from '../result.ts'
-import { SecretUseError, type Secrets } from '../secrets/port.ts'
+import { type Refresher, SecretUseError, type Secrets } from '../secrets/port.ts'
+import { catalogEntry, signsInRegistered } from './catalog.ts'
 import {
   type Audience,
   type Connector,
   type ConnectorAccount,
+  type ConnectorClient,
   type ConnectorStore,
   connectorResource,
   credentialRef,
 } from './port.ts'
+import { registeredRefresh } from './registered.ts'
 
 /** Set on each Connector tool, for the permissions port: where the tool comes from. */
 export const CONNECTOR_TOOL_META = { source: 'wica-connector' } as const
@@ -62,7 +65,7 @@ export type ConnectorToolsDeps = {
     personId: string,
   ) => Promise<Result<readonly string[], { readonly _tag: string }>>
   /** Absent, only the Connectors without a credential work. */
-  readonly secrets?: Pick<Secrets, 'fetch'>
+  readonly secrets?: Pick<Secrets, 'fetch' | 'material'>
   /** Wakes the agent with a server's notification. */
   readonly notify: (
     agentId: string,
@@ -190,6 +193,17 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   /** Open clients, by agent and account. */
   const open = new Map<string, Entry>()
 
+  /**
+   * How an account's tokens refresh: through the client an administrator registered with its
+   * service, read at each refresh, or through the client Wica registered itself.
+   */
+  const refresherOf = (connector: Connector, client: ConnectorClient): Refresher => {
+    const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
+    return signsInRegistered(entry) && deps.secrets
+      ? registeredRefresh(entry, deps.secrets, send, deps.now)
+      : client
+  }
+
   /** Marks the account as needing a sign-in, once the server refused what Wica holds. */
   const needsSignIn = (account: ConnectorAccount) =>
     void deps.store
@@ -205,7 +219,9 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
         : deps.secrets.fetch({
             ref: credentialRef(connector, account),
             origins: [origin],
-            ...(account.auth === 'oauth' && account.client ? { refresh: account.client } : {}),
+            ...(account.auth === 'oauth' && account.client
+              ? { refresh: refresherOf(connector, account.client) }
+              : {}),
             fetch: send,
           })
     const watched = async (input: string | URL | Request, init?: RequestInit) => {

@@ -15,6 +15,7 @@ import {
   microsoftSignIn,
   oidcSignIn,
 } from '../auth/adapters/oauth-client/presets.ts'
+import { isOrigin } from '../auth/embed.ts'
 import type { Identity, SignInMethod } from '../auth/port.ts'
 import type { GroupRole, ScimOptions } from '../auth/scim.ts'
 import { ROLES, type Role } from '../orgs/port.ts'
@@ -62,7 +63,9 @@ function group<R extends string, O extends string = never>(
 
 /**
  * The sign-in methods through an identity provider: Google, Microsoft, Apple, GitHub, and one
- * OpenID Connect provider such as a company's directory. Each turns on when its client is set.
+ * OpenID Connect provider such as a company's directory. Each turns on when its client is set. The
+ * OpenID Connect provider gives organizations and roles when `WICA_OIDC_ORGS_CLAIM` names the
+ * claim that lists them, with `WICA_OIDC_ROLES_CLAIM` for the roles (ADR 0030).
  */
 export function providerSignIns(settings: Settings): SignInMethod[] {
   const methods: SignInMethod[] = []
@@ -98,8 +101,15 @@ export function providerSignIns(settings: Settings): SignInMethod[] {
       issuer: 'WICA_OIDC_ISSUER',
       clientId: 'WICA_OIDC_CLIENT_ID',
     },
-    { clientSecret: 'WICA_OIDC_CLIENT_SECRET', label: 'WICA_OIDC_LABEL' },
+    {
+      clientSecret: 'WICA_OIDC_CLIENT_SECRET',
+      label: 'WICA_OIDC_LABEL',
+      orgsClaim: 'WICA_OIDC_ORGS_CLAIM',
+      rolesClaim: 'WICA_OIDC_ROLES_CLAIM',
+    },
   )
+  if (oidc?.rolesClaim !== undefined && oidc.orgsClaim === undefined)
+    throw new Error('WICA_OIDC_ROLES_CLAIM needs WICA_OIDC_ORGS_CLAIM')
   if (oidc) methods.push(oidcSignIn({ id: 'oidc', ...oidc, label: oidc.label ?? 'Single sign-on' }))
   return methods
 }
@@ -172,6 +182,23 @@ export function guestDailyMessagesSetting(settings: Settings): number | null {
   if (!Number.isSafeInteger(parsed) || parsed < 0)
     throw new Error('WICA_GUEST_DAILY_MESSAGES must be a whole number')
   return parsed
+}
+
+/**
+ * The sites whose pages may hold Wica's guest chat (ADR 0029): `WICA_EMBED_ORIGINS`, origins such
+ * as `https://example.org` separated by commas; none when unset.
+ */
+export function embedOriginsSetting(settings: Settings): string[] {
+  const origins = (value(settings, 'WICA_EMBED_ORIGINS') ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin !== '')
+  for (const origin of origins)
+    if (!isOrigin(origin))
+      throw new Error(
+        `WICA_EMBED_ORIGINS holds origins such as https://example.org, separated by commas, not ${origin}`,
+      )
+  return origins
 }
 
 const isText = (text: unknown): text is ConsentText => {

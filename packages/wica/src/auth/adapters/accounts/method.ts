@@ -156,6 +156,8 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
               proved.set(ctx.request, {
                 subject: session.user.id,
                 name: session.user.name || session.user.email,
+                // Only an address its owner confirmed by email says who they are.
+                ...(session.user.emailVerified ? { email: session.user.email } : {}),
               })
             }
           }),

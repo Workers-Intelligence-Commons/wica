@@ -1,5 +1,5 @@
 import { fail, ok } from '../result.ts'
-import type { Cap, QuotaPath, QuotaPeriod, QuotaStore, Quotas, Room } from './port.ts'
+import type { Cap, QuotaPath, QuotaPeriod, QuotaStore, Quotas, Room, Spending } from './port.ts'
 
 export type QuotaOptions = {
   readonly period: QuotaPeriod
@@ -28,6 +28,33 @@ export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
       if (full !== undefined && full.limit !== null)
         return fail({ _tag: 'QuotaExceeded', path: full.path, limit: full.limit, used: full.used })
       return ok(rooms)
+    },
+    async spending(paths, at) {
+      const invalid = paths.find((path) => !validPath(path))
+      if (invalid !== undefined) return fail({ _tag: 'InvalidPath', path: invalid })
+      // Every node of every chain, read at once.
+      const nodes = new Map<string, QuotaPath>()
+      for (const path of paths)
+        for (const prefix of prefixes(path)) nodes.set(nodeKey(prefix), prefix)
+      const keys = [...nodes.keys()]
+      const caps = await store.caps(keys)
+      if (!caps.ok) return caps
+      const usage = await store.usage(keys, periodStart(options.period, at))
+      if (!usage.ok) return usage
+      const capOf = new Map(keys.map((key, i) => [key, caps.value[i] ?? null]))
+      const usedOf = new Map(keys.map((key, i) => [key, usage.value[i] ?? 0]))
+      return ok(
+        paths.map((path): Spending => {
+          const chain = prefixes(path).map(nodeKey)
+          const rooms = roomsOf(
+            prefixes(path),
+            chain.map((key) => capOf.get(key) ?? null),
+            chain.map((key) => usedOf.get(key) ?? 0),
+          )
+          const room = rooms[rooms.length - 1] as Room
+          return { ...room, cap: capOf.get(nodeKey(path)) ?? null }
+        }),
+      )
     },
     async record(path, amount, at) {
       if (!validPath(path)) return fail({ _tag: 'InvalidPath', path })
