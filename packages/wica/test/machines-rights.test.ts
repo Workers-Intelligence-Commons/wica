@@ -75,7 +75,7 @@ async function queuedByBob() {
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },
     now: () => new Date(),
-    defaultModel: model,
+    defaultModel: { id: 'scripted', port: model },
     quotas: { kind: 'none' },
     machines: { links },
     background: (work) => {

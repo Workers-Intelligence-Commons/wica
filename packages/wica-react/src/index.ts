@@ -15,4 +15,11 @@ export {
   useSend,
   useSession,
 } from './hooks.ts'
+export {
+  type Loaded,
+  type ModelSignInState,
+  useModelAccess,
+  useModels,
+  useModelSignIn,
+} from './models.ts'
 export { type StreamSnapshot, streamStore } from './stream.ts'

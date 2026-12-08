@@ -1,14 +1,19 @@
 // What each source of a wake-up hands the harness, and how the journal item of a wake-up names its
 // source. Pure.
 
-import type { Input, Item, Meta, Part, ReasoningLevel } from '@workers-intelligence-commons/harness'
-import type { QueuedWake, Timer, Wake } from './port.ts'
+import type { Input, Item, Meta, Part } from '@workers-intelligence-commons/harness'
+import type { QueuedWake, SendOptions, Timer, Wake } from './port.ts'
 
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
-export function personMessage(parts: Part[], reasoning?: ReasoningLevel, actionId?: string): Wake {
+export function personMessage(parts: Part[], options: SendOptions = {}): Wake {
+  const { reasoning, actionId, model } = options
   return {
-    source: { kind: 'person', ...(actionId === undefined ? {} : { actionId }) },
+    source: {
+      kind: 'person',
+      ...(actionId === undefined ? {} : { actionId }),
+      ...(model === undefined ? {} : { model }),
+    },
     input: { type: 'message', parts, ...(reasoning ? { reasoning } : {}) },
     ...(actionId === undefined ? {} : { key: `message:${actionId}` }),
   }

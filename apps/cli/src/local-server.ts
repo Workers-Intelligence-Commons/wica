@@ -7,11 +7,10 @@ import { Database } from 'bun:sqlite'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  type ModelPort,
-  modelFromPromise,
-  ModelFailed,
-} from '@workers-intelligence-commons/harness'
-import { type MasterKey, type SqliteSyncDatabase } from '@workers-intelligence-commons/wica'
+  type InstanceModel,
+  type MasterKey,
+  type SqliteSyncDatabase,
+} from '@workers-intelligence-commons/wica'
 import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
 import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
 import {
@@ -58,17 +57,6 @@ export function openWicaDatabase(path: string): {
   return { db, close: () => client.close() }
 }
 
-/** A model that refuses every call, for a server started without one; the agent shows why. */
-export function missingModel(reason: string): ModelPort {
-  return modelFromPromise({
-    contextSize: 128_000,
-    reasoningLevels: [],
-    stream: () => {
-      throw new ModelFailed({ message: reason, retryable: false })
-    },
-  })
-}
-
 const unavailable = (failure: unknown) =>
   new Error('the key store of the local server is unavailable', { cause: failure })
 
@@ -104,8 +92,8 @@ export type LocalServerOptions = {
   readonly db: SqliteSyncDatabase
   /** The secret of this launch, which the browser exchanges for a session. */
   readonly launchToken: string
-  /** The model of every agent that names none. */
-  readonly model: ModelPort
+  /** The model of every agent that names none; absent, such an agent calls the Test provider. */
+  readonly model?: InstanceModel
   /** The machine suites Wica accepts, and the one new keys use. */
   readonly suites: readonly Suite[]
   readonly suite: Suite
@@ -143,7 +131,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
     now,
-    defaultModel: options.model,
+    ...(options.model ? { defaultModel: options.model } : {}),
     // A single-person instance has no quota (ADR 0003).
     quotas: { kind: 'none' },
     channels: [ntfyChannel(), ...(options.email ? [emailChannel({ sender: options.email })] : [])],

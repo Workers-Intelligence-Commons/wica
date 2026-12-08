@@ -48,6 +48,10 @@ export function describe(failure: ClientFailure): string {
       return 'This pairing code expired or was used. Start the pairing again from the machine.'
     case 'SignInFailed':
       return "The server's sign-in refused Wica, or answered in a way Wica cannot follow."
+    case 'UnknownProvider':
+      return 'This provider does not exist, or cannot be connected this way.'
+    case 'UnknownSignIn':
+      return 'This sign-in ended. Start it again.'
     case 'StorageUnavailable':
       return 'Wica cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':

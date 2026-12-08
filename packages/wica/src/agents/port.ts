@@ -103,7 +103,12 @@ export type WakeSource =
    * The person; `actionId` names the action the person's client sent, so the client confirms the
    * item it showed at once when the item comes back through the stream.
    */
-  | { readonly kind: 'person'; readonly actionId?: string }
+  | {
+      readonly kind: 'person'
+      readonly actionId?: string
+      /** The model the person chose for this message, which the agent calls from then on. */
+      readonly model?: string
+    }
   | {
       readonly kind: 'timer'
       readonly timerId: string
@@ -429,6 +434,15 @@ export type AgentFailure =
   /** The person had Wica send as many confirmation emails as it sends in a day. */
   | { readonly _tag: 'DailyLimitReached'; readonly reason: string }
 
+/** How the person sends a message. */
+export type SendOptions = {
+  readonly reasoning?: ReasoningLevel | undefined
+  /** The client's identifier of the action: a message sent again under it is delivered once. */
+  readonly actionId?: string | undefined
+  /** The model of this message and of the agent's next calls, as the models module names it. */
+  readonly model?: string | undefined
+}
+
 /** What a person asks of a new agent. */
 export type NewAgent = {
   readonly name: string
@@ -488,14 +502,15 @@ export interface Agents {
     agent: NewAgent,
   ): Promise<Result<Agent, AgentFailure>>
 
-  /** A message from the person. While the agent works, it enters at the next model call. */
+  /**
+   * A message from the person. While the agent works, it enters at the next model call, and its
+   * model, when it names one, becomes the agent's from that call on.
+   */
   send(
     personId: string,
     agentId: string,
     parts: readonly Part[],
-    reasoning?: ReasoningLevel,
-    /** The client's identifier of the action: a message sent again under it is delivered once. */
-    actionId?: string,
+    options?: SendOptions,
   ): Promise<Result<void, AgentFailure>>
   /** The person's decision on a call that waits for their permission. */
   decide(

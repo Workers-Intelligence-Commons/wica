@@ -1,0 +1,171 @@
+// The contract of the models module (ADR 0022): which providers of models exist, how a person, an
+// organization and the instance connect their access to them, which models that access reaches,
+// and the model each agent calls with whose access. The credentials themselves are secrets of
+// their owner (ADR 0013); this module keeps only the sign-ins in progress and the warnings given.
+
+import type {
+  ModelAccessView,
+  ModelConnectedView,
+  ModelSignInEvent,
+  ModelsView,
+} from '@workers-intelligence-commons/wica-client/api'
+import type { ModelPort } from '@workers-intelligence-commons/harness'
+import type { Agent } from '../agents/port.ts'
+import type { Principal } from '../auth/port.ts'
+import type { Result } from '../result.ts'
+import type { Owner } from '../secrets/port.ts'
+
+/** The secret that holds an owner's credential for a provider. */
+export const modelSecretName = (provider: string) => `model:${provider}`
+
+/** The provider of the instance's own model, such as one served by WIC Serving. */
+export const INSTANCE_PROVIDER = 'wica'
+
+/** The model an operator gives every agent that names none. */
+export type InstanceModel = {
+  /** Its identifier at its server; the agents name it `wica/<id>`. */
+  readonly id: string
+  readonly port: ModelPort
+}
+
+/** The provider whose replies are written in advance: always on, for anyone, at no cost. */
+export const TEST_PROVIDER = 'test'
+
+/**
+ * Shown wherever someone connects a provider, at every level: Wica restricts no level itself,
+ * because the terms differ between providers and between their offers.
+ */
+export const TERMS_NOTICE =
+  "Check that your use respects the provider's terms before you connect it. Some providers " +
+  'forbid using a subscription from another application, or sharing it with other people, and ' +
+  'can suspend an account that does.'
+
+/** Shown the first time an owner signs in to a subscription. */
+export const SUBSCRIPTION_WARNING =
+  'You just connected a subscription. The terms of some providers forbid using it from another ' +
+  'application and can lead to the suspension of the account. The sign-in opens your account at ' +
+  'this provider: Wica keeps it encrypted, uses it only for the agents it pays for, and you can ' +
+  'disconnect it at any time.'
+
+/** An owner as one key, for the rows of this module: `person:<id>`, `organization:<id>`, `instance`. */
+export const ownerKey = (owner: Owner): string =>
+  owner.kind === 'instance' ? 'instance' : `${owner.kind}:${owner.id}`
+
+/** A sign-in to a provider between its start and its end, which may wait for the person. */
+export type PendingModelSignIn = {
+  readonly id: string
+  /** `ownerKey` of whose access it connects. */
+  readonly ownerKey: string
+  readonly provider: string
+  /** The person who started it, the only one who may answer it. */
+  readonly personId: string
+  readonly createdAt: Date
+  readonly expiresAt: Date
+}
+
+export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
+
+/**
+ * Storage of the sign-ins in progress and of the subscription warnings given. A sign-in's prompt
+ * and answer go through it because the person's answer may reach another process than the one
+ * that runs the sign-in. On failure nothing has changed.
+ */
+export interface ModelAccessStore {
+  /** Keeps a sign-in, with no prompt, until it is closed or expires. */
+  openSignIn(signIn: PendingModelSignIn): Promise<Result<void, StorageUnavailable>>
+  /** The sign-in, or `null` when there is none, or it expired before `now`. */
+  signIn(id: string, now: Date): Promise<Result<PendingModelSignIn | null, StorageUnavailable>>
+  /** Starts waiting for an answer, and drops any answer given to an earlier prompt. */
+  ask(id: string): Promise<Result<void, StorageUnavailable>>
+  /**
+   * Keeps `personId`'s answer while the sign-in waits for one and has not expired at `now`. `false`
+   * when there is no such sign-in, someone else started it, or it waits for no answer.
+   */
+  reply(
+    id: string,
+    personId: string,
+    answer: string,
+    now: Date,
+  ): Promise<Result<boolean, StorageUnavailable>>
+  /** Removes and returns the answer, as one step, so one answer is taken once; `null` for none yet. */
+  takeAnswer(id: string): Promise<Result<string | null, StorageUnavailable>>
+  closeSignIn(id: string): Promise<Result<void, StorageUnavailable>>
+  /** Records that the owner was warned about the provider's subscription: `true` the first time. */
+  markWarned(
+    ownerKey: string,
+    provider: string,
+    at: Date,
+  ): Promise<Result<boolean, StorageUnavailable>>
+}
+
+/** No provider has this identifier, or it offers no such way to connect. */
+export type UnknownProvider = { readonly _tag: 'UnknownProvider'; readonly provider: string }
+/** No sign-in the person started waits for an answer under this identifier. */
+export type UnknownSignIn = { readonly _tag: 'UnknownSignIn'; readonly signInId: string }
+/** The secrets could not be written or read: storage, or the master key. */
+export type SecretsUnavailable = { readonly _tag: 'SecretsUnavailable'; readonly cause: unknown }
+/** The server keeps no secrets, so no access can be connected. */
+export type NoSecrets = { readonly _tag: 'NoSecrets' }
+
+export type ModelAccessFailure =
+  | StorageUnavailable
+  | UnknownProvider
+  | UnknownSignIn
+  | SecretsUnavailable
+  | NoSecrets
+
+/** Who asks for the models, and whose access an agent of theirs would spend. */
+export type ModelsAudience = {
+  readonly principal: Principal
+  /** The organization the agent spends for; absent, the person's own access. */
+  readonly organizationId?: string
+}
+
+/**
+ * The models module, as the API and the agents use it. Callers ask the authorization whether a
+ * principal may manage an owner's access before they call `connectKey`, `disconnect` or `signIn`.
+ */
+export interface ModelAccess {
+  /**
+   * The models the audience's access reaches, and the instance's, then the Test provider's: those
+   * the principal may use, so an empty list means it may use none.
+   */
+  models(audience: ModelsAudience): Promise<Result<ModelsView, ModelAccessFailure>>
+  /** Whether `model`, `<provider>/<model>`, is among those `models` gives the agent's payer. */
+  reaches(
+    agent: Pick<Agent, 'id' | 'owner' | 'organizationId'>,
+    model: string,
+  ): Promise<Result<boolean, ModelAccessFailure>>
+  /** Every provider, with how `owner` reaches it. */
+  access(owner: Owner): Promise<Result<ModelAccessView, ModelAccessFailure>>
+  /** Stores an API key for the provider, replacing what the owner had for it. */
+  connectKey(
+    owner: Owner,
+    provider: string,
+    key: string,
+    env?: Readonly<Record<string, string>>,
+  ): Promise<Result<ModelConnectedView, ModelAccessFailure>>
+  /** Forgets the owner's credential for the provider; doing it twice leaves the same state. */
+  disconnect(owner: Owner, provider: string): Promise<Result<void, ModelAccessFailure>>
+  /**
+   * Runs the provider's sign-in for `owner`, started by `personId`, until it ends, `signal`
+   * aborts, or it expires. It fails before its first event when the provider offers no sign-in.
+   */
+  signIn(
+    owner: Owner,
+    provider: string,
+    personId: string,
+    signal: AbortSignal,
+  ): Promise<Result<AsyncIterable<ModelSignInEvent>, ModelAccessFailure>>
+  /** The person's answer to the prompt the sign-in shows. */
+  answer(
+    signInId: string,
+    personId: string,
+    answer: string,
+  ): Promise<Result<void, ModelAccessFailure>>
+  /**
+   * The model the agent calls: the one it names, with its payer's access, otherwise the
+   * instance's, checked and read at each call; the instance's own model when it names none.
+   */
+  modelOf(agent: Agent): ModelPort
+}

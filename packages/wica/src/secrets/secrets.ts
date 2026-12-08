@@ -74,7 +74,12 @@ export type SecretsOptions = {
 }
 
 /** What a call authenticates with, and which version of the secret it came from. */
-type InUse = { readonly value: string; readonly version: number; readonly oauth: boolean }
+type InUse = {
+  readonly value: string
+  readonly version: number
+  readonly oauth: boolean
+  readonly material: SecretMaterial
+}
 
 // Authenticated with the ciphertext, so a ciphertext copied onto another secret does not open.
 const context = ({ owner, name }: SecretRef) =>
@@ -87,15 +92,23 @@ const serialize = (material: SecretMaterial): string =>
       : { ...material, expiresAt: material.expiresAt?.toISOString() ?? null },
   )
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isTextRecord = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every((v) => typeof v === 'string')
+
 const deserialize = (text: string): SecretMaterial => {
   const raw = JSON.parse(text) as Record<string, unknown>
-  if (raw.kind === 'key' && typeof raw.key === 'string') return { kind: 'key', key: raw.key }
+  if (raw.kind === 'key' && typeof raw.key === 'string')
+    return { kind: 'key', key: raw.key, ...(isTextRecord(raw.env) ? { env: raw.env } : {}) }
   if (raw.kind === 'oauth' && typeof raw.accessToken === 'string') {
     return {
       kind: 'oauth',
       accessToken: raw.accessToken,
       refreshToken: typeof raw.refreshToken === 'string' ? raw.refreshToken : null,
       expiresAt: typeof raw.expiresAt === 'string' ? new Date(raw.expiresAt) : null,
+      ...(isRecord(raw.extra) ? { extra: raw.extra } : {}),
     }
   }
   throw new Error('the secret does not hold a known material')
@@ -172,13 +185,14 @@ export function createSecrets(options: SecretsOptions): Secrets {
       if (!opened.ok) return opened
       const material = opened.value
       if (material.kind === 'key') {
-        return ok({ value: material.key, version: stored.version, oauth: false })
+        return ok({ value: material.key, version: stored.version, oauth: false, material })
       }
       const at = now()
       const expired =
         stored.version === stale ||
         (material.expiresAt !== null && material.expiresAt.getTime() - EARLY_MS <= at.getTime())
-      if (!expired) return ok({ value: material.accessToken, version: stored.version, oauth: true })
+      if (!expired)
+        return ok({ value: material.accessToken, version: stored.version, oauth: true, material })
       if (refresher === undefined || material.refreshToken === null) {
         return fail({ _tag: 'RefreshUnavailable', ref })
       }
@@ -211,7 +225,12 @@ export function createSecrets(options: SecretsOptions): Secrets {
       if (!done.ok) return done
       // The lease ran out and the secret changed meanwhile: the stored tokens win.
       if (done.value === null) continue
-      return ok({ value: next.accessToken, version: done.value.version, oauth: true })
+      return ok({
+        value: next.accessToken,
+        version: done.value.version,
+        oauth: true,
+        material: next,
+      })
     }
   }
 
@@ -288,6 +307,11 @@ export function createSecrets(options: SecretsOptions): Secrets {
         if (!used.ok) throw new SecretUseError(used.failure)
         return used.value.value
       }
+    },
+
+    async material(ref, refresh) {
+      const used = await use(ref, refresh)
+      return used.ok ? ok(used.value.material) : used
     },
 
     async rewrapDataKeys() {

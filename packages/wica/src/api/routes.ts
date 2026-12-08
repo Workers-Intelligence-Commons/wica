@@ -206,10 +206,20 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     if (agent instanceof Response) return agent
     const message = readSend(await body(c))
     if (message === null) return refuse(c, 'InvalidRequest')
+    if (message.model !== undefined) {
+      const reached = await options.models.reaches(agent, message.model)
+      if (!reached.ok) return refuse(c, 'StorageUnavailable')
+      if (!reached.value)
+        return refuse(c, 'NotOffered', 'No access you have reaches this model: pick another one.')
+    }
     const limited = await counted(c)
     if (limited) return limited
-    const { parts, reasoning, id } = message
-    return answer(c, agents.send(agent.owner, agent.id, parts, reasoning, id), nothing)
+    const { parts, reasoning, id, model } = message
+    return answer(
+      c,
+      agents.send(agent.owner, agent.id, parts, { reasoning, actionId: id, model }),
+      nothing,
+    )
   })
   app.post('/agents/:id/decisions', async (c) => {
     const agent = await reach(c, talking)

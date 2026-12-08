@@ -1,8 +1,9 @@
 // Wica's default model: one served over the Open Responses API, such as WIC Serving, with the
-// operator's key. Every agent that names no model of its own calls it.
+// operator's key. Every agent that names no model of its own calls it, as `wica/<model>`.
 
-import type { ModelPort, ReasoningLevel } from '@workers-intelligence-commons/harness'
+import type { ReasoningLevel } from '@workers-intelligence-commons/harness'
 import { openResponsesModel } from '@workers-intelligence-commons/model-compat'
+import type { InstanceModel } from '../models/port.ts'
 
 export type DefaultModelOptions = {
   /** The base address of the API, for example `https://serving.example.org/v1`. */
@@ -14,9 +15,9 @@ export type DefaultModelOptions = {
   readonly reasoningLevels?: readonly ReasoningLevel[]
 }
 
-export function defaultModel(options: DefaultModelOptions): ModelPort {
+export function defaultModel(options: DefaultModelOptions): InstanceModel {
   const { apiKey } = options
-  return openResponsesModel({
+  const port = openResponsesModel({
     baseUrl: options.baseUrl,
     model: options.model,
     contextSize: options.contextSize ?? 128_000,
@@ -28,4 +29,5 @@ export function defaultModel(options: DefaultModelOptions): ModelPort {
       return fetch(input, { ...init, headers })
     }) as typeof fetch,
   })
+  return { id: options.model, port }
 }

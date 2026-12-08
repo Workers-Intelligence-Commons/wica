@@ -33,6 +33,10 @@ export const API_PREFIX = '/api'
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
+ * - `UnknownProvider` (404): no provider of models has this identifier, or it offers no such way
+ *   to connect;
+ * - `UnknownSignIn` (404): no sign-in to a provider of models that the person started waits for
+ *   an answer under this identifier;
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -59,6 +63,8 @@ export type ApiErrorTag =
   | 'UnknownPairing'
   | 'PairingClosed'
   | 'SignInFailed'
+  | 'UnknownProvider'
+  | 'UnknownSignIn'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -85,6 +91,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownPairing: 404,
   PairingClosed: 410,
   SignInFailed: 502,
+  UnknownProvider: 404,
+  UnknownSignIn: 404,
   StorageUnavailable: 503,
 }
 
@@ -181,6 +189,132 @@ export type SecretView = {
   readonly createdAt: string
   readonly updatedAt: string
 }
+
+/** A provider of models, as the model picker and the settings show it (ADR 0022). */
+export type ModelProviderView = {
+  readonly id: string
+  readonly name: string
+  /**
+   * The name of the provider's logo in LobeHub's icon set (`@lobehub/icons`), such as
+   * `anthropic`; `null` for a provider the set does not draw, which the interface shows by its
+   * initial.
+   */
+  readonly logo: string | null
+}
+
+/**
+ * Whose access pays a model's calls: the person's, the organization's the agent spends for, the
+ * instance's, or nobody's for a model that needs no access, such as the Test provider's.
+ */
+export type ModelAccessLevel = 'person' | 'organization' | 'instance' | null
+
+/** A model the caller's access reaches, as the model picker shows it. */
+export type ModelView = {
+  /** `<provider>/<model>`: what a message or a new agent names. */
+  readonly id: string
+  readonly name: string
+  readonly provider: ModelProviderView
+  /** The reasoning levels it accepts, weakest first; empty for a model that does not reason. */
+  readonly reasoningLevels: readonly ReasoningLevel[]
+  /** The tokens it reads in one request. */
+  readonly contextSize: number
+  readonly access: ModelAccessLevel
+}
+
+/** The models the caller's access reaches, and the one an agent that names none calls. */
+export type ModelsView = { readonly default: string; readonly models: readonly ModelView[] }
+
+/**
+ * Whose access to models a settings page shows and changes: the person's own, an
+ * organization's, which its admins connect, or the instance's, which its admins connect.
+ */
+export type ModelAccessOwner = SecretOwner
+
+/** How an owner reaches a provider: always, with a key, or through a sign-in; `null`: not yet. */
+export type ModelConnectionView =
+  | { readonly kind: 'always' }
+  | {
+      readonly kind: 'key' | 'sign-in'
+      /** An ISO 8601 date: when it was connected or last refreshed. */
+      readonly since: string
+    }
+  | null
+
+/** A provider at one level of access, with the ways to connect it. */
+export type ProviderAccessView = ModelProviderView & {
+  /** Present when the provider takes an API key, with the name of that key. */
+  readonly apiKey: { readonly name: string } | null
+  /**
+   * Present when the provider offers a sign-in, with its name; `subscription` when it opens a
+   * subscription, such as Claude Pro or ChatGPT Plus.
+   */
+  readonly signIn: { readonly name: string; readonly subscription: boolean } | null
+  readonly connection: ModelConnectionView
+}
+
+/**
+ * The providers at one level of access. `notice` asks the person to check that their use respects
+ * the provider's terms; the interface shows it wherever someone connects a provider.
+ */
+export type ModelAccessView = {
+  readonly notice: string
+  readonly providers: readonly ProviderAccessView[]
+}
+
+/** A provider just connected, with the notice about its terms. */
+export type ModelConnectedView = {
+  readonly provider: ProviderAccessView
+  readonly notice: string
+}
+
+/** What a provider's sign-in asks the person, who answers through `answerModelSignIn`. */
+export type ModelSignInPrompt =
+  | {
+      /** `code`: a code the provider showed after the person signed in on its site, to paste. */
+      readonly kind: 'text' | 'secret' | 'code'
+      readonly message: string
+      readonly placeholder?: string
+    }
+  | {
+      readonly kind: 'select'
+      readonly message: string
+      readonly options: readonly {
+        readonly id: string
+        readonly label: string
+        readonly description?: string
+      }[]
+    }
+
+/**
+ * What happens during a provider's sign-in, in order. `started` names the sign-in and carries the
+ * notice about the provider's terms; `open` gives the page where the person signs in;
+ * `device-code` gives a code to type on the provider's page; `prompt` waits for the person's
+ * answer; `done` and `failed` end it. `warning` is set the first time an owner connects a
+ * subscription.
+ */
+export type ModelSignInEvent =
+  | { readonly type: 'started'; readonly signInId: string; readonly notice: string }
+  | { readonly type: 'open'; readonly url: string; readonly instructions?: string }
+  | {
+      readonly type: 'device-code'
+      readonly code: string
+      readonly url: string
+      readonly expiresInSeconds?: number
+    }
+  | {
+      readonly type: 'info'
+      readonly message: string
+      readonly links?: readonly { readonly url: string; readonly label?: string }[]
+    }
+  | { readonly type: 'progress'; readonly message: string }
+  | { readonly type: 'prompt'; readonly prompt: ModelSignInPrompt }
+  | {
+      readonly type: 'done'
+      readonly provider: ProviderAccessView
+      readonly notice: string
+      readonly warning: string | null
+    }
+  | { readonly type: 'failed'; readonly reason: string }
 
 /** A text the person accepts, at the version they read. */
 export type ConsentTextView = {
@@ -323,6 +457,11 @@ export type SendBody = {
   readonly parts: readonly Part[]
   readonly reasoning?: ReasoningLevel
   /**
+   * The model of this message and of the agent's next calls, `<provider>/<model>` among those
+   * `models` lists; absent, the agent keeps the model it has.
+   */
+  readonly model?: string
+  /**
    * The action's identifier, computed by the client from the message: Wica delivers a message
    * sent again under the same identifier once, and writes it on the item, in the `wake` metadata,
    * so the client recognizes its message when it comes back through the stream (ADR 0011).
@@ -351,6 +490,18 @@ export type ThreadBody = { readonly title: string }
 
 /** A secret's value, which Wica encrypts and never sends back. */
 export type SecretBody = { readonly value: string }
+
+/**
+ * An API key for a provider of models, encrypted and never sent back. `env` holds the values some
+ * providers need besides the key, such as `CLOUDFLARE_ACCOUNT_ID`.
+ */
+export type ModelKeyBody = {
+  readonly key: string
+  readonly env?: Readonly<Record<string, string>>
+}
+
+/** The person's answer to a sign-in's prompt: the text, or the `id` of the chosen option. */
+export type ModelSignInAnswerBody = { readonly answer: string }
 
 /**
  * A new Connector. Its name is lowercase letters, digits and dashes, 32 at most; its address is
@@ -444,6 +595,13 @@ const secretsOf = (owner: SecretOwner) =>
       ? `/organizations/${segment(owner.id)}/secrets`
       : '/instance/secrets'
 
+const modelAccessOf = (owner: ModelAccessOwner) =>
+  owner.kind === 'person'
+    ? '/models/access/person'
+    : owner.kind === 'organization'
+      ? `/models/access/organizations/${segment(owner.id)}`
+      : '/models/access/instance'
+
 export const apiPaths = {
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,
@@ -470,6 +628,22 @@ export const apiPaths = {
   secrets: (owner: SecretOwner = { kind: 'person' }) => `${API_PREFIX}${secretsOf(owner)}`,
   secret: (name: string, owner: SecretOwner = { kind: 'person' }) =>
     `${API_PREFIX}${secretsOf(owner)}/${segment(name)}`,
+  /** The models the person's access reaches, or the access of an organization they spend for. */
+  models: (organizationId?: string) =>
+    `${API_PREFIX}/models${organizationId === undefined ? '' : `?organization=${segment(organizationId)}`}`,
+  /** The providers of models at one level of access: the person's, by default. */
+  modelAccess: (owner: ModelAccessOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${modelAccessOf(owner)}`,
+  /** A provider's connection at one level: removing it disconnects the provider. */
+  modelConnection: (provider: string, owner: ModelAccessOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${modelAccessOf(owner)}/${segment(provider)}`,
+  modelKey: (provider: string, owner: ModelAccessOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${modelAccessOf(owner)}/${segment(provider)}/key`,
+  /** Starts a provider's sign-in; the answer is a stream of server-sent `ModelSignInEvent`s. */
+  modelSignIn: (provider: string, owner: ModelAccessOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${modelAccessOf(owner)}/${segment(provider)}/sign-in`,
+  modelSignInAnswer: (signInId: string) =>
+    `${API_PREFIX}/models/sign-ins/${segment(signInId)}/answer`,
   connectors: () => `${API_PREFIX}/connectors`,
   connector: (connectorId: string) => `${API_PREFIX}/connectors/${segment(connectorId)}`,
   /** Starts the OAuth sign-in of a Connector; the answer names where the person signs in. */
