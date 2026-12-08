@@ -15,8 +15,12 @@ import {
   useWicaClient,
   useAccount,
   useApiKeys,
+  useConnectorCatalog,
+  useConnectors,
   useConsentAnswers,
   useContributions,
+  useModelAccess,
+  useModels,
   useSend,
   useSession,
   useSkills,
@@ -95,6 +99,11 @@ test('the hooks render without a DOM, as on React Native, before anything arrive
       useApiKeys(),
       useConsentAnswers(),
       useContributions(),
+      // Every read of the package loads in the same shape.
+      useModels(),
+      useModelAccess(),
+      useConnectorCatalog(),
+      useConnectors().connectors,
     ]
     seen.push({
       resources: resources.map((r) => r.state),
@@ -110,7 +119,7 @@ test('the hooks render without a DOM, as on React Native, before anything arrive
   renderToString(createElement(WicaProvider, { client }, createElement(Screen)))
   expect(seen).toEqual([
     {
-      resources: ['loading', 'loading', 'loading', 'loading', 'loading'],
+      resources: Array.from({ length: 9 }, () => 'loading'),
       session: 'loading',
       agents: 0,
       loading: true,

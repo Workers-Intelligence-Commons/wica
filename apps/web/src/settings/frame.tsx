@@ -1,0 +1,214 @@
+// What every section of the settings shares: how it loads, how a failure reads, how a removal
+// asks first, and who a section acts for.
+
+import type {
+  ClientFailure,
+  ClientResult,
+  OwnerView,
+  RoleName,
+} from '@workers-intelligence-commons/wica-client'
+import type { Resource } from '@workers-intelligence-commons/wica-react'
+import { Button, Dialog, Skeleton } from '@workers-intelligence-commons/components'
+import { type ReactNode, useCallback, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
+import { describe } from '../failures.ts'
+import { Failure, P, Row } from '../ui/kit.tsx'
+import { space } from '../ui/theme.ts'
+
+/** Who a section of Models, Connectors or Skills acts for. */
+export type Scope =
+  | { readonly kind: 'person' }
+  | {
+      readonly kind: 'organization'
+      readonly id: string
+      readonly name: string
+      /** What the person may do there: an administrator of this Wica counts as an owner. */
+      readonly role: RoleName
+    }
+  | { readonly kind: 'instance' }
+
+/** The owner Wica records for what an organization or this Wica adds; the person's is the default. */
+export const ownerOf = (scope: Exclude<Scope, { kind: 'person' }>): OwnerView =>
+  scope.kind === 'organization' ? { kind: 'organization', id: scope.id } : scope
+
+/** Whether a resource belongs to the scope. */
+export const ownedBy = (owner: OwnerView, scope: Scope) =>
+  scope.kind === 'organization'
+    ? owner.kind === 'organization' && owner.id === scope.id
+    : owner.kind === scope.kind
+
+/** The page goes back to sign-in, saying why, when the session ended during the visit. */
+export const SESSION_ENDED = 'SessionEnded'
+
+/**
+ * What the person reads when something failed. A session that ended sends the page back to
+ * sign-in; a right lost during the visit names who to ask.
+ */
+export function failureText(failure: ClientFailure, organization?: string): string {
+  switch (failure._tag) {
+    case 'Unauthenticated':
+      if (typeof location !== 'undefined') location.assign(`/sign-in?error=${SESSION_ENDED}`)
+      return 'Your session ended. Sign in again to continue.'
+    case 'StorageUnavailable':
+      return 'Wica could not do this right now. Try again in a moment.'
+    case 'Forbidden':
+      return organization === undefined
+        ? describe(failure)
+        : `You can no longer change this. Ask an admin of ${organization} if you need it.`
+    default:
+      return describe(failure)
+  }
+}
+
+/** A section's content once it loaded, its placeholder before, and its failure. */
+export function Loaded<A>(props: {
+  readonly resource: Resource<A>
+  readonly label: string
+  readonly organization?: string
+  readonly children: (value: A) => ReactNode
+}) {
+  const { resource } = props
+  if (resource.state === 'loading') return <Skeleton lines={3} label={props.label} />
+  if (resource.state === 'failed')
+    return <Failure>{failureText(resource.failure, props.organization)}</Failure>
+  return <>{props.children(resource.value)}</>
+}
+
+/**
+ * Runs the changes of a section one at a time, and holds the text of the last failure. `run`
+ * answers whether the change succeeded, after reading the section again when it did.
+ */
+export function useChanges(reload?: () => Promise<void>, organization?: string) {
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const run = useCallback(
+    async <A,>(
+      work: () => ClientResult<A>,
+      text: (failure: ClientFailure) => string | null = () => null,
+    ): Promise<A | null> => {
+      setBusy(true)
+      setFailure(null)
+      const done = await work()
+      setBusy(false)
+      if (!done.ok) {
+        setFailure(text(done.failure) ?? failureText(done.failure, organization))
+        return null
+      }
+      await reload?.()
+      return done.value
+    },
+    [reload, organization],
+  )
+  return { busy, failure, setFailure, run }
+}
+
+/** The description that opens a section. */
+export function Description(props: { readonly children?: ReactNode }) {
+  return <P>{props.children}</P>
+}
+
+/** A button that removes something, drawn in red. */
+export function DangerButton(props: {
+  readonly children: ReactNode
+  readonly disabled?: boolean | undefined
+  readonly onClick: () => void
+}) {
+  return (
+    <Button
+      variant="primary"
+      className="wica-btn-danger"
+      disabled={props.disabled === true}
+      onClick={props.onClick}
+    >
+      {props.children}
+    </Button>
+  )
+}
+
+/**
+ * Asks before something is removed: the question, the button that removes in red, and "Cancel".
+ * `confirm` answers whether it succeeded; the window stays open on a failure, which it shows.
+ */
+export function Confirm(props: {
+  readonly open: boolean
+  readonly title: string
+  readonly question: string
+  readonly action?: string
+  readonly busy?: boolean
+  readonly failure?: string | null
+  readonly onConfirm: () => void
+  readonly onCancel: () => void
+}) {
+  return (
+    <Dialog open={props.open} onClose={props.onCancel} title={props.title} closeLabel="Close">
+      <View style={styles.dialog}>
+        <P>{props.question}</P>
+        <Failure>{props.failure ?? null}</Failure>
+        <Row gap={space[2]}>
+          <DangerButton disabled={props.busy} onClick={props.onConfirm}>
+            {props.action ?? 'Remove'}
+          </DangerButton>
+          <Button variant="quiet" onClick={props.onCancel}>
+            Cancel
+          </Button>
+        </Row>
+      </View>
+    </Dialog>
+  )
+}
+
+/**
+ * A removal that asks first: `ask` opens the window for one thing, and the window removes it with
+ * `remove`, then closes.
+ */
+export function useConfirm<T>(
+  remove: (thing: T) => ClientResult<unknown>,
+  reload?: () => Promise<void>,
+  organization?: string,
+  /** The text of a failure this removal says in its own words, `null` for the usual one. */
+  text?: (failure: ClientFailure, thing: T) => string | null,
+) {
+  const [asked, setAsked] = useState<T | null>(null)
+  const changes = useChanges(reload, organization)
+  const confirm = async () => {
+    if (asked === null) return
+    const done = await changes.run(
+      () => remove(asked),
+      (failure) => text?.(failure, asked) ?? null,
+    )
+    if (done !== null) setAsked(null)
+  }
+  return {
+    asked,
+    ask: (thing: T) => {
+      changes.setFailure(null)
+      setAsked(thing)
+    },
+    props: {
+      open: asked !== null,
+      busy: changes.busy,
+      failure: changes.failure,
+      onConfirm: () => void confirm(),
+      onCancel: () => setAsked(null),
+    },
+  }
+}
+
+/** A box around a form, set apart from the list above it. */
+export function Panel(props: { readonly children?: ReactNode; readonly label?: string }) {
+  return (
+    <View style={styles.panel} aria-label={props.label}>
+      {props.children}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  dialog: { gap: space[4], minWidth: 280 },
+  panel: {
+    gap: space[3],
+    padding: space[4],
+    borderWidth: 1,
+    borderColor: 'var(--line)',
+  },
+})

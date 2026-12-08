@@ -78,6 +78,8 @@ export function describe(failure: ClientFailure): string {
       return 'No account on this Wica uses this address.'
     case 'AmbiguousEmail':
       return 'Several accounts use this address. Pick the person from the list instead.'
+    case 'LastIdentity':
+      return 'This is your only way to sign in. Add another one before you remove it.'
     case 'StorageUnavailable':
       return 'Wica cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':

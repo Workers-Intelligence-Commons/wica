@@ -136,7 +136,7 @@ function Content(props: {
         <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
       )
     case 'settings':
-      return <Settings section={route.section} name={props.name} onSignOut={props.onSignOut} />
+      return <Settings place={route.place} onSignOut={props.onSignOut} />
     case 'pair':
       return <Pair code={route.code} />
     case 'consent':

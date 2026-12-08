@@ -3,25 +3,24 @@
 // instance holds no text, so this lets every page through.
 
 import type { ConsentTextView } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { describe } from '../failures.ts'
-import { Shown, useLoad } from '../settings/load.tsx'
+import { Loaded } from '../settings/frame.tsx'
 import { Failure, Heading, Paragraphs, Row, Standalone, WicaMark } from '../ui/kit.tsx'
 
 export function Consents(props: { readonly children: ReactNode }) {
-  const client = useWicaClient()
-  const [loaded, reload] = useLoad(client.pendingConsents)
+  const loaded = useResource((client) => client.pendingConsents())
   // A server that cannot say which texts are pending does not hold the person back.
   if (loaded.state === 'failed' || (loaded.state === 'ready' && loaded.value.texts.length === 0))
     return <>{props.children}</>
   return (
     <Standalone>
       <WicaMark height={56} />
-      <Shown loaded={loaded} label="Loading the texts to accept">
-        {({ texts }) => <Pending texts={texts} reload={reload} />}
-      </Shown>
+      <Loaded resource={loaded} label="Loading the texts to accept">
+        {({ texts }) => <Pending texts={texts} reload={loaded.reload} />}
+      </Loaded>
     </Standalone>
   )
 }

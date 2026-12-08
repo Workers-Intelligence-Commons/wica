@@ -1,26 +1,15 @@
-// Members and roles (ADR 0020): the instance's admins create organizations and name other admins;
-// an organization's admins give its members a role, and only its owners touch an owner. Wica
-// decides every change; a refusal shows here as it comes.
+// The organizations of this Wica, for its administrators (ADR 0020): they create one, and open
+// any of them to manage it as its owner would.
 
-import type {
-  ClientResult,
-  MemberView,
-  OrganizationView,
-  RoleName,
-} from '@workers-intelligence-commons/wica-client'
-import { ROLE_NAMES } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient, useSession } from '@workers-intelligence-commons/wica-react'
-import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
-import { useCallback, useEffect, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
-import { describe } from '../failures.ts'
+import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { Button, TextInput } from '@workers-intelligence-commons/components'
+import { useState } from 'react'
+import { Link } from '../Link.tsx'
 import {
-  Choice,
+  Aside,
   Empty,
   Failure,
   Heading,
-  Ledger,
-  P,
   Row,
   RowItem,
   Rows,
@@ -28,331 +17,95 @@ import {
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
-import { color, space, text } from '../ui/theme.ts'
-import { WebText } from '../ui/web.ts'
-import { useLoad } from './load.tsx'
-
-const ROLE_OPTIONS = ROLE_NAMES.map((role) => ({ value: role, label: role }))
-
-/** What each role may do, as Wica's fixed roles give it. */
-const ROLE_HINT =
-  'A viewer sees what the organization shares; a member also talks to its agents and uses its machines, Connectors and secrets; an admin also manages them, the members and the quotas; an owner also makes and removes owners.'
+import { text } from '../ui/theme.ts'
+import { Loaded, Panel, useChanges } from './frame.tsx'
+import { dateText } from './tree.ts'
 
 /** The identifier of an organization, as Wica takes it. */
-const ORG_ID = /^[a-z0-9][a-z0-9-]{0,62}$/
-
-/** Runs a change and holds its failure, the way every form of this section does. */
-function useChange() {
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
-  const run = async (work: () => ClientResult<unknown>) => {
-    setBusy(true)
-    setFailure(null)
-    const done = await work()
-    setBusy(false)
-    if (!done.ok) setFailure(describe(done.failure))
-    return done.ok
-  }
-  return { busy, failure, run }
-}
+const ORG_ID = /^[a-z0-9][a-z0-9-]{0,62}$/u
 
 export function Organizations() {
   const client = useWicaClient()
-  const session = useSession()
-  const [list, reload] = useLoad(client.organizations)
-  const [open, setOpen] = useState<string | null>(null)
-  const me = session.state === 'ready' && session.session.kind === 'person' ? session.session : null
-
+  const organizations = useResource((c) => c.organizations())
+  const changes = useChanges(organizations.reload)
+  const [name, setName] = useState('')
+  const [id, setId] = useState('')
+  const create = async () => {
+    if (changes.busy || !name.trim()) return
+    if (!ORG_ID.test(id.trim()))
+      return changes.setFailure('Use lowercase letters, digits and dashes.')
+    const done = await changes.run(
+      () => client.createOrganization({ id: id.trim(), name: name.trim() }),
+      (failure) =>
+        failure._tag === 'OrganizationExists'
+          ? 'An organization already uses this identifier.'
+          : failure._tag === 'InvalidRequest'
+            ? 'Use lowercase letters, digits and dashes.'
+            : null,
+    )
+    if (done === null) return
+    // The account now names the new organization, so the column shows it.
+    location.assign(`/settings/organizations/${encodeURIComponent(id.trim())}/members`)
+  }
   return (
     <Stack>
-      {me ? (
-        <P>
-          Your identifier on this server is <Ledger>{me.personId}</Ledger>: an admin adds you to an
-          organization with it.
-        </P>
-      ) : null}
-      {list.state === 'loading' ? (
-        <Skeleton lines={3} label="Loading the organizations" />
-      ) : list.state === 'ready' ? (
-        <InstanceAdmin
-          organizations={list.value.organizations}
-          reload={reload}
-          open={open}
-          onOpen={setOpen}
-        />
-      ) : list.failure._tag === 'Forbidden' ? (
-        <OpenByIdentifier onOpen={setOpen} />
-      ) : (
-        <Failure>{describe(list.failure)}</Failure>
-      )}
-      {open === null ? null : <Organization key={open} id={open} />}
-    </Stack>
-  )
-}
-
-/** A person who is not an admin of the instance opens an organization they administer. */
-function OpenByIdentifier(props: { readonly onOpen: (id: string) => void }) {
-  const [id, setId] = useState('')
-  const go = () => {
-    if (ORG_ID.test(id.trim())) props.onOpen(id.trim())
-  }
-  return (
-    <>
-      <P>
-        Only Wica's admins see every organization. If you administer one, open it by its identifier.
-      </P>
-      <TextInput
-        label="Organization"
-        hint="Its identifier, such as acme."
-        value={id}
-        onChange={(e) => setId(e.target.value)}
-        {...submitOnEnter(go)}
-      />
-      <Row>
-        <Button disabled={!ORG_ID.test(id.trim())} onClick={go}>
-          Open
-        </Button>
-      </Row>
-    </>
-  )
-}
-
-function InstanceAdmin(props: {
-  readonly organizations: readonly OrganizationView[]
-  readonly reload: () => Promise<void>
-  readonly open: string | null
-  readonly onOpen: (id: string) => void
-}) {
-  const client = useWicaClient()
-  const change = useChange()
-  const [id, setId] = useState('')
-  const [name, setName] = useState('')
-  const ready = !change.busy && ORG_ID.test(id.trim()) && name.trim() !== ''
-  const create = () => {
-    if (!ready) return
-    void change
-      .run(() => client.createOrganization({ id: id.trim(), name: name.trim() }))
-      .then(async (ok) => {
-        if (!ok) return
-        props.onOpen(id.trim())
-        setId('')
-        setName('')
-        await props.reload()
-      })
-  }
-  return (
-    <>
-      <Heading level={3}>Organizations</Heading>
-      {props.organizations.length === 0 ? (
-        <Empty>No organization yet.</Empty>
-      ) : (
-        <Rows>
-          {props.organizations.map((organization) => (
-            <RowItem key={organization.id}>
-              <WebText style={text.cue}>{organization.name}</WebText>
-              <Ledger>{organization.id}</Ledger>
-              <Spacer />
-              <Button
-                variant="quiet"
-                disabled={props.open === organization.id}
-                onClick={() => props.onOpen(organization.id)}
-              >
-                Members
-              </Button>
-            </RowItem>
-          ))}
-        </Rows>
-      )}
-      <View style={styles.box}>
+      <Loaded resource={organizations} label="Loading the organizations of this Wica">
+        {({ organizations: list }) =>
+          list.length === 0 ? (
+            <Empty>No organization yet.</Empty>
+          ) : (
+            <Rows>
+              {list.map((organization) => (
+                <RowItem key={organization.id}>
+                  <Link
+                    to={{
+                      page: 'settings',
+                      place: {
+                        group: 'organization',
+                        organizationId: organization.id,
+                        section: 'members',
+                      },
+                    }}
+                    style={text.cue}
+                  >
+                    {organization.name}
+                  </Link>
+                  <Spacer />
+                  <Aside>Created on {dateText(organization.createdAt)}</Aside>
+                </RowItem>
+              ))}
+            </Rows>
+          )
+        }
+      </Loaded>
+      <Panel label="New organization">
         <Heading level={3}>New organization</Heading>
-        <TextInput
-          label="Identifier"
-          hint="Lowercase letters, digits and dashes. You become its owner."
-          value={id}
-          onChange={(e) => setId(e.target.value)}
-          maxLength={63}
-        />
         <TextInput
           label="Name"
           value={name}
-          onChange={(e) => setName(e.target.value)}
           maxLength={100}
-          {...submitOnEnter(create)}
+          onChange={(e) => setName(e.target.value)}
         />
-        <Failure>{change.failure}</Failure>
+        <TextInput
+          label="Identifier"
+          hint="Lowercase letters, digits and dashes, used in addresses. It cannot change later."
+          value={id}
+          maxLength={63}
+          onChange={(e) => setId(e.target.value)}
+          {...submitOnEnter(() => void create())}
+        />
+        <Failure>{changes.failure}</Failure>
         <Row>
-          <Button variant="primary" disabled={!ready} onClick={create}>
-            Create the organization
+          <Button
+            variant="primary"
+            disabled={changes.busy || !name.trim()}
+            onClick={() => void create()}
+          >
+            Create
           </Button>
         </Row>
-      </View>
-      <InstanceAdmins />
-    </>
+        <Aside>You become its owner.</Aside>
+      </Panel>
+    </Stack>
   )
 }
-
-/** The people the API made admins of the instance; those the setting names stay admins. */
-function InstanceAdmins() {
-  const client = useWicaClient()
-  const [admins, reload] = useLoad(client.instanceAdmins)
-  const change = useChange()
-  const [person, setPerson] = useState('')
-  const name = () => {
-    if (change.busy || !person.trim()) return
-    void change
-      .run(() => client.setInstanceAdmin(person.trim(), true))
-      .then(async (ok) => {
-        if (ok) setPerson('')
-        await reload()
-      })
-  }
-  return (
-    <View style={styles.box}>
-      <Heading level={3}>Admins of Wica</Heading>
-      <P>The admins Wica's setting names stay admins and are not listed here.</P>
-      {admins.state === 'loading' ? (
-        <Skeleton lines={2} label="Loading the admins" />
-      ) : admins.state === 'failed' ? (
-        <Failure>{describe(admins.failure)}</Failure>
-      ) : admins.value.admins.length === 0 ? (
-        <Empty>No admin named here.</Empty>
-      ) : (
-        <Rows>
-          {admins.value.admins.map((admin) => (
-            <RowItem key={admin}>
-              <Ledger>{admin}</Ledger>
-              <Spacer />
-              <Button
-                variant="quiet"
-                disabled={change.busy}
-                onClick={() =>
-                  void change.run(() => client.setInstanceAdmin(admin, false)).then(() => reload())
-                }
-              >
-                Remove
-              </Button>
-            </RowItem>
-          ))}
-        </Rows>
-      )}
-      <TextInput
-        label="Person"
-        hint="Their identifier on this server."
-        value={person}
-        onChange={(e) => setPerson(e.target.value)}
-        {...submitOnEnter(name)}
-      />
-      <Failure>{change.failure}</Failure>
-      <Row>
-        <Button disabled={change.busy || !person.trim()} onClick={name}>
-          Make an admin
-        </Button>
-      </Row>
-    </View>
-  )
-}
-
-/** One organization's members and their roles. */
-function Organization(props: { readonly id: string }) {
-  const client = useWicaClient()
-  const change = useChange()
-  const [found, setFound] = useState<
-    | { readonly state: 'loading' }
-    | {
-        readonly state: 'ready'
-        readonly organization: OrganizationView & { members: MemberView[] }
-      }
-    | { readonly state: 'failed'; readonly failure: string }
-  >({ state: 'loading' })
-  const [person, setPerson] = useState('')
-  const [role, setRole] = useState<RoleName>('member')
-
-  const reload = useCallback(async () => {
-    const read = await client.organization(props.id)
-    setFound(
-      read.ok
-        ? { state: 'ready', organization: read.value }
-        : { state: 'failed', failure: describe(read.failure) },
-    )
-  }, [client, props.id])
-  useEffect(() => {
-    void reload()
-  }, [reload])
-
-  const apply = (work: () => ClientResult<unknown>) =>
-    void change.run(work).then(async (ok) => {
-      await reload()
-      return ok
-    })
-  const add = () => {
-    if (change.busy || !person.trim()) return
-    void change
-      .run(() => client.setMember(props.id, person.trim(), role))
-      .then(async (ok) => {
-        if (ok) setPerson('')
-        await reload()
-      })
-  }
-
-  if (found.state === 'loading') return <Skeleton lines={3} label="Loading the members" />
-  if (found.state === 'failed') return <Failure>{found.failure}</Failure>
-  const { organization } = found
-  return (
-    <View style={styles.box}>
-      <Heading level={3}>Members of {organization.name}</Heading>
-      <P>{ROLE_HINT}</P>
-      {organization.members.length === 0 ? (
-        <Empty>No member.</Empty>
-      ) : (
-        <Rows>
-          {organization.members.map((member) => (
-            <RowItem key={member.personId}>
-              <Ledger>{member.personId}</Ledger>
-              <Spacer />
-              <Choice
-                label={`Role of ${member.personId}`}
-                labelHidden
-                options={ROLE_OPTIONS}
-                value={member.role}
-                disabled={change.busy}
-                onChange={(next) =>
-                  apply(() => client.setMember(organization.id, member.personId, next))
-                }
-              />
-              <Button
-                variant="quiet"
-                disabled={change.busy}
-                onClick={() => apply(() => client.removeMember(organization.id, member.personId))}
-              >
-                Remove
-              </Button>
-            </RowItem>
-          ))}
-        </Rows>
-      )}
-      <TextInput
-        label="Person"
-        hint="Their identifier on this server."
-        value={person}
-        onChange={(e) => setPerson(e.target.value)}
-        {...submitOnEnter(add)}
-      />
-      <Choice label="Role" options={ROLE_OPTIONS} value={role} onChange={setRole} />
-      <Failure>{change.failure}</Failure>
-      <Row>
-        <Button disabled={change.busy || !person.trim()} onClick={add}>
-          Add the member
-        </Button>
-      </Row>
-    </View>
-  )
-}
-
-const styles = StyleSheet.create({
-  box: {
-    gap: space[3],
-    padding: space[4],
-    borderWidth: 1,
-    borderColor: color.line,
-  },
-})

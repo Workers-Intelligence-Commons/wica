@@ -1,0 +1,95 @@
+// The settings follow who acts (ADR 0026): each person sees their own sections, each of their
+// organizations by their role in it, and this Wica only when they administer it.
+
+import { expect, test } from 'bun:test'
+import type { AccountView, RoleName } from '@workers-intelligence-commons/wica-client'
+import { type SettingsContext, sees, settingsTree } from '../src/settings/tree.ts'
+
+const account = (roles: readonly RoleName[] = [], administrator = false): AccountView => ({
+  id: 'p1',
+  name: 'Ada',
+  administrator,
+  organizations: roles.map((role, i) => ({ id: `o${i}`, name: `Org ${i}`, role })),
+})
+
+const context = (given: Partial<SettingsContext> & { account: AccountView }): SettingsContext => ({
+  singlePerson: false,
+  official: false,
+  ...given,
+})
+
+/** The column as text: each heading with its role, then its sections' titles. */
+const column = (c: SettingsContext) =>
+  settingsTree(c).map((group) => [
+    group.role === null ? group.heading : `${group.heading} (${group.role})`,
+    ...group.sections.map((s) => s.title),
+  ])
+
+const YOU = [
+  'Profile',
+  'Sign-in',
+  'Models',
+  'Connectors',
+  'Skills',
+  'Machines',
+  'Notifications',
+  'Tool approvals',
+  'API keys',
+  'Your data',
+]
+
+test('a person in no organization sees their own sections, without a heading', () => {
+  expect(column(context({ account: account() }))).toEqual([[null, ...YOU]])
+})
+
+test('each role sees its sections of the organization', () => {
+  expect(column(context({ account: account(['viewer', 'member', 'admin', 'owner']) }))).toEqual([
+    ['You', ...YOU],
+    ['Org 0 (Viewer)', 'Members'],
+    ['Org 1 (Member)', 'Members', 'Connectors', 'Skills'],
+    ['Org 2 (Admin)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
+    ['Org 3 (Owner)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
+  ])
+})
+
+test('an administrator sees This Wica, and manages every organization as an owner', () => {
+  const admin = context({
+    account: account(['viewer'], true),
+    opened: { id: 'acme', name: 'Acme' },
+  })
+  expect(column(admin)).toEqual([
+    ['You', ...YOU],
+    ['Org 0 (Viewer)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
+    ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
+    ['This Wica', 'Accounts', 'Organizations', 'Models', 'Connectors', 'Skills', 'Usage limits'],
+  ])
+  expect(sees(admin, { group: 'organization', organizationId: 'acme', section: 'models' })).toBe(
+    true,
+  )
+})
+
+test('a person sees no section their role does not give', () => {
+  const viewer = context({ account: account(['viewer']) })
+  expect(sees(viewer, { group: 'organization', organizationId: 'o0', section: 'members' })).toBe(
+    true,
+  )
+  expect(sees(viewer, { group: 'organization', organizationId: 'o0', section: 'skills' })).toBe(
+    false,
+  )
+  expect(sees(viewer, { group: 'organization', organizationId: 'other', section: 'members' })).toBe(
+    false,
+  )
+  expect(sees(viewer, { group: 'wica', section: 'accounts' })).toBe(false)
+  // An organization opened by someone who does not administer this Wica gives nothing.
+  const opened = context({ account: account(), opened: { id: 'acme', name: 'Acme' } })
+  expect(sees(opened, { group: 'organization', organizationId: 'acme', section: 'members' })).toBe(
+    false,
+  )
+})
+
+test('sign-in hides for one person without sign-in, and the commons shows on the official Wica', () => {
+  const single = settingsTree(context({ account: account(), singlePerson: true }))[0]
+  expect(single?.sections.map((s) => s.title)).not.toContain('Sign-in')
+  const official = settingsTree(context({ account: account(), official: true }))[0]
+  expect(official?.sections.map((s) => s.title)).toContain('Give to the commons')
+})

@@ -17,16 +17,12 @@ import { useWicaClient } from './context.ts'
 import { type Resource, useResource } from './resource.ts'
 
 /** The known servers a person connects with a sign-in and no address. */
-export const useConnectorCatalog = (): Resource<readonly CatalogEntryView[]> =>
-  useResource(async (client) => {
-    const result = await client.connectorCatalog()
-    return result.ok ? { ...result, value: result.value.entries } : result
-  })
+export const useConnectorCatalog = (): Resource<{ entries: CatalogEntryView[] }> =>
+  useResource((client) => client.connectorCatalog())
 
 export type ConnectorsState = {
   /** The Connectors the person may use or manage, with their accounts. */
-  readonly connectors: Resource<readonly ConnectorView[]>
-  readonly reload: () => Promise<void>
+  readonly connectors: Resource<{ connectors: ConnectorView[] }>
   readonly add: ActionState<ConnectorView, [body: NewConnectorBody]>
   readonly update: ActionState<ConnectorView, [connectorId: string, body: ConnectorPatchBody]>
   readonly remove: ActionState<void, [connectorId: string]>
@@ -52,10 +48,7 @@ export type ConnectorsState = {
 /** The person's Connectors, and the actions on them, each followed by a new reading. */
 export function useConnectors(): ConnectorsState {
   const client = useWicaClient()
-  const connectors = useResource(async (read) => {
-    const result = await read.connectors()
-    return result.ok ? { ...result, value: result.value.connectors } : result
-  })
+  const connectors = useResource((c) => c.connectors())
   const { reload } = connectors
   /** The action, with a new reading of the Connectors once it answered. */
   const reloading =
@@ -67,7 +60,6 @@ export function useConnectors(): ConnectorsState {
     }
   return {
     connectors,
-    reload,
     add: useAction(reloading(client.addConnector)),
     update: useAction(reloading(client.updateConnector)),
     remove: useAction(reloading(client.removeConnector)),

@@ -41,6 +41,9 @@ import {
   type IndexAgent,
   type InstanceLimitsView,
   type IndexConversation,
+  type IdentityView,
+  type LocalServerView,
+  type MachineEndpointView,
   type MachineView,
   type MemberView,
   type ModelAccessOwner,
@@ -374,6 +377,16 @@ export function createWicaClient(options: WicaClientOptions) {
     signInAddress: (methodId: string) => `${base}${apiPaths.signInMethod(methodId, 'start')}`,
     /** Ends the browser's session. */
     signOut: () => call('DELETE', apiPaths.session(), undefined, none),
+    /** The ways the person signs in; only from a browser session. */
+    identities: () => call<{ identities: IdentityView[] }>('GET', apiPaths.identities()),
+    /** Removes a way to sign in; the person keeps one at least (`LastIdentity`). */
+    removeIdentity: (identity: IdentityView) =>
+      call('DELETE', apiPaths.identity(identity.provider, identity.subject), undefined, none),
+    /**
+     * Asks that the browser's next sign-in with the method, within 10 minutes, adds its way to the
+     * person instead of signing someone in.
+     */
+    linkSignIn: (methodId: string) => call('POST', apiPaths.link(methodId), {}, none),
 
     /** What an application asks before it may act for the person (ADR 0016). */
     oauthRequest: (requestId: string) =>
@@ -392,6 +405,24 @@ export function createWicaClient(options: WicaClientOptions) {
         apiPaths.machineVisibility(machineId),
         visibility,
       ),
+    /** The machines Wica reaches at their address. */
+    machineEndpoints: () =>
+      call<{ endpoints: MachineEndpointView[] }>('GET', apiPaths.machineEndpoints()),
+    addMachineEndpoint: (body: { readonly name: string; readonly url: string }) =>
+      call<{ id: string }>('POST', apiPaths.machineEndpoints(), body),
+    removeMachineEndpoint: (endpointId: string) =>
+      call('DELETE', apiPaths.machineEndpoint(endpointId), undefined, none),
+    /** The programs the person's machines start, which Wica sends to every machine of theirs. */
+    localServers: () => call<{ localServers: LocalServerView[] }>('GET', apiPaths.localServers()),
+    setLocalServer: (server: LocalServerView) =>
+      call(
+        'PUT',
+        apiPaths.localServer(server.name),
+        { command: server.command, args: server.args },
+        none,
+      ),
+    removeLocalServer: (name: string) =>
+      call('DELETE', apiPaths.localServer(name), undefined, none),
     /** Approves the pairing a machine showed with `code`. */
     approvePairing: (code: string) =>
       call<{ machine: { id: string; name: string }; redirect: string | null }>(

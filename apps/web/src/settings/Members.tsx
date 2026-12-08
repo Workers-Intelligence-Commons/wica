@@ -1,0 +1,246 @@
+// An organization's members and their roles (ADR 0020). Every role sees the members; admins and
+// owners add members, change roles and remove members, and only owners touch an owner.
+
+import {
+  type AccountView,
+  type MemberView,
+  ROLE_NAMES,
+  type RoleName,
+} from '@workers-intelligence-commons/wica-client'
+import {
+  useOrganization,
+  useResource,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
+import { Button, TextInput } from '@workers-intelligence-commons/components'
+import { useState } from 'react'
+import {
+  Aside,
+  Choice,
+  Failure,
+  Heading,
+  P,
+  Row,
+  RowItem,
+  Rows,
+  Spacer,
+  Stack,
+  submitOnEnter,
+} from '../ui/kit.tsx'
+import { space, text } from '../ui/theme.ts'
+import { WebText } from '../ui/web.ts'
+import { Confirm, Loaded, Panel, type Scope, useChanges, useConfirm } from './frame.tsx'
+import { manages, ROLE_TITLES } from './tree.ts'
+
+const ROLE_OPTIONS = ROLE_NAMES.map((role) => ({ value: role, label: ROLE_TITLES[role] }))
+
+/** What each role allows, each line adding to the one before it. */
+function allowed(role: RoleName, organization: string): string[] {
+  const lines: string[] = []
+  if (role === 'viewer') return [`You can read what ${organization} shares with its members.`]
+  lines.push(
+    `You can talk to ${organization}'s agents and use its models, machines, Connectors and skills.`,
+  )
+  if (role === 'admin' || role === 'owner')
+    lines.push('You can also manage them, the members and the usage limits.')
+  if (role === 'owner') lines.push('You can also make and remove owners.')
+  return lines
+}
+
+export function Members(props: {
+  readonly scope: Scope & { kind: 'organization' }
+  /** The person's own role, `null` for an administrator of this Wica who is not a member. */
+  readonly ownRole: RoleName | null
+  readonly account: AccountView
+}) {
+  const { scope } = props
+  const client = useWicaClient()
+  const organization = useOrganization(scope.id)
+  const canManage = manages(scope.role)
+  const changes = useChanges(organization.reload, scope.name)
+  const memberFailure = (failure: { _tag: string }) =>
+    failure._tag === 'LastOwner'
+      ? `${scope.name} needs at least one owner. Make someone else owner first.`
+      : failure._tag === 'Forbidden'
+        ? 'Only an owner can make or remove an owner.'
+        : null
+  const remove = useConfirm(
+    (member: MemberView) => client.removeMember(scope.id, member.personId),
+    organization.reload,
+    scope.name,
+    memberFailure,
+  )
+  const leave = useConfirm(
+    () => client.leaveOrganization(scope.id),
+    async () => location.assign('/settings/profile'),
+    scope.name,
+    (failure) =>
+      failure._tag === 'LastOwner'
+        ? `${scope.name} needs at least one owner. Make someone else owner first.`
+        : null,
+  )
+  return (
+    <Stack>
+      {props.ownRole === null ? (
+        <P>You manage {scope.name} as an administrator of this Wica.</P>
+      ) : (
+        <Stack gap={space[1]}>
+          <P>Your role: {ROLE_TITLES[props.ownRole]}.</P>
+          {allowed(props.ownRole, scope.name).map((line) => (
+            <P key={line}>{line}</P>
+          ))}
+        </Stack>
+      )}
+      <Loaded
+        resource={organization}
+        label={`Loading the members of ${scope.name}`}
+        organization={scope.name}
+      >
+        {({ members }) => (
+          <Rows>
+            {members.map((member) => (
+              <RowItem key={member.personId}>
+                <WebText style={text.cue}>
+                  {member.name}
+                  {member.personId === props.account.id ? ' (you)' : ''}
+                </WebText>
+                <Spacer />
+                {canManage ? (
+                  <>
+                    <Choice
+                      label={`Role of ${member.name}`}
+                      labelHidden
+                      options={ROLE_OPTIONS}
+                      value={member.role}
+                      disabled={changes.busy}
+                      onChange={(role) =>
+                        void changes.run(
+                          () => client.setMember(scope.id, member.personId, role),
+                          memberFailure,
+                        )
+                      }
+                    />
+                    <Button variant="quiet" onClick={() => remove.ask(member)}>
+                      Remove
+                    </Button>
+                  </>
+                ) : (
+                  <Aside>{ROLE_TITLES[member.role]}</Aside>
+                )}
+              </RowItem>
+            ))}
+          </Rows>
+        )}
+      </Loaded>
+      <Failure>{changes.failure}</Failure>
+      {canManage ? <AddMember scope={scope} reload={organization.reload} /> : null}
+      {props.ownRole === null ? null : (
+        <Row>
+          <Button variant="quiet" onClick={() => leave.ask(null)}>
+            Leave {scope.name}
+          </Button>
+        </Row>
+      )}
+      <Confirm
+        {...remove.props}
+        title="Remove a member"
+        question={`Remove ${remove.asked?.name ?? ''} from ${scope.name}? They lose access to what ${scope.name} shares.`}
+      />
+      <Confirm
+        {...leave.props}
+        title={`Leave ${scope.name}`}
+        action="Leave"
+        question={`Leave ${scope.name}? You lose access to what it shares, until an admin adds you again.`}
+      />
+    </Stack>
+  )
+}
+
+function AddMember(props: {
+  readonly scope: Scope & { kind: 'organization' }
+  readonly reload: () => Promise<void>
+}) {
+  const { scope } = props
+  const client = useWicaClient()
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState<RoleName>('member')
+  // Several accounts use the address: the admin picks the person by name instead.
+  const [ambiguous, setAmbiguous] = useState(false)
+  const candidates = useResource(
+    (c) =>
+      ambiguous
+        ? c.organizationCandidates(scope.id)
+        : Promise.resolve({ ok: true as const, value: { candidates: [] } }),
+    `${scope.id}|${ambiguous}`,
+  )
+  const changes = useChanges(props.reload, scope.name)
+  const failure = (f: { _tag: string }) => {
+    if (f._tag === 'AmbiguousEmail') setAmbiguous(true)
+    return f._tag === 'UnknownPerson'
+      ? 'No account on this Wica uses this address.'
+      : f._tag === 'Forbidden'
+        ? 'Only an owner can make or remove an owner.'
+        : null
+  }
+  const add = async () => {
+    if (changes.busy || !email.trim()) return
+    const done = await changes.run(
+      () => client.addMember(scope.id, { email: email.trim(), role }),
+      failure,
+    )
+    if (done !== null) setEmail('')
+  }
+  return (
+    <Panel label="Add a member">
+      <Heading level={3}>Add a member</Heading>
+      <TextInput
+        label="Email address"
+        type="email"
+        hint="The address the person signs in with. They need an account on this Wica first."
+        value={email}
+        onChange={(e) => setEmail(e.target.value)}
+        {...submitOnEnter(() => void add())}
+      />
+      <Choice label="Role" options={ROLE_OPTIONS} value={role} onChange={setRole} />
+      <Failure>{changes.failure}</Failure>
+      <Row>
+        <Button
+          variant="primary"
+          disabled={changes.busy || !email.trim()}
+          onClick={() => void add()}
+        >
+          Add
+        </Button>
+      </Row>
+      {ambiguous ? (
+        <Loaded resource={candidates} label="Loading the accounts">
+          {({ candidates: list }) => (
+            <Rows>
+              {list.map((candidate) => (
+                <RowItem key={candidate.id}>
+                  <WebText style={text.body}>{candidate.name}</WebText>
+                  <Spacer />
+                  <Button
+                    variant="quiet"
+                    disabled={changes.busy}
+                    onClick={() =>
+                      void changes
+                        .run(() => client.setMember(scope.id, candidate.id, role), failure)
+                        .then((done) => {
+                          if (done === null) return
+                          setAmbiguous(false)
+                          setEmail('')
+                        })
+                    }
+                  >
+                    Add {candidate.name}
+                  </Button>
+                </RowItem>
+              ))}
+            </Rows>
+          )}
+        </Loaded>
+      ) : null}
+    </Panel>
+  )
+}

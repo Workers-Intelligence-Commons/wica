@@ -1,99 +1,222 @@
-// The person's settings, one section at a time, each at its own address.
+// The settings, grouped by who they act for (ADR 0026): the person's own sections, one group per
+// organization they belong to, and this Wica for its administrators. Each section has its own
+// address.
 
-import { Button } from '@workers-intelligence-commons/components'
+import type { AccountView } from '@workers-intelligence-commons/wica-client'
+import { useAccount, useResource } from '@workers-intelligence-commons/wica-react'
+import { Skeleton } from '@workers-intelligence-commons/components'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
-import type { SettingsSection } from '../navigation.ts'
+import type { SettingsPlace } from '../navigation.ts'
+import { Accounts } from '../settings/Accounts.tsx'
+import { ApiKeys } from '../settings/ApiKeys.tsx'
+import { Commons } from '../settings/Commons.tsx'
 import { Connectors } from '../settings/Connectors.tsx'
-import { Contributor } from '../settings/Contributor.tsx'
+import { failureText, type Scope } from '../settings/frame.tsx'
 import { Machines } from '../settings/Machines.tsx'
+import { Members } from '../settings/Members.tsx'
+import { Models } from '../settings/Models.tsx'
 import { Notifications } from '../settings/Notifications.tsx'
 import { Organizations } from '../settings/Organizations.tsx'
-import { Permissions } from '../settings/Permissions.tsx'
-import { Heading, P, Page, TopBar } from '../ui/kit.tsx'
+import { Profile } from '../settings/Profile.tsx'
+import { SignInWays } from '../settings/SignInWays.tsx'
+import { Skills } from '../settings/Skills.tsx'
+import { ToolApprovals } from '../settings/ToolApprovals.tsx'
+import { type SettingsContext, sees, settingsTree, titleOf } from '../settings/tree.ts'
+import { UsageLimits } from '../settings/UsageLimits.tsx'
+import { YourData } from '../settings/YourData.tsx'
+import { Failure, Heading, P, Page, TopBar } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 
-const TITLES: Record<SettingsSection, string> = {
-  account: 'Account',
-  connectors: 'Connectors',
-  machines: 'Machines',
-  notifications: 'Notifications',
-  permissions: 'Permissions',
-  contributor: 'Contributing',
-  organizations: 'Members and roles',
+const samePlace = (a: SettingsPlace, b: SettingsPlace) => JSON.stringify(a) === JSON.stringify(b)
+
+export function Settings(props: { readonly place: SettingsPlace; readonly onSignOut: () => void }) {
+  const account = useAccount()
+  // Whether Wica runs for one person without sign-in, and whether it is the official one.
+  const methods = useResource((client) => client.signInMethods())
+  const contributor = useResource((client) => client.contributor())
+  const opened = props.place.group === 'organization' ? props.place.organizationId : null
+  // An administrator may open an organization they do not belong to: its name comes from it.
+  const organization = useResource(
+    (client) =>
+      opened === null
+        ? Promise.resolve({ ok: true as const, value: null })
+        : client.organization(opened),
+    opened ?? '',
+  )
+
+  if (account.state === 'loading' || methods.state === 'loading')
+    return (
+      <Frame>
+        <Skeleton lines={6} label="Loading your settings" />
+      </Frame>
+    )
+  if (account.state === 'failed')
+    return (
+      <Frame>
+        <Failure>{failureText(account.failure)}</Failure>
+      </Frame>
+    )
+  const context: SettingsContext = {
+    account: account.value,
+    singlePerson: methods.state === 'ready' && methods.value.mode === 'single-person',
+    official: contributor.state === 'ready' && contributor.value.shown,
+    opened:
+      organization.state === 'ready' && organization.value !== null
+        ? { id: organization.value.id, name: organization.value.name }
+        : undefined,
+  }
+  const groups = settingsTree(context)
+  const shown = sees(context, props.place)
+  return (
+    <Frame>
+      <WebView role="navigation" aria-label="Settings" style={styles.nav}>
+        {groups.map((group) => (
+          <View key={group.heading ?? 'you'} style={styles.group}>
+            {group.heading === null ? null : (
+              <WebText role="heading" aria-level={2} style={styles.groupHeading}>
+                {group.heading}
+                {group.role === null ? null : <WebText style={styles.role}> {group.role}</WebText>}
+              </WebText>
+            )}
+            <WebView role="list">
+              {group.sections.map(({ place, title }) => {
+                const current = samePlace(place, props.place)
+                return (
+                  <WebView role="listitem" key={JSON.stringify(place)}>
+                    <Link
+                      to={{ page: 'settings', place }}
+                      current={current}
+                      style={[styles.navLink, current ? styles.navCurrent : null]}
+                    >
+                      {title}
+                    </Link>
+                  </WebView>
+                )
+              })}
+            </WebView>
+          </View>
+        ))}
+      </WebView>
+      <View style={styles.content}>
+        {shown ? (
+          <>
+            <Heading level={2}>{titleOf(props.place)}</Heading>
+            <Section place={props.place} context={context} onSignOut={props.onSignOut} />
+          </>
+        ) : organization.state === 'loading' ? (
+          <Skeleton lines={3} label="Loading the organization" />
+        ) : (
+          <>
+            <Heading level={2}>No such section</Heading>
+            <P>
+              This section is not one of yours.{' '}
+              <Link to={{ page: 'settings', place: PROFILE }}>Go to your profile</Link>.
+            </P>
+          </>
+        )}
+      </View>
+    </Frame>
+  )
 }
 
-export function Settings(props: {
-  readonly section: SettingsSection
-  readonly name: string
-  readonly onSignOut: () => void
-}) {
+const PROFILE: SettingsPlace = { group: 'you', section: 'profile' }
+
+function Frame(props: { readonly children?: React.ReactNode }) {
   return (
     <Page>
       <TopBar title="Settings" />
       <ScrollView style={styles.fill} contentContainerStyle={styles.body}>
-        <WebView role="navigation" aria-label="Sections" style={styles.nav}>
-          <WebView role="list">
-            {(Object.keys(TITLES) as SettingsSection[]).map((section) => {
-              const current = section === props.section
-              return (
-                <WebView role="listitem" key={section}>
-                  <Link
-                    to={{ page: 'settings', section }}
-                    current={current}
-                    style={[styles.navLink, current ? styles.navCurrent : null]}
-                  >
-                    {TITLES[section]}
-                  </Link>
-                </WebView>
-              )
-            })}
-          </WebView>
-        </WebView>
-        <View style={styles.content}>
-          <Heading level={2}>{TITLES[props.section]}</Heading>
-          <Section {...props} />
-        </View>
+        {props.children}
       </ScrollView>
     </Page>
   )
 }
 
+/** The scope of an organization's sections, with the person's role in it. */
+function organizationScope(context: SettingsContext, id: string): Scope & { kind: 'organization' } {
+  const membership = context.account.organizations.find((o) => o.id === id)
+  return {
+    kind: 'organization',
+    id,
+    name: membership?.name ?? context.opened?.name ?? id,
+    role: context.account.administrator ? 'owner' : (membership?.role ?? 'viewer'),
+  }
+}
+
 function Section(props: {
-  readonly section: SettingsSection
-  readonly name: string
+  readonly place: SettingsPlace
+  readonly context: SettingsContext
   readonly onSignOut: () => void
 }) {
-  switch (props.section) {
-    case 'account':
-      return (
-        <>
-          <P>
-            You are signed in as{' '}
-            <WebText role="strong" style={styles.strong}>
-              {props.name}
-            </WebText>
-            .
-          </P>
-          <View style={styles.start}>
-            <Button onClick={props.onSignOut}>Sign out</Button>
-          </View>
-        </>
-      )
-    case 'connectors':
-      return <Connectors />
-    case 'machines':
-      return <Machines />
-    case 'notifications':
-      return <Notifications />
-    case 'permissions':
-      return <Permissions />
-    case 'contributor':
-      return <Contributor />
-    case 'organizations':
-      return <Organizations />
+  const { place, context } = props
+  const account: AccountView = context.account
+  switch (place.group) {
+    case 'you': {
+      const you: Scope = { kind: 'person' }
+      switch (place.section) {
+        case 'profile':
+          return <Profile account={account} onSignOut={props.onSignOut} />
+        case 'sign-in':
+          return <SignInWays name={account.name} />
+        case 'models':
+          return <Models scope={you} />
+        case 'connectors':
+          return <Connectors scope={you} account={account} />
+        case 'skills':
+          return <Skills scope={you} account={account} />
+        case 'machines':
+          return <Machines account={account} />
+        case 'notifications':
+          return <Notifications />
+        case 'tool-approvals':
+          return <ToolApprovals />
+        case 'api-keys':
+          return <ApiKeys />
+        case 'data':
+          return <YourData official={context.official} singlePerson={context.singlePerson} />
+        case 'commons':
+          return <Commons />
+      }
+      break
+    }
+    case 'organization': {
+      const scope = organizationScope(context, place.organizationId)
+      const member = context.account.organizations.find((o) => o.id === place.organizationId)
+      switch (place.section) {
+        case 'members':
+          return <Members scope={scope} ownRole={member?.role ?? null} account={account} />
+        case 'connectors':
+          return <Connectors key={scope.id} scope={scope} account={account} />
+        case 'skills':
+          return <Skills key={scope.id} scope={scope} account={account} />
+        case 'models':
+          return <Models key={scope.id} scope={scope} />
+        case 'usage-limits':
+          return <UsageLimits key={scope.id} scope={scope} />
+      }
+      break
+    }
+    case 'wica': {
+      const instance: Scope = { kind: 'instance' }
+      switch (place.section) {
+        case 'accounts':
+          return <Accounts />
+        case 'organizations':
+          return <Organizations />
+        case 'models':
+          return <Models scope={instance} />
+        case 'connectors':
+          return <Connectors scope={instance} account={account} />
+        case 'skills':
+          return <Skills scope={instance} account={account} />
+        case 'usage-limits':
+          return <UsageLimits scope={instance} />
+      }
+    }
   }
+  return null
 }
 
 const styles = StyleSheet.create({
@@ -105,18 +228,28 @@ const styles = StyleSheet.create({
     paddingVertical: space[6],
     paddingHorizontal: space[4],
   },
-  nav: { width: 200, paddingRight: space[4], borderRightWidth: 1, borderColor: color.line },
+  nav: {
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 220,
+    gap: space[4],
+    paddingRight: space[4],
+    borderRightWidth: 1,
+    borderColor: color.line,
+  },
+  group: { gap: space[1] },
+  groupHeading: { ...text.cue, paddingHorizontal: space[3] },
+  role: { ...text.aside, fontSize: 15 },
   navLink: {
     ...text.cue,
     display: 'flex',
+    fontWeight: '400',
     fontSize: 15,
     lineHeight: 20,
     paddingVertical: space[2],
     paddingHorizontal: space[3],
     textDecorationLine: 'none',
   },
-  navCurrent: { backgroundColor: color.ochre, color: color.onOchre },
+  navCurrent: { backgroundColor: color.ochre, color: color.onOchre, fontWeight: '700' },
   content: { flexGrow: 1, flexShrink: 1, flexBasis: 320, maxWidth: 760, gap: space[4] },
-  start: { alignItems: 'flex-start' },
-  strong: { fontWeight: '700' },
 })

@@ -53,7 +53,9 @@ export function Pair(props: { readonly code: string }) {
           <Notice title="Paired">
             {outcome.paired} is now one of your machines. Your agents can use it while it is online.
           </Notice>
-          <Link to={{ page: 'settings', section: 'machines' }}>See your machines</Link>
+          <Link to={{ page: 'settings', place: { group: 'you', section: 'machines' } }}>
+            See your machines
+          </Link>
         </PageBody>
       </Page>
     )

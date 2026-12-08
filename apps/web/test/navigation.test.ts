@@ -3,7 +3,14 @@
 
 import { expect, test } from 'bun:test'
 import { interfacePages as pages } from '@workers-intelligence-commons/wica-client/api'
-import { parseRoute, pathOf, type Route, SETTINGS_SECTIONS } from '../src/navigation.ts'
+import {
+  ORGANIZATION_SECTIONS,
+  parseRoute,
+  pathOf,
+  type Route,
+  WICA_SECTIONS,
+  YOUR_SECTIONS,
+} from '../src/navigation.ts'
 
 const read = (path: string) => {
   const url = new URL(path, 'http://wica.test')
@@ -27,7 +34,14 @@ test('every page reads back from its address', () => {
     { page: 'home' },
     { page: 'sign-in', error: null },
     { page: 'conversation', conversationId: null },
-    ...SETTINGS_SECTIONS.map((section) => ({ page: 'settings' as const, section })),
+    ...YOUR_SECTIONS.map((section) => ({
+      page: 'settings' as const,
+      place: { group: 'you' as const, section },
+    })),
+    ...WICA_SECTIONS.map((section) => ({
+      page: 'settings' as const,
+      place: { group: 'wica' as const, section },
+    })),
   ]
   for (const id of identifiers())
     routes.push(
@@ -37,6 +51,10 @@ test('every page reads back from its address', () => {
       { page: 'consent', requestId: id },
       { page: 'sign-in', error: id },
       { page: 'reset-password', token: id },
+      ...ORGANIZATION_SECTIONS.map((section) => ({
+        page: 'settings' as const,
+        place: { group: 'organization' as const, organizationId: id, section },
+      })),
     )
   for (const route of routes) expect(read(pathOf(route))).toEqual(route)
 })
@@ -50,10 +68,13 @@ test('the pages Wica names are the ones it sends a browser to', () => {
   })
   expect(read(`${pages.consent}?request=r1`)).toEqual({ page: 'consent', requestId: 'r1' })
   expect(read(`${pages.pair}?code=ABCD-1234`)).toEqual({ page: 'pair', code: 'ABCD-1234' })
-  const connectors: Route = { page: 'settings', section: 'connectors' }
+  const connectors: Route = { page: 'settings', place: { group: 'you', section: 'connectors' } }
   expect(read(`${pages.connectors}?connected=c1`)).toEqual(connectors)
   expect(read(`${pages.connectors}?error=SignInFailed`)).toEqual(connectors)
-  const notifications: Route = { page: 'settings', section: 'notifications' }
+  const notifications: Route = {
+    page: 'settings',
+    place: { group: 'you', section: 'notifications' },
+  }
   expect(read(`${pages.notifications}?confirmed=email`)).toEqual(notifications)
   expect(read(`${pages.notifications}?error=UnknownConfirmation`)).toEqual(notifications)
   // Better Auth's links: the reset of a password, or the sign-in page when a link no longer works.
@@ -66,6 +87,32 @@ test('the pages Wica names are the ones it sends a browser to', () => {
 })
 
 test('an address of no page is not found', () => {
-  for (const path of ['/a', '/a/b/c', '/settings/nothing', '/agents/x', '/c', '/new/x'])
+  for (const path of [
+    '/a',
+    '/a/b/c',
+    '/settings/nothing',
+    '/settings/organizations',
+    '/settings/organizations/acme/nothing',
+    '/settings/wica/nothing',
+    '/settings/profile/more',
+    '/agents/x',
+    '/c',
+    '/new/x',
+  ])
     expect(read(path)).toEqual({ page: 'not-found' })
+})
+
+test("the settings open on a group's first section when the address names none", () => {
+  expect(read('/settings')).toEqual({
+    page: 'settings',
+    place: { group: 'you', section: 'profile' },
+  })
+  expect(read('/settings/wica')).toEqual({
+    page: 'settings',
+    place: { group: 'wica', section: 'accounts' },
+  })
+  expect(read('/settings/organizations/acme')).toEqual({
+    page: 'settings',
+    place: { group: 'organization', organizationId: 'acme', section: 'members' },
+  })
 })

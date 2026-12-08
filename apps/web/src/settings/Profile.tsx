@@ -1,0 +1,89 @@
+// Who the person is on this Wica: their name, which they change, and their organizations.
+
+import type { AccountView } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { Button, TextInput } from '@workers-intelligence-commons/components'
+import { useState } from 'react'
+import { Link } from '../Link.tsx'
+import { Aside, Failure, Heading, P, Row, RowItem, Rows, Stack, submitOnEnter } from '../ui/kit.tsx'
+import { text } from '../ui/theme.ts'
+import { WebText, WebView } from '../ui/web.ts'
+import { useChanges } from './frame.tsx'
+import { ROLE_TITLES } from './tree.ts'
+
+export function Profile(props: { readonly account: AccountView; readonly onSignOut: () => void }) {
+  const client = useWicaClient()
+  const { account } = props
+  const [name, setName] = useState(account.name)
+  const [saved, setSaved] = useState(false)
+  const changes = useChanges()
+  const save = () => {
+    if (changes.busy) return
+    setSaved(false)
+    const trimmed = name.trim()
+    if (trimmed.length < 1 || trimmed.length > 100) {
+      changes.setFailure('Your name was not saved. Use 1 to 100 characters.')
+      return
+    }
+    void changes
+      .run(
+        () => client.rename(trimmed),
+        (failure) =>
+          failure._tag === 'UnexpectedResponse' && failure.status === 400
+            ? 'Your name was not saved. Use 1 to 100 characters.'
+            : null,
+      )
+      .then((done) => setSaved(done !== null))
+  }
+  return (
+    <Stack>
+      <TextInput
+        label="Name"
+        hint="How other people on this Wica see you."
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value)
+          setSaved(false)
+        }}
+        maxLength={100}
+        {...submitOnEnter(save)}
+      />
+      <Failure>{changes.failure}</Failure>
+      <WebView role="status">{saved ? <Aside>Saved.</Aside> : null}</WebView>
+      <Row>
+        <Button variant="primary" disabled={changes.busy} onClick={save}>
+          Save
+        </Button>
+      </Row>
+      {account.administrator ? <P>You administer this Wica.</P> : null}
+      {account.organizations.length === 0 ? null : (
+        <>
+          <Heading level={3}>Your organizations</Heading>
+          <Rows>
+            {account.organizations.map((organization) => (
+              <RowItem key={organization.id}>
+                <Link
+                  to={{
+                    page: 'settings',
+                    place: {
+                      group: 'organization',
+                      organizationId: organization.id,
+                      section: 'members',
+                    },
+                  }}
+                  style={text.cue}
+                >
+                  {organization.name}
+                </Link>
+                <WebText style={text.aside}>{ROLE_TITLES[organization.role]}</WebText>
+              </RowItem>
+            ))}
+          </Rows>
+        </>
+      )}
+      <Row>
+        <Button onClick={props.onSignOut}>Sign out</Button>
+      </Row>
+    </Stack>
+  )
+}

@@ -13,7 +13,7 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
-import { Aside, Empty, WicaMark } from '../ui/kit.tsx'
+import { Empty, WicaMark } from '../ui/kit.tsx'
 import { color, space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
@@ -81,9 +81,12 @@ export function Sidebar(props: {
         Ask a quick question
       </Link>
       <WebView role="contentinfo" style={styles.foot}>
-        <Aside style={styles.who}>{props.name}</Aside>
-        <Link button="quiet" to={{ page: 'settings', section: 'account' }}>
-          Settings
+        <Link
+          to={{ page: 'settings', place: { group: 'you', section: 'profile' } }}
+          label={`Settings of ${props.name}`}
+          style={styles.who}
+        >
+          {props.name}
         </Link>
         <Button variant="quiet" onClick={props.onSignOut}>
           Sign out
