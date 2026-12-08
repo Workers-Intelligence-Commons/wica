@@ -18,7 +18,13 @@ import { openBrowser } from '../browser.ts'
 import { readLocalServerSettings, SUITES } from '../config.ts'
 import { terminalConfirm } from '../confirm.ts'
 import { forgetLocalPairing, startLocalMachine } from '../local-machine.ts'
-import { localServer, localMasterKey, openWicaDatabase, serveLoopback } from '../local-server.ts'
+import {
+  localServer,
+  localMasterKey,
+  moveOldDatabase,
+  openWicaDatabase,
+  serveLoopback,
+} from '../local-server.ts'
 import {
   launchSession,
   type LocalServerRecord,
@@ -66,6 +72,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   const { paths, log } = options
   const settings = readLocalServerSettings(options.env)
   const { keychain } = options
+  moveOldDatabase(paths.wicaDatabase, paths.oldWicaDatabase)
   const fresh = !existsSync(paths.wicaDatabase)
   mkdirSync(dirname(paths.wicaDatabase), { recursive: true, mode: 0o700 })
   const database = openWicaDatabase(paths.wicaDatabase)

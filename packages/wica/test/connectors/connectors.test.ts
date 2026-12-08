@@ -267,6 +267,50 @@ test("an organization's Connector reaches its members' agents, and only its admi
   await t.close()
 })
 
+test("another person's Connector shared with everyone never takes the label of the person's own", async () => {
+  const t = await setUp(searching('secrets'))
+  const ada = await t.person('ada')
+  const mallory = await t.person('mallory')
+  // Ada's own Connector waits for a sign-in, as after a refresh the server refused.
+  const own = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
+  expect(own.status).toBe(201)
+  const ownAccount = accountsOf(own.body)[0]?.['id'] as string
+  await t.ports.connectors.updateAccount(ownAccount, { status: 'sign-in' }, new Date())
+  await connect(mallory, t.server, { visibility: { level: 'instance' } })
+  const agent = await t.wica.agents.create('ada', { name: 'Notes' })
+  if (!agent.ok) throw new Error('no agent')
+  await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search.' }])
+  await t.settle()
+  expect(toolNames(t.model.requests[0])).not.toContain('notes__search')
+  expect(t.server.seen.calls).toEqual([])
+  await t.wica.close()
+  await t.close()
+})
+
+test('a Connector added between two turns leaves the tools of the conversation as they were', async () => {
+  // The tool list stays the same for the life of a conversation, so the prompt cache holds (ADR 0004).
+  const t = await setUp(() => reply('Ok.'), { auth: 'none' })
+  const ada = await t.person('ada')
+  const agent = await t.wica.agents.create('ada', { name: 'Notes' })
+  if (!agent.ok) throw new Error('no agent')
+  await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Hello.' }])
+  await t.settle()
+  const added = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
+  expect(added.status).toBe(201)
+  await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Again.' }])
+  await t.settle()
+  expect(toolNames(t.model.requests[1])).toEqual(toolNames(t.model.requests[0]))
+  expect(toolNames(t.model.requests[1])).not.toContain('notes__search')
+  // A conversation opened after it has its tools.
+  const later = await t.wica.agents.create('ada', { name: 'Later' })
+  if (!later.ok) throw new Error('no agent')
+  await t.wica.agents.send('ada', later.value.id, [{ type: 'text', text: 'Hello.' }])
+  await t.settle()
+  expect(toolNames(t.model.requests[2])).toContain('notes__search')
+  await t.wica.close()
+  await t.close()
+})
+
 test("a server's notification wakes the agent that holds its connection", async () => {
   const t = await setUp(() => reply('Noted.'), { auth: 'none' })
   const ada = await t.person('ada')
@@ -539,6 +583,11 @@ test('a known server connects from the catalog with no address, and offers only 
     'google-calendar',
   ])
   for (const entry of entries) expect(new URL(entry['url'] as string).protocol).toBe('https:')
+  expect(entries.filter((entry) => !entry['available']).map((entry) => entry['id'])).toEqual([
+    'google-drive',
+    'gmail',
+    'google-calendar',
+  ])
 
   const linear = await ada('POST', '/api/connectors', { catalogId: 'linear' })
   expect(linear.status).toBe(201)
@@ -561,10 +610,15 @@ test('a known server connects from the catalog with no address, and offers only 
     expect.objectContaining({ label: 'linear-work', auth: 'key', status: 'ready' }),
   )
 
-  // Google's servers take only a client registered with Google, which Wica does not offer yet.
+  // Google's servers take only a client registered with Google, which Wica does not offer yet,
+  // so no Connector is made that would wait for a sign-in forever.
   const drive = await ada('POST', '/api/connectors', { catalogId: 'google-drive' })
-  const refused = await ada('POST', `${firstAccount(drive.body)}/sign-in`)
-  expect([refused.status, refused.body?.['error']]).toEqual([404, 'NotOffered'])
+  expect([drive.status, drive.body?.['error']]).toEqual([404, 'NotOffered'])
+  // GitHub takes a key, or a registered client: Wica offers no sign-in for it.
+  const github = await ada('POST', '/api/connectors', { catalogId: 'github' })
+  expect((await ada('POST', `${firstAccount(github.body)}/sign-in`)).body?.['error']).toBe(
+    'NotOffered',
+  )
 
   const unknown = await ada('POST', '/api/connectors', { catalogId: 'nope' })
   expect([unknown.status, unknown.body?.['error']]).toEqual([404, 'UnknownCatalogEntry'])

@@ -27,6 +27,7 @@ import { fail, ok, type Result } from '../result.ts'
 import {
   type Owner,
   type Refresh,
+  RefreshRefused,
   type SecretInfo,
   type SecretRef,
   type Secrets,
@@ -185,6 +186,7 @@ function useFailureMessage(provider: Provider, failure: UseFailure): ModelFailed
         retryable: false,
         code: 'sign_in_expired',
       })
+    case 'RefreshNotReached':
     case 'RefreshBusy':
     case 'StorageUnavailable':
     case 'MasterKeyUnavailable':
@@ -269,10 +271,17 @@ const instanceView = (model: InstanceModel): ModelView => ({
 const refresher = (provider: Provider): Refresh | undefined => {
   const oauth = provider.auth.oauth
   if (!oauth) return undefined
-  return async (current) =>
-    oauthMaterial(
-      await oauth.refresh(oauthCredential(current), AbortSignal.timeout(REFRESH_TIMEOUT_MS)),
-    )
+  return async (current) => {
+    const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS)
+    try {
+      return oauthMaterial(await oauth.refresh(oauthCredential(current), signal))
+    } catch (error) {
+      // pi-ai's refreshes throw plain errors. A timeout, or a network failure, which `fetch` throws
+      // as a TypeError, leaves the sign-in to try again; any other error is the provider's refusal.
+      if (signal.aborted || error instanceof TypeError) throw error
+      throw new RefreshRefused(`${provider.name} refused the refresh`, { cause: error })
+    }
+  }
 }
 
 /** How one level reaches `provider`. */
@@ -507,6 +516,13 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         expiresAt,
       })
       if (!opened.ok) return opened
+      // Some providers, as ChatGPT, name the installation that signs in, the same at every sign-in.
+      const installation = await store.installationId(crypto.randomUUID())
+      if (!installation.ok) {
+        await store.closeSignIn(id)
+        return installation
+      }
+      const deviceId = installation.value
       const flow = AbortSignal.any([signal, AbortSignal.timeout(signInMs)])
 
       async function* events(): AsyncIterable<ModelSignInEvent> {
@@ -543,7 +559,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
                 return answerOf(prompt.signal)
               },
             },
-            { agentName: 'Wica' },
+            { agentName: 'Wica', getDeviceId: () => deviceId },
           )
           const written = await keep.write(
             { owner, name: modelSecretName(providerId) },

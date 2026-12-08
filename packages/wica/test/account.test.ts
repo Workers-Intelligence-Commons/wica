@@ -92,8 +92,38 @@ test("the account's answers, its gifts to the commons, and everything it holds i
     await client.addSkill({ name: 'diary', description: 'Keep a diary.', body: 'Write daily.' }),
   )
 
+  // Bob, a member of Acme like Ada, shares his own Connector with Acme: it is not Ada's.
+  const at = new Date()
+  await wica.ports.connectors.create({
+    id: 'bobs-notes',
+    name: 'bobs-notes',
+    url: 'https://notes.example/mcp',
+    catalogId: null,
+    placement: {
+      owner: { kind: 'person', personId: 'bob' },
+      visibility: { level: 'organization', organizationId: 'acme' },
+    },
+    accounts: [
+      {
+        id: 'bobs-account',
+        connectorId: 'bobs-notes',
+        label: 'bobs-notes',
+        auth: 'none',
+        status: 'ready',
+        client: null,
+        createdBy: 'bob',
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+    createdBy: 'bob',
+    createdAt: at,
+    updatedAt: at,
+  })
+
   const file = value(await client.exportData())
   const text = JSON.stringify(file)
+  expect(text).not.toContain('bobs-notes')
   expect(file['account']).toMatchObject({ id: 'local', name: 'Ada Lovelace' })
   expect(text).toContain('Dear diary')
   expect(text).toContain('Noted.')

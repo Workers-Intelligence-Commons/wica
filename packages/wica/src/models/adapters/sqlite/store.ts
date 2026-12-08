@@ -2,7 +2,7 @@ import { and, eq, gt, isNotNull } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
 import type { ModelAccessStore, PendingModelSignIn, StorageUnavailable } from '../../port.ts'
-import { modelSignIns, modelWarnings } from './schema.ts'
+import { modelInstallation, modelSignIns, modelWarnings } from './schema.ts'
 
 async function attempt<A>(run: () => Promise<A>): Promise<Result<A, StorageUnavailable>> {
   try {
@@ -20,6 +20,9 @@ const pending = (row: typeof modelSignIns.$inferSelect): PendingModelSignIn => (
   createdAt: row.createdAt,
   expiresAt: row.expiresAt,
 })
+
+/** The key of the one row that holds the installation's identifier. */
+const INSTALLATION = 'installation'
 
 export function sqliteModelAccessStore(db: SqliteDatabase): ModelAccessStore {
   return {
@@ -82,6 +85,19 @@ export function sqliteModelAccessStore(db: SqliteDatabase): ModelAccessStore {
           .onConflictDoNothing()
           .returning({ provider: modelWarnings.provider })
         return rows.length > 0
+      }),
+    installationId: (candidate) =>
+      attempt(async () => {
+        await db
+          .insert(modelInstallation)
+          .values({ key: INSTALLATION, id: candidate })
+          .onConflictDoNothing()
+        const [row] = await db
+          .select({ id: modelInstallation.id })
+          .from(modelInstallation)
+          .where(eq(modelInstallation.key, INSTALLATION))
+        if (row === undefined) throw new Error('the installation identifier was not kept')
+        return row.id
       }),
   }
 }

@@ -61,8 +61,9 @@ export type SecretInfo = {
 }
 
 /**
- * Calls the provider to exchange the refresh token of `current` for new tokens. It throws when the
- * provider refuses. Wica calls it for one turn at a time per secret.
+ * Calls the provider to exchange the refresh token of `current` for new tokens. It throws
+ * `RefreshRefused` when the provider refuses the refresh token, and anything else when the provider
+ * could not be reached or failed on its side. Wica calls it for one turn at a time per secret.
  */
 export type Refresh = (current: OAuthMaterial) => Promise<OAuthMaterial>
 
@@ -99,6 +100,15 @@ export type RefreshFailed = {
   readonly ref: SecretRef
   readonly cause: unknown
 }
+/**
+ * The provider could not be reached, timed out or failed on its side during the refresh. The stored
+ * tokens are unchanged and may still be good, so a later turn tries again.
+ */
+export type RefreshNotReached = {
+  readonly _tag: 'RefreshNotReached'
+  readonly ref: SecretRef
+  readonly cause: unknown
+}
 /** Another turn held the refresh longer than Wica waits. */
 export type RefreshBusy = { readonly _tag: 'RefreshBusy'; readonly ref: SecretRef }
 /** A request went to an origin the secret is not for, and was not sent. */
@@ -112,8 +122,17 @@ export type UseFailure =
   | SecretUnreadable
   | RefreshUnavailable
   | RefreshFailed
+  | RefreshNotReached
   | RefreshBusy
   | OriginRefused
+
+/** Thrown by a `Refresh` when the provider refuses the refresh token, which no longer works. */
+export class RefreshRefused extends Error {
+  constructor(message: string, options?: { readonly cause?: unknown }) {
+    super(message, options)
+    this.name = 'RefreshRefused'
+  }
+}
 
 /** Thrown by the functions `Secrets` gives to the harness, which cannot return a failure value. */
 export class SecretUseError extends Error {

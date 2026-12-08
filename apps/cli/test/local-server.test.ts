@@ -6,10 +6,16 @@ import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
-import { readState } from '@workers-intelligence-commons/wica-machine'
+import { fileKeyStore, readState } from '@workers-intelligence-commons/wica-machine'
 import { webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { forgetLocalPairing, startLocalMachine } from '../src/local-machine.ts'
 import { launchSession } from '../src/local-record.ts'
+import {
+  localMasterKey,
+  MASTER_KEY_ENTRY,
+  moveOldDatabase,
+  OLD_MASTER_KEY_ENTRY,
+} from '../src/local-server.ts'
 import { startLocalServer, type TestWica } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
@@ -207,5 +213,43 @@ describe("Wica's agents", () => {
     expect((await h.get('/api/agents', asKey)).status).toBe(200)
     expect((await h.get('/machines', asKey)).status).toBe(403)
     expect((await h.get('/machines')).status).toBe(200)
+  })
+})
+
+describe('the names before Wica was the only name', () => {
+  test('the master key moves to its new entry once, and encrypts as before', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'wica-keys-'))
+    cleanups.push(() => rm(folder, { recursive: true, force: true }))
+    const store = fileKeyStore(folder)
+    const before = localMasterKey(store)
+    // A key created under the old entry, as an earlier install did.
+    const wrapped = await before.wrap(new Uint8Array(32).fill(3))
+    if (!wrapped.ok) throw new Error('no key')
+    const created = await store.get(MASTER_KEY_ENTRY)
+    if (!created.ok || created.value === null) throw new Error('no entry')
+    await store.put(OLD_MASTER_KEY_ENTRY, created.value)
+    await store.remove(MASTER_KEY_ENTRY)
+
+    const after = localMasterKey(store)
+    const opened = await after.unwrap(wrapped.value)
+    expect(opened.ok && [...opened.value]).toEqual(Array.from({ length: 32 }, () => 3))
+    expect(await store.get(OLD_MASTER_KEY_ENTRY)).toEqual({ ok: true, value: null })
+    expect(await store.get(MASTER_KEY_ENTRY)).toEqual({ ok: true, value: created.value })
+  })
+
+  test('the database moves to its new name with its journal files, and never over a newer one', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'wica-db-'))
+    cleanups.push(() => rm(folder, { recursive: true, force: true }))
+    const old = join(folder, 'hub.sqlite')
+    const path = join(folder, 'wica.sqlite')
+    await writeFile(old, 'database')
+    await writeFile(`${old}-wal`, 'journal')
+    expect(moveOldDatabase(path, old)).toBe(true)
+    expect(await Bun.file(path).text()).toBe('database')
+    expect(await Bun.file(`${path}-wal`).text()).toBe('journal')
+    expect(await Bun.file(old).exists()).toBe(false)
+    await writeFile(old, 'older')
+    expect(moveOldDatabase(path, old)).toBe(false)
+    expect(await Bun.file(path).text()).toBe('database')
   })
 })

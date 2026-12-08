@@ -3,13 +3,7 @@
 // quotas around each agent's model, the Machines MCP among each agent's tools, the notification
 // channels, and Wica that serves them.
 
-import {
-  combineTools,
-  type ModelPort,
-  ToolFailed,
-  type ToolsPort,
-  toolsFromPromise,
-} from '@workers-intelligence-commons/harness'
+import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness'
 import type { Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Conversation, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
@@ -34,11 +28,9 @@ import { machineCalls } from '../machines/calls.ts'
 import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
-import { type AgentSkills, toolsFor } from '../agents/assemble.ts'
-import { asAgent, type Authorization } from '../authz/port.ts'
-import type { OrgStore } from '../orgs/port.ts'
-import { type SkillStore, skillResource } from '../skills/port.ts'
-import { closestSkills, conversationSkills, createSkillTool } from '../skills/skills.ts'
+import { toolsFor } from '../agents/assemble.ts'
+import { asAgent } from '../authz/port.ts'
+import { agentSkills } from '../skills/tools.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
@@ -158,61 +150,6 @@ export function tasksGoneNotices(
         notify(task.conversationId, MACHINES_SERVER, body, `gone:${task.machineId}:${task.taskId}`),
       )
     }
-  }
-}
-
-const failingTools = (message: string): ToolsPort =>
-  toolsFromPromise({
-    list: () => Promise.reject(new ToolFailed({ message })),
-    run: () => Promise.reject(new ToolFailed({ message })),
-  })
-
-/**
- * The skills an agent may use (ADR 0004): for each name, the one closest to its person among
- * those the authorization lets it use, and `create_skill`, which saves one after the person
- * approves it. When the storage fails, the tools fail to list, so the conversation opens later
- * with its skills rather than now without them.
- */
-export function agentSkills(deps: {
-  readonly store: SkillStore
-  readonly orgs: Pick<OrgStore, 'viewer'>
-  readonly authorization: Authorization
-  readonly now: () => Date
-  readonly newId: () => string
-}): (agent: Conversation) => Promise<AgentSkills> {
-  const { store, authorization } = deps
-  return async (agent) => {
-    const principal = asAgent(agent)
-    // A guest's conversation has no skills.
-    if (principal.kind === 'guest') return { instructions: '', tools: combineTools() }
-    const unavailable = {
-      instructions: '',
-      tools: failingTools("Wica's skills could not be read"),
-    }
-    const viewer = await deps.orgs.viewer(agent.owner)
-    if (!viewer.ok) return unavailable
-    const visible = await store.visibleTo({
-      personId: agent.owner,
-      organizationIds: [...viewer.value.organizations.keys()],
-    })
-    if (!visible.ok) return unavailable
-    const usable = []
-    for (const skill of visible.value) {
-      const allowed = await authorization.may(principal, 'skill.use', skillResource(skill))
-      if (!allowed.ok) return unavailable
-      if (allowed.value) usable.push(skill)
-    }
-    const kit = conversationSkills(closestSkills(usable, agent.owner), store)
-    const create = toolsFor(
-      authorization,
-      agent,
-      'skill.manage',
-      { kind: 'person', id: agent.owner },
-      toolsFromPromise(
-        createSkillTool({ store, personId: agent.owner, now: deps.now, newId: deps.newId }),
-      ),
-    )
-    return { instructions: kit.instructions, tools: combineTools(kit.tools, create) }
   }
 }
 
@@ -362,7 +299,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     wake: options.wake,
     model,
     toolSources,
-    skills: agentSkills({ store: ports.skills, orgs: ports.orgs, authorization, now, newId }),
+    skills: agentSkills({
+      store: ports.skills,
+      orgs: ports.orgs,
+      authorization,
+      gate: (agent, action, resource, tools) =>
+        toolsFor(authorization, agent, action, resource, tools),
+      now,
+      newId,
+    }),
     channels: options.channels ?? [],
     quotas,
     authorization,

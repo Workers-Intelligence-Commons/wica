@@ -20,7 +20,8 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 const tagOf = (result: { ok: true } | { ok: false; failure: { _tag: string } }) =>
   result.ok ? 'ok' : result.failure._tag
 
-const faux = recordingProvider({ oauth: fakeSubscription().oauth })
+const subscription = fakeSubscription()
+const faux = recordingProvider({ oauth: subscription.oauth })
 const fauxId = faux.provider.id
 
 let wica: RunningWica
@@ -38,6 +39,7 @@ beforeAll(async () => {
       request.headers.set('cookie', cookie)
       return fetch(request)
     },
+    webSocket: (url) => new WebSocket(url, { headers: { cookie } } as never),
   })
 })
 
@@ -114,7 +116,7 @@ describe('access to models through the client', () => {
     expect(value(await client.modelAccess()).providers[0]?.connection).toBeNull()
   })
 
-  test('a subscription sign-in shows the page and the code to paste, keeps the token, and warns once', async () => {
+  test('a subscription sign-in names the installation, shows the page and the code to paste, keeps the token, and warns once', async () => {
     const first = await signIn(() => GOOD_CODE)
     expect(first.map((e) => e.type)).toEqual(['started', 'open', 'prompt', 'done'])
     expect(first[0]).toMatchObject({ type: 'started', notice: TERMS_NOTICE })
@@ -131,6 +133,9 @@ describe('access to models through the client', () => {
     })
     const again = await signIn(() => GOOD_CODE)
     expect(again.at(-1)).toMatchObject({ type: 'done', warning: null })
+    // The provider is told the same installation at every sign-in.
+    expect(subscription.deviceIds).toHaveLength(2)
+    expect(subscription.deviceIds[1]).toBe(subscription.deviceIds[0])
     expect(value(await client.models()).models.some((m) => m.id === faux.name)).toBe(true)
     value(await client.disconnectModel(fauxId))
   })
@@ -154,6 +159,24 @@ describe('access to models through the client', () => {
     expect(tagOf(await client.send(agent.id, { parts: text, model: 'no slash' }))).toBe(
       'InvalidRequest',
     )
+  })
+
+  test('an edited message names its model too, and the branch keeps it', async () => {
+    const started = value(await client.startConversation('Edits'))
+    const text = [{ type: 'text' as const, text: 'Hello.' }]
+    value(await client.send(started.id, { parts: text }))
+    await wica.settle()
+    const original = client.conversation(started.id)
+    await original.preload()
+    const message = original.toArray.find((row) => row.item.kind === 'message')
+    const itemId = message?.id ?? ''
+    const refused = await client.edit(started.id, { itemId, parts: text, model: faux.name })
+    expect(tagOf(refused)).toBe('NotOffered')
+    const branch = value(
+      await client.edit(started.id, { itemId, parts: text, model: 'test/questions' }),
+    )
+    await wica.settle()
+    expect(value(await client.conversationInfo(branch.id)).model).toBe('test/questions')
   })
 
   test('a provider Wica does not know is refused', async () => {

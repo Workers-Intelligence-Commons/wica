@@ -1,19 +1,33 @@
 // The SDK's conformance suites against the adapters of its ports that Wica writes (ADR 0010):
-// the model the harness receives, wrapped in the quotas and the pinned memory, and the Machines
-// MCP as an agent's tools.
+// the model the harness receives, wrapped in the quotas, the pinned memory and the authorization;
+// the person's permission rules; Wica's own tools, the tools behind the authorization, the
+// Connectors and the Machines MCP as an agent's tools.
 
 import { describe, test } from 'bun:test'
 import { type ModelPort, modelFromPromise } from '@workers-intelligence-commons/harness'
 import {
   callTool,
   CONFORMANCE_USAGE,
+  fakeTools,
   modelConformance,
   type ModelScenario,
+  permissionsConformance,
   reply,
   runSuite,
   scriptedModel,
   toolsConformance,
 } from '@workers-intelligence-commons/testing'
+import { gatedTools, rulesOf } from '../src/agents/assemble.ts'
+import type { AgentStore, Conversation } from '../src/agents/port.ts'
+import { agentTools } from '../src/agents/tools.ts'
+import type { Authorization } from '../src/authz/port.ts'
+import type { Connector } from '../src/connectors/port.ts'
+import { connectorTools } from '../src/connectors/tools.ts'
+import { authorizedModel, modelResource } from '../src/models/access.ts'
+import { sqliteAgentsStorage } from '../src/platform/sqlite.ts'
+import { toolsFromPromise } from '@workers-intelligence-commons/harness'
+import { databases } from './storage.ts'
+import { fakeConnectorServer, MCP_URL } from './connectors/fake-server.ts'
 import { withPinnedMemory } from '../src/agents/compaction.ts'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { machineCalls } from '../src/machines/calls.ts'
@@ -21,7 +35,7 @@ import type { MachineStore } from '../src/machines/port.ts'
 import { machinesTools } from '../src/machines/tools.ts'
 import { quotaModel, tokenCost } from '../src/quotas/model.ts'
 import type { Quotas } from '../src/quotas/port.ts'
-import { ok } from '../src/result.ts'
+import { fail, ok } from '../src/result.ts'
 
 /** The fake provider of each scenario the model suite asks for. */
 function scenarioModel(scenario: ModelScenario): ModelPort {
@@ -106,6 +120,142 @@ runSuite(
         { owner: 'ada', conversationId: 'c1' },
       ),
       call: { tool: 'machines__list_machines', input: {} },
+    }
+  }),
+  { describe, test },
+)
+
+/** An authorization that lets everyone do everything. */
+const allowAll = { may: async () => ok(true) } as unknown as Authorization
+
+runSuite(
+  modelConformance('authorizedModel', (scenario) =>
+    authorizedModel(scenarioModel(scenario), allowAll, { id: 'c1', owner: 'ada' }, [
+      ['model.use', modelResource({ kind: 'instance' }, 'test/replies')],
+    ]),
+  ),
+  { describe, test },
+)
+
+/** An agent store that holds only the person's rules, or fails to read them. */
+const rulesStore = (rules: unknown) =>
+  ({
+    permissionRules: async () =>
+      rules === null ? fail({ _tag: 'StorageUnavailable', cause: 'gone' }) : ok(rules),
+  }) as unknown as AgentStore
+
+runSuite(
+  permissionsConformance(
+    'rulesOf',
+    (scenario) =>
+      rulesOf(
+        {
+          store: rulesStore(
+            scenario === 'failure'
+              ? null
+              : scenario === 'pending'
+                ? []
+                : scenario === 'allow'
+                  ? [{ tool: 'echo', answer: 'allow' }]
+                  : [{ tool: 'echo', answer: 'deny', reason: 'Not echo.' }],
+          ),
+          wicaRules: [],
+        },
+        { owner: 'ada' },
+      ),
+    { scenarios: ['allow', 'deny', 'pending', 'failure'] },
+  ),
+  { describe, test },
+)
+
+runSuite(
+  toolsConformance('gatedTools', () => ({
+    tools: gatedTools(fakeTools(), async () => ok(true)),
+    call: { tool: 'echo', input: { text: 'hi' } },
+  })),
+  { describe, test },
+)
+
+/** An agent's conversation, as the store keeps it. */
+const conversation = (id: string): Conversation => ({
+  id,
+  owner: 'ada',
+  organizationId: null,
+  agent: 'agent',
+  parentId: null,
+  title: 'Helper',
+  instructions: '',
+  model: null,
+  toolMode: 'fixed',
+  stopped: false,
+  webhookToken: null,
+  branchedFrom: null,
+  createdAt: new Date(),
+})
+
+runSuite(
+  toolsConformance('agentTools', async () => {
+    const { db } = await databases.sqlite()
+    const storage = sqliteAgentsStorage(db)(async () => undefined)
+    const agent = conversation('c1')
+    return {
+      tools: toolsFromPromise(
+        agentTools(agent, {
+          store: storage.store,
+          readJournal: async () => [],
+          notifier: {
+            notify: async () => ok({ kind: 'sent', sent: 0, failures: [] }),
+            releaseHeld: async () => ok(0),
+          },
+        }),
+      ),
+      call: { tool: 'list_timers', input: {} },
+    }
+  }),
+  { describe, test },
+)
+
+runSuite(
+  toolsConformance('connectorTools', () => {
+    const server = fakeConnectorServer({ auth: 'none' })
+    const at = new Date()
+    const notes: Connector = {
+      id: 'notes',
+      name: 'notes',
+      url: MCP_URL,
+      catalogId: null,
+      placement: {
+        owner: { kind: 'person', personId: 'ada' },
+        visibility: { level: 'private' },
+      },
+      accounts: [
+        {
+          id: 'notes-account',
+          connectorId: 'notes',
+          label: 'notes',
+          auth: 'none',
+          status: 'ready',
+          client: null,
+          createdBy: 'ada',
+          createdAt: at,
+          updatedAt: at,
+        },
+      ],
+      createdBy: 'ada',
+      createdAt: at,
+      updatedAt: at,
+    }
+    const connectors = connectorTools({
+      store: { visibleTo: async () => ok([notes]), updateAccount: async () => ok(undefined) },
+      authorization: allowAll,
+      organizationsOf: async () => ok([]),
+      notify: async () => undefined,
+      now: () => new Date(),
+      fetch: server.fetch,
+    } as never)
+    return {
+      tools: connectors.forAgent(conversation('c1')),
+      call: { tool: 'notes__search', input: { query: 'tax' } },
     }
   }),
   { describe, test },

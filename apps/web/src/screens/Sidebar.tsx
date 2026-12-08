@@ -7,14 +7,13 @@ import {
   Button,
   ConversationItem,
   ConversationList,
-  Mark,
   Skeleton,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
-import { Aside, Empty } from '../ui/kit.tsx'
+import { Aside, Empty, WicaMark } from '../ui/kit.tsx'
 import { color, space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
@@ -63,7 +62,7 @@ export function Sidebar(props: {
     <WebView role="complementary" style={props.narrow ? styles.above : styles.beside}>
       <View style={styles.head}>
         <Link to={{ page: 'home' }} label="Home">
-          <Mark name="hub" height={32} label="Wica" />
+          <WicaMark height={32} />
         </Link>
         <Button variant="primary" onClick={() => setCreating(true)}>
           New agent

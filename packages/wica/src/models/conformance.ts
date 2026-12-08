@@ -107,6 +107,13 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
         await close()
       })
 
+      test('keeps the first installation identifier it is given', async () => {
+        const { store, close } = await open()
+        expect(await store.installationId('first')).toEqual({ ok: true, value: 'first' })
+        expect(await store.installationId('second')).toEqual({ ok: true, value: 'first' })
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()

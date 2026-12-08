@@ -234,7 +234,9 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
       })),
       apiKeys: keys.value.map((key) => ({ ...key, createdAt: key.createdAt.toISOString() })),
       connectors: connectors.value
-        .filter((it) => it.placement.owner.kind === 'person')
+        .filter(
+          ({ placement: { owner } }) => owner.kind === 'person' && owner.personId === personId,
+        )
         .map((it) => ({
           id: it.id,
           name: it.name,

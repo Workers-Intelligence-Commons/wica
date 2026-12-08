@@ -4,7 +4,7 @@
 import { createWicaClient, storageReplicaStore } from '@workers-intelligence-commons/wica-client'
 import { indexedDbStorage } from '@workers-intelligence-commons/wica-client/indexeddb'
 import { WicaProvider, useWicaClient, useSession } from '@workers-intelligence-commons/wica-react'
-import { Mark, Notice, Skeleton } from '@workers-intelligence-commons/components'
+import { Notice, Skeleton } from '@workers-intelligence-commons/components'
 import { useMemo } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { describe } from './failures.ts'
@@ -17,7 +17,7 @@ import { Settings } from './screens/Settings.tsx'
 import { Sidebar } from './screens/Sidebar.tsx'
 import { ResetPassword, SignIn } from './screens/SignIn.tsx'
 import { Thread } from './screens/Thread.tsx'
-import { Heading, P, Page, PageBody, Standalone } from './ui/kit.tsx'
+import { Heading, P, Page, PageBody, Standalone, WicaMark } from './ui/kit.tsx'
 import { color } from './ui/theme.ts'
 import { WebView } from './ui/web.ts'
 // Metro puts the stylesheet in the build; the import has no value.
@@ -71,7 +71,7 @@ function Session() {
     if (!signedOut && session.state === 'failed')
       return (
         <Standalone>
-          <Mark name="hub" height={56} label="Wica" />
+          <WicaMark height={56} />
           <Notice title="Wica does not answer">{describe(session.failure)}</Notice>
         </Standalone>
       )

@@ -124,7 +124,10 @@ const DEFAULT_RULES: readonly PermissionRule[] = [
 ]
 
 /** Answers by Wica's rules, then the person's, then the defaults; otherwise the person decides. */
-function rulesOf(deps: AssembleDeps, agent: Conversation): PermissionsPort {
+export function rulesOf(
+  deps: Pick<AssembleDeps, 'store' | 'wicaRules'>,
+  agent: Pick<Conversation, 'owner'>,
+): PermissionsPort {
   return {
     check: (request) =>
       Effect.flatMap(

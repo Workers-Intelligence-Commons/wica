@@ -124,6 +124,13 @@ export const CONNECTOR_CATALOG: readonly CatalogEntry[] = [
   },
 ]
 
+/** The sign-in methods Wica offers today. */
+const OFFERED: ReadonlySet<SignInMethod> = new Set(['oauth', 'key'])
+
+/** Whether Wica can connect the entry today: one of its sign-in methods is one Wica offers. */
+export const connectable = (entry: CatalogEntry): boolean =>
+  entry.signIn.some((method) => OFFERED.has(method))
+
 /** The entry of `id`, or `undefined` when the catalog has none. */
 export const catalogEntry = (id: string): CatalogEntry | undefined =>
   CONNECTOR_CATALOG.find((entry) => entry.id === id)

@@ -9,6 +9,8 @@ export type CliPaths = {
   readonly machine: MachinePaths
   /** The local server's SQLite database. */
   readonly wicaDatabase: string
+  /** Where the database was before Wica was its only name (ADR 0025); moved once to `wicaDatabase`. */
+  readonly oldWicaDatabase: string
   /** The state of this machine's pairing with the local server, apart from a remote pairing. */
   readonly localMachineState: string
   /** The address and launch token of the local server while it runs. */
@@ -27,7 +29,8 @@ export function cliPaths(
   const state = dirname(machine.state)
   return {
     machine,
-    wicaDatabase: join(state, 'hub.sqlite'),
+    wicaDatabase: join(state, 'wica.sqlite'),
+    oldWicaDatabase: join(state, 'hub.sqlite'),
     localMachineState: join(state, 'local', 'state.json'),
     localServer: join(state, 'local-server.json'),
     credentials: join(state, 'credentials.json'),

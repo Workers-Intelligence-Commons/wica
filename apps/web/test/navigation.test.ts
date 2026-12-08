@@ -2,6 +2,7 @@
 // sends a browser to land where Wica expects.
 
 import { expect, test } from 'bun:test'
+import { interfacePages as pages } from '@workers-intelligence-commons/wica-client/api'
 import { parseRoute, pathOf, type Route, SETTINGS_SECTIONS } from '../src/navigation.ts'
 
 const read = (path: string) => {
@@ -41,11 +42,20 @@ test('every page reads back from its address', () => {
 })
 
 test('the pages Wica names are the ones it sends a browser to', () => {
-  // packages/wica/src/auth/pages.ts and the machines' default approval page.
-  expect(read('/')).toEqual({ page: 'home' })
-  expect(read('/sign-in?error=AccessDenied')).toEqual({ page: 'sign-in', error: 'AccessDenied' })
-  expect(read('/oauth/consent?request=r1')).toEqual({ page: 'consent', requestId: 'r1' })
-  expect(read('/pair?code=ABCD-1234')).toEqual({ page: 'pair', code: 'ABCD-1234' })
+  // The pages Wica names from the client package, with the query it gives each one.
+  expect(read(pages.home)).toEqual({ page: 'home' })
+  expect(read(`${pages.signIn}?error=AccessDenied`)).toEqual({
+    page: 'sign-in',
+    error: 'AccessDenied',
+  })
+  expect(read(`${pages.consent}?request=r1`)).toEqual({ page: 'consent', requestId: 'r1' })
+  expect(read(`${pages.pair}?code=ABCD-1234`)).toEqual({ page: 'pair', code: 'ABCD-1234' })
+  const connectors: Route = { page: 'settings', section: 'connectors' }
+  expect(read(`${pages.connectors}?connected=c1`)).toEqual(connectors)
+  expect(read(`${pages.connectors}?error=SignInFailed`)).toEqual(connectors)
+  const notifications: Route = { page: 'settings', section: 'notifications' }
+  expect(read(`${pages.notifications}?confirmed=email`)).toEqual(notifications)
+  expect(read(`${pages.notifications}?error=UnknownConfirmation`)).toEqual(notifications)
   // Better Auth's links: the reset of a password, or the sign-in page when a link no longer works.
   expect(read('/reset-password?token=t1')).toEqual({ page: 'reset-password', token: 't1' })
   expect(read('/reset-password?error=INVALID_TOKEN')).toEqual({

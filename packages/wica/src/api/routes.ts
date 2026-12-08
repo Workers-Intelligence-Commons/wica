@@ -2,6 +2,7 @@ import {
   API_ERROR_STATUS,
   type ApiError,
   type ApiErrorTag,
+  interfacePages,
   type StreamRead,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
@@ -224,6 +225,16 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     return room.value ? null : refuse(c, 'DailyLimitReached', 'Come back tomorrow, or sign in.')
   }
 
+  /** A refusal when a message names a model no access of the conversation's payer reaches. */
+  const unreachable = async (c: Context<Env>, conversation: Conversation, model?: string) => {
+    if (model === undefined) return null
+    const reached = await options.models.reaches(conversation, model)
+    if (!reached.ok) return refuse(c, 'StorageUnavailable')
+    if (!reached.value)
+      return refuse(c, 'NotOffered', 'No access you have reaches this model: pick another one.')
+    return null
+  }
+
   // Every conversation, with an agent or none, takes the same actions (ADR 0023).
   app.post('/conversations', async (c) => {
     const refused = await deny(c, 'conversation.start', self(c))
@@ -269,15 +280,18 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     if (refused) return refused
     const edit = readEdit(await body(c))
     if (edit === null) return refuse(c, 'InvalidRequest')
+    const unreached = await unreachable(c, conversation, edit.model)
+    if (unreached) return unreached
     const limited = await counted(c)
     if (limited) return limited
-    const { itemId, parts, reasoning, id } = edit
+    const { itemId, parts, reasoning, id, model } = edit
     return answer(
       c,
       agents.branch(conversation.owner, conversation.id, {
         itemId,
         parts,
         ...(reasoning === undefined ? {} : { reasoning }),
+        ...(model === undefined ? {} : { model }),
         ...(id === undefined ? {} : { actionId: id }),
       }),
       conversationView,
@@ -289,12 +303,8 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     if (conversation instanceof Response) return conversation
     const message = readSend(await body(c))
     if (message === null) return refuse(c, 'InvalidRequest')
-    if (message.model !== undefined) {
-      const reached = await options.models.reaches(conversation, message.model)
-      if (!reached.ok) return refuse(c, 'StorageUnavailable')
-      if (!reached.value)
-        return refuse(c, 'NotOffered', 'No access you have reaches this model: pick another one.')
-    }
+    const unreached = await unreachable(c, conversation, message.model)
+    if (unreached) return unreached
     const limited = await counted(c)
     if (limited) return limited
     const { parts, reasoning, id, model } = message
@@ -442,11 +452,11 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     const confirmed = await agents.confirmTarget(c.var.person, c.req.query('token') ?? '')
     if (confirmed.ok)
       return c.redirect(
-        `/settings/notifications?confirmed=${encodeURIComponent(confirmed.value)}`,
+        `${interfacePages.notifications}?confirmed=${encodeURIComponent(confirmed.value)}`,
         303,
       )
     if (confirmed.failure._tag === 'UnknownConfirmation')
-      return c.redirect('/settings/notifications?error=UnknownConfirmation', 303)
+      return c.redirect(`${interfacePages.notifications}?error=UnknownConfirmation`, 303)
     return refusal(c, confirmed.failure)
   })
   app.get('/settings/permissions', async (c) => {

@@ -96,6 +96,11 @@ export interface ModelAccessStore {
     provider: string,
     at: Date,
   ): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * The identifier of this installation of Wica, which some providers ask of a sign-in, as the
+   * ChatGPT subscription does. The first call keeps `candidate`; every later call returns it.
+   */
+  installationId(candidate: string): Promise<Result<string, StorageUnavailable>>
 }
 
 /** No provider has this identifier, or it offers no such way to connect. */

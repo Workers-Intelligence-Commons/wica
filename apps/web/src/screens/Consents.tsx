@@ -4,11 +4,11 @@
 
 import type { ConsentTextView } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button, Mark } from '@workers-intelligence-commons/components'
+import { Button } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
 import { describe } from '../failures.ts'
 import { Shown, useLoad } from '../settings/load.tsx'
-import { Failure, Heading, Paragraphs, Row, Standalone } from '../ui/kit.tsx'
+import { Failure, Heading, Paragraphs, Row, Standalone, WicaMark } from '../ui/kit.tsx'
 
 export function Consents(props: { readonly children: ReactNode }) {
   const client = useWicaClient()
@@ -18,7 +18,7 @@ export function Consents(props: { readonly children: ReactNode }) {
     return <>{props.children}</>
   return (
     <Standalone>
-      <Mark name="hub" height={56} label="Wica" />
+      <WicaMark height={56} />
       <Shown loaded={loaded} label="Loading the texts to accept">
         {({ texts }) => <Pending texts={texts} reload={reload} />}
       </Shown>

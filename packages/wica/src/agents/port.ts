@@ -496,6 +496,8 @@ export type EditedMessage = {
   readonly itemId: string
   readonly parts: readonly Part[]
   readonly reasoning?: ReasoningLevel
+  /** The model that answers the edited message, which becomes the branch's model. */
+  readonly model?: string
   /** The client's identifier of the action: an edit sent again under it makes one branch. */
   readonly actionId?: string
 }

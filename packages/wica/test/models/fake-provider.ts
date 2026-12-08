@@ -43,21 +43,29 @@ export function recordingProvider(options: { readonly oauth?: OAuthAuth } = {}) 
   }
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /** The code the fake sign-in's provider shows once the person signed in on its site. */
 export const GOOD_CODE = 'good-code#state'
 
 /**
  * A subscription sign-in like Anthropic's: it asks which method to use, offers a code to copy for a
  * server that is not on the person's computer, and gives a token with an account of its own,
- * which each call carries. `refreshes` records each refresh, which rotates the tokens.
+ * which each call carries. `refreshes` records each refresh, which rotates the tokens. Like
+ * ChatGPT's, it asks for the installation's identifier, a UUID, and `deviceIds` records each one.
  */
 export function fakeSubscription(options: { readonly expiresInMs?: number } = {}) {
   const refreshes: string[] = []
+  const deviceIds: string[] = []
   const expires = () => Date.now() + (options.expiresInMs ?? 3_600_000)
   const oauth: OAuthAuth = {
     name: 'Faux (subscription)',
     isSubscription: true,
-    async login(interaction) {
+    async login(interaction, loginOptions) {
+      // pi-ai's ChatGPT sign-in throws this before anything else when it gets no identifier.
+      const deviceId = loginOptions?.getDeviceId?.() ?? ''
+      if (!UUID.test(deviceId)) throw new Error('Sign in requires a device ID (UUID)')
+      deviceIds.push(deviceId)
       const method = await interaction.prompt({
         type: 'select',
         message: 'How do you sign in?',
@@ -92,5 +100,5 @@ export function fakeSubscription(options: { readonly expiresInMs?: number } = {}
       return { apiKey: `${credential.access}@${String(credential.account)}` }
     },
   }
-  return { oauth, refreshes }
+  return { oauth, refreshes, deviceIds }
 }

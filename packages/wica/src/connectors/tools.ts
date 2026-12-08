@@ -137,12 +137,13 @@ const lostCredential = (error: unknown) =>
   )
 
 /**
- * The person's own Connectors first, then their organizations', then the instance's: when two
- * accounts share a label, the nearer one gives the tools.
+ * The person's own Connectors first, then their organizations', then the instance's and other
+ * people's shared ones: when two accounts share a label, the nearer one gives the tools.
  */
-const nearness = (connector: Connector) => {
+const nearness = (connector: Connector, personId: string) => {
   const { owner } = connector.placement
-  return owner.kind === 'person' ? 0 : owner.kind === 'organization' ? 1 : 2
+  if (owner.kind === 'person') return owner.personId === personId ? 0 : 2
+  return owner.kind === 'organization' ? 1 : 2
 }
 
 const keyOf = (agentId: string, accountId: string) => `${agentId}\n${accountId}`
@@ -229,7 +230,10 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     )
   }
 
-  /** The ready accounts `agent` may use, one per label. */
+  /**
+   * The ready accounts `agent` may use, one per label. The nearest account of a label holds it even
+   * while it waits for a sign-in, so the person's rules on that label never reach a farther server.
+   */
   async function usable(agent: Conversation): Promise<readonly Usable[]> {
     const organizations = await deps.organizationsOf(agent.owner)
     if (!organizations.ok) throw new Error("the person's organizations could not be read")
@@ -237,21 +241,21 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     const visible = await deps.store.visibleTo(audience)
     if (!visible.ok) throw new Error('the Connectors could not be read')
     const principal = asAgent(agent)
+    const near = (connector: Connector) => nearness(connector, agent.owner)
+    /** The account that holds each label, ready or not. */
     const chosen = new Map<string, Usable>()
-    for (const connector of visible.value.toSorted((a, b) => nearness(a) - nearness(b))) {
-      const ready = connector.accounts.filter(
-        (account) => account.status === 'ready' && !chosen.has(account.label),
-      )
-      if (ready.length === 0) continue
+    for (const connector of visible.value.toSorted((a, b) => near(a) - near(b))) {
+      const free = connector.accounts.filter((account) => !chosen.has(account.label))
+      if (free.length === 0) continue
       const may = await deps.authorization.may(
         principal,
         'connector.use',
         connectorResource(connector),
       )
       if (!may.ok) throw new Error("Wica's rights could not be read")
-      if (may.value) for (const account of ready) chosen.set(account.label, { connector, account })
+      if (may.value) for (const account of free) chosen.set(account.label, { connector, account })
     }
-    return [...chosen.values()]
+    return [...chosen.values()].filter(({ account }) => account.status === 'ready')
   }
 
   /** The client of each usable account, opened or reopened as needed; the others are closed. */

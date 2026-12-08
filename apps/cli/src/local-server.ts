@@ -4,6 +4,7 @@
 // loopback address only.
 
 import { Database } from 'bun:sqlite'
+import { existsSync, renameSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -61,7 +62,40 @@ const unavailable = (failure: unknown) =>
   new Error('the key store of the local server is unavailable', { cause: failure })
 
 /** The entry of `store` that holds the master key of the local server's secrets. */
-const MASTER_KEY_ENTRY = 'wica-hub-master-key'
+export const MASTER_KEY_ENTRY = 'wica-master-key'
+/** The entry's name before Wica was its only name (ADR 0025); its key moves once to the new one. */
+export const OLD_MASTER_KEY_ENTRY = 'wica-hub-master-key'
+
+/**
+ * The key under `name` in `store`. A key still under `old` moves to `name` first: it is written
+ * under `name`, then removed from `old`, so a failure leaves it under at least one of them.
+ */
+async function moved(store: KeyStore, name: string, old: string): Promise<Uint8Array | null> {
+  const found = await store.get(name)
+  if (!found.ok) throw unavailable(found.failure)
+  if (found.value !== null) return found.value
+  const earlier = await store.get(old)
+  if (!earlier.ok) throw unavailable(earlier.failure)
+  if (earlier.value === null) return null
+  const put = await store.put(name, earlier.value)
+  if (!put.ok) throw unavailable(put.failure)
+  // The key is under its new name: an old copy left by a failed removal is read no more.
+  await store.remove(old)
+  return earlier.value
+}
+
+/**
+ * The database of the local server at `path`, moved from `old` with its journal files when only the
+ * old one exists. Returns whether it moved.
+ */
+export function moveOldDatabase(path: string, old: string): boolean {
+  if (existsSync(path) || !existsSync(old)) return false
+  // The journal files first, so the database never sits under its new name without them.
+  for (const suffix of ['-wal', '-shm'])
+    if (existsSync(old + suffix)) renameSync(old + suffix, path + suffix)
+  renameSync(old, path)
+  return true
+}
 
 /**
  * The master key of the local server's secrets, kept in `store` (the system keychain when there is
@@ -73,9 +107,8 @@ export function localMasterKey(store: KeyStore): MasterKey {
     name: MASTER_KEY_ENTRY,
     keychain: {
       async get({ name }) {
-        const found = await store.get(name)
-        if (!found.ok) throw unavailable(found.failure)
-        return found.value === null ? null : btoa(String.fromCharCode(...found.value))
+        const found = await moved(store, name, OLD_MASTER_KEY_ENTRY)
+        return found === null ? null : btoa(String.fromCharCode(...found))
       },
       async set({ name, value }) {
         const put = await store.put(

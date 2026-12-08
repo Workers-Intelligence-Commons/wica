@@ -13,6 +13,7 @@ import {
   type ConnectorAccountView,
   type ConnectorPatchBody,
   type ConnectorView,
+  interfacePages,
   type OwnerView,
   type VisibilityView,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -22,7 +23,7 @@ import type { Authenticator, Principal } from '../auth/port.ts'
 import { type Action, type Authorization, ownerIdOf, type Resource } from '../authz/port.ts'
 import { checkPlacement, type OrgStore, type Owner, type Placement } from '../orgs/port.ts'
 import type { Secrets } from '../secrets/port.ts'
-import { type CatalogEntry, catalogEntry, CONNECTOR_CATALOG } from './catalog.ts'
+import { type CatalogEntry, catalogEntry, CONNECTOR_CATALOG, connectable } from './catalog.ts'
 import {
   type AccountStoreFailure,
   CONNECTOR_NAME,
@@ -38,7 +39,7 @@ import {
 import type { ConnectorSignIn } from './sign-in.ts'
 
 /** Where the person lands after a sign-in, in Wica's interface. */
-export const CONNECTORS_SETTINGS_PATH = '/settings/connectors'
+export const CONNECTORS_SETTINGS_PATH = interfacePages.connectors
 
 export type ConnectorRoutesOptions = {
   readonly authenticator: Authenticator
@@ -72,6 +73,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const KEY_MAX = 10_000
 const RESERVED = 'Wica names its own tools with this name.'
+/** Why Wica refuses a catalog entry none of whose sign-ins it offers yet. */
+const UNAVAILABLE = 'Wica cannot connect this service yet.'
 const LABEL_TAKEN = 'Another account has this label.'
 
 function readOwner(value: unknown): OwnerView | null {
@@ -203,6 +206,7 @@ const catalogView = (entry: CatalogEntry): CatalogEntryView => ({
   description: entry.description,
   url: entry.url,
   signIn: entry.signIn,
+  available: connectable(entry),
   logo: entry.logo,
   documentation: entry.documentation,
 })
@@ -355,6 +359,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     const given = readNew(await body(c))
     if (given === 'unknown') return refuse(c, 'UnknownCatalogEntry')
     if (given === null) return refuse(c, 'InvalidRequest')
+    if ('entry' in given.server && !connectable(given.server.entry))
+      return refuse(c, 'NotOffered', UNAVAILABLE)
     if (reserved.has(given.label)) return refuse(c, 'NameTaken', RESERVED)
     const owner = ownerOf(given.owner ?? { kind: 'person', id: c.var.person })
     const allowed = await may(c, creating(owner), ownerResource(owner))
@@ -552,6 +558,9 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     const found = await managedAccount(c)
     if (found instanceof Response) return found
     if (!secrets) return refuse(c, 'NotOffered')
+    const entry = found.connector.catalogId ? catalogEntry(found.connector.catalogId) : undefined
+    if (entry && !entry.signIn.includes('key'))
+      return refuse(c, 'NotOffered', 'This service takes no key: sign in instead.')
     const given = await body(c)
     const value = isRecord(given) ? given.value : undefined
     if (typeof value !== 'string' || value === '' || value.length > KEY_MAX)

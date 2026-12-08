@@ -11,7 +11,6 @@ import {
   AccountField,
   Button,
   CurrentPasswordField,
-  Mark,
   NewPasswordField,
   Notice,
   Skeleton,
@@ -20,7 +19,17 @@ import {
 import { useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
 import { Link, OutLink } from '../Link.tsx'
-import { Failure, Heading, Ledger, P, Row, Stack, Standalone, submitOnEnter } from '../ui/kit.tsx'
+import {
+  Failure,
+  Heading,
+  Ledger,
+  P,
+  Row,
+  Stack,
+  Standalone,
+  submitOnEnter,
+  WicaMark,
+} from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
 
@@ -48,7 +57,7 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
 
   return (
     <Standalone>
-      <Mark name="hub" height={56} label="Wica" />
+      <WicaMark height={56} />
       <Heading>Sign in</Heading>
       {props.error ? (
         <Notice title="The sign-in failed">{SIGN_IN_ERRORS[props.error] ?? props.error}</Notice>
@@ -303,7 +312,7 @@ export function ResetPassword(props: { readonly token: string }) {
   }
   return (
     <Standalone>
-      <Mark name="hub" height={56} label="Wica" />
+      <WicaMark height={56} />
       <Heading>Choose a new password</Heading>
       {done ? (
         <>

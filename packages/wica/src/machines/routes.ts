@@ -5,6 +5,7 @@ import {
   type ApiError,
   type ApiErrorTag,
 } from '@workers-intelligence-commons/wica-client/api'
+import { interfacePages } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { UpgradeWebSocket } from 'hono/ws'
@@ -162,7 +163,8 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
   const { store, links, now } = options
   const newId = options.newId ?? (() => crypto.randomUUID())
   const pairing = pairings({ store, suites: options.suites, now })
-  const approvalPage = options.approvalPage ?? ((code) => `/pair?code=${encodeURIComponent(code)}`)
+  const approvalPage =
+    options.approvalPage ?? ((code) => `${interfacePages.pair}?code=${encodeURIComponent(code)}`)
   /** The person who manages machines through the request, or the answer that refuses it. */
   const manager = async (c: Context, unsigned = 'Sign in.'): Promise<string | Response> => {
     const found = await options.person(c)

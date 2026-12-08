@@ -7,6 +7,7 @@ import { postgresSecretStore } from '../src/secrets/adapters/postgres/store.ts'
 import { sqliteSecretStore } from '../src/secrets/adapters/sqlite/store.ts'
 import { masterKeyConformance, secretStoreConformance } from '../src/secrets/conformance.ts'
 import {
+  RefreshRefused,
   SecretUseError,
   type MasterKey,
   type OAuthMaterial,
@@ -303,6 +304,35 @@ describe('the authenticated fetch', () => {
     expect(forms).toEqual([grant, grant])
     await close()
   })
+
+  test('the standard grant loses the token only when the endpoint refuses it', async () => {
+    const { db, close } = await databases.sqlite()
+    // The token endpoint answers each refresh with the next status.
+    const statuses = [503, 400]
+    const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init)
+      if (request.url !== 'https://auth.mail.test/token') return new Response('unreached')
+      const status = statuses.shift() ?? 500
+      return Response.json({ error: status === 400 ? 'invalid_grant' : 'unavailable' }, { status })
+    }) as typeof fetch
+    const secrets = createSecrets({
+      store: sqliteSecretStore(db),
+      masterKey: masterA(),
+      now: () => start,
+      fetch: send,
+    })
+    const mail: SecretRef = { owner: alice, name: 'connector:mail' }
+    await secrets.write(mail, oauth('old', start))
+    const authed = secrets.fetch({
+      ref: mail,
+      origins: ['https://mcp.mail.test'],
+      refresh: { tokenUrl: 'https://auth.mail.test/token', clientId: 'wica' },
+      fetch: send,
+    })
+    expect(await thrownTag(() => authed('https://mcp.mail.test/mcp'))).toBe('RefreshNotReached')
+    expect(await thrownTag(() => authed('https://mcp.mail.test/mcp'))).toBe('RefreshFailed')
+    await close()
+  })
 })
 
 describe('the exclusive OAuth refresh', () => {
@@ -355,12 +385,25 @@ describe('the exclusive OAuth refresh', () => {
       name: modelName,
       refresh: () => async () => {
         calls += 1
-        if (calls === 1) throw new Error('invalid_grant')
+        if (calls === 1) throw new RefreshRefused('invalid_grant')
         return oauth('second-try', null)
       },
     })
     expect(await thrownTag(() => credential('anthropic'))).toBe('RefreshFailed')
     expect(await credential('anthropic')).toBe('second-try')
+    await close()
+  })
+
+  test('a refresh that could not reach the provider is told apart from a refused one', async () => {
+    const { secrets, close } = await sqliteSecrets()
+    await secrets.write(anthropic, oauth('expired', start))
+    const credential = secrets.credential(alice, {
+      name: modelName,
+      refresh: () => async () => {
+        throw new TypeError('fetch failed')
+      },
+    })
+    expect(await thrownTag(() => credential('anthropic'))).toBe('RefreshNotReached')
     await close()
   })
 

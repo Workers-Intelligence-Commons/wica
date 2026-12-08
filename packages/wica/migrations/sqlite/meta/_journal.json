@@ -134,6 +134,13 @@
       "when": 1796754165852,
       "tag": "0018_skills",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796754347188,
+      "tag": "0019_model_installation",
+      "breakpoints": true
     }
   ]
 }

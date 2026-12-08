@@ -563,6 +563,8 @@ export type CatalogEntryView = {
   readonly url: string
   /** The methods the server accepts, the one to offer first. */
   readonly signIn: readonly ConnectorSignInMethod[]
+  /** Whether Wica can connect the service today: it offers one of its sign-in methods. */
+  readonly available: boolean
   /** The service's mark: one SVG path on a 24 by 24 grid, and its colour as `#rrggbb`. */
   readonly logo: { readonly path: string; readonly color: string }
   /** The service's page about its server. */
@@ -658,6 +660,8 @@ export type EditBody = {
   readonly itemId: string
   readonly parts: readonly Part[]
   readonly reasoning?: ReasoningLevel
+  /** The model that answers the branch, among those the person's access reaches, as in `SendBody`. */
+  readonly model?: string
   readonly id?: string
 }
 
@@ -824,6 +828,25 @@ const modelAccessOf = (owner: ModelAccessOwner) =>
     : owner.kind === 'organization'
       ? `/models/access/organizations/${segment(owner.id)}`
       : '/models/access/instance'
+
+/**
+ * The pages of the interface Wica sends a browser to, outside its own routes, with the query each
+ * one receives. The interface serves them, and Wica names them from here.
+ */
+export const interfacePages = {
+  /** Where a browser lands after signing in. */
+  home: '/',
+  /** Receives `?error=<tag>` after a failure and `?next=` to go on. */
+  signIn: '/sign-in',
+  /** The approval of an OAuth client, which receives `?request=<id>`. */
+  consent: '/oauth/consent',
+  /** The approval of a machine's pairing, which receives `?code=<code>`. */
+  pair: '/pair',
+  /** The Connectors, after a sign-in: `?connected=<id>`, or `?error=<tag>`. */
+  connectors: '/settings/connectors',
+  /** The notifications, after an address is confirmed: `?confirmed=<target>`, or `?error=<tag>`. */
+  notifications: '/settings/notifications',
+} as const
 
 export const apiPaths = {
   agents: () => `${API_PREFIX}/agents`,

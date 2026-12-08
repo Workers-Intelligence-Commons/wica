@@ -1,6 +1,7 @@
 // The pieces every screen is made of, in React Native components with the design system's tokens:
 // headings and paragraphs, the failure of an action, rows of a list, and the frame of a page.
 
+import { Mark } from '@workers-intelligence-commons/components'
 import type { ReactNode } from 'react'
 import {
   Pressable,
@@ -271,3 +272,11 @@ export const styles = StyleSheet.create({
   },
   disabled: { color: color.inkMuted },
 })
+
+/**
+ * Wica's mark. The design system names this mark `hub`, from before Wica was the only name
+ * (ADR 0025); the name stays in that package until it is renamed there.
+ */
+export function WicaMark(props: { readonly height: number }) {
+  return <Mark name="hub" height={props.height} label="Wica" />
+}

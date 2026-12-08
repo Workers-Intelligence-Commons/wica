@@ -22,3 +22,9 @@ export const modelWarnings = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.ownerKey, t.provider] })],
 )
+
+/** The identifier of this installation that providers ask of a sign-in: one row, under `key`. */
+export const modelInstallation = sqliteTable('model_installation', {
+  key: text('key').primaryKey(),
+  id: text('id').notNull(),
+})

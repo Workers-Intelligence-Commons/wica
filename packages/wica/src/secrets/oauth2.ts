@@ -1,9 +1,13 @@
-import type { OAuth2Client, OAuthMaterial, Refresh } from './port.ts'
+import { type OAuth2Client, type OAuthMaterial, type Refresh, RefreshRefused } from './port.ts'
 
-/** The refresh token grant of RFC 6749, section 6, against `client.tokenUrl`. */
+/**
+ * The refresh token grant of RFC 6749, section 6, against `client.tokenUrl`. The endpoint refuses
+ * a refresh token with 400, as `invalid_grant` (section 5.2), or with 401 for the client: only those
+ * mean the token is lost. A network failure or any other answer leaves it to try again later.
+ */
 export function oauth2Refresh(client: OAuth2Client, send: typeof fetch, now: () => Date): Refresh {
   return async (current) => {
-    if (current.refreshToken === null) throw new Error('the secret has no refresh token')
+    if (current.refreshToken === null) throw new RefreshRefused('the secret has no refresh token')
     const form = new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: current.refreshToken,
@@ -18,7 +22,9 @@ export function oauth2Refresh(client: OAuth2Client, send: typeof fetch, now: () 
     const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
     if (!response.ok || typeof answer.access_token !== 'string') {
       const code = typeof answer.error === 'string' ? answer.error : 'no access_token'
-      throw new Error(`the token endpoint answered ${response.status}: ${code}`)
+      const message = `the token endpoint answered ${response.status}: ${code}`
+      if (response.status === 400 || response.status === 401) throw new RefreshRefused(message)
+      throw new Error(message)
     }
     const next: OAuthMaterial = {
       kind: 'oauth',

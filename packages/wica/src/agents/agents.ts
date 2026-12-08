@@ -417,7 +417,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       } else if (branch.owner !== personId) return fail({ _tag: 'Forbidden', conversationId: id })
       const woken = await wakeAgent(
         branch,
-        personMessage([...edit.parts], { reasoning: edit.reasoning, actionId: edit.actionId }),
+        personMessage([...edit.parts], {
+          reasoning: edit.reasoning,
+          actionId: edit.actionId,
+          model: edit.model,
+        }),
       )
       return woken.ok ? ok(branch) : woken
     },

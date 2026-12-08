@@ -2,6 +2,7 @@ import { fail, ok, type Result } from '../result.ts'
 import { aesKey, decodeText, encodeText, randomKey, open, seal } from './envelope.ts'
 import { oauth2Refresh } from './oauth2.ts'
 import {
+  RefreshRefused,
   SecretUseError,
   type MasterKey,
   type MasterKeyUnavailable,
@@ -214,7 +215,11 @@ export function createSecrets(options: SecretsOptions): Secrets {
         next = await toRefresh(refresher)(material)
       } catch (cause) {
         await store.releaseRefresh(ref, claim)
-        return fail({ _tag: 'RefreshFailed', ref, cause })
+        return fail({
+          _tag: cause instanceof RefreshRefused ? 'RefreshFailed' : 'RefreshNotReached',
+          ref,
+          cause,
+        })
       }
       const sealed = await sealMaterial(ref, next)
       if (!sealed.ok) {
