@@ -52,8 +52,6 @@ import {
   type OrganizationView,
   type PermissionRule,
   type RoleName,
-  type SecretOwner,
-  type SecretView,
   type SendBody,
   type NewSkillBody,
   type SignInMethods,
@@ -498,16 +496,6 @@ export function createWicaClient(options: WicaClientOptions) {
     permissionRules: () => call<{ rules: PermissionRule[] }>('GET', apiPaths.permissions()),
     setPermissionRules: (rules: readonly PermissionRule[]) =>
       call('PUT', apiPaths.permissions(), { rules }, none),
-
-    /**
-     * The person's secrets, or those of `owner`, without their values, which never leave Wica.
-     */
-    secrets: (owner?: SecretOwner) =>
-      call<{ secrets: SecretView[] }>('GET', apiPaths.secrets(owner)),
-    writeSecret: (name: string, value: string, owner?: SecretOwner) =>
-      call<SecretView>('PUT', apiPaths.secret(name, owner), { value }),
-    removeSecret: (name: string, owner?: SecretOwner) =>
-      call('DELETE', apiPaths.secret(name, owner), undefined, none),
 
     // Models (ADR 0022)
     /**

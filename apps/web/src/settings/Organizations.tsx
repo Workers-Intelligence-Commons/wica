@@ -31,7 +31,6 @@ import {
 import { color, space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { useLoad } from './load.tsx'
-import { Secrets } from './Secrets.tsx'
 
 const ROLE_OPTIONS = ROLE_NAMES.map((role) => ({ value: role, label: role }))
 
@@ -188,10 +187,6 @@ function InstanceAdmin(props: {
         </Row>
       </View>
       <InstanceAdmins />
-      <View style={styles.box}>
-        <Heading level={3}>Secrets of Wica</Heading>
-        <Secrets owner={{ kind: 'instance' }} />
-      </View>
     </>
   )
 }
@@ -349,8 +344,6 @@ function Organization(props: { readonly id: string }) {
           Add the member
         </Button>
       </Row>
-      <Heading level={3}>Secrets of {organization.name}</Heading>
-      <Secrets owner={{ kind: 'organization', id: organization.id }} />
     </View>
   )
 }

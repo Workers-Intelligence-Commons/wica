@@ -7,6 +7,7 @@ import { reply } from '@workers-intelligence-commons/testing'
 import { createWicaClient, type WicaClient } from '@workers-intelligence-commons/wica-client'
 import type { ConsentText, Instance } from '../src/consent/port.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
+import { recordingProvider } from './models/fake-provider.ts'
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
   if (!result.ok) throw new Error(JSON.stringify(result.failure))
@@ -16,13 +17,18 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 const terms: ConsentText = { id: 'terms', version: '1', title: 'Terms', body: 'The terms.' }
 const contribution: ConsentText = { id: 'contribution', version: '1', title: 'Give', body: 'CC0' }
 const official: Instance = { kind: 'official', texts: [terms], contribution }
+const faux = recordingProvider()
 
 let wica: RunningWica
 let client: WicaClient
 let cookie: string
 
 beforeAll(async () => {
-  wica = await startSinglePersonWica(() => reply('Noted.'), { secrets: true, instance: official })
+  wica = await startSinglePersonWica(() => reply('Noted.'), {
+    secrets: true,
+    instance: official,
+    providers: [faux.provider],
+  })
   cookie = await wica.launch()
   client = createWicaClient({
     url: wica.url,
@@ -87,7 +93,7 @@ test("the account's answers, its gifts to the commons, and everything it holds i
   expect(value(await client.contributions()).contributions).toEqual([
     expect.objectContaining({ conversationId: agent.id, version: '1' }),
   ])
-  value(await client.writeSecret('model:anthropic', 'sk-very-secret'))
+  value(await client.connectModelKey(faux.provider.id, { key: 'sk-very-secret' }))
   value(
     await client.addSkill({ name: 'diary', description: 'Keep a diary.', body: 'Write daily.' }),
   )
@@ -127,7 +133,7 @@ test("the account's answers, its gifts to the commons, and everything it holds i
   expect(file['account']).toMatchObject({ id: 'local', name: 'Ada Lovelace' })
   expect(text).toContain('Dear diary')
   expect(text).toContain('Noted.')
-  expect(text).toContain('model:anthropic')
+  expect(text).toContain(faux.secretName)
   expect(text).toContain('Write daily.')
   expect(text).not.toContain('sk-very-secret')
   expect(file['contributions']).toEqual([expect.objectContaining({ conversationId: agent.id })])

@@ -227,22 +227,13 @@ export type Cap =
   | { readonly kind: 'share'; readonly share: number }
 
 /**
- * Whose secrets a call reaches: the person's own, an organization's, which its admins write, or
- * the instance's, which its admins write.
+ * Whose secrets a call reaches, such as the keys of model providers: the person's own, an
+ * organization's, which its admins write, or the instance's, which its admins write.
  */
 export type SecretOwner =
   | { readonly kind: 'person' }
   | { readonly kind: 'organization'; readonly id: string }
   | { readonly kind: 'instance' }
-
-/** A secret, as anyone may see it: everything but its value (ADR 0013). */
-export type SecretView = {
-  readonly name: string
-  readonly kind: 'key' | 'oauth'
-  /** ISO 8601 dates. */
-  readonly createdAt: string
-  readonly updatedAt: string
-}
 
 /** A provider of models, as the model picker and the settings show it (ADR 0022). */
 export type ModelProviderView = {
@@ -691,9 +682,6 @@ export type EditBody = {
   readonly id?: string
 }
 
-/** A secret's value, which Wica encrypts and never sends back. */
-export type SecretBody = { readonly value: string }
-
 /**
  * An API key for a provider of models, encrypted and never sent back. `env` holds the values some
  * providers need besides the key, such as `CLOUDFLARE_ACCOUNT_ID`.
@@ -841,13 +829,6 @@ export const INDEX_CONVERSATION_PREFIX = 'conversation:'
 
 const segment = encodeURIComponent
 
-const secretsOf = (owner: SecretOwner) =>
-  owner.kind === 'person'
-    ? '/settings/secrets'
-    : owner.kind === 'organization'
-      ? `/organizations/${segment(owner.id)}/secrets`
-      : '/instance/secrets'
-
 const modelAccessOf = (owner: ModelAccessOwner) =>
   owner.kind === 'person'
     ? '/models/access/person'
@@ -911,9 +892,6 @@ export const apiPaths = {
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
   /** The secrets of the person, by default, or of an organization or the instance. */
-  secrets: (owner: SecretOwner = { kind: 'person' }) => `${API_PREFIX}${secretsOf(owner)}`,
-  secret: (name: string, owner: SecretOwner = { kind: 'person' }) =>
-    `${API_PREFIX}${secretsOf(owner)}/${segment(name)}`,
   /** The models the person's access reaches, or the access of an organization they spend for. */
   models: (organizationId?: string) =>
     `${API_PREFIX}/models${organizationId === undefined ? '' : `?organization=${segment(organizationId)}`}`,

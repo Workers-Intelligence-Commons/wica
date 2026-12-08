@@ -220,44 +220,6 @@ describe('administration', () => {
     ])
   })
 
-  test("an organization's admins write its secrets, its members do not, the instance's admins the instance's", async () => {
-    const { orgs } = wica.ports
-    await orgs.createOrganization({ id: 'vault', name: 'Vault', createdAt: new Date() })
-    await orgs.setMember('vault', { personId: 'local', role: 'admin' })
-    await orgs.createOrganization({ id: 'shared', name: 'Shared', createdAt: new Date() })
-    await orgs.setMember('shared', { personId: 'local', role: 'member' })
-    const put = (path: string) =>
-      asPerson(path, { method: 'PUT', ...json({ value: 'sk-secret-value' }) })
-    const written = await put('/api/organizations/vault/secrets/model:anthropic')
-    const listed = await asPerson('/api/organizations/vault/secrets')
-    const statuses = {
-      written: written.status,
-      listed: listed.status,
-      asMember: (await put('/api/organizations/shared/secrets/model:anthropic')).status,
-      listAsMember: (await asPerson('/api/organizations/shared/secrets')).status,
-      instance: (await put('/api/instance/secrets/model:anthropic')).status,
-    }
-    await orgs.setInstanceAdmin('local', true)
-    const asAdmin = (await put('/api/instance/secrets/model:anthropic')).status
-    const removed = (await asPerson('/api/instance/secrets/model:anthropic', { method: 'DELETE' }))
-      .status
-    await orgs.setInstanceAdmin('local', false)
-    expect({ ...statuses, asAdmin, removed }).toEqual({
-      written: 200,
-      listed: 200,
-      asMember: 403,
-      listAsMember: 403,
-      instance: 403,
-      asAdmin: 200,
-      removed: 204,
-    })
-    const shown = JSON.stringify(await listed.json())
-    expect(shown).toContain('model:anthropic')
-    expect(shown).not.toContain('sk-secret-value')
-    const own = await asPerson('/api/settings/secrets')
-    expect(JSON.stringify(await own.json())).not.toContain('model:anthropic')
-  })
-
   test('an organization keeps an owner, and a creation stopped half way finishes when sent again', async () => {
     const { orgs } = wica.ports
     await orgs.createOrganization({ id: 'solo', name: 'Solo', createdAt: new Date() })

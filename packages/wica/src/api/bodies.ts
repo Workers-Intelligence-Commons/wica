@@ -307,20 +307,6 @@ export function readMemory(body: unknown): string | null {
   return isRecord(body) && isText(body.text) ? body.text : null
 }
 
-/** The longest secret Wica stores, which fits any API key or token. */
-const SECRET_MAX = 10_000
-
-/** A secret's name within its owner, such as `model:anthropic`. */
-export function readSecretName(name: string): string | null {
-  return isName(name) && name.length <= 100 ? name.trim() : null
-}
-
-export function readSecretValue(body: unknown): string | null {
-  return isRecord(body) && isText(body.value, SECRET_MAX) && body.value.trim() !== ''
-    ? body.value
-    : null
-}
-
 export function readConsent(body: unknown): { version: string } | null {
   return isRecord(body) && isName(body.version) ? { version: body.version } : null
 }

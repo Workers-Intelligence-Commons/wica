@@ -24,6 +24,12 @@ async function until(check: () => boolean, ms = 3000) {
   }
 }
 
+/** The names of the person's secrets, as Wica stores them. */
+const secretNames = async () => {
+  const listed = await wica.ports.secrets.list({ kind: 'person', id: 'local' })
+  return listed.ok ? listed.value.map((s) => s.ref.name) : null
+}
+
 const textOf = (row: ItemRow) => {
   const { item } = row
   if (item.kind === 'text') return `assistant: ${item.text}`
@@ -291,22 +297,6 @@ describe('the client against a single-person instance', () => {
     expect(failed.ok ? null : failed.failure._tag).toBe('NetworkFailed')
   })
 
-  test('writes secrets and lists them without their values', async () => {
-    const written = value(await client.writeSecret('model:anthropic', 'sk-ant-do-not-show'))
-    expect(written).toMatchObject({ name: 'model:anthropic', kind: 'key' })
-    const listed = value(await client.secrets())
-    expect(listed.secrets.map((s) => s.name)).toEqual(['model:anthropic'])
-    // ADR 0013: no browser receives the value of a secret.
-    expect(JSON.stringify(listed)).not.toContain('sk-ant-do-not-show')
-    expect(JSON.stringify(written)).not.toContain('sk-ant-do-not-show')
-    value(await client.removeSecret('model:anthropic'))
-    expect(value(await client.secrets()).secrets).toEqual([])
-    expect(await client.writeSecret('model:anthropic', '   ')).toEqual({
-      ok: false,
-      failure: { _tag: 'InvalidRequest' },
-    })
-  })
-
   test('connects a known server from the catalog and gives it a second account', async () => {
     const { entries } = value(await client.connectorCatalog())
     const github = entries.find((entry) => entry.id === 'github')
@@ -337,13 +327,11 @@ describe('the client against a single-person instance', () => {
       failure: { _tag: 'LastAccount' },
     })
     expect(JSON.stringify(value(await client.connectors()))).not.toContain('ghp_home')
-    expect(value(await client.secrets()).secrets.map((s) => s.name)).toEqual([
-      `connector:${home.id}`,
-    ])
+    expect(await secretNames()).toEqual([`connector:${home.id}`])
     value(await client.removeConnector(added.id))
     expect(value(await client.connectors()).connectors).toEqual([])
     // The key went with the Connector.
-    expect(value(await client.secrets()).secrets).toEqual([])
+    expect(await secretNames()).toEqual([])
   })
 
   test('administers organizations, their members and the instance admins', async () => {
@@ -445,9 +433,5 @@ describe('the client against the official instance', () => {
       ok: false,
       failure: { _tag: 'UnknownConversation' },
     })
-  })
-
-  test('offers no secrets on a server without a master key', async () => {
-    expect(await person.secrets()).toEqual({ ok: false, failure: { _tag: 'NotOffered' } })
   })
 })
