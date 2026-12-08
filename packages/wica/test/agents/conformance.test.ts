@@ -6,13 +6,16 @@ import {
 } from '../../src/agents/conformance.ts'
 import { postgresSyncLog } from '../../src/sync/adapters/postgres/log.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
+import { openDurableAgents } from '../durable-object/storage.ts'
 import { databases } from '../storage.ts'
 import { p256, subscription } from './keys.ts'
 
 const logs = { postgres: postgresSyncLog, sqlite: sqliteSyncLog }
 
-agentStoreConformance(databases, logs)
-journalAdapterConformance(databases, logs)
+// The agents' storage of a person's Durable Object on Cloudflare, in Miniflare (ADR 0031).
+const durable = { 'Durable Object': openDurableAgents }
+agentStoreConformance(databases, logs, durable)
+journalAdapterConformance(databases, logs, durable)
 embeddingsConformance()
 
 const vapid = await p256()
