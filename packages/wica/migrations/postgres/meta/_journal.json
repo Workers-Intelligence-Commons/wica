@@ -127,6 +127,13 @@
       "when": 1796754164518,
       "tag": "0017_connector_accounts",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796754165518,
+      "tag": "0018_skills",
+      "breakpoints": true
     }
   ]
 }

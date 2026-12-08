@@ -13,8 +13,13 @@ import {
   useAgents,
   useConversation,
   useWicaClient,
+  useAccount,
+  useApiKeys,
+  useConsentAnswers,
+  useContributions,
   useSend,
   useSession,
+  useSkills,
 } from '../src/index.ts'
 
 test('the package name resolves to its entry', async () => {
@@ -84,7 +89,15 @@ test('the hooks render without a DOM, as on React Native, before anything arrive
     const agents = useAgents()
     const conversation = useConversation('a1')
     const send = useSend('a1')
+    const resources = [
+      useAccount(),
+      useSkills(),
+      useApiKeys(),
+      useConsentAnswers(),
+      useContributions(),
+    ]
     seen.push({
+      resources: resources.map((r) => r.state),
       session: session.state,
       agents: agents.agents.length,
       loading: agents.isLoading,
@@ -96,7 +109,15 @@ test('the hooks render without a DOM, as on React Native, before anything arrive
   }
   renderToString(createElement(WicaProvider, { client }, createElement(Screen)))
   expect(seen).toEqual([
-    { session: 'loading', agents: 0, loading: true, items: 0, status: 'connecting', pending: 0 },
+    {
+      resources: ['loading', 'loading', 'loading', 'loading', 'loading'],
+      session: 'loading',
+      agents: 0,
+      loading: true,
+      items: 0,
+      status: 'connecting',
+      pending: 0,
+    },
   ])
 })
 

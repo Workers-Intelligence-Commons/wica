@@ -10,6 +10,8 @@ import { wicaMcpRoutes } from './wica-mcp/routes.ts'
 import { type PeopleOptions, peopleRoutes } from './people.ts'
 import type { SyncLog } from './sync/port.ts'
 import { sameOriginGuard } from './auth/origin.ts'
+import { hashToken } from './auth/tokens.ts'
+import { GUEST_FINGERPRINT_HEADER } from '@workers-intelligence-commons/wica-client/api'
 import type { Authenticator, AuthStores } from './auth/port.ts'
 import { adminRoutes } from './admin/routes.ts'
 import type { AuthPages } from './auth/pages.ts'
@@ -24,6 +26,10 @@ import type { QuotaStore } from './quotas/port.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorStore } from './connectors/port.ts'
+import type { SkillStore } from './skills/port.ts'
+import { skillRoutes } from './skills/routes.ts'
+import { accountRoutes } from './account/routes.ts'
+import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { connectorRoutes } from './connectors/routes.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import type { ModelAccess, ModelAccessStore } from './models/port.ts'
@@ -52,6 +58,7 @@ export type WicaPorts = {
   readonly connectors: ConnectorStore
   /** The sign-ins to providers of models in progress, and the warnings given (ADR 0022). */
   readonly models: ModelAccessStore
+  readonly skills: SkillStore
 }
 
 /** How Wica reaches the Connectors people add (ADR 0017). */
@@ -110,6 +117,12 @@ export type WicaOptions = {
   readonly origins?: readonly string[]
   /** Messages a guest may send per day, counted in UTC days; 20 when absent (ADR 0016). */
   readonly guestDailyMessages?: number
+  /**
+   * The network address a request came from, as the platform's proxy tells it. A guest's messages
+   * count under its key and under its browser's fingerprint and this address, so new guest keys
+   * do not give a browser more messages; absent, the fingerprint alone counts.
+   */
+  readonly clientAddress?: (request: Request) => string | undefined
   /** How the API's Connector routes reach the servers, served with the agents. */
   readonly connectors?: ConnectorsOptions
 }
@@ -130,6 +143,7 @@ export function createWica({
   origins,
   guestDailyMessages,
   connectors,
+  clientAddress,
 }: WicaOptions): Hono {
   const { routes, authenticator } = authentication({
     stores: ports.auth,
@@ -138,6 +152,13 @@ export function createWica({
     ...auth,
   })
   const { authorization } = ports
+  // Wica's own accounts, when they send no email: their admins set forgotten passwords.
+  const passwords =
+    auth.mode.kind === 'sign-in'
+      ? auth.mode.methods.find(
+          (method) => method.setPassword !== undefined && method.emailLinks !== true,
+        )
+      : undefined
   const app = new Hono()
     .use(sameOriginGuard(origins ? { origins } : {}))
     .route('/health', healthRoutes(ports.health, now))
@@ -167,6 +188,9 @@ export function createWica({
       // Setting a cap needs neither the period nor the wake-ups' default.
       quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
       now,
+      people: ports.auth.people,
+      sessions: ports.auth.sessions,
+      ...(passwords ? { passwords } : {}),
     }),
   )
   if (agents) {
@@ -200,6 +224,36 @@ export function createWica({
     )
     app.route('/api/models', modelRoutes({ authenticator, authorization, access: agents.models }))
     app.route(
+      '/api/me',
+      accountRoutes({
+        authenticator,
+        authorization,
+        people: ports.auth.people,
+        orgs: ports.orgs,
+        agents: agents.agents,
+        guests: ports.auth.guests,
+        log,
+        skills: ports.skills,
+        apiKeys: ports.auth.apiKeys,
+        connectors: ports.connectors,
+        conversationStream,
+        now,
+        ...(secrets ? { secrets } : {}),
+        ...(consents ? { consents } : {}),
+      }),
+    )
+    app.route(
+      '/api/skills',
+      skillRoutes({
+        authenticator,
+        authorization,
+        store: ports.skills,
+        orgs: ports.orgs,
+        now,
+        newId: agents.newId,
+      }),
+    )
+    app.route(
       '/api',
       apiRoutes({
         models: agents.models,
@@ -209,8 +263,12 @@ export function createWica({
         now,
         log,
         rights: agentStreamRights(agents.agents, authorization),
-        guestMessage: (guestId) =>
-          ports.auth.guests.count([`guest:${guestId}`], now().toISOString().slice(0, 10), limit),
+        guestMessage: async (guestId, request) =>
+          ports.auth.guests.count(
+            await guestKeys(guestId, request, clientAddress),
+            now().toISOString().slice(0, 10),
+            limit,
+          ),
         ...(secrets ? { secrets } : {}),
         ...(consents ? { consents } : {}),
         ...(sockets ? { sockets } : {}),
@@ -224,6 +282,21 @@ export function createWica({
     app.route('/', peopleRoutes(authenticator, ports.auth.people, people))
   }
   return app.route('/', routes)
+}
+
+/**
+ * The keys a guest's message counts under: its guest key, and its browser, named by the hash of
+ * the fingerprint the page sends and the request's network address, when either is known.
+ */
+async function guestKeys(
+  guestId: string,
+  request: Request,
+  clientAddress: ((request: Request) => string | undefined) | undefined,
+): Promise<string[]> {
+  const fingerprint = request.headers.get(GUEST_FINGERPRINT_HEADER)?.trim().slice(0, 512) ?? ''
+  const address = clientAddress?.(request)?.trim() ?? ''
+  if (fingerprint === '' && address === '') return [`guest:${guestId}`]
+  return [`guest:${guestId}`, `browser:${await hashToken(`${fingerprint}|${address}`)}`]
 }
 
 /**

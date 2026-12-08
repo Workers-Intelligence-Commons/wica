@@ -60,6 +60,14 @@ export function createConsents(store: ConsentStore, instance: Instance): Consent
       if (instance.kind !== 'official') return fail({ _tag: 'NotOfficialInstance' })
       return store.contribution(conversationId)
     },
+    async answers(personId) {
+      if (instance.kind !== 'official') return ok([])
+      return store.acceptances(personId)
+    },
+    async contributions(personId) {
+      if (instance.kind !== 'official') return fail({ _tag: 'NotOfficialInstance' })
+      return store.contributionsOf(personId)
+    },
   }
 }
 

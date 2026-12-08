@@ -34,8 +34,9 @@ export const API_PREFIX = '/api'
  * - `UnknownAccount` (404): the Connector has no account with this identifier;
  * - `LastAccount` (409): the account is the only one of its Connector, which keeps one at least;
  * - `UnknownCatalogEntry` (404): the catalog of known servers has no entry with this identifier;
- * - `NameTaken` (409): the owner already has a Connector of this name, or an account of this
- *   label;
+ * - `NameTaken` (409): the owner already has a Connector or a skill of this name, or an
+ *   account of this label;
+ * - `UnknownSkill` (404): no such skill, or not one the person may see;
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
@@ -68,6 +69,7 @@ export type ApiErrorTag =
   | 'LastAccount'
   | 'UnknownCatalogEntry'
   | 'NameTaken'
+  | 'UnknownSkill'
   | 'UnknownConfirmation'
   | 'UnknownMachine'
   | 'UnknownPairing'
@@ -100,6 +102,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   LastAccount: 409,
   UnknownCatalogEntry: 404,
   NameTaken: 409,
+  UnknownSkill: 404,
   UnknownConfirmation: 404,
   UnknownMachine: 404,
   UnknownPairing: 404,
@@ -112,6 +115,16 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
 
 /** The body of every refusal. `reason` explains it to a person, never to code. */
 export type ApiError = { readonly error: ApiErrorTag; readonly reason?: string }
+
+/**
+ * The header of the fingerprint of a guest's browser, which a page computes once the guest agreed
+ * to it: a guest's messages count under its browser as well as its key, so new guest keys give no
+ * more messages.
+ */
+export const GUEST_FINGERPRINT_HEADER = 'x-wica-fingerprint'
+
+/** The header of a guest's key: its identifier, a dot, its secret. */
+export const GUEST_HEADER = 'x-wica-guest'
 
 /** The right an API credential needs; a person's sessions hold every right. */
 export const AGENTS_RIGHT = 'agents'
@@ -393,6 +406,57 @@ export type ContributionView = {
   readonly contributedAt: string
 }
 
+/**
+ * The person's account as they see it: who they are, whether they administer the instance, and
+ * their role in each organization they belong to (ADR 0020).
+ */
+export type AccountView = {
+  readonly id: string
+  readonly name: string
+  /** Whether the person administers the instance. */
+  readonly administrator: boolean
+  readonly organizations: readonly {
+    readonly id: string
+    readonly name: string
+    readonly role: RoleName
+  }[]
+}
+
+/** The version of a text the person accepted and did not withdraw, and when (ADR 0015). */
+export type ConsentAnswerView = {
+  readonly consentId: string
+  readonly version: string
+  /** An ISO 8601 date. */
+  readonly acceptedAt: string
+}
+
+/** An API key of the person, for scripts; its token was shown once, when it was created. */
+export type ApiKeyView = {
+  readonly id: string
+  readonly name: string
+  /** The rights it holds, within the person's: `wica` for all, `agents` for the API. */
+  readonly rights: readonly string[]
+  /** An ISO 8601 date. */
+  readonly createdAt: string
+}
+
+/** A new API key: its name, and its rights, every right of the person when absent. */
+export type NewApiKeyBody = { readonly name: string; readonly rights?: readonly string[] }
+
+/** An account of the instance, as its admins see it. */
+export type AdminAccountView = {
+  readonly id: string
+  readonly name: string
+  /** ISO 8601 dates; `deactivatedAt` is set when the directory removed the person. */
+  readonly createdAt: string
+  readonly deactivatedAt: string | null
+  readonly administrator: boolean
+  /** The sign-in methods of the account's identities. */
+  readonly signIn: readonly string[]
+  /** Whether an admin may set its password, on an instance that sends no email. */
+  readonly passwordReset: boolean
+}
+
 /** A way to sign in that Wica's operator turned on (ADR 0016). */
 export type SignInMethodView = {
   readonly id: string
@@ -503,6 +567,27 @@ export type CatalogEntryView = {
   readonly logo: { readonly path: string; readonly color: string }
   /** The service's page about its server. */
   readonly documentation: string
+}
+
+/**
+ * A skill in the Agent Skills format (agentskills.io): agents see its name and description, and
+ * load its instructions when their task matches it.
+ */
+export type SkillView = {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+  /** The instructions, in Markdown. */
+  readonly body: string
+  readonly owner: OwnerView
+  readonly visibility: VisibilityView
+  /** The person who created it. */
+  readonly createdBy: string
+  /** Whether the person may change it or remove it. */
+  readonly manage: boolean
+  /** ISO 8601 dates. */
+  readonly createdAt: string
+  readonly updatedAt: string
 }
 
 /** An application that asks to act for the person, as the OAuth consent page shows it. */
@@ -617,6 +702,28 @@ export type ConnectorAccountPatchBody = { readonly label?: string }
 export type ConnectorPatchBody = {
   readonly name?: string
   readonly url?: string
+  readonly visibility?: VisibilityView
+}
+
+/**
+ * A new skill. Its name is 1 to 64 lowercase letters, digits and single hyphens, unique among its
+ * owner's skills; its description is 1 to 1024 characters. Without an owner it is the person's,
+ * and without a visibility it is private, or visible to its organization when an organization
+ * owns it.
+ */
+export type NewSkillBody = {
+  readonly name: string
+  readonly description: string
+  readonly body: string
+  readonly owner?: OwnerView
+  readonly visibility?: VisibilityView
+}
+
+/** What can change on a skill; absent fields stay as they are. */
+export type SkillPatchBody = {
+  readonly name?: string
+  readonly description?: string
+  readonly body?: string
   readonly visibility?: VisibilityView
 }
 
@@ -792,6 +899,24 @@ export const apiPaths = {
     `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}/credential`,
   /** Where an authorization server sends the person back after a Connector's sign-in. */
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
+  /** The person's account: their name, their roles, and its deletion. */
+  me: () => `${API_PREFIX}/me`,
+  /** The person's answers to the association's texts. */
+  myConsents: () => `${API_PREFIX}/me/consents`,
+  /** The conversations the person gave to the commons. */
+  myContributions: () => `${API_PREFIX}/me/contributions`,
+  /** Takes over the conversations of the guest key sent with the person's credential. */
+  guestConversations: () => `${API_PREFIX}/me/guest-conversations`,
+  /** Everything the account holds, as one JSON file. */
+  myExport: () => `${API_PREFIX}/me/export`,
+  /** Renames the person; only from a browser session. */
+  person: () => '/auth/person',
+  /** The person's API keys; only from a browser session. */
+  apiKeys: () => '/auth/api-keys',
+  apiKey: (keyId: string) => `/auth/api-keys/${segment(keyId)}`,
+  /** The skills the person may use or manage. */
+  skills: () => `${API_PREFIX}/skills`,
+  skill: (skillId: string) => `${API_PREFIX}/skills/${segment(skillId)}`,
   contributor: () => `${API_PREFIX}/settings/contributor`,
   /** The association's texts the person has not accepted in their current version. */
   consents: () => `${API_PREFIX}/settings/consents`,
@@ -805,6 +930,11 @@ export const apiPaths = {
   member: (organizationId: string, personId: string) =>
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members/${segment(personId)}`,
   instanceAdmins: () => `${API_PREFIX}/admin/instance/admins`,
+  /** The accounts of the instance, for its admins. */
+  accounts: () => `${API_PREFIX}/admin/accounts`,
+  /** Sets the password of an account, on an instance that sends no email. */
+  accountPassword: (personId: string) =>
+    `${API_PREFIX}/admin/accounts/${segment(personId)}/password`,
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',

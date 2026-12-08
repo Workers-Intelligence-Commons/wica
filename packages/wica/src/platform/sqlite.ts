@@ -6,6 +6,7 @@ import { sqliteMachineStore } from '../machines/adapters/sqlite/store.ts'
 import type { WicaPorts } from '../wica.ts'
 import { sqliteConnectorStore } from '../connectors/adapters/sqlite/store.ts'
 import { sqliteModelAccessStore } from '../models/adapters/sqlite/store.ts'
+import { sqliteSkillStore } from '../skills/adapters/sqlite/store.ts'
 import { type AuthorizationSettings, wicaAuthorization } from './authorization.ts'
 import { sqliteOrgStore } from '../orgs/adapters/sqlite/store.ts'
 import { sqliteQuotaStore } from '../quotas/adapters/sqlite/store.ts'
@@ -30,6 +31,7 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
     machines: sqliteMachineStore(db),
     connectors: sqliteConnectorStore(db),
     models: sqliteModelAccessStore(db),
+    skills: sqliteSkillStore(db),
   }
 }
 

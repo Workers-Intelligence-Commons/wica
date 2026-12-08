@@ -8,6 +8,13 @@ type OpenStore = () => Promise<{ store: ConsentStore; close: () => Promise<void>
 
 const t = (minute: number) => new Date(Date.UTC(2026, 11, 5, 10, minute, 0, 123))
 
+const mark = (conversationId: string, personId: string, minute: number) => ({
+  conversationId,
+  personId,
+  version: 'c1',
+  contributedAt: t(minute),
+})
+
 /** Runs the behavior `ConsentStore` promises against every adapter of the port. */
 export function consentStoreConformance(databases: ConformanceDatabases): void {
   const adapters: Record<string, OpenStore> = {
@@ -69,6 +76,20 @@ export function consentStoreConformance(databases: ConformanceDatabases): void {
         const later = { ...first, version: 'c2', contributedAt: t(2) }
         expect(await store.contribute(later)).toEqual({ ok: true, value: first })
         expect(await store.contribution('c')).toEqual({ ok: true, value: first })
+        await close()
+      })
+
+      test("lists a person's contributions, oldest first", async () => {
+        const { store, close } = await open()
+        await store.contribute(mark('b', 'ada', 2))
+        await store.contribute(mark('a', 'ada', 3))
+        await store.contribute(mark('z', 'ada', 1))
+        await store.contribute(mark('o', 'bob', 1))
+        expect(await store.contributionsOf('ada')).toEqual({
+          ok: true,
+          value: [mark('z', 'ada', 1), mark('b', 'ada', 2), mark('a', 'ada', 3)],
+        })
+        expect(await store.contributionsOf('eve')).toEqual({ ok: true, value: [] })
         await close()
       })
 

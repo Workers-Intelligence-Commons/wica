@@ -219,7 +219,7 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     const { principal } = c.var
     if (principal.kind !== 'guest') return null
     if (!options.guestMessage) return refuse(c, 'DailyLimitReached')
-    const room = await options.guestMessage(principal.guestId)
+    const room = await options.guestMessage(principal.guestId, c.req.raw)
     if (!room.ok) return refuse(c, 'StorageUnavailable')
     return room.value ? null : refuse(c, 'DailyLimitReached', 'Come back tomorrow, or sign in.')
   }

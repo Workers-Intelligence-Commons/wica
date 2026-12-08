@@ -16,11 +16,11 @@ const call = (path: string, headers: Record<string, string>, init: RequestInit =
 const asPerson = (path: string, init: RequestInit = {}) => call(path, { cookie }, init)
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) })
 
-async function newGuest() {
+async function newGuest(headers: Record<string, string> = {}) {
   const taken = await fetch(`${wica.url}/auth/guests`, { method: 'POST' })
   const { id, secret } = (await taken.json()) as { id: string; secret: string }
   return (path: string, init: RequestInit = {}) =>
-    call(path, { 'x-wica-guest': `${id}.${secret}` }, init)
+    call(path, { 'x-wica-guest': `${id}.${secret}`, ...headers }, init)
 }
 
 beforeAll(async () => {
@@ -69,6 +69,26 @@ describe('a guest', () => {
     )
     expect(index.status).toBe(200)
     expect(JSON.stringify(await index.json())).toContain(`conversation:${thread.id}`)
+    await wica.settle()
+  })
+
+  test('gets no more messages from a new guest key in the same browser', async () => {
+    const browser = { 'x-wica-fingerprint': 'browser-1' }
+    const sendAs = async (asGuest: Awaited<ReturnType<typeof newGuest>>) => {
+      const conversation = (await (
+        await asGuest('/api/conversations', { method: 'POST', ...json({ title: 'Hi' }) })
+      ).json()) as { id: string }
+      return (
+        await asGuest(`/api/conversations/${conversation.id}/messages`, {
+          method: 'POST',
+          ...json({ parts: [{ type: 'text', text: 'Hello' }] }),
+        })
+      ).status
+    }
+    const first = await newGuest(browser)
+    expect([await sendAs(first), await sendAs(first)]).toEqual([204, 204])
+    expect(await sendAs(await newGuest(browser))).toBe(429)
+    expect(await sendAs(await newGuest({ 'x-wica-fingerprint': 'browser-2' }))).toBe(204)
     await wica.settle()
   })
 

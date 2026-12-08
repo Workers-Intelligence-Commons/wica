@@ -212,6 +212,25 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
         await close()
       })
 
+      test("gives one owner's conversations without agent to another, and nothing else", async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent({ id: 'g1', owner: 'guest:x', agent: null })))
+        value(await store.createConversation(agent({ id: 'g2', owner: 'guest:x', agent: null })))
+        value(await store.createConversation(agent({ id: 'o1', owner: 'guest:y', agent: null })))
+        value(await store.createConversation(agent({ id: 'a1', owner: 'guest:x' })))
+        expect(value(await store.giveConversations('guest:x', 'ada'))).toBe(2)
+        expect(value(await store.giveConversations('guest:x', 'ada'))).toBe(0)
+        expect(value(await store.agentsOf('ada', null)).map((a) => a.id)).toEqual(['g1', 'g2'])
+        expect(value(await store.agentsOf('guest:y', null)).map((a) => a.id)).toEqual(['o1'])
+        expect(value(await store.agentsOf('guest:x', 'agent')).map((a) => a.id)).toEqual(['a1'])
+        // Their index entries move from the former owner's index to the new one's.
+        const keys = async (owner: string) =>
+          value(await log.snapshot(indexStream(owner))).entries.map((e) => e.key)
+        expect(await keys('ada')).toEqual(['conversation:g1', 'conversation:g2'])
+        expect(await keys('guest:x')).toEqual(['agent:a1'])
+        await close()
+      })
+
       test('changes a conversation, finds an agent by its webhook address, and refuses an unknown one', async () => {
         const { value: store, close } = await open()
         value(await store.createConversation(agent()))

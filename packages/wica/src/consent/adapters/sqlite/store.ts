@@ -69,5 +69,18 @@ export function sqliteConsentStore(db: SqliteDatabase): ConsentStore {
         return unavailable(cause)
       }
     },
+    async contributionsOf(personId) {
+      try {
+        return ok(
+          await db
+            .select()
+            .from(contributions)
+            .where(eq(contributions.personId, personId))
+            .orderBy(asc(contributions.contributedAt), asc(contributions.conversationId)),
+        )
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
   }
 }

@@ -13,7 +13,7 @@ import { answerParts } from '@workers-intelligence-commons/question-tools'
 import { asPerson, type Authorization } from '../authz/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { assemble } from './assemble.ts'
+import { type AgentSkills, assemble } from './assemble.ts'
 import { agentLineage } from './lineage.ts'
 import { createNotifier } from './notifier.ts'
 import type {
@@ -48,6 +48,8 @@ export type AgentsDeps = {
   readonly model: (agent: Conversation) => ModelPort
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
   readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
+  /** The skills each agent may use; absent, agents have no skills. */
+  readonly skills?: (agent: Conversation) => Promise<AgentSkills>
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
@@ -139,6 +141,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     notifier,
     model: deps.model,
     toolSources: deps.toolSources,
+    ...(deps.skills ? { skills: deps.skills } : {}),
     lineage,
     wicaRules: deps.wicaRules ?? [],
     authorization: deps.authorization,
@@ -342,6 +345,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
       }
       return changed
     },
+
+    async everything(personId) {
+      const found: Conversation[] = []
+      for (const kind of ['agent', 'sub-agent', null] as const) {
+        const some = await store.agentsOf(personId, kind)
+        if (!some.ok) return some
+        found.push(...some.value)
+      }
+      return ok(found)
+    },
+
+    takeGuestConversations: (personId, guestOwner) => store.giveConversations(guestOwner, personId),
 
     startConversation: (personId, title) =>
       store.createConversation(newConversation(personId, { name: title }, null)),

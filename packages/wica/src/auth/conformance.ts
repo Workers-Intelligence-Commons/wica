@@ -107,6 +107,18 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await people.setDeactivated('nobody', null)).toEqual({ ok: true, value: false })
         }),
       )
+
+      test(
+        'lists every person, oldest first',
+        withStores(async ({ people }) => {
+          expect(await people.list()).toEqual({ ok: true, value: [] })
+          await people.create({ id: 'p2', name: 'Bob', at: at(1) })
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await people.create({ id: 'p3', name: 'Cy', at: at(1) })
+          const listed = await people.list()
+          expect(listed.ok && listed.value.map((p) => p.id)).toEqual(['p1', 'p2', 'p3'])
+        }),
+      )
     })
 
     describe(`SessionStore on ${name}`, () => {

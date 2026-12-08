@@ -3,7 +3,12 @@
 
 import { type Collection, createCollection } from '@tanstack/db'
 import {
+  type AccountView,
+  type AdminAccountView,
   type AgentPatchBody,
+  type ApiKeyView,
+  type ConsentAnswerView,
+  type NewApiKeyBody,
   type AgentView,
   type AnswerBody,
   API_ERROR_STATUS,
@@ -25,6 +30,7 @@ import {
   type ConversationView,
   type DecisionBody,
   type EditBody,
+  GUEST_HEADER,
   INDEX_AGENT_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   type IndexAgent,
@@ -49,7 +55,10 @@ import {
   type SecretOwner,
   type SecretView,
   type SendBody,
+  type NewSkillBody,
   type SignInMethods,
+  type SkillPatchBody,
+  type SkillView,
   type StreamRead,
   type TimerBody,
   type TimerView,
@@ -554,6 +563,61 @@ export function createWicaClient(options: WicaClientOptions) {
     signOutConnector: (connectorId: string, accountId: string) =>
       call<ConnectorView>('DELETE', apiPaths.connectorCredential(connectorId, accountId)),
 
+    // The account
+    /** The person's account: their name, whether they administer the instance, their roles. */
+    me: () => call<AccountView>('GET', apiPaths.me()),
+    /** Renames the person; only from a browser session. */
+    rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
+    /** The person's answers to the association's texts, on the official instance. */
+    consentAnswers: () => call<{ answers: ConsentAnswerView[] }>('GET', apiPaths.myConsents()),
+    /** The conversations the person gave to the commons. */
+    contributions: () =>
+      call<{ contributions: ContributionView[] }>('GET', apiPaths.myContributions()),
+    /**
+     * Takes over the conversations the browser held as a guest, once the person signed in: the
+     * guest key goes with the person's credential, and is gone after.
+     */
+    takeGuestConversations: async (guest: { readonly id: string; readonly secret: string }) => {
+      let response: Response
+      try {
+        response = await send(
+          new Request(`${base}${apiPaths.guestConversations()}`, {
+            method: 'POST',
+            headers: { [GUEST_HEADER]: `${guest.id}.${guest.secret}` },
+          }),
+        )
+      } catch (cause) {
+        return fail<ClientFailure>({ _tag: 'NetworkFailed', cause })
+      }
+      if (response.ok) return ok((await response.json()) as { conversations: number })
+      const refusal = (await response.json().catch(() => null)) as { error?: string } | null
+      return fail<ClientFailure>(
+        refusal?.error && refusal.error in API_ERROR_STATUS
+          ? { _tag: refusal.error as ApiErrorTag }
+          : { _tag: 'UnexpectedResponse', status: response.status },
+      )
+    },
+    /** Everything the account holds, as one JSON document. */
+    exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
+    /** The address of the same document, for a browser to download as a file. */
+    exportAddress: () => `${base}${apiPaths.myExport()}`,
+    /** The person's API keys; only from a browser session. */
+    apiKeys: () => call<{ keys: ApiKeyView[] }>('GET', apiPaths.apiKeys()),
+    /** Creates an API key; its token is in this answer only, and Wica keeps only its hash. */
+    createApiKey: (body: NewApiKeyBody) =>
+      call<{ key: ApiKeyView; token: string }>('POST', apiPaths.apiKeys(), body),
+    renameApiKey: (keyId: string, name: string) =>
+      call('PATCH', apiPaths.apiKey(keyId), { name }, none),
+    revokeApiKey: (keyId: string) => call('DELETE', apiPaths.apiKey(keyId), undefined, none),
+
+    // Skills
+    /** The skills the person may use or manage: theirs, their organizations' and the instance's. */
+    skills: () => call<{ skills: SkillView[] }>('GET', apiPaths.skills()),
+    addSkill: (body: NewSkillBody) => call<SkillView>('POST', apiPaths.skills(), body),
+    updateSkill: (skillId: string, body: SkillPatchBody) =>
+      call<SkillView>('PATCH', apiPaths.skill(skillId), body),
+    removeSkill: (skillId: string) => call('DELETE', apiPaths.skill(skillId), undefined, none),
+
     contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
     setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),
     /** The association's texts to accept before going on, on the official instance only. */
@@ -587,6 +651,15 @@ export function createWicaClient(options: WicaClientOptions) {
     instanceAdmins: () => call<{ admins: string[] }>('GET', apiPaths.instanceAdmins()),
     setInstanceAdmin: (personId: string, admin: boolean) =>
       call(admin ? 'PUT' : 'DELETE', apiPaths.instanceAdmin(personId), undefined, none),
+
+    /** The accounts of the instance, for its admins. */
+    accounts: () => call<{ accounts: AdminAccountView[] }>('GET', apiPaths.accounts()),
+    /**
+     * Sets the password of an account, on an instance that sends no email; the account is signed
+     * out everywhere.
+     */
+    setAccountPassword: (personId: string, password: string) =>
+      call('POST', apiPaths.accountPassword(personId), { password }, none),
 
     /** Reads a stream from a position over HTTP, for a client that follows no socket. */
     read: (name: string, after: number | null) =>

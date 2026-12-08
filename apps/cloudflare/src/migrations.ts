@@ -20,6 +20,7 @@ import m0014 from '@workers-intelligence-commons/wica/migrations/sqlite/0014_ren
 import m0015 from '@workers-intelligence-commons/wica/migrations/sqlite/0015_model_access.sql'
 import m0016 from '@workers-intelligence-commons/wica/migrations/sqlite/0016_conversations.sql'
 import m0017 from '@workers-intelligence-commons/wica/migrations/sqlite/0017_connector_accounts.sql'
+import m0018 from '@workers-intelligence-commons/wica/migrations/sqlite/0018_skills.sql'
 
 export const migrations = {
   journal,
@@ -42,5 +43,6 @@ export const migrations = {
     m0015,
     m0016,
     m0017,
+    m0018,
   },
 }

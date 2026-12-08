@@ -255,10 +255,10 @@ export type ClaimTaken = { readonly _tag: 'ClaimTaken'; readonly holder: string 
 export interface AgentStore {
   createConversation(conversation: Conversation): Promise<Result<Conversation, StorageUnavailable>>
   conversation(id: string): Promise<Result<Conversation | null, StorageUnavailable>>
-  /** The person's agents of `kind`, oldest first. */
+  /** The person's agents of `kind`, or their conversations without agent for `null`, oldest first. */
   agentsOf(
     owner: string,
-    kind: AgentKind,
+    kind: AgentKind | null,
   ): Promise<Result<readonly Conversation[], StorageUnavailable>>
   /** The sub-agents `parentId` started, oldest first. */
   childrenOf(parentId: string): Promise<Result<readonly Conversation[], StorageUnavailable>>
@@ -276,6 +276,12 @@ export interface AgentStore {
     agent: GivenAgent,
   ): Promise<Result<Conversation | null, StorageUnavailable | UnknownConversation>>
   agentByWebhook(token: string): Promise<Result<Conversation | null, StorageUnavailable>>
+  /**
+   * Gives every conversation without agent of `from` to `to`, as one step, such as a guest's
+   * conversations to the person who signed in from the same browser; returns how many changed
+   * hands. Each one's index entry moves from the index stream of `from` to that of `to`.
+   */
+  giveConversations(from: string, to: string): Promise<Result<number, StorageUnavailable>>
   /**
    * The person's conversations without agent whose title holds every word of `query`, case
    * ignored, newest first, at most `limit`.
@@ -508,6 +514,11 @@ export interface Agents {
   create(personId: string, agent: NewAgent): Promise<Result<Conversation, AgentFailure>>
   /** The person's agents, without sub-agents. */
   list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
+  /**
+   * Every conversation of the person: their agents, the sub-agents those started and their
+   * conversations without agent, each kind oldest first.
+   */
+  everything(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   get(personId: string, conversationId: string): Promise<Result<Conversation, AgentFailure>>
   /**
    * The conversation, whoever it belongs to, or `null`: what the authorization decides on before
@@ -534,6 +545,14 @@ export interface Agents {
 
   /** Starts a conversation without agent; the person's first message follows through `send`. */
   startConversation(personId: string, title: string): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Gives every conversation without agent of a guest to the person, once the guest signed in;
+   * returns how many changed hands.
+   */
+  takeGuestConversations(
+    personId: string,
+    guestOwner: string,
+  ): Promise<Result<number, AgentFailure>>
   /** The person's conversations without agent whose title holds every word of `query`. */
   searchConversations(
     personId: string,

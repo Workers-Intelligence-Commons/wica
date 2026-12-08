@@ -26,6 +26,7 @@ const MEMBER: readonly Action[] = [
   'agent.create',
   'machine.use',
   'connector.use',
+  'skill.use',
   'secret.use',
   'model.use',
 ]
@@ -35,6 +36,7 @@ const ADMIN: readonly Action[] = [
   'agent.manage',
   'machine.manage',
   'connector.manage',
+  'skill.manage',
   'secret.manage',
   'model.manage',
   'organization.administer',

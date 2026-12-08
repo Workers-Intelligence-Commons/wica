@@ -48,6 +48,8 @@ export function describe(failure: ClientFailure): string {
       return failure.reason === undefined
         ? 'A Connector with this name exists already. Choose another name.'
         : `This name is taken: ${failure.reason} Choose another one.`
+    case 'UnknownSkill':
+      return 'This skill does not exist, or you may not see it.'
     case 'UnknownConfirmation':
       return 'This confirmation link is used up or was replaced. Add the address again.'
     case 'UnknownMachine':

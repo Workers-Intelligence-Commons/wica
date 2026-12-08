@@ -160,6 +160,8 @@ export function personAgents(options: PersonAgentsOptions): {
     // The Worker reads the person from the token, to send the webhook to this object.
     newToken: () => personToken(options.personId, newId().replaceAll('-', '')),
     background: options.background,
+    // Cloudflare names the address a request came from.
+    clientAddress: (request) => request.headers.get('cf-connecting-ip') ?? undefined,
     ...(options.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: options.guestDailyMessages }),

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNull, lte, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteSyncDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/port.ts'
@@ -159,7 +159,12 @@ export function sqliteAgentStore(
         const rows = db
           .select(rowColumns)
           .from(conversations)
-          .where(and(eq(conversations.owner, owner), eq(conversations.agent, kind)))
+          .where(
+            and(
+              eq(conversations.owner, owner),
+              kind === null ? isNull(conversations.agent) : eq(conversations.agent, kind),
+            ),
+          )
           .orderBy(asc(conversations.createdAt), asc(conversations.id))
           .all()
         return ok(rows.map(toConversation))
@@ -236,6 +241,33 @@ export function sqliteAgentStore(
       return result.value === 'unknown'
         ? fail({ _tag: 'UnknownConversation', conversationId: id })
         : ok(result.value)
+    },
+    async giveConversations(from, to) {
+      let ids: string[] = []
+      return withIndex(
+        (tx, index) => {
+          const given = tx
+            .update(conversations)
+            .set({ owner: to })
+            .where(and(eq(conversations.owner, from), isNull(conversations.agent)))
+            .returning(rowColumns)
+            .all()
+          ids = given.map((row) => row.id)
+          for (const row of given) {
+            const after = toConversation(row)
+            for (const entry of indexChanges(after, { ...after, owner: from }))
+              index(entry.stream, entry.change)
+          }
+          return given.length
+        },
+        () => {
+          if (ids.length > 0)
+            db.update(conversations)
+              .set({ owner: from })
+              .where(inArray(conversations.id, ids))
+              .run()
+        },
+      )
     },
     async agentByWebhook(token) {
       try {

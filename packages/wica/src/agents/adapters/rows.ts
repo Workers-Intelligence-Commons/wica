@@ -84,7 +84,8 @@ const indexKey = (conversation: Conversation) =>
  * The changes to the person's index stream a conversation leads to, from what it was `before`, if
  * anything. An agent or a sub-agent is an `agent:` entry, which sub-agents' clients show under
  * their parent; a conversation without agent is a `conversation:` entry, which giving it an agent
- * replaces. The webhook address stays out: the index is read by every client of the person.
+ * replaces. A conversation given to another owner leaves its former owner's index. The webhook
+ * address stays out: the index is read by every client of the person.
  */
 export function indexChanges(
   conversation: Conversation,
@@ -115,8 +116,14 @@ export function indexChanges(
   const changes: { stream: string; change: ChangeInput }[] = [
     { stream, change: { key: indexKey(conversation), value } },
   ]
-  if (before !== undefined && indexKey(before) !== indexKey(conversation))
-    changes.unshift({ stream, change: { key: indexKey(before), value: null } })
+  if (
+    before !== undefined &&
+    (indexKey(before) !== indexKey(conversation) || before.owner !== conversation.owner)
+  )
+    changes.unshift({
+      stream: indexStream(before.owner),
+      change: { key: indexKey(before), value: null },
+    })
   return changes
 }
 

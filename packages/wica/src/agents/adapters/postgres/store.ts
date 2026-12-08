@@ -146,7 +146,12 @@ export function postgresAgentStore(
         const rows = await db
           .select(rowColumns)
           .from(conversations)
-          .where(and(eq(conversations.owner, owner), eq(conversations.agent, kind)))
+          .where(
+            and(
+              eq(conversations.owner, owner),
+              kind === null ? isNull(conversations.agent) : eq(conversations.agent, kind),
+            ),
+          )
           .orderBy(asc(conversations.createdAt), asc(conversations.id))
         return ok(rows.map(toConversation))
       } catch (cause) {
@@ -202,6 +207,21 @@ export function postgresAgentStore(
       return result.value === 'unknown'
         ? fail({ _tag: 'UnknownConversation', conversationId: id })
         : ok(result.value)
+    },
+    async giveConversations(from, to) {
+      return withIndex(async (tx, index) => {
+        const given = await tx
+          .update(conversations)
+          .set({ owner: to })
+          .where(and(eq(conversations.owner, from), isNull(conversations.agent)))
+          .returning(rowColumns)
+        for (const row of given) {
+          const after = toConversation(row)
+          for (const entry of indexChanges(after, { ...after, owner: from }))
+            await index(entry.stream, entry.change)
+        }
+        return given.length
+      })
     },
     async agentByWebhook(token) {
       try {

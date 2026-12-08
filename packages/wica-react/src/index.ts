@@ -32,4 +32,15 @@ export {
   useConnectorCatalog,
   useConnectors,
 } from './connectors.ts'
+export {
+  type Resource,
+  type ResourceState,
+  useAccount,
+  useAdminAccounts,
+  useApiKeys,
+  useConsentAnswers,
+  useContributions,
+  useResource,
+  useSkills,
+} from './resource.ts'
 export { type StreamSnapshot, streamStore } from './stream.ts'

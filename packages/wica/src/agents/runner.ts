@@ -39,7 +39,7 @@ export type RunnerDeps = {
   /** The journals of every conversation, on the sync streams' storage. */
   readonly journal: PromiseJournal
   /** The harness of an agent over `journal`, as the composition assembles it. */
-  readonly harness: (agent: Conversation, journal: PromiseJournal) => Harness
+  readonly harness: (agent: Conversation, journal: PromiseJournal) => Promise<Harness>
   /** The model that writes the summary of a compaction the agent asked for. */
   readonly model: (agent: Conversation) => ModelPort
   readonly notifier: Notifier
@@ -145,9 +145,9 @@ export function createRunner(deps: RunnerDeps): Runner {
     input: Input,
     wake: Wake | undefined,
   ): Promise<StepResult> {
+    const harness = await deps.harness(agent, journalFor(deps.journal, input, wake))
     const controller = new AbortController()
     running.set(agent.id, controller)
-    const harness = deps.harness(agent, journalFor(deps.journal, input, wake))
     const stream = deps.streamOf(agent.id)
     let last: Item | undefined
     let offset = 0
@@ -335,7 +335,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
         case 'waiting':
         case 'deadline': {
-          const state = await deps.harness(agent, deps.journal).replay(agent.id)
+          const state = await (await deps.harness(agent, deps.journal)).replay(agent.id)
           if ('_tag' in state) return false
           const toolMode = state.opened?.toolMode ?? 'fixed'
           const asked = state.calls.find((c) => {

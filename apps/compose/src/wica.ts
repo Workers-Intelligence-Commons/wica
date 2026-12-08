@@ -203,6 +203,8 @@ export async function composeWica(
     ...(secrets ? { secrets } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),
     ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
+    // Caddy writes the address each request came from, over anything the request said.
+    clientAddress: (request) => request.headers.get('x-wica-client-address') ?? undefined,
   })
   return { app: atPublicOrigin(wica.app, config.publicUrl), agents: wica.agents, close }
 }

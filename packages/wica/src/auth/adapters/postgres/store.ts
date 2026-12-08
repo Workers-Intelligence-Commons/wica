@@ -78,6 +78,10 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
         const [row] = await db.select().from(people).where(eq(people.id, personId))
         return ok(row ?? null)
       }),
+    list: () =>
+      attempt(async () =>
+        ok(await db.select().from(people).orderBy(asc(people.createdAt), asc(people.id))),
+      ),
     rename: (personId, name) =>
       attempt(async () => {
         const updated = await db
