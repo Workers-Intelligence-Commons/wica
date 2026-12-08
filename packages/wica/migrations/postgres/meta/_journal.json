@@ -141,6 +141,13 @@
       "when": 1796754346953,
       "tag": "0019_model_installation",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796763110330,
+      "tag": "0020_identity_emails",
+      "breakpoints": true
     }
   ]
 }

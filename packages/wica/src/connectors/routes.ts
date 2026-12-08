@@ -1,8 +1,9 @@
 // The Connectors in the public API (ADR 0008), mounted under `/api/connectors`: a person reads the
 // catalog of known servers, lists the Connectors they may use, adds theirs or their
 // organization's from the catalog or by address, adds accounts to them, signs each account in
-// with OAuth or a key, and removes them (ADR 0024). Every route asks the authorization first
-// (ADR 0020), and a secret goes in and never comes back (ADR 0013).
+// with OAuth or a key, and removes them (ADR 0024). The administrators of this Wica give the
+// clients of the services that accept only a registered one. Every route asks the authorization
+// first (ADR 0020), and a secret goes in and never comes back (ADR 0013).
 
 import {
   API_ERROR_STATUS,
@@ -10,6 +11,7 @@ import {
   type ApiErrorTag,
   apiPaths,
   type CatalogEntryView,
+  type ConnectorClientView,
   type ConnectorAccountView,
   type ConnectorPatchBody,
   type ConnectorView,
@@ -23,7 +25,14 @@ import type { Authenticator, Principal } from '../auth/port.ts'
 import { type Action, type Authorization, ownerIdOf, type Resource } from '../authz/port.ts'
 import { checkPlacement, type OrgStore, type Owner, type Placement } from '../orgs/port.ts'
 import type { Secrets } from '../secrets/port.ts'
-import { type CatalogEntry, catalogEntry, CONNECTOR_CATALOG, connectable } from './catalog.ts'
+import {
+  type CatalogEntry,
+  catalogEntry,
+  CONNECTOR_CATALOG,
+  connectable,
+  REGISTERED_SERVICES,
+  signsInRegistered,
+} from './catalog.ts'
 import {
   type AccountStoreFailure,
   CONNECTOR_NAME,
@@ -36,6 +45,7 @@ import {
   type LabelTaken,
   type LastAccount,
 } from './port.ts'
+import { clientMaterial, registeredClientRef, registeredServices } from './registered.ts'
 import type { ConnectorSignIn } from './sign-in.ts'
 
 /** Where the person lands after a sign-in, in Wica's interface. */
@@ -47,7 +57,7 @@ export type ConnectorRoutesOptions = {
   readonly store: ConnectorStore
   readonly orgs: Pick<OrgStore, 'viewer'>
   /** Absent, Connectors work without a credential only, and signing in is not offered. */
-  readonly secrets?: Pick<Secrets, 'write' | 'remove'>
+  readonly secrets?: Pick<Secrets, 'write' | 'remove' | 'list'>
   readonly signIn?: ConnectorSignIn
   readonly now: () => Date
   readonly newId: () => string
@@ -72,6 +82,9 @@ const body = (c: Context): Promise<unknown> => c.req.json().catch(() => undefine
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const KEY_MAX = 10_000
+/** A value given in a field: some text, not too long. */
+const isValue = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '' && value.length <= KEY_MAX
 const RESERVED = 'Wica names its own tools with this name.'
 /** Why Wica refuses a catalog entry none of whose sign-ins it offers yet. */
 const UNAVAILABLE = 'Wica cannot connect this service yet.'
@@ -200,13 +213,13 @@ export const connectorView = (connector: Connector, manage: boolean): ConnectorV
   updatedAt: connector.updatedAt.toISOString(),
 })
 
-const catalogView = (entry: CatalogEntry): CatalogEntryView => ({
+const catalogView = (entry: CatalogEntry, registered: ReadonlySet<string>): CatalogEntryView => ({
   id: entry.id,
   name: entry.name,
   description: entry.description,
   url: entry.url,
   signIn: entry.signIn,
-  available: connectable(entry),
+  available: connectable(entry, registered),
   logo: entry.logo,
   documentation: entry.documentation,
 })
@@ -350,7 +363,58 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
   app.get('/catalog', async (c) => {
     const refused = await denyOwn(c, 'connector.use')
     if (refused) return refused
-    return c.json({ entries: CONNECTOR_CATALOG.map(catalogView) })
+    const registered = await registeredServices(secrets)
+    if (!registered.ok) return refuse(c, 'StorageUnavailable')
+    return c.json({
+      entries: CONNECTOR_CATALOG.map((entry) => catalogView(entry, registered.value)),
+    })
+  })
+
+  // The clients registered with services, which only this Wica's administrators give (ADR 0024).
+  const denyAdministration = async (c: Context<Env>) => {
+    const allowed = await may(c, 'instance.administer', { kind: 'instance' })
+    if (allowed === null) return refuse(c, 'StorageUnavailable')
+    return allowed ? null : refuse(c, 'Forbidden')
+  }
+  app.get('/clients', async (c) => {
+    const refused = await denyAdministration(c)
+    if (refused) return refused
+    const registered = await registeredServices(secrets)
+    if (!registered.ok) return refuse(c, 'StorageUnavailable')
+    const redirectUrl = new URL(apiPaths.connectorCallback(), c.req.url).href
+    const clients: ConnectorClientView[] = REGISTERED_SERVICES.map((entry) => ({
+      service: entry.id,
+      name: entry.name,
+      configured: registered.value.has(entry.id),
+      redirectUrl,
+      registration: entry.registered?.registration ?? entry.documentation,
+    }))
+    return c.json({ clients })
+  })
+  app.put('/clients/:service', async (c) => {
+    const refused = await denyAdministration(c)
+    if (refused) return refused
+    if (!secrets) return refuse(c, 'NotOffered', 'This server keeps no secrets.')
+    const entry = catalogEntry(c.req.param('service'))
+    if (entry?.registered === undefined) return refuse(c, 'UnknownCatalogEntry')
+    const given = await body(c)
+    const clientId = isRecord(given) ? given.clientId : undefined
+    const clientSecret = isRecord(given) ? given.clientSecret : undefined
+    if (!isValue(clientId) || !isValue(clientSecret)) return refuse(c, 'InvalidRequest')
+    const written = await secrets.write(
+      registeredClientRef(entry.id),
+      clientMaterial({ clientId: clientId.trim(), clientSecret: clientSecret.trim() }),
+    )
+    return written.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
+  })
+  app.delete('/clients/:service', async (c) => {
+    const refused = await denyAdministration(c)
+    if (refused) return refused
+    if (!secrets) return refuse(c, 'NotOffered', 'This server keeps no secrets.')
+    const entry = catalogEntry(c.req.param('service'))
+    if (entry?.registered === undefined) return refuse(c, 'UnknownCatalogEntry')
+    const removed = await secrets.remove(registeredClientRef(entry.id))
+    return removed.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
   })
 
   app.post('/', async (c) => {
@@ -359,8 +423,12 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     const given = readNew(await body(c))
     if (given === 'unknown') return refuse(c, 'UnknownCatalogEntry')
     if (given === null) return refuse(c, 'InvalidRequest')
-    if ('entry' in given.server && !connectable(given.server.entry))
-      return refuse(c, 'NotOffered', UNAVAILABLE)
+    if ('entry' in given.server) {
+      const registered = await registeredServices(secrets)
+      if (!registered.ok) return refuse(c, 'StorageUnavailable')
+      if (!connectable(given.server.entry, registered.value))
+        return refuse(c, 'NotOffered', UNAVAILABLE)
+    }
     if (reserved.has(given.label)) return refuse(c, 'NameTaken', RESERVED)
     const owner = ownerOf(given.owner ?? { kind: 'person', id: c.var.person })
     const allowed = await may(c, creating(owner), ownerResource(owner))
@@ -543,14 +611,19 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (found instanceof Response) return found
     if (!signIn) return refuse(c, 'NotOffered')
     const entry = found.connector.catalogId ? catalogEntry(found.connector.catalogId) : undefined
-    if (entry && !entry.signIn.includes('oauth'))
+    if (entry && !entry.signIn.includes('oauth') && !signsInRegistered(entry))
       return refuse(c, 'NotOffered', 'This service does not offer this sign-in to Wica.')
     const redirectUrl = new URL(apiPaths.connectorCallback(), c.req.url).href
     const started = await signIn.start(found.connector, found.account, c.var.person, redirectUrl)
     if (started.ok) return c.json(started.value)
-    return started.failure._tag === 'StorageUnavailable'
-      ? refuse(c, 'StorageUnavailable')
-      : refuse(c, 'SignInFailed', started.failure._tag)
+    switch (started.failure._tag) {
+      case 'StorageUnavailable':
+        return refuse(c, 'StorageUnavailable')
+      case 'ClientMissing':
+        return refuse(c, 'NotOffered', UNAVAILABLE)
+      default:
+        return refuse(c, 'SignInFailed', started.failure._tag)
+    }
   })
 
   app.put('/:id/accounts/:account/key', async (c) => {

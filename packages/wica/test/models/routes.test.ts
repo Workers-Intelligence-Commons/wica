@@ -97,7 +97,7 @@ describe('access to models through the client', () => {
         id: fauxId,
         name: 'Faux',
         logo: null,
-        apiKey: { name: 'Faux key' },
+        apiKey: { name: 'Faux key', settings: [] },
         signIn: { name: 'Faux (subscription)', subscription: true },
         connection: null,
       },

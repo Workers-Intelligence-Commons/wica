@@ -106,6 +106,12 @@ export type Room = {
 }
 
 /**
+ * What a node may spend and spent: its own cap, its limit once the levels above it count, and its
+ * usage in the current period.
+ */
+export type Spending = Room & { readonly cap: Cap | null }
+
+/**
  * The quotas of Wica, as other modules use them. A model call passes only if `check` finds
  * room at every level, and its cost is then recorded at every level with `record`. The check and
  * the record are two steps, so calls that run at the same time may together overshoot a cap by
@@ -116,6 +122,14 @@ export interface Quotas {
   check(path: QuotaPath, at: Date): Promise<Result<readonly Room[], QuotaFailure>>
   /** Adds `amount` to the usage of every node from the instance down to `path`. */
   record(path: QuotaPath, amount: number, at: Date): Promise<Result<void, QuotaFailure>>
+  /**
+   * The spending of the node at each of `paths`, in the order given, in the period that holds
+   * `at`, as an administrator reads it; unlike `check`, a node without room is no failure.
+   */
+  spending(
+    paths: readonly QuotaPath[],
+    at: Date,
+  ): Promise<Result<readonly Spending[], QuotaFailure>>
   /** Sets the cap of the node at `path`; a share needs a parent, so the instance has none. */
   setCap(path: QuotaPath, cap: Cap | null): Promise<Result<void, QuotaFailure>>
   /** Counts one wake-up of the agent at `path`, or fails once its daily limit is reached. */

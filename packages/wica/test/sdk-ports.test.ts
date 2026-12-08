@@ -66,6 +66,7 @@ function scenarioModel(scenario: ModelScenario): ModelPort {
 /** Quotas with room left at every level, which record what they are given. */
 const roomyQuotas: Quotas = {
   check: async () => ok([]),
+  spending: async () => ok([]),
   record: async () => ok(undefined),
   setCap: async () => ok(undefined),
   takeWake: async () => ok(1),

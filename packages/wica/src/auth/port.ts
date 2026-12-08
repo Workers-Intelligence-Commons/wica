@@ -139,6 +139,16 @@ export interface PeopleStore {
   identities(
     personId: string,
   ): Promise<Result<readonly (Identity & { linkedAt: Date })[], StorageFailure>>
+  /**
+   * Keeps the email address the provider vouched for at the identity's last sign-in, or forgets
+   * it with `null`. Addresses compare without case. Nothing changes for an unknown identity.
+   */
+  setEmail(identity: Identity, email: string | null): Promise<Result<void, StorageFailure>>
+  /**
+   * The people one of whose identities has `email`, compared without case, ordered by id. Two
+   * people may share an address, since Wica never joins identities by their email.
+   */
+  byEmail(email: string): Promise<Result<readonly string[], StorageFailure>>
   /** The identities of `provider`, with their person, ordered by subject. */
   byProvider(
     provider: string,
@@ -299,6 +309,22 @@ export type ProvedIdentity = {
   readonly subject: string
   /** The name to give a person created by this sign-in. */
   readonly name: string
+  /**
+   * The email address the provider vouches for, such as a confirmed one; absent when it vouches
+   * for none. An organization's admins add a person by it.
+   */
+  readonly email?: string
+  /**
+   * The organizations the provider says the person belongs to, with their role in each (ADR
+   * 0030); absent when the provider says nothing about them.
+   */
+  readonly organizations?: readonly ClaimedMembership[]
+}
+
+/** A membership a sign-in claims: the organization's name, as the provider gives it, and a role. */
+export type ClaimedMembership = {
+  readonly name: string
+  readonly role: 'owner' | 'admin' | 'member' | 'viewer'
 }
 
 export type SignInFailure =

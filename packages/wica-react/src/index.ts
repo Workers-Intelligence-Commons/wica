@@ -38,8 +38,13 @@ export {
   useAccount,
   useAdminAccounts,
   useApiKeys,
+  useConnectorClients,
   useConsentAnswers,
   useContributions,
+  useInstanceLimits,
+  useOrganization,
+  useOrganizationCandidates,
+  useOrganizationLimits,
   useResource,
   useSkills,
 } from './resource.ts'

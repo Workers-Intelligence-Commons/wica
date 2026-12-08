@@ -113,6 +113,31 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
 
       test(
+        'finds people by the email of an identity, without case, until it is forgotten',
+        withStores(async ({ people }) => {
+          const accounts = { provider: 'accounts', subject: 'u-2' }
+          await people.createWithIdentity({ id: 'p1', name: 'Ada', at: at(0) }, google)
+          await people.createWithIdentity({ id: 'p2', name: 'Bob', at: at(1) }, accounts)
+          expect(await people.byEmail('ada@example.org')).toEqual({ ok: true, value: [] })
+          expect(await people.setEmail(google, 'Ada@Example.org')).toEqual({
+            ok: true,
+            value: undefined,
+          })
+          await people.setEmail(accounts, 'ada@example.org')
+          expect(await people.byEmail('ADA@example.org')).toEqual({
+            ok: true,
+            value: ['p1', 'p2'],
+          })
+          await people.setEmail(accounts, null)
+          expect(await people.byEmail('ada@example.org')).toEqual({ ok: true, value: ['p1'] })
+          expect(
+            await people.setEmail({ provider: 'nobody', subject: 'x' }, 'x@example.org'),
+          ).toEqual({ ok: true, value: undefined })
+          expect(await people.byEmail('x@example.org')).toEqual({ ok: true, value: [] })
+        }),
+      )
+
+      test(
         'lists every person, oldest first',
         withStores(async ({ people }) => {
           expect(await people.list()).toEqual({ ok: true, value: [] })

@@ -64,6 +64,10 @@ export function describe(failure: ClientFailure): string {
       return 'This provider does not exist, or cannot be connected this way.'
     case 'UnknownSignIn':
       return 'This sign-in ended. Start it again.'
+    case 'UnknownPerson':
+      return 'No account on this Wica uses this address.'
+    case 'AmbiguousEmail':
+      return 'Several accounts use this address. Pick the person from the list instead.'
     case 'StorageUnavailable':
       return 'Wica cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':

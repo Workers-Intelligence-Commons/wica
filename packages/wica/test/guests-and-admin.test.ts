@@ -163,7 +163,7 @@ describe('administration', () => {
     const shown = (await (await asPerson('/api/admin/organizations/globex')).json()) as {
       members: unknown
     }
-    expect(shown.members).toEqual([{ personId: 'local', role: 'owner' }])
+    expect(shown.members).toEqual([{ personId: 'local', name: 'Ada', role: 'owner' }])
     expect((await asPerson('/api/admin/instance/admins')).status).toBe(200)
     await wica.ports.orgs.setInstanceAdmin('local', false)
   })
@@ -291,6 +291,47 @@ describe('administration', () => {
     expect([again.status, taken.status]).toEqual([201, 409])
     const members = await orgs.members('halfway')
     expect(members.ok && members.value).toEqual([{ personId: 'local', role: 'owner' }])
+  })
+
+  test('a member leaves on their own, and an admin adds by an address only one account uses', async () => {
+    const { orgs, auth } = wica.ports
+    await orgs.createOrganization({ id: 'club', name: 'Club', createdAt: new Date() })
+    await orgs.setMember('club', { personId: 'zed', role: 'owner' })
+    await orgs.setMember('club', { personId: 'local', role: 'member' })
+    // A member neither lists the accounts to add nor adds one.
+    expect((await asPerson('/api/admin/organizations/club/candidates')).status).toBe(403)
+    const leave = () => asPerson('/api/admin/organizations/club/membership', { method: 'DELETE' })
+    expect((await leave()).status).toBe(204)
+    // Once out, the organization is not theirs to see.
+    expect((await leave()).status).toBe(403)
+
+    await orgs.createOrganization({ id: 'guild', name: 'Guild', createdAt: new Date() })
+    await orgs.setMember('guild', { personId: 'local', role: 'admin' })
+    for (const id of ['twin-1', 'twin-2']) {
+      const identity = { provider: 'accounts', subject: id }
+      await auth.people.createWithIdentity({ id, name: id, at: new Date() }, identity)
+      await auth.people.setEmail(identity, 'twin@example.org')
+    }
+    const add = (email: string) =>
+      asPerson('/api/admin/organizations/guild/members', {
+        method: 'POST',
+        ...json({ email, role: 'member' }),
+      })
+    const twins = await add('twin@example.org')
+    expect([twins.status, ((await twins.json()) as { error: string }).error]).toEqual([
+      409,
+      'AmbiguousEmail',
+    ])
+    // A deactivated account is no longer one to add.
+    await auth.people.setDeactivated('twin-2', new Date())
+    expect((await add('twin@example.org')).status).toBe(201)
+    const candidates = (await (
+      await asPerson('/api/admin/organizations/guild/candidates')
+    ).json()) as { candidates: { id: string }[] }
+    const ids = candidates.candidates.map((c) => c.id)
+    expect(ids).not.toContain('twin-1')
+    expect(ids).not.toContain('twin-2')
+    expect(ids).not.toContain('local')
   })
 
   test("an API key for agents administers nothing, even its person's organization", async () => {

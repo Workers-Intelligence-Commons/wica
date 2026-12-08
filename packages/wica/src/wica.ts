@@ -9,9 +9,14 @@ import { apiRoutes } from './api/routes.ts'
 import { wicaMcpRoutes } from './wica-mcp/routes.ts'
 import { type PeopleOptions, peopleRoutes } from './people.ts'
 import type { SyncLog } from './sync/port.ts'
+import { embedding } from './auth/embed.ts'
 import { sameOriginGuard } from './auth/origin.ts'
 import { hashToken } from './auth/tokens.ts'
-import { GUEST_FINGERPRINT_HEADER } from '@workers-intelligence-commons/wica-client/api'
+import {
+  type ApiError,
+  type EmbedView,
+  GUEST_FINGERPRINT_HEADER,
+} from '@workers-intelligence-commons/wica-client/api'
 import type { Authenticator, AuthStores } from './auth/port.ts'
 import { adminRoutes } from './admin/routes.ts'
 import type { AuthPages } from './auth/pages.ts'
@@ -115,6 +120,11 @@ export type WicaOptions = {
    * interface's development server.
    */
   readonly origins?: readonly string[]
+  /**
+   * The sites whose pages may hold Wica's guest chat (ADR 0029), as origins such as
+   * `https://example.org`; absent or empty, no other site may.
+   */
+  readonly embedOrigins?: readonly string[]
   /** Messages a guest may send per day, counted in UTC days; 20 when absent (ADR 0016). */
   readonly guestDailyMessages?: number
   /**
@@ -150,6 +160,7 @@ export function createWica({
   connectors,
   clientAddress,
   guestsApart,
+  embedOrigins = [],
 }: WicaOptions): Hono {
   const { routes, authenticator } = authentication({
     stores: ports.auth,
@@ -166,6 +177,9 @@ export function createWica({
         )
       : undefined
   const app = new Hono()
+  // Before the guard: a request it lets through from another site carries no cookie any more.
+  if (embedOrigins.length > 0) app.use(embedding(embedOrigins))
+  app
     .use(sameOriginGuard(origins ? { origins } : {}))
     .route('/health', healthRoutes(ports.health, now))
   if (machines) {
@@ -199,10 +213,16 @@ export function createWica({
       ...(passwords ? { passwords } : {}),
     }),
   )
+  const limit = guestDailyMessages ?? GUEST_DAILY_MESSAGES
+  // What a guest chat on another site learns before its first message (ADR 0029).
+  app.get('/auth/embed', (c) =>
+    embedOrigins.length === 0
+      ? c.json({ error: 'NotOffered' } satisfies ApiError, 404)
+      : c.json({ dailyMessages: limit } satisfies EmbedView),
+  )
   if (agents) {
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))
     const { log, sockets } = agents
-    const limit = guestDailyMessages ?? GUEST_DAILY_MESSAGES
     // Before `/api`, whose routes would answer first.
     app.route(
       '/api/connectors',

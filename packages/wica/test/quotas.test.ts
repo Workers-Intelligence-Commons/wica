@@ -53,6 +53,27 @@ describe('hierarchical caps', () => {
     await close()
   })
 
+  test('reads each node’s cap, limit and spending, even once it has no room left', async () => {
+    const { quotas, close } = await open()
+    await quotas.setCap(acme, { kind: 'amount', amount: 100 })
+    await quotas.setCap(ada, { kind: 'share', share: 0.25 })
+    await quotas.record(ada, 30, now)
+    expect(await quotas.spending([acme, ada, bob, []], now)).toEqual({
+      ok: true,
+      value: [
+        { path: acme, cap: { kind: 'amount', amount: 100 }, limit: 100, used: 30 },
+        { path: ada, cap: { kind: 'share', share: 0.25 }, limit: 25, used: 30 },
+        { path: bob, cap: null, limit: 100, used: 0 },
+        { path: [], cap: null, limit: null, used: 30 },
+      ],
+    })
+    // Another period starts with nothing spent.
+    const later = await quotas.spending([ada], new Date('2026-12-08T10:00:00Z'))
+    expect(later.ok && later.value[0]?.used).toBe(0)
+    expect(await tag(quotas.spending([['a/b']], now))).toBe('InvalidPath')
+    await close()
+  })
+
   test('an agent’s usage counts at its person, its organization and the instance', async () => {
     const { quotas, close } = await open()
     await quotas.setCap([], { kind: 'amount', amount: 10 })

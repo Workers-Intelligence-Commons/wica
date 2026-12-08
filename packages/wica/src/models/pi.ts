@@ -15,6 +15,7 @@ import type {
   ModelAccessLevel,
   ModelProviderView,
   ModelView,
+  ProviderSettingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { OAuthMaterial, SecretMaterial } from '../secrets/port.ts'
 
@@ -167,6 +168,19 @@ const isHttpsUrl = (value: string): boolean => {
 }
 
 /**
+ * A provider setting a key may carry: the form its value must have, and how the window that asks
+ * for it names it. An alias, which pi-ai reads in place of another name, is accepted and not
+ * asked for.
+ */
+type Setting = {
+  readonly valid: (value: string) => boolean
+  readonly label: string
+  readonly required?: true
+  readonly secret?: true
+  readonly alias?: true
+}
+
+/**
  * The provider settings a key may carry, by provider: the names pi-ai reads for that provider,
  * each with the form its value must have. Every other name is refused: a profile, a file or a
  * container address would make the provider read the server's own credentials, and a free
@@ -174,32 +188,67 @@ const isHttpsUrl = (value: string): boolean => {
  * Azure deployment's, must be https, and on deployments that reach a private network it goes
  * through the `fetch` Wica gives model calls.
  */
-const SETTINGS: Readonly<Record<string, Readonly<Record<string, (value: string) => boolean>>>> = {
+const SETTINGS: Readonly<Record<string, Readonly<Record<string, Setting>>>> = {
   azure: {
-    AZURE_OPENAI_RESOURCE_NAME: (v) => IDENTIFIER.test(v),
-    AZURE_OPENAI_API_VERSION: (v) => IDENTIFIER.test(v),
-    AZURE_OPENAI_DEPLOYMENT_NAME_MAP: (v) => PAIRS.test(v),
-    AZURE_OPENAI_BASE_URL: isHttpsUrl,
+    AZURE_OPENAI_RESOURCE_NAME: { valid: (v) => IDENTIFIER.test(v), label: 'Azure resource name' },
+    AZURE_OPENAI_API_VERSION: { valid: (v) => IDENTIFIER.test(v), label: 'Azure API version' },
+    AZURE_OPENAI_DEPLOYMENT_NAME_MAP: {
+      valid: (v) => PAIRS.test(v),
+      label: 'Azure deployments, as model=deployment pairs separated by commas',
+    },
+    AZURE_OPENAI_BASE_URL: { valid: isHttpsUrl, label: 'Azure address, starting with https://' },
   },
   'amazon-bedrock': {
-    AWS_REGION: (v) => IDENTIFIER.test(v),
-    AWS_DEFAULT_REGION: (v) => IDENTIFIER.test(v),
-    AWS_ACCESS_KEY_ID: (v) => IDENTIFIER.test(v),
-    AWS_SECRET_ACCESS_KEY: (v) => WORD.test(v),
-    AWS_SESSION_TOKEN: (v) => WORD.test(v),
+    AWS_REGION: { valid: (v) => IDENTIFIER.test(v), label: 'AWS region', required: true },
+    AWS_DEFAULT_REGION: { valid: (v) => IDENTIFIER.test(v), label: 'AWS region', alias: true },
+    AWS_ACCESS_KEY_ID: { valid: (v) => IDENTIFIER.test(v), label: 'AWS access key ID' },
+    AWS_SECRET_ACCESS_KEY: {
+      valid: (v) => WORD.test(v),
+      label: 'AWS secret access key',
+      secret: true,
+    },
+    AWS_SESSION_TOKEN: { valid: (v) => WORD.test(v), label: 'AWS session token', secret: true },
   },
   'google-vertex': {
-    GOOGLE_CLOUD_PROJECT: (v) => IDENTIFIER.test(v),
-    GCLOUD_PROJECT: (v) => IDENTIFIER.test(v),
-    GOOGLE_CLOUD_LOCATION: (v) => IDENTIFIER.test(v),
+    GOOGLE_CLOUD_PROJECT: { valid: (v) => IDENTIFIER.test(v), label: 'Google Cloud project' },
+    GCLOUD_PROJECT: {
+      valid: (v) => IDENTIFIER.test(v),
+      label: 'Google Cloud project',
+      alias: true,
+    },
+    GOOGLE_CLOUD_LOCATION: { valid: (v) => IDENTIFIER.test(v), label: 'Google Cloud location' },
   },
   'cloudflare-ai-gateway': {
-    CLOUDFLARE_ACCOUNT_ID: (v) => IDENTIFIER.test(v),
-    CLOUDFLARE_GATEWAY_ID: (v) => IDENTIFIER.test(v),
+    CLOUDFLARE_ACCOUNT_ID: {
+      valid: (v) => IDENTIFIER.test(v),
+      label: 'Cloudflare account ID',
+      required: true,
+    },
+    CLOUDFLARE_GATEWAY_ID: {
+      valid: (v) => IDENTIFIER.test(v),
+      label: 'AI Gateway ID',
+      required: true,
+    },
   },
   'cloudflare-workers-ai': {
-    CLOUDFLARE_ACCOUNT_ID: (v) => IDENTIFIER.test(v),
+    CLOUDFLARE_ACCOUNT_ID: {
+      valid: (v) => IDENTIFIER.test(v),
+      label: 'Cloudflare account ID',
+      required: true,
+    },
   },
+}
+
+/** The values a key for the provider may carry besides itself, as a window asks for them. */
+export function providerSettings(providerId: string): ProviderSettingView[] {
+  return Object.entries(SETTINGS[providerId] ?? {})
+    .filter(([, setting]) => setting.alias !== true)
+    .map(([name, setting]) => ({
+      name,
+      label: setting.label,
+      required: setting.required === true,
+      secret: setting.secret === true,
+    }))
 }
 
 /**
@@ -212,8 +261,8 @@ export function refusedSetting(
 ): string | null {
   const allowed = SETTINGS[providerId] ?? {}
   for (const [name, value] of Object.entries(env)) {
-    const valid = Object.hasOwn(allowed, name) ? allowed[name] : undefined
-    if (!valid?.(value)) return name
+    const setting = Object.hasOwn(allowed, name) ? allowed[name] : undefined
+    if (!setting?.valid(value)) return name
   }
   return null
 }

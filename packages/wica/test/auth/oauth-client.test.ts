@@ -176,3 +176,70 @@ describe('OAuth client sign-in', () => {
     expect(person.ok && person.value?.name).toBe('Ada Lovelace')
   })
 })
+
+/** A company's OIDC provider whose ID tokens carry `claims`, and Ada signed in through it. */
+async function company(claims: Record<string, unknown>, scimMethod?: string) {
+  const provider = await fakeProvider({
+    issuer: 'https://idp.test',
+    clientId: 'client-1',
+    claims: () => claims,
+  })
+  const method = oidcSignIn({
+    id: 'corp',
+    label: 'Corp',
+    issuer: 'https://idp.test',
+    clientId: 'client-1',
+    orgsClaim: 'orgs',
+    rolesClaim: 'roles',
+    fetch: fetchFrom({ 'idp.test': provider }),
+  })
+  const t = await testWica(
+    scimMethod === undefined
+      ? [method]
+      : { kind: 'sign-in', methods: [method], scim: { token: 't', method: scimMethod } },
+  )
+  const browser = browserOf({ 'idp.test': provider, 'wica.test': t.fetch })
+  await redirectSignIn(browser, method, 'ada')
+  const personId = (await t.wica.personOf(browser)) ?? ''
+  const viewer = await t.orgs.viewer(personId)
+  const roles = viewer.ok ? Object.fromEntries(viewer.value.organizations) : {}
+  return { ...t, personId, roles }
+}
+
+describe('organizations and roles from OIDC claims (ADR 0030)', () => {
+  test('a sign-in joins the organizations its claims name, created when Wica does not know them', async () => {
+    const { roles, orgs } = await company({ orgs: ['Acme Labs', 'Initech'], roles: ['admin'] })
+    expect(roles).toEqual({ 'acme-labs': 'admin', initech: 'admin' })
+    const acme = await orgs.organization('acme-labs')
+    expect(acme.ok && acme.value?.name).toBe('Acme Labs')
+  })
+
+  test('each organization may carry its own roles, and a role Wica does not know gives member', async () => {
+    const { roles } = await company({
+      orgs: [
+        { name: 'Acme', roles: ['viewer', 'owner'] },
+        { name: 'Initech', roles: ['engineer'] },
+        { name: 'Umbrella' },
+      ],
+    })
+    expect(roles).toEqual({ acme: 'owner', initech: 'member', umbrella: 'member' })
+  })
+
+  test('SCIM decides the memberships of the directory it manages, so claims give none', async () => {
+    const { roles } = await company({ orgs: ['Acme'], roles: ['admin'] }, 'corp')
+    expect(roles).toEqual({})
+  })
+
+  test('the email a provider verified is kept, so an admin finds the person by it', async () => {
+    const verified = await company({ email: 'Ada@Acme.example', email_verified: true })
+    expect(await verified.stores.people.byEmail('ada@acme.example')).toEqual({
+      ok: true,
+      value: [verified.personId],
+    })
+    const unverified = await company({ email: 'ada@acme.example', email_verified: false })
+    expect(await unverified.stores.people.byEmail('ada@acme.example')).toEqual({
+      ok: true,
+      value: [],
+    })
+  })
+})

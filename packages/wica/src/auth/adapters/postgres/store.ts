@@ -141,6 +141,23 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
             .orderBy(asc(identities.linkedAt), asc(identities.provider)),
         ),
       ),
+    setEmail: (identity, email) =>
+      attempt(async () => {
+        await db
+          .update(identities)
+          .set({ email: email === null ? null : email.toLowerCase() })
+          .where(identityIs(identity))
+        return ok(undefined)
+      }),
+    byEmail: (email) =>
+      attempt(async () => {
+        const rows = await db
+          .selectDistinct({ personId: identities.personId })
+          .from(identities)
+          .where(eq(identities.email, email.toLowerCase()))
+          .orderBy(asc(identities.personId))
+        return ok(rows.map((row) => row.personId))
+      }),
     byProvider: (provider) =>
       attempt(async () =>
         ok(

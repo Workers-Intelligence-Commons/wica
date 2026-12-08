@@ -3,13 +3,22 @@ import {
   API_ERROR_STATUS,
   type ApiError,
   type ApiErrorTag,
+  type CandidateView,
+  type MemberView,
+  type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import type { Principal } from '../auth/port.ts'
+import type { Person, Principal } from '../auth/port.ts'
 import { type Action, asPerson, type Resource } from '../authz/port.ts'
 import { type Member, type Organization, type OrgFailure, ROLES, type Role } from '../orgs/port.ts'
-import { type Cap, parseCap, type QuotaFailure, type QuotaPath } from '../quotas/port.ts'
+import {
+  type Cap,
+  parseCap,
+  type QuotaFailure,
+  type QuotaPath,
+  type Spending,
+} from '../quotas/port.ts'
 import { ok, type Result } from '../result.ts'
 import type { AdminOptions } from './port.ts'
 
@@ -26,11 +35,28 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
+const EMAIL_MAX = 320
+
+/** The first day of the month that holds `at`, in UTC: usage limits count by month (ADR 0028). */
+const monthOf = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
+
+const spendingView = (spending: Spending | undefined): SpendingView => ({
+  cap: spending?.cap ?? null,
+  limit: spending?.limit ?? null,
+  spent: spending?.used ?? 0,
+})
 
 const organizationView = (organization: Organization) => ({
   id: organization.id,
   name: organization.name,
   createdAt: organization.createdAt.toISOString(),
+})
+
+/** A member with the name of their account. */
+const memberView = (member: Member, accounts: ReadonlyMap<string, Person>): MemberView => ({
+  personId: member.personId,
+  name: accounts.get(member.personId)?.name ?? '',
+  role: member.role,
 })
 
 const INSTANCE: Resource = { kind: 'instance' }
@@ -60,6 +86,11 @@ const done = (c: Context, result: Result<unknown, OrgFailure>) =>
  */
 export function adminRoutes(options: AdminOptions): Hono<Env> {
   const { authenticator, authorization, orgs, quotas, now, people, sessions, passwords } = options
+  /** Every account, by id, for the names of members and limits. */
+  const everyone = async (): Promise<ReadonlyMap<string, Person> | null> => {
+    const listed = await people.list()
+    return listed.ok ? new Map(listed.value.map((person) => [person.id, person])) : null
+  }
   const app = new Hono<Env>()
 
   app.use(async (c, next) => {
@@ -141,7 +172,27 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     if (found.value === null) return refuse(c, 'UnknownOrganization')
     const members = await orgs.members(id)
     if (!members.ok) return failed(c, members.failure)
-    return c.json({ ...organizationView(found.value), members: members.value })
+    const accounts = await everyone()
+    if (accounts === null) return refuse(c, 'StorageUnavailable')
+    return c.json({
+      ...organizationView(found.value),
+      members: members.value.map((member) => memberView(member, accounts)),
+    })
+  })
+  // The accounts an organization's admins may add: everyone on this Wica not in it yet, by name.
+  app.get('/organizations/:org/candidates', async (c) => {
+    const id = c.req.param('org')
+    const refused = await deny(c, 'organization.administer', organization(id))
+    if (refused) return refused
+    const members = await orgs.members(id)
+    if (!members.ok) return failed(c, members.failure)
+    const listed = await people.list()
+    if (!listed.ok) return refuse(c, 'StorageUnavailable')
+    const inside = new Set(members.value.map((member) => member.personId))
+    const candidates: CandidateView[] = listed.value
+      .filter((person) => !inside.has(person.id) && person.deactivatedAt === null)
+      .map((person) => ({ id: person.id, name: person.name }))
+    return c.json({ candidates })
   })
 
   // Members and their roles.
@@ -172,6 +223,44 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     if (!isRole(role)) return refuse(c, 'InvalidRequest', `A role is one of ${ROLES.join(', ')}.`)
     return done(c, await orgs.setMember(id, { personId, role }))
   })
+  // Adds the person who signs in with an email address, as an organization's admins know them.
+  app.post('/organizations/:org/members', async (c) => {
+    const id = c.req.param('org')
+    const given = await body(c)
+    const email = isRecord(given) && typeof given.email === 'string' ? given.email.trim() : ''
+    const role = isRecord(given) ? given.role : undefined
+    const administer = await deny(c, 'organization.administer', organization(id))
+    if (administer) return administer
+    if (email === '' || email.length > EMAIL_MAX || !email.includes('@'))
+      return refuse(c, 'InvalidRequest', 'Give the email address the person signs in with.')
+    if (!isRole(role)) return refuse(c, 'InvalidRequest', `A role is one of ${ROLES.join(', ')}.`)
+    const found = await people.byEmail(email)
+    if (!found.ok) return refuse(c, 'StorageUnavailable')
+    const accounts = await everyone()
+    if (accounts === null) return refuse(c, 'StorageUnavailable')
+    const active = found.value.filter((personId) => accounts.get(personId)?.deactivatedAt === null)
+    const [personId, other] = active
+    if (personId === undefined) return refuse(c, 'UnknownPerson')
+    if (other !== undefined) return refuse(c, 'AmbiguousEmail')
+    const refused = await mayChange(c, id, personId, role)
+    if (refused) return refused
+    const set = await orgs.setMember(id, { personId, role })
+    if (!set.ok) return failed(c, set.failure)
+    return c.json(memberView({ personId, role }, accounts), 201)
+  })
+  // A member leaves on their own; the last owner stays until someone else owns it.
+  app.delete('/organizations/:org/membership', async (c) => {
+    const id = c.req.param('org')
+    const { principal } = c.var
+    if (principal.kind !== 'person') return refuse(c, 'Forbidden')
+    const refused = await deny(c, 'organization.see', organization(id))
+    if (refused) return refused
+    const members = await orgs.members(id)
+    if (!members.ok) return failed(c, members.failure)
+    if (!members.value.some((member) => member.personId === principal.personId))
+      return refuse(c, 'NotAMember')
+    return done(c, await orgs.removeMember(id, principal.personId))
+  })
   app.delete('/organizations/:org/members/:person', async (c) => {
     const id = c.req.param('org')
     const personId = c.req.param('person')
@@ -198,6 +287,56 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
   app.put('/people/:person/cap', async (c) => {
     const refused = await deny(c, 'instance.administer', INSTANCE)
     return refused ?? setCap(c, [`person:${c.req.param('person')}`])
+  })
+
+  // What each level may spend this month and spent so far (ADR 0005, 0028).
+  app.get('/instance/limits', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const listed = await people.list()
+    if (!listed.ok) return refuse(c, 'StorageUnavailable')
+    const at = now()
+    const read = await quotas.spending(
+      [[], ...listed.value.map((person) => [`person:${person.id}`])],
+      at,
+    )
+    if (!read.ok) return capRefusal(c, read.failure)
+    const [instance, ...each] = read.value
+    return c.json({
+      since: monthOf(at).toISOString(),
+      instance: spendingView(instance),
+      people: listed.value.map((person, i) => ({
+        personId: person.id,
+        name: person.name,
+        ...spendingView(each[i]),
+      })),
+    })
+  })
+  app.get('/organizations/:org/limits', async (c) => {
+    const id = c.req.param('org')
+    const refused = await deny(c, 'quota.set', organization(id))
+    if (refused) return refused
+    const members = await orgs.members(id)
+    if (!members.ok) return failed(c, members.failure)
+    const accounts = await everyone()
+    if (accounts === null) return refuse(c, 'StorageUnavailable')
+    const at = now()
+    const node = `organization:${id}`
+    const read = await quotas.spending(
+      [[node], ...members.value.map((member) => [node, `person:${member.personId}`])],
+      at,
+    )
+    if (!read.ok) return capRefusal(c, read.failure)
+    const [whole, ...each] = read.value
+    return c.json({
+      since: monthOf(at).toISOString(),
+      organization: spendingView(whole),
+      members: members.value.map((member, i) => ({
+        personId: member.personId,
+        name: accounts.get(member.personId)?.name ?? '',
+        ...spendingView(each[i]),
+      })),
+    })
   })
 
   // The instance's admins named through the API; the setting's first admins stay admins.
