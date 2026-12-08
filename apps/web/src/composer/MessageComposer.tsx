@@ -1,0 +1,131 @@
+// The one composer of Wica (ADR 0026): it writes a new conversation's first message, a reply, and
+// the edit of an earlier message, with the model and the reasoning level of that message.
+
+import type {
+  ModelProviderView,
+  ModelsView,
+  ReasoningLevel,
+} from '@workers-intelligence-commons/wica-client'
+import type { Resource } from '@workers-intelligence-commons/wica-react'
+import { Composer, Picker } from '@workers-intelligence-commons/components'
+import { useState } from 'react'
+import { keptLevel, LEVEL_NAMES, levelsOf, modelOf, modelOptions, UNAVAILABLE } from './choice.ts'
+import { ProviderLogo } from './ProviderLogo.tsx'
+
+/** What the person chose for the next message: `null` leaves it to the conversation. */
+export type Choice = {
+  readonly model: string | null
+  readonly reasoning: ReasoningLevel | null
+}
+
+export type ChoiceState = Choice & {
+  readonly setModel: (model: string) => void
+  readonly setReasoning: (level: ReasoningLevel | null) => void
+}
+
+/**
+ * The model and level of the next message, starting from `initial`, such as the conversation's
+ * model. A new model keeps the chosen level only if it takes it.
+ */
+export function useChoice(models: ModelsView | null, initial: Choice): ChoiceState {
+  const [choice, setChoice] = useState(initial)
+  return {
+    ...choice,
+    setModel: (model) =>
+      setChoice((before) => ({
+        model,
+        reasoning: keptLevel(before.reasoning, levelsOf(models, model)),
+      })),
+    setReasoning: (reasoning) => setChoice((before) => ({ ...before, reasoning })),
+  }
+}
+
+/** The choice as a message sends it: what the person left to the conversation is absent. */
+export const sentChoice = (choice: Choice) => ({
+  ...(choice.model === null ? {} : { model: choice.model }),
+  ...(choice.reasoning === null ? {} : { reasoning: choice.reasoning }),
+})
+
+export function MessageComposer(props: {
+  readonly models: Resource<ModelsView>
+  readonly choice: ChoiceState
+  readonly onSend: (text: string) => Promise<void>
+  readonly running?: boolean
+  readonly onStop?: () => void
+  /** For an edit: the text it starts from, and how to leave it. */
+  readonly defaultValue?: string
+  readonly onCancel?: () => void
+  readonly label?: string
+  readonly placeholder?: string
+  readonly sendLabel?: string
+}) {
+  const models = props.models.state === 'ready' ? props.models.value : null
+  return (
+    <Composer
+      label={props.label ?? 'Message'}
+      placeholder={props.placeholder}
+      defaultValue={props.defaultValue}
+      sendLabel={props.sendLabel}
+      running={props.running}
+      onStop={props.onStop}
+      onCancel={props.onCancel}
+      onSend={props.onSend}
+      tools={
+        <>
+          <ModelPicker models={models} choice={props.choice} />
+          <ReasoningPicker models={models} choice={props.choice} />
+        </>
+      }
+    />
+  )
+}
+
+function ModelPicker(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
+  const { models, choice } = props
+  const shown = models ? (choice.model ?? modelOf(models, null)?.id ?? models.default) : null
+  const options = models ? modelOptions(models, shown) : []
+  const providers = new Map<string, ModelProviderView>(
+    (models?.models ?? []).map((m) => [m.provider.name, m.provider]),
+  )
+  return (
+    <Picker
+      label="Model"
+      placement="above"
+      placeholder="Loading the models"
+      options={options}
+      value={shown}
+      onChange={choice.setModel}
+      disabled={models === null}
+      groupIcon={(group) => {
+        const provider = providers.get(group)
+        if (provider) return <ProviderLogo provider={provider} />
+        return group === UNAVAILABLE ? null : (
+          <ProviderLogo provider={{ id: group, name: group, logo: null }} />
+        )
+      }}
+    />
+  )
+}
+
+/** The level of the next message, among those its model takes; absent for a model that does not reason. */
+function ReasoningPicker(props: {
+  readonly models: ModelsView | null
+  readonly choice: ChoiceState
+}) {
+  const { choice } = props
+  const levels = levelsOf(props.models, choice.model)
+  if (levels.length === 0) return null
+  const options = [
+    { value: '', label: 'Default reasoning' },
+    ...levels.map((level) => ({ value: level, label: LEVEL_NAMES[level] })),
+  ]
+  return (
+    <Picker
+      label="Reasoning"
+      placement="above"
+      options={options}
+      value={choice.reasoning ?? ''}
+      onChange={(value) => choice.setReasoning(value === '' ? null : (value as ReasoningLevel))}
+    />
+  )
+}

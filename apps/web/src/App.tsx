@@ -10,13 +10,12 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native'
 import { describe } from './failures.ts'
 import { Link } from './Link.tsx'
 import { type Route, useRoute } from './navigation.ts'
-import { Agent } from './screens/Agent.tsx'
 import { Consent, Pair } from './screens/Approvals.tsx'
 import { Consents } from './screens/Consents.tsx'
+import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { Sidebar } from './screens/Sidebar.tsx'
 import { ResetPassword, SignIn } from './screens/SignIn.tsx'
-import { Thread } from './screens/Thread.tsx'
 import { Heading, P, Page, PageBody, Standalone, WicaMark } from './ui/kit.tsx'
 import { color } from './ui/theme.ts'
 import { WebView } from './ui/web.ts'
@@ -120,7 +119,7 @@ function Content(props: {
             </P>
             <P>
               For a small question that belongs to no agent,{' '}
-              <Link to={{ page: 'thread', threadId: null }}>
+              <Link to={{ page: 'conversation', conversationId: null }}>
                 start a conversation without agent
               </Link>
               .
@@ -129,9 +128,13 @@ function Content(props: {
         </Page>
       )
     case 'agent':
-      return <Agent key={route.agentId} agentId={route.agentId} />
-    case 'thread':
-      return <Thread key={route.threadId ?? 'new'} threadId={route.threadId} />
+      return <ConversationScreen key={route.agentId} conversationId={route.agentId} />
+    case 'conversation':
+      return route.conversationId === null ? (
+        <NewConversation key="new" />
+      ) : (
+        <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
+      )
     case 'settings':
       return <Settings section={route.section} name={props.name} onSignOut={props.onSignOut} />
     case 'pair':

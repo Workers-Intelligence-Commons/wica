@@ -7,12 +7,13 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start --web",
-    "build": "expo export --platform web && bun scripts/copy-fonts.ts",
+    "build": "expo export --platform web && bun scripts/copy-fonts.ts && bun scripts/copy-logos.ts",
     "demo": "bun test/e2e/wica.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.18",
+    "@lobehub/icons-static-svg": "1.101.0",
     "@workers-intelligence-commons/components": "workspace:*",
     "@workers-intelligence-commons/question-tools": "workspace:*",
     "@workers-intelligence-commons/tokens": "workspace:*",

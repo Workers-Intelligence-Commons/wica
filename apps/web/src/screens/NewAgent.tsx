@@ -17,7 +17,7 @@ export function NewAgent(props: {
   readonly onClose: () => void
   readonly onCreated: (agentId: string) => void
   /** The conversation without agent the agent goes on from; absent, the agent starts empty. */
-  readonly fromThread?: string
+  readonly fromConversation?: string
   readonly defaultName?: string
 }) {
   const client = useWicaClient()
@@ -33,9 +33,9 @@ export function NewAgent(props: {
       ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
     }
     const made: ClientResult<AgentView> =
-      props.fromThread === undefined
+      props.fromConversation === undefined
         ? client.createAgent(body)
-        : client.giveAgent(props.fromThread, body)
+        : client.giveAgent(props.fromConversation, body)
     setBusy(true)
     setFailure(null)
     const result = await made
@@ -48,12 +48,12 @@ export function NewAgent(props: {
 
   return (
     <Dialog
-      title={props.fromThread === undefined ? 'New agent' : 'Give this conversation an agent'}
+      title={props.fromConversation === undefined ? 'New agent' : 'Give this conversation an agent'}
       open={props.open}
       onClose={props.onClose}
     >
       <Stack>
-        {props.fromThread === undefined ? null : (
+        {props.fromConversation === undefined ? null : (
           <P>The agent starts with what was said here, and this conversation stays as it is.</P>
         )}
         <TextInput
@@ -74,7 +74,7 @@ export function NewAgent(props: {
         <Failure>{failure}</Failure>
         <Row>
           <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void create()}>
-            {props.fromThread === undefined ? 'Make the agent' : 'Give it an agent'}
+            {props.fromConversation === undefined ? 'Make the agent' : 'Give it an agent'}
           </Button>
         </Row>
       </Stack>

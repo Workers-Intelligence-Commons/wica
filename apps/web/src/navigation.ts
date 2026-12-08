@@ -22,8 +22,8 @@ export type Route =
   /** The choice of a new password, with the token of the link Wica emailed. */
   | { readonly page: 'reset-password'; readonly token: string }
   | { readonly page: 'agent'; readonly agentId: string }
-  /** A conversation without agent: a new one, or the one named. */
-  | { readonly page: 'thread'; readonly threadId: string | null }
+  /** A conversation, with an agent or none: a new one, or the one named (ADR 0023). */
+  | { readonly page: 'conversation'; readonly conversationId: string | null }
   | { readonly page: 'settings'; readonly section: SettingsSection }
   /** The approval of a machine's pairing, with the code the machine shows. */
   | { readonly page: 'pair'; readonly code: string }
@@ -51,8 +51,8 @@ export function parseRoute(pathname: string, search: string): Route {
       : { page: 'reset-password', token }
   }
   if (first === 'a' && second !== undefined) return { page: 'agent', agentId: second }
-  if (first === 'thread' && second === undefined) return { page: 'thread', threadId: null }
-  if (first === 't' && second !== undefined) return { page: 'thread', threadId: second }
+  if (first === 'new' && second === undefined) return { page: 'conversation', conversationId: null }
+  if (first === 'c' && second !== undefined) return { page: 'conversation', conversationId: second }
   if (first === 'settings') {
     if (second === undefined) return { page: 'settings', section: 'account' }
     if (isSection(second)) return { page: 'settings', section: second }
@@ -77,8 +77,8 @@ export function pathOf(route: Route): string {
       return `/reset-password?token=${segment(route.token)}`
     case 'agent':
       return `/a/${segment(route.agentId)}`
-    case 'thread':
-      return route.threadId === null ? '/thread' : `/t/${segment(route.threadId)}`
+    case 'conversation':
+      return route.conversationId === null ? '/new' : `/c/${segment(route.conversationId)}`
     case 'settings':
       return `/settings/${route.section}`
     case 'pair':
