@@ -6,6 +6,7 @@ import {
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
+import { MODEL_CALL_META } from '@workers-intelligence-commons/wica-client/api'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { memoryBlock } from '../../src/agents/compaction.ts'
 import { agentsRoutes } from '../../src/agents/routes.ts'
@@ -70,6 +71,19 @@ describe('an agent', () => {
     const index = value(await fx.log.snapshot(indexStream('ada')))
     expect(index.entries.map((e) => e.key)).toEqual([`agent:${agent.id}`])
     expect(value(await fx.store.queued(agent.id))).toEqual([])
+    await fx.close()
+  })
+
+  test('writes on its reply the model it called and how long the call took', async () => {
+    const fx = await agentsFixture({ script: () => reply('Hello Ada.') })
+    const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
+    value(await fx.agents.send('ada', agent.id, say('Hello')))
+    await fx.settle()
+    const items = await fx.items(agent.id)
+    expect(items.find((i) => i.kind === 'text')?.meta).toEqual({
+      [MODEL_CALL_META]: { model: null, durationMs: 0 },
+    })
+    expect(items.find((i) => i.kind === 'message')?.meta).not.toHaveProperty(MODEL_CALL_META)
     await fx.close()
   })
 

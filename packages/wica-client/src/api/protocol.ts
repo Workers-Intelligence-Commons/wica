@@ -920,6 +920,22 @@ export type IndexAgent = {
   readonly deletedAt?: string | null
 }
 
+/** The key of the item metadata in which Wica records what it measured of a model call. */
+export const MODEL_CALL_META = 'call'
+
+/**
+ * What Wica measured of one model call, on the item of the response that carries the call's
+ * usage, under `MODEL_CALL_META`. The times count from Wica's last write before the call.
+ */
+export type ModelCallMeta = {
+  /** The model the call named, `<provider>/<model>`; `null` for the instance's default model. */
+  readonly model: string | null
+  /** Milliseconds until the first text the model wrote; absent when it wrote none as it went. */
+  readonly firstTextMs?: number
+  /** Milliseconds until the response was written. */
+  readonly durationMs: number
+}
+
 /** The key prefix of agents in an index stream. */
 export const INDEX_AGENT_PREFIX = 'agent:'
 

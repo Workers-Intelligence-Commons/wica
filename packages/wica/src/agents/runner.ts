@@ -15,6 +15,7 @@ import {
   type SendFailure,
 } from '@workers-intelligence-commons/harness'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
+import { MODEL_CALL_META, type ModelCallMeta } from '@workers-intelligence-commons/wica-client/api'
 import { Effect, Stream } from 'effect'
 import type { QuotaPath, Quotas } from '../quotas/port.ts'
 import { quotaPath } from '../quotas/port.ts'
@@ -104,16 +105,62 @@ type StepResult =
   | { readonly kind: 'failed'; readonly failure: SendFailure }
   | { readonly kind: 'aborted' }
 
-/** A journal whose first write of a call carries the wake-up's source on the input's item. */
-function journalFor(base: PromiseJournal, input: Input, wake: Wake | undefined): PromiseJournal {
+/** The times of a step's model call, which its journal writes on the call's response. */
+type CallClock = {
+  /** Records the first text the model wrote since the last write. */
+  readonly text: () => void
+  /** The items, with what was measured on the item that carries a model call's usage. */
+  readonly stamp: (items: readonly Item[]) => Item[]
+}
+
+/**
+ * Measures each model call of a step from Wica's last write before it, after which the harness
+ * goes on to the model, until the write of its response.
+ */
+function callClock(model: string | null, now: () => Date): CallClock {
+  let since = now().getTime()
+  let firstText: number | undefined
+  return {
+    text: () => {
+      firstText ??= now().getTime() - since
+    },
+    stamp: (items) => {
+      const at = now().getTime()
+      const measured: ModelCallMeta = {
+        model,
+        ...(firstText === undefined ? {} : { firstTextMs: firstText }),
+        durationMs: at - since,
+      }
+      since = at
+      firstText = undefined
+      return items.map((item) =>
+        'usage' in item && item.usage !== undefined
+          ? ({ ...item, meta: { ...item.meta, [MODEL_CALL_META]: measured } } as Item)
+          : item,
+      )
+    },
+  }
+}
+
+/**
+ * A journal whose first write of a call carries the wake-up's source on the input's item, and
+ * whose write of a model's response carries what was measured of the call.
+ */
+function journalFor(
+  base: PromiseJournal,
+  input: Input,
+  wake: Wake | undefined,
+  clock: CallClock,
+): PromiseJournal {
   let first = wake !== undefined
   return {
     read: (id) => base.read(id),
     setMeta: (id, itemId, meta) => base.setMeta(id, itemId, meta),
     append: (id, expectedLast, items) => {
-      if (!first || wake === undefined) return base.append(id, expectedLast, items)
+      const stamped = clock.stamp(items)
+      if (!first || wake === undefined) return base.append(id, expectedLast, stamped)
       first = false
-      return base.append(id, expectedLast, withWakeSource(items, input, wake))
+      return base.append(id, expectedLast, withWakeSource(stamped, input, wake))
     },
   }
 }
@@ -145,7 +192,8 @@ export function createRunner(deps: RunnerDeps): Runner {
     input: Input,
     wake: Wake | undefined,
   ): Promise<StepResult> {
-    const harness = await deps.harness(agent, journalFor(deps.journal, input, wake))
+    const clock = callClock(agent.model, deps.now)
+    const harness = await deps.harness(agent, journalFor(deps.journal, input, wake, clock))
     const controller = new AbortController()
     running.set(agent.id, controller)
     const stream = deps.streamOf(agent.id)
@@ -175,6 +223,7 @@ export function createRunner(deps: RunnerDeps): Runner {
             }
             break
           case 'text_delta':
+            clock.text()
             channel ??= `after:${last?.id ?? 'start'}`
             await deps.live?.live(stream, channel, offset, event.text)
             offset += event.text.length

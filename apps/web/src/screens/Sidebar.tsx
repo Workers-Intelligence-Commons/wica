@@ -77,7 +77,7 @@ export function Sidebar(props: {
           <ConversationList label="Your agents">{rows(agents, 0).map(item)}</ConversationList>
         )}
       </View>
-      <Link button="quiet" to={{ page: 'thread', threadId: null }}>
+      <Link button="quiet" to={{ page: 'conversation', conversationId: null }}>
         Ask a quick question
       </Link>
       <WebView role="contentinfo" style={styles.foot}>

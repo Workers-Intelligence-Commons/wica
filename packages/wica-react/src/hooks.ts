@@ -165,17 +165,21 @@ export function useConversations(): ConversationsState {
 
 /**
  * Edits an earlier message of the person in a conversation: the action answers the branch Wica
- * made, which holds the edited message and runs.
+ * made, which holds the edited message and runs, answered by the model chosen in the composer.
  */
 export function useEdit(
   conversationId: string,
-): ActionState<ConversationView, [itemId: string, text: string, reasoning?: ReasoningLevel]> {
+): ActionState<
+  ConversationView,
+  [itemId: string, text: string, model?: string, reasoning?: ReasoningLevel]
+> {
   const client = useWicaClient()
   const edit = useCallback(
-    (itemId: string, text: string, reasoning?: ReasoningLevel) =>
+    (itemId: string, text: string, model?: string, reasoning?: ReasoningLevel) =>
       client.edit(conversationId, {
         itemId,
         parts: [{ type: 'text', text }],
+        ...(model === undefined ? {} : { model }),
         ...(reasoning === undefined ? {} : { reasoning }),
       }),
     [client, conversationId],

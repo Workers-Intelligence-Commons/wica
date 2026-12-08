@@ -76,7 +76,9 @@ export async function startDemoWica(mode: DemoMode, port = 0) {
     authorization: ports.authorization,
     storage: sqliteAgentsStorage(db),
     wake,
-    model: () => demoModel(),
+    // A model the person chose in the composer, such as one of the Test provider, answers;
+    // otherwise the demonstration model, which also shows a server's form.
+    model: (agent) => (agent.model === null ? demoModel() : models.modelOf(agent)),
     toolSources: () => [demoTools],
     channels: [],
     quotas: {

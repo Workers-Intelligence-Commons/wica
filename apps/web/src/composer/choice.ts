@@ -1,0 +1,70 @@
+// The model and reasoning level of the next message, as the composer offers them (ADR 0022): the
+// models the person's access reaches, grouped by provider, and the levels the chosen model takes.
+
+import type {
+  ModelsView,
+  ModelView,
+  ReasoningLevel,
+} from '@workers-intelligence-commons/wica-client'
+
+/** A model as the Picker lists it: `group` is its provider's name. */
+export type ModelOption = {
+  readonly value: string
+  readonly label: string
+  readonly group: string
+  readonly slug: string
+}
+
+/** The group of a model the person's access no longer reaches. */
+export const UNAVAILABLE = 'Unavailable'
+
+/**
+ * The models to choose from, each under its provider. A `chosen` model that the list no longer
+ * holds comes first, under its identifier, so the composer still says what the conversation used.
+ */
+export function modelOptions(models: ModelsView, chosen: string | null): ModelOption[] {
+  const options = models.models.map((m) => ({
+    value: m.id,
+    label: m.name,
+    group: m.provider.name,
+    slug: m.id,
+  }))
+  if (chosen !== null && !models.models.some((m) => m.id === chosen))
+    options.unshift({ value: chosen, label: chosen, group: UNAVAILABLE, slug: chosen })
+  return options
+}
+
+/** The model a conversation answers with: the one it names, otherwise the default. */
+export const modelOf = (models: ModelsView, model: string | null): ModelView | undefined =>
+  models.models.find((m) => m.id === (model ?? models.default))
+
+/** The name the person reads for a model, its identifier when the list does not hold it. */
+export const modelName = (models: ModelsView | null, model: string | null): string => {
+  const found = models ? modelOf(models, model) : undefined
+  return found?.name ?? model ?? 'the default model'
+}
+
+export const LEVEL_NAMES: Record<ReasoningLevel, string> = {
+  off: 'No reasoning',
+  minimal: 'Minimal reasoning',
+  low: 'Low reasoning',
+  medium: 'Medium reasoning',
+  high: 'High reasoning',
+  xhigh: 'Extra high reasoning',
+  max: 'Maximum reasoning',
+}
+
+/** The levels the model takes, weakest first; none for a model that does not reason. */
+export const levelsOf = (
+  models: ModelsView | null,
+  model: string | null,
+): readonly ReasoningLevel[] => (models ? (modelOf(models, model)?.reasoningLevels ?? []) : [])
+
+/**
+ * The level kept for the next message once the model changes: the chosen one if the model takes
+ * it, otherwise the provider's own choice.
+ */
+export const keptLevel = (
+  level: ReasoningLevel | null,
+  levels: readonly ReasoningLevel[],
+): ReasoningLevel | null => (level !== null && levels.includes(level) ? level : null)

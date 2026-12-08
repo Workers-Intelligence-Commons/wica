@@ -1,30 +1,46 @@
-// A conversation, of an agent or without one: its journal kept current, the text the model
-// writes as it writes it, the calls that wait for the person, and the composer.
+// A conversation, of an agent or without one (ADR 0023): its journal kept current, the text the
+// model writes as it writes it, the calls that wait for the person, the line under each reply, and
+// the composer. Editing an earlier message or answering again makes a branch, which opens.
 
-import type { AskUserAnswer, Part } from '@workers-intelligence-commons/wica-client'
+import type {
+  AskUserAnswer,
+  ConversationView,
+  ModelsView,
+  Part,
+} from '@workers-intelligence-commons/wica-client'
 import {
+  type Resource,
   useAction,
   useConversation,
-  useWicaClient,
+  useEdit,
+  useRegenerate,
   useSend,
+  useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import {
   Button,
-  Composer,
   Message,
   MessageList,
   Skeleton,
   Status,
   ToolCall,
 } from '@workers-intelligence-commons/components'
-import { useMemo, useRef } from 'react'
+import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { Image, StyleSheet, View } from 'react-native'
+import {
+  type Choice,
+  MessageComposer,
+  sentChoice,
+  useChoice,
+} from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
 import { OutLink } from '../Link.tsx'
-import { Empty, Failure, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
+import { navigate } from '../navigation.ts'
+import { Aside, Empty, Failure, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
 import { AskUser, Approval, type ServerAnswers, ServerQuestionSheet } from './Question.tsx'
+import { callDetails, replyCalls } from './stats.ts'
 import { conversationView, type Entry } from './view.ts'
 
 /** What the person reads while the conversation is not current. */
@@ -34,25 +50,37 @@ const STREAM_STATUS = {
   forbidden: 'you may not read this conversation',
 } as const
 
+/** Opens the branch an edit or a new answer made. */
+const openBranch = (branch: ConversationView) =>
+  navigate({ page: 'conversation', conversationId: branch.id })
+
 export function Conversation(props: {
-  readonly agentId: string
-  /** Whether the agent was stopped by its person, and takes no input until resumed. */
+  readonly conversation: ConversationView
+  readonly models: Resource<ModelsView>
+  /** Whether the conversation was stopped by its person, and takes no input until started again. */
   readonly stopped?: boolean
   readonly onRestart?: () => Promise<unknown>
 }) {
-  const { agentId } = props
+  const id = props.conversation.id
   const client = useWicaClient()
-  const conversation = useConversation(agentId)
-  const send = useSend(agentId)
+  const conversation = useConversation(id)
+  const send = useSend(id)
+  const edit = useEdit(id)
+  const regenerate = useRegenerate(id)
   const decide = useAction(client.decide)
   const answer = useAction(client.answer)
   const answerTool = useAction(client.answerTool)
   const interrupt = useAction(client.interrupt)
   const resume = useAction(client.resume)
+  const models = props.models.state === 'ready' ? props.models.value : null
+  const choice = useChoice(models, { model: props.conversation.model, reasoning: null })
+  /** The person's message being edited, by its item. */
+  const [editing, setEditing] = useState<string | null>(null)
   const view = useMemo(
     () => conversationView(conversation.items, conversation.live),
     [conversation.items, conversation.live],
   )
+  const calls = useMemo(() => replyCalls(conversation.items), [conversation.items])
 
   // Only the entries that appear while the page is open arrive pasted.
   const initial = useRef<Set<string> | null>(null)
@@ -62,6 +90,8 @@ export function Conversation(props: {
 
   const failure =
     send.failure ??
+    edit.failure ??
+    regenerate.failure ??
     decide.failure ??
     answer.failure ??
     answerTool.failure ??
@@ -69,6 +99,20 @@ export function Conversation(props: {
     resume.failure
 
   if (conversation.isLoading) return <Skeleton lines={8} label="Loading the conversation" />
+
+  const answerAgain = async (itemId: string) => {
+    const made = await regenerate.run(
+      itemId,
+      choice.model ?? undefined,
+      choice.reasoning ?? undefined,
+    )
+    if (made.ok) openBranch(made.value)
+  }
+
+  const details = (entry: Entry) => {
+    const call = calls.get(entry.key)
+    return call ? callDetails(call, models).join(' · ') : undefined
+  }
 
   return (
     <View style={styles.conversation}>
@@ -84,16 +128,50 @@ export function Conversation(props: {
         {view.entries.length === 0 ? (
           <Empty>Nothing yet. Write the first message below.</Empty>
         ) : null}
-        {view.entries.map((entry) => (
-          <EntryView
-            key={entry.key}
-            entry={entry}
-            entering={entering(entry)}
-            onDecide={(callId, decision) => decide.run(agentId, { callId, decision })}
-            onAnswer={(callId, given) => answer.run(agentId, { callId, answer: given })}
-            onAnswerTool={(callId, given) => answerTool.run(agentId, { callId, answer: given })}
-          />
-        ))}
+        {view.entries.map((entry) =>
+          entry.type === 'person' && editing === entry.key ? (
+            <EditMessage
+              key={entry.key}
+              text={entry.text}
+              models={props.models}
+              initial={choice}
+              onCancel={() => setEditing(null)}
+              onSend={async (text, chosen) => {
+                const { model, reasoning } = sentChoice(chosen)
+                const made = await edit.run(entry.key, text, model, reasoning)
+                if (!made.ok) throw new Error(describe(made.failure))
+                setEditing(null)
+                openBranch(made.value)
+              }}
+            />
+          ) : (
+            <EntryView
+              key={entry.key}
+              entry={entry}
+              entering={entering(entry)}
+              details={details(entry)}
+              actions={
+                entry.type === 'person' && entry.files.length === 0 ? (
+                  <Button variant="quiet" onClick={() => setEditing(entry.key)}>
+                    Edit
+                  </Button>
+                ) : (entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
+                  entry.type === 'failure' ? (
+                  <Button
+                    variant="quiet"
+                    disabled={regenerate.pending > 0}
+                    onClick={() => void answerAgain(entry.key)}
+                  >
+                    Answer again
+                  </Button>
+                ) : null
+              }
+              onDecide={(callId, decision) => decide.run(id, { callId, decision })}
+              onAnswer={(callId, given) => answer.run(id, { callId, answer: given })}
+              onAnswerTool={(callId, given) => answerTool.run(id, { callId, answer: given })}
+            />
+          ),
+        )}
       </MessageList>
       <Failure>{failure ? describe(failure) : null}</Failure>
       {props.stopped ? (
@@ -112,19 +190,21 @@ export function Conversation(props: {
           {view.resumable ? (
             <WebView role="status">
               <Row>
-                <P>The model failed. The agent goes on when you resume it.</P>
-                <Button disabled={resume.pending > 0} onClick={() => void resume.run(agentId)}>
+                <P>The model failed. The conversation goes on when you resume it.</P>
+                <Button disabled={resume.pending > 0} onClick={() => void resume.run(id)}>
                   Resume
                 </Button>
               </Row>
             </WebView>
           ) : null}
-          <Composer
-            label="Message"
+          <MessageComposer
+            models={props.models}
+            choice={choice}
             running={view.working}
-            onStop={() => void interrupt.run(agentId)}
+            onStop={() => void interrupt.run(id)}
             onSend={async (text) => {
-              const sent = await send.run(text)
+              const { model, reasoning } = sentChoice(choice)
+              const sent = await send.run(text, reasoning, model)
               // The composer keeps the text when the promise rejects.
               if (!sent.ok) throw new Error(describe(sent.failure))
             }}
@@ -135,9 +215,42 @@ export function Conversation(props: {
   )
 }
 
+/** The composer in place of a message of the person, whose edit starts a branch. */
+function EditMessage(props: {
+  readonly text: string
+  readonly models: Resource<ModelsView>
+  readonly initial: Choice
+  readonly onCancel: () => void
+  readonly onSend: (text: string, choice: Choice) => Promise<void>
+}) {
+  const models = props.models.state === 'ready' ? props.models.value : null
+  const choice = useChoice(models, {
+    model: props.initial.model,
+    reasoning: props.initial.reasoning,
+  })
+  return (
+    <Stack gap={space[2]}>
+      <Aside>
+        Your edit starts a new conversation from this message, which opens. This one stays as it is.
+      </Aside>
+      <MessageComposer
+        label="Edited message"
+        models={props.models}
+        choice={choice}
+        defaultValue={props.text}
+        sendLabel="Send the edit"
+        onCancel={props.onCancel}
+        onSend={(text) => props.onSend(text, choice)}
+      />
+    </Stack>
+  )
+}
+
 function EntryView(props: {
   readonly entry: Entry
   readonly entering: boolean
+  readonly details: string | undefined
+  readonly actions: ReactNode
   readonly onDecide: (
     callId: string,
     decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
@@ -145,11 +258,11 @@ function EntryView(props: {
   readonly onAnswer: (callId: string, answer: AskUserAnswer) => Promise<unknown>
   readonly onAnswerTool: (callId: string, answers: ServerAnswers) => Promise<unknown>
 }) {
-  const { entry, entering } = props
+  const { entry, entering, actions, details } = props
   switch (entry.type) {
     case 'person':
       return (
-        <Message from="user" entering={entering}>
+        <Message from="user" entering={entering} actions={actions}>
           <Parts parts={entry.files} />
           <Paragraphs text={entry.text} />
         </Message>
@@ -162,7 +275,13 @@ function EntryView(props: {
       )
     case 'assistant':
       return (
-        <Message from="assistant" streaming={entry.streaming} entering={entering}>
+        <Message
+          from="assistant"
+          streaming={entry.streaming}
+          entering={entering}
+          actions={actions}
+          details={details}
+        >
           <Paragraphs text={entry.text} />
         </Message>
       )
@@ -196,7 +315,7 @@ function EntryView(props: {
       )
     case 'failure':
       return (
-        <Message from="assistant" end="failed" entering={entering}>
+        <Message from="assistant" end="failed" entering={entering} actions={actions}>
           <Paragraphs text={entry.text} />
         </Message>
       )

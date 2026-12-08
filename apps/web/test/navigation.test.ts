@@ -26,13 +26,13 @@ test('every page reads back from its address', () => {
   const routes: Route[] = [
     { page: 'home' },
     { page: 'sign-in', error: null },
-    { page: 'thread', threadId: null },
+    { page: 'conversation', conversationId: null },
     ...SETTINGS_SECTIONS.map((section) => ({ page: 'settings' as const, section })),
   ]
   for (const id of identifiers())
     routes.push(
       { page: 'agent', agentId: id },
-      { page: 'thread', threadId: id },
+      { page: 'conversation', conversationId: id },
       { page: 'pair', code: id },
       { page: 'consent', requestId: id },
       { page: 'sign-in', error: id },
@@ -66,6 +66,6 @@ test('the pages Wica names are the ones it sends a browser to', () => {
 })
 
 test('an address of no page is not found', () => {
-  for (const path of ['/a', '/a/b/c', '/settings/nothing', '/agents/x', '/t'])
+  for (const path of ['/a', '/a/b/c', '/settings/nothing', '/agents/x', '/c', '/new/x'])
     expect(read(path)).toEqual({ page: 'not-found' })
 })
