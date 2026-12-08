@@ -72,6 +72,23 @@ describe('a guest', () => {
     await wica.settle()
   })
 
+  test("a guest's message forgets the counts of the days before", async () => {
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+    const { guests } = wica.ports.auth
+    expect(await guests.count(['earlier'], yesterday, 1)).toEqual({ ok: true, value: true })
+    expect(await guests.count(['earlier'], yesterday, 1)).toEqual({ ok: true, value: false })
+    const asGuest = await newGuest({ 'x-wica-fingerprint': 'another browser' })
+    const started = await asGuest('/api/conversations', { method: 'POST', ...json({}) })
+    const thread = (await started.json()) as { id: string }
+    const sent = await asGuest(`/api/conversations/${thread.id}/messages`, {
+      method: 'POST',
+      ...json({ parts: [{ type: 'text', text: 'Hello' }] }),
+    })
+    expect(sent.status).toBe(204)
+    expect(await guests.count(['earlier'], yesterday, 1)).toEqual({ ok: true, value: true })
+    await wica.settle()
+  })
+
   test('gets no more messages from a new guest key in the same browser', async () => {
     const browser = { 'x-wica-fingerprint': 'browser-1' }
     const sendAs = async (asGuest: Awaited<ReturnType<typeof newGuest>>) => {

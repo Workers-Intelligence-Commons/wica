@@ -389,9 +389,16 @@ export function createWicaClient(options: WicaClientOptions) {
     children: (agentId: string) => call<{ agents: AgentView[] }>('GET', apiPaths.children(agentId)),
 
     // Conversations, with an agent or none (ADR 0023)
-    /** Starts a conversation without agent; the first message follows through `send`. */
-    startConversation: (title: string) =>
-      call<ConversationView>('POST', apiPaths.conversations(), { title }),
+    /**
+     * Starts a conversation without agent; the first message follows through `send`. Without a
+     * title, the conversation takes one from its first message.
+     */
+    startConversation: (title?: string) =>
+      call<ConversationView>(
+        'POST',
+        apiPaths.conversations(),
+        title === undefined ? {} : { title },
+      ),
     /** The person's conversations without agent whose title holds every word of `query`. */
     searchConversations: (query: string) =>
       call<{ conversations: ConversationView[] }>(

@@ -647,7 +647,8 @@ export type TimerBody = {
 }
 
 /** A new conversation without agent. */
-export type NewConversationBody = { readonly title: string }
+/** A new conversation without agent; with no title, it takes one from its first message. */
+export type NewConversationBody = { readonly title?: string }
 
 /** What can change on a conversation. */
 export type ConversationPatchBody = { readonly title?: string; readonly stopped?: boolean }

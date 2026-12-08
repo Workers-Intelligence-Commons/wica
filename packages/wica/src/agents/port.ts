@@ -545,7 +545,10 @@ export interface Agents {
     stopped: boolean,
   ): Promise<Result<Conversation, AgentFailure>>
 
-  /** Starts a conversation without agent; the person's first message follows through `send`. */
+  /**
+   * Starts a conversation without agent; the person's first message follows through `send`. With
+   * an empty title, the conversation takes its title from its first message.
+   */
   startConversation(personId: string, title: string): Promise<Result<Conversation, AgentFailure>>
   /**
    * Gives every conversation without agent of a guest to the person, once the guest signed in;

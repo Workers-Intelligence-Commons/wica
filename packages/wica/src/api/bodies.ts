@@ -284,8 +284,12 @@ export function readRules(body: unknown): readonly PermissionRule[] | null {
   return valid ? (body.rules as PermissionRule[]) : null
 }
 
-export function readTitle(body: unknown): string | null {
-  return isRecord(body) && isName(body.title) ? body.title.trim() : null
+/** A new conversation's title: empty when the body names none, so the first message gives it. */
+export function readNewConversation(body: unknown): string | null {
+  if (body === undefined || body === null) return ''
+  if (!isRecord(body)) return null
+  if (body.title === undefined) return ''
+  return isName(body.title) ? body.title.trim() : null
 }
 
 export function readMemory(body: unknown): string | null {

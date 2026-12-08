@@ -30,7 +30,7 @@ import {
   readSecretValue,
   readSend,
   readTimer,
-  readTitle,
+  readNewConversation,
   readToolAnswer,
   readWakeLimit,
 } from './bodies.ts'
@@ -239,7 +239,7 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
   app.post('/conversations', async (c) => {
     const refused = await deny(c, 'conversation.start', self(c))
     if (refused) return refused
-    const title = readTitle(await body(c))
+    const title = readNewConversation(await body(c))
     if (title === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.startConversation(c.var.person, title), conversationView, 201)
   })

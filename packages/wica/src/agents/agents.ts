@@ -4,6 +4,7 @@
 import type {
   Item,
   ModelPort,
+  Part,
   PromiseJournal,
   ToolsPort,
 } from '@workers-intelligence-commons/harness'
@@ -106,6 +107,19 @@ const DAILY_CONFIRMATIONS = 5
 const storage = <A>(
   result: Result<A, { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }>,
 ) => result
+
+/** The longest title Wica takes from a first message. */
+const AUTO_TITLE_MAX = 60
+
+/** The title a first message gives: its text on one line, cut at `AUTO_TITLE_MAX`. */
+function titleOf(parts: readonly Part[]): string {
+  const text = parts
+    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return text.length > AUTO_TITLE_MAX ? `${text.slice(0, AUTO_TITLE_MAX - 1)}…` : text
+}
 
 export function createAgents(deps: AgentsDeps): Agents & {
   /** The runner, for the platform that drains queues itself, and for tests. */
@@ -429,6 +443,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async send(personId, agentId, parts, options) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
+      // A conversation started with no title takes it from its first message, before the message
+      // goes in, so a failure leaves nothing sent.
+      const title = agent.value.title === '' ? titleOf(parts) : ''
+      if (title !== '') {
+        const titled = await store.updateConversation(agentId, { title })
+        if (!titled.ok) return titled
+      }
       return wakeAgent(agent.value, personMessage([...parts], options))
     },
     async decide(personId, agentId, callId, decision) {

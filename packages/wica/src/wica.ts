@@ -263,12 +263,17 @@ export function createWica({
         now,
         log,
         rights: agentStreamRights(agents.agents, authorization),
-        guestMessage: async (guestId, request) =>
-          ports.auth.guests.count(
+        async guestMessage(guestId, request) {
+          const day = now().toISOString().slice(0, 10)
+          // The counts of earlier days are of no use any more. Forgetting them can fail and be done
+          // at the next message: the count of today does not depend on it.
+          await ports.auth.guests.forgetCountsBefore(day)
+          return ports.auth.guests.count(
             await guestKeys(guestId, request, clientAddress),
-            now().toISOString().slice(0, 10),
+            day,
             limit,
-          ),
+          )
+        },
         ...(secrets ? { secrets } : {}),
         ...(consents ? { consents } : {}),
         ...(sockets ? { sockets } : {}),

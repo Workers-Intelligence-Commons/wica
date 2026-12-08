@@ -193,6 +193,21 @@ describe('the client against a single-person instance', () => {
     })
   })
 
+  test('a conversation started from its first message takes its title from it', async () => {
+    const started = value(await client.startConversation())
+    expect(started.title).toBe('')
+    const said = '  Which   trains run to Lyon\non Sunday morning, and which of them stop at Dijon?'
+    value(await client.send(started.id, { parts: [{ type: 'text', text: said }] }))
+    const titled = value(await client.conversationInfo(started.id))
+    expect(titled.title).toBe('Which trains run to Lyon on Sunday morning, and which of th…')
+    expect(titled.title).toHaveLength(60)
+    value(await client.send(started.id, { parts: [{ type: 'text', text: 'And back?' }] }))
+    expect(value(await client.conversationInfo(started.id)).title).toBe(titled.title)
+    expect(value(await client.searchConversations('Lyon')).conversations.map((t) => t.id)).toEqual([
+      started.id,
+    ])
+  })
+
   test('edits an earlier message into a branch, and leaves the conversation as it was', async () => {
     const started = value(await client.startConversation('Greetings'))
     value(await client.send(started.id, { parts: [{ type: 'text', text: 'Hello' }] }))
