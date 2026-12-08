@@ -8,14 +8,12 @@ export const connectors = pgTable(
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     url: text('url').notNull(),
+    /** The catalog entry it was made from; `null` for a server added by address. */
+    catalogId: text('catalog_id'),
     /** `person:<id>`, `organization:<id>` or `instance`. */
     ownerKey: text('owner_key').notNull(),
     /** `private`, `organization:<id>` or `instance`. */
     visibilityKey: text('visibility_key').notNull(),
-    auth: text('auth', { enum: ['none', 'key', 'oauth'] }).notNull(),
-    status: text('status', { enum: ['ready', 'sign-in'] }).notNull(),
-    clientTokenUrl: text('client_token_url'),
-    clientId: text('client_id'),
     createdBy: text('created_by').notNull(),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
@@ -26,16 +24,41 @@ export const connectors = pgTable(
   ],
 )
 
+export const connectorAccounts = pgTable(
+  'connector_accounts',
+  {
+    id: text('id').primaryKey(),
+    connectorId: text('connector_id')
+      .notNull()
+      .references(() => connectors.id, { onDelete: 'cascade' }),
+    /** The owner key of the Connector, which never changes, so one index holds a label per owner. */
+    ownerKey: text('owner_key').notNull(),
+    label: text('label').notNull(),
+    auth: text('auth', { enum: ['none', 'key', 'oauth'] }).notNull(),
+    status: text('status', { enum: ['ready', 'sign-in'] }).notNull(),
+    clientTokenUrl: text('client_token_url'),
+    clientId: text('client_id'),
+    createdBy: text('created_by').notNull(),
+    createdAt: at('created_at').notNull(),
+    updatedAt: at('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('connector_accounts_owner_label').on(t.ownerKey, t.label),
+    index('connector_accounts_connector').on(t.connectorId),
+  ],
+)
+
 export const connectorSignIns = pgTable('connector_sign_ins', {
   state: text('state').primaryKey(),
-  connectorId: text('connector_id')
+  connectorId: text('connector_id').notNull(),
+  accountId: text('account_id')
     .notNull()
-    .references(() => connectors.id, { onDelete: 'cascade' }),
+    .references(() => connectorAccounts.id, { onDelete: 'cascade' }),
   personId: text('person_id').notNull(),
   verifier: text('verifier').notNull(),
   redirectUrl: text('redirect_url').notNull(),
-  /** The Connector's address when the sign-in started; empty for one started before it was kept. */
-  serverUrl: text('server_url').notNull().default(''),
+  /** The Connector's address when the sign-in started. */
+  serverUrl: text('server_url').notNull(),
   clientId: text('client_id').notNull(),
   discovery: text('discovery').notNull(),
   createdAt: at('created_at').notNull(),

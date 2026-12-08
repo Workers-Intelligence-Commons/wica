@@ -10,6 +10,8 @@ import {
   type ApiErrorTag,
   apiPaths,
   type Cap,
+  type CatalogEntryView,
+  type ConnectorAccountPatchBody,
   type ConnectorKeyBody,
   type ConnectorPatchBody,
   type ConnectorView,
@@ -25,6 +27,7 @@ import {
   type MachineView,
   type MemberView,
   type NewAgentBody,
+  type NewConnectorAccountBody,
   type NewConnectorBody,
   type NewOrganizationBody,
   type NotificationSettings,
@@ -396,17 +399,31 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConnectorView>('PATCH', apiPaths.connector(connectorId), body),
     removeConnector: (connectorId: string) =>
       call('DELETE', apiPaths.connector(connectorId), undefined, none),
+    /** The known servers a person connects with a sign-in and no address. */
+    connectorCatalog: () =>
+      call<{ entries: CatalogEntryView[] }>('GET', apiPaths.connectorCatalog()),
+    /** Adds an account to a Connector; answers the Connector with its accounts. */
+    addConnectorAccount: (connectorId: string, body: NewConnectorAccountBody) =>
+      call<ConnectorView>('POST', apiPaths.connectorAccounts(connectorId), body),
+    updateConnectorAccount: (
+      connectorId: string,
+      accountId: string,
+      body: ConnectorAccountPatchBody,
+    ) => call<ConnectorView>('PATCH', apiPaths.connectorAccount(connectorId, accountId), body),
+    /** Removes an account and forgets its credential; a Connector keeps one account at least. */
+    removeConnectorAccount: (connectorId: string, accountId: string) =>
+      call<ConnectorView>('DELETE', apiPaths.connectorAccount(connectorId, accountId)),
     /**
-     * Starts the OAuth sign-in of a Connector: the person opens `url`, signs in there, and comes
+     * Starts the OAuth sign-in of an account: the person opens `url`, signs in there, and comes
      * back to Wica's settings.
      */
-    signInConnector: (connectorId: string) =>
-      call<{ url: string }>('POST', apiPaths.connectorSignIn(connectorId), {}),
-    setConnectorKey: (connectorId: string, body: ConnectorKeyBody) =>
-      call<ConnectorView>('PUT', apiPaths.connectorKey(connectorId), body),
-    /** Forgets the credential Wica holds for a Connector. */
-    signOutConnector: (connectorId: string) =>
-      call<ConnectorView>('DELETE', apiPaths.connectorCredential(connectorId)),
+    signInConnector: (connectorId: string, accountId: string) =>
+      call<{ url: string }>('POST', apiPaths.connectorSignIn(connectorId, accountId), {}),
+    setConnectorKey: (connectorId: string, accountId: string, body: ConnectorKeyBody) =>
+      call<ConnectorView>('PUT', apiPaths.connectorKey(connectorId, accountId), body),
+    /** Forgets the credential Wica holds for an account. */
+    signOutConnector: (connectorId: string, accountId: string) =>
+      call<ConnectorView>('DELETE', apiPaths.connectorCredential(connectorId, accountId)),
 
     contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
     setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),

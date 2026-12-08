@@ -1,6 +1,7 @@
-// The Connectors as the tools of one agent (ADR 0017). Each Connector the agent's person may use
-// (ADR 0020) gets its own MCP client for that agent, opened at the first listing and kept while the
-// process lives, so the server's notifications reach the agent as wake-ups (ADR 0007), and a
+// The Connectors as the tools of one agent (ADR 0017). Each account of a Connector the agent's
+// person may use (ADR 0020) is a set of tools named `<label>__<tool>` (ADR 0024), with its own MCP
+// client for that agent, opened at the first listing and kept while the process lives, so the
+// server's notifications reach the agent as wake-ups (ADR 0007), and a
 // server's question to the person waits as the SDK's waiting call. The credential is added at each
 // request by the secrets' authenticated `fetch` (ADR 0013): no agent ever holds it.
 
@@ -24,6 +25,7 @@ import { SecretUseError, type Secrets } from '../secrets/port.ts'
 import {
   type Audience,
   type Connector,
+  type ConnectorAccount,
   type ConnectorStore,
   connectorResource,
   credentialRef,
@@ -53,7 +55,7 @@ const HOUSEKEEPING = new Set([
 ])
 
 export type ConnectorToolsDeps = {
-  readonly store: Pick<ConnectorStore, 'visibleTo' | 'update'>
+  readonly store: Pick<ConnectorStore, 'visibleTo' | 'updateAccount'>
   readonly authorization: Authorization
   /** The organizations of a person, whose Connectors they may see. */
   readonly organizationsOf: (
@@ -136,78 +138,86 @@ const lostCredential = (error: unknown) =>
 
 /**
  * The person's own Connectors first, then their organizations', then the instance's: when two
- * share a name, the nearer one gives the tools.
+ * accounts share a label, the nearer one gives the tools.
  */
 const nearness = (connector: Connector) => {
   const { owner } = connector.placement
   return owner.kind === 'person' ? 0 : owner.kind === 'organization' ? 1 : 2
 }
 
-const keyOf = (agentId: string, connectorId: string) => `${agentId}\n${connectorId}`
+const keyOf = (agentId: string, accountId: string) => `${agentId}\n${accountId}`
 
 const listOf = async (tools: McpTools, conversationId: string): Promise<readonly ToolSpec[]> => {
   const listed = await Effect.runPromise(tools.list(conversationId))
   return 'tools' in listed ? listed.tools : listed
 }
 
+/** One account of a Connector, which gives its own set of tools. */
+type Usable = { readonly connector: Connector; readonly account: ConnectorAccount }
+
 type Entry = {
-  readonly version: number
+  readonly version: string
   readonly tools: Promise<McpTools>
   lastTry: number
 }
 
+/** Changes when the Connector or the account changes, so an outdated client is opened again. */
+const versionOf = ({ connector, account }: Usable) =>
+  `${connector.updatedAt.getTime()}:${account.updatedAt.getTime()}`
+
 export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   const send = deps.fetch ?? globalThis.fetch
   const newId = deps.newId ?? (() => crypto.randomUUID())
-  /** Open clients, by agent and Connector. */
+  /** Open clients, by agent and account. */
   const open = new Map<string, Entry>()
 
-  /** Marks the Connector as needing a sign-in, once the server refused what Wica holds. */
-  const needsSignIn = (connector: Connector) =>
-    void deps.store.update(connector.id, { status: 'sign-in' }, deps.now()).catch(() => undefined)
+  /** Marks the account as needing a sign-in, once the server refused what Wica holds. */
+  const needsSignIn = (account: ConnectorAccount) =>
+    void deps.store
+      .updateAccount(account.id, { status: 'sign-in' }, deps.now())
+      .catch(() => undefined)
 
-  /** The `fetch` of a Connector: its credential added, and a refusal of it noticed. */
-  function fetchOf(connector: Connector): typeof fetch {
+  /** The `fetch` of an account: its credential added, and a refusal of it noticed. */
+  function fetchOf({ connector, account }: Usable): typeof fetch {
     const origin = new URL(connector.url).origin
     const base: typeof fetch =
-      connector.auth === 'none' || !deps.secrets
+      account.auth === 'none' || !deps.secrets
         ? send
         : deps.secrets.fetch({
-            ref: credentialRef(connector),
+            ref: credentialRef(connector, account),
             origins: [origin],
-            ...(connector.auth === 'oauth' && connector.client
-              ? { refresh: connector.client }
-              : {}),
+            ...(account.auth === 'oauth' && account.client ? { refresh: account.client } : {}),
             fetch: send,
           })
     const watched = async (input: string | URL | Request, init?: RequestInit) => {
       try {
         const response = await base(input, init)
-        if (response.status === 401) needsSignIn(connector)
+        if (response.status === 401) needsSignIn(account)
         return response
       } catch (error) {
-        if (lostCredential(error)) needsSignIn(connector)
+        if (lostCredential(error)) needsSignIn(account)
         throw error
       }
     }
     return watched as typeof fetch
   }
 
-  function openClient(agent: Agent, connector: Connector): Promise<McpTools> {
+  function openClient(agent: Agent, one: Usable): Promise<McpTools> {
+    const { connector, account } = one
     const notify = (method: string, params: unknown) => {
       if (HOUSEKEEPING.has(method)) return
       const body = JSON.stringify({ method, ...(params === undefined ? {} : { params }) })
       const text = body.length > NOTIFICATION_MAX ? `${body.slice(0, NOTIFICATION_MAX)}…` : body
-      void Promise.resolve(deps.notify(agent.id, connector.name, text, newId())).catch(
+      void Promise.resolve(deps.notify(agent.id, account.label, text, newId())).catch(
         () => undefined,
       )
     }
-    const fetchWith = fetchOf(connector)
+    const fetchWith = fetchOf(one)
     return connectMcp(
       [
         {
-          name: connector.name,
-          meta: { ...CONNECTOR_TOOL_META, connector: connector.id },
+          name: account.label,
+          meta: { ...CONNECTOR_TOOL_META, connector: connector.id, account: account.id },
           transport: () =>
             tappedTransport(
               new StreamableHTTPClientTransport(new URL(connector.url), { fetch: fetchWith }),
@@ -219,52 +229,55 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     )
   }
 
-  /** The Connectors `agent` may use, one per name. */
-  async function usable(agent: Agent): Promise<readonly Connector[]> {
+  /** The ready accounts `agent` may use, one per label. */
+  async function usable(agent: Agent): Promise<readonly Usable[]> {
     const organizations = await deps.organizationsOf(agent.owner)
     if (!organizations.ok) throw new Error("the person's organizations could not be read")
     const audience: Audience = { personId: agent.owner, organizationIds: organizations.value }
     const visible = await deps.store.visibleTo(audience)
     if (!visible.ok) throw new Error('the Connectors could not be read')
     const principal = asAgent(agent)
-    const chosen = new Map<string, Connector>()
+    const chosen = new Map<string, Usable>()
     for (const connector of visible.value.toSorted((a, b) => nearness(a) - nearness(b))) {
-      if (connector.status !== 'ready' || chosen.has(connector.name)) continue
+      const ready = connector.accounts.filter(
+        (account) => account.status === 'ready' && !chosen.has(account.label),
+      )
+      if (ready.length === 0) continue
       const may = await deps.authorization.may(
         principal,
         'connector.use',
         connectorResource(connector),
       )
       if (!may.ok) throw new Error("Wica's rights could not be read")
-      if (may.value) chosen.set(connector.name, connector)
+      if (may.value) for (const account of ready) chosen.set(account.label, { connector, account })
     }
     return [...chosen.values()]
   }
 
-  /** The client of each usable Connector, opened or reopened as needed; the others are closed. */
-  async function clients(agent: Agent): Promise<readonly [Connector, McpTools][]> {
-    const connectors = await usable(agent)
+  /** The client of each usable account, opened or reopened as needed; the others are closed. */
+  async function clients(agent: Agent): Promise<readonly [Usable, McpTools][]> {
+    const accounts = await usable(agent)
     const kept = new Set<string>()
     const now = deps.now().getTime()
-    const result: [Connector, McpTools][] = []
-    for (const connector of connectors) {
-      const key = keyOf(agent.id, connector.id)
+    const result: [Usable, McpTools][] = []
+    for (const one of accounts) {
+      const key = keyOf(agent.id, one.account.id)
       kept.add(key)
-      const version = connector.updatedAt.getTime()
+      const version = versionOf(one)
       let entry = open.get(key)
       if (entry && entry.version !== version) {
         void entry.tools.then((tools) => tools.close())
         entry = undefined
       }
       if (!entry) {
-        entry = { version, tools: openClient(agent, connector), lastTry: now }
+        entry = { version, tools: openClient(agent, one), lastTry: now }
         open.set(key, entry)
       } else if (now - entry.lastTry >= RETRY_MS) {
         // A client whose server could not be reached tries again; an open one stays as it is.
         entry.lastTry = now
         await (await entry.tools).reconnect()
       }
-      result.push([connector, await entry.tools])
+      result.push([one, await entry.tools])
     }
     const prefix = `${agent.id}\n`
     for (const [key, entry] of open) {
@@ -286,8 +299,8 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
           return all
         },
         async run(request, signal): Promise<ToolRun> {
-          for (const [connector, tools] of await clients(agent)) {
-            if (!request.tool.startsWith(`${connector.name}${SEPARATOR}`)) continue
+          for (const [{ account }, tools] of await clients(agent)) {
+            if (!request.tool.startsWith(`${account.label}${SEPARATOR}`)) continue
             return Effect.runPromise(tools.run(request), { signal })
           }
           const text = `No Connector the agent may use offers ${request.tool}.`

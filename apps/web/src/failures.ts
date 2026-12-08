@@ -36,8 +36,16 @@ export function describe(failure: ClientFailure): string {
       return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
     case 'UnknownConnector':
       return 'This Connector does not exist, or you may not see it.'
+    case 'UnknownAccount':
+      return 'This account is not on this Connector any more.'
+    case 'LastAccount':
+      return 'A Connector keeps one account at least. Remove the Connector instead.'
+    case 'UnknownCatalogEntry':
+      return 'This service is not in the list of known servers.'
     case 'NameTaken':
-      return 'A Connector with this name exists already. Choose another name.'
+      return failure.reason === undefined
+        ? 'A Connector with this name exists already. Choose another name.'
+        : `This name is taken: ${failure.reason} Choose another one.`
     case 'UnknownConfirmation':
       return 'This confirmation link is used up or was replaced. Add the address again.'
     case 'UnknownMachine':

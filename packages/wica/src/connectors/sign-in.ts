@@ -1,4 +1,4 @@
-// The OAuth sign-in of a Connector, as the MCP specification states it: Wica discovers the
+// The OAuth sign-in of a Connector's account, as the MCP specification states it: Wica discovers the
 // server's authorization server, registers itself there as a public client, sends the person to
 // sign in with PKCE, and exchanges the code that comes back for tokens, which the secrets module
 // keeps (ADR 0013). The MCP SDK's `auth` does the protocol; this file keeps what it needs between
@@ -15,10 +15,12 @@ import { fail, ok, type Result } from '../result.ts'
 import type { MasterKeyUnavailable, OAuthMaterial, Secrets } from '../secrets/port.ts'
 import {
   type Connector,
+  type ConnectorAccount,
   type ConnectorStore,
   credentialRef,
-  type NameTaken,
+  type LabelTaken,
   type StorageUnavailable,
+  type UnknownAccount,
   type UnknownConnector,
 } from './port.ts'
 
@@ -45,10 +47,11 @@ export type FinishFailure =
   | UnknownSignIn
   | Forbidden
   | UnknownConnector
-  | NameTaken
+  | UnknownAccount
+  | LabelTaken
 
 export type SignInDeps = {
-  readonly store: Pick<ConnectorStore, 'get' | 'update' | 'putSignIn' | 'takeSignIn'>
+  readonly store: Pick<ConnectorStore, 'get' | 'updateAccount' | 'putSignIn' | 'takeSignIn'>
   readonly secrets: Pick<Secrets, 'write'>
   readonly now: () => Date
   /** Reaches the servers; the global `fetch` when absent. */
@@ -139,18 +142,19 @@ const material = (tokens: StoredOAuthTokens, now: Date): OAuthMaterial => ({
 
 export type ConnectorSignIn = {
   /**
-   * Starts the sign-in of `personId` on `connector`, and returns the address of the authorization
-   * server where the person signs in. On failure nothing is kept.
+   * Starts the sign-in of `personId` with `account` of `connector`, and returns the address of the
+   * authorization server where the person signs in. On failure nothing is kept.
    */
   start(
     connector: Connector,
+    account: ConnectorAccount,
     personId: string,
     redirectUrl: string,
   ): Promise<Result<{ readonly url: string }, StartFailure>>
   /**
    * Finishes the sign-in `state` of `personId` with the code the authorization server sent back:
-   * the tokens go to the secrets, under the Connector's owner, and the Connector is ready. The
-   * sign-in is used up whatever happens; a failure leaves the Connector as it was. `mayManage`
+   * the tokens go to the secrets, under the Connector's owner, and the account is ready. The
+   * sign-in is used up whatever happens; a failure leaves the account as it was. `mayManage`
    * says whether the person may still manage the Connector, or `null` when the rights could not
    * be read.
    */
@@ -160,7 +164,7 @@ export type ConnectorSignIn = {
     code: string,
     iss: string | null,
     mayManage: (connector: Connector) => Promise<boolean | null>,
-  ): Promise<Result<Connector, FinishFailure>>
+  ): Promise<Result<ConnectorAccount, FinishFailure>>
 }
 
 export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
@@ -168,7 +172,7 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
   const newState = deps.newState ?? (() => crypto.randomUUID())
   const clientName = deps.clientName ?? 'Wica'
   return {
-    async start(connector, personId, redirectUrl) {
+    async start(connector, account, personId, redirectUrl) {
       const state = newState()
       const held: Held = {}
       try {
@@ -189,6 +193,7 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       const kept = await deps.store.putSignIn({
         state,
         connectorId: connector.id,
+        accountId: account.id,
         personId,
         verifier: held.verifier,
         redirectUrl,
@@ -212,6 +217,9 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       const connector = found.value
       if (connector === null)
         return fail({ _tag: 'UnknownConnector', connectorId: signIn.connectorId })
+      const account = connector.accounts.find((it) => it.id === signIn.accountId)
+      if (account === undefined)
+        return fail({ _tag: 'UnknownAccount', accountId: signIn.accountId })
       // Tokens given for one server never go to the address the Connector moved to since.
       if (connector.url !== signIn.serverUrl) return fail({ _tag: 'UnknownSignIn' })
       const allowed = await mayManage(connector)
@@ -247,10 +255,13 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
           cause: new Error('the authorization server gave no tokens'),
         })
       const now = deps.now()
-      const written = await deps.secrets.write(credentialRef(connector), material(held.tokens, now))
+      const written = await deps.secrets.write(
+        credentialRef(connector, account),
+        material(held.tokens, now),
+      )
       if (!written.ok) return written
-      return deps.store.update(
-        connector.id,
+      return deps.store.updateAccount(
+        account.id,
         {
           auth: 'oauth',
           status: 'ready',

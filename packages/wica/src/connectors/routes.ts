@@ -1,16 +1,18 @@
-// The Connectors in the public API (ADR 0008), mounted under `/api/connectors`: a person lists the
-// Connectors they may use, adds theirs or their organization's, signs them in with OAuth or a key,
-// and removes them. Every route asks the authorization first (ADR 0020), and a secret goes in and
-// never comes back (ADR 0013).
+// The Connectors in the public API (ADR 0008), mounted under `/api/connectors`: a person reads the
+// catalog of known servers, lists the Connectors they may use, adds theirs or their
+// organization's from the catalog or by address, adds accounts to them, signs each account in
+// with OAuth or a key, and removes them (ADR 0024). Every route asks the authorization first
+// (ADR 0020), and a secret goes in and never comes back (ADR 0013).
 
 import {
   API_ERROR_STATUS,
   type ApiError,
   type ApiErrorTag,
   apiPaths,
+  type CatalogEntryView,
+  type ConnectorAccountView,
   type ConnectorPatchBody,
   type ConnectorView,
-  type NewConnectorBody,
   type OwnerView,
   type VisibilityView,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -19,15 +21,19 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { Authenticator, Principal } from '../auth/port.ts'
 import { type Action, type Authorization, ownerIdOf, type Resource } from '../authz/port.ts'
 import { checkPlacement, type OrgStore, type Owner, type Placement } from '../orgs/port.ts'
-import type { Result } from '../result.ts'
 import type { Secrets } from '../secrets/port.ts'
+import { type CatalogEntry, catalogEntry, CONNECTOR_CATALOG } from './catalog.ts'
 import {
+  type AccountStoreFailure,
   CONNECTOR_NAME,
   type Connector,
+  type ConnectorAccount,
   type ConnectorStore,
   type ConnectorStoreFailure,
   connectorResource,
   credentialRef,
+  type LabelTaken,
+  type LastAccount,
 } from './port.ts'
 import type { ConnectorSignIn } from './sign-in.ts'
 
@@ -47,8 +53,8 @@ export type ConnectorRoutesOptions = {
   /** Which server addresses people may connect; only `https:` ones when absent. */
   readonly allow?: (url: URL) => boolean
   /**
-   * Names no Connector may take: the prefixes of Wica's own tool sources, whose tools a
-   * Connector of that name would pass for, permission rules included.
+   * Labels no account may take: the prefixes of Wica's own tool sources, whose tools an account
+   * of that label would pass for, permission rules included.
    */
   readonly reservedNames?: readonly string[]
 }
@@ -66,6 +72,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const KEY_MAX = 10_000
 const RESERVED = 'Wica names its own tools with this name.'
+const LABEL_TAKEN = 'Another account has this label.'
 
 function readOwner(value: unknown): OwnerView | null {
   if (!isRecord(value)) return null
@@ -86,14 +93,40 @@ function readVisibility(value: unknown): VisibilityView | null {
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && CONNECTOR_NAME.test(value)
 
-function readNew(value: unknown): NewConnectorBody | null {
-  if (!isRecord(value) || !isName(value.name) || typeof value.url !== 'string') return null
+/** A new Connector as the request gives it: the server from the catalog or by its address. */
+type NewConnector = {
+  readonly server: { readonly entry: CatalogEntry } | { readonly url: string }
+  readonly name: string
+  readonly label: string
+  readonly owner?: OwnerView
+  readonly visibility?: VisibilityView
+}
+
+/** The new Connector, `null` for a body of the wrong shape, or `'unknown'` for an unknown entry. */
+function readNew(value: unknown): NewConnector | null | 'unknown' {
+  if (!isRecord(value)) return null
+  if (value.name !== undefined && !isName(value.name)) return null
+  if (value.label !== undefined && !isName(value.label)) return null
   const owner = value.owner === undefined ? undefined : readOwner(value.owner)
   const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
   if (owner === null || visibility === null) return null
+  let server: NewConnector['server']
+  let name: string
+  if (value.catalogId !== undefined) {
+    if (typeof value.catalogId !== 'string' || value.url !== undefined) return null
+    const entry = catalogEntry(value.catalogId)
+    if (entry === undefined) return 'unknown'
+    server = { entry }
+    name = (value.name as string | undefined) ?? entry.id
+  } else {
+    if (typeof value.url !== 'string' || value.name === undefined) return null
+    server = { url: value.url }
+    name = value.name as string
+  }
   return {
-    name: value.name,
-    url: value.url,
+    server,
+    name,
+    label: (value.label as string | undefined) ?? name,
     ...(owner ? { owner } : {}),
     ...(visibility ? { visibility } : {}),
   }
@@ -111,6 +144,10 @@ function readPatch(value: unknown): ConnectorPatchBody | null {
     ...(visibility ? { visibility } : {}),
   }
 }
+
+/** The label of a body `{ label }`, or `null` when it has none of the right shape. */
+const readLabel = (value: unknown): string | null =>
+  isRecord(value) && isName(value.label) ? value.label : null
 
 const ownerOf = (owner: OwnerView): Owner =>
   owner.kind === 'person'
@@ -138,34 +175,61 @@ const ownerResource = (owner: Owner): Resource =>
 const creating = (owner: Owner): Action =>
   owner.kind === 'instance' ? 'instance.administer' : 'connector.manage'
 
+const accountView = (account: ConnectorAccount): ConnectorAccountView => ({
+  id: account.id,
+  label: account.label,
+  auth: account.auth,
+  status: account.status,
+  createdAt: account.createdAt.toISOString(),
+  updatedAt: account.updatedAt.toISOString(),
+})
+
 export const connectorView = (connector: Connector, manage: boolean): ConnectorView => ({
   id: connector.id,
   name: connector.name,
   url: connector.url,
+  catalogId: connector.catalogId,
   owner: ownerView(connector.placement.owner),
   visibility: connector.placement.visibility,
-  auth: connector.auth,
-  status: connector.status,
+  accounts: connector.accounts.map(accountView),
   manage,
   createdAt: connector.createdAt.toISOString(),
   updatedAt: connector.updatedAt.toISOString(),
 })
 
-const storeRefusal = (c: Context, failure: ConnectorStoreFailure) => {
+const catalogView = (entry: CatalogEntry): CatalogEntryView => ({
+  id: entry.id,
+  name: entry.name,
+  description: entry.description,
+  url: entry.url,
+  signIn: entry.signIn,
+  logo: entry.logo,
+  documentation: entry.documentation,
+})
+
+/** Whether the server needs a credential: a known one always does; another one, once it did. */
+const needsCredential = (connector: Pick<Connector, 'catalogId' | 'accounts'>) =>
+  connector.catalogId !== null || connector.accounts.some((account) => account.auth !== 'none')
+
+const storeRefusal = (
+  c: Context,
+  failure: ConnectorStoreFailure | AccountStoreFailure | LabelTaken | LastAccount,
+) => {
   switch (failure._tag) {
     case 'NameTaken':
       return refuse(c, 'NameTaken')
+    case 'LabelTaken':
+      return refuse(c, 'NameTaken', LABEL_TAKEN)
     case 'UnknownConnector':
       return refuse(c, 'UnknownConnector')
+    case 'UnknownAccount':
+      return refuse(c, 'UnknownAccount')
+    case 'LastAccount':
+      return refuse(c, 'LastAccount')
     case 'StorageUnavailable':
       return refuse(c, 'StorageUnavailable')
   }
 }
-
-const answer = (c: Context, result: Result<Connector, ConnectorStoreFailure>, status = 200) =>
-  result.ok
-    ? c.json(connectorView(result.value, true), status as 200 | 201)
-    : storeRefusal(c, result.failure)
 
 export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
   const { authenticator, authorization, store, orgs, secrets, signIn, now } = options
@@ -227,6 +291,34 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     return manage ? connector : refuse(c, 'Forbidden')
   }
 
+  /** The managed Connector and its account of the route's `:account`, or the refusal. */
+  const managedAccount = async (
+    c: Context<Env>,
+  ): Promise<{ connector: Connector; account: ConnectorAccount } | Response> => {
+    const connector = await managed(c)
+    if (connector instanceof Response) return connector
+    const account = connector.accounts.find((it) => it.id === c.req.param('account'))
+    return account ? { connector, account } : refuse(c, 'UnknownAccount')
+  }
+
+  /** The Connector as it is now, for the person who manages it. */
+  const current = async (c: Context<Env>, id: string, status = 200) => {
+    const found = await store.get(id)
+    if (!found.ok) return refuse(c, 'StorageUnavailable')
+    if (found.value === null) return refuse(c, 'UnknownConnector')
+    return c.json(connectorView(found.value, true), status as 200 | 201)
+  }
+
+  /** Forgets the credentials of `accounts`; `false` when one could not be removed. */
+  const forget = async (connector: Connector, accounts: readonly ConnectorAccount[]) => {
+    if (!secrets) return true
+    for (const account of accounts) {
+      const removed = await secrets.remove(credentialRef(connector, account))
+      if (!removed.ok) return false
+    }
+    return true
+  }
+
   app.get('/', async (c) => {
     const refused = await denyOwn(c, 'connector.use')
     if (refused) return refused
@@ -250,17 +342,25 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     return c.json({ connectors: views })
   })
 
+  // Before `/:id`, which would read `catalog` as an id.
+  app.get('/catalog', async (c) => {
+    const refused = await denyOwn(c, 'connector.use')
+    if (refused) return refused
+    return c.json({ entries: CONNECTOR_CATALOG.map(catalogView) })
+  })
+
   app.post('/', async (c) => {
     const refused = await denyOwn(c, 'connector.manage')
     if (refused) return refused
     const given = readNew(await body(c))
+    if (given === 'unknown') return refuse(c, 'UnknownCatalogEntry')
     if (given === null) return refuse(c, 'InvalidRequest')
-    if (reserved.has(given.name)) return refuse(c, 'NameTaken', RESERVED)
+    if (reserved.has(given.label)) return refuse(c, 'NameTaken', RESERVED)
     const owner = ownerOf(given.owner ?? { kind: 'person', id: c.var.person })
     const allowed = await may(c, creating(owner), ownerResource(owner))
     if (allowed === null) return refuse(c, 'StorageUnavailable')
     if (!allowed) return refuse(c, 'Forbidden')
-    const url = address(given.url)
+    const url = address('entry' in given.server ? given.server.entry.url : given.server.url)
     if (url === null)
       return refuse(c, 'InvalidRequest', 'This server does not connect this address.')
     const placement: Placement = {
@@ -276,22 +376,35 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     const placed = await placementRefusal(c, placement)
     if (placed) return placed
     const at = now()
-    return answer(
-      c,
-      await store.create({
-        id: options.newId(),
-        name: given.name,
-        url,
-        placement,
-        auth: 'none',
-        status: 'ready',
-        client: null,
-        createdBy: c.var.person,
-        createdAt: at,
-        updatedAt: at,
-      }),
-      201,
-    )
+    const id = options.newId()
+    const catalogId = 'entry' in given.server ? given.server.entry.id : null
+    const created = await store.create({
+      id,
+      name: given.name,
+      url,
+      catalogId,
+      placement,
+      accounts: [
+        {
+          id: options.newId(),
+          connectorId: id,
+          label: given.label,
+          auth: 'none',
+          // A known server needs a sign-in before its tools work.
+          status: catalogId === null ? 'ready' : 'sign-in',
+          client: null,
+          createdBy: c.var.person,
+          createdAt: at,
+          updatedAt: at,
+        },
+      ],
+      createdBy: c.var.person,
+      createdAt: at,
+      updatedAt: at,
+    })
+    return created.ok
+      ? c.json(connectorView(created.value, true), 201)
+      : storeRefusal(c, created.failure)
   })
 
   /** The refusal of a placement that does not hold together for the request's person. */
@@ -319,7 +432,7 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
       may(c, 'connector.manage', connectorResource(it)),
     )
     if (!done.ok) return back(`error=${done.failure._tag}`)
-    return back(`connected=${encodeURIComponent(done.value.id)}`)
+    return back(`connected=${encodeURIComponent(done.value.connectorId)}`)
   })
 
   app.patch('/:id', async (c) => {
@@ -327,92 +440,142 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (connector instanceof Response) return connector
     const patch = readPatch(await body(c))
     if (patch === null) return refuse(c, 'InvalidRequest')
-    if (patch.name !== undefined && reserved.has(patch.name))
-      return refuse(c, 'NameTaken', RESERVED)
     const url = patch.url === undefined ? undefined : address(patch.url)
     if (url === null)
       return refuse(c, 'InvalidRequest', 'This server does not connect this address.')
-    const placement =
-      patch.visibility === undefined
-        ? undefined
-        : { owner: connector.placement.owner, visibility: patch.visibility }
-    if (placement) {
-      const placed = await placementRefusal(c, placement)
+    if (patch.visibility) {
+      const placed = await placementRefusal(c, {
+        owner: connector.placement.owner,
+        visibility: patch.visibility,
+      })
       if (placed) return placed
     }
-    // A credential belongs to the server it was given for: a new address drops it.
+    // A credential belongs to the server it was given for: a new address drops every one. A
+    // failure part way leaves accounts whose credential is gone, which ask for a sign-in at use.
     const moved = url !== undefined && url !== connector.url
-    if (moved && secrets) {
-      const removed = await secrets.remove(credentialRef(connector))
-      if (!removed.ok) return refuse(c, 'StorageUnavailable')
-    }
-    return answer(
-      c,
-      await store.update(
-        connector.id,
-        {
-          ...(patch.name === undefined ? {} : { name: patch.name }),
-          ...(url === undefined ? {} : { url }),
-          ...(placement ? { placement } : {}),
-          ...(moved ? { auth: 'none', status: 'ready', client: null } : {}),
-        },
-        now(),
-      ),
+    if (moved && !(await forget(connector, connector.accounts)))
+      return refuse(c, 'StorageUnavailable')
+    const at = now()
+    const changed = await store.update(
+      connector.id,
+      {
+        ...(patch.name === undefined ? {} : { name: patch.name }),
+        ...(url === undefined ? {} : { url }),
+        ...(patch.visibility ? { visibility: patch.visibility } : {}),
+      },
+      at,
     )
+    if (!changed.ok) return storeRefusal(c, changed.failure)
+    if (moved)
+      for (const account of connector.accounts) {
+        const reset = await store.updateAccount(
+          account.id,
+          {
+            auth: 'none',
+            status: connector.catalogId === null ? 'ready' : 'sign-in',
+            client: null,
+          },
+          at,
+        )
+        if (!reset.ok) return storeRefusal(c, reset.failure)
+      }
+    return current(c, connector.id)
   })
 
   app.delete('/:id', async (c) => {
     const connector = await managed(c)
     if (connector instanceof Response) return connector
-    // The credential goes first: a failure between the two leaves a Connector to sign in again.
-    if (secrets) {
-      const removed = await secrets.remove(credentialRef(connector))
-      if (!removed.ok) return refuse(c, 'StorageUnavailable')
-    }
+    // The credentials go first: a failure between leaves a Connector to sign in again.
+    if (!(await forget(connector, connector.accounts))) return refuse(c, 'StorageUnavailable')
     const removed = await store.remove(connector.id)
     return removed.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
   })
 
-  app.post('/:id/sign-in', async (c) => {
+  app.post('/:id/accounts', async (c) => {
     const connector = await managed(c)
     if (connector instanceof Response) return connector
+    const label = readLabel(await body(c))
+    if (label === null) return refuse(c, 'InvalidRequest')
+    if (reserved.has(label)) return refuse(c, 'NameTaken', RESERVED)
+    const at = now()
+    const added = await store.addAccount({
+      id: options.newId(),
+      connectorId: connector.id,
+      label,
+      auth: 'none',
+      status: needsCredential(connector) ? 'sign-in' : 'ready',
+      client: null,
+      createdBy: c.var.person,
+      createdAt: at,
+      updatedAt: at,
+    })
+    return added.ok ? current(c, connector.id, 201) : storeRefusal(c, added.failure)
+  })
+
+  app.patch('/:id/accounts/:account', async (c) => {
+    const found = await managedAccount(c)
+    if (found instanceof Response) return found
+    const label = readLabel(await body(c))
+    if (label === null) return refuse(c, 'InvalidRequest')
+    if (reserved.has(label)) return refuse(c, 'NameTaken', RESERVED)
+    const changed = await store.updateAccount(found.account.id, { label }, now())
+    return changed.ok ? current(c, found.connector.id) : storeRefusal(c, changed.failure)
+  })
+
+  app.delete('/:id/accounts/:account', async (c) => {
+    const found = await managedAccount(c)
+    if (found instanceof Response) return found
+    const { connector, account } = found
+    // Checked before the credential goes, so the last account keeps it.
+    if (connector.accounts.length === 1) return refuse(c, 'LastAccount')
+    if (!(await forget(connector, [account]))) return refuse(c, 'StorageUnavailable')
+    const removed = await store.removeAccount(account.id)
+    return removed.ok ? current(c, connector.id) : storeRefusal(c, removed.failure)
+  })
+
+  app.post('/:id/accounts/:account/sign-in', async (c) => {
+    const found = await managedAccount(c)
+    if (found instanceof Response) return found
     if (!signIn) return refuse(c, 'NotOffered')
+    const entry = found.connector.catalogId ? catalogEntry(found.connector.catalogId) : undefined
+    if (entry && !entry.signIn.includes('oauth'))
+      return refuse(c, 'NotOffered', 'This service does not offer this sign-in to Wica.')
     const redirectUrl = new URL(apiPaths.connectorCallback(), c.req.url).href
-    const started = await signIn.start(connector, c.var.person, redirectUrl)
+    const started = await signIn.start(found.connector, found.account, c.var.person, redirectUrl)
     if (started.ok) return c.json(started.value)
     return started.failure._tag === 'StorageUnavailable'
       ? refuse(c, 'StorageUnavailable')
       : refuse(c, 'SignInFailed', started.failure._tag)
   })
 
-  app.put('/:id/key', async (c) => {
-    const connector = await managed(c)
-    if (connector instanceof Response) return connector
+  app.put('/:id/accounts/:account/key', async (c) => {
+    const found = await managedAccount(c)
+    if (found instanceof Response) return found
     if (!secrets) return refuse(c, 'NotOffered')
     const given = await body(c)
     const value = isRecord(given) ? given.value : undefined
     if (typeof value !== 'string' || value === '' || value.length > KEY_MAX)
       return refuse(c, 'InvalidRequest')
-    const written = await secrets.write(credentialRef(connector), { kind: 'key', key: value })
+    const ref = credentialRef(found.connector, found.account)
+    const written = await secrets.write(ref, { kind: 'key', key: value })
     if (!written.ok) return refuse(c, 'StorageUnavailable')
-    return answer(
-      c,
-      await store.update(connector.id, { auth: 'key', status: 'ready', client: null }, now()),
+    const changed = await store.updateAccount(
+      found.account.id,
+      { auth: 'key', status: 'ready', client: null },
+      now(),
     )
+    return changed.ok ? current(c, found.connector.id) : storeRefusal(c, changed.failure)
   })
 
-  app.delete('/:id/credential', async (c) => {
-    const connector = await managed(c)
-    if (connector instanceof Response) return connector
-    if (secrets) {
-      const removed = await secrets.remove(credentialRef(connector))
-      if (!removed.ok) return refuse(c, 'StorageUnavailable')
-    }
-    const signedOut =
-      connector.auth === 'none'
-        ? { status: 'ready' as const }
-        : { status: 'sign-in' as const, client: null }
-    return answer(c, await store.update(connector.id, signedOut, now()))
+  app.delete('/:id/accounts/:account/credential', async (c) => {
+    const found = await managedAccount(c)
+    if (found instanceof Response) return found
+    if (!(await forget(found.connector, [found.account]))) return refuse(c, 'StorageUnavailable')
+    const signedOut = needsCredential(found.connector)
+      ? { status: 'sign-in' as const, client: null }
+      : { status: 'ready' as const }
+    const changed = await store.updateAccount(found.account.id, signedOut, now())
+    return changed.ok ? current(c, found.connector.id) : storeRefusal(c, changed.failure)
   })
 
   return app

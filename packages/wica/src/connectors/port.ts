@@ -1,24 +1,29 @@
 // The contract of the connectors module: the remote MCP servers a person or an organization
-// connects (ADR 0017), each with an owner and a visibility (ADR 0004), whose credential the secrets
-// module holds (ADR 0013), and whose tools reach the agents the authorization allows (ADR 0020).
+// connects (ADR 0017), each with an owner and a visibility (ADR 0004) and one account or more on
+// its server (ADR 0024), whose credentials the secrets module holds (ADR 0013), and whose tools
+// reach the agents the authorization allows (ADR 0020).
 
 import type { Resource } from '../authz/port.ts'
 import type { Owner as SecretOwner, SecretRef } from '../secrets/port.ts'
-import type { Placement } from '../orgs/port.ts'
+import type { Placement, Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
-/** The name of a Connector, which prefixes its tools as `<name>__<tool>`. */
+/**
+ * The name of a Connector, unique among its owner's Connectors, and the label of an account,
+ * unique among its owner's accounts, which prefixes the account's tools as `<label>__<tool>`.
+ */
 export const CONNECTOR_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
 
 /**
- * How Wica authenticates to the server: not at all, with a key the person gave, or with the
- * OAuth tokens of a sign-in.
+ * How Wica authenticates to the server with an account: not at all, with a key the person gave,
+ * or with the OAuth tokens of a sign-in.
  */
 export type ConnectorAuth = 'none' | 'key' | 'oauth'
 
 /**
- * `ready`: Wica can call the server. `sign-in`: the server needs a credential Wica does not
- * hold, or one the provider refused, so the Connector gives no tool until someone signs in again.
+ * `ready`: Wica can call the server with the account. `sign-in`: the account needs a credential
+ * Wica does not hold, or one the provider refused, so it gives no tool until someone signs in
+ * again.
  */
 export type ConnectorStatus = 'ready' | 'sign-in'
 
@@ -28,12 +33,14 @@ export type ConnectorClient = {
   readonly clientId: string
 }
 
-export type Connector = {
+/**
+ * One account on a Connector's server (ADR 0024), with its own credential, kept as a secret, and
+ * its own label, which names the account's tools for the agents.
+ */
+export type ConnectorAccount = {
   readonly id: string
-  readonly name: string
-  /** The address of the server, over the Streamable HTTP transport. */
-  readonly url: string
-  readonly placement: Placement
+  readonly connectorId: string
+  readonly label: string
   readonly auth: ConnectorAuth
   readonly status: ConnectorStatus
   /** Set once an OAuth sign-in succeeded. */
@@ -45,13 +52,37 @@ export type Connector = {
   readonly updatedAt: Date
 }
 
+export type Connector = {
+  readonly id: string
+  readonly name: string
+  /** The address of the server, over the Streamable HTTP transport. */
+  readonly url: string
+  /** The catalog entry it was made from (`catalog.ts`), or `null` for a server added by address. */
+  readonly catalogId: string | null
+  readonly placement: Placement
+  /** One account or more, oldest first. */
+  readonly accounts: readonly ConnectorAccount[]
+  /** The person who added it. */
+  readonly createdBy: string
+  readonly createdAt: Date
+  /** Changes at every write of the Connector itself, such as a new address. */
+  readonly updatedAt: Date
+}
+
 /** A Connector as the authorization sees it: its owner and its visibility. */
 export function connectorResource(connector: Pick<Connector, 'id' | 'placement'>): Resource {
   return { kind: 'connector', id: connector.id, placement: connector.placement }
 }
 
-/** The owner of a Connector's credential: the Connector's owner, in the secrets' terms. */
-export function credentialRef(connector: Pick<Connector, 'id' | 'placement'>): SecretRef {
+/**
+ * Where an account's credential is kept: under the Connector's owner, in the secrets' terms. The
+ * name holds the account's id. The account a Connector got when Connectors began to hold several
+ * has the Connector's id, so the credential it had keeps its name.
+ */
+export function credentialRef(
+  connector: Pick<Connector, 'placement'>,
+  account: Pick<ConnectorAccount, 'id'>,
+): SecretRef {
   const { owner } = connector.placement
   const secretOwner: SecretOwner =
     owner.kind === 'person'
@@ -59,14 +90,19 @@ export function credentialRef(connector: Pick<Connector, 'id' | 'placement'>): S
       : owner.kind === 'organization'
         ? { kind: 'organization', id: owner.organizationId }
         : { kind: 'instance' }
-  return { owner: secretOwner, name: `connector:${connector.id}` }
+  return { owner: secretOwner, name: `connector:${account.id}` }
 }
 
-/** What can change on a Connector; absent fields stay as they are. */
+/** What can change on a Connector; absent fields stay as they are. Its owner never changes. */
 export type ConnectorPatch = {
   readonly name?: string
   readonly url?: string
-  readonly placement?: Placement
+  readonly visibility?: Visibility
+}
+
+/** What can change on an account; absent fields stay as they are. */
+export type AccountPatch = {
+  readonly label?: string
   readonly auth?: ConnectorAuth
   readonly status?: ConnectorStatus
   readonly client?: ConnectorClient | null
@@ -79,6 +115,8 @@ export type ConnectorPatch = {
 export type PendingSignIn = {
   readonly state: string
   readonly connectorId: string
+  /** The account that signs in. */
+  readonly accountId: string
   /** The person who started it, the only one who may finish it. */
   readonly personId: string
   /** The PKCE verifier, useless without the code the server sends back to the person. */
@@ -107,33 +145,69 @@ export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly
 /** Another Connector of the same owner has this name. */
 export type NameTaken = { readonly _tag: 'NameTaken'; readonly name: string }
 export type UnknownConnector = { readonly _tag: 'UnknownConnector'; readonly connectorId: string }
+/** Another account of a Connector of the same owner has this label. */
+export type LabelTaken = { readonly _tag: 'LabelTaken'; readonly label: string }
+export type UnknownAccount = { readonly _tag: 'UnknownAccount'; readonly accountId: string }
+/** The account is the only one of its Connector. */
+export type LastAccount = { readonly _tag: 'LastAccount'; readonly accountId: string }
 
 export type ConnectorStoreFailure = StorageUnavailable | NameTaken | UnknownConnector
+export type AccountStoreFailure = StorageUnavailable | LabelTaken | UnknownAccount
 
 /**
- * Storage of Connectors and of the OAuth sign-ins in progress. On failure nothing has changed.
+ * Storage of Connectors, their accounts, and the OAuth sign-ins in progress. On failure nothing
+ * has changed.
  */
 export interface ConnectorStore {
-  /** Fails with `NameTaken` when the owner already has a Connector of this name. */
-  create(connector: Connector): Promise<Result<Connector, StorageUnavailable | NameTaken>>
-  /** The Connector, or `null` when there is none with this id. */
+  /**
+   * Keeps the Connector with its accounts, of which it has one at least. Fails with `NameTaken`
+   * when the owner already has a Connector of this name, and with `LabelTaken` when one of its
+   * accounts has a label another account of the owner holds.
+   */
+  create(
+    connector: Connector,
+  ): Promise<Result<Connector, StorageUnavailable | NameTaken | LabelTaken>>
+  /** The Connector with its accounts, or `null` when there is none with this id. */
   get(id: string): Promise<Result<Connector | null, StorageUnavailable>>
   /**
-   * Changes the Connector and sets its `updatedAt` to `at`. Fails with `UnknownConnector` when it
-   * does not exist, and with `NameTaken` when its owner has another one of the new name.
+   * Changes the Connector and sets its `updatedAt` to `at`; its accounts stay as they are. Fails
+   * with `UnknownConnector` when it does not exist, and with `NameTaken` when its owner has another
+   * one of the new name.
    */
   update(
     id: string,
     patch: ConnectorPatch,
     at: Date,
   ): Promise<Result<Connector, ConnectorStoreFailure>>
-  /** Removes the Connector and its pending sign-ins; `false` when there was none. */
+  /** Removes the Connector, its accounts and their pending sign-ins; `false` when there was none. */
   remove(id: string): Promise<Result<boolean, StorageUnavailable>>
   /**
    * The Connectors `audience` may see by their placement: owned by the person, owned by or shared
    * with one of the organizations, or shared with the instance. Ordered by name, then id.
    */
   visibleTo(audience: Audience): Promise<Result<readonly Connector[], StorageUnavailable>>
+
+  /**
+   * Adds an account to its Connector. Fails with `UnknownConnector` when the Connector does not
+   * exist, and with `LabelTaken` when another account of the Connector's owner has the label.
+   */
+  addAccount(
+    account: ConnectorAccount,
+  ): Promise<Result<ConnectorAccount, StorageUnavailable | LabelTaken | UnknownConnector>>
+  /**
+   * Changes the account and sets its `updatedAt` to `at`. Fails with `UnknownAccount` when it does
+   * not exist, and with `LabelTaken` when another account of the owner has the new label.
+   */
+  updateAccount(
+    id: string,
+    patch: AccountPatch,
+    at: Date,
+  ): Promise<Result<ConnectorAccount, AccountStoreFailure>>
+  /**
+   * Removes the account and its pending sign-ins; `false` when there was none. Fails with
+   * `LastAccount` when it is the only account of its Connector, which keeps one at least.
+   */
+  removeAccount(id: string): Promise<Result<boolean, StorageUnavailable | LastAccount>>
 
   /** Keeps a sign-in until it is taken or expires. */
   putSignIn(signIn: PendingSignIn): Promise<Result<void, StorageUnavailable>>

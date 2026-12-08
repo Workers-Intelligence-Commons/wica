@@ -226,6 +226,45 @@ describe('the client against a single-person instance', () => {
     })
   })
 
+  test('connects a known server from the catalog and gives it a second account', async () => {
+    const { entries } = value(await client.connectorCatalog())
+    const github = entries.find((entry) => entry.id === 'github')
+    expect(github?.signIn).toContain('key')
+    const added = value(await client.addConnector({ catalogId: 'github' }))
+    expect(added).toMatchObject({ name: 'github', catalogId: 'github', url: github?.url })
+    expect(added.accounts.map((a) => a.label)).toEqual(['github'])
+    const [home] = added.accounts
+    if (!home) throw new Error('no account')
+    const keyed = value(await client.setConnectorKey(added.id, home.id, { value: 'ghp_home' }))
+    expect(keyed.accounts[0]).toMatchObject({ auth: 'key', status: 'ready' })
+    const two = value(await client.addConnectorAccount(added.id, { label: 'github-work' }))
+    const work = two.accounts[1]
+    if (!work) throw new Error('no second account')
+    expect(work).toMatchObject({ label: 'github-work', status: 'sign-in' })
+    const renamed = value(
+      await client.updateConnectorAccount(added.id, work.id, { label: 'github-job' }),
+    )
+    expect(renamed.accounts.map((a) => a.label)).toEqual(['github', 'github-job'])
+    expect(await client.removeConnectorAccount(added.id, 'nope')).toEqual({
+      ok: false,
+      failure: { _tag: 'UnknownAccount' },
+    })
+    const one = value(await client.removeConnectorAccount(added.id, work.id))
+    expect(one.accounts.map((a) => a.id)).toEqual([home.id])
+    expect(await client.removeConnectorAccount(added.id, home.id)).toEqual({
+      ok: false,
+      failure: { _tag: 'LastAccount' },
+    })
+    expect(JSON.stringify(value(await client.connectors()))).not.toContain('ghp_home')
+    expect(value(await client.secrets()).secrets.map((s) => s.name)).toEqual([
+      `connector:${home.id}`,
+    ])
+    value(await client.removeConnector(added.id))
+    expect(value(await client.connectors()).connectors).toEqual([])
+    // The key went with the Connector.
+    expect(value(await client.secrets()).secrets).toEqual([])
+  })
+
   test('administers organizations, their members and the instance admins', async () => {
     expect(await client.organizations()).toMatchObject({
       ok: false,

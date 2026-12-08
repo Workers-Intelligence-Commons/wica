@@ -99,19 +99,32 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
 
 type Api = Awaited<ReturnType<Awaited<ReturnType<typeof setUp>>['person']>>
 
-/** Adds a Connector and signs it in, as the person does from the settings. */
+/** The accounts of a Connector the API answered with. */
+const accountsOf = (connector: Record<string, unknown> | null | undefined) =>
+  (connector?.['accounts'] ?? []) as Record<string, unknown>[]
+
+/** The path of the Connector's first account, as the API answered with it. */
+const firstAccount = (connector: Record<string, unknown> | null | undefined) =>
+  `/api/connectors/${connector?.['id']}/accounts/${accountsOf(connector)[0]?.['id']}`
+
+/** Signs an account in, as the person does from the settings; returns where they land. */
+async function signIn(api: Api, server: ReturnType<typeof fakeConnectorServer>, path: string) {
+  const started = await api('POST', `${path}/sign-in`)
+  expect(started.status).toBe(200)
+  const back = new URL(await server.approve(started.body?.['url'] as string))
+  const finished = await api('GET', `${back.pathname}${back.search}`)
+  expect(finished.status).toBe(303)
+  return finished.location
+}
+
+/** Adds a Connector and signs its first account in, as the person does from the settings. */
 async function connect(api: Api, server: ReturnType<typeof fakeConnectorServer>, body: object) {
   const added = await api('POST', '/api/connectors', { name: 'notes', url: MCP_URL, ...body })
   expect(added.status).toBe(201)
   const id = added.body?.['id'] as string
-  const started = await api('POST', `/api/connectors/${id}/sign-in`)
-  expect(started.status).toBe(200)
-  const back = new URL(await server.approve(started.body?.['url'] as string))
-  const finished = await api('GET', `${back.pathname}${back.search}`)
-  expect([finished.status, finished.location]).toEqual([
-    303,
+  expect(await signIn(api, server, firstAccount(added.body))).toBe(
     `/settings/connectors?connected=${id}`,
-  ])
+  )
   return id
 }
 
@@ -135,7 +148,13 @@ test('a person signs a Connector in, and their agent calls its tools with a toke
 
   const listed = await ada('GET', '/api/connectors')
   expect(listed.body?.['connectors']).toEqual([
-    expect.objectContaining({ id, name: 'notes', auth: 'oauth', status: 'ready', manage: true }),
+    expect.objectContaining({
+      id,
+      name: 'notes',
+      catalogId: null,
+      manage: true,
+      accounts: [expect.objectContaining({ label: 'notes', auth: 'oauth', status: 'ready' })],
+    }),
   ])
   // The token is in the secrets, encrypted: the database holds no token in clear.
   const rows = JSON.stringify(t.db.all(sql`select * from secrets`))
@@ -176,7 +195,9 @@ test('an expired token is refreshed once and the call goes through; a refused re
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Once more.' }])
   await t.settle()
   const listed = await ada('GET', '/api/connectors')
-  expect(listed.body?.['connectors']).toEqual([expect.objectContaining({ id, status: 'sign-in' })])
+  expect(listed.body?.['connectors']).toEqual([
+    expect.objectContaining({ id, accounts: [expect.objectContaining({ status: 'sign-in' })] }),
+  ])
   // The call no longer reaches the server.
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'And now?' }])
   await t.settle()
@@ -307,8 +328,10 @@ test('a Connector with a key sends it to its server only, and the key never come
   const ada = await t.person('ada')
   const added = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
   const id = added.body?.['id'] as string
-  const keyed = await ada('PUT', `/api/connectors/${id}/key`, { value: 'the-key' })
-  expect([keyed.status, keyed.body?.['auth'], keyed.body?.['status']]).toEqual([
+  const account = firstAccount(added.body)
+  const keyed = await ada('PUT', `${account}/key`, { value: 'the-key' })
+  const [keyedAccount] = accountsOf(keyed.body)
+  expect([keyed.status, keyedAccount?.['auth'], keyedAccount?.['status']]).toEqual([
     200,
     'key',
     'ready',
@@ -321,8 +344,8 @@ test('a Connector with a key sends it to its server only, and the key never come
   expect(said(t.model.requests[1])).toContain('found key')
 
   // Signing out forgets the key; the Connector waits for a new one.
-  const out = await ada('DELETE', `/api/connectors/${id}/credential`)
-  expect([out.status, out.body?.['status']]).toEqual([200, 'sign-in'])
+  const out = await ada('DELETE', `${account}/credential`)
+  expect([out.status, accountsOf(out.body)[0]?.['status']]).toEqual([200, 'sign-in'])
   expect((await t.ports.secrets.list({ kind: 'person', id: 'ada' })).ok).toBe(true)
   const left = await t.ports.secrets.list({ kind: 'person', id: 'ada' })
   expect(left.ok && left.value).toEqual([])
@@ -345,16 +368,27 @@ test('Wica refuses an address it does not connect, a taken name, and a sign-in i
   expect(added.status).toBe(201)
   const again = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
   expect([again.status, again.body?.['error']]).toEqual([409, 'NameTaken'])
-  // The Machines MCP names its tools `machines__<tool>`: a Connector of that name would pass for
-  // it, and a person's rule that allows machine tools would allow the Connector's.
+  // The Machines MCP names its tools `machines__<tool>`: an account of that label would pass for
+  // it, and a person's rule that allows machine tools would allow the account's.
   const machines = await ada('POST', '/api/connectors', { name: 'machines', url: MCP_URL })
   expect([machines.status, machines.body?.['error']]).toEqual([409, 'NameTaken'])
-  const renamed = await ada('PATCH', `/api/connectors/${added.body?.['id']}`, { name: 'machines' })
-  expect([renamed.status, renamed.body?.['error']]).toEqual([409, 'NameTaken'])
+  const labelled = await ada('POST', '/api/connectors', {
+    name: 'other',
+    label: 'machines',
+    url: MCP_URL,
+  })
+  expect([labelled.status, labelled.body?.['error']]).toEqual([409, 'NameTaken'])
+  const account = firstAccount(added.body)
+  const relabelled = await ada('PATCH', account, { label: 'machines' })
+  expect([relabelled.status, relabelled.body?.['error']]).toEqual([409, 'NameTaken'])
+  const second = await ada('POST', `/api/connectors/${added.body?.['id']}/accounts`, {
+    label: 'machines',
+  })
+  expect([second.status, second.body?.['error']]).toEqual([409, 'NameTaken'])
 
   // An authorization server that registers Wica with a secret: Wica would keep it in clear.
   t.server.settings.confidential = true
-  const started = await ada('POST', `/api/connectors/${added.body?.['id']}/sign-in`)
+  const started = await ada('POST', `${account}/sign-in`)
   expect([started.status, started.body?.['error'], started.body?.['reason']]).toEqual([
     502,
     'SignInFailed',
@@ -373,13 +407,14 @@ test('a sign-in finishes once, and only for the person who started it', async ()
     visibility: { level: 'instance' },
   })
   const id = added.body?.['id'] as string
-  const started = await ada('POST', `/api/connectors/${id}/sign-in`)
+  const account = firstAccount(added.body)
+  const started = await ada('POST', `${account}/sign-in`)
   const back = new URL(await t.server.approve(started.body?.['url'] as string))
   const path = `${back.pathname}${back.search}`
   expect((await bob('GET', path)).location).toBe('/settings/connectors?error=UnknownSignIn')
   // Bob's attempt used the sign-in up: Ada starts again.
   expect((await ada('GET', path)).location).toBe('/settings/connectors?error=UnknownSignIn')
-  const second = await ada('POST', `/api/connectors/${id}/sign-in`)
+  const second = await ada('POST', `${account}/sign-in`)
   const backAgain = new URL(await t.server.approve(second.body?.['url'] as string))
   expect((await ada('GET', `${backAgain.pathname}${backAgain.search}`)).location).toBe(
     `/settings/connectors?connected=${id}`,
@@ -392,7 +427,7 @@ test('a sign-in started before its Connector moved to another address does not f
   const ada = await t.person('ada')
   const added = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
   const id = added.body?.['id'] as string
-  const started = await ada('POST', `/api/connectors/${id}/sign-in`)
+  const started = await ada('POST', `${firstAccount(added.body)}/sign-in`)
   const back = new URL(await t.server.approve(started.body?.['url'] as string))
   const moved = await ada('PATCH', `/api/connectors/${id}`, {
     url: 'https://elsewhere.example/mcp',
@@ -403,5 +438,138 @@ test('a sign-in started before its Connector moved to another address does not f
   )
   // No token was kept for the Connector at its new address.
   expect(await t.ports.secrets.list({ kind: 'person', id: 'ada' })).toEqual({ ok: true, value: [] })
+  await t.close()
+})
+
+test('each account of a Connector is its own set of tools, called with its own credential', async () => {
+  const t = await setUp((request, n) =>
+    n === 0
+      ? callTool('c1', 'notes__search', { query: 'home' })
+      : n === 1
+        ? callTool('c2', 'work__search', { query: 'office' })
+        : reply('Both.'),
+  )
+  const ada = await t.person('ada')
+  const id = await connect(ada, t.server, {})
+  const added = await ada('POST', `/api/connectors/${id}/accounts`, { label: 'work' })
+  expect(added.status).toBe(201)
+  const [first, work] = accountsOf(added.body)
+  // The server takes a credential, so the new account waits for its own sign-in.
+  expect([first?.['label'], work?.['label'], work?.['status']]).toEqual([
+    'notes',
+    'work',
+    'sign-in',
+  ])
+  const workPath = `/api/connectors/${id}/accounts/${work?.['id']}`
+  expect(await signIn(ada, t.server, workPath)).toBe(`/settings/connectors?connected=${id}`)
+
+  const agent = await t.wica.agents.create('ada', { name: 'Both' })
+  if (!agent.ok) throw new Error('no agent')
+  await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search both.' }])
+  await t.settle()
+  expect(toolNames(t.model.requests[0])).toEqual(
+    expect.arrayContaining(['notes__search', 'work__search']),
+  )
+  expect(said(t.model.requests[1])).toContain('found home')
+  expect(said(t.model.requests[2])).toContain('found office')
+  // The first sign-in got the first token and the second the second.
+  expect(t.server.seen.callCredentials).toEqual(['Bearer access-1', 'Bearer access-2'])
+
+  // Removing an account forgets its credential only; the last one stays.
+  const secrets = async () => {
+    const listed = await t.ports.secrets.list({ kind: 'person', id: 'ada' })
+    return listed.ok ? listed.value.map((secret) => secret.ref.name).toSorted() : null
+  }
+  expect(await secrets()).toEqual(
+    [`connector:${first?.['id']}`, `connector:${work?.['id']}`].toSorted(),
+  )
+  const removed = await ada('DELETE', workPath)
+  expect([removed.status, accountsOf(removed.body).map((a) => a['label'])]).toEqual([
+    200,
+    ['notes'],
+  ])
+  expect(await secrets()).toEqual([`connector:${first?.['id']}`])
+  const last = await ada('DELETE', firstAccount(removed.body))
+  expect([last.status, last.body?.['error']]).toEqual([409, 'LastAccount'])
+  expect(await secrets()).toEqual([`connector:${first?.['id']}`])
+  await t.wica.close()
+  await t.close()
+})
+
+test('an account is renamed by its label, which no other account of the owner holds', async () => {
+  const t = await setUp(() => reply('Ok.'), { auth: 'none' })
+  const ada = await t.person('ada')
+  const notes = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
+  const other = await ada('POST', '/api/connectors', {
+    name: 'other',
+    label: 'other-home',
+    url: MCP_URL,
+  })
+  expect(accountsOf(other.body)[0]?.['label']).toBe('other-home')
+  const taken = await ada('PATCH', firstAccount(other.body), { label: 'notes' })
+  expect([taken.status, taken.body?.['error']]).toEqual([409, 'NameTaken'])
+  const renamed = await ada('PATCH', firstAccount(notes.body), { label: 'notes-home' })
+  expect(accountsOf(renamed.body)[0]?.['label']).toBe('notes-home')
+  // A server that takes no credential gives a new account ready to use.
+  const added = await ada('POST', `/api/connectors/${notes.body?.['id']}/accounts`, {
+    label: 'notes-work',
+  })
+  expect(accountsOf(added.body).map((a) => [a['label'], a['status']])).toEqual([
+    ['notes-home', 'ready'],
+    ['notes-work', 'ready'],
+  ])
+  const unknown = await ada('PATCH', `/api/connectors/${notes.body?.['id']}/accounts/nope`, {
+    label: 'x',
+  })
+  expect([unknown.status, unknown.body?.['error']]).toEqual([404, 'UnknownAccount'])
+  await t.close()
+})
+
+test('a known server connects from the catalog with no address, and offers only its sign-ins', async () => {
+  const t = await setUp(() => reply('Ok.'))
+  const ada = await t.person('ada')
+  const catalog = await ada('GET', '/api/connectors/catalog')
+  const entries = catalog.body?.['entries'] as Record<string, unknown>[]
+  expect(entries.map((entry) => entry['id'])).toEqual([
+    'notion',
+    'github',
+    'linear',
+    'google-drive',
+    'gmail',
+    'google-calendar',
+  ])
+  for (const entry of entries) expect(new URL(entry['url'] as string).protocol).toBe('https:')
+
+  const linear = await ada('POST', '/api/connectors', { catalogId: 'linear' })
+  expect(linear.status).toBe(201)
+  expect(linear.body).toEqual(
+    expect.objectContaining({
+      name: 'linear',
+      catalogId: 'linear',
+      url: 'https://mcp.linear.app/mcp',
+      accounts: [expect.objectContaining({ label: 'linear', auth: 'none', status: 'sign-in' })],
+    }),
+  )
+  // A second Linear account under another name, then a key on it, with no call to Linear.
+  const work = await ada('POST', '/api/connectors', {
+    catalogId: 'linear',
+    name: 'linear-work',
+  })
+  expect(work.status).toBe(201)
+  const keyed = await ada('PUT', `${firstAccount(work.body)}/key`, { value: 'lin_api_x' })
+  expect(accountsOf(keyed.body)[0]).toEqual(
+    expect.objectContaining({ label: 'linear-work', auth: 'key', status: 'ready' }),
+  )
+
+  // Google's servers take only a client registered with Google, which Wica does not offer yet.
+  const drive = await ada('POST', '/api/connectors', { catalogId: 'google-drive' })
+  const refused = await ada('POST', `${firstAccount(drive.body)}/sign-in`)
+  expect([refused.status, refused.body?.['error']]).toEqual([404, 'NotOffered'])
+
+  const unknown = await ada('POST', '/api/connectors', { catalogId: 'nope' })
+  expect([unknown.status, unknown.body?.['error']]).toEqual([404, 'UnknownCatalogEntry'])
+  const both = await ada('POST', '/api/connectors', { catalogId: 'linear', url: MCP_URL })
+  expect(both.status).toBe(400)
+  expect(t.server.seen.tokenRequests).toEqual([])
   await t.close()
 })

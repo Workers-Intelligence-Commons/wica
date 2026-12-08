@@ -15,4 +15,10 @@ export {
   useSend,
   useSession,
 } from './hooks.ts'
+export {
+  type ConnectorsState,
+  type Loaded,
+  useConnectorCatalog,
+  useConnectors,
+} from './connectors.ts'
 export { type StreamSnapshot, streamStore } from './stream.ts'

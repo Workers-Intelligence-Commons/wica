@@ -29,7 +29,11 @@ export const API_PREFIX = '/api'
  * - `LastOwner` (409): the change would leave an organization without an owner;
  * - `DailyLimitReached` (429): a guest sent its messages of the day;
  * - `UnknownConnector` (404): no such Connector, or not one the person may see;
- * - `NameTaken` (409): the owner already has a Connector of this name;
+ * - `UnknownAccount` (404): the Connector has no account with this identifier;
+ * - `LastAccount` (409): the account is the only one of its Connector, which keeps one at least;
+ * - `UnknownCatalogEntry` (404): the catalog of known servers has no entry with this identifier;
+ * - `NameTaken` (409): the owner already has a Connector of this name, or an account of this
+ *   label;
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
@@ -53,6 +57,9 @@ export type ApiErrorTag =
   | 'LastOwner'
   | 'DailyLimitReached'
   | 'UnknownConnector'
+  | 'UnknownAccount'
+  | 'LastAccount'
+  | 'UnknownCatalogEntry'
   | 'NameTaken'
   | 'UnknownConfirmation'
   | 'UnknownMachine'
@@ -79,6 +86,9 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   LastOwner: 409,
   DailyLimitReached: 429,
   UnknownConnector: 404,
+  UnknownAccount: 404,
+  LastAccount: 409,
+  UnknownCatalogEntry: 404,
   NameTaken: 409,
   UnknownConfirmation: 404,
   UnknownMachine: 404,
@@ -279,23 +289,62 @@ export type VisibilityView =
   | { readonly level: 'instance' }
 
 /**
- * A remote MCP server a person or an organization connected, whose tools agents use (ADR 0017).
- * `status` is `sign-in` when Wica holds no credential the server accepts.
+ * One account on a Connector's server (ADR 0024), with its own credential. `status` is `sign-in`
+ * when Wica holds no credential the server accepts for it.
+ */
+export type ConnectorAccountView = {
+  readonly id: string
+  /** Prefixes the account's tools: `<label>__<tool>`. Unique among its owner's accounts. */
+  readonly label: string
+  readonly auth: 'none' | 'key' | 'oauth'
+  readonly status: 'ready' | 'sign-in'
+  /** ISO 8601 dates. */
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+/**
+ * A remote MCP server a person or an organization connected, whose tools agents use (ADR 0017),
+ * with one account or more on it (ADR 0024).
  */
 export type ConnectorView = {
   readonly id: string
-  /** Prefixes its tools: `<name>__<tool>`. */
+  /** Unique among its owner's Connectors. */
   readonly name: string
   readonly url: string
+  /** The catalog entry it was made from, or `null` for a server added by its address. */
+  readonly catalogId: string | null
   readonly owner: OwnerView
   readonly visibility: VisibilityView
-  readonly auth: 'none' | 'key' | 'oauth'
-  readonly status: 'ready' | 'sign-in'
-  /** Whether the person may change it, sign it in or remove it. */
+  /** Oldest first. */
+  readonly accounts: readonly ConnectorAccountView[]
+  /** Whether the person may change it, its accounts, sign them in or remove them. */
   readonly manage: boolean
   /** ISO 8601 dates. */
   readonly createdAt: string
   readonly updatedAt: string
+}
+
+/**
+ * How a person signs in to a known server: `oauth`, the MCP sign-in, which needs no setup; `key`,
+ * a key or token made on the service and pasted; `registered-oauth`, an OAuth sign-in through a
+ * client registered with the service beforehand, which Wica does not offer yet.
+ */
+export type ConnectorSignInMethod = 'oauth' | 'key' | 'registered-oauth'
+
+/** A known MCP server of Wica's catalog (ADR 0024), which connects with a sign-in and no address. */
+export type CatalogEntryView = {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+  /** The service's official remote server. */
+  readonly url: string
+  /** The methods the server accepts, the one to offer first. */
+  readonly signIn: readonly ConnectorSignInMethod[]
+  /** The service's mark: one SVG path on a 24 by 24 grid, and its colour as `#rrggbb`. */
+  readonly logo: { readonly path: string; readonly color: string }
+  /** The service's page about its server. */
+  readonly documentation: string
 }
 
 /** An application that asks to act for the person, as the OAuth consent page shows it. */
@@ -353,18 +402,28 @@ export type ThreadBody = { readonly title: string }
 export type SecretBody = { readonly value: string }
 
 /**
- * A new Connector. Its name is lowercase letters, digits and dashes, 32 at most; its address is
- * the server's Streamable HTTP endpoint. Without an owner it is the person's, and without a
- * visibility it is private, or visible to its organization when an organization owns it.
+ * A new Connector, from an entry of the catalog or from a server's address, the Streamable HTTP
+ * endpoint. Its name and the label of its first account are lowercase letters, digits and
+ * dashes, 32 at most. From the catalog, the name is the entry's id unless given; the label is the
+ * name unless given. Without an owner it is the person's, and without a visibility it is private,
+ * or visible to its organization when an organization owns it.
  */
-export type NewConnectorBody = {
-  readonly name: string
-  readonly url: string
+export type NewConnectorBody = (
+  | { readonly catalogId: string; readonly name?: string }
+  | { readonly name: string; readonly url: string }
+) & {
+  readonly label?: string
   readonly owner?: OwnerView
   readonly visibility?: VisibilityView
 }
 
-/** What can change on a Connector. A new address drops the credential Wica held for it. */
+/** A new account on a Connector, whose label prefixes its tools. */
+export type NewConnectorAccountBody = { readonly label: string }
+
+/** What can change on an account. */
+export type ConnectorAccountPatchBody = { readonly label?: string }
+
+/** What can change on a Connector. A new address drops the credentials Wica held for it. */
 export type ConnectorPatchBody = {
   readonly name?: string
   readonly url?: string
@@ -472,13 +531,20 @@ export const apiPaths = {
     `${API_PREFIX}${secretsOf(owner)}/${segment(name)}`,
   connectors: () => `${API_PREFIX}/connectors`,
   connector: (connectorId: string) => `${API_PREFIX}/connectors/${segment(connectorId)}`,
-  /** Starts the OAuth sign-in of a Connector; the answer names where the person signs in. */
-  connectorSignIn: (connectorId: string) =>
-    `${API_PREFIX}/connectors/${segment(connectorId)}/sign-in`,
-  connectorKey: (connectorId: string) => `${API_PREFIX}/connectors/${segment(connectorId)}/key`,
-  /** The credential Wica holds for a Connector, which removing signs it out. */
-  connectorCredential: (connectorId: string) =>
-    `${API_PREFIX}/connectors/${segment(connectorId)}/credential`,
+  /** The known servers a person connects with a sign-in and no address. */
+  connectorCatalog: () => `${API_PREFIX}/connectors/catalog`,
+  connectorAccounts: (connectorId: string) =>
+    `${API_PREFIX}/connectors/${segment(connectorId)}/accounts`,
+  connectorAccount: (connectorId: string, accountId: string) =>
+    `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}`,
+  /** Starts the OAuth sign-in of an account; the answer names where the person signs in. */
+  connectorSignIn: (connectorId: string, accountId: string) =>
+    `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}/sign-in`,
+  connectorKey: (connectorId: string, accountId: string) =>
+    `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}/key`,
+  /** The credential Wica holds for an account, which removing signs it out. */
+  connectorCredential: (connectorId: string, accountId: string) =>
+    `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}/credential`,
   /** Where an authorization server sends the person back after a Connector's sign-in. */
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
   contributor: () => `${API_PREFIX}/settings/contributor`,
