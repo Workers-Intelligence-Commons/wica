@@ -13,9 +13,6 @@ const KEPT: readonly RegExp[] = [
   // The record of the decision itself, and the index that names it.
   /^docs\/adr\/0025-one-name-wica\.md$/,
   /^docs\/adr\/README\.md$/,
-  // These records cite files of the branch main by their path then; whether to rewrite them is the
-  // owner's question.
-  /^docs\/adr\/000[58]-/,
   // The migrations that renamed stored values, and their test, read the old values.
   /^packages\/wica\/migrations\//,
   /^packages\/wica\/test\/migrations\.test\.ts$/,

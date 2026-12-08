@@ -6,7 +6,7 @@ Status: accepted, 2026-12-05
 
 An organization's usage must be shared among its members, for example a member limited to 25% of their organization's usage.
 
-`apps/hub/src/server/credits.ts` prices requests and defines allowances, but nothing calls it yet.
+On the branch main, a module of the server prices requests and defines allowances, but nothing calls it yet.
 
 ## Decision
 

@@ -14,6 +14,10 @@ The texts of the interface never name an internal part, and speak of what the pe
 
 The models the commons serves appear in the interface as models among the others, under their own names.
 
+### What a person's computer stored under the old name moves once
+
+The local server stored its database in a file named `hub.sqlite` and its master key in a keychain entry named `wica-hub-master-key`. They are now named `wica.sqlite` and `wica-master-key`. At its start, the local server moves the old file and the old entry to their new names once, when it finds them, so a person who updates keeps their data and their secrets.
+
 ## Consequences
 
-Every package, folder, identifier, setting and record that says hub is renamed, and the earlier records are rewritten with the new words, because the change is a renaming and no decision of theirs changes.
+Every package, folder, identifier, setting and record that says hub is renamed, and the earlier records are rewritten with the new words, because the change is a renaming and no decision of theirs changes. Where an earlier record cited a file of the branch main by its path, it describes that file instead, such as "the server's routes on the branch main", so no record names a path that says hub.

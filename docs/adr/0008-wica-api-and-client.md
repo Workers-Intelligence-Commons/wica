@@ -4,7 +4,7 @@ Status: accepted, 2026-12-05
 
 ## Context
 
-Clients need two things from Wica: to act (send a message, decide on a pending permission, interrupt, create an agent, change a setting) and to read and stay current (the person's agents, a conversation's journal as it grows). Today, actions go through the HTTP routes of `apps/hub/src/server/app.ts`. Reading goes through database sync, which is Electric on Compose and the Durable Object sockets on Cloudflare, hidden behind `apps/hub/src/client/sync/index.ts`.
+Clients need two things from Wica: to act (send a message, decide on a pending permission, interrupt, create an agent, change a setting) and to read and stay current (the person's agents, a conversation's journal as it grows). On the branch main, actions go through the HTTP routes of the server's application. Reading goes through database sync, which is Electric on Compose and the Durable Object sockets on Cloudflare, hidden behind the sync module of the web client.
 
 ## Decision
 
