@@ -9,9 +9,13 @@ export { WicaProvider, useWicaClient } from './context.ts'
 export {
   type AgentsState,
   type ConversationState,
+  type ConversationsState,
   type SessionState,
   useAgents,
   useConversation,
+  useConversations,
+  useEdit,
+  useGiveAgent,
   useSend,
   useSession,
 } from './hooks.ts'

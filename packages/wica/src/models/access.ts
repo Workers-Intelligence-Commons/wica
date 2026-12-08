@@ -21,7 +21,7 @@ import type {
 } from '@workers-intelligence-commons/wica-client/api'
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import { Effect, Stream } from 'effect'
-import type { Agent } from '../agents/port.ts'
+import type { Conversation } from '../agents/port.ts'
 import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
@@ -86,7 +86,7 @@ function splitName(name: string): { provider: string; model: string } | null {
 }
 
 /** Whose access an agent's model calls spend first: its organization's, otherwise its person's. */
-export function payerOf(agent: Pick<Agent, 'owner' | 'organizationId'>): Owner {
+export function payerOf(agent: Pick<Conversation, 'owner' | 'organizationId'>): Owner {
   return agent.organizationId === null
     ? { kind: 'person', id: agent.owner }
     : { kind: 'organization', id: agent.organizationId }
@@ -130,7 +130,7 @@ export function refusingModel(reason: string): ModelPort {
 export function authorizedModel(
   model: ModelPort,
   authorization: Pick<Authorization, 'may'>,
-  agent: Pick<Agent, 'id' | 'owner'>,
+  agent: Pick<Conversation, 'id' | 'owner'>,
   checks: readonly (readonly [Action, Resource])[],
 ): ModelPort {
   return {
@@ -150,7 +150,7 @@ export function authorizedModel(
 /** `null` when the agent may do every one of `checks`, or the failure of its call. */
 async function mayUse(
   authorization: Pick<Authorization, 'may'>,
-  agent: Pick<Agent, 'id' | 'owner'>,
+  agent: Pick<Conversation, 'id' | 'owner'>,
   checks: readonly (readonly [Action, Resource])[],
 ): Promise<ModelFailed | null> {
   const principal = asAgent(agent)
@@ -325,7 +325,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
    * instance's. A payer whose access the agent may no longer use stops the call rather than fall
    * back on the instance's.
    */
-  async function fund(agent: Agent, provider: Provider, name: string) {
+  async function fund(agent: Conversation, provider: Provider, name: string) {
     if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
     for (const owner of [payerOf(agent), INSTANCE]) {
       const ref: SecretRef = { owner, name: modelSecretName(provider.id) }
@@ -369,7 +369,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   }
 
   /** A model of pi-ai, paid at each call by the access `fund` finds. */
-  function paidModel(agent: Agent, provider: Provider, name: string, modelId: string): ModelPort {
+  function paidModel(
+    agent: Conversation,
+    provider: Provider,
+    name: string,
+    modelId: string,
+  ): ModelPort {
     const model = provider.getModels().find((m) => m.id === modelId)
     if (model === undefined) return refusingModel(`Wica knows no model named ${name}.`)
     return {

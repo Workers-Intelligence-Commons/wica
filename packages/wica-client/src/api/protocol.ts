@@ -17,9 +17,11 @@ export const API_PREFIX = '/api'
  * - `InvalidRequest` (400): the body or a parameter does not have the expected shape;
  * - `Unauthenticated` (401): the request carries no valid credential;
  * - `Forbidden` (403): the credential does not reach this resource, or lacks the right;
- * - `UnknownAgent` (404): no such agent, or not one of the person's;
- * - `NotAnAgent` (409): the action needs an agent and the identifier names a loose thread;
- * - `AgentStopped` (409): the agent is stopped and takes no input;
+ * - `UnknownConversation` (404): no such conversation or agent, or not one of the person's;
+ * - `NotAnAgent` (409): the action needs an agent and the conversation has none;
+ * - `HasAgent` (409): the conversation to give an agent has one already;
+ * - `UnknownMessage` (404): the conversation holds no message of the person with this identifier;
+ * - `AgentStopped` (409): the conversation is stopped and takes no input;
  * - `InvalidTimer` and `InvalidLimit` (422): Wica refused the timer or the limit;
  * - `NotOffered` (404): this server does not run the feature, such as secrets on a server without a
  *   master key, or the contributor setting outside the official instance;
@@ -43,13 +45,14 @@ export type ApiErrorTag =
   | 'InvalidRequest'
   | 'Unauthenticated'
   | 'Forbidden'
-  | 'UnknownAgent'
+  | 'UnknownConversation'
   | 'NotAnAgent'
+  | 'HasAgent'
+  | 'UnknownMessage'
   | 'AgentStopped'
   | 'InvalidTimer'
   | 'InvalidLimit'
   | 'NotAMember'
-  | 'AlreadyPromoted'
   | 'NotOffered'
   | 'OutdatedVersion'
   | 'UnknownOrganization'
@@ -71,13 +74,14 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   InvalidRequest: 400,
   Unauthenticated: 401,
   Forbidden: 403,
-  UnknownAgent: 404,
+  UnknownConversation: 404,
   NotAnAgent: 409,
+  HasAgent: 409,
+  UnknownMessage: 404,
   AgentStopped: 409,
   InvalidTimer: 422,
   InvalidLimit: 422,
   NotAMember: 403,
-  AlreadyPromoted: 409,
   NotOffered: 404,
   OutdatedVersion: 409,
   UnknownOrganization: 404,
@@ -105,10 +109,10 @@ export const AGENTS_RIGHT = 'agents'
 // ---------------------------------------------------------------------------------------------
 // Records
 
-/** An agent or a loose thread, as the API shows it. */
+/** An agent, as the API shows it. Its conversation has the same identifier. */
 export type AgentView = {
   readonly id: string
-  readonly kind: 'agent' | 'sub-agent' | 'thread'
+  readonly kind: 'agent' | 'sub-agent'
   readonly parentId: string | null
   readonly name: string
   readonly instructions: string
@@ -117,7 +121,27 @@ export type AgentView = {
   readonly toolMode: ToolMode
   readonly stopped: boolean
   readonly hasWebhook: boolean
-  readonly promotedTo: string | null
+  /** An ISO 8601 date. */
+  readonly createdAt: string
+}
+
+/** Where a branch comes from: the conversation and the person's message whose edit made it. */
+export type BranchOriginView = { readonly conversationId: string; readonly itemId: string }
+
+/**
+ * A conversation, with an agent or none (ADR 0023), as the API shows it. Every conversation
+ * takes the same actions; those of an agent need `agent` to be set.
+ */
+export type ConversationView = {
+  readonly id: string
+  readonly title: string
+  /** The kind of agent whose conversation this is; `null` for a conversation without agent. */
+  readonly agent: 'agent' | 'sub-agent' | null
+  readonly organizationId: string | null
+  readonly model: string | null
+  readonly stopped: boolean
+  /** For a branch, where it comes from. */
+  readonly branchedFrom: BranchOriginView | null
   /** An ISO 8601 date. */
   readonly createdAt: string
 }
@@ -486,7 +510,22 @@ export type TimerBody = {
   readonly everyMinutes?: number
 }
 
-export type ThreadBody = { readonly title: string }
+/** A new conversation without agent. */
+export type NewConversationBody = { readonly title: string }
+
+/** What can change on a conversation. */
+export type ConversationPatchBody = { readonly title?: string; readonly stopped?: boolean }
+
+/**
+ * An earlier message of the person, edited: Wica makes a branch that holds it in its place. `id`
+ * names the action, as in `SendBody`, so that the edit sent again makes one branch.
+ */
+export type EditBody = {
+  readonly itemId: string
+  readonly parts: readonly Part[]
+  readonly reasoning?: ReasoningLevel
+  readonly id?: string
+}
 
 /** A secret's value, which Wica encrypts and never sends back. */
 export type SecretBody = { readonly value: string }
@@ -583,6 +622,24 @@ export type IndexAgent = {
 /** The key prefix of agents in an index stream. */
 export const INDEX_AGENT_PREFIX = 'agent:'
 
+/** The value of a conversation without agent's entry, keyed `conversation:<id>`, in the index. */
+export type IndexConversation = {
+  readonly id: string
+  readonly title: string
+  readonly organizationId: string | null
+  readonly model: string | null
+  readonly stopped: boolean
+  readonly branchedFrom: BranchOriginView | null
+  /** An ISO 8601 date. */
+  readonly createdAt: string
+}
+
+/**
+ * The key prefix of conversations without agent in an index stream. Giving one an agent replaces
+ * its entry with the agent's.
+ */
+export const INDEX_CONVERSATION_PREFIX = 'conversation:'
+
 // ---------------------------------------------------------------------------------------------
 // Paths
 
@@ -606,12 +663,28 @@ export const apiPaths = {
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,
   children: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/children`,
-  messages: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/messages`,
-  decisions: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/decisions`,
-  answers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/answers`,
-  toolAnswers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/tool-answers`,
-  interrupt: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/interrupt`,
-  resume: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/resume`,
+  /** The conversations without agent: start one, or search them by title. */
+  conversations: () => `${API_PREFIX}/conversations`,
+  conversation: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}`,
+  messages: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/messages`,
+  /** Edits an earlier message: makes a branch. */
+  branches: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/branches`,
+  /** Gives a conversation without agent an agent. */
+  conversationAgent: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/agent`,
+  decisions: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/decisions`,
+  answers: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/answers`,
+  toolAnswers: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/tool-answers`,
+  interrupt: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/interrupt`,
+  resume: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/resume`,
   timers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/timers`,
   timer: (agentId: string, timerId: string) =>
     `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}`,
@@ -619,8 +692,6 @@ export const apiPaths = {
   webhook: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/webhook`,
   budget: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/budget`,
   wakeLimit: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/wake-limit`,
-  threads: () => `${API_PREFIX}/threads`,
-  promote: (threadId: string) => `${API_PREFIX}/threads/${segment(threadId)}/promote`,
   notifications: () => `${API_PREFIX}/settings/notifications`,
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
@@ -659,7 +730,8 @@ export const apiPaths = {
   /** The association's texts the person has not accepted in their current version. */
   consents: () => `${API_PREFIX}/settings/consents`,
   consent: (consentId: string) => `${API_PREFIX}/settings/consents/${segment(consentId)}`,
-  contribution: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/contribution`,
+  contribution: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/contribution`,
   /** The administration of organizations, their members and the instance's admins (ADR 0020). */
   organizations: () => `${API_PREFIX}/admin/organizations`,
   organization: (organizationId: string) =>

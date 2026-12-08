@@ -89,11 +89,11 @@ test('the model a message names answers it: one asks a question, one calls a too
       input: expect.objectContaining({ kind: 'choice' }),
     }),
   ])
-  const thread = value(await t.agents.startThread('ada', 'Tools'))
+  const thread = value(await t.agents.startConversation('ada', 'Tools'))
   value(await t.agents.send('ada', thread.id, say('Use a tool.'), { model: 'test/tools' }))
   await t.settle()
   const items = await t.items(thread.id)
-  // A loose thread has no timers, so the call goes to a tool that reads and changes nothing.
+  // A conversation without agent has no timers, so the call goes to a tool that reads and changes nothing.
   expect(items.filter((i) => i.kind === 'tool_call')).toEqual([
     expect.objectContaining({ tool: 'search_history' }),
   ])

@@ -17,7 +17,7 @@ export type ServeEditorOptions = {
   readonly record: SessionRecord
   /** A new session's identifier. */
   readonly newId: () => string
-  /** The title of the loose thread a new session opens, from the editor's working folder. */
+  /** The title of the conversation a new session opens, from the editor's working folder. */
   readonly title: (cwd: string) => string
   /** How long the conversation's stream may take to open before an input fails. */
   readonly followWithinMs: number

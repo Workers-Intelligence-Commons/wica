@@ -72,9 +72,10 @@ test('runs the local server and this machine until it is stopped', async () => {
   )
   expect(machines.machines).toHaveLength(1)
 
-  // Without a model, an agent answers through the Test provider, and the start says how to set one.
+  // Without a model, a conversation answers through the Test provider, and the start says how to
+  // set one.
   expect(lines.some((line) => line.includes('WICA_MODEL_URL'))).toBe(true)
-  const thread = await client.startThread('Hello')
+  const thread = await client.startConversation('Hello')
   if (!thread.ok) throw new Error('no thread')
   await client.send(thread.value.id, { parts: [{ type: 'text', text: 'Hi' }] })
   const answered = await eventually(

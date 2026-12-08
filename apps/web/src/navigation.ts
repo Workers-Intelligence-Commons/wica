@@ -23,7 +23,7 @@ export type Route =
   /** The choice of a new password, with the token of the link Wica emailed. */
   | { readonly page: 'reset-password'; readonly token: string }
   | { readonly page: 'agent'; readonly agentId: string }
-  /** A loose thread: a new one, or the one named. */
+  /** A conversation without agent: a new one, or the one named. */
   | { readonly page: 'thread'; readonly threadId: string | null }
   | { readonly page: 'settings'; readonly section: SettingsSection }
   /** The approval of a machine's pairing, with the code the machine shows. */

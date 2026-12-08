@@ -1,7 +1,12 @@
 // The agents module assembled: the service Wica's API uses, over the runner, the notifier,
 // lineage and the harness of each agent.
 
-import type { ModelPort, PromiseJournal, ToolsPort } from '@workers-intelligence-commons/harness'
+import type {
+  Item,
+  ModelPort,
+  PromiseJournal,
+  ToolsPort,
+} from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { LineageFailed, lineageFromPromise } from '@workers-intelligence-commons/lineage'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
@@ -12,19 +17,19 @@ import { assemble } from './assemble.ts'
 import { agentLineage } from './lineage.ts'
 import { createNotifier } from './notifier.ts'
 import type {
-  Agent,
+  Conversation,
   AgentFailure,
   ChannelTarget,
   Agents,
   AgentStore,
   Embeddings,
+  EditedMessage,
   NewAgent,
   NotificationChannel,
   Wake,
 } from './port.ts'
 import { budgetPath, createRunner, DEADLINE_TIMER, type LiveText, type Runner } from './runner.ts'
 import { firing, plan } from './timers.ts'
-import { transcript } from './tools.ts'
 import {
   backgroundOutcomeWake,
   deadlineWake,
@@ -40,9 +45,9 @@ export type AgentsDeps = {
   /** The journals of the conversations, on the sync streams' storage. */
   readonly journal: PromiseJournal
   /** The model of an agent, with its person's credential and the quotas around it. */
-  readonly model: (agent: Agent) => ModelPort
+  readonly model: (agent: Conversation) => ModelPort
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
-  readonly toolSources: (agent: Agent) => readonly ToolsPort[]
+  readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
@@ -157,45 +162,55 @@ export function createAgents(deps: AgentsDeps): Agents & {
   })
   late.runner = runner
 
-  /** The agent, if it is the person's. */
-  async function owned(personId: string, agentId: string): Promise<Result<Agent, AgentFailure>> {
-    const found = await store.agent(agentId)
+  /** The conversation, if it is the person's. */
+  async function owned(
+    personId: string,
+    conversationId: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const found = await store.conversation(conversationId)
     if (!found.ok) return found
-    if (found.value === null) return fail({ _tag: 'UnknownAgent', agentId })
-    if (found.value.owner !== personId) return fail({ _tag: 'Forbidden', agentId })
+    if (found.value === null) return fail({ _tag: 'UnknownConversation', conversationId })
+    if (found.value.owner !== personId) return fail({ _tag: 'Forbidden', conversationId })
     return ok(found.value)
   }
 
-  /** The person's agent that is not a loose thread. */
-  async function ownAgent(personId: string, agentId: string): Promise<Result<Agent, AgentFailure>> {
-    const found = await owned(personId, agentId)
-    if (found.ok && found.value.kind === 'thread') return fail({ _tag: 'NotAnAgent', agentId })
+  /** The person's conversation that has an agent. */
+  async function ownAgent(
+    personId: string,
+    conversationId: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const found = await owned(personId, conversationId)
+    if (found.ok && found.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId })
     return found
   }
 
-  /** Queues a wake-up and runs the agent's queue in the background. */
-  async function wakeAgent(agent: Agent, value: Wake): Promise<Result<void, AgentFailure>> {
-    if (agent.stopped) return fail({ _tag: 'AgentStopped', agentId: agent.id })
+  /** Queues a wake-up and runs the conversation's queue in the background. */
+  async function wakeAgent(agent: Conversation, value: Wake): Promise<Result<void, AgentFailure>> {
+    if (agent.stopped) return fail({ _tag: 'AgentStopped', conversationId: agent.id })
     const queued = await store.enqueue(agent.id, value, deps.now())
     if (!queued.ok) return queued
     background(runner.drain(agent.id))
     return ok(undefined)
   }
 
-  function newAgent(personId: string, request: NewAgent, kind: Agent['kind']): Agent {
+  function newConversation(
+    personId: string,
+    request: NewAgent,
+    agent: Conversation['agent'],
+  ): Conversation {
     return {
       id: deps.newId(),
       owner: personId,
       organizationId: request.organizationId ?? null,
-      kind,
+      agent,
       parentId: null,
-      name: request.name,
+      title: request.name,
       instructions: request.instructions ?? '',
       model: request.model ?? null,
       toolMode: request.toolMode ?? 'fixed',
       stopped: false,
       webhookToken: null,
-      promotedTo: null,
+      branchedFrom: null,
       createdAt: deps.now(),
     }
   }
@@ -203,9 +218,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /** Refuses an organization the person may not create agents for. */
   async function mayPlace(
     personId: string,
-    request: NewAgent,
+    organizationId: string | null,
   ): Promise<Result<void, AgentFailure>> {
-    const organizationId = request.organizationId ?? null
     if (organizationId === null) return ok(undefined)
     const allowed = await deps.authorization.may(asPerson(personId), 'agent.create', {
       kind: 'organization',
@@ -215,15 +229,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return allowed.value ? ok(undefined) : fail({ _tag: 'NotAMember', organizationId })
   }
 
-  /** Opens the agent's conversation with the thread's transcript, once whatever the retries. */
-  async function openFromThread(
-    agent: Agent,
-    threadId: string,
-    items: Parameters<typeof transcript>[0],
-  ): Promise<Result<void, AgentFailure>> {
-    const text = transcript(items)
-    if (text === '') return ok(undefined)
-    // The thread opens the agent's conversation, waiting for the next model call.
+  /** The conversation's journal, or the failure to read it. */
+  async function journalOf(conversationId: string): Promise<Result<readonly Item[], AgentFailure>> {
+    const items = await deps.journal.read(conversationId).catch((cause: unknown) => cause)
+    return Array.isArray(items)
+      ? ok(items as readonly Item[])
+      : fail({ _tag: 'StorageUnavailable', cause: items })
+  }
+
+  /**
+   * Opens what an agent given to a conversation that already opened brings: the conversation
+   * keeps the instructions it opened with, so the agent's own come as the person's context,
+   * waiting for the next model call. The key makes them arrive once.
+   */
+  async function openWithAgent(agent: Conversation): Promise<Result<void, AgentFailure>> {
+    if (agent.instructions === '') return ok(undefined)
+    const items = await journalOf(agent.id)
+    if (!items.ok) return items
+    if (items.value.length === 0) return ok(undefined)
     return wakeAgent(agent, {
       source: { kind: 'wica' },
       input: {
@@ -231,29 +254,43 @@ export function createAgents(deps: AgentsDeps): Agents & {
         role: 'user',
         trust: 'owner',
         defer: true,
-        parts: [{ type: 'text', text: `This conversation starts from a loose thread:\n\n${text}` }],
+        parts: [
+          {
+            type: 'text',
+            text: `This conversation is now the conversation of the agent ${agent.title}. Its instructions:\n\n${agent.instructions}`,
+          },
+        ],
       },
-      key: `thread:${threadId}`,
+      key: `agent:${agent.id}`,
     })
   }
 
   /**
-   * The refusal of a thread promoted already, once its transcript is queued again for the agent:
-   * a promotion whose transcript failed to queue gets it there when sent again. The key makes the
-   * transcript reach the agent once.
+   * The identifier of the branch an edit makes: drawn from the client's identifier of the action
+   * when it sends one, so that the edit sent again finds the branch it made.
    */
-  async function alreadyPromoted(
-    threadId: string,
-    promotedTo: string,
-  ): Promise<Result<never, AgentFailure>> {
-    const refusal = fail({ _tag: 'AlreadyPromoted', agentId: threadId, promotedTo } as const)
-    const agent = await store.agent(promotedTo)
-    if (!agent.ok) return agent
-    if (agent.value === null || agent.value.stopped) return refusal
-    const items = await deps.journal.read(threadId).catch((cause: unknown) => cause)
-    if (!Array.isArray(items)) return fail({ _tag: 'StorageUnavailable', cause: items })
-    const opened = await openFromThread(agent.value, threadId, items)
-    return opened.ok ? refusal : opened
+  async function branchId(personId: string, conversationId: string, edit: EditedMessage) {
+    if (edit.actionId === undefined) return deps.newId()
+    return `branch-${(await sha256(`${personId}\n${conversationId}\n${edit.actionId}`)).slice(0, 32)}`
+  }
+
+  /**
+   * Copies `items` into the branch's journal once: a branch whose journal holds them already, from
+   * an edit sent again, keeps it.
+   */
+  async function copyJournal(
+    id: string,
+    items: readonly Item[],
+  ): Promise<Result<void, AgentFailure>> {
+    if (items.length === 0) return ok(undefined)
+    const copied = await deps.journal
+      .append(id, null, items)
+      .then(() => null)
+      .catch((cause: unknown) => cause)
+    if (copied === null) return ok(undefined)
+    const present = await journalOf(id)
+    if (present.ok && present.value.length >= items.length) return ok(undefined)
+    return fail({ _tag: 'StorageUnavailable', cause: copied })
   }
 
   async function fireTimers(): Promise<Result<void, AgentFailure>> {
@@ -278,27 +315,27 @@ export function createAgents(deps: AgentsDeps): Agents & {
     drain: runner.drain,
 
     async create(personId, request) {
-      const placed = await mayPlace(personId, request)
+      const placed = await mayPlace(personId, request.organizationId ?? null)
       if (!placed.ok) return placed
-      return store.createAgent(newAgent(personId, request, 'agent'))
+      return store.createConversation(newConversation(personId, request, 'agent'))
     },
     list: (personId) => store.agentsOf(personId, 'agent'),
     get: owned,
-    find: (agentId) => store.agent(agentId),
+    find: (agentId) => store.conversation(agentId),
     async children(personId, agentId) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
       return store.childrenOf(agentId)
     },
-    async rename(personId, agentId, name) {
+    async rename(personId, agentId, title) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
-      return store.updateAgent(agentId, { name })
+      return store.updateConversation(agentId, { title })
     },
     async setStopped(personId, agentId, stopped) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
-      const changed = await store.updateAgent(agentId, { stopped })
+      const changed = await store.updateConversation(agentId, { stopped })
       if (changed.ok) {
         if (stopped) background(runner.stop(agentId))
         else background(runner.drain(agentId))
@@ -306,37 +343,68 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return changed
     },
 
-    startThread: (personId, title) =>
-      store.createAgent(newAgent(personId, { name: title }, 'thread')),
-    searchThreads: (personId, query) => store.searchThreads(personId, query, 50),
-    async promoteThread(personId, threadId, request) {
-      const thread = await owned(personId, threadId)
-      if (!thread.ok) return thread
-      if (thread.value.kind !== 'thread') return fail({ _tag: 'NotAnAgent', agentId: threadId })
-      const { promotedTo } = thread.value
-      if (promotedTo !== null) return alreadyPromoted(threadId, promotedTo)
-      const placed = await mayPlace(personId, request)
+    startConversation: (personId, title) =>
+      store.createConversation(newConversation(personId, { name: title }, null)),
+    searchConversations: (personId, query) => store.searchConversations(personId, query, 50),
+    async giveAgent(personId, conversationId, request) {
+      const conversation = await owned(personId, conversationId)
+      if (!conversation.ok) return conversation
+      if (conversation.value.agent !== null) return fail({ _tag: 'HasAgent', conversationId })
+      const organizationId =
+        request.organizationId === undefined
+          ? conversation.value.organizationId
+          : request.organizationId
+      const placed = await mayPlace(personId, organizationId)
       if (!placed.ok) return placed
-      const items = await deps.journal.read(threadId).catch((cause: unknown) => cause)
-      if (!Array.isArray(items)) return fail({ _tag: 'StorageUnavailable', cause: items })
-      const agent = newAgent(personId, request, 'agent')
-      // The thread is marked first and only once, so a promotion sent twice makes one agent.
-      const claimed = await store.claimPromotion(threadId, agent.id)
-      if (!claimed.ok) return claimed
-      if (!claimed.value) {
-        const now = await store.agent(threadId)
-        if (!now.ok) return now
-        return alreadyPromoted(threadId, now.value?.promotedTo ?? '')
-      }
-      const created = await store.createAgent(agent)
-      if (!created.ok) {
-        await store.updateAgent(threadId, { promotedTo: null })
-        return created
-      }
-      // A failure here leaves the agent made; promoting again sends the transcript again.
-      const opened = await openFromThread(created.value, threadId, items)
-      if (!opened.ok) return opened
-      return ok(created.value)
+      const given = await store.giveAgent(conversationId, {
+        title: request.name,
+        instructions: request.instructions ?? '',
+        model: request.model === undefined ? conversation.value.model : request.model,
+        toolMode: request.toolMode ?? conversation.value.toolMode,
+        organizationId,
+      })
+      if (!given.ok) return given
+      if (given.value === null) return fail({ _tag: 'HasAgent', conversationId })
+      // A failure here leaves the agent given, without its instructions in the conversation.
+      const opened = await openWithAgent(given.value)
+      return opened.ok ? ok(given.value) : opened
+    },
+    async branch(personId, conversationId, edit) {
+      const source = await owned(personId, conversationId)
+      if (!source.ok) return source
+      const items = await journalOf(conversationId)
+      if (!items.ok) return items
+      const at = items.value.findIndex((item) => item.id === edit.itemId)
+      if (at < 0 || items.value[at]?.kind !== 'message')
+        return fail({ _tag: 'UnknownMessage', conversationId, itemId: edit.itemId })
+      const id = await branchId(personId, conversationId, edit)
+      const existing = await store.conversation(id)
+      if (!existing.ok) return existing
+      let branch = existing.value
+      if (branch === null) {
+        const placed = await mayPlace(personId, source.value.organizationId)
+        if (!placed.ok) return placed
+        // The journal is copied before the branch exists, so no one reads a branch half copied.
+        const copied = await copyJournal(id, items.value.slice(0, at))
+        if (!copied.ok) return copied
+        const created = await store.createConversation({
+          ...source.value,
+          id,
+          agent: null,
+          parentId: null,
+          stopped: false,
+          webhookToken: null,
+          branchedFrom: { conversationId, itemId: edit.itemId },
+          createdAt: deps.now(),
+        })
+        if (!created.ok) return created
+        branch = created.value
+      } else if (branch.owner !== personId) return fail({ _tag: 'Forbidden', conversationId: id })
+      const woken = await wakeAgent(
+        branch,
+        personMessage([...edit.parts], { reasoning: edit.reasoning, actionId: edit.actionId }),
+      )
+      return woken.ok ? ok(branch) : woken
     },
 
     async send(personId, agentId, parts, options) {
@@ -419,7 +487,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
       const token = deps.newToken()
-      const changed = await store.updateAgent(agentId, { webhookToken: token })
+      const changed = await store.updateConversation(agentId, { webhookToken: token })
       return changed.ok ? ok(token) : changed
     },
     async receiveWebhook(token, body, requestId) {
@@ -430,15 +498,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return woken.ok ? ok(true) : woken
     },
     async mcpNotification(agentId, server, body, notificationId) {
-      const agent = await store.agent(agentId)
+      const agent = await store.conversation(agentId)
       if (!agent.ok) return agent
-      if (agent.value === null) return fail({ _tag: 'UnknownAgent', agentId })
+      if (agent.value === null)
+        return fail({ _tag: 'UnknownConversation', conversationId: agentId })
       return wakeAgent(agent.value, mcpWake(server, body, notificationId))
     },
     async backgroundOutcome(agentId, callId, output, isError) {
-      const agent = await store.agent(agentId)
+      const agent = await store.conversation(agentId)
       if (!agent.ok) return agent
-      if (agent.value === null) return fail({ _tag: 'UnknownAgent', agentId })
+      if (agent.value === null)
+        return fail({ _tag: 'UnknownConversation', conversationId: agentId })
       // An outcome reaches a stopped agent too: the call it ends was made before the stop.
       const queued = await store.enqueue(
         agentId,

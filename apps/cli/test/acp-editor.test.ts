@@ -135,7 +135,7 @@ test("an agent of Wica reaches the editor's files through this machine while the
   streams.leave()
   await served
   const threadId = record.held.get('session-1')
-  if (threadId === undefined) throw new Error('the session opened no thread')
+  if (threadId === undefined) throw new Error('the session opened no conversation')
   const sent = await h.client().send(threadId, { parts: [{ type: 'text', text: 'List.' }] })
   expect(sent.ok).toBe(true)
   for (let i = 0; i < 200; i++) {

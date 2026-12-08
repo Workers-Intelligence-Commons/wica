@@ -1,5 +1,5 @@
 // The person's agents, with the sub-agents each one started under it (ADR 0014), and the ways to a
-// new agent, a loose thread and the settings.
+// new agent, a conversation without agent and the settings.
 
 import type { AgentRow } from '@workers-intelligence-commons/wica-client'
 import { useAgents } from '@workers-intelligence-commons/wica-react'

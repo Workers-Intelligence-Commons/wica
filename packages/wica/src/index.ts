@@ -72,7 +72,7 @@ export {
 } from './models/port.ts'
 export { TEST_MODELS, testModel, testResponse } from './models/test-provider.ts'
 export type {
-  Agent,
+  Conversation,
   AgentFailure,
   Agents,
   AgentStore,

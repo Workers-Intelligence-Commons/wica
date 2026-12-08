@@ -6,7 +6,9 @@ import type {
   AnswerBody,
   Cap,
   ContributorBody,
+  ConversationPatchBody,
   DecisionBody,
+  EditBody,
   NewAgentBody,
   NotificationSettings,
   Part,
@@ -100,6 +102,24 @@ export function readSend(body: unknown): SendBody | null {
     ...(body.model === undefined ? {} : { model: body.model as string }),
     ...(body.reasoning === undefined ? {} : { reasoning: body.reasoning as ReasoningLevel }),
   }
+}
+
+export function readConversationPatch(body: unknown): ConversationPatchBody | null {
+  if (!isRecord(body)) return null
+  if (!optional(body, 'title', isName) || !optional(body, 'stopped', (v) => typeof v === 'boolean'))
+    return null
+  if (body.title === undefined && body.stopped === undefined) return null
+  return {
+    ...(body.title === undefined ? {} : { title: (body.title as string).trim() }),
+    ...(body.stopped === undefined ? {} : { stopped: body.stopped as boolean }),
+  }
+}
+
+/** An edited message: a message, as `readSend` reads it, and the item it replaces. */
+export function readEdit(body: unknown): EditBody | null {
+  if (!isRecord(body) || !isName(body.itemId)) return null
+  const message = readSend(body)
+  return message === null ? null : { ...message, itemId: body.itemId }
 }
 
 export function readDecision(body: unknown): DecisionBody | null {

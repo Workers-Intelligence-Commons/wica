@@ -51,7 +51,7 @@ const shown = async () =>
 async function notify(name: string) {
   const created = await asPerson('/api/agents', { method: 'POST', body: JSON.stringify({ name }) })
   const { id } = (await created.json()) as { id: string }
-  await asPerson(`/api/agents/${id}/messages`, {
+  await asPerson(`/api/conversations/${id}/messages`, {
     method: 'POST',
     body: JSON.stringify({ parts: [{ type: 'text', text: 'Go.' }] }),
   })

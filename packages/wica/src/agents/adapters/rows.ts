@@ -1,13 +1,17 @@
 // Conversions between rows and the port's records, which both dialects share: their columns have
 // the same names and kinds of values.
 
+import {
+  INDEX_AGENT_PREFIX,
+  INDEX_CONVERSATION_PREFIX,
+} from '@workers-intelligence-commons/wica-client/api'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ToolRun } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import type {
-  Agent,
-  AgentChange,
+  Conversation,
+  ConversationChange,
   HeldNotification,
   LineageQuestion,
   NotificationSettings,
@@ -17,41 +21,48 @@ import type {
   Wake,
 } from '../port.ts'
 
-export type AgentRow = {
+export type ConversationRow = {
   id: string
   owner: string
   organizationId: string | null
-  kind: string
+  agent: string | null
   parentId: string | null
-  name: string
+  title: string
   instructions: string
   model: string | null
   toolMode: string
   stopped: boolean
   webhookToken: string | null
-  promotedTo: string | null
+  branchedFrom: string | null
+  branchedAt: string | null
   createdAt: Date
 }
 
-export const toAgent = (row: AgentRow): Agent => ({
-  id: row.id,
-  owner: row.owner,
-  organizationId: row.organizationId,
-  kind: row.kind as Agent['kind'],
-  parentId: row.parentId,
-  name: row.name,
-  instructions: row.instructions,
-  model: row.model,
-  toolMode: row.toolMode as Agent['toolMode'],
-  stopped: row.stopped,
-  webhookToken: row.webhookToken,
-  promotedTo: row.promotedTo,
-  createdAt: row.createdAt,
+export const toConversation = ({
+  branchedFrom,
+  branchedAt,
+  ...row
+}: ConversationRow): Conversation => ({
+  ...row,
+  agent: row.agent as Conversation['agent'],
+  toolMode: row.toolMode as Conversation['toolMode'],
+  branchedFrom:
+    branchedFrom === null ? null : { conversationId: branchedFrom, itemId: branchedAt ?? '' },
 })
 
-/** The columns a new agent's row starts with, beyond the agent itself. */
-export const newAgentRow = (agent: Agent) => ({
-  ...agent,
+/** The columns of a conversation's row that hold the conversation itself. */
+export const conversationColumns = ({
+  branchedFrom,
+  ...conversation
+}: Conversation): ConversationRow => ({
+  ...conversation,
+  branchedFrom: branchedFrom?.conversationId ?? null,
+  branchedAt: branchedFrom?.itemId ?? null,
+})
+
+/** The columns a new conversation's row starts with, beyond the conversation itself. */
+export const newConversationRow = (conversation: Conversation) => ({
+  ...conversationColumns(conversation),
   memory: '',
   queueSeq: 0,
   claimHolder: null,
@@ -60,28 +71,53 @@ export const newAgentRow = (agent: Agent) => ({
 })
 
 /** The columns `change` sets; absent fields stay as they are. */
-export const changedColumns = (change: AgentChange) =>
-  Object.fromEntries(Object.entries(change).filter(([, v]) => v !== undefined)) as AgentChange
+export const changedColumns = (change: ConversationChange) =>
+  Object.fromEntries(
+    Object.entries(change).filter(([, v]) => v !== undefined),
+  ) as ConversationChange
+
+/** The key of a conversation's entry in its person's index stream. */
+const indexKey = (conversation: Conversation) =>
+  `${conversation.agent === null ? INDEX_CONVERSATION_PREFIX : INDEX_AGENT_PREFIX}${conversation.id}`
 
 /**
- * The change to the person's index stream an agent leads to, or none for a loose thread, which is
- * kept without being listed. Sub-agents are in it with their parent, which they are shown under.
- * The webhook address stays out: the index is read by every client of the person.
+ * The changes to the person's index stream a conversation leads to, from what it was `before`, if
+ * anything. An agent or a sub-agent is an `agent:` entry, which sub-agents' clients show under
+ * their parent; a conversation without agent is a `conversation:` entry, which giving it an agent
+ * replaces. The webhook address stays out: the index is read by every client of the person.
  */
-export function indexChange(agent: Agent): { stream: string; change: ChangeInput } | null {
-  if (agent.kind === 'thread') return null
-  const value: Json = {
-    id: agent.id,
-    kind: agent.kind,
-    parentId: agent.parentId,
-    name: agent.name,
-    model: agent.model,
-    organizationId: agent.organizationId,
-    stopped: agent.stopped,
-    hasWebhook: agent.webhookToken !== null,
-    createdAt: agent.createdAt.toISOString(),
+export function indexChanges(
+  conversation: Conversation,
+  before?: Conversation,
+): { stream: string; change: ChangeInput }[] {
+  const stream = indexStream(conversation.owner)
+  const shared = {
+    id: conversation.id,
+    organizationId: conversation.organizationId,
+    model: conversation.model,
+    stopped: conversation.stopped,
+    createdAt: conversation.createdAt.toISOString(),
   }
-  return { stream: indexStream(agent.owner), change: { key: `agent:${agent.id}`, value } }
+  const value: Json =
+    conversation.agent === null
+      ? {
+          ...shared,
+          title: conversation.title,
+          branchedFrom: conversation.branchedFrom,
+        }
+      : {
+          ...shared,
+          kind: conversation.agent,
+          parentId: conversation.parentId,
+          name: conversation.title,
+          hasWebhook: conversation.webhookToken !== null,
+        }
+  const changes: { stream: string; change: ChangeInput }[] = [
+    { stream, change: { key: indexKey(conversation), value } },
+  ]
+  if (before !== undefined && indexKey(before) !== indexKey(conversation))
+    changes.unshift({ stream, change: { key: indexKey(before), value: null } })
+  return changes
 }
 
 export const encodeWake = (wake: Wake): string =>

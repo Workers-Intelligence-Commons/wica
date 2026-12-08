@@ -10,7 +10,7 @@ import type {
   ModelsView,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { ModelPort } from '@workers-intelligence-commons/harness'
-import type { Agent } from '../agents/port.ts'
+import type { Conversation } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 import type { Owner } from '../secrets/port.ts'
@@ -133,7 +133,7 @@ export interface ModelAccess {
   models(audience: ModelsAudience): Promise<Result<ModelsView, ModelAccessFailure>>
   /** Whether `model`, `<provider>/<model>`, is among those `models` gives the agent's payer. */
   reaches(
-    agent: Pick<Agent, 'id' | 'owner' | 'organizationId'>,
+    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId'>,
     model: string,
   ): Promise<Result<boolean, ModelAccessFailure>>
   /** Every provider, with how `owner` reaches it. */
@@ -167,5 +167,5 @@ export interface ModelAccess {
    * The model the agent calls: the one it names, with its payer's access, otherwise the
    * instance's, checked and read at each call; the instance's own model when it names none.
    */
-  modelOf(agent: Agent): ModelPort
+  modelOf(agent: Conversation): ModelPort
 }

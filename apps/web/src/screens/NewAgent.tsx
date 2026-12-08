@@ -1,5 +1,5 @@
-// Making an agent: from nothing, or from a loose thread whose conversation it then continues
-// (ADR 0014). The name is all an agent needs; its instructions can be written now or never.
+// Making an agent: from nothing, or for a conversation without agent, which it takes as its own
+// (ADR 0023). The name is all an agent needs; its instructions can be written now or never.
 
 import type {
   AgentView,
@@ -16,7 +16,7 @@ export function NewAgent(props: {
   readonly open: boolean
   readonly onClose: () => void
   readonly onCreated: (agentId: string) => void
-  /** The loose thread the agent continues; absent, the agent starts empty. */
+  /** The conversation without agent the agent takes; absent, the agent starts empty. */
   readonly fromThread?: string
   readonly defaultName?: string
 }) {
@@ -35,7 +35,7 @@ export function NewAgent(props: {
     const made: ClientResult<AgentView> =
       props.fromThread === undefined
         ? client.createAgent(body)
-        : client.promoteThread(props.fromThread, body)
+        : client.giveAgent(props.fromThread, body)
     setBusy(true)
     setFailure(null)
     const result = await made
@@ -48,7 +48,7 @@ export function NewAgent(props: {
 
   return (
     <Dialog
-      title={props.fromThread === undefined ? 'New agent' : 'Make this thread an agent'}
+      title={props.fromThread === undefined ? 'New agent' : 'Give this conversation an agent'}
       open={props.open}
       onClose={props.onClose}
     >
@@ -74,7 +74,7 @@ export function NewAgent(props: {
         <Failure>{failure}</Failure>
         <Row>
           <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void create()}>
-            {props.fromThread === undefined ? 'Make the agent' : 'Make it an agent'}
+            {props.fromThread === undefined ? 'Make the agent' : 'Give it an agent'}
           </Button>
         </Row>
       </Stack>

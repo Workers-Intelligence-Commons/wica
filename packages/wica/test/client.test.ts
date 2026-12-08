@@ -174,28 +174,70 @@ describe('the client against a single-person instance', () => {
     expect(hook.url).toBe(`${wica.url}/agents/hooks/${hook.token}`)
   })
 
-  test('starts, finds and promotes a loose thread, which the agents collection never lists', async () => {
-    const thread = value(await client.startThread('Weekend train times'))
-    expect(thread.kind).toBe('thread')
-    expect(value(await client.searchThreads('train')).threads.map((t) => t.id)).toEqual([thread.id])
-    const promoted = value(await client.promoteThread(thread.id, { name: 'Travel' }))
-    expect(promoted).toMatchObject({ kind: 'agent', name: 'Travel' })
-    expect(client.agents('local').has(thread.id)).toBe(false)
+  test('starts and finds a conversation without agent, then gives it an agent', async () => {
+    const conversations = client.conversations('local')
+    const agents = client.agents('local')
+    await Promise.all([conversations.preload(), agents.preload()])
+    const started = value(await client.startConversation('Weekend train times'))
+    expect(started).toMatchObject({ agent: null, title: 'Weekend train times' })
+    await until(() => conversations.has(started.id))
+    expect(value(await client.searchConversations('train')).conversations.map((t) => t.id)).toEqual(
+      [started.id],
+    )
+    const given = value(await client.giveAgent(started.id, { name: 'Travel' }))
+    expect(given).toMatchObject({ id: started.id, kind: 'agent', name: 'Travel' })
+    await until(() => agents.has(started.id) && !conversations.has(started.id))
+    expect(await client.giveAgent(started.id, { name: 'Travel' })).toEqual({
+      ok: false,
+      failure: { _tag: 'HasAgent' },
+    })
+  })
+
+  test('edits an earlier message into a branch, and leaves the conversation as it was', async () => {
+    const started = value(await client.startConversation('Greetings'))
+    value(await client.send(started.id, { parts: [{ type: 'text', text: 'Hello' }] }))
+    const original = client.conversation(started.id)
+    await original.preload()
+    await until(() => original.size === 3)
+    const message = original.toArray.find((row) => row.item.kind === 'message')
+    const branch = value(
+      await client.edit(started.id, {
+        itemId: message?.id ?? '',
+        parts: [{ type: 'text', text: 'Good morning' }],
+      }),
+    )
+    expect(branch).toMatchObject({
+      agent: null,
+      branchedFrom: { conversationId: started.id, itemId: message?.id },
+    })
+    const copy = client.conversation(branch.id)
+    await copy.preload()
+    const said = () =>
+      copy.toArray
+        .toSorted((a, b) => a.seq - b.seq)
+        .map(textOf)
+        .filter((t) => t !== null)
+    await until(() => said().length === 2)
+    expect(said()).toEqual(['person: Good morning', 'assistant: You said: Good morning'])
+    expect(original.size).toBe(3)
+    expect(
+      await client.edit(started.id, { itemId: 'nothing', parts: [{ type: 'text', text: 'x' }] }),
+    ).toEqual({ ok: false, failure: { _tag: 'UnknownMessage' } })
   })
 
   test('tells refusals apart by their tag', async () => {
     expect(await client.agent('nobody')).toEqual({
       ok: false,
-      failure: { _tag: 'UnknownAgent' },
+      failure: { _tag: 'UnknownConversation' },
     })
     const agent = value(await client.createAgent({ name: 'Strict' }))
     expect(await client.send(agent.id, { parts: [] })).toEqual({
       ok: false,
       failure: { _tag: 'InvalidRequest' },
     })
-    const thread = value(await client.startThread('A thread'))
-    expect((await client.timers(thread.id)).ok).toBe(false)
-    expect(await client.timers(thread.id)).toEqual({ ok: false, failure: { _tag: 'NotAnAgent' } })
+    const started = value(await client.startConversation('Without agent'))
+    expect(await client.timers(started.id)).toEqual({ ok: false, failure: { _tag: 'NotAnAgent' } })
+    expect(await client.agent(started.id)).toEqual({ ok: false, failure: { _tag: 'NotAnAgent' } })
     expect(await client.read('index:someone-else', null)).toEqual({
       ok: false,
       failure: { _tag: 'Forbidden' },
@@ -323,7 +365,7 @@ describe('the client against the official instance', () => {
     expect(value(await person.contribution(agent.id))).toEqual(mark)
     expect(await person.contribute('someone-elses')).toMatchObject({
       ok: false,
-      failure: { _tag: 'UnknownAgent' },
+      failure: { _tag: 'UnknownConversation' },
     })
   })
 

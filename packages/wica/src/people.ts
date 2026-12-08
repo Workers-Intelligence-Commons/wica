@@ -11,7 +11,7 @@ import { mcpChallenge } from './wica-mcp/routes.ts'
 export type PeopleOptions = {
   /**
    * Sends `request` to where the agents of `personId` live, and gives back its answer. A guest's
-   * loose threads live under the guest's owner id.
+   * conversations live under the guest's owner id.
    */
   readonly forward: (personId: string, request: Request) => Promise<Response>
 }

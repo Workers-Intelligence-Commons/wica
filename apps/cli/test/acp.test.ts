@@ -101,7 +101,7 @@ const texts = (updates: acp.SessionUpdate[]) =>
   )
 
 describe('a session', () => {
-  test('opens a loose thread of Wica, and a prompt brings back the answer', async () => {
+  test('opens a conversation of Wica without agent, and a prompt brings back the answer', async () => {
     const s = await setup(() => reply('Hello from Wica'))
     const { result, updates } = s.connect(async (ctx) => {
       const { sessionId } = await open(ctx)
@@ -112,8 +112,8 @@ describe('a session', () => {
     expect(texts(updates).join('')).toBe('Hello from Wica')
 
     const threadId = s.record.held.get(sessionId)
-    const thread = await s.wica.client().agent(threadId!)
-    expect(thread).toMatchObject({ ok: true, value: { kind: 'thread', name: 'project' } })
+    const thread = await s.wica.client().conversationInfo(threadId!)
+    expect(thread).toMatchObject({ ok: true, value: { agent: null, title: 'project' } })
     expect(kinds(await s.items(sessionId))).toContain('message')
     expect((await s.items(sessionId)).at(-1)).toMatchObject({
       kind: 'text',

@@ -17,15 +17,13 @@ import {
   type Resource,
 } from '../../port.ts'
 
-const VIEWER: readonly Action[] = ['agent.see', 'thread.see', 'organization.see']
+const VIEWER: readonly Action[] = ['conversation.see', 'organization.see']
 const MEMBER: readonly Action[] = [
   ...VIEWER,
-  'agent.talk',
+  'conversation.talk',
+  'conversation.start',
   'agent.tools',
   'agent.create',
-  'thread.start',
-  'thread.talk',
-  'thread.promote',
   'machine.use',
   'connector.use',
   'secret.use',
@@ -33,6 +31,7 @@ const MEMBER: readonly Action[] = [
 ]
 const ADMIN: readonly Action[] = [
   ...MEMBER,
+  'conversation.manage',
   'agent.manage',
   'machine.manage',
   'connector.manage',
@@ -119,18 +118,23 @@ const needsAdmin = (action: Action, resource: Resource) =>
   resource.kind === 'organization' ||
   ('placement' in resource && resource.placement.owner.kind !== 'person')
 
-/** What a guest may do: start and use its own loose threads, on the instance's model. */
+/**
+ * What a guest may do: start, see and talk to its own conversations, which never have an agent
+ * since a guest creates none, on the instance's model.
+ */
 function guestMay(guestId: string, action: Action, resource: Resource): boolean {
   const own = guestOwnerId(guestId)
   switch (resource.kind) {
     case 'person':
-      return resource.id === own && (action === 'thread.start' || action === 'thread.see')
-    case 'thread': {
+      return (
+        resource.id === own && (action === 'conversation.start' || action === 'conversation.see')
+      )
+    case 'conversation': {
       const { owner } = resource.placement
       return (
         owner.kind === 'person' &&
         owner.personId === own &&
-        (action === 'thread.see' || action === 'thread.talk')
+        (action === 'conversation.see' || action === 'conversation.talk')
       )
     }
     case 'model':

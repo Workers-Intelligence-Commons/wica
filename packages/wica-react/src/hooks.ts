@@ -1,7 +1,11 @@
 import type {
   AgentRow,
+  AgentView,
   ClientFailure,
+  ConversationRow,
+  ConversationView,
   Item,
+  NewAgentBody,
   ReasoningLevel,
   Session,
 } from '@workers-intelligence-commons/wica-client'
@@ -84,7 +88,7 @@ export type ConversationState = StreamSnapshot & {
   readonly isLoading: boolean
 }
 
-/** An agent's conversation, kept current, with the text the model writes as it writes it. */
+/** A conversation, kept current, with the text the model writes as it writes it. */
 export function useConversation(agentId: string): ConversationState {
   const client = useWicaClient()
   const query = useLiveQuery(() => client.conversation(agentId))
@@ -99,8 +103,9 @@ export function useConversation(agentId: string): ConversationState {
 }
 
 /**
- * Sends the person's messages to an agent: text, with the reasoning level and the model the person
- * chose in the composer; without a model, the agent keeps the one it has.
+ * Sends the person's messages to a conversation, with an agent or none: text, with the reasoning
+ * level and the model the person chose in the composer; without a model, the conversation keeps
+ * the one it has.
  */
 export function useSend(
   agentId: string,
@@ -119,4 +124,68 @@ export function useSend(
     [client, agentId],
   )
   return useAction(send)
+}
+
+/**
+ * Whose index the conversations hook reads: a person's, or a guest's, whose conversations live
+ * under an owner id of its own.
+ */
+function useOwner(): string | null {
+  const session = useSession()
+  if (session.state !== 'ready') return null
+  const { session: who } = session
+  return who.kind === 'person' ? who.personId : `guest:${who.guestId}`
+}
+
+export type ConversationsState = {
+  /** The conversations without agent, branches included, newest first. */
+  readonly conversations: readonly ConversationRow[]
+  readonly isLoading: boolean
+}
+
+/** The conversations without agent of the person or the guest, kept current from their index. */
+export function useConversations(): ConversationsState {
+  const client = useWicaClient()
+  const owner = useOwner()
+  const query = useLiveQuery(() => (owner === null ? undefined : client.conversations(owner)))
+  const rows = query.data
+  return useMemo(
+    () => ({
+      conversations: [...(rows ?? [])].toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      isLoading: owner === null || query.isLoading,
+    }),
+    [rows, owner, query.isLoading],
+  )
+}
+
+/**
+ * Edits an earlier message of the person in a conversation: the action answers the branch Wica
+ * made, which holds the edited message and runs.
+ */
+export function useEdit(
+  conversationId: string,
+): ActionState<ConversationView, [itemId: string, text: string, reasoning?: ReasoningLevel]> {
+  const client = useWicaClient()
+  const edit = useCallback(
+    (itemId: string, text: string, reasoning?: ReasoningLevel) =>
+      client.edit(conversationId, {
+        itemId,
+        parts: [{ type: 'text', text }],
+        ...(reasoning === undefined ? {} : { reasoning }),
+      }),
+    [client, conversationId],
+  )
+  return useAction(edit)
+}
+
+/** Gives a conversation without agent an agent, which takes the conversation as its own. */
+export function useGiveAgent(
+  conversationId: string,
+): ActionState<AgentView, [agent: NewAgentBody]> {
+  const client = useWicaClient()
+  const give = useCallback(
+    (agent: NewAgentBody) => client.giveAgent(conversationId, agent),
+    [client, conversationId],
+  )
+  return useAction(give)
 }

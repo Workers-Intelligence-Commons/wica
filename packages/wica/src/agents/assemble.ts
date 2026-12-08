@@ -32,7 +32,12 @@ import { type Action, asAgent, type Authorization, type Resource } from '../auth
 import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
 import type { Notifier } from './notifier.ts'
-import { type Agent, agentResource, type AgentStore, type Embeddings } from './port.ts'
+import {
+  type AgentStore,
+  type Conversation,
+  conversationResource,
+  type Embeddings,
+} from './port.ts'
 import { AGENT_TOOL_META, agentTools } from './tools.ts'
 
 export type AssembleDeps = {
@@ -40,9 +45,9 @@ export type AssembleDeps = {
   readonly notifier: Notifier
   readonly embeddings?: Embeddings
   /** The model an agent calls, with its person's credential and the quotas already around it. */
-  readonly model: (agent: Agent) => ModelPort
+  readonly model: (agent: Conversation) => ModelPort
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
-  readonly toolSources: (agent: Agent) => readonly ToolsPort[]
+  readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
   readonly lineage: LineagePort
   /** Rules of Wica, applied before the person's own. */
   readonly wicaRules: readonly PermissionRule[]
@@ -89,7 +94,7 @@ export function gatedTools(
 /** `tools` given to `agent` only when its person may do `action` on `resource`. */
 export function toolsFor(
   authorization: Authorization,
-  agent: Agent,
+  agent: Conversation,
   action: Action,
   resource: Resource,
   tools: ToolsPort,
@@ -105,7 +110,7 @@ const DEFAULT_RULES: readonly PermissionRule[] = [
 ]
 
 /** Answers by Wica's rules, then the person's, then the defaults; otherwise the person decides. */
-function rulesOf(deps: AssembleDeps, agent: Agent): PermissionsPort {
+function rulesOf(deps: AssembleDeps, agent: Conversation): PermissionsPort {
   return {
     check: (request) =>
       Effect.flatMap(
@@ -130,14 +135,14 @@ function rulesOf(deps: AssembleDeps, agent: Agent): PermissionsPort {
 }
 
 export function assemble(deps: AssembleDeps): {
-  readonly harness: (agent: Agent, journal: PromiseJournal) => Harness
-  readonly model: (agent: Agent) => ModelPort
+  readonly harness: (agent: Conversation, journal: PromiseJournal) => Harness
+  readonly model: (agent: Conversation) => ModelPort
 } {
   const lineageOptions = {
     port: deps.lineage,
     ...(deps.maxDepth === undefined ? {} : { maxDepth: deps.maxDepth }),
   }
-  const model = (agent: Agent) =>
+  const model = (agent: Conversation) =>
     withPinnedMemory(deps.model(agent), async () => {
       const memory = await deps.store.memory(agent.id)
       return memory.ok ? memory.value : ''
@@ -157,11 +162,11 @@ export function assemble(deps: AssembleDeps): {
       )
       const gate = (action: Action, resource: Resource, port: ToolsPort) =>
         toolsFor(deps.authorization, agent, action, resource, port)
-      const itself = agentResource(agent)
+      const itself = conversationResource(agent)
       const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
       const space: Resource = { kind: 'person', id: agent.owner }
       const tools =
-        agent.kind === 'thread'
+        agent.agent === null
           ? combineTools(...ownTools, ...deps.toolSources(agent))
           : combineTools(
               ...ownTools,

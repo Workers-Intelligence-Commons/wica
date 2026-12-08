@@ -2,7 +2,7 @@ import { type Item } from '@workers-intelligence-commons/harness'
 import type { ConversationEntry } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server'
-import { type Agent, type AgentFailure, agentResource, seeing, talking } from '../agents/port.ts'
+import { type AgentFailure, type Conversation, conversationResource } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import { type Action, ownerIdOf } from '../authz/port.ts'
 import type { WicaMcpOptions } from './port.ts'
@@ -93,15 +93,16 @@ export const WICA_MCP_TOOLS = [
 
 const failureText: Record<AgentFailure['_tag'], string> = {
   StorageUnavailable: 'Wica cannot reach its storage; try again later.',
-  UnknownAgent: 'No agent has this identifier.',
+  UnknownConversation: 'No agent has this identifier.',
   Forbidden: 'No agent has this identifier.',
   UnknownConfirmation: 'No address waits for this confirmation.',
-  NotAnAgent: 'This identifier names a loose thread, not an agent.',
+  NotAnAgent: 'This identifier names a conversation without agent.',
   AgentStopped: 'The agent is stopped; it takes no message until it is started again.',
   InvalidTimer: 'Wica refused the timer.',
   InvalidLimit: 'Wica refused the limit.',
   NotAMember: 'The person is not a member of this organization.',
-  AlreadyPromoted: 'This loose thread is already an agent.',
+  HasAgent: 'This conversation already has an agent.',
+  UnknownMessage: 'The conversation has no such message.',
   NotOffered: 'This server does not offer this.',
   DailyLimitReached: 'Wica reached its limit for today.',
 }
@@ -189,9 +190,9 @@ function resultOf(state: TaskState): ToolResult | null {
   }
 }
 
-const unknown = (agentId: string) => refused({ _tag: 'UnknownAgent', agentId })
+const unknown = (conversationId: string) => refused({ _tag: 'UnknownConversation', conversationId })
 const unavailable = (cause: unknown) => refused({ _tag: 'StorageUnavailable', cause })
-const isAgent = (value: Agent | ToolResult): value is Agent => 'id' in value
+const isAgent = (value: Conversation | ToolResult): value is Conversation => 'id' in value
 
 /**
  * A Wica MCP server for one request of `principal`; each tool asks the authorization before it
@@ -201,19 +202,18 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
   const { agents, authorization, log, now } = options
 
   /** The agent once the principal may do `action` on it; one it may not see looks unknown. */
-  async function reach(
-    agentId: string,
-    action: (agent: Agent) => Action,
-  ): Promise<Agent | ToolResult> {
+  async function reach(agentId: string, action: Action): Promise<Conversation | ToolResult> {
     const found = await agents.find(agentId)
     if (!found.ok) return refused(found.failure)
     const agent = found.value
     if (agent === null) return unknown(agentId)
-    for (const wanted of [seeing(agent), action(agent)]) {
-      const allowed = await authorization.may(principal, wanted, agentResource(agent))
+    for (const wanted of ['conversation.see', action] as const) {
+      const allowed = await authorization.may(principal, wanted, conversationResource(agent))
       if (!allowed.ok) return unavailable(allowed.failure.cause)
       if (!allowed.value)
-        return wanted === seeing(agent) ? unknown(agentId) : refused({ _tag: 'Forbidden', agentId })
+        return wanted === 'conversation.see'
+          ? unknown(agentId)
+          : refused({ _tag: 'Forbidden', conversationId: agentId })
     }
     return agent
   }
@@ -224,7 +224,7 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
 
   /** The items of the person's agent, in order, or why they cannot be read. */
   async function items(agentId: string): Promise<{ seq: number; item: Item }[] | ToolResult> {
-    const agent = await reach(agentId, seeing)
+    const agent = await reach(agentId, 'conversation.see')
     if (!isAgent(agent)) return agent
     const snapshot = await log.snapshot(conversationStream(agentId))
     if (!snapshot.ok) return refused({ _tag: 'StorageUnavailable', cause: snapshot.failure })
@@ -268,7 +268,7 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
     const before = await items(agent)
     if (!Array.isArray(before)) return before
     const ref: TaskRef = { agentId: agent, after: before.length, createdAt: now().toISOString() }
-    const target = await reach(agent, talking)
+    const target = await reach(agent, 'conversation.talk')
     if (!isAgent(target)) return target
     const sent = await agents.send(target.owner, agent, [{ type: 'text', text: message }])
     if (!sent.ok) return refused(sent.failure)
@@ -313,7 +313,7 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
     const { agent, note, at, inMinutes, everyMinutes } = input
     if (typeof agent !== 'string' || typeof note !== 'string')
       return text('"agent" and "note" must be text.', true)
-    const target = await reach(agent, () => 'agent.manage')
+    const target = await reach(agent, 'agent.manage')
     if (!isAgent(target)) return target
     const set = await agents.setTimer(target.owner, agent, {
       note,
@@ -350,16 +350,16 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
     switch (request.params.name) {
       case 'list_agents': {
         const person = ownerIdOf(principal)
-        const allowed = await authorization.may(principal, 'agent.see', {
+        const allowed = await authorization.may(principal, 'conversation.see', {
           kind: 'person',
           id: person,
         })
         if (!allowed.ok) return unavailable(allowed.failure.cause) as never
-        if (!allowed.value) return refused({ _tag: 'Forbidden', agentId: '' }) as never
+        if (!allowed.value) return refused({ _tag: 'Forbidden', conversationId: '' }) as never
         const list = await agents.list(person)
         if (!list.ok) return refused(list.failure) as never
         return json({
-          agents: list.value.map((a) => ({ id: a.id, name: a.name, stopped: a.stopped })),
+          agents: list.value.map((a) => ({ id: a.id, name: a.title, stopped: a.stopped })),
         }) as never
       }
       case 'send_message':
@@ -403,7 +403,7 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
     params: unknown,
   ) => {
     const ref = taskParams(params)
-    const target = await reach(ref.agentId, talking)
+    const target = await reach(ref.agentId, 'conversation.talk')
     if (!isAgent(target)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')
     const stopped = await agents.interrupt(target.owner, ref.agentId)
     if (!stopped.ok) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')

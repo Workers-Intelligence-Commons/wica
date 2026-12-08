@@ -138,19 +138,22 @@ describe('the end of a turn', () => {
 })
 
 describe('what Wica puts in the conversation', () => {
-  test('the loose thread an agent was made from shows, and waits for the next message', () => {
+  test('the instructions of an agent given the conversation show, and wait for the next message', () => {
     const thread = item({
       kind: 'context',
       role: 'user',
       trust: 'owner',
       defer: true,
       parts: [
-        { type: 'text', text: 'This conversation starts from a loose thread:\n\nPerson: Hi' },
+        {
+          type: 'text',
+          text: 'This conversation is now the conversation of the agent Taxes. Its instructions:\n\nBe brief.',
+        },
       ],
     })
     const view = conversationView([thread], none)
     expect(view.entries).toMatchObject([
-      { type: 'wake', text: expect.stringContaining('loose thread') },
+      { type: 'wake', text: expect.stringContaining('the agent Taxes') },
     ])
     expect(view.working).toBe(false)
   })

@@ -7,7 +7,7 @@ import { quotaModel, tokenCost } from '../src/quotas/model.ts'
 import { quotaPath, type QuotaPeriod, type Quotas } from '../src/quotas/port.ts'
 import { createQuotas, periodStart } from '../src/quotas/quotas.ts'
 import { budgetPath } from '../src/agents/runner.ts'
-import type { Agent, AgentStore } from '../src/agents/port.ts'
+import type { AgentStore, Conversation } from '../src/agents/port.ts'
 import { fail, ok } from '../src/result.ts'
 import { databases } from './storage.ts'
 
@@ -271,9 +271,9 @@ test('the cost of a response follows the reasoning level it was asked at', () =>
 })
 
 test('a sub-agent whose parent cannot be read has no budget path, rather than its own', async () => {
-  const sub = { id: 's1', owner: 'ada', parentId: 'a1', organizationId: null } as Agent
+  const sub = { id: 's1', owner: 'ada', parentId: 'a1', organizationId: null } as Conversation
   const flaky = {
-    agent: async () => fail({ _tag: 'StorageUnavailable', cause: 'down' }),
+    conversation: async () => fail({ _tag: 'StorageUnavailable', cause: 'down' }),
   } as unknown as AgentStore
   expect(await budgetPath(flaky, sub)).toMatchObject({ ok: false })
 })

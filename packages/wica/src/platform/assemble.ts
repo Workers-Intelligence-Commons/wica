@@ -6,7 +6,7 @@
 import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness'
 import type { Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
-import type { Agent, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
+import type { Conversation, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
 import type { Provider } from '@earendil-works/pi-ai'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import { createModelAccess } from '../models/access.ts'
@@ -107,7 +107,7 @@ export type AssembleWicaOptions = {
   /** How Wica reaches the Connectors people add, whose tools the agents use. */
   readonly connectors?: ConnectorsOptions
   /** The person's other tools, each used as a whole. */
-  readonly toolSources?: (agent: Agent) => readonly ToolsPort[]
+  readonly toolSources?: (agent: Conversation) => readonly ToolsPort[]
   readonly channels?: readonly NotificationChannel[]
   readonly embeddings?: Embeddings
   readonly secrets?: Secrets
@@ -175,7 +175,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.testModels ? { testModels: options.testModels } : {}),
   })
-  const model = (agent: Agent): ModelPort => {
+  const model = (agent: Conversation): ModelPort => {
     const base = models.modelOf(agent)
     if (settings.kind === 'none') return base
     return quotaModel(base, {
@@ -221,7 +221,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           // A background call asks the authorization for its conversation's agent as it is now.
           mayUse: (conversationId) => async (machine) => {
             if (!late.store) throw new Error('the agents are not built yet')
-            const agent = await late.store.agent(conversationId)
+            const agent = await late.store.conversation(conversationId)
             if (!agent.ok) return agent
             if (agent.value === null) return { ok: true, value: false }
             return authorization.may(asAgent(agent.value), 'machine.use', machineResource(machine))
@@ -234,7 +234,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
               isError,
             )
             // An agent removed since the call started waits for nothing: the call is done with.
-            return delivered && !delivered.ok && delivered.failure._tag === 'UnknownAgent'
+            return delivered && !delivered.ok && delivered.failure._tag === 'UnknownConversation'
               ? { ok: true }
               : delivered
           },
@@ -256,7 +256,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.connectors?.fetch ? { fetch: options.connectors.fetch } : {}),
     newId,
   })
-  const toolSources = (agent: Agent): readonly ToolsPort[] => {
+  const toolSources = (agent: Conversation): readonly ToolsPort[] => {
     const space = { kind: 'person', id: agent.owner } as const
     const others = [
       connectors.forAgent(agent),

@@ -49,7 +49,7 @@ beforeAll(async () => {
     body: JSON.stringify({ name: 'Walker' }),
   })
   agentId = ((await agent.json()) as { id: string }).id
-  const thread = await asPerson('/api/threads', {
+  const thread = await asPerson('/api/conversations', {
     method: 'POST',
     body: JSON.stringify({ title: 'A question' }),
   })
@@ -68,7 +68,7 @@ afterAll(async () => {
 /** A path of a route with its parameters filled with things that exist. */
 function filled(path: string): string {
   return path
-    .replace('/threads/:id', `/threads/${threadId}`)
+    .replace('/conversations/:id', `/conversations/${threadId}`)
     .replace(':id', path.startsWith('/api/settings/consents') ? 'terms' : agentId)
     .replace(':timer', 'timer-1')
     .replace(':name', 'model:anthropic')

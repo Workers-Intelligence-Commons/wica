@@ -5,7 +5,7 @@ import { expect, test } from 'bun:test'
 import { callTool, reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
 import { recordingProvider } from './models/fake-provider.ts'
-import { agents } from '../src/agents/adapters/sqlite/schema.ts'
+import { conversations } from '../src/agents/adapters/sqlite/schema.ts'
 import { assembleWica, tasksGoneNotices } from '../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
 import { inProcessWake } from '../src/platform/process.ts'
@@ -221,7 +221,7 @@ test("a person's agent reaches their machines and Connectors, a guest's thread n
     toolSources: () => [connector],
   })
   const agent = await wica.agents.create('ada', { name: 'Hands' })
-  const thread = await wica.agents.startThread('guest:g1', 'Hi')
+  const thread = await wica.agents.startConversation('guest:g1', 'Hi')
   if (!agent.ok || !thread.ok) throw new Error('nothing created')
   await wica.agents.send('ada', agent.value.id, say('Hello.'))
   await wica.agents.send('guest:g1', thread.value.id, say('Hello.'))
@@ -297,7 +297,7 @@ test('a background call on an offline machine reaches it after Wica restarted, a
   // offline.
   for (let tries = 0; tries < 400; tries++) {
     const kept = await ports.machines.backgroundCalls()
-    const [claim] = await db.select({ holder: agents.claimHolder }).from(agents)
+    const [claim] = await db.select({ holder: conversations.claimHolder }).from(conversations)
     if (kept.ok && kept.value.length === 1 && claim?.holder === null) break
     await Bun.sleep(5)
   }
