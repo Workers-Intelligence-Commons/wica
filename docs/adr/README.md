@@ -30,5 +30,5 @@ When a decision changes, a new record replaces it, and the old record is marked 
 | [0022](0022-bring-your-own-model-access.md)         | Each person, organization and instance brings its own model access                        |
 | [0023](0023-conversations-with-or-without-agent.md) | A conversation has an agent or none, and editing a message branches it                    |
 | [0024](0024-connector-catalog-and-accounts.md)      | Known Connectors come from a catalog in the code, and each holds several accounts         |
-| [0025](0025-one-name-wica.md)                       | The product is called Wica everywhere people read                                         |
+| [0025](0025-one-name-wica.md)                       | Wica is the only name, and the word hub is gone                                           |
 | [0026](0026-interface-structure.md)                 | The interface speaks to the person, groups settings by who acts, has one composer         |

@@ -1,17 +1,19 @@
-# 0025. The product is called Wica everywhere people read
+# 0025. Wica is the only name, and the word hub is gone
 
 Status: accepted, 2026-12-08
 
 ## Context
 
-The interface shows several names for one product: Wica, "WIC hub", and soon the name of the models the commons serves.
+Several names stood for one product: Wica, "WIC hub", "the hub", and soon the name of the models the commons serves.
 
 ## Decision
 
-Every text people read calls the product Wica. The interface does not use the word "hub" or any other name of an internal part. Words such as hub, machine and harness stay in the code and in these records.
+Wica is the only name of the product, in the interface, the code, the packages and these records. The word hub is not used anywhere. The server is Wica itself: its package is `@workers-intelligence-commons/wica`, its client `@workers-intelligence-commons/wica-client` and its React hooks `@workers-intelligence-commons/wica-react`, and the Hub MCP is the Wica MCP.
+
+The texts of the interface never name an internal part, and speak of what the person can do with Wica.
 
 The models the commons serves appear in the interface as models among the others, under their own names.
 
 ## Consequences
 
-A text of the interface that names a part of the system names what the person can do with Wica instead.
+Every package, folder, identifier, setting and record that says hub is renamed, and the earlier records are rewritten with the new words, because the change is a renaming and no decision of theirs changes.
