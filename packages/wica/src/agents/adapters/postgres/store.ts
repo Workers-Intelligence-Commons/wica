@@ -193,6 +193,18 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
+    async giveThreads(from, to) {
+      try {
+        const given = await db
+          .update(agents)
+          .set({ owner: to })
+          .where(and(eq(agents.owner, from), eq(agents.kind, 'thread')))
+          .returning({ id: agents.id })
+        return ok(given.length)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async agentByWebhook(token) {
       try {
         const [row] = await db

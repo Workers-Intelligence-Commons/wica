@@ -4,7 +4,7 @@
 // which the composition gives them.
 
 import type { Agents } from '../agents/port.ts'
-import type { ApiKeyStore, Authenticator, PeopleStore } from '../auth/port.ts'
+import type { ApiKeyStore, Authenticator, GuestStore, PeopleStore } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { Consents } from '../consent/port.ts'
@@ -19,7 +19,12 @@ export type AccountOptions = {
   readonly authorization: Authorization
   readonly people: Pick<PeopleStore, 'get'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
-  readonly agents: Pick<Agents, 'everything' | 'notificationSettings' | 'permissionRules'>
+  readonly agents: Pick<
+    Agents,
+    'everything' | 'notificationSettings' | 'permissionRules' | 'takeGuestThreads'
+  >
+  /** The guest keys, whose loose threads a person takes over once signed in. */
+  readonly guests: Pick<GuestStore, 'delete'>
   /** The streams' log, from which the export reads each conversation. */
   readonly log: Pick<SyncLog, 'snapshot'>
   readonly skills: Pick<SkillStore, 'ownedBy'>

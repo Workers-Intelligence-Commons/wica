@@ -53,8 +53,12 @@ export type ApiOptions = {
   /** The path of the agents' webhook addresses, joined to Wica's origin with the token. */
   readonly webhookPath?: (token: string) => string
   /**
-   * Counts one message of a guest today: `false` when the guest has reached its daily count.
+   * Counts one message of a guest today, sent by `request`: `false` when the guest, or its
+   * browser, has reached its daily count.
    * Absent, guests send nothing.
    */
-  readonly guestMessage?: (guestId: string) => Promise<Result<boolean, { readonly _tag: string }>>
+  readonly guestMessage?: (
+    guestId: string,
+    request: Request,
+  ) => Promise<Result<boolean, { readonly _tag: string }>>
 }

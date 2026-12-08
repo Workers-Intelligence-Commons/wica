@@ -6,7 +6,11 @@
 {$WICA_DOMAIN:localhost} {
 	@wica path /api/* /auth/* /oauth/* /.well-known/* /mcp /mcp/* /machines/* /agents/* /health /scim/*
 	handle @wica {
-		reverse_proxy wica:3000
+		reverse_proxy wica:3000 {
+			# The address each request came from, which counts guests' messages; it replaces any
+			# value the request sent.
+			header_up X-Wica-Client-Address {remote_host}
+		}
 	}
 	handle {
 		root * /srv

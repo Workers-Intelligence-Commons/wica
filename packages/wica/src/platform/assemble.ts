@@ -119,6 +119,8 @@ export type AssembleWicaOptions = {
   readonly newId?: () => string
   /** Messages a guest may send per day; Wica's default when absent. */
   readonly guestDailyMessages?: number
+  /** The network address a request came from, as the platform's proxy tells it. */
+  readonly clientAddress?: (request: Request) => string | undefined
 }
 
 export type AssembledWica = {
@@ -406,6 +408,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: options.guestDailyMessages }),
+    ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
   })
   return { app, agents: runtime.agents, close: () => connectors.close() }
 }

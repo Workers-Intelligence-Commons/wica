@@ -25,6 +25,7 @@ import {
   type ContributorView,
   type ConversationEntry,
   type DecisionBody,
+  GUEST_HEADER,
   INDEX_AGENT_PREFIX,
   type IndexAgent,
   type MachineView,
@@ -426,6 +427,30 @@ export function createWicaClient(options: WicaClientOptions) {
     /** The conversations the person gave to the commons. */
     contributions: () =>
       call<{ contributions: ContributionView[] }>('GET', apiPaths.myContributions()),
+    /**
+     * Takes over the loose threads the browser held as a guest, once the person signed in: the
+     * guest key goes with the person's credential, and is gone after.
+     */
+    takeGuestThreads: async (guest: { readonly id: string; readonly secret: string }) => {
+      let response: Response
+      try {
+        response = await send(
+          new Request(`${base}${apiPaths.guestThreads()}`, {
+            method: 'POST',
+            headers: { [GUEST_HEADER]: `${guest.id}.${guest.secret}` },
+          }),
+        )
+      } catch (cause) {
+        return fail<ClientFailure>({ _tag: 'NetworkFailed', cause })
+      }
+      if (response.ok) return ok((await response.json()) as { threads: number })
+      const refusal = (await response.json().catch(() => null)) as { error?: string } | null
+      return fail<ClientFailure>(
+        refusal?.error && refusal.error in API_ERROR_STATUS
+          ? { _tag: refusal.error as ApiErrorTag }
+          : { _tag: 'UnexpectedResponse', status: response.status },
+      )
+    },
     /** Everything the account holds, as one JSON document. */
     exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
     /** The address of the same document, for a browser to download as a file. */

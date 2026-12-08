@@ -319,6 +319,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return ok(found)
     },
 
+    takeGuestThreads: (personId, guestOwner) => store.giveThreads(guestOwner, personId),
+
     startThread: (personId, title) =>
       store.createAgent(newAgent(personId, { name: title }, 'thread')),
     searchThreads: (personId, query) => store.searchThreads(personId, query, 50),

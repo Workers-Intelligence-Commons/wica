@@ -94,6 +94,16 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
 /** The body of every refusal. `reason` explains it to a person, never to code. */
 export type ApiError = { readonly error: ApiErrorTag; readonly reason?: string }
 
+/**
+ * The header of the fingerprint of a guest's browser, which a page computes once the guest agreed
+ * to it: a guest's messages count under its browser as well as its key, so new guest keys give no
+ * more messages.
+ */
+export const GUEST_FINGERPRINT_HEADER = 'x-wica-fingerprint'
+
+/** The header of a guest's key: its identifier, a dot, its secret. */
+export const GUEST_HEADER = 'x-wica-guest'
+
 /** The right an API credential needs; a person's sessions hold every right. */
 export const AGENTS_RIGHT = 'agents'
 
@@ -584,6 +594,8 @@ export const apiPaths = {
   myConsents: () => `${API_PREFIX}/me/consents`,
   /** The conversations the person gave to the commons. */
   myContributions: () => `${API_PREFIX}/me/contributions`,
+  /** Takes over the loose threads of the guest key sent with the person's credential. */
+  guestThreads: () => `${API_PREFIX}/me/guest-threads`,
   /** Everything the account holds, as one JSON file. */
   myExport: () => `${API_PREFIX}/me/export`,
   /** Renames the person; only from a browser session. */

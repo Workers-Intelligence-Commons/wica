@@ -214,6 +214,19 @@ export function sqliteAgentStore(
         return unavailable(cause)
       }
     },
+    async giveThreads(from, to) {
+      try {
+        const given = db
+          .update(agents)
+          .set({ owner: to })
+          .where(and(eq(agents.owner, from), eq(agents.kind, 'thread')))
+          .returning({ id: agents.id })
+          .all()
+        return ok(given.length)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async agentByWebhook(token) {
       try {
         const row = db.select(agentColumns).from(agents).where(eq(agents.webhookToken, token)).get()

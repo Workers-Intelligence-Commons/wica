@@ -113,3 +113,29 @@ test('a guest has no account to read', async () => {
   })
   expect(response.status).toBe(403)
 })
+
+test('a guest who signs in keeps their loose threads, and the guest key is gone', async () => {
+  const guest = (await (await fetch(`${wica.url}/auth/guests`, { method: 'POST' })).json()) as {
+    id: string
+    secret: string
+  }
+  const asGuest = (path: string, init: RequestInit = {}) =>
+    fetch(`${wica.url}${path}`, {
+      ...init,
+      headers: {
+        'x-wica-guest': `${guest.id}.${guest.secret}`,
+        'content-type': 'application/json',
+      },
+    })
+  const started = await asGuest('/api/threads', {
+    method: 'POST',
+    body: JSON.stringify({ title: 'Asked as a guest' }),
+  })
+  const thread = (await started.json()) as { id: string }
+  expect(value(await client.takeGuestThreads(guest))).toEqual({ threads: 1 })
+  expect((await asGuest('/api/threads')).status).toBe(401)
+  const mine = value(await client.searchThreads('guest')).threads
+  expect(mine.map((t) => t.id)).toEqual([thread.id])
+  const again = await client.takeGuestThreads(guest)
+  expect(again.ok ? null : again.failure._tag).toBe('Forbidden')
+})

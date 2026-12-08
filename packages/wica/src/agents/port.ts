@@ -255,6 +255,12 @@ export interface AgentStore {
   claimPromotion(threadId: string, agentId: string): Promise<Result<boolean, StorageUnavailable>>
   agentByWebhook(token: string): Promise<Result<Agent | null, StorageUnavailable>>
   /**
+   * Gives every loose thread of `from` to `to`, as one step, such as a guest's threads to the
+   * person who signed in from the same browser; returns how many changed hands. Loose threads have
+   * no entry in an index stream, so none changes.
+   */
+  giveThreads(from: string, to: string): Promise<Result<number, StorageUnavailable>>
+  /**
    * The person's loose threads whose title holds every word of `query`, case ignored, newest
    * first, at most `limit`.
    */
@@ -486,6 +492,11 @@ export interface Agents {
   /** Starts a loose thread with a title; the person's first message follows through `send`. */
   startThread(personId: string, title: string): Promise<Result<Agent, AgentFailure>>
   searchThreads(personId: string, query: string): Promise<Result<readonly Agent[], AgentFailure>>
+  /**
+   * Gives every loose thread of a guest to the person, once the guest signed in; returns how many
+   * changed hands.
+   */
+  takeGuestThreads(personId: string, guestOwner: string): Promise<Result<number, AgentFailure>>
   /** Turns a loose thread into an agent, whose conversation starts with the thread. */
   promoteThread(
     personId: string,

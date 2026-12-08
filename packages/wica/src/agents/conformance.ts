@@ -163,6 +163,19 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
         await close()
       })
 
+      test("gives one owner's loose threads to another, and nothing else", async () => {
+        const { value: store, close } = await open()
+        value(await store.createAgent(agent({ id: 'g1', owner: 'guest:x', kind: 'thread' })))
+        value(await store.createAgent(agent({ id: 'g2', owner: 'guest:x', kind: 'thread' })))
+        value(await store.createAgent(agent({ id: 'o1', owner: 'guest:y', kind: 'thread' })))
+        value(await store.createAgent(agent({ id: 'a1' })))
+        expect(value(await store.giveThreads('guest:x', 'ada'))).toBe(2)
+        expect(value(await store.giveThreads('guest:x', 'ada'))).toBe(0)
+        expect(value(await store.agentsOf('ada', 'thread')).map((a) => a.id)).toEqual(['g1', 'g2'])
+        expect(value(await store.agentsOf('guest:y', 'thread')).map((a) => a.id)).toEqual(['o1'])
+        await close()
+      })
+
       test('changes an agent, finds it by its webhook address, and refuses an unknown one', async () => {
         const { value: store, close } = await open()
         value(await store.createAgent(agent()))

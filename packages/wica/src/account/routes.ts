@@ -4,6 +4,7 @@
 
 import {
   type AccountView,
+  GUEST_HEADER,
   API_ERROR_STATUS,
   type ApiError,
   type ApiErrorTag,
@@ -16,7 +17,7 @@ import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { Agent } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
-import { type Action, ownerIdOf, type Resource } from '../authz/port.ts'
+import { type Action, guestOwnerId, ownerIdOf, type Resource } from '../authz/port.ts'
 import type { AccountOptions } from './port.ts'
 
 type Env = { Variables: { principal: Principal; person: string } }
@@ -107,6 +108,28 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     if (refused) return refused
     const view = await account(c)
     return view ? c.json(view) : refuse(c, 'StorageUnavailable')
+  })
+
+  // A guest who signs in keeps their loose threads: the page sends the guest key it held with the
+  // person's own credential, and the key is gone after.
+  app.post('/guest-threads', async (c) => {
+    const refused = await deny(c, 'thread.start')
+    if (refused) return refused
+    if (c.var.principal.kind !== 'person') return refuse(c, 'Forbidden')
+    const key = c.req.header(GUEST_HEADER)
+    if (!key) return refuse(c, 'InvalidRequest', 'Send the guest key.')
+    // The key alone, as the authentication reads it, names the guest.
+    const guest = await authenticator.authenticate(
+      new Request(c.req.url, { headers: { [GUEST_HEADER]: key } }),
+    )
+    if (!guest.ok) return refuse(c, 'StorageUnavailable')
+    if (guest.value?.kind !== 'guest') return refuse(c, 'Forbidden', 'This guest key is not valid.')
+    const { guestId } = guest.value
+    const taken = await agents.takeGuestThreads(c.var.person, guestOwnerId(guestId))
+    if (!taken.ok) return refuse(c, 'StorageUnavailable')
+    const removed = await options.guests.delete(guestId)
+    if (!removed.ok) return refuse(c, 'StorageUnavailable')
+    return c.json({ threads: taken.value })
   })
 
   app.get('/consents', async (c) => {
