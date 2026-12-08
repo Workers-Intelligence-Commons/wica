@@ -5,6 +5,7 @@
 //   bun test/e2e/wica.ts               # one person, opened through the launch address it prints
 //   bun test/e2e/wica.ts accounts      # Wica's own accounts, with the sign-in page
 //   bun test/e2e/wica.ts official      # one person, on the official instance
+//   EMBED=http://127.0.0.1:8080 bun test/e2e/wica.ts accounts   # and a site that holds the guest chat
 //
 // It serves Wica's routes, then the files of the build, then the build's page for any other
 // page load, so the interface's own addresses load it.
@@ -63,7 +64,15 @@ const contribution = {
   body: 'Your conversations go to the commons under CC0. The association keeps only anonymized information from them.\n\nYou can turn this off at any time; what you gave stays given.',
 }
 
-export async function startDemoWica(mode: DemoMode, port = 0) {
+/**
+ * `embedOrigins`: the sites whose pages may hold the guest chat, served at
+ * `/embed/wica-guest-chat.js`.
+ */
+export async function startDemoWica(
+  mode: DemoMode,
+  port = 0,
+  options: { readonly embedOrigins?: readonly string[] } = {},
+) {
   const client = new Database(':memory:')
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
@@ -163,6 +172,7 @@ export async function startDemoWica(mode: DemoMode, port = 0) {
     },
     secrets,
     consents: createConsents(ports.consent, instance),
+    ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
   })
 
   const index = Bun.file(`${dist}/index.html`)
@@ -188,6 +198,11 @@ export async function startDemoWica(mode: DemoMode, port = 0) {
 
 if (import.meta.main) {
   const mode = (process.argv[2] ?? 'single-person') as DemoMode
-  const wica = await startDemoWica(mode, Number(process.env.PORT ?? 0))
+  const embed = process.env.EMBED
+  const wica = await startDemoWica(
+    mode,
+    Number(process.env.PORT ?? 0),
+    embed ? { embedOrigins: embed.split(',') } : {},
+  )
   console.log(mode === 'accounts' ? `Open ${wica.url}` : `Open ${wica.launch}`)
 }

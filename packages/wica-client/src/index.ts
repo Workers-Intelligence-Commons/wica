@@ -48,4 +48,5 @@ export {
   memoryReplicaStore,
   storageReplicaStore,
 } from './sync/stores.ts'
+export { pollingConnect, type ReadStream } from './sync/polling.ts'
 export { webSocketConnect } from './sync/websocket.ts'

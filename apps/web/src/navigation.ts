@@ -25,6 +25,8 @@ export type Route =
   /** A conversation without agent: a new one, or the one named. */
   | { readonly page: 'thread'; readonly threadId: string | null }
   | { readonly page: 'settings'; readonly section: SettingsSection }
+  /** What the person deleted, for 30 days (ADR 0027). */
+  | { readonly page: 'trash' }
   /** The approval of a machine's pairing, with the code the machine shows. */
   | { readonly page: 'pair'; readonly code: string }
   /** The approval of an application that asks to act for the person. */
@@ -53,6 +55,7 @@ export function parseRoute(pathname: string, search: string): Route {
   if (first === 'a' && second !== undefined) return { page: 'agent', agentId: second }
   if (first === 'thread' && second === undefined) return { page: 'thread', threadId: null }
   if (first === 't' && second !== undefined) return { page: 'thread', threadId: second }
+  if (first === 'trash' && second === undefined) return { page: 'trash' }
   if (first === 'settings') {
     if (second === undefined) return { page: 'settings', section: 'account' }
     if (isSection(second)) return { page: 'settings', section: second }
@@ -81,6 +84,8 @@ export function pathOf(route: Route): string {
       return route.threadId === null ? '/thread' : `/t/${segment(route.threadId)}`
     case 'settings':
       return `/settings/${route.section}`
+    case 'trash':
+      return '/trash'
     case 'pair':
       return `/pair?code=${segment(route.code)}`
     case 'consent':

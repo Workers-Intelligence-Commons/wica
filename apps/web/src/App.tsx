@@ -1,25 +1,34 @@
 // The interface: Wica's client for the origin that served the page, the person's session, and
-// the page the address names. The browser's session cookie signs every request in.
+// the page the address names. The browser's session cookie signs every request in. A visitor
+// without a session talks to Wica as a guest, or signs in.
 
-import { createWicaClient, storageReplicaStore } from '@workers-intelligence-commons/wica-client'
+import {
+  createWicaClient,
+  storageReplicaStore,
+  type WicaClient,
+} from '@workers-intelligence-commons/wica-client'
 import { indexedDbStorage } from '@workers-intelligence-commons/wica-client/indexeddb'
 import { WicaProvider, useWicaClient, useSession } from '@workers-intelligence-commons/wica-react'
-import { Notice, Skeleton } from '@workers-intelligence-commons/components'
-import { useMemo } from 'react'
-import { StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Button, Notice, Skeleton } from '@workers-intelligence-commons/components'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
+import { forgetGuestKey, guestKey, handedKey } from './guest.ts'
 import { Link } from './Link.tsx'
-import { type Route, useRoute } from './navigation.ts'
+import { navigate, type Route, useRoute } from './navigation.ts'
+import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
 import { Agent } from './screens/Agent.tsx'
 import { Consent, Pair } from './screens/Approvals.tsx'
 import { Consents } from './screens/Consents.tsx'
+import { Guest } from './screens/Guest.tsx'
+import { NewAgent } from './screens/NewAgent.tsx'
 import { Settings } from './screens/Settings.tsx'
+import { Shell } from './screens/Shell.tsx'
 import { Sidebar } from './screens/Sidebar.tsx'
 import { ResetPassword, SignIn } from './screens/SignIn.tsx'
 import { Thread } from './screens/Thread.tsx'
-import { Heading, P, Page, PageBody, Standalone, WicaMark } from './ui/kit.tsx'
-import { color } from './ui/theme.ts'
-import { WebView } from './ui/web.ts'
+import { Trash } from './screens/Trash.tsx'
+import { Heading, P, Page, PageBody, Row, Standalone, WicaMark } from './ui/kit.tsx'
 // Metro puts the stylesheet in the build; the import has no value.
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css'
@@ -38,7 +47,9 @@ export function App() {
   )
   return (
     <WicaProvider client={client}>
-      <Session />
+      <NoticesProvider>
+        <Session />
+      </NoticesProvider>
     </WicaProvider>
   )
 }
@@ -47,14 +58,10 @@ export function App() {
 const signedIn = (route: Route) => () =>
   location.assign(route.page === 'sign-in' ? '/' : location.href)
 
-/** Below this width, the agents go above the page instead of beside it. */
-const NARROW = 800
-
 function Session() {
   const session = useSession()
   const client = useWicaClient()
   const route = useRoute()
-  const { width } = useWindowDimensions()
   if (session.state === 'loading')
     return (
       <View style={styles.fill}>
@@ -75,9 +82,11 @@ function Session() {
           <Notice title="Wica does not answer">{describe(session.failure)}</Notice>
         </Standalone>
       )
-    return (
-      <SignIn error={route.page === 'sign-in' ? route.error : null} onSignedIn={signedIn(route)} />
-    )
+    if (route.page === 'sign-in') return <SignIn error={route.error} onSignedIn={signedIn(route)} />
+    // The approvals a link opens need an account: signing in comes back to them.
+    if (route.page === 'pair' || route.page === 'consent' || route.page === 'settings')
+      return <SignIn error={null} onSignedIn={signedIn(route)} />
+    return <Guest route={route} />
   }
 
   const { name } = session.session
@@ -87,18 +96,49 @@ function Session() {
       .then(() => replicas?.forgetAll())
       .catch(() => undefined)
       .then(() => location.assign('/sign-in'))
-  const narrow = width < NARROW
   return (
-    <Consents>
-      <View style={narrow ? styles.stacked : styles.shell}>
-        <Sidebar route={route} name={name} onSignOut={signOut} narrow={narrow} />
-        <WebView role="main" style={narrow ? styles.mainStacked : styles.main}>
-          <Content route={route} name={name} onSignOut={signOut} />
-        </WebView>
-      </View>
+    <Consents onSignOut={signOut}>
+      <TakeGuestConversations client={client} />
+      <Shell route={route} sidebar={<Sidebar route={route} name={name} onSignOut={signOut} />}>
+        <Content route={route} name={name} onSignOut={signOut} />
+      </Shell>
     </Consents>
   )
 }
+
+/**
+ * Moves to the person's account the conversations this browser held as a guest, and the ones a
+ * guest chat on another site handed over, once, after the sign-in.
+ */
+function TakeGuestConversations(props: { readonly client: WicaClient }) {
+  const notice = useNotice()
+  const done = useRef(false)
+  useEffect(() => {
+    if (done.current) return
+    done.current = true
+    const own = guestKey()
+    const keys = [handedKey(), own].filter((key) => key !== null)
+    if (keys.length === 0) return
+    void (async () => {
+      let moved = 0
+      for (const key of keys) {
+        const taken = await props.client.takeGuestConversations(key)
+        if (taken.ok) moved += taken.value.conversations
+        // A key Wica no longer knows has nothing left to move.
+        if (key === own && (taken.ok || taken.failure._tag === 'Forbidden')) forgetGuestKey()
+      }
+      if (moved > 0) notice(guestNotice(moved))
+    })()
+  }, [props.client, notice])
+  return null
+}
+
+const guestNotice = (moved: number): NoticeValue => ({
+  text:
+    moved === 1
+      ? 'Your conversation as a guest is now in your account. Find it with the search on the left.'
+      : `Your ${moved} conversations as a guest are now in your account. Find them with the search on the left.`,
+})
 
 function Content(props: {
   readonly route: Route
@@ -110,30 +150,15 @@ function Content(props: {
     case 'home':
     case 'sign-in':
     case 'reset-password':
-      return (
-        <Page>
-          <PageBody>
-            <Heading>Your agents</Heading>
-            <P>
-              Each agent keeps one long conversation with you, and works on its own between your
-              messages. Choose one on the left, or make a new one.
-            </P>
-            <P>
-              For a small question that belongs to no agent,{' '}
-              <Link to={{ page: 'thread', threadId: null }}>
-                start a conversation without agent
-              </Link>
-              .
-            </P>
-          </PageBody>
-        </Page>
-      )
+      return <Home />
     case 'agent':
       return <Agent key={route.agentId} agentId={route.agentId} />
     case 'thread':
       return <Thread key={route.threadId ?? 'new'} threadId={route.threadId} />
     case 'settings':
       return <Settings section={route.section} name={props.name} onSignOut={props.onSignOut} />
+    case 'trash':
+      return <Trash />
     case 'pair':
       return <Pair code={route.code} />
     case 'consent':
@@ -143,6 +168,7 @@ function Content(props: {
         <Page>
           <PageBody>
             <Heading>No such page</Heading>
+            <P>This address leads to no page of Wica. It may have changed, or been mistyped.</P>
             <Link to={{ page: 'home' }}>Back to your agents</Link>
           </PageBody>
         </Page>
@@ -150,10 +176,43 @@ function Content(props: {
   }
 }
 
+/** The first page: what agents are, and the ways to start. */
+function Home() {
+  const [creating, setCreating] = useState(false)
+  return (
+    <Page>
+      <PageBody>
+        <Heading>Your agents</Heading>
+        <P>
+          Each agent keeps one long conversation with you, and works on its own between your
+          messages: it can wake up at a time you set, or when a service calls it. Choose one in the
+          list, or make a new one.
+        </P>
+        <P>
+          For a small question that belongs to no agent, ask a quick question. You find it later
+          with the search in the list.
+        </P>
+        <Row>
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            Make an agent
+          </Button>
+          <Link button="quiet" to={{ page: 'thread', threadId: null }}>
+            Ask a quick question
+          </Link>
+        </Row>
+      </PageBody>
+      <NewAgent
+        open={creating}
+        onClose={() => setCreating(false)}
+        onCreated={(agentId) => {
+          setCreating(false)
+          navigate({ page: 'agent', agentId })
+        }}
+      />
+    </Page>
+  )
+}
+
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  shell: { flexDirection: 'row', width: '100%', height: '100dvh' as unknown as number },
-  stacked: { flexDirection: 'column', width: '100%', minHeight: '100dvh' as unknown as number },
-  main: { flex: 1, minWidth: 0, backgroundColor: color.paper },
-  mainStacked: { minHeight: '100dvh' as unknown as number, backgroundColor: color.paper },
 })

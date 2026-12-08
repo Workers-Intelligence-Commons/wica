@@ -1,0 +1,9 @@
+{
+  // Tests run on Bun.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["bun"]
+  },
+  "include": ["test"]
+}

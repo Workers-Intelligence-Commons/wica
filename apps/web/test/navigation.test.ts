@@ -27,6 +27,7 @@ test('every page reads back from its address', () => {
     { page: 'home' },
     { page: 'sign-in', error: null },
     { page: 'thread', threadId: null },
+    { page: 'trash' },
     ...SETTINGS_SECTIONS.map((section) => ({ page: 'settings' as const, section })),
   ]
   for (const id of identifiers())

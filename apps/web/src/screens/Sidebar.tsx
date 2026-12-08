@@ -1,15 +1,17 @@
-// The person's agents, with the sub-agents each one started under it (ADR 0014), and the ways to a
-// new agent, a conversation without agent and the settings.
+// The person's agents, with the sub-agents each one started under it (ADR 0014); the search that
+// finds their conversations without agent, which no list shows (ADR 0023); and the ways to a new
+// agent, a quick question, the trash and the settings.
 
-import type { AgentRow } from '@workers-intelligence-commons/wica-client'
-import { useAgents } from '@workers-intelligence-commons/wica-react'
+import type { AgentRow, ConversationRow } from '@workers-intelligence-commons/wica-client'
+import { useAgents, useConversations } from '@workers-intelligence-commons/wica-react'
 import {
   Button,
   ConversationItem,
   ConversationList,
   Skeleton,
+  TextInput,
 } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
@@ -18,12 +20,68 @@ import { color, space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
 
+/** How many conversations the search shows at most. */
+const FOUND_AT_MOST = 20
+
+/** Whether every word of `search` is in `title`, whatever their case. */
+export function matchesTitle(title: string, search: string): boolean {
+  const words = search.toLocaleLowerCase().split(/\s+/u).filter(Boolean)
+  const text = title.toLocaleLowerCase()
+  return words.length > 0 && words.every((word) => text.includes(word))
+}
+
+/** An item of the list that changes the page without loading it again. */
+function Item(props: {
+  readonly to: Route
+  readonly title: string
+  readonly current: boolean
+  readonly depth?: number
+}) {
+  return (
+    <ConversationItem
+      title={props.title}
+      current={props.current}
+      href={pathOf(props.to)}
+      link={(p) => (
+        <Link
+          to={props.to}
+          classNames={p.className ?? ''}
+          current={p['aria-current'] === 'page'}
+          style={{ paddingLeft: space[3] + Math.min(props.depth ?? 0, 2) * space[6] }}
+        >
+          {p.children}
+        </Link>
+      )}
+    />
+  )
+}
+
+/** The frame of a sidebar: Wica's mark and a main action, the lists, and the foot. */
+export function SidebarFrame(props: {
+  readonly action: ReactNode
+  readonly children: ReactNode
+  readonly foot: ReactNode
+}) {
+  return (
+    <WebView role="navigation" aria-label="Wica" style={styles.frame}>
+      <View style={styles.head}>
+        <Link to={{ page: 'home' }} label="Home">
+          <WicaMark height={32} />
+        </Link>
+        {props.action}
+      </View>
+      <View style={styles.lists}>{props.children}</View>
+      <WebView role="contentinfo" style={styles.foot}>
+        {props.foot}
+      </WebView>
+    </WebView>
+  )
+}
+
 export function Sidebar(props: {
   readonly route: Route
   readonly name: string
   readonly onSignOut: () => void
-  /** On a narrow screen the agents sit above the page, at its full width. */
-  readonly narrow: boolean
 }) {
   const { agents, children, isLoading } = useAgents()
   const [creating, setCreating] = useState(false)
@@ -35,60 +93,50 @@ export function Sidebar(props: {
       [agent, depth] as [AgentRow, number],
       ...rows(children.get(agent.id) ?? [], depth + 1),
     ])
-  const item = ([agent, depth]: [AgentRow, number]) => {
-    const to: Route = { page: 'agent', agentId: agent.id }
-    const title = agent.stopped ? `${agent.name} (stopped)` : agent.name
-    return (
-      <ConversationItem
-        key={agent.id}
-        title={title}
-        current={agent.id === current}
-        href={pathOf(to)}
-        link={(p) => (
-          <Link
-            to={to}
-            classNames={p.className ?? ''}
-            current={p['aria-current'] === 'page'}
-            style={{ paddingLeft: space[3] + Math.min(depth, 2) * space[6] }}
-          >
-            {p.children}
-          </Link>
-        )}
-      />
-    )
-  }
 
   return (
-    <WebView role="complementary" style={props.narrow ? styles.above : styles.beside}>
-      <View style={styles.head}>
-        <Link to={{ page: 'home' }} label="Home">
-          <WicaMark height={32} />
-        </Link>
+    <SidebarFrame
+      action={
         <Button variant="primary" onClick={() => setCreating(true)}>
           New agent
         </Button>
-      </View>
-      <View style={styles.list}>
-        {isLoading ? (
-          <Skeleton lines={4} label="Loading your agents" />
-        ) : agents.length === 0 ? (
-          <Empty>No agent yet.</Empty>
-        ) : (
-          <ConversationList label="Your agents">{rows(agents, 0).map(item)}</ConversationList>
-        )}
-      </View>
+      }
+      foot={
+        <>
+          <Aside style={styles.who}>{props.name}</Aside>
+          <Link button="quiet" to={{ page: 'settings', section: 'account' }}>
+            Settings
+          </Link>
+          <Link button="quiet" to={{ page: 'trash' }} current={props.route.page === 'trash'}>
+            Trash
+          </Link>
+          <Button variant="quiet" onClick={props.onSignOut}>
+            Sign out
+          </Button>
+        </>
+      }
+    >
+      {isLoading ? (
+        <Skeleton lines={4} label="Loading your agents" />
+      ) : agents.length === 0 ? (
+        <Empty>No agent yet. Make one for each part of your life you want help with.</Empty>
+      ) : (
+        <ConversationList label="Your agents">
+          {rows(agents, 0).map(([agent, depth]) => (
+            <Item
+              key={agent.id}
+              to={{ page: 'agent', agentId: agent.id }}
+              title={agent.stopped ? `${agent.name} (stopped)` : agent.name}
+              current={agent.id === current}
+              depth={depth}
+            />
+          ))}
+        </ConversationList>
+      )}
       <Link button="quiet" to={{ page: 'thread', threadId: null }}>
         Ask a quick question
       </Link>
-      <WebView role="contentinfo" style={styles.foot}>
-        <Aside style={styles.who}>{props.name}</Aside>
-        <Link button="quiet" to={{ page: 'settings', section: 'account' }}>
-          Settings
-        </Link>
-        <Button variant="quiet" onClick={props.onSignOut}>
-          Sign out
-        </Button>
-      </WebView>
+      <Search route={props.route} />
       <NewAgent
         open={creating}
         onClose={() => setCreating(false)}
@@ -97,27 +145,93 @@ export function Sidebar(props: {
           navigate({ page: 'agent', agentId })
         }}
       />
-    </WebView>
+    </SidebarFrame>
+  )
+}
+
+/** The search of the person's conversations without agent, by the words of their titles. */
+function Search(props: { readonly route: Route }) {
+  const { conversations, isLoading } = useConversations()
+  const [search, setSearch] = useState('')
+  const current = props.route.page === 'thread' ? props.route.threadId : null
+  const found =
+    search.trim() === '' ? [] : conversations.filter((c) => matchesTitle(c.title, search))
+  return (
+    <View style={styles.search}>
+      <TextInput
+        type="search"
+        label="Find a quick question"
+        hint="Your conversations without agent, by the words of their titles."
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+      />
+      {search.trim() === '' ? null : isLoading ? (
+        <Skeleton lines={2} label="Searching" />
+      ) : found.length === 0 ? (
+        <Empty>No title has these words.</Empty>
+      ) : (
+        <ConversationList label="Conversations found">
+          {found.slice(0, FOUND_AT_MOST).map((c) => (
+            <Item
+              key={c.id}
+              to={{ page: 'thread', threadId: c.id }}
+              title={c.title || 'Untitled'}
+              current={c.id === current}
+            />
+          ))}
+        </ConversationList>
+      )}
+    </View>
+  )
+}
+
+/** A guest's sidebar: their conversations, all without agent, and the way to an account. */
+export function GuestSidebar(props: { readonly route: Route }) {
+  const { conversations, isLoading } = useConversations()
+  const current = props.route.page === 'thread' ? props.route.threadId : null
+  return (
+    <SidebarFrame
+      action={
+        <Link button="primary" to={{ page: 'thread', threadId: null }}>
+          New conversation
+        </Link>
+      }
+      foot={
+        <>
+          <Aside style={styles.who}>Guest</Aside>
+          <Link button="quiet" to={{ page: 'sign-in', error: null }}>
+            Sign in or create an account
+          </Link>
+        </>
+      }
+    >
+      {isLoading ? (
+        <Skeleton lines={3} label="Loading your conversations" />
+      ) : conversations.length === 0 ? (
+        <Empty>Your conversations appear here.</Empty>
+      ) : (
+        <ConversationList label="Your conversations">
+          {conversations.map((c: ConversationRow) => (
+            <Item
+              key={c.id}
+              to={{ page: 'thread', threadId: c.id }}
+              title={c.title || 'Untitled'}
+              current={c.id === current}
+            />
+          ))}
+        </ConversationList>
+      )}
+    </SidebarFrame>
   )
 }
 
 const styles = StyleSheet.create({
-  beside: {
-    width: 300,
+  frame: {
+    flex: 1,
+    minHeight: 0,
     gap: space[3],
     paddingVertical: space[4],
     paddingHorizontal: space[3],
-    borderRightWidth: 1,
-    borderColor: color.line,
-    backgroundColor: color.paper,
-    overflow: 'scroll',
-  },
-  above: {
-    gap: space[3],
-    paddingVertical: space[4],
-    paddingHorizontal: space[3],
-    borderBottomWidth: 1,
-    borderColor: color.line,
     backgroundColor: color.paper,
   },
   head: {
@@ -126,7 +240,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: space[3],
   },
-  list: { flexGrow: 1, flexShrink: 1, minHeight: 0 },
+  lists: { flexGrow: 1, flexShrink: 1, minHeight: 0, gap: space[3], overflow: 'scroll' },
+  search: { gap: space[2], paddingTop: space[3], borderTopWidth: 1, borderColor: color.line },
   foot: {
     flexDirection: 'row',
     flexWrap: 'wrap',
