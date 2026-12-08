@@ -32,10 +32,13 @@ export const conversations = sqliteTable(
     claimHolder: text('claim_holder'),
     claimUntil: at('claim_until'),
     stopRequested: boolean('stop_requested').notNull(),
+    /** When the conversation went in the trash (ADR 0027); `null` outside it. */
+    deletedAt: at('deleted_at'),
   },
   (t) => [
     index('conversations_owner_agent').on(t.owner, t.agent),
     index('conversations_parent').on(t.parentId),
+    index('conversations_deleted').on(t.deletedAt),
     uniqueIndex('conversations_webhook_token').on(t.webhookToken),
   ],
 )

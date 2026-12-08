@@ -47,6 +47,7 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   webhookToken: null,
   branchedFrom: null,
   createdAt: at(0),
+  deletedAt: null,
   ...overrides,
 })
 
@@ -147,6 +148,7 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
           stopped: false,
           hasWebhook: true,
           createdAt: at(0).toISOString(),
+          deletedAt: null,
         })
         expect(snapshot.entries[2]?.value).toEqual({
           id: 'c1',
@@ -156,6 +158,7 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
           stopped: false,
           branchedFrom: null,
           createdAt: at(0).toISOString(),
+          deletedAt: null,
         })
         expect(JSON.stringify(snapshot.entries)).not.toContain('secret')
         await close()
@@ -439,6 +442,115 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
           ['i1', [0.5, -1]],
           ['i2', [1, 0]],
         ])
+        await close()
+      })
+
+      test('puts a conversation in the trash with the sub-agents under it, and takes out only those that went in with it', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        value(
+          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
+        )
+        value(
+          await store.createConversation(agent({ id: 's2', agent: 'sub-agent', parentId: 's1' })),
+        )
+        value(
+          await store.createConversation(agent({ id: 's3', agent: 'sub-agent', parentId: 'a1' })),
+        )
+        value(await store.createConversation(agent({ id: 'a2' })))
+        // s3 went in on its own first: it keeps its date, and stays when a1 comes out.
+        expect(value(await store.trash('s3', at(5))).deletedAt).toEqual(at(5))
+        expect(value(await store.trash('a1', at(10))).deletedAt).toEqual(at(10))
+        const dates = async () =>
+          Object.fromEntries(
+            await Promise.all(
+              ['a1', 's1', 's2', 's3', 'a2'].map(async (id) => [
+                id,
+                value(await store.conversation(id))?.deletedAt ?? null,
+              ]),
+            ),
+          )
+        expect(await dates()).toEqual({ a1: at(10), s1: at(10), s2: at(10), s3: at(5), a2: null })
+        const entry = value(await log.snapshot(indexStream('ada'))).entries.find(
+          (e) => e.key === 'agent:s2',
+        )
+        expect(entry?.value).toMatchObject({ deletedAt: at(10).toISOString() })
+        expect(value(await store.firstTrashedAt())).toEqual(at(5))
+        expect(value(await store.trashedBefore(at(10), 10)).map((c) => c.id)).toEqual([
+          's3',
+          'a1',
+          's1',
+          's2',
+        ])
+        expect(value(await store.trashedBefore(at(9), 10)).map((c) => c.id)).toEqual(['s3'])
+        expect(value(await store.trash('a1', null)).deletedAt).toBeNull()
+        expect(await dates()).toEqual({ a1: null, s1: null, s2: null, s3: at(5), a2: null })
+        const unknown = await store.trash('nobody', at(1))
+        expect(unknown.ok ? undefined : unknown.failure._tag).toBe('UnknownConversation')
+        await close()
+      })
+
+      test('lets the timers of a conversation in the trash wait, and leaves it out of a search', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
+        value(await store.setTimer(timer({ nextAt: at(10) })))
+        value(await store.trash('a1', at(5)))
+        value(await store.trash('c1', at(5)))
+        expect(value(await store.dueTimers(at(20), 10))).toEqual([])
+        expect(value(await store.nextTimerAt())).toBeNull()
+        expect(value(await store.searchConversations('ada', 'tax', 10))).toEqual([])
+        value(await store.trash('a1', null))
+        expect(value(await store.dueTimers(at(20), 10)).map((t) => t.id)).toEqual(['t1'])
+        await close()
+      })
+
+      test("erases conversations with everything they hold, and the person's settings apart", async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent({ webhookToken: 'hook' })))
+        value(
+          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
+        )
+        value(await store.createConversation(agent({ id: 'a2' })))
+        value(await store.setMemory('a1', 'remember'))
+        value(await store.enqueue('a1', message('hello'), at(1)))
+        value(await store.setTimer(timer()))
+        value(await store.putEmbeddings('a1', new Map([['i1', [1]]])))
+        value(
+          await store.openQuestion({ asker: 'a1', callId: 'c', addressee: 's1', mode: 'awaited' }),
+        )
+        value(await store.spendLineage('a1', 'k', 5))
+        value(
+          await store.holdNotification({
+            id: 'n1',
+            personId: 'ada',
+            agentId: 'a1',
+            title: 'Done',
+            text: 'Sent.',
+            urgency: 'normal',
+            until: at(30),
+          }),
+        )
+        value(await store.setPermissionRules('ada', [{ tool: 'x', answer: 'allow' }]))
+        value(await store.erase(['a1', 's1', 'nobody']))
+        expect(value(await store.conversation('a1'))).toBeNull()
+        expect(value(await store.conversation('s1'))).toBeNull()
+        expect(value(await store.agentByWebhook('hook'))).toBeNull()
+        expect(value(await store.queued('a1'))).toEqual([])
+        expect(value(await store.timersOf('a1'))).toEqual([])
+        expect(value(await store.embeddings('a1')).size).toBe(0)
+        expect(value(await store.questionsOf('s1'))).toEqual([])
+        expect(value(await store.lineageSpent('a1'))).toBe(0)
+        expect(value(await store.dueNotifications(at(40)))).toEqual([])
+        expect(value(await store.agentsWithQueue())).toEqual([])
+        expect(value(await log.snapshot(indexStream('ada'))).entries.map((e) => e.key)).toEqual([
+          'agent:a2',
+        ])
+        // The person's own settings go only when the person goes.
+        expect(value(await store.permissionRules('ada'))).toHaveLength(1)
+        value(await store.forgetPerson('ada'))
+        expect(value(await store.permissionRules('ada'))).toEqual([])
+        expect(value(await store.conversation('a2'))).not.toBeNull()
         await close()
       })
 

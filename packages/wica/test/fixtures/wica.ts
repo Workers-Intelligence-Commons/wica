@@ -20,7 +20,7 @@ import { createModelAccess } from '../../src/models/access.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
-const now = () => new Date()
+const realNow = () => new Date()
 
 export type RunningWica = Awaited<ReturnType<typeof startSinglePersonWica>>
 
@@ -47,6 +47,8 @@ export type WicaExtras = {
   readonly outbox?: Email[]
   /** The providers of models people connect; none when absent. */
   readonly providers?: readonly Provider[]
+  /** Wica's clock; the real one when absent. */
+  readonly now?: () => Date
 }
 
 /** Machine endpoints over links in this process, without a check of their own on the person. */
@@ -69,6 +71,7 @@ function machinesOptions() {
 }
 
 export async function startSinglePersonWica(script: Script, extras: WicaExtras = {}) {
+  const now = extras.now ?? realNow
   const { db, close } = await databases.sqlite()
   const wake = inProcessWake()
   let ids = 0

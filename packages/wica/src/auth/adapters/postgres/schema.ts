@@ -72,6 +72,8 @@ export const guests = pgTable('guests', {
   id: text('id').primaryKey(),
   secretHash: text('secret_hash').notNull(),
   createdAt: at('created_at').notNull(),
+  /** When the guest last sent a message; `null` before the first (ADR 0029). */
+  activeAt: at('active_at'),
 })
 
 /** Guests' messages per UTC day, under each key that limits them. */

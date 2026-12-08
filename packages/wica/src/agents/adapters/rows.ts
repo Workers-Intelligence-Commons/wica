@@ -36,6 +36,7 @@ export type ConversationRow = {
   branchedFrom: string | null
   branchedAt: string | null
   createdAt: Date
+  deletedAt: Date | null
 }
 
 export const toConversation = ({
@@ -85,7 +86,8 @@ const indexKey = (conversation: Conversation) =>
  * anything. An agent or a sub-agent is an `agent:` entry, which sub-agents' clients show under
  * their parent; a conversation without agent is a `conversation:` entry, which giving it an agent
  * replaces. A conversation given to another owner leaves its former owner's index. The webhook
- * address stays out: the index is read by every client of the person.
+ * address stays out: the index is read by every client of the person. A conversation in the trash
+ * keeps its entry, which names when it went in.
  */
 export function indexChanges(
   conversation: Conversation,
@@ -99,12 +101,14 @@ export function indexChanges(
     stopped: conversation.stopped,
     createdAt: conversation.createdAt.toISOString(),
   }
+  const deletedAt = conversation.deletedAt?.toISOString() ?? null
   const value: Json =
     conversation.agent === null
       ? {
           ...shared,
           title: conversation.title,
           branchedFrom: conversation.branchedFrom,
+          deletedAt,
         }
       : {
           ...shared,
@@ -112,6 +116,7 @@ export function indexChanges(
           parentId: conversation.parentId,
           name: conversation.title,
           hasWebhook: conversation.webhookToken !== null,
+          deletedAt,
         }
   const changes: { stream: string; change: ChangeInput }[] = [
     { stream, change: { key: indexKey(conversation), value } },

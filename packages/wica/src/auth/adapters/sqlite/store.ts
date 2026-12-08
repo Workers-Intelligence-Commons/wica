@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
 import type {
@@ -155,6 +155,18 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
             .orderBy(asc(identities.subject)),
         ),
       ),
+    erase: (personId) =>
+      attempt(async () => {
+        // The rows that name the person go before the person, so a failure half way leaves the
+        // person, whose erasure runs again.
+        await db.delete(oauthTokens).where(eq(oauthTokens.personId, personId))
+        await db.delete(oauthAuthorizations).where(eq(oauthAuthorizations.personId, personId))
+        await db.delete(apiKeys).where(eq(apiKeys.personId, personId))
+        await db.delete(sessions).where(eq(sessions.personId, personId))
+        await db.delete(identities).where(eq(identities.personId, personId))
+        await db.delete(people).where(eq(people.id, personId))
+        return ok(undefined)
+      }),
   }
 }
 
@@ -259,6 +271,27 @@ function guestStore(db: SqliteDatabase): GuestStore {
       attempt(async () => {
         await db.delete(guests).where(eq(guests.id, id))
         return ok(undefined)
+      }),
+    markActive: (id, at) =>
+      attempt(async () => {
+        await db.update(guests).set({ activeAt: at }).where(eq(guests.id, id))
+        return ok(undefined)
+      }),
+    idle: (before, limit) =>
+      attempt(async () => {
+        const last = sql`coalesce(${guests.activeAt}, ${guests.createdAt})`
+        const rows = await db
+          .select({ id: guests.id })
+          .from(guests)
+          .where(
+            or(
+              lte(guests.activeAt, before),
+              and(isNull(guests.activeAt), lte(guests.createdAt, before)),
+            ),
+          )
+          .orderBy(asc(last), asc(guests.id))
+          .limit(limit)
+        return ok(rows.map((row) => row.id))
       }),
     count: (keys, day, limit) =>
       attempt(async () => {

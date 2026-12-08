@@ -105,6 +105,8 @@ const failureText: Record<AgentFailure['_tag'], string> = {
   UnknownMessage: 'The conversation has no such message.',
   NotOffered: 'This server does not offer this.',
   DailyLimitReached: 'Wica reached its limit for today.',
+  InTrash: 'The agent is in the trash; it takes no message until it is restored.',
+  NotInTrash: 'Only a conversation in the trash can be erased.',
 }
 
 const refused = (failure: AgentFailure): ToolResult =>

@@ -143,6 +143,12 @@ export interface PeopleStore {
   byProvider(
     provider: string,
   ): Promise<Result<readonly (Identity & { personId: string })[], StorageFailure>>
+  /**
+   * Erases the person, with their identities, sessions, API keys, and the OAuth requests and
+   * tokens they hold (ADR 0027). Erasing a person who does not exist changes nothing, so an
+   * erasure that failed half way finishes when it runs again.
+   */
+  erase(personId: string): Promise<Result<void, StorageFailure>>
 }
 
 /** Browser sessions, stored by the hash of their token. */
@@ -195,6 +201,13 @@ export interface GuestStore {
   /** The guest exists and its secret hashes to `secretHash`. */
   verify(id: string, secretHash: string): Promise<Result<boolean, StorageFailure>>
   delete(id: string): Promise<Result<void, StorageFailure>>
+  /** Records that the guest sent a message at `at`. */
+  markActive(id: string, at: Date): Promise<Result<void, StorageFailure>>
+  /**
+   * The guests whose last message, or whose creation when they sent none, is at `before` or
+   * earlier, oldest first, at most `limit` (ADR 0029).
+   */
+  idle(before: Date, limit: number): Promise<Result<readonly string[], StorageFailure>>
   /**
    * Counts one message of `day` under every key in `keys`; false, counting nothing, when any key
    * has already reached `limit` that day.
@@ -362,6 +375,13 @@ export interface SignInMethod {
     subject: string,
     password: string,
   ) => Promise<Result<boolean, StorageFailure | InvalidPassword>>
+  /**
+   * For a method that keeps an account for each identity, such as Wica's own accounts: erases the
+   * account of identity `subject` and everything the method keeps of it, as when its person
+   * deletes their account. Erasing an account that does not exist changes nothing. Works once
+   * `routes` was called.
+   */
+  readonly forget?: (subject: string) => Promise<Result<void, StorageFailure>>
 }
 
 /** A password shorter or longer than the method takes. */

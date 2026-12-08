@@ -89,6 +89,7 @@ export async function agentsFixture(options: {
         },
       }),
     streamOf: (id) => `conversation:${id}`,
+    log: sqliteSyncLog(db),
     now: () => clock.now,
     newId: () => `id${++ids}`,
     newToken: () => `token${++ids}`,

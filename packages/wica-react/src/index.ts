@@ -42,5 +42,6 @@ export {
   useContributions,
   useResource,
   useSkills,
+  useTrash,
 } from './resource.ts'
 export { type StreamSnapshot, streamStore } from './stream.ts'

@@ -73,6 +73,7 @@ export function agentLineage(deps: LineageDeps): PromiseLineage {
           webhookToken: null,
           branchedFrom: null,
           createdAt: new Date(at),
+          deletedAt: null,
         }),
       )
     },

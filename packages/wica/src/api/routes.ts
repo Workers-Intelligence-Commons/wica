@@ -298,6 +298,30 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
       201,
     )
   })
+  // Deleting puts a conversation, with an agent or none, in the trash, where Wica erases it after
+  // 30 days unless the person restores it (ADR 0027).
+  app.delete('/conversations/:id', async (c) => {
+    const conversation = await reach(c, 'conversation.manage')
+    if (conversation instanceof Response) return conversation
+    return answer(c, agents.trash(conversation.owner, conversation.id), conversationView)
+  })
+  app.get('/trash', async (c) => {
+    const refused = await deny(c, 'conversation.see', self(c))
+    if (refused) return refused
+    return answer(c, agents.trashed(c.var.person), (list) => ({
+      conversations: list.map(conversationView),
+    }))
+  })
+  app.post('/trash/:id/restore', async (c) => {
+    const conversation = await reach(c, 'conversation.manage')
+    if (conversation instanceof Response) return conversation
+    return answer(c, agents.restore(conversation.owner, conversation.id), conversationView)
+  })
+  app.delete('/trash/:id', async (c) => {
+    const conversation = await reach(c, 'conversation.manage')
+    if (conversation instanceof Response) return conversation
+    return answer(c, agents.erase(conversation.owner, conversation.id), nothing)
+  })
   app.post('/conversations/:id/messages', async (c) => {
     const conversation = await reach(c, 'conversation.talk')
     if (conversation instanceof Response) return conversation

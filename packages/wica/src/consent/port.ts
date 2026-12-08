@@ -63,6 +63,11 @@ export interface ConsentStore {
   contribution(conversationId: string): Promise<Result<Contribution | null, StorageUnavailable>>
   /** The conversations the person gave, oldest gift first. */
   contributionsOf(personId: string): Promise<Result<readonly Contribution[], StorageUnavailable>>
+  /**
+   * Forgets the person's answers and the marks of the conversations they gave, as when they
+   * delete their account (ADR 0027). What the commons received stays where it went.
+   */
+  forget(personId: string): Promise<Result<void, StorageUnavailable>>
 }
 
 export type ConsentFailure =

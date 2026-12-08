@@ -64,6 +64,12 @@ export function describe(failure: ClientFailure): string {
       return 'This provider does not exist, or cannot be connected this way.'
     case 'UnknownSignIn':
       return 'This sign-in ended. Start it again.'
+    case 'InTrash':
+      return 'This conversation is in the trash. Restore it to write in it again.'
+    case 'NotInTrash':
+      return 'Only a conversation in the trash can be erased. Delete it first.'
+    case 'SignInAgain':
+      return 'Sign in again, then delete your account within 5 minutes.'
     case 'StorageUnavailable':
       return 'Wica cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':

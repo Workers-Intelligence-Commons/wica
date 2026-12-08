@@ -1,8 +1,8 @@
 // The process of Wica on Compose: migrates Postgres, serves Wica behind the reverse proxy,
-// and fires the agents' timers.
+// fires the agents' timers, and forgets the guests idle for 30 days.
 
 import { serve } from '@hono/node-server'
-import { tickForever } from '@workers-intelligence-commons/wica'
+import { repeatForever, tickForever } from '@workers-intelligence-commons/wica'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
@@ -21,8 +21,10 @@ const server = serve({
   websocket: { server: new WebSocketServer({ noServer: true }) },
 })
 const stopTicking = tickForever(wica.agents)
+const stopForgetting = repeatForever(wica.forgetIdleGuests, 3_600_000)
 
 process.once('SIGTERM', () => {
   stopTicking()
+  stopForgetting()
   server.close(() => void wica.close().then(() => sql.end()))
 })

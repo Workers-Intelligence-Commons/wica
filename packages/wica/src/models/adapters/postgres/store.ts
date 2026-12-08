@@ -73,6 +73,11 @@ export function postgresModelAccessStore(db: PostgresDatabase): ModelAccessStore
           .returning({ id: modelSignIns.id })
         return taken.length > 0 ? row.answer : null
       }),
+    forget: (personId, ownerKey) =>
+      attempt(async () => {
+        await db.delete(modelSignIns).where(eq(modelSignIns.personId, personId))
+        await db.delete(modelWarnings).where(eq(modelWarnings.ownerKey, ownerKey))
+      }),
     closeSignIn: (id) =>
       attempt(async () => {
         await db.delete(modelSignIns).where(eq(modelSignIns.id, id))

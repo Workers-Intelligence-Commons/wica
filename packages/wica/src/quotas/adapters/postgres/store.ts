@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm'
+import { and, type Column, eq, inArray, or, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { Cap, QuotaStore } from '../../port.ts'
@@ -107,6 +107,23 @@ export function postgresQuotaStore(db: PostgresDatabase): QuotaStore {
           })
           .returning({ count: quotaWakes.count })
         return row === undefined ? fail({ _tag: 'WakeLimitReached' }) : ok(row.count)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async forgetNodesWith(part) {
+      try {
+        const escaped = part.replace(/[\\%_]/gu, '\\$&')
+        const holds = (column: Column) =>
+          or(
+            sql`${column} like ${`%${escaped}`} escape '\\'`,
+            sql`${column} like ${`%${escaped}/%`} escape '\\'`,
+          )
+        await db.delete(quotaCaps).where(holds(quotaCaps.node))
+        await db.delete(quotaUsage).where(holds(quotaUsage.node))
+        await db.delete(quotaWakeLimits).where(holds(quotaWakeLimits.node))
+        await db.delete(quotaWakes).where(holds(quotaWakes.node))
+        return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }

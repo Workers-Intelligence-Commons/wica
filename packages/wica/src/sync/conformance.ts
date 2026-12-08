@@ -228,6 +228,27 @@ export function syncLogConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('an erased stream holds nothing, starts again from 1, and leaves the others', async () => {
+        const { log, close } = await open()
+        await log.append('s', puts('a', 'b', 'c'))
+        await log.append('t', puts('x'))
+        expect(await log.erase('s')).toEqual({ ok: true, value: undefined })
+        expect(await log.snapshot('s')).toEqual({ ok: true, value: { head: 0, entries: [] } })
+        expect(await log.read('s', 0, 10)).toEqual({
+          ok: true,
+          value: { kind: 'changes', changes: [], head: 0 },
+        })
+        // A reader that had read the erased history reloads.
+        expect(await log.read('s', 2, 10)).toEqual({ ok: true, value: { kind: 'reload' } })
+        expect(await log.append('s', puts('d'))).toEqual({ ok: true, value: { head: 1 } })
+        expect(await log.snapshot('t')).toEqual({
+          ok: true,
+          value: { head: 1, entries: [{ key: 'x', value: { key: 'x' } }] },
+        })
+        expect(await log.erase('never')).toEqual({ ok: true, value: undefined })
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { log, close } = await open()
         await close()
@@ -236,9 +257,10 @@ export function syncLogConformance(databases: ConformanceDatabases): void {
           log.read('s', 0, 10),
           log.snapshot('s'),
           log.trim('s', 1),
+          log.erase('s'),
         ])
         expect(results.map((r) => (r.ok ? 'ok' : r.failure._tag))).toEqual(
-          Array.from({ length: 4 }, () => 'StorageUnavailable'),
+          Array.from({ length: 5 }, () => 'StorageUnavailable'),
         )
       })
     })

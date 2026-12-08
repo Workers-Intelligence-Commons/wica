@@ -6,6 +6,7 @@ import type {
   ClientResult,
   ConsentAnswerView,
   ContributionView,
+  ConversationView,
   SkillView,
   WicaClient,
 } from '@workers-intelligence-commons/wica-client'
@@ -67,6 +68,10 @@ export const useConsentAnswers = (): Resource<{ answers: ConsentAnswerView[] }> 
 /** The conversations the person gave to the commons. */
 export const useContributions = (): Resource<{ contributions: ContributionView[] }> =>
   useResource((client) => client.contributions())
+
+/** The person's trash, last deleted first; Wica erases each conversation 30 days after. */
+export const useTrash = (): Resource<{ conversations: ConversationView[] }> =>
+  useResource((client) => client.trashed())
 
 /** The accounts of the instance, for its admins; `Forbidden` for anyone else. */
 export const useAdminAccounts = (): Resource<{ accounts: AdminAccountView[] }> =>

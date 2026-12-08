@@ -113,6 +113,78 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
 
       test(
+        'erases a person with what signs them in, and leaves the others',
+        withStores(async ({ people, sessions, apiKeys, oauth }) => {
+          for (const [id, subject] of [
+            ['p1', 'g-1'],
+            ['p2', 'g-2'],
+          ] as const) {
+            await people.createWithIdentity(
+              { id, name: id, at: at(0) },
+              { provider: 'google', subject },
+            )
+            await sessions.open({
+              tokenHash: `s-${id}`,
+              personId: id,
+              signedInAt: at(0),
+              expiresAt: at(60),
+            })
+            await apiKeys.create({
+              id: `k-${id}`,
+              personId: id,
+              tokenHash: `t-${id}`,
+              name: 'script',
+              rights: ['wica'],
+              createdAt: at(0),
+            })
+          }
+          await oauth.register({
+            id: 'c1',
+            name: 'Editor',
+            redirectUris: ['http://127.0.0.1/callback'],
+            secretHash: null,
+            createdAt: at(0),
+          })
+          await oauth.issue({
+            family: 'f1',
+            grant: { clientId: 'c1', personId: 'p1', rights: ['wica'] },
+            accessHash: 'a1',
+            accessExpiresAt: at(10),
+            refreshHash: 'r1',
+            refreshExpiresAt: at(50),
+          })
+          expect(await people.erase('p1')).toEqual({ ok: true, value: undefined })
+          expect(await people.get('p1')).toEqual({ ok: true, value: null })
+          expect(await people.owner({ provider: 'google', subject: 'g-1' })).toEqual({
+            ok: true,
+            value: null,
+          })
+          expect(await sessions.find('s-p1', at(1))).toEqual({ ok: true, value: null })
+          expect(await apiKeys.find('t-p1')).toEqual({ ok: true, value: null })
+          expect(await oauth.access('a1', at(1))).toEqual({ ok: true, value: null })
+          // The same identity signs in a new person afterwards.
+          expect(
+            (
+              await people.createWithIdentity(
+                { id: 'p3', name: 'p3', at: at(2) },
+                {
+                  provider: 'google',
+                  subject: 'g-1',
+                },
+              )
+            ).ok,
+          ).toBe(true)
+          expect(await people.owner({ provider: 'google', subject: 'g-2' })).toEqual({
+            ok: true,
+            value: 'p2',
+          })
+          expect((await sessions.find('s-p2', at(1))).ok).toBe(true)
+          expect(await apiKeys.find('t-p2')).not.toEqual({ ok: true, value: null })
+          expect(await people.erase('nobody')).toEqual({ ok: true, value: undefined })
+        }),
+      )
+
+      test(
         'lists every person, oldest first',
         withStores(async ({ people }) => {
           expect(await people.list()).toEqual({ ok: true, value: [] })
@@ -204,6 +276,20 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await guests.verify('g1', 'x')).toEqual({ ok: true, value: false })
           await guests.delete('g1')
           expect(await guests.verify('g1', 's')).toEqual({ ok: true, value: false })
+        }),
+      )
+
+      test(
+        'finds the guests idle since a date, by their last message or their creation',
+        withStores(async ({ guests }) => {
+          await guests.create({ id: 'g1', secretHash: 's', at: at(0) })
+          await guests.create({ id: 'g2', secretHash: 's', at: at(1) })
+          await guests.create({ id: 'g3', secretHash: 's', at: at(2) })
+          await guests.markActive('g1', at(20))
+          expect(await guests.idle(at(10), 10)).toEqual({ ok: true, value: ['g2', 'g3'] })
+          expect(await guests.idle(at(10), 1)).toEqual({ ok: true, value: ['g2'] })
+          expect(await guests.idle(at(1), 10)).toEqual({ ok: true, value: ['g2'] })
+          expect(await guests.idle(at(30), 10)).toEqual({ ok: true, value: ['g2', 'g3', 'g1'] })
         }),
       )
 

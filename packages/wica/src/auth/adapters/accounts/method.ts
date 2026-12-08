@@ -50,6 +50,8 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
 
   /** Sets a password through Better Auth, once the routes built it. */
   let setThroughBetterAuth: ((subject: string, password: string) => Promise<boolean>) | null = null
+  /** Erases a user through Better Auth, once the routes built it. */
+  let forgetThroughBetterAuth: ((subject: string) => Promise<void>) | null = null
 
   return {
     id,
@@ -61,6 +63,16 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
         return fail({ _tag: 'StorageUnavailable', cause: new Error('the routes are not built') })
       try {
         return ok(await setThroughBetterAuth(subject, password))
+      } catch (cause) {
+        return fail({ _tag: 'StorageUnavailable', cause })
+      }
+    },
+    async forget(subject) {
+      if (forgetThroughBetterAuth === null)
+        return fail({ _tag: 'StorageUnavailable', cause: new Error('the routes are not built') })
+      try {
+        await forgetThroughBetterAuth(subject)
+        return ok(undefined)
       } catch (cause) {
         return fail({ _tag: 'StorageUnavailable', cause })
       }
@@ -172,6 +184,17 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
         // Whoever held the old password signs in no more.
         await accounts.deleteUserSessions(subject)
         return true
+      }
+      forgetThroughBetterAuth = async (subject) => {
+        const kept = await auth.$context
+        // What names the user goes before the user, so a failure half way runs again.
+        await kept.internalAdapter.deleteUserSessions(subject)
+        await kept.internalAdapter.deleteAccounts(subject)
+        await kept.adapter.deleteMany({
+          model: 'passkey',
+          where: [{ field: 'userId', value: subject }],
+        })
+        await kept.internalAdapter.deleteUser(subject)
       }
       return new Hono().all('/*', async (c) => {
         const request = c.req.raw

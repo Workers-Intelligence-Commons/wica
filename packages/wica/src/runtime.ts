@@ -32,7 +32,7 @@ export const realTimers: Timers = {
 
 export type AgentsRuntimeOptions = Omit<
   AgentsDeps,
-  'store' | 'journal' | 'live' | 'streamOf' | 'authorization'
+  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log'
 > & {
   /** Decides who reads which stream, and which tools each agent receives. */
   readonly authorization: Authorization
@@ -69,6 +69,25 @@ export function tickForever(
   }
 }
 
+/**
+ * Runs `work` now, then every `everyMs`, on a platform whose process keeps running, such as
+ * Compose, for a job with no due time of its own, such as forgetting idle guests. A run that fails
+ * waits for the next one. Returns the function that stops it.
+ */
+export function repeatForever(work: () => Promise<unknown>, everyMs: number): () => void {
+  let stopped = false
+  let handle: ReturnType<typeof setTimeout> | undefined
+  const run = async () => {
+    await work().catch(() => undefined)
+    if (!stopped) handle = setTimeout(() => void run(), everyMs)
+  }
+  void run()
+  return () => {
+    stopped = true
+    clearTimeout(handle)
+  }
+}
+
 /** The agents, and the server of their streams, which a platform serves over its WebSocket. */
 export function agentsRuntime(options: AgentsRuntimeOptions) {
   const { storage, wake, timers, sync, ...deps } = options
@@ -81,6 +100,7 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     journal,
     live: syncWriter(log, wake),
     streamOf: conversationStream,
+    log,
   })
   const server: StreamServer = createSyncServer<Principal>({
     log,

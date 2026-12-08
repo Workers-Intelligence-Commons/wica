@@ -29,6 +29,7 @@ import type { ConnectorStore } from './connectors/port.ts'
 import type { SkillStore } from './skills/port.ts'
 import { skillRoutes } from './skills/routes.ts'
 import { accountRoutes } from './account/routes.ts'
+import { createErasure } from './account/erasure.ts'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { connectorRoutes } from './connectors/routes.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
@@ -201,6 +202,20 @@ export function createWica({
   )
   if (agents) {
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))
+    const erasure = createErasure({
+      agents: agents.agents,
+      people: ports.auth.people,
+      methods: auth.mode.kind === 'sign-in' ? auth.mode.methods : [],
+      orgs: ports.orgs,
+      skills: ports.skills,
+      connectors: ports.connectors,
+      secrets: ports.secrets,
+      machines: ports.machines,
+      models: ports.models,
+      // Forgetting nodes needs neither the period nor the wake-ups' default.
+      quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
+      consents: ports.consent,
+    })
     const { log, sockets } = agents
     const limit = guestDailyMessages ?? GUEST_DAILY_MESSAGES
     // Before `/api`, whose routes would answer first.
@@ -245,6 +260,7 @@ export function createWica({
         connectors: ports.connectors,
         conversationStream,
         now,
+        erasure,
         ...(secrets ? { secrets } : {}),
         ...(consents ? { consents } : {}),
       }),
@@ -275,11 +291,15 @@ export function createWica({
           // The counts of earlier days are of no use any more. Forgetting them can fail and be done
           // at the next message: the count of today does not depend on it.
           await ports.auth.guests.forgetCountsBefore(day)
-          return ports.auth.guests.count(
+          const counted = await ports.auth.guests.count(
             await guestKeys(guestId, request, clientAddress),
             day,
             limit,
           )
+          if (!counted.ok || !counted.value) return counted
+          // The guest is active today, so Wica keeps it for 30 more days (ADR 0029).
+          const marked = await ports.auth.guests.markActive(guestId, now())
+          return marked.ok ? counted : marked
         },
         ...(secrets ? { secrets } : {}),
         ...(consents ? { consents } : {}),

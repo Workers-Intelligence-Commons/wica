@@ -1,4 +1,16 @@
-import { and, asc, desc, eq, isNull, lte, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  notExists,
+  or,
+  sql,
+} from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
@@ -22,6 +34,7 @@ import {
 import {
   agentEmbeddings,
   agentHeldNotifications,
+  agentJournals,
   agentLineageBudgets,
   agentLineageCharges,
   agentLineageQuestions,
@@ -52,6 +65,32 @@ const rowColumns = {
   branchedFrom: conversations.branchedFrom,
   branchedAt: conversations.branchedAt,
   createdAt: conversations.createdAt,
+  deletedAt: conversations.deletedAt,
+}
+
+/** A timer whose conversation is not in the trash, where its timers wait. */
+const notTrashed = (tx: Tx) =>
+  notExists(
+    tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(and(eq(conversations.id, agentTimers.agentId), isNotNull(conversations.deletedAt))),
+  )
+
+/** The conversation `id` and the sub-agents under it, the conversation first. */
+async function treeOf(tx: Tx, id: string): Promise<Conversation[]> {
+  const root = await conversationRow(tx, id)
+  if (root === undefined) return []
+  const tree = [toConversation(root)]
+  for (let i = 0; i < tree.length; i++) {
+    const children = await tx
+      .select(rowColumns)
+      .from(conversations)
+      .where(eq(conversations.parentId, (tree[i] as Conversation).id))
+      .orderBy(asc(conversations.createdAt), asc(conversations.id))
+    tree.push(...children.map(toConversation))
+  }
+  return tree
 }
 
 const conversationRow = async (tx: Tx, id: string) => {
@@ -242,10 +281,128 @@ export function postgresAgentStore(
         const rows = await db
           .select(rowColumns)
           .from(conversations)
-          .where(and(eq(conversations.owner, owner), isNull(conversations.agent), ...words))
+          .where(
+            and(
+              eq(conversations.owner, owner),
+              isNull(conversations.agent),
+              isNull(conversations.deletedAt),
+              ...words,
+            ),
+          )
           .orderBy(desc(conversations.createdAt), asc(conversations.id))
           .limit(limit)
         return ok(rows.map(toConversation))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+
+    async trash(id, at) {
+      const result = await withIndex(async (tx, index) => {
+        // The root's row is locked first, so two requests move the same tree one after the other.
+        await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, id))
+          .for('update')
+        const tree = await treeOf(tx, id)
+        const [root] = tree
+        if (root === undefined) return null
+        // Going in, the ones already in the trash keep their date; coming out, only the ones
+        // that went in with the conversation come out.
+        const moved = tree.filter((c) =>
+          at === null
+            ? c.deletedAt !== null && c.deletedAt.getTime() === root.deletedAt?.getTime()
+            : c.deletedAt === null,
+        )
+        if (moved.length > 0)
+          await tx
+            .update(conversations)
+            .set({ deletedAt: at })
+            .where(
+              inArray(
+                conversations.id,
+                moved.map((c) => c.id),
+              ),
+            )
+        for (const conversation of moved)
+          for (const entry of indexChanges({ ...conversation, deletedAt: at }))
+            await index(entry.stream, entry.change)
+        return moved.includes(root) ? { ...root, deletedAt: at } : root
+      })
+      if (!result.ok) return result
+      return result.value === null
+        ? fail({ _tag: 'UnknownConversation', conversationId: id })
+        : ok(result.value)
+    },
+    async trashedBefore(before, limit) {
+      try {
+        const rows = await db
+          .select(rowColumns)
+          .from(conversations)
+          .where(lte(conversations.deletedAt, before))
+          .orderBy(asc(conversations.deletedAt), asc(conversations.id))
+          .limit(limit)
+        return ok(rows.map(toConversation))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async firstTrashedAt() {
+      try {
+        const [row] = await db
+          .select({ at: conversations.deletedAt })
+          .from(conversations)
+          .where(isNotNull(conversations.deletedAt))
+          .orderBy(asc(conversations.deletedAt))
+          .limit(1)
+        return ok(row?.at ?? null)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async erase(ids) {
+      if (ids.length === 0) return ok(undefined)
+      const list = [...ids]
+      return withIndex(async (tx, index) => {
+        const erased = (
+          await tx
+            .delete(conversations)
+            .where(inArray(conversations.id, list))
+            .returning(rowColumns)
+        ).map(toConversation)
+        await tx.delete(agentQueue).where(inArray(agentQueue.agentId, list))
+        await tx.delete(agentTimers).where(inArray(agentTimers.agentId, list))
+        await tx.delete(agentHeldNotifications).where(inArray(agentHeldNotifications.agentId, list))
+        await tx
+          .delete(agentLineageQuestions)
+          .where(
+            or(
+              inArray(agentLineageQuestions.asker, list),
+              inArray(agentLineageQuestions.addressee, list),
+            ),
+          )
+        await tx
+          .delete(agentLineageResults)
+          .where(inArray(agentLineageResults.conversationId, list))
+        await tx.delete(agentLineageBudgets).where(inArray(agentLineageBudgets.tree, list))
+        await tx.delete(agentLineageCharges).where(inArray(agentLineageCharges.tree, list))
+        await tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list))
+        await tx.delete(agentJournals).where(inArray(agentJournals.conversationId, list))
+        for (const conversation of erased)
+          for (const entry of indexChanges(conversation))
+            await index(entry.stream, { key: entry.change.key, value: null })
+      })
+    },
+    async forgetPerson(personId) {
+      try {
+        await db.transaction(async (tx) => {
+          await tx.delete(agentPersonSettings).where(eq(agentPersonSettings.personId, personId))
+          await tx
+            .delete(agentHeldNotifications)
+            .where(eq(agentHeldNotifications.personId, personId))
+        })
+        return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }
@@ -426,7 +583,7 @@ export function postgresAgentStore(
         const rows = await db
           .select()
           .from(agentTimers)
-          .where(lte(agentTimers.nextAt, now))
+          .where(and(lte(agentTimers.nextAt, now), notTrashed(db)))
           .orderBy(asc(agentTimers.nextAt), asc(agentTimers.agentId), asc(agentTimers.id))
           .limit(limit)
 
@@ -440,6 +597,7 @@ export function postgresAgentStore(
         const [row] = await db
           .select({ nextAt: agentTimers.nextAt })
           .from(agentTimers)
+          .where(notTrashed(db))
           .orderBy(asc(agentTimers.nextAt))
           .limit(1)
 

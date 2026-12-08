@@ -82,5 +82,15 @@ export function sqliteConsentStore(db: SqliteDatabase): ConsentStore {
         return unavailable(cause)
       }
     },
+    async forget(personId) {
+      try {
+        // The marks go first: answers left by a failure half way are forgotten when it runs again.
+        await db.delete(contributions).where(eq(contributions.personId, personId))
+        await db.delete(consentEvents).where(eq(consentEvents.personId, personId))
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
   }
 }

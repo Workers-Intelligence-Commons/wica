@@ -70,6 +70,7 @@ const roomyQuotas: Quotas = {
   setCap: async () => ok(undefined),
   takeWake: async () => ok(1),
   setWakeLimit: async () => ok(undefined),
+  forget: async () => ok(undefined),
 }
 
 const prices = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
@@ -190,6 +191,7 @@ const conversation = (id: string): Conversation => ({
   stopped: false,
   webhookToken: null,
   branchedFrom: null,
+  deletedAt: null,
   createdAt: new Date(),
 })
 

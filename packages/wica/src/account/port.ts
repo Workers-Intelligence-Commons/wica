@@ -4,6 +4,7 @@
 // which the composition gives them.
 
 import type { Agents } from '../agents/port.ts'
+import type { Erasure } from './erasure.ts'
 import type { ApiKeyStore, Authenticator, GuestStore, PeopleStore } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
@@ -36,6 +37,8 @@ export type AccountOptions = {
   readonly secrets?: Pick<Secrets, 'list'>
   /** Absent, the instance is self-hosted: no answers and no contributions. */
   readonly consents?: Pick<Consents, 'answers' | 'contributions'>
+  /** Erases the person's account; absent, the API offers no deletion of the account. */
+  readonly erasure?: Erasure
   /** The stream of a conversation. */
   readonly conversationStream: (conversationId: string) => string
   readonly now: () => Date

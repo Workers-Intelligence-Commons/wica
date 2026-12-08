@@ -97,6 +97,34 @@ export function consentStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test("forgets a person's answers and contributions, and nobody else's", async () => {
+        const { store, close } = await open()
+        await store.accept('ada', 'terms', 'v1', t(0))
+        await store.accept('bob', 'terms', 'v1', t(0))
+        await store.contribute({
+          conversationId: 'c1',
+          personId: 'ada',
+          version: 'v1',
+          contributedAt: t(1),
+        })
+        await store.contribute({
+          conversationId: 'c2',
+          personId: 'bob',
+          version: 'v1',
+          contributedAt: t(1),
+        })
+        expect(await store.forget('ada')).toEqual({ ok: true, value: undefined })
+        expect(await store.acceptances('ada')).toEqual({ ok: true, value: [] })
+        expect(await store.contributionsOf('ada')).toEqual({ ok: true, value: [] })
+        expect(await store.contribution('c1')).toEqual({ ok: true, value: null })
+        const bob = await store.acceptances('bob')
+        expect(bob.ok && bob.value.length).toBe(1)
+        expect((await store.contribution('c2')).ok).toBe(true)
+        const kept = await store.contribution('c2')
+        expect(kept.ok && kept.value?.personId).toBe('bob')
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()
