@@ -35,7 +35,10 @@ import {
   type SecretOwner,
   type SecretView,
   type SendBody,
+  type NewSkillBody,
   type SignInMethods,
+  type SkillPatchBody,
+  type SkillView,
   type StreamRead,
   type TimerBody,
   type TimerView,
@@ -407,6 +410,14 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Forgets the credential Wica holds for a Connector. */
     signOutConnector: (connectorId: string) =>
       call<ConnectorView>('DELETE', apiPaths.connectorCredential(connectorId)),
+
+    // Skills
+    /** The skills the person may use or manage: theirs, their organizations' and the instance's. */
+    skills: () => call<{ skills: SkillView[] }>('GET', apiPaths.skills()),
+    addSkill: (body: NewSkillBody) => call<SkillView>('POST', apiPaths.skills(), body),
+    updateSkill: (skillId: string, body: SkillPatchBody) =>
+      call<SkillView>('PATCH', apiPaths.skill(skillId), body),
+    removeSkill: (skillId: string) => call('DELETE', apiPaths.skill(skillId), undefined, none),
 
     contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
     setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),

@@ -140,6 +140,9 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
           false,
           false,
         ])
+        const skill = placed('skill', byPerson('bob'), toOrg('acme'))
+        expect(await answers(who, 'skill.use', skill)).toEqual([true, true, false, false])
+        expect(await answers(who, 'skill.manage', skill)).toEqual([true, false, false, false])
         await close()
       })
 

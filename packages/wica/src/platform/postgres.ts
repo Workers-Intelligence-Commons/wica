@@ -5,6 +5,7 @@ import { postgresSecretStore } from '../secrets/adapters/postgres/store.ts'
 import { postgresMachineStore } from '../machines/adapters/postgres/store.ts'
 import type { WicaPorts } from '../wica.ts'
 import { postgresConnectorStore } from '../connectors/adapters/postgres/store.ts'
+import { postgresSkillStore } from '../skills/adapters/postgres/store.ts'
 import { type AuthorizationSettings, wicaAuthorization } from './authorization.ts'
 import { postgresOrgStore } from '../orgs/adapters/postgres/store.ts'
 import { postgresQuotaStore } from '../quotas/adapters/postgres/store.ts'
@@ -31,6 +32,7 @@ export function postgresPorts(
     secrets: postgresSecretStore(db),
     machines: postgresMachineStore(db),
     connectors: postgresConnectorStore(db),
+    skills: postgresSkillStore(db),
   }
 }
 

@@ -29,7 +29,8 @@ export const API_PREFIX = '/api'
  * - `LastOwner` (409): the change would leave an organization without an owner;
  * - `DailyLimitReached` (429): a guest sent its messages of the day;
  * - `UnknownConnector` (404): no such Connector, or not one the person may see;
- * - `NameTaken` (409): the owner already has a Connector of this name;
+ * - `NameTaken` (409): the owner already has a Connector or a skill of this name;
+ * - `UnknownSkill` (404): no such skill, or not one the person may see;
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
@@ -54,6 +55,7 @@ export type ApiErrorTag =
   | 'DailyLimitReached'
   | 'UnknownConnector'
   | 'NameTaken'
+  | 'UnknownSkill'
   | 'UnknownConfirmation'
   | 'UnknownMachine'
   | 'UnknownPairing'
@@ -80,6 +82,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   DailyLimitReached: 429,
   UnknownConnector: 404,
   NameTaken: 409,
+  UnknownSkill: 404,
   UnknownConfirmation: 404,
   UnknownMachine: 404,
   UnknownPairing: 404,
@@ -298,6 +301,27 @@ export type ConnectorView = {
   readonly updatedAt: string
 }
 
+/**
+ * A skill in the Agent Skills format (agentskills.io): agents see its name and description, and
+ * load its instructions when their task matches it.
+ */
+export type SkillView = {
+  readonly id: string
+  readonly name: string
+  readonly description: string
+  /** The instructions, in Markdown. */
+  readonly body: string
+  readonly owner: OwnerView
+  readonly visibility: VisibilityView
+  /** The person who created it. */
+  readonly createdBy: string
+  /** Whether the person may change it or remove it. */
+  readonly manage: boolean
+  /** ISO 8601 dates. */
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
 /** An application that asks to act for the person, as the OAuth consent page shows it. */
 export type OAuthRequestView = {
   readonly client: { readonly id: string; readonly name: string }
@@ -368,6 +392,28 @@ export type NewConnectorBody = {
 export type ConnectorPatchBody = {
   readonly name?: string
   readonly url?: string
+  readonly visibility?: VisibilityView
+}
+
+/**
+ * A new skill. Its name is 1 to 64 lowercase letters, digits and single hyphens, unique among its
+ * owner's skills; its description is 1 to 1024 characters. Without an owner it is the person's,
+ * and without a visibility it is private, or visible to its organization when an organization
+ * owns it.
+ */
+export type NewSkillBody = {
+  readonly name: string
+  readonly description: string
+  readonly body: string
+  readonly owner?: OwnerView
+  readonly visibility?: VisibilityView
+}
+
+/** What can change on a skill; absent fields stay as they are. */
+export type SkillPatchBody = {
+  readonly name?: string
+  readonly description?: string
+  readonly body?: string
   readonly visibility?: VisibilityView
 }
 
@@ -481,6 +527,9 @@ export const apiPaths = {
     `${API_PREFIX}/connectors/${segment(connectorId)}/credential`,
   /** Where an authorization server sends the person back after a Connector's sign-in. */
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
+  /** The skills the person may use or manage. */
+  skills: () => `${API_PREFIX}/skills`,
+  skill: (skillId: string) => `${API_PREFIX}/skills/${segment(skillId)}`,
   contributor: () => `${API_PREFIX}/settings/contributor`,
   /** The association's texts the person has not accepted in their current version. */
   consents: () => `${API_PREFIX}/settings/consents`,

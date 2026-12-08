@@ -38,6 +38,10 @@ export const ACTIONS = [
   'machine.manage',
   'connector.use',
   'connector.manage',
+  /** See a skill and have it loaded in a conversation. */
+  'skill.use',
+  /** Create, edit and remove skills. */
+  'skill.manage',
   /** Have Wica use a secret for a call. */
   'secret.use',
   /** Write, list and remove secrets. */
@@ -63,7 +67,7 @@ export const ACTIONS = [
 export type Action = (typeof ACTIONS)[number]
 
 /** The kinds of resource that have an owner and a visibility (ADR 0004). */
-export type PlacedKind = 'agent' | 'thread' | 'machine' | 'model' | 'secret' | 'connector'
+export type PlacedKind = 'agent' | 'thread' | 'machine' | 'model' | 'secret' | 'connector' | 'skill'
 
 /**
  * What an action is done on. A person stands for what is theirs before it exists or as a whole:

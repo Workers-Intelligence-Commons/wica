@@ -20,6 +20,7 @@ import {
   decidePermission,
   type PermissionRule,
 } from '@workers-intelligence-commons/harness/permissions'
+import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import {
   LINEAGE_META,
   type LineagePort,
@@ -43,6 +44,11 @@ export type AssembleDeps = {
   readonly model: (agent: Agent) => ModelPort
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
   readonly toolSources: (agent: Agent) => readonly ToolsPort[]
+  /**
+   * The skills an agent may use, read before each step: their list joins the instructions when
+   * the conversation opens, and their tools join the agent's. Absent, agents have no skills.
+   */
+  readonly skills?: (agent: Agent) => Promise<AgentSkills>
   readonly lineage: LineagePort
   /** Rules of Wica, applied before the person's own. */
   readonly wicaRules: readonly PermissionRule[]
@@ -58,6 +64,9 @@ export type AssembleDeps = {
    */
   readonly authorization: Authorization
 }
+
+/** The skills of an agent: their list for the instructions, and the tools that load them. */
+export type AgentSkills = { readonly instructions: string; readonly tools: ToolsPort }
 
 const REFUSED: ToolRun = {
   type: 'done',
@@ -97,11 +106,16 @@ export function toolsFor(
   return gatedTools(tools, () => authorization.may(asAgent(agent), action, resource))
 }
 
-/** Rules after the person's: Wica's own tools and lineage pass, anything else waits for the person. */
+/**
+ * Rules after the person's: Wica's own tools, lineage and loading a skill pass; anything else, such
+ * as saving a skill, waits for the person.
+ */
 const DEFAULT_RULES: readonly PermissionRule[] = [
   { name: 'wica-agent-tools', meta: AGENT_TOOL_META, answer: 'allow' },
   { name: 'lineage-tools', meta: LINEAGE_META, answer: 'allow' },
   { name: 'ask-user', tool: ASK_USER_TOOL, answer: 'allow' },
+  // Loading a skill only reads instructions the person may already use.
+  { name: 'load-skill', tool: LOAD_SKILL_TOOL, answer: 'allow' },
 ]
 
 /** Answers by Wica's rules, then the person's, then the defaults; otherwise the person decides. */
@@ -130,7 +144,7 @@ function rulesOf(deps: AssembleDeps, agent: Agent): PermissionsPort {
 }
 
 export function assemble(deps: AssembleDeps): {
-  readonly harness: (agent: Agent, journal: PromiseJournal) => Harness
+  readonly harness: (agent: Agent, journal: PromiseJournal) => Promise<Harness>
   readonly model: (agent: Agent) => ModelPort
 } {
   const lineageOptions = {
@@ -145,7 +159,8 @@ export function assemble(deps: AssembleDeps): {
 
   return {
     model,
-    harness(agent, journal) {
+    async harness(agent, journal) {
+      const skills = deps.skills ? await deps.skills(agent) : undefined
       const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
       const own = toolsFromPromise(
         agentTools(agent, {
@@ -175,6 +190,7 @@ export function assemble(deps: AssembleDeps): {
         permissions: lineagePermissions({ ...lineageOptions, otherwise: rulesOf(deps, agent) }),
         journal,
         instructions,
+        ...(skills ? { skills: { instructions: skills.instructions, tools: skills.tools } } : {}),
         toolMode: agent.toolMode,
         freeText: 'direct',
         // One model call per call to `send`, so Wica acts between two of them.

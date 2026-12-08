@@ -37,7 +37,9 @@ export function describe(failure: ClientFailure): string {
     case 'UnknownConnector':
       return 'This Connector does not exist, or you may not see it.'
     case 'NameTaken':
-      return 'A Connector with this name exists already. Choose another name.'
+      return failure.reason ?? 'This name is taken already. Choose another name.'
+    case 'UnknownSkill':
+      return 'This skill does not exist, or you may not see it.'
     case 'UnknownConfirmation':
       return 'This confirmation link is used up or was replaced. Add the address again.'
     case 'UnknownMachine':

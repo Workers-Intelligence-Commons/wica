@@ -24,6 +24,8 @@ import type { QuotaStore } from './quotas/port.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorStore } from './connectors/port.ts'
+import type { SkillStore } from './skills/port.ts'
+import { skillRoutes } from './skills/routes.ts'
 import { connectorRoutes } from './connectors/routes.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import { machineCalls } from './machines/calls.ts'
@@ -48,6 +50,7 @@ export type WicaPorts = {
   readonly secrets: SecretStore
   readonly machines: MachineStore
   readonly connectors: ConnectorStore
+  readonly skills: SkillStore
 }
 
 /** How Wica reaches the Connectors people add (ADR 0017). */
@@ -190,6 +193,17 @@ export function createWica({
               }),
             }
           : {}),
+      }),
+    )
+    app.route(
+      '/api/skills',
+      skillRoutes({
+        authenticator,
+        authorization,
+        store: ports.skills,
+        orgs: ports.orgs,
+        now,
+        newId: agents.newId,
       }),
     )
     app.route(

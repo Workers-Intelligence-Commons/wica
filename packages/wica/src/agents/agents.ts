@@ -8,7 +8,7 @@ import { answerParts } from '@workers-intelligence-commons/question-tools'
 import { asPerson, type Authorization } from '../authz/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { assemble } from './assemble.ts'
+import { type AgentSkills, assemble } from './assemble.ts'
 import { agentLineage } from './lineage.ts'
 import { createNotifier } from './notifier.ts'
 import type {
@@ -43,6 +43,8 @@ export type AgentsDeps = {
   readonly model: (agent: Agent) => ModelPort
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
   readonly toolSources: (agent: Agent) => readonly ToolsPort[]
+  /** The skills each agent may use; absent, agents have no skills. */
+  readonly skills?: (agent: Agent) => Promise<AgentSkills>
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
@@ -134,6 +136,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     notifier,
     model: deps.model,
     toolSources: deps.toolSources,
+    ...(deps.skills ? { skills: deps.skills } : {}),
     lineage,
     wicaRules: deps.wicaRules ?? [],
     authorization: deps.authorization,
