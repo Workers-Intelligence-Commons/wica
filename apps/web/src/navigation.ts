@@ -93,6 +93,8 @@ export type Route =
   /** A conversation, with an agent or none: a new one, or the one named (ADR 0023). */
   | { readonly page: 'conversation'; readonly conversationId: string | null }
   | { readonly page: 'settings'; readonly place: SettingsPlace }
+  /** What the person deleted, for 30 days (ADR 0027). */
+  | { readonly page: 'trash' }
   /** The approval of a machine's pairing, with the code the machine shows. */
   | { readonly page: 'pair'; readonly code: string }
   /** The approval of an application that asks to act for the person. */
@@ -122,6 +124,7 @@ export function parseRoute(pathname: string, search: string): Route {
   if (first === 'a' && second !== undefined) return { page: 'agent', agentId: second }
   if (first === 'new' && second === undefined) return { page: 'conversation', conversationId: null }
   if (first === 'c' && second !== undefined) return { page: 'conversation', conversationId: second }
+  if (first === 'trash' && second === undefined) return { page: 'trash' }
   if (first === 'pair' && second === undefined)
     return { page: 'pair', code: query.get('code') ?? '' }
   if (first === 'oauth' && second === 'consent')
@@ -146,6 +149,8 @@ export function pathOf(route: Route): string {
       return route.conversationId === null ? '/new' : `/c/${segment(route.conversationId)}`
     case 'settings':
       return settingsPath(route.place)
+    case 'trash':
+      return '/trash'
     case 'pair':
       return `/pair?code=${segment(route.code)}`
     case 'consent':

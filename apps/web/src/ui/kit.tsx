@@ -274,9 +274,9 @@ export const styles = StyleSheet.create({
 })
 
 /**
- * Wica's mark. The design system names this mark `hub`, from before Wica was the only name
- * (ADR 0025); the name stays in that package until it is renamed there.
+ * Wica's mark. Until Wica has a mark of its own, it shows the design system's `wic` mark, the
+ * commons' own, instead of the `hub` mark from before Wica was the only name (ADR 0025).
  */
 export function WicaMark(props: { readonly height: number }) {
-  return <Mark name="hub" height={props.height} label="Wica" />
+  return <Mark name="wic" height={props.height} label="Wica" />
 }

@@ -1,41 +1,65 @@
 // The association's texts (ADR 0015): on the official instance, a person accepts each text in its
-// current version before going on, and again whenever the association changes it. A self-hosted
-// instance holds no text, so this lets every page through.
+// current version before going on, and again whenever the association changes it. A person who does
+// not accept can sign out. A self-hosted instance holds no text, so this lets every page through.
 
 import type { ConsentTextView } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button } from '@workers-intelligence-commons/components'
+import { Button, Poster } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
+import { View } from 'react-native'
 import { describe } from '../failures.ts'
 import { Loaded } from '../settings/frame.tsx'
-import { Failure, Heading, Paragraphs, Row, Standalone, WicaMark } from '../ui/kit.tsx'
+import { Aside, Failure, Heading, Paragraphs, Row, Standalone, WicaMark } from '../ui/kit.tsx'
+import { space } from '../ui/theme.ts'
 
-export function Consents(props: { readonly children: ReactNode }) {
+export function Consents(props: { readonly children: ReactNode; readonly onSignOut: () => void }) {
   const loaded = useResource((client) => client.pendingConsents())
+  // The count of texts when the page opened, to say how far the person is.
+  const [total, setTotal] = useState<number | null>(null)
   // A server that cannot say which texts are pending does not hold the person back.
   if (loaded.state === 'failed' || (loaded.state === 'ready' && loaded.value.texts.length === 0))
     return <>{props.children}</>
+  if (loaded.state === 'ready' && total === null) setTotal(loaded.value.texts.length)
   return (
     <Standalone>
-      <WicaMark height={56} />
-      <Loaded resource={loaded} label="Loading the texts to accept">
-        {({ texts }) => <Pending texts={texts} reload={loaded.reload} />}
-      </Loaded>
+      <Poster>
+        <View style={sheet}>
+          <WicaMark height={56} />
+          <Loaded resource={loaded} label="Loading the texts to accept">
+            {({ texts }) => (
+              <Pending
+                texts={texts}
+                total={total ?? texts.length}
+                reload={loaded.reload}
+                onSignOut={props.onSignOut}
+              />
+            )}
+          </Loaded>
+        </View>
+      </Poster>
     </Standalone>
   )
 }
 
 function Pending(props: {
   readonly texts: readonly ConsentTextView[]
+  readonly total: number
   readonly reload: () => Promise<void>
+  readonly onSignOut: () => void
 }) {
   const client = useWicaClient()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [text] = props.texts
   if (text === undefined) return null
+  const place = props.total - props.texts.length + 1
   return (
     <>
+      {props.total > 1 ? (
+        <Aside>
+          Text {place} of {props.total}
+        </Aside>
+      ) : null}
       <Heading>{text.title}</Heading>
       <Paragraphs text={text.body} />
       <Row>
@@ -53,8 +77,13 @@ function Pending(props: {
         >
           I accept
         </Button>
+        <Button variant="quiet" onClick={props.onSignOut}>
+          I do not accept, sign me out
+        </Button>
       </Row>
       <Failure>{failure}</Failure>
     </>
   )
 }
+
+const sheet = { gap: space[4], padding: space[6] }

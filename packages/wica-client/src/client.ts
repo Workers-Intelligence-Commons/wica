@@ -77,6 +77,7 @@ import {
 import { fail, ok, type Result } from './result.ts'
 import { streamCollectionOptions } from './sync/collection.ts'
 import { defaultTimers } from './sync/clock.ts'
+import { pollingConnect } from './sync/polling.ts'
 import type { FollowerOptions, ReplicaStore, Timers } from './sync/follower.ts'
 import { conversationStream, indexStream } from './sync/protocol.ts'
 import { type SharedStream, sharedStream } from './sync/shared.ts'
@@ -109,6 +110,12 @@ export type WicaClientOptions = {
   readonly timers?: Timers
   readonly random?: () => number
   readonly follower?: Partial<FollowerOptions>
+  /**
+   * Follows the streams by reading them over HTTP every this many milliseconds instead of a
+   * socket, for a client whose credential a socket cannot carry, such as a guest's key in a
+   * browser. Replies then arrive whole, without the text the model writes as it writes it.
+   */
+  readonly pollMs?: number
 }
 
 /** A row of the agents collection: an agent of the person's index. */
@@ -197,7 +204,18 @@ export function createWicaClient(options: WicaClientOptions) {
   const timers = options.timers ?? defaultTimers
   const random = options.random ?? Math.random
   const socketUrl = (name: string) => `${base.replace(/^http/, 'ws')}${apiPaths.socket(name)}`
-  const connect = webSocketConnect(socketUrl, options.webSocket)
+  const connect =
+    options.pollMs === undefined
+      ? webSocketConnect(socketUrl, options.webSocket)
+      : pollingConnect(
+          (name, after) =>
+            call<StreamRead>(
+              'GET',
+              `${apiPaths.stream(name)}${after === null ? '' : `?after=${after}`}`,
+            ),
+          timers,
+          options.pollMs,
+        )
 
   async function call<A>(
     method: string,

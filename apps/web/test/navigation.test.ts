@@ -34,6 +34,7 @@ test('every page reads back from its address', () => {
     { page: 'home' },
     { page: 'sign-in', error: null },
     { page: 'conversation', conversationId: null },
+    { page: 'trash' },
     ...YOUR_SECTIONS.map((section) => ({
       page: 'settings' as const,
       place: { group: 'you' as const, section },

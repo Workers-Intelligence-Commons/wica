@@ -1,6 +1,7 @@
 // One screen for every conversation (ADR 0023): an agent's, with the agent's name and its stop,
 // or one without agent, with the button that gives it one. A branch says where it comes from.
-// The same screen starts a new conversation from its first message.
+// The person renames and deletes either one; a deleted one shows its place in the trash (ADR 0027).
+// A guest only talks. The same screen starts a new conversation from its first message.
 
 import type { ConversationView } from '@workers-intelligence-commons/wica-client'
 import {
@@ -17,10 +18,13 @@ import { MessageComposer, sentChoice, useChoice } from '../composer/MessageCompo
 import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
+import { useIsGuest } from '../guest.ts'
 import { navigate } from '../navigation.ts'
 import { Aside, Empty, Failure, Page, PageBody, Spacer, TopBar } from '../ui/kit.tsx'
+import { Rename } from '../ui/Rename.tsx'
 import { space } from '../ui/theme.ts'
 import { NewAgent } from './NewAgent.tsx'
+import { DeleteButton, InTrash } from './Trash.tsx'
 
 export function ConversationScreen(props: { readonly conversationId: string }) {
   const client = useWicaClient()
@@ -48,6 +52,7 @@ export function ConversationScreen(props: { readonly conversationId: string }) {
       </Page>
     )
   if (info === null) return <Skeleton lines={6} label="Loading the conversation" />
+  if (info.deletedAt !== null) return <InTrash conversation={info} />
   return info.agent === null ? <WithoutAgent info={info} /> : <WithAgent info={info} />
 }
 
@@ -63,9 +68,10 @@ function WithAgent(props: { readonly info: ConversationView }) {
   const parent = agent?.parentId ? all.find((a) => a.id === agent.parentId) : undefined
   const stopped = agent?.stopped ?? info.stopped
   const setStopped = (value: boolean) => update.run(info.id, { stopped: value })
+  const name = agent?.name ?? info.title
   return (
     <Page>
-      <TopBar title={agent?.name ?? info.title}>
+      <TopBar title={name}>
         {parent ? (
           <Aside>
             started by <Link to={{ page: 'agent', agentId: parent.id }}>{parent.name}</Link>
@@ -73,6 +79,15 @@ function WithAgent(props: { readonly info: ConversationView }) {
         ) : null}
         <Spacer />
         {update.failure ? <Failure>{describe(update.failure)}</Failure> : null}
+        <Rename
+          label="Name of the agent"
+          value={name}
+          save={async (value) => {
+            const renamed = await update.run(info.id, { name: value })
+            return renamed.ok ? null : describe(renamed.failure)
+          }}
+        />
+        <DeleteButton id={info.id} name={name} />
         {stopped ? null : (
           <Button
             variant="quiet"
@@ -96,11 +111,15 @@ function WithAgent(props: { readonly info: ConversationView }) {
 /** A conversation without agent, which the person can give an agent. */
 function WithoutAgent(props: { readonly info: ConversationView }) {
   const { info } = props
+  const client = useWicaClient()
+  const guest = useIsGuest()
   const { conversations } = useConversations()
+  const [renamed, setRenamed] = useState<string | null>(null)
   const models = useModels(info.organizationId ?? undefined)
   const [giving, setGiving] = useState(false)
   // The title comes from the first message once it is sent, through the person's list.
-  const title = conversations.find((c) => c.id === info.id)?.title || info.title || 'Conversation'
+  const title =
+    renamed || conversations.find((c) => c.id === info.id)?.title || info.title || 'Conversation'
   return (
     <Page>
       <TopBar title={title}>
@@ -113,9 +132,24 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
           </Aside>
         ) : null}
         <Spacer />
-        <Button variant="ink" onClick={() => setGiving(true)}>
-          Give it an agent
-        </Button>
+        {guest ? null : (
+          <>
+            <Rename
+              label="Title of the conversation"
+              value={title}
+              save={async (value) => {
+                const done = await client.updateConversation(info.id, { title: value })
+                if (!done.ok) return describe(done.failure)
+                setRenamed(done.value.title)
+                return null
+              }}
+            />
+            <DeleteButton id={info.id} name={title} />
+            <Button variant="ink" onClick={() => setGiving(true)}>
+              Give it an agent
+            </Button>
+          </>
+        )}
       </TopBar>
       <Conversation conversation={info} models={models} />
       <NewAgent
@@ -135,6 +169,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
  */
 export function NewConversation() {
   const client = useWicaClient()
+  const guest = useIsGuest()
   const models = useModels()
   const value = models.state === 'ready' ? models.value : null
   const choice = useChoice(value, { model: null, reasoning: null })
@@ -146,8 +181,9 @@ export function NewConversation() {
       <View style={styles.body}>
         <MessageList label="Conversation">
           <Empty>
-            Write your first message below. The conversation takes its title from it, and you can
-            give it an agent later.
+            {guest
+              ? 'Ask Wica anything. This conversation stays with this browser until you sign in.'
+              : 'Write your first message below. The conversation takes its title from it, and you can give it an agent later. You find it again with the search in the list.'}
           </Empty>
         </MessageList>
         <MessageComposer
