@@ -26,6 +26,8 @@ import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorStore } from './connectors/port.ts'
 import type { SkillStore } from './skills/port.ts'
 import { skillRoutes } from './skills/routes.ts'
+import { accountRoutes } from './account/routes.ts'
+import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { connectorRoutes } from './connectors/routes.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import { machineCalls } from './machines/calls.ts'
@@ -135,6 +137,13 @@ export function createWica({
     ...auth,
   })
   const { authorization } = ports
+  // Wica's own accounts, when they send no email: their admins set forgotten passwords.
+  const passwords =
+    auth.mode.kind === 'sign-in'
+      ? auth.mode.methods.find(
+          (method) => method.setPassword !== undefined && method.emailLinks !== true,
+        )
+      : undefined
   const app = new Hono()
     .use(sameOriginGuard(origins ? { origins } : {}))
     .route('/health', healthRoutes(ports.health, now))
@@ -164,6 +173,9 @@ export function createWica({
       // Setting a cap needs neither the period nor the wake-ups' default.
       quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
       now,
+      people: ports.auth.people,
+      sessions: ports.auth.sessions,
+      ...(passwords ? { passwords } : {}),
     }),
   )
   if (agents) {
@@ -193,6 +205,24 @@ export function createWica({
               }),
             }
           : {}),
+      }),
+    )
+    app.route(
+      '/api/me',
+      accountRoutes({
+        authenticator,
+        authorization,
+        people: ports.auth.people,
+        orgs: ports.orgs,
+        agents: agents.agents,
+        log,
+        skills: ports.skills,
+        apiKeys: ports.auth.apiKeys,
+        connectors: ports.connectors,
+        conversationStream,
+        now,
+        ...(secrets ? { secrets } : {}),
+        ...(consents ? { consents } : {}),
       }),
     )
     app.route(

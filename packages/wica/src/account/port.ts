@@ -1,0 +1,35 @@
+// The person's own account in the public API (ADR 0008): who they are and their roles, their
+// answers to the association's texts and the conversations they gave (ADR 0015), and everything
+// the account holds as one file. This file names what its routes need from the rest of Wica,
+// which the composition gives them.
+
+import type { Agents } from '../agents/port.ts'
+import type { ApiKeyStore, Authenticator, PeopleStore } from '../auth/port.ts'
+import type { Authorization } from '../authz/port.ts'
+import type { ConnectorStore } from '../connectors/port.ts'
+import type { Consents } from '../consent/port.ts'
+import type { OrgStore } from '../orgs/port.ts'
+import type { Secrets } from '../secrets/port.ts'
+import type { SkillStore } from '../skills/port.ts'
+import type { SyncLog } from '../sync/port.ts'
+
+export type AccountOptions = {
+  readonly authenticator: Authenticator
+  /** Decides every route before it acts. */
+  readonly authorization: Authorization
+  readonly people: Pick<PeopleStore, 'get'>
+  readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
+  readonly agents: Pick<Agents, 'everything' | 'notificationSettings' | 'permissionRules'>
+  /** The streams' log, from which the export reads each conversation. */
+  readonly log: Pick<SyncLog, 'snapshot'>
+  readonly skills: Pick<SkillStore, 'ownedBy'>
+  readonly apiKeys: Pick<ApiKeyStore, 'list'>
+  readonly connectors: Pick<ConnectorStore, 'visibleTo'>
+  /** Absent, the export names no secret. */
+  readonly secrets?: Pick<Secrets, 'list'>
+  /** Absent, the instance is self-hosted: no answers and no contributions. */
+  readonly consents?: Pick<Consents, 'answers' | 'contributions'>
+  /** The stream of a conversation. */
+  readonly conversationStream: (conversationId: string) => string
+  readonly now: () => Date
+}

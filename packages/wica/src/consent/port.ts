@@ -61,6 +61,8 @@ export interface ConsentStore {
   contribute(contribution: Contribution): Promise<Result<Contribution, StorageUnavailable>>
   /** The mark of the conversation, or `null` when it was never given. */
   contribution(conversationId: string): Promise<Result<Contribution | null, StorageUnavailable>>
+  /** The conversations the person gave, oldest gift first. */
+  contributionsOf(personId: string): Promise<Result<readonly Contribution[], StorageUnavailable>>
 }
 
 export type ConsentFailure =
@@ -104,4 +106,11 @@ export interface Consents {
   ): Promise<Result<Contribution, ConsentFailure>>
   /** The contribution mark of the conversation, only on the official instance. */
   contribution(conversationId: string): Promise<Result<Contribution | null, ConsentFailure>>
+  /**
+   * The person's answers in force, one per text they accepted and did not withdraw; none on a
+   * self-hosted instance.
+   */
+  answers(personId: string): Promise<Result<readonly Acceptance[], ConsentFailure>>
+  /** The conversations the person gave to the commons, only on the official instance. */
+  contributions(personId: string): Promise<Result<readonly Contribution[], ConsentFailure>>
 }

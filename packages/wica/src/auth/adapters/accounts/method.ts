@@ -4,6 +4,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api'
 import { magicLink } from 'better-auth/plugins/magic-link'
 import { Hono } from 'hono'
 import type { Email, EmailSender } from '../../../email/port.ts'
+import { fail, ok } from '../../../result.ts'
 import type { ProvedIdentity, SignInContext, SignInMethod } from '../../port.ts'
 
 // Wica's own accounts, kept by Better Auth: a person proves themselves with a password, a link
@@ -47,9 +48,23 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
       }
     : null
 
+  /** Sets a password through Better Auth, once the routes built it. */
+  let setThroughBetterAuth: ((subject: string, password: string) => Promise<boolean>) | null = null
+
   return {
     id,
     label: options.label ?? 'Email',
+    async setPassword(subject, password) {
+      if (password.length < PASSWORD_LENGTH.min || password.length > PASSWORD_LENGTH.max)
+        return fail({ _tag: 'InvalidPassword', ...PASSWORD_LENGTH })
+      if (setThroughBetterAuth === null)
+        return fail({ _tag: 'StorageUnavailable', cause: new Error('the routes are not built') })
+      try {
+        return ok(await setThroughBetterAuth(subject, password))
+      } catch (cause) {
+        return fail({ _tag: 'StorageUnavailable', cause })
+      }
+    },
     flow: 'accounts',
     ...(send ? { emailLinks: true as const } : {}),
     routes(context: SignInContext) {
@@ -140,6 +155,24 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
         telemetry: { enabled: false },
       })
 
+      setThroughBetterAuth = async (subject, password) => {
+        const kept = await auth.$context
+        const accounts = kept.internalAdapter
+        if (!(await accounts.findUserById(subject))) return false
+        const hash = await kept.password.hash(password)
+        if (await accounts.findCredentialAccount(subject))
+          await accounts.updatePassword(subject, hash)
+        else
+          await accounts.createAccount({
+            userId: subject,
+            providerId: 'credential',
+            accountId: subject,
+            password: hash,
+          })
+        // Whoever held the old password signs in no more.
+        await accounts.deleteUserSessions(subject)
+        return true
+      }
       return new Hono().all('/*', async (c) => {
         const request = c.req.raw
         const answer = await auth.handler(request)

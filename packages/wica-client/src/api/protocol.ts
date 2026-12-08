@@ -228,6 +228,57 @@ export type ContributionView = {
   readonly contributedAt: string
 }
 
+/**
+ * The person's account as they see it: who they are, whether they administer the instance, and
+ * their role in each organization they belong to (ADR 0020).
+ */
+export type AccountView = {
+  readonly id: string
+  readonly name: string
+  /** Whether the person administers the instance. */
+  readonly administrator: boolean
+  readonly organizations: readonly {
+    readonly id: string
+    readonly name: string
+    readonly role: RoleName
+  }[]
+}
+
+/** The version of a text the person accepted and did not withdraw, and when (ADR 0015). */
+export type ConsentAnswerView = {
+  readonly consentId: string
+  readonly version: string
+  /** An ISO 8601 date. */
+  readonly acceptedAt: string
+}
+
+/** An API key of the person, for scripts; its token was shown once, when it was created. */
+export type ApiKeyView = {
+  readonly id: string
+  readonly name: string
+  /** The rights it holds, within the person's: `wica` for all, `agents` for the API. */
+  readonly rights: readonly string[]
+  /** An ISO 8601 date. */
+  readonly createdAt: string
+}
+
+/** A new API key: its name, and its rights, every right of the person when absent. */
+export type NewApiKeyBody = { readonly name: string; readonly rights?: readonly string[] }
+
+/** An account of the instance, as its admins see it. */
+export type AdminAccountView = {
+  readonly id: string
+  readonly name: string
+  /** ISO 8601 dates; `deactivatedAt` is set when the directory removed the person. */
+  readonly createdAt: string
+  readonly deactivatedAt: string | null
+  readonly administrator: boolean
+  /** The sign-in methods of the account's identities. */
+  readonly signIn: readonly string[]
+  /** Whether an admin may set its password, on an instance that sends no email. */
+  readonly passwordReset: boolean
+}
+
 /** A way to sign in that Wica's operator turned on (ADR 0016). */
 export type SignInMethodView = {
   readonly id: string
@@ -527,6 +578,19 @@ export const apiPaths = {
     `${API_PREFIX}/connectors/${segment(connectorId)}/credential`,
   /** Where an authorization server sends the person back after a Connector's sign-in. */
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
+  /** The person's account: their name, their roles, and its deletion. */
+  me: () => `${API_PREFIX}/me`,
+  /** The person's answers to the association's texts. */
+  myConsents: () => `${API_PREFIX}/me/consents`,
+  /** The conversations the person gave to the commons. */
+  myContributions: () => `${API_PREFIX}/me/contributions`,
+  /** Everything the account holds, as one JSON file. */
+  myExport: () => `${API_PREFIX}/me/export`,
+  /** Renames the person; only from a browser session. */
+  person: () => '/auth/person',
+  /** The person's API keys; only from a browser session. */
+  apiKeys: () => '/auth/api-keys',
+  apiKey: (keyId: string) => `/auth/api-keys/${segment(keyId)}`,
   /** The skills the person may use or manage. */
   skills: () => `${API_PREFIX}/skills`,
   skill: (skillId: string) => `${API_PREFIX}/skills/${segment(skillId)}`,
@@ -542,6 +606,11 @@ export const apiPaths = {
   member: (organizationId: string, personId: string) =>
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members/${segment(personId)}`,
   instanceAdmins: () => `${API_PREFIX}/admin/instance/admins`,
+  /** The accounts of the instance, for its admins. */
+  accounts: () => `${API_PREFIX}/admin/accounts`,
+  /** Sets the password of an account, on an instance that sends no email. */
+  accountPassword: (personId: string) =>
+    `${API_PREFIX}/admin/accounts/${segment(personId)}/password`,
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',

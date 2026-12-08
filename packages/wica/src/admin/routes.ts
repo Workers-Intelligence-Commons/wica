@@ -1,4 +1,5 @@
 import {
+  type AdminAccountView,
   API_ERROR_STATUS,
   type ApiError,
   type ApiErrorTag,
@@ -6,7 +7,7 @@ import {
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { Principal } from '../auth/port.ts'
-import type { Action, Resource } from '../authz/port.ts'
+import { type Action, asPerson, type Resource } from '../authz/port.ts'
 import { type Member, type Organization, type OrgFailure, ROLES, type Role } from '../orgs/port.ts'
 import { type Cap, parseCap, type QuotaFailure, type QuotaPath } from '../quotas/port.ts'
 import { ok, type Result } from '../result.ts'
@@ -58,7 +59,7 @@ const done = (c: Context, result: Result<unknown, OrgFailure>) =>
  * and owners manage its members, and only its owners make or remove owners.
  */
 export function adminRoutes(options: AdminOptions): Hono<Env> {
-  const { authenticator, authorization, orgs, quotas, now } = options
+  const { authenticator, authorization, orgs, quotas, now, people, sessions, passwords } = options
   const app = new Hono<Env>()
 
   app.use(async (c, next) => {
@@ -215,6 +216,62 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     const refused = await deny(c, 'instance.administer', INSTANCE)
     if (refused) return refused
     return done(c, await orgs.setInstanceAdmin(c.req.param('person'), false))
+  })
+
+  // The accounts of the instance, for its admins.
+  app.get('/accounts', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const listed = await people.list()
+    if (!listed.ok) return refuse(c, 'StorageUnavailable')
+    const accounts: AdminAccountView[] = []
+    for (const person of listed.value) {
+      const [administrator, identities] = await Promise.all([
+        authorization.may(asPerson(person.id), 'instance.administer', INSTANCE),
+        people.identities(person.id),
+      ])
+      if (!administrator.ok || !identities.ok) return refuse(c, 'StorageUnavailable')
+      accounts.push({
+        id: person.id,
+        name: person.name,
+        createdAt: person.createdAt.toISOString(),
+        deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
+        administrator: administrator.value,
+        signIn: [...new Set(identities.value.map((identity) => identity.provider))],
+        passwordReset:
+          passwords !== undefined &&
+          identities.value.some((identity) => identity.provider === passwords.id),
+      })
+    }
+    return c.json({ accounts })
+  })
+  // An instance that sends no email has no link to choose a new password: an admin sets one.
+  app.post('/accounts/:person/password', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    if (!passwords?.setPassword)
+      return refuse(c, 'NotOffered', 'People choose a new password from a link sent by email.')
+    const given = await body(c)
+    const password = isRecord(given) ? given.password : undefined
+    if (typeof password !== 'string') return refuse(c, 'InvalidRequest')
+    const personId = c.req.param('person')
+    const identities = await people.identities(personId)
+    if (!identities.ok) return refuse(c, 'StorageUnavailable')
+    const identity = identities.value.find((it) => it.provider === passwords.id)
+    if (!identity) return refuse(c, 'NotOffered', 'This account signs in without a password.')
+    const set = await passwords.setPassword(identity.subject, password)
+    if (!set.ok)
+      return set.failure._tag === 'InvalidPassword'
+        ? refuse(
+            c,
+            'InvalidRequest',
+            `A password has ${set.failure.min} to ${set.failure.max} characters.`,
+          )
+        : refuse(c, 'StorageUnavailable')
+    if (!set.value) return refuse(c, 'NotOffered', 'This account signs in without a password.')
+    // Whoever signed in with the old password is signed out.
+    const closed = await sessions.closeAll(personId)
+    return closed.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
   })
 
   return app

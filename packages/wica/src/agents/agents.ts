@@ -309,6 +309,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return changed
     },
 
+    async everything(personId) {
+      const found: Agent[] = []
+      for (const kind of ['agent', 'sub-agent', 'thread'] as const) {
+        const some = await store.agentsOf(personId, kind)
+        if (!some.ok) return some
+        found.push(...some.value)
+      }
+      return ok(found)
+    },
+
     startThread: (personId, title) =>
       store.createAgent(newAgent(personId, { name: title }, 'thread')),
     searchThreads: (personId, query) => store.searchThreads(personId, query, 50),

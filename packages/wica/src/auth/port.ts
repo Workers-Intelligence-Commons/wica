@@ -117,6 +117,8 @@ export interface PeopleStore {
     identity: Identity,
   ): Promise<Result<Person, StorageFailure | IdentityTaken>>
   get(personId: string): Promise<Result<Person | null, StorageFailure>>
+  /** Every person, oldest first. */
+  list(): Promise<Result<readonly Person[], StorageFailure>>
   rename(personId: string, name: string): Promise<Result<boolean, StorageFailure>>
   /** Sets or clears `deactivatedAt`; false when the person does not exist. */
   setDeactivated(personId: string, at: Date | null): Promise<Result<boolean, StorageFailure>>
@@ -351,4 +353,20 @@ export interface SignInMethod {
   readonly emailLinks?: true
   /** The method's routes, mounted under `/auth/methods/<id>`. */
   routes(context: SignInContext): Hono
+  /**
+   * For a method that keeps passwords: sets a new password for its identity `subject` and ends
+   * that identity's sessions with the method, as an administrator does when the instance sends no
+   * email. `false` when the method has no such identity. Works once `routes` was called.
+   */
+  readonly setPassword?: (
+    subject: string,
+    password: string,
+  ) => Promise<Result<boolean, StorageFailure | InvalidPassword>>
+}
+
+/** A password shorter or longer than the method takes. */
+export type InvalidPassword = {
+  readonly _tag: 'InvalidPassword'
+  readonly min: number
+  readonly max: number
 }

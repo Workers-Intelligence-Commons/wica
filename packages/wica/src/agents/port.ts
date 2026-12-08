@@ -462,6 +462,11 @@ export interface Agents {
   create(personId: string, agent: NewAgent): Promise<Result<Agent, AgentFailure>>
   /** The person's agents, without sub-agents and loose threads. */
   list(personId: string): Promise<Result<readonly Agent[], AgentFailure>>
+  /**
+   * Every conversation of the person: their agents, the sub-agents those started and their loose
+   * threads, each kind oldest first.
+   */
+  everything(personId: string): Promise<Result<readonly Agent[], AgentFailure>>
   get(personId: string, agentId: string): Promise<Result<Agent, AgentFailure>>
   /**
    * The agent or loose thread, whoever it belongs to, or `null`: what the authorization decides

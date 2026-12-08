@@ -1,0 +1,115 @@
+// The person's own account through the published client: who they are and their roles, their
+// name, their API keys, their answers and gifts to the commons (ADR 0015), and everything the
+// account holds as one file.
+
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { reply } from '@workers-intelligence-commons/testing'
+import { createWicaClient, type WicaClient } from '@workers-intelligence-commons/wica-client'
+import type { ConsentText, Instance } from '../src/consent/port.ts'
+import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
+
+const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
+  if (!result.ok) throw new Error(JSON.stringify(result.failure))
+  return result.value
+}
+
+const terms: ConsentText = { id: 'terms', version: '1', title: 'Terms', body: 'The terms.' }
+const contribution: ConsentText = { id: 'contribution', version: '1', title: 'Give', body: 'CC0' }
+const official: Instance = { kind: 'official', texts: [terms], contribution }
+
+let wica: RunningWica
+let client: WicaClient
+let cookie: string
+
+beforeAll(async () => {
+  wica = await startSinglePersonWica(() => reply('Noted.'), { secrets: true, instance: official })
+  cookie = await wica.launch()
+  client = createWicaClient({
+    url: wica.url,
+    fetch: (request) => {
+      request.headers.set('cookie', cookie)
+      return fetch(request)
+    },
+  })
+})
+
+afterAll(async () => {
+  await wica.settle()
+  await wica.stop()
+})
+
+test('the account shows its name, whether it administers the instance, and its roles', async () => {
+  expect(value(await client.me())).toEqual({
+    id: 'local',
+    name: 'Ada',
+    administrator: false,
+    organizations: [],
+  })
+  await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
+  await wica.ports.orgs.setMember('acme', { personId: 'local', role: 'member' })
+  await wica.ports.orgs.setInstanceAdmin('local', true)
+  value(await client.rename('Ada Lovelace'))
+  expect(value(await client.me())).toEqual({
+    id: 'local',
+    name: 'Ada Lovelace',
+    administrator: true,
+    organizations: [{ id: 'acme', name: 'Acme', role: 'member' }],
+  })
+})
+
+test('API keys are listed, created with their token shown once, renamed and revoked', async () => {
+  const created = value(await client.createApiKey({ name: 'script', rights: ['agents'] }))
+  expect(created.token).toStartWith('wica_')
+  expect(created.key).toMatchObject({ name: 'script', rights: ['agents'] })
+  value(await client.renameApiKey(created.key.id, 'backup script'))
+  expect(value(await client.apiKeys()).keys).toEqual([
+    expect.objectContaining({ id: created.key.id, name: 'backup script' }),
+  ])
+  expect(JSON.stringify(value(await client.apiKeys()))).not.toContain(created.token)
+  value(await client.revokeApiKey(created.key.id))
+  expect(value(await client.apiKeys()).keys).toEqual([])
+})
+
+test("the account's answers, its gifts to the commons, and everything it holds in one file", async () => {
+  expect(value(await client.consentAnswers())).toEqual({ answers: [] })
+  value(await client.acceptConsent('terms', { version: '1' }))
+  value(await client.setContributor({ on: true, version: '1' }))
+  const answers = value(await client.consentAnswers()).answers
+  expect(answers.map((a) => [a.consentId, a.version])).toEqual([
+    ['contribution', '1'],
+    ['terms', '1'],
+  ])
+
+  const agent = value(await client.createAgent({ name: 'Diary' }))
+  value(await client.send(agent.id, { parts: [{ type: 'text', text: 'Dear diary' }] }))
+  await wica.settle()
+  value(await client.contribute(agent.id))
+  expect(value(await client.contributions()).contributions).toEqual([
+    expect.objectContaining({ conversationId: agent.id, version: '1' }),
+  ])
+  value(await client.writeSecret('model:anthropic', 'sk-very-secret'))
+  value(
+    await client.addSkill({ name: 'diary', description: 'Keep a diary.', body: 'Write daily.' }),
+  )
+
+  const file = value(await client.exportData())
+  const text = JSON.stringify(file)
+  expect(file['account']).toMatchObject({ id: 'local', name: 'Ada Lovelace' })
+  expect(text).toContain('Dear diary')
+  expect(text).toContain('Noted.')
+  expect(text).toContain('model:anthropic')
+  expect(text).toContain('Write daily.')
+  expect(text).not.toContain('sk-very-secret')
+  expect(file['contributions']).toEqual([expect.objectContaining({ conversationId: agent.id })])
+})
+
+test('a guest has no account to read', async () => {
+  const guest = (await (await fetch(`${wica.url}/auth/guests`, { method: 'POST' })).json()) as {
+    id: string
+    secret: string
+  }
+  const response = await fetch(`${wica.url}/api/me`, {
+    headers: { 'x-wica-guest': `${guest.id}.${guest.secret}` },
+  })
+  expect(response.status).toBe(403)
+})
