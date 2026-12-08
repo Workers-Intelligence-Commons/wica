@@ -5,16 +5,84 @@
 
 import { useEffect, useState } from 'react'
 
-export const SETTINGS_SECTIONS = [
-  'account',
+/** The sections of the person's own settings, under "You" (ADR 0026). */
+export const YOUR_SECTIONS = [
+  'profile',
+  'sign-in',
+  'models',
   'connectors',
+  'skills',
   'machines',
   'notifications',
-  'permissions',
-  'contributor',
-  'organizations',
+  'tool-approvals',
+  'api-keys',
+  'data',
+  'commons',
 ] as const
-export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
+/** The sections of an organization's settings, which the person's role in it filters. */
+export const ORGANIZATION_SECTIONS = [
+  'members',
+  'connectors',
+  'skills',
+  'models',
+  'usage-limits',
+] as const
+/** The sections of this Wica's settings, for its administrators. */
+export const WICA_SECTIONS = [
+  'accounts',
+  'organizations',
+  'models',
+  'connectors',
+  'skills',
+  'usage-limits',
+] as const
+
+export type YourSection = (typeof YOUR_SECTIONS)[number]
+export type OrganizationSection = (typeof ORGANIZATION_SECTIONS)[number]
+export type WicaSection = (typeof WICA_SECTIONS)[number]
+
+/** A section of the settings, in the group of who it acts for. */
+export type SettingsPlace =
+  | { readonly group: 'you'; readonly section: YourSection }
+  | {
+      readonly group: 'organization'
+      readonly organizationId: string
+      readonly section: OrganizationSection
+    }
+  | { readonly group: 'wica'; readonly section: WicaSection }
+
+const among = <S extends string>(sections: readonly S[], value: string | undefined): S | null =>
+  value !== undefined && (sections as readonly string[]).includes(value) ? (value as S) : null
+
+/** The section the parts of an address after `/settings` name, or `null` for none. */
+function placeOf(parts: readonly string[]): SettingsPlace | null {
+  const [first, second, third, ...rest] = parts
+  if (rest.length > 0) return null
+  if (first === undefined) return { group: 'you', section: 'profile' }
+  if (first === 'organizations' && second !== undefined) {
+    const section = third === undefined ? 'members' : among(ORGANIZATION_SECTIONS, third)
+    return section === null ? null : { group: 'organization', organizationId: second, section }
+  }
+  if (first === 'wica' && third === undefined) {
+    const section = second === undefined ? 'accounts' : among(WICA_SECTIONS, second)
+    return section === null ? null : { group: 'wica', section }
+  }
+  if (second !== undefined) return null
+  const section = among(YOUR_SECTIONS, first)
+  return section === null ? null : { group: 'you', section }
+}
+
+/** The address of a section of the settings. */
+export function settingsPath(place: SettingsPlace): string {
+  switch (place.group) {
+    case 'you':
+      return `/settings/${place.section}`
+    case 'organization':
+      return `/settings/organizations/${encodeURIComponent(place.organizationId)}/${place.section}`
+    case 'wica':
+      return `/settings/wica/${place.section}`
+  }
+}
 
 export type Route =
   | { readonly page: 'home' }
@@ -24,21 +92,22 @@ export type Route =
   | { readonly page: 'agent'; readonly agentId: string }
   /** A conversation without agent: a new one, or the one named. */
   | { readonly page: 'thread'; readonly threadId: string | null }
-  | { readonly page: 'settings'; readonly section: SettingsSection }
+  | { readonly page: 'settings'; readonly place: SettingsPlace }
   /** The approval of a machine's pairing, with the code the machine shows. */
   | { readonly page: 'pair'; readonly code: string }
   /** The approval of an application that asks to act for the person. */
   | { readonly page: 'consent'; readonly requestId: string }
   | { readonly page: 'not-found' }
 
-const isSection = (value: string): value is SettingsSection =>
-  (SETTINGS_SECTIONS as readonly string[]).includes(value)
-
 /** The page an address names. */
 export function parseRoute(pathname: string, search: string): Route {
   const query = new URLSearchParams(search)
   const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent)
   const [first, second, ...rest] = parts
+  if (first === 'settings') {
+    const place = placeOf(parts.slice(1))
+    return place === null ? { page: 'not-found' } : { page: 'settings', place }
+  }
   if (rest.length > 0) return { page: 'not-found' }
   if (first === undefined) return { page: 'home' }
   if (first === 'sign-in' && second === undefined)
@@ -53,10 +122,6 @@ export function parseRoute(pathname: string, search: string): Route {
   if (first === 'a' && second !== undefined) return { page: 'agent', agentId: second }
   if (first === 'thread' && second === undefined) return { page: 'thread', threadId: null }
   if (first === 't' && second !== undefined) return { page: 'thread', threadId: second }
-  if (first === 'settings') {
-    if (second === undefined) return { page: 'settings', section: 'account' }
-    if (isSection(second)) return { page: 'settings', section: second }
-  }
   if (first === 'pair' && second === undefined)
     return { page: 'pair', code: query.get('code') ?? '' }
   if (first === 'oauth' && second === 'consent')
@@ -80,7 +145,7 @@ export function pathOf(route: Route): string {
     case 'thread':
       return route.threadId === null ? '/thread' : `/t/${segment(route.threadId)}`
     case 'settings':
-      return `/settings/${route.section}`
+      return settingsPath(route.place)
     case 'pair':
       return `/pair?code=${segment(route.code)}`
     case 'consent':

@@ -23,3 +23,11 @@ body {
   flex: 1;
   min-height: 0;
 }
+
+/* The button that removes something, in red, which the design system draws no variant of. */
+.wica-btn-danger,
+.wica-btn-danger:hover {
+  background: var(--red-ink);
+  border-color: var(--red-ink);
+  color: var(--paper);
+}

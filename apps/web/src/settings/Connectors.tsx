@@ -1,223 +1,770 @@
-// The person's Connectors (ADR 0017): remote MCP servers whose tools their agents use. A Connector
-// signs in with OAuth, where the server's own page asks the person, or with a key the person
-// pastes; Wica keeps either and never shows it again (ADR 0013).
+// Connectors (ADR 0024): services whose tools agents use, from Wica's catalog or a server's
+// address, each with one account or more. The same section serves the person, an organization
+// and this Wica; the person also sees what their organizations and this Wica share with them
+// (ADR 0028).
 
-import type { ClientResult, ConnectorView } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Badge, Button, SecretField, TextInput } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
+import type {
+  AccountView,
+  CatalogEntryView,
+  ConnectorAccountView,
+  ConnectorView,
+  VisibilityView,
+} from '@workers-intelligence-commons/wica-client'
+import {
+  useConnectorCatalog,
+  useResource,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
+import {
+  Badge,
+  Button,
+  Dialog,
+  SecretField,
+  TextInput,
+} from '@workers-intelligence-commons/components'
+import { type ReactNode, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { describe } from '../failures.ts'
+import { OutLink } from '../Link.tsx'
 import {
   Aside,
+  Choice,
   Empty,
   Failure,
-  Ledger,
+  Heading,
   P,
   Row,
-  RowItem,
-  Rows,
+  Spacer,
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
-import { space, text } from '../ui/theme.ts'
+import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Shown, useLoad } from './load.tsx'
+import {
+  Confirm,
+  Description,
+  Loaded,
+  ownedBy,
+  ownerOf,
+  Panel,
+  type Scope,
+  useChanges,
+  useConfirm,
+} from './frame.tsx'
+import { manages } from './tree.ts'
+
+/** A Connector's name or an account's label, as Wica takes them. */
+const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/u
+const WRONG_NAME = 'Use lowercase letters, digits and dashes, 32 at most.'
+const taken = (name: string) => `You already use “${name}”. Pick another one.`
 
 /** What Wica said when the person came back from a sign-in, read from the page's address. */
 function signInOutcome(search: string): string | null {
   const query = new URLSearchParams(search)
-  if (query.has('connected')) return 'The Connector is signed in.'
+  if (query.has('connected')) return 'Signed in.'
   const error = query.get('error')
   if (error === null) return null
   return error === 'UnknownSignIn'
     ? 'This sign-in expired or was already used. Sign in again.'
-    : `The sign-in failed (${error}). Try again.`
+    : 'The service refused the sign-in. Try again, or check the account on its side.'
 }
 
-const ownerText = (connector: ConnectorView) =>
-  connector.owner.kind === 'person'
-    ? 'yours'
-    : connector.owner.kind === 'organization'
-      ? `of ${connector.owner.id}`
-      : 'of this server'
+/** Where a shared Connector or skill comes from, as "From <organization>" or "From this Wica". */
+export function fromText(owner: ConnectorView['owner'], account: AccountView): string | null {
+  if (owner.kind === 'person') return null
+  if (owner.kind === 'instance') return 'From this Wica'
+  const name = account.organizations.find((o) => o.id === owner.id)?.name ?? owner.id
+  return `From ${name}`
+}
 
-/** A Connector's name: lowercase letters, digits and dashes, as Wica takes it. */
-const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
-
-export function Connectors() {
+export function Connectors(props: { readonly scope: Scope; readonly account: AccountView }) {
+  const { scope, account } = props
   const client = useWicaClient()
-  const [loaded, reload] = useLoad(client.connectors)
-  const [name, setName] = useState('')
-  const [url, setUrl] = useState('')
-  const [keyFor, setKeyFor] = useState<string | null>(null)
-  const [key, setKey] = useState('')
-  const [failure, setFailure] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const connectors = useResource((c) => c.connectors())
+  const catalog = useConnectorCatalog()
+  const clients = useResource((c) =>
+    scope.kind === 'instance'
+      ? c.connectorClients()
+      : Promise.resolve({ ok: true as const, value: { clients: [] } }),
+  )
+  const organization = scope.kind === 'organization' ? scope.name : undefined
+  const canManage = scope.kind !== 'organization' || manages(scope.role)
   const outcome = signInOutcome(typeof location === 'undefined' ? '' : location.search)
 
-  const act = async <A,>(work: () => ClientResult<A>) => {
-    setBusy(true)
-    setFailure(null)
-    const done = await work()
-    setBusy(false)
-    if (!done.ok) setFailure(describe(done.failure))
-    await reload()
-    return done
+  const reload = async () => {
+    await Promise.all([connectors.reload(), catalog.reload(), clients.reload()])
+  }
+  const changes = useChanges(reload, organization)
+  const [window, setWindow] = useState<Window | null>(null)
+  const removeConnector = useConfirm(
+    (connector: ConnectorView) => client.removeConnector(connector.id),
+    reload,
+    organization,
+  )
+  const removeAccount = useConfirm(
+    (target: { connector: ConnectorView; account: ConnectorAccountView }) =>
+      client.removeConnectorAccount(target.connector.id, target.account.id),
+    reload,
+    organization,
+    (failure, target) =>
+      failure._tag === 'LastAccount'
+        ? `This is the last account of ${serviceName(target.connector)}. Remove ${serviceName(target.connector)} instead.`
+        : null,
+  )
+
+  const entries = catalog.state === 'ready' ? catalog.value.entries : []
+  const entryOf = (connector: ConnectorView) =>
+    entries.find((entry) => entry.id === connector.catalogId)
+  const serviceName = (connector: ConnectorView) => entryOf(connector)?.name ?? connector.name
+
+  /** Signs an account in: a key to paste, or the service's own page. */
+  const signIn = async (connector: ConnectorView, connectorAccount: ConnectorAccountView) => {
+    const entry = entryOf(connector)
+    if (entry?.signIn[0] === 'key') {
+      setWindow({ kind: 'key', connector, account: connectorAccount })
+      return
+    }
+    const started = await changes.run(
+      () => client.signInConnector(connector.id, connectorAccount.id),
+      (failure) =>
+        failure._tag === 'SignInFailed'
+          ? `${serviceName(connector)} refused the sign-in. Try again, or check the account on ${serviceName(connector)}'s side.`
+          : null,
+    )
+    if (started !== null) location.assign(started.url)
   }
 
-  const signIn = async (connectorId: string, accountId: string) => {
-    const started = await act(() => client.signInConnector(connectorId, accountId))
-    if (started.ok) location.assign(started.value.url)
+  /** Connects a service of the catalog, then signs its first account in. */
+  const connect = async (entry: CatalogEntryView) => {
+    const added = await changes.run(
+      () =>
+        client.addConnector({
+          catalogId: entry.id,
+          ...(scope.kind === 'person' ? {} : { owner: ownerOf(scope) }),
+        }),
+      (failure) => (failure._tag === 'NameTaken' ? taken(entry.id) : null),
+    )
+    const first = added?.accounts[0]
+    if (added && first && first.status === 'sign-in') await signIn(added, first)
   }
-  const saveKey = (connectorId: string, accountId: string) => {
-    if (busy || !key.trim()) return
-    void act(() => client.setConnectorKey(connectorId, accountId, { value: key })).then((done) => {
-      if (!done.ok) return
-      setKey('')
-      setKeyFor(null)
-    })
-  }
-  const ready = !busy && NAME.test(name.trim()) && url.trim() !== ''
-  const add = () => {
-    if (!ready) return
-    void act(() => client.addConnector({ name: name.trim(), url: url.trim() })).then((done) => {
-      if (!done.ok) return
-      setName('')
-      setUrl('')
-    })
-  }
+
+  const description =
+    scope.kind === 'person'
+      ? "Connect the services your agents can work with. Each account you add gives your agents its own set of tools, named after the account's label."
+      : scope.kind === 'instance'
+        ? 'Services every agent on this Wica can use.'
+        : canManage
+          ? `Services the agents of ${scope.name}'s members can use. The accounts you add here belong to ${scope.name}, not to you.`
+          : `Services ${scope.name} connected for its members' agents. Ask an admin to add one.`
 
   return (
     <Stack>
-      <P>
-        Remote MCP servers your agents use, such as Notion. Add the server's address, then sign in
-        if it asks: Wica keeps the access and never shows it again. Tools appear to your agents as{' '}
-        <Ledger>name__tool</Ledger>, named after each account.
-      </P>
+      <Description>{description}</Description>
       {outcome ? (
         <WebView role="status">
           <P>{outcome}</P>
         </WebView>
       ) : null}
-      <Shown loaded={loaded} label="Loading your Connectors">
-        {({ connectors }) =>
-          connectors.length === 0 ? (
-            <Empty>No Connector yet.</Empty>
-          ) : (
-            <Rows>
-              {connectors.map((connector) => (
-                <RowItem key={connector.id}>
-                  <WebText style={text.cue}>{connector.name}</WebText>
-                  <Aside>
-                    {connector.url}, {ownerText(connector)}
-                  </Aside>
-                  {connector.manage ? (
-                    <Row gap={space[1]}>
-                      <Button
-                        variant="quiet"
-                        disabled={busy}
-                        onClick={() => void act(() => client.removeConnector(connector.id))}
-                      >
-                        Remove
-                      </Button>
-                    </Row>
-                  ) : null}
-                  {connector.accounts.map((account) => (
-                    <View key={account.id} style={styles.account}>
-                      <Row gap={space[1]}>
-                        <Ledger>{account.label}__tool</Ledger>
-                        <Badge status={account.status === 'ready' ? 'admitted' : 'pending'}>
-                          {account.status === 'ready' ? 'ready' : 'sign in needed'}
-                        </Badge>
-                      </Row>
-                      {connector.manage ? (
-                        <Row gap={space[1]}>
+      <Loaded
+        resource={connectors}
+        label={loading(scope)}
+        {...(organization ? { organization } : {})}
+      >
+        {({ connectors: all }) => {
+          const own = all.filter((c) => ownedBy(c.owner, scope))
+          const shared = scope.kind === 'person' ? all.filter((c) => !ownedBy(c.owner, scope)) : []
+          return (
+            <>
+              {scope.kind === 'person' ? <Heading level={3}>Your Connectors</Heading> : null}
+              {own.length === 0 && shared.length === 0 ? (
+                <Empty>
+                  {canManage
+                    ? 'No Connector yet. Pick a service below to start.'
+                    : `${organization} shares no Connector yet.`}
+                </Empty>
+              ) : null}
+              {[...own, ...shared].map((connector) => (
+                <ConnectorCard
+                  key={connector.id}
+                  connector={connector}
+                  entry={entryOf(connector)}
+                  from={fromText(connector.owner, account)}
+                  manage={connector.manage && canManage}
+                  busy={changes.busy}
+                  menu={
+                    connector.manage && canManage ? (
+                      <>
+                        {scope.kind === 'person' &&
+                        connector.owner.kind === 'person' &&
+                        account.organizations.length > 0 ? (
                           <Button
                             variant="quiet"
-                            disabled={busy}
-                            onClick={() => void signIn(connector.id, account.id)}
+                            onClick={() => setWindow({ kind: 'share', connector })}
                           >
-                            Sign in
+                            Who can use it
                           </Button>
+                        ) : null}
+                        {connector.catalogId === null ? (
                           <Button
                             variant="quiet"
-                            disabled={busy}
-                            onClick={() => setKeyFor(keyFor === account.id ? null : account.id)}
+                            onClick={() => setWindow({ kind: 'address', connector })}
                           >
-                            Use a key
+                            Change the address
                           </Button>
-                          {account.auth === 'none' ? null : (
-                            <Button
-                              variant="quiet"
-                              disabled={busy}
-                              onClick={() =>
-                                void act(() => client.signOutConnector(connector.id, account.id))
-                              }
-                            >
-                              Sign out
-                            </Button>
-                          )}
-                        </Row>
-                      ) : null}
-                      {keyFor === account.id ? (
-                        <View style={styles.keyForm}>
-                          <SecretField
-                            label="Key"
-                            hint="Sent to this server only, as a bearer token."
-                            value={key}
-                            onChange={(e) => setKey(e.target.value)}
-                            required
-                            {...submitOnEnter(() => saveKey(connector.id, account.id))}
-                          />
-                          <Row>
-                            <Button
-                              variant="primary"
-                              disabled={busy || !key.trim()}
-                              onClick={() => saveKey(connector.id, account.id)}
-                            >
-                              Save the key
-                            </Button>
-                          </Row>
-                        </View>
-                      ) : null}
-                    </View>
-                  ))}
-                </RowItem>
+                        ) : null}
+                        <Button variant="quiet" onClick={() => removeConnector.ask(connector)}>
+                          Remove
+                        </Button>
+                      </>
+                    ) : null
+                  }
+                  onSignIn={(a) => void signIn(connector, a)}
+                  onKey={(a) => setWindow({ kind: 'key', connector, account: a })}
+                  onRename={(a) => setWindow({ kind: 'rename', connector, account: a })}
+                  onRemove={(a) => removeAccount.ask({ connector, account: a })}
+                  onAddAccount={() => setWindow({ kind: 'account', connector })}
+                />
               ))}
-            </Rows>
+            </>
           )
-        }
-      </Shown>
-      <TextInput
-        label="Name"
-        hint="Lowercase letters, digits and dashes, such as notion. It prefixes the tools."
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        maxLength={32}
-        pattern="[a-z0-9][a-z0-9\-]{0,31}"
-        required
+        }}
+      </Loaded>
+      <Failure>{changes.failure}</Failure>
+      {canManage ? (
+        <>
+          <Heading level={3}>Add a service</Heading>
+          <Loaded resource={catalog} label="Loading the services">
+            {({ entries: list }) => (
+              <View style={styles.catalog}>
+                {list.map((entry) => (
+                  <View key={entry.id} style={styles.entry}>
+                    <Row gap={space[2]}>
+                      <ServiceLogo name={entry.name} color={entry.logo.color} />
+                      <WebText style={text.cue}>{entry.name}</WebText>
+                    </Row>
+                    <Aside>{entry.description}</Aside>
+                    <Row>
+                      {entry.available ? (
+                        <Button disabled={changes.busy} onClick={() => void connect(entry)}>
+                          Connect
+                        </Button>
+                      ) : (
+                        <Badge status="pending">Coming soon</Badge>
+                      )}
+                    </Row>
+                  </View>
+                ))}
+              </View>
+            )}
+          </Loaded>
+          <ByAddress scope={scope} reload={reload} organization={organization} />
+        </>
+      ) : null}
+      {scope.kind === 'instance' &&
+      clients.state === 'ready' &&
+      clients.value.clients.length > 0 ? (
+        <ServiceClients clients={clients.value.clients} reload={reload} />
+      ) : null}
+      <Confirm
+        {...removeConnector.props}
+        title="Remove a Connector"
+        question={`Remove ${removeConnector.asked ? serviceName(removeConnector.asked) : ''}? Your agents lose its tools for every account on it.`}
       />
-      <TextInput
-        label="Address"
-        hint="The server's MCP address, starting with https://."
-        type="url"
-        value={url}
-        onChange={(e) => setUrl(e.target.value)}
-        required
-        {...submitOnEnter(add)}
+      <Confirm
+        {...removeAccount.props}
+        title="Remove an account"
+        question={`Remove the account “${removeAccount.asked?.account.label ?? ''}”? Your agents lose its tools.`}
       />
-      <Failure>{failure}</Failure>
-      <Row>
-        <Button variant="primary" disabled={!ready} onClick={add}>
-          Add the Connector
-        </Button>
-      </Row>
+      {window ? (
+        <ConnectorWindow
+          window={window}
+          entry={entryOf(window.connector)}
+          service={serviceName(window.connector)}
+          account={account}
+          organization={organization}
+          onClose={() => setWindow(null)}
+          onDone={async (next) => {
+            setWindow(next)
+            await reload()
+          }}
+          onSignIn={(connector, a) => void signIn(connector, a)}
+        />
+      ) : null}
     </Stack>
   )
 }
 
+const loading = (scope: Scope) =>
+  scope.kind === 'person'
+    ? 'Loading your Connectors'
+    : scope.kind === 'organization'
+      ? `Loading the Connectors of ${scope.name}`
+      : 'Loading the Connectors of this Wica'
+
+/** A service's mark: its initial on its colour. */
+function ServiceLogo(props: { readonly name: string; readonly color?: string | undefined }) {
+  return (
+    <View
+      aria-hidden
+      style={[
+        styles.logo,
+        props.color ? { backgroundColor: props.color, borderColor: props.color } : null,
+      ]}
+    >
+      <WebText style={[styles.initial, props.color ? styles.initialOnColor : null]}>
+        {props.name.slice(0, 1).toUpperCase()}
+      </WebText>
+    </View>
+  )
+}
+
+function ConnectorCard(props: {
+  readonly connector: ConnectorView
+  readonly entry: CatalogEntryView | undefined
+  readonly from: string | null
+  readonly manage: boolean
+  readonly busy: boolean
+  readonly menu: ReactNode
+  readonly onSignIn: (account: ConnectorAccountView) => void
+  readonly onKey: (account: ConnectorAccountView) => void
+  readonly onRename: (account: ConnectorAccountView) => void
+  readonly onRemove: (account: ConnectorAccountView) => void
+  readonly onAddAccount: () => void
+}) {
+  const { connector, entry } = props
+  const name = entry?.name ?? connector.name
+  return (
+    <WebView role="group" aria-label={name} style={styles.card}>
+      <Row gap={space[2]}>
+        <ServiceLogo name={name} color={entry?.logo.color} />
+        <WebText style={text.cue}>{name}</WebText>
+        {props.from ? <Aside>{props.from}</Aside> : null}
+        <Spacer />
+        {props.menu}
+      </Row>
+      {entry === undefined ? <Aside>{connector.url}</Aside> : null}
+      {connector.accounts.map((account) => (
+        <View key={account.id} style={styles.account}>
+          <WebText style={text.body}>{account.label}</WebText>
+          <Badge status={account.status === 'ready' ? 'admitted' : 'pending'}>
+            {account.status === 'ready' ? 'Ready' : 'Needs sign-in'}
+          </Badge>
+          <Spacer />
+          {props.manage ? (
+            <Row gap={space[1]}>
+              {account.status === 'sign-in' ? (
+                <Button
+                  variant="primary"
+                  disabled={props.busy}
+                  onClick={() => props.onSignIn(account)}
+                >
+                  Sign in
+                </Button>
+              ) : null}
+              {entry === undefined ? (
+                <Button variant="quiet" onClick={() => props.onKey(account)}>
+                  Use a key
+                </Button>
+              ) : null}
+              <Button variant="quiet" onClick={() => props.onRename(account)}>
+                Rename
+              </Button>
+              <Button variant="quiet" onClick={() => props.onRemove(account)}>
+                Remove
+              </Button>
+            </Row>
+          ) : null}
+        </View>
+      ))}
+      {props.manage ? (
+        <Row>
+          <Button variant="quiet" onClick={props.onAddAccount}>
+            Add another account
+          </Button>
+        </Row>
+      ) : null}
+    </WebView>
+  )
+}
+
+/** A window of a Connector: a new account, a key, a new label, its address, who uses it. */
+type Window =
+  | { readonly kind: 'account'; readonly connector: ConnectorView }
+  | {
+      readonly kind: 'key' | 'rename'
+      readonly connector: ConnectorView
+      readonly account: ConnectorAccountView
+    }
+  | { readonly kind: 'address' | 'share'; readonly connector: ConnectorView }
+
+function ConnectorWindow(props: {
+  readonly window: Window
+  readonly entry: CatalogEntryView | undefined
+  readonly service: string
+  readonly account: AccountView
+  readonly organization: string | undefined
+  readonly onClose: () => void
+  readonly onDone: (next: Window | null) => Promise<void>
+  readonly onSignIn: (connector: ConnectorView, account: ConnectorAccountView) => void
+}) {
+  const client = useWicaClient()
+  const { window, service } = props
+  const { connector } = window
+  const changes = useChanges(undefined, props.organization)
+  const [value, setValue] = useState(
+    window.kind === 'rename'
+      ? window.account.label
+      : window.kind === 'address'
+        ? connector.url
+        : '',
+  )
+  const [visibility, setVisibility] = useState(
+    connector.visibility.level === 'organization' ? connector.visibility.organizationId : '',
+  )
+  const nameFailure = (failure: { _tag: string }) =>
+    failure._tag === 'NameTaken'
+      ? taken(value.trim())
+      : failure._tag === 'InvalidRequest'
+        ? WRONG_NAME
+        : null
+
+  const save = async () => {
+    if (changes.busy) return
+    const trimmed = value.trim()
+    switch (window.kind) {
+      case 'account': {
+        if (!NAME.test(trimmed)) return changes.setFailure(WRONG_NAME)
+        const added = await changes.run(
+          () => client.addConnectorAccount(connector.id, { label: trimmed }),
+          nameFailure,
+        )
+        if (added === null) return
+        await props.onDone(null)
+        const created = added.accounts.find((a) => a.label === trimmed)
+        if (created && created.status === 'sign-in') props.onSignIn(added, created)
+        return
+      }
+      case 'rename': {
+        if (!NAME.test(trimmed)) return changes.setFailure(WRONG_NAME)
+        const renamed = await changes.run(
+          () => client.updateConnectorAccount(connector.id, window.account.id, { label: trimmed }),
+          nameFailure,
+        )
+        if (renamed !== null) await props.onDone(null)
+        return
+      }
+      case 'key': {
+        if (!trimmed) return changes.setFailure('Paste a key before you save.')
+        const saved = await changes.run(() =>
+          client.setConnectorKey(connector.id, window.account.id, { value: trimmed }),
+        )
+        if (saved !== null) await props.onDone(null)
+        return
+      }
+      case 'address': {
+        const moved = await changes.run(
+          () => client.updateConnector(connector.id, { url: trimmed }),
+          (failure) =>
+            failure._tag === 'InvalidRequest'
+              ? 'Wica cannot connect to this address. Use a public address that starts with https://.'
+              : null,
+        )
+        if (moved !== null) await props.onDone(null)
+        return
+      }
+      case 'share': {
+        const next: VisibilityView =
+          visibility === ''
+            ? { level: 'private' }
+            : { level: 'organization', organizationId: visibility }
+        const shared = await changes.run(() =>
+          client.updateConnector(connector.id, { visibility: next }),
+        )
+        if (shared !== null) await props.onDone(null)
+      }
+    }
+  }
+
+  const title =
+    window.kind === 'account'
+      ? `Add an account to ${service}`
+      : window.kind === 'key'
+        ? `Paste a key for ${service}`
+        : window.kind === 'rename'
+          ? `Rename “${window.account.label}”`
+          : window.kind === 'address'
+            ? `Change the address of ${service}`
+            : 'Who can use it'
+  const field =
+    window.kind === 'account' || window.kind === 'rename' ? (
+      <TextInput
+        label="Label"
+        hint="A short name for this account, such as work or personal. Lowercase letters, digits and dashes, 32 at most."
+        value={value}
+        maxLength={32}
+        onChange={(e) => setValue(e.target.value)}
+        {...submitOnEnter(() => void save())}
+      />
+    ) : window.kind === 'key' ? (
+      <>
+        <SecretField
+          label="Key"
+          hint={`Create a token on ${service}'s site, then paste it here. Wica sends it only to ${service} and never shows it again.`}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          {...submitOnEnter(() => void save())}
+        />
+        {props.entry ? (
+          <OutLink href={props.entry.documentation} newTab>
+            How to create a token
+          </OutLink>
+        ) : null}
+      </>
+    ) : window.kind === 'address' ? (
+      <TextInput
+        label="Address"
+        type="url"
+        hint="The server's address, starting with https://."
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        {...submitOnEnter(() => void save())}
+      />
+    ) : (
+      <Choice
+        label="Who can use it"
+        labelHidden
+        options={[
+          { value: '', label: 'Only you' },
+          ...props.account.organizations
+            .filter((o) => manages(o.role))
+            .map((o) => ({ value: o.id, label: `Members of ${o.name}` })),
+        ]}
+        value={visibility}
+        onChange={setVisibility}
+      />
+    )
+  const button =
+    window.kind === 'account' ? 'Add and sign in' : window.kind === 'share' ? 'Save' : 'Save'
+  return (
+    <Dialog open onClose={props.onClose} title={title} closeLabel="Cancel">
+      <View style={styles.window}>
+        {field}
+        <Failure>{changes.failure}</Failure>
+        <Row>
+          <Button variant="primary" disabled={changes.busy} onClick={() => void save()}>
+            {button}
+          </Button>
+        </Row>
+      </View>
+    </Dialog>
+  )
+}
+
+/** A server added by its address, folded until the person opens it. */
+function ByAddress(props: {
+  readonly scope: Scope
+  readonly reload: () => Promise<void>
+  readonly organization: string | undefined
+}) {
+  const client = useWicaClient()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [url, setUrl] = useState('')
+  const changes = useChanges(props.reload, props.organization)
+  const add = async () => {
+    if (changes.busy) return
+    if (!NAME.test(name.trim())) return changes.setFailure(WRONG_NAME)
+    const added = await changes.run(
+      () =>
+        client.addConnector({
+          name: name.trim(),
+          url: url.trim(),
+          ...(props.scope.kind === 'person' ? {} : { owner: ownerOf(props.scope) }),
+        }),
+      (failure) =>
+        failure._tag === 'NameTaken'
+          ? taken(name.trim())
+          : failure._tag === 'InvalidRequest'
+            ? 'Wica cannot connect to this address. Use a public address that starts with https://.'
+            : null,
+    )
+    if (added === null) return
+    setName('')
+    setUrl('')
+  }
+  if (!open)
+    return (
+      <Row>
+        <Button variant="quiet" onClick={() => setOpen(true)}>
+          Add a server by its address
+        </Button>
+      </Row>
+    )
+  return (
+    <Panel label="Add a server by its address">
+      <Heading level={3}>Add a server by its address</Heading>
+      <TextInput
+        label="Name"
+        hint="Lowercase letters, digits and dashes, such as notes. Your agents see its tools under this name."
+        value={name}
+        maxLength={32}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <TextInput
+        label="Address"
+        type="url"
+        hint="The server's address, starting with https://."
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        {...submitOnEnter(() => void add())}
+      />
+      <Failure>{changes.failure}</Failure>
+      <Row gap={space[2]}>
+        <Button variant="primary" disabled={changes.busy} onClick={() => void add()}>
+          Add
+        </Button>
+        <Button variant="quiet" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </Row>
+    </Panel>
+  )
+}
+
+/**
+ * The services whose sign-in needs a client registered with them (ADR 0024): an administrator
+ * registers Wica with the service, then gives the client here. Until then they show "Coming soon".
+ */
+function ServiceClients(props: {
+  readonly clients: readonly {
+    service: string
+    name: string
+    configured: boolean
+    redirectUrl: string
+    registration: string
+  }[]
+  readonly reload: () => Promise<void>
+}) {
+  return (
+    <>
+      <Heading level={3}>Services that need a client</Heading>
+      <P>
+        These services let people sign in only through an application registered with them. Register
+        this Wica on the service's page with the return address shown, then give the client it
+        issued.
+      </P>
+      {props.clients.map((service) => (
+        <ServiceClient key={service.service} service={service} reload={props.reload} />
+      ))}
+    </>
+  )
+}
+
+function ServiceClient(props: {
+  readonly service: {
+    service: string
+    name: string
+    configured: boolean
+    redirectUrl: string
+    registration: string
+  }
+  readonly reload: () => Promise<void>
+}) {
+  const client = useWicaClient()
+  const { service } = props
+  const changes = useChanges(props.reload)
+  const [clientId, setClientId] = useState('')
+  const [secret, setSecret] = useState('')
+  const remove = useConfirm(() => client.removeConnectorClient(service.service), props.reload)
+  const save = async () => {
+    if (changes.busy || !clientId.trim() || !secret.trim()) return
+    const saved = await changes.run(() =>
+      client.setConnectorClient(service.service, {
+        clientId: clientId.trim(),
+        clientSecret: secret.trim(),
+      }),
+    )
+    if (saved === null) return
+    setClientId('')
+    setSecret('')
+  }
+  return (
+    <WebView role="group" aria-label={service.name} style={styles.card}>
+      <Row gap={space[2]}>
+        <WebText style={text.cue}>{service.name}</WebText>
+        <Badge status={service.configured ? 'admitted' : 'pending'}>
+          {service.configured ? 'Client given' : 'No client yet'}
+        </Badge>
+        <Spacer />
+        {service.configured ? (
+          <Button variant="quiet" onClick={() => remove.ask(service.service)}>
+            Remove
+          </Button>
+        ) : null}
+      </Row>
+      <Aside>Return address: {service.redirectUrl}</Aside>
+      <OutLink href={service.registration} newTab>
+        Register this Wica with {service.name}
+      </OutLink>
+      <TextInput label="Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+      <SecretField
+        label="Client secret"
+        value={secret}
+        onChange={(e) => setSecret(e.target.value)}
+        {...submitOnEnter(() => void save())}
+      />
+      <Failure>{changes.failure}</Failure>
+      <Row>
+        <Button
+          disabled={changes.busy || !clientId.trim() || !secret.trim()}
+          onClick={() => void save()}
+        >
+          {service.configured ? 'Replace the client' : 'Save the client'}
+        </Button>
+      </Row>
+      <Confirm
+        {...remove.props}
+        title="Remove a client"
+        question={`Remove the client of ${service.name}? Nobody can connect ${service.name} until you give another one.`}
+      />
+    </WebView>
+  )
+}
+
 const styles = StyleSheet.create({
-  keyForm: { flexBasis: '100%', gap: space[3] },
-  account: { flexBasis: '100%', gap: space[1] },
+  card: {
+    gap: space[2],
+    padding: space[4],
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  account: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space[2],
+    paddingVertical: space[2],
+    borderTopWidth: 1,
+    borderColor: color.line,
+  },
+  catalog: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
+  entry: {
+    flexGrow: 1,
+    flexBasis: 220,
+    gap: space[2],
+    padding: space[4],
+    borderWidth: 1,
+    borderColor: color.line,
+  },
+  logo: {
+    width: 28,
+    height: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    borderRadius: 3,
+  },
+  initial: { ...text.cue, fontSize: 14 },
+  initialOnColor: { color: '#ffffff' },
+  window: { gap: space[4], minWidth: 280, maxWidth: 560 },
 })

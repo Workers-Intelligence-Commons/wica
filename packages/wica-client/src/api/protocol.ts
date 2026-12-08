@@ -54,6 +54,7 @@ export const API_PREFIX = '/api'
  * - `UnknownPerson` (404): no account on this Wica signs in with this email address;
  * - `AmbiguousEmail` (409): several accounts sign in with this email address, so the person is
  *   picked by name instead;
+ * - `LastIdentity` (409): the way to sign in is the person's only one, which they keep;
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -94,6 +95,7 @@ export type ApiErrorTag =
   | 'SignInAgain'
   | 'UnknownPerson'
   | 'AmbiguousEmail'
+  | 'LastIdentity'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -134,6 +136,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   SignInAgain: 403,
   UnknownPerson: 404,
   AmbiguousEmail: 409,
+  LastIdentity: 409,
   StorageUnavailable: 503,
 }
 
@@ -578,6 +581,29 @@ export type SignInMethodView = {
 export type SignInMethods = {
   readonly mode: 'single-person' | 'sign-in'
   readonly methods: readonly SignInMethodView[]
+}
+
+/**
+ * A way the person signs in: the sign-in method that vouches for them, and who they are for it,
+ * such as their email address or their account at the company.
+ */
+export type IdentityView = { readonly provider: string; readonly subject: string }
+
+/** A machine Wica reaches at its address, such as one that runs in the cloud (ADR 0012). */
+export type MachineEndpointView = {
+  readonly id: string
+  readonly name: string
+  readonly url: string
+  readonly online: boolean
+  /** An ISO 8601 date. */
+  readonly createdAt: string
+}
+
+/** A program the person's machines start to give their agents more tools. */
+export type LocalServerView = {
+  readonly name: string
+  readonly command: string
+  readonly args: readonly string[]
 }
 
 /** A machine paired with the person (ADR 0012). */
@@ -1121,6 +1147,12 @@ export const apiPaths = {
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
   signInMethods: () => '/auth/methods',
+  /** The ways the person signs in, and one of them, which removing unlinks. */
+  identities: () => '/auth/identities',
+  identity: (provider: string, subject: string) =>
+    `/auth/identities/${segment(provider)}/${segment(subject)}`,
+  /** Asks that the browser's next sign-in with the method adds its way to the person. */
+  link: (methodId: string) => `/auth/link/${segment(methodId)}`,
   signInMethod: (methodId: string, path: string) => `/auth/methods/${segment(methodId)}/${path}`,
   oauthRequest: (requestId: string) => `/oauth/requests/${segment(requestId)}`,
   machines: () => '/machines',
@@ -1128,6 +1160,12 @@ export const apiPaths = {
   /** Shares a machine with an organization of its person or with the instance, or with nobody. */
   machineVisibility: (machineId: string) => `/machines/${segment(machineId)}/visibility`,
   approvePairing: () => '/machines/pairings/approve',
+  /** The machines Wica reaches at their address. */
+  machineEndpoints: () => '/machines/endpoints',
+  machineEndpoint: (endpointId: string) => `/machines/endpoints/${segment(endpointId)}`,
+  /** The programs the person's machines start. */
+  localServers: () => '/machines/local-servers',
+  localServer: (name: string) => `/machines/local-servers/${segment(name)}`,
   stream: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}`,
   socket: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}/socket`,
 }

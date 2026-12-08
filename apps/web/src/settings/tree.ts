@@ -1,0 +1,156 @@
+// The tree of the settings (ADR 0026): the person's own sections, then one group per
+// organization, filtered by their role in it, then this Wica for its administrators.
+
+import type { AccountView, RoleName } from '@workers-intelligence-commons/wica-client'
+import type { OrganizationSection, SettingsPlace, WicaSection, YourSection } from '../navigation.ts'
+
+export const YOUR_TITLES: Record<YourSection, string> = {
+  profile: 'Profile',
+  'sign-in': 'Sign-in',
+  models: 'Models',
+  connectors: 'Connectors',
+  skills: 'Skills',
+  machines: 'Machines',
+  notifications: 'Notifications',
+  'tool-approvals': 'Tool approvals',
+  'api-keys': 'API keys',
+  data: 'Your data',
+  commons: 'Give to the commons',
+}
+
+export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
+  members: 'Members',
+  connectors: 'Connectors',
+  skills: 'Skills',
+  models: 'Models',
+  'usage-limits': 'Usage limits',
+}
+
+export const WICA_TITLES: Record<WicaSection, string> = {
+  accounts: 'Accounts',
+  organizations: 'Organizations',
+  models: 'Models',
+  connectors: 'Connectors',
+  skills: 'Skills',
+  'usage-limits': 'Usage limits',
+}
+
+export const ROLE_TITLES: Record<RoleName, string> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  member: 'Member',
+  viewer: 'Viewer',
+}
+
+/** The sections of an organization each role sees. */
+const ROLE_SECTIONS: Record<RoleName, readonly OrganizationSection[]> = {
+  viewer: ['members'],
+  member: ['members', 'connectors', 'skills'],
+  admin: ['members', 'connectors', 'skills', 'models', 'usage-limits'],
+  owner: ['members', 'connectors', 'skills', 'models', 'usage-limits'],
+}
+
+/** Whether a role manages the organization: changes its members, Connectors, skills and limits. */
+export const manages = (role: RoleName) => role === 'owner' || role === 'admin'
+
+export type SettingsGroup = {
+  /** `null` for the person's own group when it is the only one. */
+  readonly heading: string | null
+  /** The person's role, beside an organization's heading. */
+  readonly role: string | null
+  readonly sections: readonly { readonly place: SettingsPlace; readonly title: string }[]
+}
+
+/** What decides the tree besides the account. */
+export type SettingsContext = {
+  readonly account: AccountView
+  /** Wica runs for one person without sign-in (ADR 0003). */
+  readonly singlePerson: boolean
+  /** This is the official Wica, where people give to the commons (ADR 0015). */
+  readonly official: boolean
+  /**
+   * An organization an administrator of this Wica opened without belonging to it, which they
+   * manage as its owner would.
+   */
+  readonly opened?: { readonly id: string; readonly name: string } | undefined
+}
+
+/**
+ * What the person may do in an organization: their role in it, or an owner's for an administrator
+ * of this Wica, who manages every organization as its owner would.
+ */
+export function roleIn(context: SettingsContext, organizationId: string): RoleName | null {
+  if (context.account.administrator) return 'owner'
+  return context.account.organizations.find((o) => o.id === organizationId)?.role ?? null
+}
+
+/** The groups of the column, in order, each with the sections the person sees. */
+export function settingsTree(context: SettingsContext): SettingsGroup[] {
+  const { account } = context
+  const yours = (Object.keys(YOUR_TITLES) as YourSection[]).filter(
+    (section) =>
+      (section !== 'sign-in' || !context.singlePerson) &&
+      (section !== 'commons' || context.official),
+  )
+  const organizations = [
+    ...account.organizations.map((o) => ({ ...o, label: ROLE_TITLES[o.role] as string | null })),
+    ...(context.opened &&
+    account.administrator &&
+    !account.organizations.some((o) => o.id === context.opened?.id)
+      ? [{ ...context.opened, role: 'owner' as const, label: null }]
+      : []),
+  ]
+  const groups: SettingsGroup[] = [
+    {
+      heading: organizations.length === 0 && !account.administrator ? null : 'You',
+      role: null,
+      sections: yours.map((section) => ({
+        place: { group: 'you', section },
+        title: YOUR_TITLES[section],
+      })),
+    },
+    ...organizations.map((organization): SettingsGroup => ({
+      heading: organization.name,
+      role: organization.label,
+      sections: ROLE_SECTIONS[account.administrator ? 'owner' : organization.role].map(
+        (section) => ({
+          place: { group: 'organization', organizationId: organization.id, section },
+          title: ORGANIZATION_TITLES[section],
+        }),
+      ),
+    })),
+  ]
+  if (account.administrator)
+    groups.push({
+      heading: 'This Wica',
+      role: null,
+      sections: (Object.keys(WICA_TITLES) as WicaSection[]).map((section) => ({
+        place: { group: 'wica', section },
+        title: WICA_TITLES[section],
+      })),
+    })
+  return groups
+}
+
+/** Whether the person sees this section: an address they may not open shows no section. */
+export function sees(context: SettingsContext, place: SettingsPlace): boolean {
+  return settingsTree(context).some((group) =>
+    group.sections.some((s) => JSON.stringify(s.place) === JSON.stringify(place)),
+  )
+}
+
+/** The title of a section, as its heading and the column show it. */
+export function titleOf(place: SettingsPlace): string {
+  switch (place.group) {
+    case 'you':
+      return YOUR_TITLES[place.section]
+    case 'organization':
+      return ORGANIZATION_TITLES[place.section]
+    case 'wica':
+      return WICA_TITLES[place.section]
+  }
+}
+
+/** A date as the settings show it, such as "3 December 2026". */
+export const dateText = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })

@@ -12,48 +12,17 @@ import type {
   NewConnectorBody,
   Result,
 } from '@workers-intelligence-commons/wica-client'
-import { useCallback, useEffect, useState } from 'react'
 import { type ActionState, useAction } from './action.ts'
 import { useWicaClient } from './context.ts'
-
-export type Loaded<A> =
-  | { readonly state: 'loading' }
-  | { readonly state: 'ready'; readonly value: A }
-  | { readonly state: 'failed'; readonly failure: ClientFailure }
-
-/** What `read` answers, read when the hook mounts and again at each `reload`. */
-function useLoaded<A>(
-  read: () => Promise<Result<A, ClientFailure>>,
-): [Loaded<A>, () => Promise<void>] {
-  const [loaded, setLoaded] = useState<Loaded<A>>({ state: 'loading' })
-  const reload = useCallback(async () => {
-    const result = await read()
-    setLoaded(
-      result.ok
-        ? { state: 'ready', value: result.value }
-        : { state: 'failed', failure: result.failure },
-    )
-  }, [read])
-  useEffect(() => {
-    void reload()
-  }, [reload])
-  return [loaded, reload]
-}
+import { type Resource, useResource } from './resource.ts'
 
 /** The known servers a person connects with a sign-in and no address. */
-export function useConnectorCatalog(): Loaded<readonly CatalogEntryView[]> {
-  const client = useWicaClient()
-  const read = useCallback(async () => {
-    const result = await client.connectorCatalog()
-    return result.ok ? { ...result, value: result.value.entries } : result
-  }, [client])
-  return useLoaded(read)[0]
-}
+export const useConnectorCatalog = (): Resource<{ entries: CatalogEntryView[] }> =>
+  useResource((client) => client.connectorCatalog())
 
 export type ConnectorsState = {
   /** The Connectors the person may use or manage, with their accounts. */
-  readonly connectors: Loaded<readonly ConnectorView[]>
-  readonly reload: () => Promise<void>
+  readonly connectors: Resource<{ connectors: ConnectorView[] }>
   readonly add: ActionState<ConnectorView, [body: NewConnectorBody]>
   readonly update: ActionState<ConnectorView, [connectorId: string, body: ConnectorPatchBody]>
   readonly remove: ActionState<void, [connectorId: string]>
@@ -79,11 +48,8 @@ export type ConnectorsState = {
 /** The person's Connectors, and the actions on them, each followed by a new reading. */
 export function useConnectors(): ConnectorsState {
   const client = useWicaClient()
-  const read = useCallback(async () => {
-    const result = await client.connectors()
-    return result.ok ? { ...result, value: result.value.connectors } : result
-  }, [client])
-  const [connectors, reload] = useLoaded(read)
+  const connectors = useResource((c) => c.connectors())
+  const { reload } = connectors
   /** The action, with a new reading of the Connectors once it answered. */
   const reloading =
     <A, Args extends unknown[]>(action: (...args: Args) => Promise<Result<A, ClientFailure>>) =>
@@ -94,7 +60,6 @@ export function useConnectors(): ConnectorsState {
     }
   return {
     connectors,
-    reload,
     add: useAction(reloading(client.addConnector)),
     update: useAction(reloading(client.updateConnector)),
     remove: useAction(reloading(client.removeConnector)),

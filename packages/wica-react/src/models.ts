@@ -8,43 +8,17 @@ import type {
   ModelSignInEvent,
   ModelSignInPrompt,
   ModelsView,
-  Result,
 } from '@workers-intelligence-commons/wica-client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useWicaClient } from './context.ts'
+import { type Resource, useResource } from './resource.ts'
 
-export type Loaded<A> = {
-  /** The last answer, `null` until the first one arrives. */
-  readonly value: A | null
-  /** The failure of the last load, `null` when it succeeded. */
-  readonly failure: ClientFailure | null
-  /** Loads again, as after a change. */
-  readonly reload: () => void
-}
-
-/** A read of the client, loaded when `key` changes and again on `reload`. */
-function useLoaded<A>(load: () => Promise<Result<A, ClientFailure>>, key: string): Loaded<A> {
-  const [value, setValue] = useState<A | null>(null)
-  const [failure, setFailure] = useState<ClientFailure | null>(null)
-  const [round, setRound] = useState(0)
-  const latest = useRef(load)
-  latest.current = load
-  useEffect(() => {
-    let current = true
-    void latest.current().then((result) => {
-      if (!current) return
-      if (result.ok) {
-        setValue(result.value)
-        setFailure(null)
-      } else setFailure(result.failure)
-    })
-    return () => {
-      current = false
-    }
-  }, [key, round])
-  const reload = useCallback(() => setRound((n) => n + 1), [])
-  return { value, failure, reload }
-}
+/**
+ * The models the composer offers: those the person's access reaches, or with `organizationId` the
+ * access of the organization the agent spends for, then the instance's, then the Test provider's.
+ */
+export const useModels = (organizationId?: string): Resource<ModelsView> =>
+  useResource((client) => client.models(organizationId), organizationId ?? '')
 
 const ownerKey = (owner: ModelAccessOwner | undefined) =>
   owner === undefined || owner.kind === 'person'
@@ -53,20 +27,9 @@ const ownerKey = (owner: ModelAccessOwner | undefined) =>
       ? `organization:${owner.id}`
       : 'instance'
 
-/**
- * The models the composer offers: those the person's access reaches, or with `organizationId` the
- * access of the organization the agent spends for, then the instance's, then the Test provider's.
- */
-export function useModels(organizationId?: string): Loaded<ModelsView> {
-  const client = useWicaClient()
-  return useLoaded(() => client.models(organizationId), `${client.url}|${organizationId ?? ''}`)
-}
-
 /** The providers at one level of access, the person's by default, with the notice to show. */
-export function useModelAccess(owner?: ModelAccessOwner): Loaded<ModelAccessView> {
-  const client = useWicaClient()
-  return useLoaded(() => client.modelAccess(owner), `${client.url}|${ownerKey(owner)}`)
-}
+export const useModelAccess = (owner?: ModelAccessOwner): Resource<ModelAccessView> =>
+  useResource((client) => client.modelAccess(owner), ownerKey(owner))
 
 export type ModelSignInState = {
   /** `running` from the start until `done` or `failed`. */

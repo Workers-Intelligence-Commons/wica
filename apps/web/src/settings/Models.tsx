@@ -1,0 +1,508 @@
+// Access to models at one level (ADR 0022): the person's own, an organization's, or this Wica's.
+// Each provider connects with an API key or a sign-in, and the notice about the provider's terms
+// shows wherever someone connects one.
+
+import type {
+  ModelAccessOwner,
+  ModelSignInEvent,
+  ProviderAccessView,
+} from '@workers-intelligence-commons/wica-client'
+import {
+  useModelAccess,
+  useModelSignIn,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
+import {
+  Button,
+  Dialog,
+  Notice,
+  SecretField,
+  Status,
+  TextInput,
+} from '@workers-intelligence-commons/components'
+import { useEffect, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
+import { describe } from '../failures.ts'
+import { OutLink } from '../Link.tsx'
+import {
+  Aside,
+  Empty,
+  Failure,
+  OptionButton,
+  P,
+  Row,
+  RowItem,
+  Rows,
+  Spacer,
+  Stack,
+  submitOnEnter,
+} from '../ui/kit.tsx'
+import { color, space, text } from '../ui/theme.ts'
+import { WebText, WebView } from '../ui/web.ts'
+import { Confirm, Description, Loaded, type Scope, useChanges, useConfirm } from './frame.tsx'
+import { dateText } from './tree.ts'
+
+const accessOwner = (scope: Scope): ModelAccessOwner =>
+  scope.kind === 'organization' ? { kind: 'organization', id: scope.id } : scope
+
+function description(scope: Scope): string {
+  switch (scope.kind) {
+    case 'person':
+      return "Connect the providers whose models you want to use. Your own conversations and agents use your access first, then the access this Wica gives everyone. An agent that works for an organization uses that organization's access."
+    case 'organization':
+      return `Access to models that ${scope.name} pays for. Agents that work for ${scope.name} use it, and so do its members when they start a conversation for ${scope.name}.`
+    case 'instance':
+      return "Access to models that everyone on this Wica can use, after their own access and their organization's."
+  }
+}
+
+/** The state a provider's row says. */
+function stateText(provider: ProviderAccessView): string | null {
+  const { connection } = provider
+  if (connection === null) return null
+  if (connection.kind === 'always')
+    return 'Always on. It answers with replies written in advance, so you can try Wica for free.'
+  if (connection.kind === 'key')
+    return `Connected with an API key on ${dateText(connection.since)}.`
+  return provider.signIn?.subscription
+    ? `Subscription connected on ${dateText(connection.since)}.`
+    : `Signed in on ${dateText(connection.since)}.`
+}
+
+export function Models(props: { readonly scope: Scope }) {
+  const client = useWicaClient()
+  const owner = accessOwner(props.scope)
+  const access = useModelAccess(owner)
+  const organization = props.scope.kind === 'organization' ? props.scope.name : undefined
+  const [search, setSearch] = useState('')
+  const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
+  const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)
+  const disconnect = useConfirm(
+    (provider: ProviderAccessView) => client.disconnectModel(provider.id, owner),
+    access.reload,
+    organization,
+  )
+  return (
+    <Stack>
+      <Description>{description(props.scope)}</Description>
+      <Loaded
+        resource={access}
+        label={loading(props.scope)}
+        {...(organization ? { organization } : {})}
+      >
+        {({ notice, providers }) => {
+          const wanted = search.trim().toLowerCase()
+          const shown = providers
+            .filter((p) => wanted === '' || p.name.toLowerCase().includes(wanted))
+            .toSorted((a, b) => Number(b.connection !== null) - Number(a.connection !== null))
+          return (
+            <>
+              <Notice title="Before you connect">{notice}</Notice>
+              <TextInput
+                label="Find a provider"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {shown.length === 0 ? (
+                <Empty>No provider matches “{search.trim()}”.</Empty>
+              ) : (
+                <Rows>
+                  {shown.map((provider) => (
+                    <RowItem key={provider.id}>
+                      <ProviderLogo name={provider.name} />
+                      <View style={styles.provider}>
+                        <WebText style={text.cue}>{provider.name}</WebText>
+                        {stateText(provider) ? <Aside>{stateText(provider)}</Aside> : null}
+                      </View>
+                      <Spacer />
+                      <ProviderButtons
+                        provider={provider}
+                        onKey={() => setKeyFor(provider)}
+                        onSignIn={() => setSignInTo(provider)}
+                        onDisconnect={() => disconnect.ask(provider)}
+                      />
+                    </RowItem>
+                  ))}
+                </Rows>
+              )}
+              <Confirm
+                {...disconnect.props}
+                title="Disconnect"
+                action="Disconnect"
+                question={`Disconnect ${disconnect.asked?.name ?? ''}? Your conversations and agents stop using it, unless this Wica or an organization gives access to it.`}
+              />
+              {keyFor ? (
+                <KeyWindow
+                  provider={keyFor}
+                  notice={notice}
+                  owner={owner}
+                  onClose={() => setKeyFor(null)}
+                  onConnected={() => {
+                    setKeyFor(null)
+                    void access.reload()
+                  }}
+                />
+              ) : null}
+              {signInTo ? (
+                <SignInWindow
+                  provider={signInTo}
+                  notice={notice}
+                  owner={owner}
+                  onClose={() => {
+                    setSignInTo(null)
+                    void access.reload()
+                  }}
+                />
+              ) : null}
+            </>
+          )
+        }}
+      </Loaded>
+    </Stack>
+  )
+}
+
+const loading = (scope: Scope) =>
+  scope.kind === 'person'
+    ? 'Loading your models'
+    : scope.kind === 'organization'
+      ? `Loading the models of ${scope.name}`
+      : 'Loading the models of this Wica'
+
+/** A provider's mark: its initial, in a square. */
+function ProviderLogo(props: { readonly name: string }) {
+  return (
+    <View style={styles.logo} aria-hidden>
+      <WebText style={styles.initial}>{props.name.slice(0, 1).toUpperCase()}</WebText>
+    </View>
+  )
+}
+
+function ProviderButtons(props: {
+  readonly provider: ProviderAccessView
+  readonly onKey: () => void
+  readonly onSignIn: () => void
+  readonly onDisconnect: () => void
+}) {
+  const { provider } = props
+  const { connection } = provider
+  if (connection?.kind === 'always') return null
+  if (connection?.kind === 'key')
+    return (
+      <Row gap={space[1]}>
+        <Button variant="quiet" onClick={props.onKey}>
+          Replace the key
+        </Button>
+        <Button variant="quiet" onClick={props.onDisconnect}>
+          Disconnect
+        </Button>
+      </Row>
+    )
+  if (connection?.kind === 'sign-in')
+    return (
+      <Button variant="quiet" onClick={props.onDisconnect}>
+        Disconnect
+      </Button>
+    )
+  return (
+    <Row gap={space[1]}>
+      {provider.apiKey ? <Button onClick={props.onKey}>Add an API key</Button> : null}
+      {provider.signIn ? (
+        <Button onClick={props.onSignIn}>
+          {provider.signIn.subscription ? 'Connect a subscription' : 'Sign in'}
+        </Button>
+      ) : null}
+    </Row>
+  )
+}
+
+/** The window that connects a provider with an API key and the values it needs besides. */
+function KeyWindow(props: {
+  readonly provider: ProviderAccessView
+  readonly notice: string
+  readonly owner: ModelAccessOwner
+  readonly onClose: () => void
+  readonly onConnected: () => void
+}) {
+  const client = useWicaClient()
+  const { provider } = props
+  const settings = provider.apiKey?.settings ?? []
+  const [key, setKey] = useState('')
+  const [env, setEnv] = useState<Record<string, string>>({})
+  const changes = useChanges()
+  const refused = `${provider.name} could not be connected. Check the key and try again.`
+  const connect = async () => {
+    if (changes.busy) return
+    if (!key.trim()) {
+      changes.setFailure('Paste a key before you connect.')
+      return
+    }
+    const values = Object.fromEntries(
+      Object.entries(env)
+        .map(([name, value]) => [name, value.trim()] as const)
+        .filter(([, value]) => value !== ''),
+    )
+    const done = await changes.run(
+      () =>
+        client.connectModelKey(
+          provider.id,
+          { key: key.trim(), ...(Object.keys(values).length > 0 ? { env: values } : {}) },
+          props.owner,
+        ),
+      (failure) =>
+        failure._tag === 'KeyRefused' || failure._tag === 'InvalidRequest' ? refused : null,
+    )
+    if (done !== null) props.onConnected()
+  }
+  return (
+    <Dialog open onClose={props.onClose} title={`Add an API key for ${provider.name}`}>
+      <View style={styles.window}>
+        <Notice title="Before you connect">{props.notice}</Notice>
+        <SecretField
+          label="API key"
+          hint={`Create a key on ${provider.name}'s site, then paste it here. Wica never shows it again.`}
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          {...(settings.length === 0 ? submitOnEnter(() => void connect()) : {})}
+        />
+        {settings.map((setting) =>
+          setting.secret ? (
+            <SecretField
+              key={setting.name}
+              label={setting.label}
+              required={setting.required}
+              value={env[setting.name] ?? ''}
+              onChange={(e) => setEnv({ ...env, [setting.name]: e.target.value })}
+            />
+          ) : (
+            <TextInput
+              key={setting.name}
+              label={setting.label}
+              required={setting.required}
+              value={env[setting.name] ?? ''}
+              onChange={(e) => setEnv({ ...env, [setting.name]: e.target.value })}
+            />
+          ),
+        )}
+        <Failure>{changes.failure}</Failure>
+        <Row>
+          <Button variant="primary" disabled={changes.busy} onClick={() => void connect()}>
+            Connect
+          </Button>
+        </Row>
+      </View>
+    </Dialog>
+  )
+}
+
+/** The last event of the kinds given, in the order they came. */
+const lastOf = <T extends ModelSignInEvent['type']>(
+  events: readonly ModelSignInEvent[],
+  ...types: T[]
+) =>
+  events.findLast((event): event is Extract<ModelSignInEvent, { type: T }> =>
+    (types as string[]).includes(event.type),
+  )
+
+/** The window that follows a provider's sign-in step by step; closing it ends the sign-in. */
+function SignInWindow(props: {
+  readonly provider: ProviderAccessView
+  readonly notice: string
+  readonly owner: ModelAccessOwner
+  readonly onClose: () => void
+}) {
+  const { provider } = props
+  const signIn = useModelSignIn(props.owner)
+  const [answer, setAnswer] = useState('')
+  const subscription = provider.signIn?.subscription === true
+  const title = subscription
+    ? `Connect your ${provider.name} subscription`
+    : `Sign in to ${provider.name}`
+  const close = () => {
+    signIn.cancel()
+    props.onClose()
+  }
+  const step = lastOf(signIn.events, 'open', 'device-code')
+  const progress = lastOf(signIn.events, 'progress')
+  const done = lastOf(signIn.events, 'done')
+  const failed = lastOf(signIn.events, 'failed')
+  const send = async (reply: string) => {
+    if (!reply) return
+    await signIn.answer(reply)
+    setAnswer('')
+  }
+  const page = `${provider.name}'s page`
+  // The sign-in starts as the window opens, under the notice about the provider's terms.
+  const { start } = signIn
+  useEffect(() => start(provider.id), [start, provider.id])
+
+  return (
+    <Dialog open onClose={close} title={title} closeLabel="Close">
+      <View style={styles.window}>
+        {signIn.status === 'done' ? null : (
+          <Notice title="Before you connect">{props.notice}</Notice>
+        )}
+        {signIn.status === 'running' ? (
+          <>
+            {step?.type === 'open' ? (
+              <>
+                <P>Sign in on {page}, then come back here.</P>
+                <Row>
+                  <OutLink href={step.url} newTab button="primary">
+                    Open {page}
+                  </OutLink>
+                </Row>
+                {step.instructions ? <Aside>{step.instructions}</Aside> : null}
+              </>
+            ) : null}
+            {step?.type === 'device-code' ? (
+              <>
+                <P>Open {page} and type this code:</P>
+                <WebText selectable style={styles.code}>
+                  {step.code}
+                </WebText>
+                <Row gap={space[2]}>
+                  <Button onClick={() => void navigator.clipboard?.writeText(step.code)}>
+                    Copy the code
+                  </Button>
+                  <OutLink href={step.url} newTab button="primary">
+                    Open {page}
+                  </OutLink>
+                </Row>
+                {step.expiresInSeconds ? (
+                  <Aside>
+                    This code works for {Math.max(1, Math.round(step.expiresInSeconds / 60))}{' '}
+                    minutes.
+                  </Aside>
+                ) : null}
+              </>
+            ) : null}
+            {signIn.events
+              .filter((event) => event.type === 'info')
+              .map((event, i) => (
+                <View key={i} style={styles.info}>
+                  <P>{event.message}</P>
+                  {event.links?.map((link) => (
+                    <OutLink key={link.url} href={link.url} newTab>
+                      {link.label ?? link.url}
+                    </OutLink>
+                  ))}
+                </View>
+              ))}
+            {signIn.prompt === null ? null : signIn.prompt.kind === 'select' ? (
+              <WebView role="group" aria-label={signIn.prompt.message} style={styles.info}>
+                <WebText style={text.cue}>{signIn.prompt.message}</WebText>
+                {signIn.prompt.options.map((option) => (
+                  <OptionButton
+                    key={option.id}
+                    label={option.label}
+                    description={option.description}
+                    onPress={() => void send(option.id)}
+                  />
+                ))}
+              </WebView>
+            ) : (
+              <>
+                {signIn.prompt.kind === 'text' ? (
+                  <TextInput
+                    label={signIn.prompt.message}
+                    placeholder={signIn.prompt.placeholder}
+                    value={answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    {...submitOnEnter(() => void send(answer.trim()))}
+                  />
+                ) : (
+                  <SecretField
+                    label={signIn.prompt.message}
+                    placeholder={signIn.prompt.placeholder}
+                    {...(signIn.prompt.kind === 'code'
+                      ? { hint: `Paste the code ${provider.name} showed you after you signed in.` }
+                      : {})}
+                    value={answer}
+                    onChange={(e) => setAnswer(e.target.value)}
+                    {...submitOnEnter(() => void send(answer.trim()))}
+                  />
+                )}
+                <Row>
+                  <Button variant="primary" onClick={() => void send(answer.trim())}>
+                    Send
+                  </Button>
+                </Row>
+              </>
+            )}
+            {signIn.prompt === null && progress ? (
+              <Status kind="running">{progress.message}</Status>
+            ) : null}
+            {step === undefined && signIn.prompt === null && progress === undefined ? (
+              <Status kind="running">Waiting for {provider.name}</Status>
+            ) : null}
+          </>
+        ) : null}
+        {signIn.status === 'done' && done ? (
+          <>
+            <P>{provider.name} is connected.</P>
+            {done.warning ? (
+              <>
+                <Notice title="About subscriptions">{done.warning}</Notice>
+                <Row>
+                  <Button variant="primary" onClick={props.onClose}>
+                    I understand
+                  </Button>
+                </Row>
+              </>
+            ) : (
+              <Row>
+                <Button variant="primary" onClick={props.onClose}>
+                  Done
+                </Button>
+              </Row>
+            )}
+          </>
+        ) : null}
+        {signIn.status === 'failed' ? (
+          <>
+            <Failure>
+              {failed?.code === 'expired' || signIn.failure?._tag === 'UnknownSignIn'
+                ? 'This sign-in expired or was already used. Start it again.'
+                : failed
+                  ? `The sign-in did not finish: ${failed.reason}`
+                  : signIn.failure
+                    ? `The sign-in did not finish: ${describe(signIn.failure)}`
+                    : null}
+            </Failure>
+            <Row>
+              <Button variant="primary" onClick={() => signIn.start(provider.id)}>
+                Try again
+              </Button>
+            </Row>
+          </>
+        ) : null}
+        {signIn.status === 'running' && signIn.failure ? (
+          <Failure>
+            {signIn.failure._tag === 'UnknownSignIn'
+              ? 'This sign-in expired or was already used. Start it again.'
+              : describe(signIn.failure)}
+          </Failure>
+        ) : null}
+      </View>
+    </Dialog>
+  )
+}
+
+const styles = StyleSheet.create({
+  provider: { flexShrink: 1, flexBasis: 240, flexGrow: 1, gap: space[1] },
+  logo: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: color.lineStrong,
+    borderRadius: 3,
+  },
+  initial: { ...text.cue, fontSize: 15 },
+  window: { gap: space[4], minWidth: 280, maxWidth: 560 },
+  info: { gap: space[2] },
+  code: { ...text.heading, letterSpacing: 4 },
+})

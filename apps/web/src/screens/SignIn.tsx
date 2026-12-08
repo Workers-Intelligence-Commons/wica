@@ -42,6 +42,8 @@ const SIGN_IN_ERRORS: Record<string, string> = {
     'This link no longer works: it was used already, or it expired. Ask for a new one.',
   TOKEN_EXPIRED: 'This link expired. Ask for a new one.',
   EXPIRED_TOKEN: 'This link expired. Ask for a new one.',
+  // The session ended while the person was on a page of the settings.
+  SessionEnded: 'Your session ended. Sign in again to continue.',
 }
 
 export function SignIn(props: { readonly error: string | null; readonly onSignedIn: () => void }) {
@@ -60,7 +62,9 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
       <WicaMark height={56} />
       <Heading>Sign in</Heading>
       {props.error ? (
-        <Notice title="The sign-in failed">{SIGN_IN_ERRORS[props.error] ?? props.error}</Notice>
+        <Notice title={props.error === 'SessionEnded' ? 'Sign in again' : 'The sign-in failed'}>
+          {SIGN_IN_ERRORS[props.error] ?? props.error}
+        </Notice>
       ) : null}
       {failure ? <Failure>{failure}</Failure> : null}
       {methods === null ? (

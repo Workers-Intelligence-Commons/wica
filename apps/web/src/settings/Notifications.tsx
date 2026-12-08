@@ -1,220 +1,303 @@
-// Where Wica notifies the person, and which notifications pass when (ADR 0014): each target
-// takes notifications from an urgency up, and quiet hours hold back all but the urgent ones.
+// Where Wica tells the person that an agent needs them or has news (ADR 0007), which
+// notifications pass to each place, and the quiet hours that hold the rest back.
 
 import type { NotificationSettings, Urgency } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button, Checkbox, TextInput } from '@workers-intelligence-commons/components'
+import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { Button, Switch, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { describe } from '../failures.ts'
-import { Aside, Choice, Empty, Heading, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
-import { color, space, text } from '../ui/theme.ts'
+import {
+  Aside,
+  Choice,
+  Empty,
+  Failure,
+  Heading,
+  P,
+  Row,
+  RowItem,
+  Rows,
+  Spacer,
+  Stack,
+} from '../ui/kit.tsx'
+import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Shown, useLoad } from './load.tsx'
+import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
 
 type Target = NotificationSettings['targets'][number]
+type Channel = Target['channel']
 
-const URGENCIES = (['low', 'normal', 'high'] as const satisfies readonly Urgency[]).map(
-  (urgency) => ({ value: urgency, label: urgency }),
-)
+/** Which notifications pass, by the least urgency that passes. */
+const PASSES: Record<Urgency, string> = {
+  low: 'Everything',
+  normal: 'Normal and urgent',
+  high: 'Urgent only',
+}
 
-const targetLabel = (target: Target) =>
+const placeText = (target: Target) =>
   target.channel === 'email'
-    ? `Email to ${target.address}${target.confirmed === false ? ' (waiting: open the link Wica sent there)' : ''}`
+    ? `Email to ${target.address}`
     : target.channel === 'ntfy'
       ? `ntfy topic ${target.topic} on ${target.server}`
-      : 'Web push to a browser'
+      : 'This browser'
+
+/** What Wica said when the person opened the link sent to an address, from the page's address. */
+function confirmation(search: string): string | null {
+  const query = new URLSearchParams(search)
+  const confirmed = query.get('confirmed')
+  if (confirmed !== null) return `${confirmed} is confirmed.`
+  return query.has('error') ? 'This link expired or was already used. Add the address again.' : null
+}
+
+/** Minutes after midnight as "22:00", and back; `null` for a text that is no time. */
+const clock = (minutes: number) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+const minutesOf = (value: string): number | null => {
+  const match = /^(\d{1,2}):(\d{2})$/u.exec(value.trim())
+  if (!match) return null
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : null
+}
 
 export function Notifications() {
-  const client = useWicaClient()
-  const [loaded, reload] = useLoad(client.notificationSettings)
-  const [channels] = useLoad(client.notificationChannels)
+  const settings = useResource((c) => c.notificationSettings())
+  const channels = useResource((c) => c.notificationChannels())
+  const outcome = confirmation(typeof location === 'undefined' ? '' : location.search)
   return (
-    <Shown loaded={loaded} label="Loading your notification settings">
-      {(settings) => (
-        <Shown loaded={channels} label="Loading Wica's channels">
-          {(offered) => (
-            <Editor
-              initial={settings}
-              offered={ADDABLE.filter((channel) => offered.channels.includes(channel))}
-              onSave={async (next) => {
-                const saved = await client.setNotificationSettings(next)
-                await reload()
-                return saved
-              }}
-            />
-          )}
-        </Shown>
-      )}
-    </Shown>
+    <Stack>
+      <Description>Where Wica tells you that an agent needs you or has news.</Description>
+      {outcome ? (
+        <WebView role="status">
+          <P>{outcome}</P>
+        </WebView>
+      ) : null}
+      <Loaded resource={settings} label="Loading your notifications">
+        {(current) => (
+          <Loaded resource={channels} label="Loading your notifications">
+            {({ channels: offered }) => (
+              <Editor current={current} offered={offered} reload={settings.reload} />
+            )}
+          </Loaded>
+        )}
+      </Loaded>
+    </Stack>
   )
 }
 
-/** The channels a target can be added on here; Web Push targets come from the browser. */
-const ADDABLE = ['email', 'ntfy'] as const
-type Addable = (typeof ADDABLE)[number]
+/** The channels a place can be added on here; a browser's place needs its own permission. */
+const ADDABLE: readonly Channel[] = ['email', 'ntfy']
 
 function Editor(props: {
-  readonly initial: NotificationSettings
-  /** The channels this server sends on, among those a target can be added on. */
-  readonly offered: readonly Addable[]
-  readonly onSave: (
-    next: NotificationSettings,
-  ) => ReturnType<ReturnType<typeof useWicaClient>['setNotificationSettings']>
+  readonly current: NotificationSettings
+  readonly offered: readonly Channel[]
+  readonly reload: () => Promise<void>
 }) {
-  const [targets, setTargets] = useState<readonly Target[]>(props.initial.targets)
-  const [quiet, setQuiet] = useState(props.initial.quietHours)
-  const [channel, setChannel] = useState<Addable | undefined>(props.offered[0])
-  const [address, setAddress] = useState('')
-  const [server, setServer] = useState('https://ntfy.sh')
-  const [minimum, setMinimum] = useState<Urgency>('normal')
-  const [status, setStatus] = useState<{ saved: boolean; text: string } | null>(null)
-
-  const add = () => {
-    if (channel === undefined || !address.trim()) return
-    const target: Target =
-      channel === 'email'
-        ? { channel, address: address.trim(), minimum }
-        : { channel, server: server.trim(), topic: address.trim(), minimum }
-    setTargets((t) => [...t, target])
-    setAddress('')
-  }
-
+  const client = useWicaClient()
+  const { current } = props
+  const save = (next: NotificationSettings) => client.setNotificationSettings(next)
+  const remove = useConfirm(
+    (index: number) => save({ ...current, targets: current.targets.filter((_, i) => i !== index) }),
+    props.reload,
+  )
+  const addable = ADDABLE.filter((channel) => props.offered.includes(channel))
   return (
-    <Stack>
-      <Heading level={3}>Where</Heading>
-      {targets.length === 0 ? (
-        <Empty>No target: Wica notifies nobody.</Empty>
+    <>
+      {current.targets.length === 0 ? (
+        <Empty>Wica sends you no notification yet.</Empty>
       ) : (
         <Rows>
-          {targets.map((target, i) => (
+          {current.targets.map((target, i) => (
             <RowItem key={i}>
-              <WebText style={text.body}>{targetLabel(target)}</WebText>
-              <Aside>from {target.minimum} urgency</Aside>
+              <View style={styles.place}>
+                <WebText style={text.cue}>{placeText(target)}</WebText>
+                <Aside>{PASSES[target.minimum]}</Aside>
+                {target.channel === 'email' && target.confirmed === false ? (
+                  <Aside>Waiting for you to open the link sent to {target.address}.</Aside>
+                ) : null}
+              </View>
               <Spacer />
-              <Button
-                variant="quiet"
-                onClick={() => setTargets((t) => t.filter((_, j) => j !== i))}
-              >
+              <Button variant="quiet" onClick={() => remove.ask(i)}>
                 Remove
               </Button>
             </RowItem>
           ))}
         </Rows>
       )}
-      {channel === undefined ? (
-        <Empty>This server sends notifications on no channel you can add here.</Empty>
-      ) : (
-        <WebView role="group" aria-label="Add a target" style={styles.box}>
-          <Choice
-            label="Channel"
-            options={props.offered.map((offered) => ({
-              value: offered,
-              label: offered === 'email' ? 'Email' : 'ntfy',
-            }))}
-            value={channel}
-            onChange={setChannel}
-          />
-          {channel === 'ntfy' ? (
-            <TextInput
-              label="Server"
-              type="url"
-              value={server}
-              onChange={(e) => setServer(e.target.value)}
-            />
-          ) : null}
-          <TextInput
-            label={channel === 'email' ? 'Address' : 'Topic'}
-            type={channel === 'email' ? 'email' : 'text'}
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-          />
-          <Choice label="From urgency" options={URGENCIES} value={minimum} onChange={setMinimum} />
-          <Row>
-            <Button disabled={!address.trim()} onClick={add}>
-              Add the target
-            </Button>
-          </Row>
-        </WebView>
-      )}
-
-      <Heading level={3}>Quiet hours</Heading>
-      <Checkbox
-        label="Hold back notifications at night"
-        checked={quiet !== null}
-        onChange={(e) =>
-          setQuiet(
-            e.target.checked
-              ? {
-                  from: 22,
-                  to: 7,
-                  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-                  passes: 'high',
-                }
-              : null,
-          )
-        }
+      <Confirm
+        {...remove.props}
+        title="Remove a place"
+        question={`Remove ${remove.asked === null ? '' : placeText(current.targets[remove.asked] as Target)}? Wica stops sending notifications there.`}
       />
-      {quiet ? (
-        <WebView role="group" aria-label={`Quiet hours in ${quiet.timeZone}`} style={styles.box}>
-          <Aside>in {quiet.timeZone}</Aside>
+      {props.offered.length === 0 ? (
+        <P>This Wica sends no notification.</P>
+      ) : addable.length > 0 ? (
+        <AddPlace current={current} channels={addable} reload={props.reload} />
+      ) : null}
+      <QuietHours current={current} reload={props.reload} />
+    </>
+  )
+}
+
+function AddPlace(props: {
+  readonly current: NotificationSettings
+  readonly channels: readonly Channel[]
+  readonly reload: () => Promise<void>
+}) {
+  const client = useWicaClient()
+  const [open, setOpen] = useState(false)
+  const [channel, setChannel] = useState<Channel>(props.channels[0] ?? 'email')
+  const [address, setAddress] = useState('')
+  const [server, setServer] = useState('https://ntfy.sh')
+  const [topic, setTopic] = useState('')
+  const [minimum, setMinimum] = useState<Urgency>('normal')
+  const changes = useChanges(props.reload)
+  if (!open)
+    return (
+      <Row>
+        <Button onClick={() => setOpen(true)}>Add a place</Button>
+      </Row>
+    )
+  const add = async () => {
+    if (changes.busy) return
+    const target: Target | null =
+      channel === 'email'
+        ? address.trim() === ''
+          ? null
+          : { channel, address: address.trim(), minimum }
+        : channel === 'ntfy'
+          ? topic.trim() === '' || server.trim() === ''
+            ? null
+            : { channel, server: server.trim(), topic: topic.trim(), minimum }
+          : null
+    if (target === null) return
+    const done = await changes.run(() =>
+      client.setNotificationSettings({
+        ...props.current,
+        targets: [...props.current.targets, target],
+      }),
+    )
+    if (done === null) return
+    setAddress('')
+    setTopic('')
+    setOpen(false)
+  }
+  return (
+    <Panel label="Add a place">
+      <Heading level={3}>Add a place</Heading>
+      <Choice
+        label="Where"
+        options={props.channels.map((c) => ({ value: c, label: c === 'email' ? 'Email' : 'ntfy' }))}
+        value={channel}
+        onChange={setChannel}
+      />
+      {channel === 'email' ? (
+        <TextInput
+          label="Email address"
+          type="email"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+        />
+      ) : (
+        <>
+          <TextInput
+            label="Server"
+            type="url"
+            value={server}
+            onChange={(e) => setServer(e.target.value)}
+          />
+          <TextInput label="Topic" value={topic} onChange={(e) => setTopic(e.target.value)} />
+        </>
+      )}
+      <Choice
+        label="Which notifications"
+        options={(['low', 'normal', 'high'] as const).map((u) => ({ value: u, label: PASSES[u] }))}
+        value={minimum}
+        onChange={setMinimum}
+      />
+      <Failure>{changes.failure}</Failure>
+      <Row gap={space[2]}>
+        <Button variant="primary" disabled={changes.busy} onClick={() => void add()}>
+          Add
+        </Button>
+        <Button variant="quiet" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </Row>
+    </Panel>
+  )
+}
+
+function QuietHours(props: {
+  readonly current: NotificationSettings
+  readonly reload: () => Promise<void>
+}) {
+  const client = useWicaClient()
+  const quiet = props.current.quietHours
+  const [on, setOn] = useState(quiet !== null)
+  const [from, setFrom] = useState(clock(quiet?.from ?? 22 * 60))
+  const [to, setTo] = useState(clock(quiet?.to ?? 7 * 60))
+  const [passes, setPasses] = useState<Urgency>(quiet?.passes ?? 'high')
+  const [saved, setSaved] = useState(false)
+  const changes = useChanges(props.reload)
+  const save = async () => {
+    setSaved(false)
+    const start = minutesOf(from)
+    const end = minutesOf(to)
+    if (on && (start === null || end === null))
+      return changes.setFailure('Write each hour as 22:00.')
+    const done = await changes.run(() =>
+      client.setNotificationSettings({
+        ...props.current,
+        quietHours:
+          on && start !== null && end !== null
+            ? {
+                from: start,
+                to: end,
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+                passes,
+              }
+            : null,
+      }),
+    )
+    setSaved(done !== null)
+  }
+  return (
+    <>
+      <Heading level={3}>Quiet hours</Heading>
+      <Switch
+        label="Hold back notifications at night"
+        checked={on}
+        onChange={(e) => setOn(e.target.checked)}
+      />
+      {on ? (
+        <>
           <View style={styles.hours}>
-            <TextInput
-              label="From hour"
-              type="number"
-              min={0}
-              max={23}
-              value={String(quiet.from)}
-              onChange={(e) => setQuiet({ ...quiet, from: Number(e.target.value) })}
-            />
-            <TextInput
-              label="To hour"
-              type="number"
-              min={0}
-              max={23}
-              value={String(quiet.to)}
-              onChange={(e) => setQuiet({ ...quiet, to: Number(e.target.value) })}
-            />
+            <TextInput label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <TextInput label="To" value={to} onChange={(e) => setTo(e.target.value)} />
           </View>
           <Choice
             label="Still let through"
-            options={URGENCIES}
-            value={quiet.passes}
-            onChange={(passes) => setQuiet({ ...quiet, passes })}
+            options={[
+              { value: 'high' as const, label: 'Urgent only' },
+              { value: 'normal' as const, label: 'Normal and urgent' },
+            ]}
+            value={passes}
+            onChange={setPasses}
           />
-        </WebView>
+        </>
       ) : null}
-      <WebView role="status">
-        <WebText style={status?.saved ? text.cue : text.failure}>{status?.text}</WebText>
-      </WebView>
+      <Failure>{changes.failure}</Failure>
+      <WebView role="status">{saved ? <Aside>Saved.</Aside> : null}</WebView>
       <Row>
-        <Button
-          variant="primary"
-          onClick={() =>
-            void props
-              .onSave({ targets, quietHours: quiet })
-              .then((saved) =>
-                setStatus(
-                  saved.ok
-                    ? { saved: true, text: 'Saved.' }
-                    : { saved: false, text: describe(saved.failure) },
-                ),
-              )
-          }
-        >
+        <Button disabled={changes.busy} onClick={() => void save()}>
           Save
         </Button>
       </Row>
-    </Stack>
+    </>
   )
 }
 
 const styles = StyleSheet.create({
-  box: {
-    gap: space[3],
-    padding: space[4],
-    borderWidth: 1,
-    borderColor: color.line,
-  },
+  place: { flexShrink: 1, gap: space[1] },
   hours: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
 })

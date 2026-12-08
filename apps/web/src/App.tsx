@@ -133,7 +133,7 @@ function Content(props: {
     case 'thread':
       return <Thread key={route.threadId ?? 'new'} threadId={route.threadId} />
     case 'settings':
-      return <Settings section={route.section} name={props.name} onSignOut={props.onSignOut} />
+      return <Settings place={route.place} onSignOut={props.onSignOut} />
     case 'pair':
       return <Pair code={route.code} />
     case 'consent':
