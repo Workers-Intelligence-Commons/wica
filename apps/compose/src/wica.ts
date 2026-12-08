@@ -167,8 +167,8 @@ export async function composeWica(
   const masterKey = masterKeySetting(settings)
   const embeddings = embeddingsSetting(settings)
   // Wica sits on the deployment's network: the addresses people give it, of Connectors, of
-  // machine endpoints, of notification servers and of the token endpoints that refresh a
-  // Connector's sign-in, may reach only public addresses.
+  // machine endpoints, of notification servers, of the token endpoints that refresh a
+  // Connector's sign-in and of model providers, may reach only public addresses.
   const outward = publicOnlyFetch({
     resolve: async (hostname) =>
       (await lookup(hostname, { all: true, verbatim: true })).map((found) => found.address),
@@ -186,6 +186,7 @@ export async function composeWica(
     auth: { mode: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) } },
     now,
     defaultModel: model,
+    modelFetch: outward,
     quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
     // The agents reach the machines through the Machines MCP, whichever process holds them.
     machines: {

@@ -185,9 +185,16 @@ function expectConversations(read: Record<keyof typeof conversationReads, unknow
       value: listed('g1', 'Hello', 4, false),
     },
   ])
-  expect(read.rights).toEqual([
-    { id: 'k1', rights: 'conversation.see conversation.talk conversation.see' },
-    { id: 'k2', rights: 'agent.manage conversation.manage conversation.manage wica' },
+  // What a key may do after the rename: a right named twice gives nothing more, so the set counts.
+  const rights = read.rights as { id: string; rights: string }[]
+  expect(
+    rights.map(({ id, rights: words }) => ({
+      id,
+      rights: [...new Set(words.split(' '))].toSorted(),
+    })),
+  ).toEqual([
+    { id: 'k1', rights: ['conversation.see', 'conversation.talk'] },
+    { id: 'k2', rights: ['agent.manage', 'conversation.manage', 'wica'] },
   ])
 }
 

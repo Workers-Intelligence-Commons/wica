@@ -136,6 +136,8 @@ export async function piCredential(
   }
   const apiKey = provider.auth.apiKey
   if (!apiKey) return null
+  // A key stored before its settings were checked is not used with a setting it may not carry.
+  if (material.env && refusedSetting(provider.id, material.env) !== null) return null
   const resolved = await apiKey.resolve({
     ctx: noAmbientAuth,
     credential: {
@@ -148,3 +150,76 @@ export async function piCredential(
   if (resolved === undefined) return null
   return { ...resolved.auth, ...(resolved.env ? { env: resolved.env } : {}) }
 }
+
+/** A name, such as a region, a project or an account id, that can only fill a part of an address. */
+const IDENTIFIER = /^[A-Za-z0-9._-]{1,200}$/
+/** A secret written as one word, such as an AWS secret key. */
+const WORD = /^[\x21-\x7e]{1,10000}$/
+/** A list of `model=deployment` pairs. */
+const PAIRS = /^[A-Za-z0-9._=,:-]{1,2000}$/
+
+const isHttpsUrl = (value: string): boolean => {
+  try {
+    return new URL(value).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The provider settings a key may carry, by provider: the names pi-ai reads for that provider,
+ * each with the form its value must have. Every other name is refused: a profile, a file or a
+ * container address would make the provider read the server's own credentials, and a free
+ * address would make Wica send requests wherever the person says. The one address allowed, an
+ * Azure deployment's, must be https, and on deployments that reach a private network it goes
+ * through the `fetch` Wica gives model calls.
+ */
+const SETTINGS: Readonly<Record<string, Readonly<Record<string, (value: string) => boolean>>>> = {
+  azure: {
+    AZURE_OPENAI_RESOURCE_NAME: (v) => IDENTIFIER.test(v),
+    AZURE_OPENAI_API_VERSION: (v) => IDENTIFIER.test(v),
+    AZURE_OPENAI_DEPLOYMENT_NAME_MAP: (v) => PAIRS.test(v),
+    AZURE_OPENAI_BASE_URL: isHttpsUrl,
+  },
+  'amazon-bedrock': {
+    AWS_REGION: (v) => IDENTIFIER.test(v),
+    AWS_DEFAULT_REGION: (v) => IDENTIFIER.test(v),
+    AWS_ACCESS_KEY_ID: (v) => IDENTIFIER.test(v),
+    AWS_SECRET_ACCESS_KEY: (v) => WORD.test(v),
+    AWS_SESSION_TOKEN: (v) => WORD.test(v),
+  },
+  'google-vertex': {
+    GOOGLE_CLOUD_PROJECT: (v) => IDENTIFIER.test(v),
+    GCLOUD_PROJECT: (v) => IDENTIFIER.test(v),
+    GOOGLE_CLOUD_LOCATION: (v) => IDENTIFIER.test(v),
+  },
+  'cloudflare-ai-gateway': {
+    CLOUDFLARE_ACCOUNT_ID: (v) => IDENTIFIER.test(v),
+    CLOUDFLARE_GATEWAY_ID: (v) => IDENTIFIER.test(v),
+  },
+  'cloudflare-workers-ai': {
+    CLOUDFLARE_ACCOUNT_ID: (v) => IDENTIFIER.test(v),
+  },
+}
+
+/**
+ * The first provider setting of `env` a key for the provider may not carry, or `null` when it
+ * may carry them all.
+ */
+export function refusedSetting(
+  providerId: string,
+  env: Readonly<Record<string, string>>,
+): string | null {
+  const allowed = SETTINGS[providerId] ?? {}
+  for (const [name, value] of Object.entries(env)) {
+    const valid = Object.hasOwn(allowed, name) ? allowed[name] : undefined
+    if (!valid?.(value)) return name
+  }
+  return null
+}
+
+/**
+ * Whether the provider's API sends through the `fetch` Wica gives model calls. Bedrock's cannot;
+ * its address comes from a region, which `refusedSetting` keeps to a name.
+ */
+export const takesFetch = (model: Model<Api>): boolean => model.api !== 'bedrock-converse-stream'

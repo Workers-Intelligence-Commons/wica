@@ -20,6 +20,10 @@ export function quotaStoreConformance(databases: ConformanceDatabases): void {
       const { db, close } = await databases.sqlite()
       return { store: sqliteQuotaStore(db), close }
     },
+    d1: async () => {
+      const { db, close } = await databases.d1()
+      return { store: sqliteQuotaStore(db), close }
+    },
   }
   for (const [name, open] of Object.entries(adapters)) {
     describe(`QuotaStore on ${name}`, () => {

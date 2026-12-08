@@ -138,7 +138,8 @@ const lostCredential = (error: unknown) =>
 
 /**
  * The person's own Connectors first, then their organizations', then the instance's and other
- * people's shared ones: when two accounts share a label, the nearer one gives the tools.
+ * people's shared ones: when two accounts share a label, the nearer one names its tools with the
+ * label, and the farther one with the label and a part of its id (`farPrefix`).
  */
 const nearness = (connector: Connector, personId: string) => {
   const { owner } = connector.placement
@@ -153,8 +154,25 @@ const listOf = async (tools: McpTools, conversationId: string): Promise<readonly
   return 'tools' in listed ? listed.tools : listed
 }
 
-/** One account of a Connector, which gives its own set of tools. */
-type Usable = { readonly connector: Connector; readonly account: ConnectorAccount }
+/**
+ * One account of a Connector, which gives its own set of tools, each named `<prefix>__<tool>`:
+ * the account's label, unless a nearer account took it.
+ */
+type Usable = {
+  readonly connector: Connector
+  readonly account: ConnectorAccount
+  readonly prefix: string
+}
+
+/**
+ * The prefix of an account whose label a nearer account holds: the label, an underscore, which
+ * no label holds, and the first letters and digits of the account's id, or all of them when
+ * `whole`. Only the label's own account gets the person's rules on that label.
+ */
+const farPrefix = (account: ConnectorAccount, whole: boolean) => {
+  const id = account.id.toLowerCase().replaceAll(/[^a-z0-9]/g, '')
+  return `${account.label}_${whole ? id : id.slice(0, 8)}`
+}
 
 type Entry = {
   readonly version: string
@@ -163,8 +181,8 @@ type Entry = {
 }
 
 /** Changes when the Connector or the account changes, so an outdated client is opened again. */
-const versionOf = ({ connector, account }: Usable) =>
-  `${connector.updatedAt.getTime()}:${account.updatedAt.getTime()}`
+const versionOf = ({ connector, account, prefix }: Usable) =>
+  `${connector.updatedAt.getTime()}:${account.updatedAt.getTime()}:${prefix}`
 
 export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   const send = deps.fetch ?? globalThis.fetch
@@ -204,20 +222,18 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   }
 
   function openClient(agent: Conversation, one: Usable): Promise<McpTools> {
-    const { connector, account } = one
+    const { connector, account, prefix } = one
     const notify = (method: string, params: unknown) => {
       if (HOUSEKEEPING.has(method)) return
       const body = JSON.stringify({ method, ...(params === undefined ? {} : { params }) })
       const text = body.length > NOTIFICATION_MAX ? `${body.slice(0, NOTIFICATION_MAX)}…` : body
-      void Promise.resolve(deps.notify(agent.id, account.label, text, newId())).catch(
-        () => undefined,
-      )
+      void Promise.resolve(deps.notify(agent.id, prefix, text, newId())).catch(() => undefined)
     }
     const fetchWith = fetchOf(one)
     return connectMcp(
       [
         {
-          name: account.label,
+          name: prefix,
           meta: { ...CONNECTOR_TOOL_META, connector: connector.id, account: account.id },
           transport: () =>
             tappedTransport(
@@ -231,8 +247,9 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   }
 
   /**
-   * The ready accounts `agent` may use, one per label. The nearest account of a label holds it even
-   * while it waits for a sign-in, so the person's rules on that label never reach a farther server.
+   * The ready accounts `agent` may use, each with its own prefix. The nearest account of a label
+   * holds it even while it waits for a sign-in, so the person's rules on that label never reach a
+   * farther server, which gets a prefix of its own (`farPrefix`).
    */
   async function usable(agent: Conversation): Promise<readonly Usable[]> {
     const organizations = await deps.organizationsOf(agent.owner)
@@ -242,18 +259,22 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     if (!visible.ok) throw new Error('the Connectors could not be read')
     const principal = asAgent(agent)
     const near = (connector: Connector) => nearness(connector, agent.owner)
-    /** The account that holds each label, ready or not. */
+    /** The account that holds each prefix, ready or not. */
     const chosen = new Map<string, Usable>()
     for (const connector of visible.value.toSorted((a, b) => near(a) - near(b))) {
-      const free = connector.accounts.filter((account) => !chosen.has(account.label))
-      if (free.length === 0) continue
       const may = await deps.authorization.may(
         principal,
         'connector.use',
         connectorResource(connector),
       )
       if (!may.ok) throw new Error("Wica's rights could not be read")
-      if (may.value) for (const account of free) chosen.set(account.label, { connector, account })
+      if (!may.value) continue
+      for (const account of connector.accounts) {
+        const prefix = [account.label, farPrefix(account, false), farPrefix(account, true)].find(
+          (candidate) => !chosen.has(candidate),
+        )
+        if (prefix !== undefined) chosen.set(prefix, { connector, account, prefix })
+      }
     }
     return [...chosen.values()].filter(({ account }) => account.status === 'ready')
   }
@@ -303,8 +324,8 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
           return all
         },
         async run(request, signal): Promise<ToolRun> {
-          for (const [{ account }, tools] of await clients(agent)) {
-            if (!request.tool.startsWith(`${account.label}${SEPARATOR}`)) continue
+          for (const [{ prefix }, tools] of await clients(agent)) {
+            if (!request.tool.startsWith(`${prefix}${SEPARATOR}`)) continue
             return Effect.runPromise(tools.run(request), { signal })
           }
           const text = `No Connector the agent may use offers ${request.tool}.`

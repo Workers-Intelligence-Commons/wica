@@ -494,7 +494,8 @@ export type PermissionDecision =
 export type EditedMessage = {
   /** The person's message the edit replaces, an item of the conversation's journal. */
   readonly itemId: string
-  readonly parts: readonly Part[]
+  /** The edited message; absent, the message as it was, whose answer is made again. */
+  readonly parts?: readonly Part[]
   readonly reasoning?: ReasoningLevel
   /** The model that answers the edited message, which becomes the branch's model. */
   readonly model?: string

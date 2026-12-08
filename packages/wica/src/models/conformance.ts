@@ -28,6 +28,10 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
       const { db, close } = await databases.sqlite()
       return { store: sqliteModelAccessStore(db), close }
     },
+    d1: async () => {
+      const { db, close } = await databases.d1()
+      return { store: sqliteModelAccessStore(db), close }
+    },
   }
   for (const [name, open] of Object.entries(adapters)) {
     describe(`ModelAccessStore on ${name}`, () => {

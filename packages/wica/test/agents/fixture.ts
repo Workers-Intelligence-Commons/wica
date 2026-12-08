@@ -76,6 +76,7 @@ export async function agentsFixture(options: {
     authorization:
       options.authorization ??
       fixedRolesAuthorization({
+        deactivated: async () => ok(false),
         orgs: {
           viewer: async (personId) =>
             ok({

@@ -117,6 +117,8 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     const refused = await deny(c, 'conversation.start')
     if (refused) return refused
     if (c.var.principal.kind !== 'person') return refuse(c, 'Forbidden')
+    if (options.guestsApart)
+      return refuse(c, 'NotOffered', 'Your conversations as a guest cannot be kept here yet.')
     const key = c.req.header(GUEST_HEADER)
     if (!key) return refuse(c, 'InvalidRequest', 'Send the guest key.')
     // The key alone, as the authentication reads it, names the guest.
@@ -128,6 +130,8 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     const { guestId } = guest.value
     const taken = await agents.takeGuestConversations(c.var.person, guestOwnerId(guestId))
     if (!taken.ok) return refuse(c, 'StorageUnavailable')
+    // A key whose conversations did not move stays, so nothing of the guest is lost with it.
+    if (taken.value === 0) return c.json({ conversations: 0 })
     const removed = await options.guests.delete(guestId)
     if (!removed.ok) return refuse(c, 'StorageUnavailable')
     return c.json({ conversations: taken.value })

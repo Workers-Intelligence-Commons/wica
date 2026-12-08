@@ -449,6 +449,9 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     const url = patch.url === undefined ? undefined : address(patch.url)
     if (url === null)
       return refuse(c, 'InvalidRequest', 'This server does not connect this address.')
+    // A service from the catalog stays at its official server (ADR 0024).
+    if (connector.catalogId !== null && url !== undefined && url !== connector.url)
+      return refuse(c, 'InvalidRequest', 'A known service keeps its own address.')
     if (patch.visibility) {
       const placed = await placementRefusal(c, {
         owner: connector.placement.owner,
@@ -476,11 +479,7 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
       for (const account of connector.accounts) {
         const reset = await store.updateAccount(
           account.id,
-          {
-            auth: 'none',
-            status: connector.catalogId === null ? 'ready' : 'sign-in',
-            client: null,
-          },
+          { auth: 'none', status: 'ready', client: null },
           at,
         )
         if (!reset.ok) return storeRefusal(c, reset.failure)

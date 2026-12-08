@@ -287,6 +287,28 @@ test("another person's Connector shared with everyone never takes the label of t
   await t.close()
 })
 
+test("an organization's account and a member's own of the same label both reach the member's agent", async () => {
+  const t = await setUp(searching('roadmap'))
+  await t.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
+  await t.ports.orgs.setMember('acme', { personId: 'ada', role: 'admin' })
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
+  const ada = await t.person('ada')
+  const bob = await t.person('bob')
+  await connect(ada, t.server, { owner: { kind: 'organization', id: 'acme' } })
+  await connect(bob, t.server, {})
+  const agent = await t.wica.agents.create('bob', { name: 'Planner' })
+  if (!agent.ok) throw new Error('no agent')
+  await t.wica.agents.send('bob', agent.value.id, [{ type: 'text', text: 'Roadmap?' }])
+  await t.settle()
+  const names = toolNames(t.model.requests[0]).filter((name) => name.endsWith('__search'))
+  // Bob's own account keeps the label; the organization's gets one of its own.
+  expect(names).toHaveLength(2)
+  expect(names).toContain('notes__search')
+  expect(names.find((name) => name !== 'notes__search')).toMatch(/^notes_[a-z0-9]+__search$/)
+  await t.wica.close()
+  await t.close()
+})
+
 test('a Connector added between two turns leaves the tools of the conversation as they were', async () => {
   // The tool list stays the same for the life of a conversation, so the prompt cache holds (ADR 0004).
   const t = await setUp(() => reply('Ok.'), { auth: 'none' })
@@ -598,6 +620,14 @@ test('a known server connects from the catalog with no address, and offers only 
       url: 'https://mcp.linear.app/mcp',
       accounts: [expect.objectContaining({ label: 'linear', auth: 'none', status: 'sign-in' })],
     }),
+  )
+  // A known service stays at its official server: it moves to no other address.
+  const linearId = linear.body?.['id'] as string
+  const moved = await ada('PATCH', `/api/connectors/${linearId}`, { url: MCP_URL })
+  expect(moved.status).toBe(400)
+  const renamed = await ada('PATCH', `/api/connectors/${linearId}`, { name: 'linear-home' })
+  expect(renamed.body).toEqual(
+    expect.objectContaining({ catalogId: 'linear', url: 'https://mcp.linear.app/mcp' }),
   )
   // A second Linear account under another name, then a key on it, with no call to Linear.
   const work = await ada('POST', '/api/connectors', {

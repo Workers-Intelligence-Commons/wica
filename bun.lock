@@ -157,6 +157,7 @@
         "@electric-sql/pglite": "0.6.1",
         "@workers-intelligence-commons/testing": "workspace:*",
         "drizzle-kit": "0.31.11",
+        "miniflare": "5.20261201.0-beta",
       },
     },
     "packages/wica-client": {

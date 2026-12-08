@@ -166,9 +166,13 @@ async function* serverSentEvents<A>(response: Response): AsyncIterable<A> {
  * The identifier of a message the person sends: a hash of its agent, its content and a nonce, so
  * two sends of the same text stay two messages, and a send repeated keeps its identifier.
  */
-async function actionId(agentId: string, body: SendBody, random: () => number): Promise<string> {
+async function actionId(
+  agentId: string,
+  body: Pick<SendBody, 'reasoning'> & { readonly parts?: SendBody['parts'] },
+  random: () => number,
+): Promise<string> {
   const nonce = Array.from({ length: 4 }, () => Math.floor(random() * 2 ** 32).toString(36))
-  const content = JSON.stringify([agentId, body.parts, body.reasoning ?? null, nonce])
+  const content = JSON.stringify([agentId, body.parts ?? null, body.reasoning ?? null, nonce])
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
   return [...new Uint8Array(digest).slice(0, 16)]
     .map((byte) => byte.toString(16).padStart(2, '0'))
@@ -414,7 +418,8 @@ export function createWicaClient(options: WicaClientOptions) {
       call<AgentView>('PUT', apiPaths.conversationAgent(conversationId), body),
     /**
      * Edits an earlier message of the person: Wica makes a branch, a new conversation without
-     * agent that holds the edited message in its place, and answers it. The edit is sent under
+     * agent that holds the edited message in its place, and answers it. Without parts, the
+     * message stays as it was, so the branch holds a new answer to it. The edit is sent under
      * an identifier computed from it, unless the body names one, and sent again once if the
      * network failed: Wica makes one branch either way.
      */

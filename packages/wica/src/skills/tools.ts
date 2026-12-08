@@ -64,7 +64,11 @@ export function agentSkills(deps: {
       if (!allowed.ok) return unavailable
       if (allowed.value) usable.push(skill)
     }
-    const kit = conversationSkills(closestSkills(usable, agent.owner), store)
+    const kit = conversationSkills(closestSkills(usable, agent.owner), store, async (skill) => {
+      const allowed = await authorization.may(principal, 'skill.use', skillResource(skill))
+      if (!allowed.ok) throw new Error("Wica's rights could not be read")
+      return allowed.value
+    })
     const create = deps.gate(
       agent,
       'skill.manage',

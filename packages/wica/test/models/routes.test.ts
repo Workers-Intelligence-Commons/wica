@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { reply } from '@workers-intelligence-commons/testing'
 import {
   createWicaClient,
+  type ModelAccessOwner,
   type ModelSignInEvent,
   type WicaClient,
 } from '@workers-intelligence-commons/wica-client'
@@ -51,15 +52,28 @@ afterAll(async () => {
 /** Runs a sign-in, answering each prompt with what `answers` gives, and returns its events. */
 async function signIn(
   answers: (prompt: Extract<ModelSignInEvent, { type: 'prompt' }>) => string,
+  owner?: ModelAccessOwner,
+  beforeAnswer: () => Promise<unknown> = async () => undefined,
 ): Promise<ModelSignInEvent[]> {
   const events: ModelSignInEvent[] = []
   let id = ''
-  for await (const event of value(await client.signInModel(fauxId))) {
+  for await (const event of value(await client.signInModel(fauxId, owner))) {
     events.push(event)
     if (event.type === 'started') id = event.signInId
-    if (event.type === 'prompt') value(await client.answerModelSignIn(id, answers(event)))
+    if (event.type === 'prompt') {
+      await beforeAnswer()
+      value(await client.answerModelSignIn(id, answers(event)))
+    }
   }
   return events
+}
+
+/** The person of the single-person instance. */
+async function adaId(): Promise<string> {
+  const people = value(await wica.ports.auth.people.list())
+  const id = people[0]?.id
+  if (id === undefined) throw new Error('no person')
+  return id
 }
 
 describe('access to models through the client', () => {
@@ -142,9 +156,70 @@ describe('access to models through the client', () => {
 
   test('a code the provider refuses ends the sign-in with its reason and connects nothing', async () => {
     const events = await signIn(() => 'wrong')
-    expect(events.at(-1)).toEqual({ type: 'failed', reason: 'The provider refused the code.' })
+    expect(events.at(-1)).toEqual({
+      type: 'failed',
+      code: 'refused',
+      reason: 'The provider refused the code.',
+    })
     expect(value(await client.modelAccess()).providers[0]?.connection).toBeNull()
     expect(tagOf(await client.answerModelSignIn('no-such-sign-in', 'x'))).toBe('UnknownSignIn')
+  })
+
+  test("an organization's admin connects its access, which stays the organization's; a member may not", async () => {
+    const ada = await adaId()
+    await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
+    value(await wica.ports.orgs.setMember('acme', { personId: ada, role: 'owner' }))
+    const acme: ModelAccessOwner = { kind: 'organization', id: 'acme' }
+    value(await client.connectModelKey(fauxId, { key: 'acme-key' }, acme))
+    const at = async (owner?: ModelAccessOwner) =>
+      value(await client.modelAccess(owner)).providers.find((p) => p.id === fauxId)?.connection
+    expect((await at(acme))?.kind).toBe('key')
+    expect(await at()).toBeNull()
+    // An agent spending for the organization reaches the model; the person alone does not.
+    expect(value(await client.models('acme')).models.some((m) => m.id === faux.name)).toBe(true)
+    expect(value(await client.models()).models.some((m) => m.id === faux.name)).toBe(false)
+
+    value(await wica.ports.orgs.setMember('acme', { personId: 'olga', role: 'owner' }))
+    value(await wica.ports.orgs.setMember('acme', { personId: ada, role: 'member' }))
+    expect(tagOf(await client.connectModelKey(fauxId, { key: 'x' }, acme))).toBe('Forbidden')
+    expect(tagOf(await client.disconnectModel(fauxId, acme))).toBe('Forbidden')
+    expect(tagOf(await client.signInModel(fauxId, acme))).toBe('Forbidden')
+    value(await wica.ports.orgs.setMember('acme', { personId: ada, role: 'admin' }))
+    value(await client.disconnectModel(fauxId, acme))
+  })
+
+  test('a sign-in whose person lost the right to manage that level meanwhile keeps nothing', async () => {
+    const ada = await adaId()
+    const acme: ModelAccessOwner = { kind: 'organization', id: 'acme' }
+    value(await wica.ports.orgs.setMember('acme', { personId: ada, role: 'admin' }))
+    const events = await signIn(
+      () => GOOD_CODE,
+      acme,
+      () => wica.ports.orgs.setMember('acme', { personId: ada, role: 'member' }),
+    )
+    expect(events.at(-1)).toMatchObject({ type: 'failed', code: 'forbidden' })
+    value(await wica.ports.orgs.setMember('acme', { personId: ada, role: 'admin' }))
+    const connection = value(await client.modelAccess(acme)).providers.find(
+      (p) => p.id === fauxId,
+    )?.connection
+    expect(connection).toBeNull()
+  })
+
+  test("the instance's admin connects the instance's access, which serves a person with none", async () => {
+    const instance: ModelAccessOwner = { kind: 'instance' }
+    const ada = await adaId()
+    expect(tagOf(await client.connectModelKey(fauxId, { key: 'x' }, instance))).toBe('Forbidden')
+    value(await wica.ports.orgs.setInstanceAdmin(ada, true))
+    value(await client.connectModelKey(fauxId, { key: 'instance-key' }, instance))
+    value(await wica.ports.orgs.setInstanceAdmin(ada, false))
+    expect(
+      value(await client.modelAccess()).providers.find((p) => p.id === fauxId)?.connection,
+    ).toBeNull()
+    const offered = value(await client.models()).models.find((m) => m.id === faux.name)
+    expect(offered?.access).toBe('instance')
+    value(await wica.ports.orgs.setInstanceAdmin(ada, true))
+    value(await client.disconnectModel(fauxId, instance))
+    value(await wica.ports.orgs.setInstanceAdmin(ada, false))
   })
 
   test('a message names its model among those the access reaches, and the agent keeps it', async () => {

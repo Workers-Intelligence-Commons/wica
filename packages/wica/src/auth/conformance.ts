@@ -20,6 +20,10 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       const { db, close } = await databases.sqlite()
       return { stores: sqliteAuthStores(db), close }
     },
+    d1: async () => {
+      const { db, close } = await databases.d1()
+      return { stores: sqliteAuthStores(db), close }
+    },
   }
   for (const [name, open] of Object.entries(adapters)) {
     const withStores = (run: (stores: AuthStores) => Promise<void>) => async () => {

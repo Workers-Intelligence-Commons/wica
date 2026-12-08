@@ -94,10 +94,16 @@ const isModelName = (value: unknown) =>
 
 export function readSend(body: unknown): SendBody | null {
   if (!isRecord(body) || !Array.isArray(body.parts) || body.parts.length === 0) return null
-  if (!body.parts.every(isPart) || !optional(body, 'reasoning', isReasoning)) return null
+  if (!body.parts.every(isPart)) return null
+  const options = readSendOptions(body)
+  return options === null ? null : { parts: body.parts, ...options }
+}
+
+/** What a message body says besides its parts: its identifier, model and reasoning level. */
+function readSendOptions(body: Record<string, unknown>): Omit<SendBody, 'parts'> | null {
+  if (!optional(body, 'reasoning', isReasoning)) return null
   if (!optional(body, 'id', isActionId) || !optional(body, 'model', isModelName)) return null
   return {
-    parts: body.parts,
     ...(body.id === undefined ? {} : { id: body.id as string }),
     ...(body.model === undefined ? {} : { model: body.model as string }),
     ...(body.reasoning === undefined ? {} : { reasoning: body.reasoning as ReasoningLevel }),
@@ -118,6 +124,11 @@ export function readConversationPatch(body: unknown): ConversationPatchBody | nu
 /** An edited message: a message, as `readSend` reads it, and the item it replaces. */
 export function readEdit(body: unknown): EditBody | null {
   if (!isRecord(body) || !isName(body.itemId)) return null
+  // Without parts, the message stays as it was and its answer is made again.
+  if (body.parts === undefined) {
+    const options = readSendOptions(body)
+    return options === null ? null : { ...options, itemId: body.itemId }
+  }
   const message = readSend(body)
   return message === null ? null : { ...message, itemId: body.itemId }
 }

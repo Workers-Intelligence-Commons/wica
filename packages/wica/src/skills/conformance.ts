@@ -53,6 +53,10 @@ export function skillStoreConformance(databases: ConformanceDatabases): void {
       const { db, close } = await databases.sqlite()
       return { store: sqliteSkillStore(db), close }
     },
+    d1: async () => {
+      const { db, close } = await databases.d1()
+      return { store: sqliteSkillStore(db), close }
+    },
   }
   for (const [name, open] of Object.entries(adapters)) {
     describe(`SkillStore on ${name}`, () => {

@@ -289,7 +289,7 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
       c,
       agents.branch(conversation.owner, conversation.id, {
         itemId,
-        parts,
+        ...(parts === undefined ? {} : { parts }),
         ...(reasoning === undefined ? {} : { reasoning }),
         ...(model === undefined ? {} : { model }),
         ...(id === undefined ? {} : { actionId: id }),

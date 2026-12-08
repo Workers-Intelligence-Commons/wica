@@ -14,6 +14,8 @@ import {
 
 /** The person the instance's setting names among its first admins in every adapter below. */
 const FIRST_ADMIN = 'founder'
+/** A person the directory deactivated, an admin of `acme` before that. */
+const GONE = 'gone'
 
 type Opened = { authorization: Authorization; orgs: OrgStore; close: () => Promise<void> }
 
@@ -217,6 +219,26 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         await close()
       })
 
+      test('a deactivated person, and every agent of theirs, may do nothing', async () => {
+        const { answers, close } = await world(open)
+        const acmeModel = placed('model', byOrg('acme'), toOrg('acme'))
+        const acmeSecret = placed('secret', byOrg('acme'), toOrg('acme'))
+        const instanceModel = placed('model', { kind: 'instance' }, toAll)
+        const own = placed('conversation', byPerson(GONE), privately)
+        for (const [action, resource] of [
+          ['model.use', acmeModel],
+          ['secret.use', acmeSecret],
+          ['model.use', instanceModel],
+          ['conversation.talk', own],
+          ['connector.use', placed('connector', byOrg('acme'), toOrg('acme'))],
+          ['agent.create', { kind: 'person', id: GONE }],
+        ] as const)
+          expect(
+            await answers([person(GONE), agentOf(GONE), agentOf('ada')], action, resource),
+          ).toEqual([false, false, resource !== own && action !== 'agent.create'])
+        await close()
+      })
+
       test("a credential's rights narrow what its person may do", async () => {
         const { may, close } = await world(open)
         const space = { kind: 'person', id: 'ada' } as const
@@ -280,6 +302,7 @@ async function world(open: () => Promise<Opened>) {
   await orgs.setMember('acme', { personId: 'bob', role: 'member' })
   await orgs.setMember('acme', { personId: 'vic', role: 'viewer' })
   await orgs.setMember('beta', { personId: 'eve', role: 'admin' })
+  await orgs.setMember('acme', { personId: GONE, role: 'admin' })
   const may = async (who: Principal, action: Action, resource: Resource) => {
     const answer = await opened.authorization.may(who, action, resource)
     if (!answer.ok) throw new Error(`the rights failed: ${answer.failure._tag}`)
@@ -295,5 +318,6 @@ function fixedRoles(orgs: OrgStore): Authorization {
   return fixedRolesAuthorization({
     orgs,
     firstAdmin: async (personId) => ok(personId === FIRST_ADMIN),
+    deactivated: async (personId) => ok(personId === GONE),
   })
 }

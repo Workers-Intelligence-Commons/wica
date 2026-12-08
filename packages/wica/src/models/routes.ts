@@ -51,6 +51,12 @@ function readKey(value: unknown): ModelKeyBody | null {
 
 const refusal = (c: Context, failure: ModelAccessFailure) => {
   switch (failure._tag) {
+    case 'RefusedSetting':
+      return refuse(
+        c,
+        'InvalidRequest',
+        `This provider takes no setting ${failure.name} of this form.`,
+      )
     case 'UnknownProvider':
       return refuse(c, 'UnknownProvider')
     case 'UnknownSignIn':
@@ -152,6 +158,11 @@ export function modelRoutes(options: ModelRoutesOptions): Hono<Env> {
         c.req.param('provider') ?? '',
         c.var.person,
         c.req.raw.signal,
+        // The rights are read again before the credential is kept: they may change meanwhile.
+        async () => {
+          const decided = await authorization.may(c.var.principal, found.action, found.resource)
+          return decided.ok && decided.value
+        },
       )
       if (!started.ok) return refusal(c, started.failure)
       const events = started.value

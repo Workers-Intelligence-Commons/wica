@@ -25,6 +25,8 @@ export type AccountOptions = {
   >
   /** The guest keys, whose conversations a person takes over once signed in. */
   readonly guests: Pick<GuestStore, 'delete'>
+  /** The guests' conversations live apart, where a person cannot take them over yet. */
+  readonly guestsApart?: boolean
   /** The streams' log, from which the export reads each conversation. */
   readonly log: Pick<SyncLog, 'snapshot'>
   readonly skills: Pick<SkillStore, 'ownedBy'>

@@ -361,7 +361,20 @@ export type ModelSignInEvent =
       readonly notice: string
       readonly warning: string | null
     }
-  | { readonly type: 'failed'; readonly reason: string }
+  | { readonly type: 'failed'; readonly code: ModelSignInFailure; readonly reason: string }
+
+/**
+ * Why a model sign-in ended without a credential; in every case Wica stored nothing.
+ * `expired`: no answer came before the sign-in's time ran out. `cancelled`: the person left.
+ * `refused`: the provider refused the sign-in, such as a wrong code. `forbidden`: the person may
+ * no longer manage that level's access. `storage-unavailable`: Wica could not keep the sign-in.
+ */
+export type ModelSignInFailure =
+  | 'expired'
+  | 'cancelled'
+  | 'refused'
+  | 'forbidden'
+  | 'storage-unavailable'
 
 /** A text the person accepts, at the version they read. */
 export type ConsentTextView = {
@@ -659,7 +672,8 @@ export type ConversationPatchBody = { readonly title?: string; readonly stopped?
  */
 export type EditBody = {
   readonly itemId: string
-  readonly parts: readonly Part[]
+  /** The edited message; absent, the message stays as it was and its answer is made again. */
+  readonly parts?: readonly Part[]
   readonly reasoning?: ReasoningLevel
   /** The model that answers the branch, among those the person's access reaches, as in `SendBody`. */
   readonly model?: string

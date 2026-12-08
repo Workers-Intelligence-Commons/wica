@@ -87,7 +87,7 @@ export type AuthorizationFailure = { readonly _tag: 'RightsUnavailable'; readonl
 export interface Authorization {
   /**
    * Whether `principal` may do `action` on `resource`. An agent may do no more than its person,
-   * and no more than its own rights.
+   * and no more than its own rights. A deactivated person may do nothing, nor may their agents.
    */
   may(
     principal: Principal,

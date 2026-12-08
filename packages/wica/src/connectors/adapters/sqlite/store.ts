@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, ne, or, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
-import type { SqliteDatabase } from '../../../storage.ts'
+import { chunks, type SqliteDatabase } from '../../../storage.ts'
 import type { ConnectorStore, StorageUnavailable } from '../../port.ts'
 import {
   type AccountRow,
@@ -51,13 +51,17 @@ export function sqliteConnectorStore(db: SqliteDatabase): ConnectorStore {
     ((await db.select().from(connectorAccounts).where(eq(connectorAccounts.id, id)))[0] as
       | AccountRow
       | undefined) ?? null
-  const accountsOf = async (connectorIds: readonly string[]): Promise<AccountRow[]> =>
-    connectorIds.length === 0
-      ? []
-      : ((await db
+  const accountsOf = async (connectorIds: readonly string[]): Promise<AccountRow[]> => {
+    const rows: AccountRow[] = []
+    for (const run of chunks(connectorIds))
+      rows.push(
+        ...((await db
           .select()
           .from(connectorAccounts)
-          .where(inArray(connectorAccounts.connectorId, [...connectorIds]))) as AccountRow[])
+          .where(inArray(connectorAccounts.connectorId, run))) as AccountRow[]),
+      )
+    return rows
+  }
   const withAccounts = async (row: ConnectorRow) => toConnector(row, await accountsOf([row.id]))
   /** Removes the Connector's sign-ins, then its accounts, then itself. */
   const removeAll = async (id: string) => {

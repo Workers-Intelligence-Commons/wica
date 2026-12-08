@@ -26,6 +26,10 @@ export function consentStoreConformance(databases: ConformanceDatabases): void {
       const { db, close } = await databases.sqlite()
       return { store: sqliteConsentStore(db), close }
     },
+    d1: async () => {
+      const { db, close } = await databases.d1()
+      return { store: sqliteConsentStore(db), close }
+    },
   }
   for (const [name, open] of Object.entries(adapters)) {
     describe(`ConsentStore on ${name}`, () => {

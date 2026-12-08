@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
-import type { SqliteDatabase } from '../../../storage.ts'
+import { chunks, SQLITE_BATCH, type SqliteDatabase } from '../../../storage.ts'
 import type { DirectoryGroup, OrgFailure, OrgStore, Role } from '../../port.ts'
 import {
   directoryGroupMembers,
@@ -24,16 +24,16 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
     rows: readonly { id: string; name: string }[],
   ): Promise<DirectoryGroup[]> => {
     if (rows.length === 0) return []
-    const members = await db
-      .select()
-      .from(directoryGroupMembers)
-      .where(
-        inArray(
-          directoryGroupMembers.groupId,
-          rows.map((r) => r.id),
-        ),
+    const members: (typeof directoryGroupMembers.$inferSelect)[] = []
+    for (const run of chunks(rows.map((r) => r.id)))
+      members.push(
+        ...(await db
+          .select()
+          .from(directoryGroupMembers)
+          .where(inArray(directoryGroupMembers.groupId, run))
+          .orderBy(asc(directoryGroupMembers.personId))),
       )
-      .orderBy(asc(directoryGroupMembers.personId))
+    members.sort((a, b) => (a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0))
     return rows
       .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map((r) => ({
@@ -54,11 +54,23 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
     return (await withMembers(rows))[0] ?? null
   }
   const addMembers = async (groupId: string, people: readonly string[]) => {
-    if (people.length === 0) return
-    await db
-      .insert(directoryGroupMembers)
-      .values(people.map((personId) => ({ groupId, personId })))
-      .onConflictDoNothing()
+    // Two parameters a row.
+    for (const run of chunks(people, SQLITE_BATCH / 2))
+      await db
+        .insert(directoryGroupMembers)
+        .values(run.map((personId) => ({ groupId, personId })))
+        .onConflictDoNothing()
+  }
+  const removeMembers = async (groupId: string, people: readonly string[]) => {
+    for (const run of chunks(people))
+      await db
+        .delete(directoryGroupMembers)
+        .where(
+          and(
+            eq(directoryGroupMembers.groupId, groupId),
+            inArray(directoryGroupMembers.personId, run),
+          ),
+        )
   }
 
   const exists = async (id: string) =>
@@ -217,15 +229,7 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
         const kept = [...new Set(group.members)]
         const current = await groupOf(group.id)
         const gone = (current?.members ?? []).filter((m) => !kept.includes(m))
-        if (gone.length > 0)
-          await db
-            .delete(directoryGroupMembers)
-            .where(
-              and(
-                eq(directoryGroupMembers.groupId, group.id),
-                inArray(directoryGroupMembers.personId, gone),
-              ),
-            )
+        await removeMembers(group.id, gone)
         await addMembers(group.id, kept)
         const stored = await groupOf(group.id)
         return stored ? ok(stored) : unavailable(new Error('the group vanished'))
@@ -250,15 +254,7 @@ export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
     async changeGroupMembers(id, add, remove) {
       try {
         if ((await groupOf(id)) === null) return ok(null)
-        if (remove.length > 0)
-          await db
-            .delete(directoryGroupMembers)
-            .where(
-              and(
-                eq(directoryGroupMembers.groupId, id),
-                inArray(directoryGroupMembers.personId, [...remove]),
-              ),
-            )
+        await removeMembers(id, remove)
         await addMembers(id, add)
         return ok(await groupOf(id))
       } catch (cause) {

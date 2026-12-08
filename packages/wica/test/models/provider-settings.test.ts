@@ -1,0 +1,132 @@
+// The settings a model key carries (ADR 0022): a key's settings may only be those its provider
+// takes, in the form each takes, so that a person who connects a key cannot make Wica call an
+// address of its own network nor read the server's own credentials; and the calls of providers go
+// through the `fetch` the platform gives them.
+
+import { expect, test } from 'bun:test'
+import type { Provider } from '@earendil-works/pi-ai'
+import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
+import { upgradeWebSocket } from 'hono/bun'
+import { assembleWica } from '../../src/platform/assemble.ts'
+import { inProcessWake } from '../../src/platform/process.ts'
+import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
+import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import { createModelAccess } from '../../src/models/access.ts'
+import { databases } from '../storage.ts'
+
+const azure = builtinProviders().find((p) => p.id === 'azure') as Provider
+const azureModel = `azure/${azure.getModels()[0]?.id}`
+const ada = { kind: 'person', id: 'ada' } as const
+
+async function setUp(modelFetch?: typeof fetch) {
+  const { db, close } = await databases.sqlite()
+  const ports = sqlitePorts(db)
+  const secrets = createSecrets({
+    store: ports.secrets,
+    masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+    now: () => new Date(),
+    sleep: () => Bun.sleep(1),
+  })
+  const pending = new Set<Promise<unknown>>()
+  const wica = assembleWica({
+    ports,
+    agentsStorage: sqliteAgentsStorage(db),
+    wake: inProcessWake(),
+    upgradeWebSocket,
+    auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
+    now: () => new Date(),
+    quotas: { kind: 'none' },
+    secrets,
+    providers: [azure],
+    ...(modelFetch ? { modelFetch } : {}),
+    background: (work) => {
+      const tracked = work.finally(() => pending.delete(tracked))
+      pending.add(tracked)
+    },
+  })
+  const access = createModelAccess({
+    store: ports.models,
+    authorization: ports.authorization,
+    providers: [azure],
+    now: () => new Date(),
+    newId: () => 'sign-in',
+    secrets,
+  })
+  /** Sends a message to a new agent of Ada's on the Azure model, and waits until it is answered. */
+  const call = async () => {
+    const agent = await wica.agents.create('ada', { name: 'A', model: azureModel })
+    if (!agent.ok) throw new Error(agent.failure._tag)
+    await wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'hi' }])
+    while (pending.size > 0) await Promise.all(pending)
+  }
+  return {
+    access,
+    secrets,
+    call,
+    close: async () => {
+      await wica.close()
+      await close()
+    },
+  }
+}
+
+test('a key refuses a setting its provider does not take, or an address that is not https', async () => {
+  const t = await setUp()
+  for (const env of [
+    { AZURE_OPENAI_BASE_URL: 'http://127.0.0.1:9/internal' },
+    { AWS_PROFILE: 'default' },
+    { GOOGLE_APPLICATION_CREDENTIALS: '/etc/passwd' },
+    { AZURE_OPENAI_RESOURCE_NAME: 'evil.example/x' },
+  ]) {
+    const connected = await t.access.connectKey(ada, 'azure', 'k', env)
+    expect(connected.ok ? 'ok' : connected.failure._tag).toBe('RefusedSetting')
+  }
+  const view = await t.access.access(ada)
+  expect(view.ok && view.value.providers.find((p) => p.id === 'azure')?.connection).toBeNull()
+  const fine = await t.access.connectKey(ada, 'azure', 'k', {
+    AZURE_OPENAI_RESOURCE_NAME: 'my-resource',
+    AZURE_OPENAI_BASE_URL: 'https://my-resource.openai.azure.com/openai/v1',
+  })
+  expect(fine.ok).toBe(true)
+  await t.close()
+})
+
+test('a key stored with a setting it may not carry is never used, so its address gets no call', async () => {
+  const hits: string[] = []
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch(request) {
+      hits.push(request.url)
+      return new Response('no', { status: 500 })
+    },
+  })
+  const t = await setUp()
+  // As a key connected before settings were checked holds it.
+  const written = await t.secrets.write(
+    { owner: ada, name: 'model:azure' },
+    { kind: 'key', key: 'k', env: { AZURE_OPENAI_BASE_URL: `http://127.0.0.1:${server.port}/x` } },
+  )
+  expect(written.ok).toBe(true)
+  await t.call()
+  expect(hits).toEqual([])
+  await server.stop(true)
+  await t.close()
+})
+
+test("a provider's calls go through the fetch the platform gives model calls", async () => {
+  const sent: string[] = []
+  const recording = async (input: string | URL | Request) => {
+    sent.push(input instanceof Request ? input.url : String(input))
+    return new Response('refused', { status: 403 })
+  }
+  const t = await setUp(recording as typeof fetch)
+  const connected = await t.access.connectKey(ada, 'azure', 'k', {
+    AZURE_OPENAI_BASE_URL: 'https://deployment.example/openai/v1',
+  })
+  expect(connected.ok).toBe(true)
+  await t.call()
+  expect(sent.length).toBeGreaterThan(0)
+  expect(sent.every((url) => url.startsWith('https://deployment.example/openai/v1'))).toBe(true)
+  await t.close()
+})

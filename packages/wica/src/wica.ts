@@ -125,6 +125,11 @@ export type WicaOptions = {
   readonly clientAddress?: (request: Request) => string | undefined
   /** How the API's Connector routes reach the servers, served with the agents. */
   readonly connectors?: ConnectorsOptions
+  /**
+   * Each guest's conversations live apart from the people's, as in their own Durable Object on
+   * Cloudflare, so a person who signs in cannot take them over yet; absent, they live together.
+   */
+  readonly guestsApart?: boolean
 }
 
 /** Messages a guest may send per day when the operator sets nothing else. */
@@ -144,6 +149,7 @@ export function createWica({
   guestDailyMessages,
   connectors,
   clientAddress,
+  guestsApart,
 }: WicaOptions): Hono {
   const { routes, authenticator } = authentication({
     stores: ports.auth,
@@ -232,6 +238,7 @@ export function createWica({
         orgs: ports.orgs,
         agents: agents.agents,
         guests: ports.auth.guests,
+        ...(guestsApart ? { guestsApart } : {}),
         log,
         skills: ports.skills,
         apiKeys: ports.auth.apiKeys,

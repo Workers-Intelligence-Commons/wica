@@ -497,6 +497,25 @@ describe('editing an earlier message', () => {
     await fx.close()
   })
 
+  test("a branch of an agent's conversation runs without the agent's instructions", async () => {
+    const fx = await agentsFixture({ script: () => reply('done') })
+    const agent = value(
+      await fx.agents.create('ada', { name: 'Pirate', instructions: 'Speak like a pirate.' }),
+    )
+    value(await fx.agents.send('ada', agent.id, say('first')))
+    await fx.settle()
+    const first = (await fx.items(agent.id)).find((i) => i.kind === 'message')
+    const branch = value(
+      await fx.agents.branch('ada', agent.id, { itemId: first?.id ?? '', parts: say('edited') }),
+    )
+    await fx.settle()
+    expect(branch.instructions).toBe('')
+    const asked = fx.model.requests.filter((r) => r.conversationId === branch.id)
+    expect(asked.length).toBeGreaterThan(0)
+    for (const request of asked) expect(request.instructions).not.toContain('pirate')
+    await fx.close()
+  })
+
   test("a branch of an agent's conversation runs none of the agent's own tools", async () => {
     const fx = await agentsFixture({
       script: (request) =>

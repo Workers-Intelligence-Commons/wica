@@ -15,15 +15,17 @@ afterEach(async () => {
 
 async function cloudflareLikeWica() {
   const wicaDb = await databases.sqlite()
-  const objectDb = await databases.sqlite()
-  closing.push(wicaDb.close, objectDb.close)
+  closing.push(wicaDb.close)
   const pending: Promise<unknown>[] = []
   const alarms: (Date | null)[] = []
   const forwarded: string[] = []
   const objects = new Map<string, ReturnType<typeof personAgents>>()
-  const objectOf = (personId: string) => {
+  // Each person's and each guest's agents live in their own database, as in their own object.
+  const objectOf = async (personId: string) => {
     const found = objects.get(personId)
     if (found) return found
+    const objectDb = await databases.sqlite()
+    closing.push(objectDb.close)
     const made = personAgents({
       wicaDb: wicaDb.db,
       agentsDb: objectDb.db,
@@ -43,9 +45,9 @@ async function cloudflareLikeWica() {
     db: wicaDb.db,
     auth: { mode },
     now: () => new Date(),
-    forward: (personId, request) => {
+    forward: async (personId, request) => {
       forwarded.push(personId)
-      return objectOf(personId).fetch(request)
+      return (await objectOf(personId)).fetch(request)
     },
   })
   const launched = await front.request('/auth/launch?token=launch')
@@ -85,6 +87,31 @@ test("forwards the API and the webhooks to the person's agents", async () => {
   expect(new Set(wica.forwarded)).toEqual(new Set(['local']))
   await wica.settle()
   expect(wica.alarms.length).toBeGreaterThan(0)
+})
+
+test('a person who signs in is told their guest conversations stay apart, and the guest keeps them', async () => {
+  const wica = await cloudflareLikeWica()
+  const guest = (await (await wica.front.request('/auth/guests', { method: 'POST' })).json()) as {
+    id: string
+    secret: string
+  }
+  const key = `${guest.id}.${guest.secret}`
+  const asGuest = { 'x-wica-guest': key, 'content-type': 'application/json' }
+  const started = await wica.front.request('/api/conversations', {
+    method: 'POST',
+    headers: asGuest,
+    body: JSON.stringify({ title: 'Asked as a guest' }),
+  })
+  expect(started.status).toBe(201)
+  const taken = await wica.front.request('/api/me/guest-conversations', {
+    method: 'POST',
+    headers: { cookie: wica.cookie, 'x-wica-guest': key },
+  })
+  expect(taken.status).toBe(404)
+  expect(((await taken.json()) as { error: string }).error).toBe('NotOffered')
+  const kept = await wica.front.request('/api/conversations', { headers: asGuest })
+  expect(kept.status).toBe(200)
+  expect(JSON.stringify(await kept.json())).toContain('Asked as a guest')
 })
 
 test('answers itself a request that names no person', async () => {

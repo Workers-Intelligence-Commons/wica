@@ -219,6 +219,39 @@ test("an agent sees the skills its person may use, and loads one's instructions"
   await t.close()
 })
 
+test('a skill the agent may no longer use does not load, though its conversation listed it', async () => {
+  const hooks: { leave?: () => void } = {}
+  const t = await setUp((request, n) => {
+    if (n !== 0) return reply('Done.')
+    // Ada leaves the organization after the conversation listed its skill.
+    hooks.leave?.()
+    return callTool('c1', 'load_skill', { name: 'notes' })
+  })
+  await t.ports.orgs.setMember('acme', { personId: 'ada', role: 'member' })
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
+  await t.person('ada')
+  const bob = await t.person('bob')
+  await bob('POST', '/api/skills', {
+    ...skill('notes'),
+    body: 'The notes of Acme.',
+    visibility: { level: 'organization', organizationId: 'acme' },
+  })
+  let left: Promise<unknown> = Promise.resolve()
+  hooks.leave = () => {
+    left = t.ports.orgs.removeMember('acme', 'ada')
+  }
+  const agent = await t.wica.agents.create('ada', { name: 'Reader' })
+  if (!agent.ok) throw new Error('no agent')
+  await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Read the notes.' }])
+  await t.settle()
+  await left
+  const [first, second] = t.model.requests
+  expect(first?.instructions).toContain('- notes: Use notes when it fits.')
+  expect(said(second)).not.toContain('The notes of Acme.')
+  expect(said(second)).toContain('removed')
+  await t.close()
+})
+
 test('create_skill waits for the person, then saves a private skill', async () => {
   const t = await setUp((_request, n) =>
     n === 0

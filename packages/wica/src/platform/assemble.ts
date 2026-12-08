@@ -82,6 +82,11 @@ export type AssembleWicaOptions = {
    * its payer, otherwise the instance, connected. pi-ai's built-in providers when absent.
    */
   readonly providers?: readonly Provider[]
+  /**
+   * Sends the requests of the providers' calls, such as a `fetch` that reaches only public
+   * addresses where a key's settings could name a private one; the global `fetch` when absent.
+   */
+  readonly modelFetch?: typeof fetch
   /** How the Test provider streams its replies. */
   readonly testModels?: TestModelOptions
   readonly quotas: QuotaSettings
@@ -122,6 +127,11 @@ export type AssembleWicaOptions = {
   readonly guestDailyMessages?: number
   /** The network address a request came from, as the platform's proxy tells it. */
   readonly clientAddress?: (request: Request) => string | undefined
+  /**
+   * Each guest's conversations live apart from the people's, as in their own Durable Object on
+   * Cloudflare, so a person who signs in cannot take them over yet; absent, they live together.
+   */
+  readonly guestsApart?: boolean
 }
 
 export type AssembledWica = {
@@ -177,6 +187,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.defaultModel ? { instanceModel: options.defaultModel } : {}),
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.testModels ? { testModels: options.testModels } : {}),
+    ...(options.modelFetch ? { fetch: options.modelFetch } : {}),
   })
   const model = (agent: Conversation): ModelPort => {
     const base = models.modelOf(agent)
@@ -368,6 +379,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       ? {}
       : { guestDailyMessages: options.guestDailyMessages }),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
+    ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
   })
   return { app, agents: runtime.agents, close: () => connectors.close() }
 }

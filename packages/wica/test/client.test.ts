@@ -240,6 +240,26 @@ describe('the client against a single-person instance', () => {
     ).toEqual({ ok: false, failure: { _tag: 'UnknownMessage' } })
   })
 
+  test('makes the answer to an earlier message again, in a branch that keeps the message', async () => {
+    const started = value(await client.startConversation('Again'))
+    value(await client.send(started.id, { parts: [{ type: 'text', text: 'Hello' }] }))
+    const original = client.conversation(started.id)
+    await original.preload()
+    await until(() => original.size === 3)
+    const message = original.toArray.find((row) => row.item.kind === 'message')
+    const branch = value(await client.edit(started.id, { itemId: message?.id ?? '' }))
+    const copy = client.conversation(branch.id)
+    await copy.preload()
+    const said = () =>
+      copy.toArray
+        .toSorted((a, b) => a.seq - b.seq)
+        .map(textOf)
+        .filter((t) => t !== null)
+    await until(() => said().length === 2)
+    expect(said()).toEqual(['person: Hello', 'assistant: You said: Hello'])
+    expect(original.size).toBe(3)
+  })
+
   test('tells refusals apart by their tag', async () => {
     expect(await client.agent('nobody')).toEqual({
       ok: false,

@@ -3,14 +3,57 @@ import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle as drizzleSqlite } from 'drizzle-orm/bun-sqlite'
 import { migrate as migrateSqlite } from 'drizzle-orm/bun-sqlite/migrator'
+import { drizzle as drizzleD1 } from 'drizzle-orm/d1'
+import { migrate as migrateD1 } from 'drizzle-orm/d1/migrator'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
+import { Miniflare } from 'miniflare'
 import type { ConformanceDatabases } from '../src/storage.ts'
 
 const migrations = (dialect: string) =>
   fileURLToPath(new URL(`../migrations/${dialect}`, import.meta.url))
 
-/** Fresh in-memory databases, migrated like a new server: PGlite for Postgres, bun:sqlite for SQLite. */
+type D1 = Parameters<typeof drizzleD1>[0]
+
+/**
+ * One D1 database in Miniflare for the whole test run, migrated once: each test empties its tables
+ * before it starts, since starting Miniflare and migrating takes longer than a test.
+ */
+let sharedD1: Promise<{ readonly d1: D1; readonly tables: readonly string[] }> | undefined
+
+async function startD1() {
+  const miniflare = new Miniflare({
+    workers: [
+      {
+        config: {
+          name: 'conformance',
+          compatibilityDate: '2026-01-01',
+          manifest: {
+            mainModule: 'index.js',
+            modules: {
+              'index.js': {
+                type: 'esm',
+                contents: 'export default { fetch: () => new Response() }',
+              },
+            },
+          },
+          env: { DB: { type: 'd1', id: 'conformance' } },
+        },
+      },
+    ],
+  })
+  const d1 = (await miniflare.getD1Database('DB')) as unknown as D1
+  await migrateD1(drizzleD1(d1), { migrationsFolder: migrations('sqlite') })
+  const listed = await d1
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' " +
+        "AND name NOT LIKE '\\_%' ESCAPE '\\' AND name <> 'd1_migrations'",
+    )
+    .all<{ name: string }>()
+  return { d1, tables: listed.results.map((row: { name: string }) => row.name) }
+}
+
+/** Fresh databases, migrated like a new server: PGlite for Postgres, bun:sqlite and D1 for SQLite. */
 export const databases: ConformanceDatabases = {
   async postgres() {
     const client = new PGlite()
@@ -23,5 +66,29 @@ export const databases: ConformanceDatabases = {
     const db = drizzleSqlite(client)
     migrateSqlite(db, { migrationsFolder: migrations('sqlite') })
     return { db, close: async () => client.close() }
+  },
+  async d1() {
+    const { d1, tables } = await (sharedD1 ??= startD1())
+    await d1.batch([
+      // The tables empty in any order: the foreign keys are checked once the batch ends.
+      d1.prepare('PRAGMA defer_foreign_keys = true'),
+      ...tables.map((table: string) => d1.prepare(`DELETE FROM "${table}"`)),
+    ])
+    // The shared database stays open: once closed, this one refuses every statement, as a
+    // database that is gone does.
+    let closed = false
+    const opened = new Proxy(d1, {
+      get(target, key) {
+        if (closed) throw new Error('D1 is closed')
+        const found: unknown = Reflect.get(target, key)
+        return typeof found === 'function' ? found.bind(target) : found
+      },
+    })
+    return {
+      db: drizzleD1(opened),
+      close: async () => {
+        closed = true
+      },
+    }
   },
 }

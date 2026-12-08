@@ -17,12 +17,17 @@ export type AuthorizationSettings = {
 
 export function wicaAuthorization(
   orgs: OrgStore,
-  people: Pick<PeopleStore, 'identities'>,
+  people: Pick<PeopleStore, 'identities' | 'get'>,
   settings: AuthorizationSettings = {},
 ): Authorization {
   const firstAdmins = settings.firstAdmins ?? []
   return fixedRolesAuthorization({
     orgs,
+    deactivated: async (personId) => {
+      const found = await people.get(personId)
+      if (!found.ok) return found
+      return ok(found.value?.deactivatedAt != null)
+    },
     firstAdmin: async (personId) => {
       if (firstAdmins.length === 0) return ok(false)
       const held = await people.identities(personId)

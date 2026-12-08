@@ -85,6 +85,10 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
       const { db, close } = await databases.sqlite()
       return { store: sqliteConnectorStore(db), close }
     },
+    d1: async () => {
+      const { db, close } = await databases.d1()
+      return { store: sqliteConnectorStore(db), close }
+    },
   }
   for (const [name, open] of Object.entries(adapters)) {
     describe(`ConnectorStore on ${name}`, () => {
@@ -312,6 +316,17 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
         ])
         const alone = value(await store.visibleTo({ personId: 'eve', organizationIds: [] }))
         expect(alone.map((c) => c.id)).toEqual(['c7', 'c6'])
+        await close()
+      })
+
+      test('lists more Connectors than a statement of D1 takes parameters, each with its accounts', async () => {
+        const { store, close } = await open()
+        const ids = Array.from({ length: 150 }, (_, i) => `c${String(i).padStart(3, '0')}`)
+        for (const id of ids)
+          value(await store.create(placed(id, `n${id}`, 'instance', 'instance')))
+        const seen = value(await store.visibleTo({ personId: 'ada', organizationIds: [] }))
+        expect(seen.map((c) => c.id)).toEqual(ids)
+        expect(seen.every((c) => c.accounts.length === 1 && c.accounts[0]?.id === c.id)).toBe(true)
         await close()
       })
 

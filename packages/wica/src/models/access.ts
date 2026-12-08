@@ -15,6 +15,7 @@ import type {
   ModelAccessLevel,
   ModelConnectionView,
   ModelSignInEvent,
+  ModelSignInFailure,
   ModelSignInPrompt,
   ModelView,
   ProviderAccessView,
@@ -46,7 +47,15 @@ import {
   TERMS_NOTICE,
   TEST_PROVIDER,
 } from './port.ts'
-import { oauthCredential, oauthMaterial, piCredential, piModelView, providerView } from './pi.ts'
+import {
+  oauthCredential,
+  oauthMaterial,
+  piCredential,
+  piModelView,
+  providerView,
+  refusedSetting,
+  takesFetch,
+} from './pi.ts'
 import { isTestModel, testModel, type TestModelOptions, testModelViews } from './test-provider.ts'
 
 export type ModelAccessOptions = {
@@ -398,7 +407,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
                     provider,
                     model,
                     credential: () => funded.value,
-                    ...(options.fetch ? { fetch: options.fetch } : {}),
+                    ...(options.fetch && takesFetch(model) ? { fetch: options.fetch } : {}),
                   }).stream(request)
                 : Stream.fail(funded.failure),
             ),
@@ -479,6 +488,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     async connectKey(owner, providerId, key, env) {
       const provider = providers.get(providerId)
       if (!provider?.auth.apiKey) return fail({ _tag: 'UnknownProvider', provider: providerId })
+      const refused = env ? refusedSetting(providerId, env) : null
+      if (refused !== null)
+        return fail({ _tag: 'RefusedSetting', provider: providerId, name: refused })
       if (!secrets) return fail({ _tag: 'NoSecrets' })
       const written = await secrets.write(
         { owner, name: modelSecretName(providerId) },
@@ -497,7 +509,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         : fail({ _tag: 'SecretsUnavailable', cause: removed.failure })
     },
 
-    async signIn(owner, providerId, personId, signal) {
+    async signIn(owner, providerId, personId, signal, mayManage) {
       const found = providers.get(providerId)
       if (!found?.auth.oauth) return fail({ _tag: 'UnknownProvider', provider: providerId })
       const provider: Provider = found
@@ -539,7 +551,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
             if (answer.ok && answer.value !== null) return answer.value
             await sleep(ANSWER_POLL_MS)
           }
-          throw new Error('The sign-in ended: no answer was given.')
+          if (signal.aborted || promptSignal?.aborted === true)
+            throw new SignInStopped('cancelled', 'The sign-in was cancelled.')
+          throw new SignInStopped('expired', 'The sign-in ended: no answer was given.')
         }
         const login = (async () => {
           const credential = await oauth.login(
@@ -554,18 +568,22 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
                   if (remote) return remote.id
                 }
                 const asked = await store.ask(id)
-                if (!asked.ok) throw new Error('Wica could not keep the sign-in.')
+                if (!asked.ok)
+                  throw new SignInStopped('storage-unavailable', 'Wica could not keep the sign-in.')
                 push({ type: 'prompt', prompt: promptView(prompt) })
                 return answerOf(prompt.signal)
               },
             },
             { agentName: 'Wica', getDeviceId: () => deviceId },
           )
+          if (!(await mayManage().catch(() => false)))
+            throw new SignInStopped('forbidden', 'You may no longer connect access at this level.')
           const written = await keep.write(
             { owner, name: modelSecretName(providerId) },
             oauthMaterial(credential),
           )
-          if (!written.ok) throw new Error('Wica could not keep the sign-in.')
+          if (!written.ok)
+            throw new SignInStopped('storage-unavailable', 'Wica could not keep the sign-in.')
           const first =
             oauth.isSubscription === true
               ? await store.markWarned(ownerKey(owner), providerId, now())
@@ -579,10 +597,16 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         })().then(
           () => undefined,
           (error: unknown) =>
-            push({
-              type: 'failed',
-              reason: error instanceof Error ? error.message : String(error),
-            }),
+            push(
+              error instanceof SignInStopped
+                ? { type: 'failed', code: error.code, reason: error.message }
+                : {
+                    type: 'failed',
+                    // The provider's own flow threw: it refused, unless it was stopped.
+                    code: signal.aborted ? 'cancelled' : flow.aborted ? 'expired' : 'refused',
+                    reason: error instanceof Error ? error.message : String(error),
+                  },
+            ),
         )
         try {
           for (;;) {
@@ -623,5 +647,14 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (!secrets) return refusingModel(`This server keeps no secrets, so it cannot call ${name}.`)
       return paidModel(agent, provider, name, split.model)
     },
+  }
+}
+
+/** Ends a sign-in for a reason of Wica's own, with the code the person's interface reads. */
+class SignInStopped extends Error {
+  readonly code: ModelSignInFailure
+  constructor(code: ModelSignInFailure, message: string) {
+    super(message)
+    this.code = code
   }
 }

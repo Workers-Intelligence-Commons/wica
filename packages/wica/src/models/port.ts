@@ -112,7 +112,15 @@ export type SecretsUnavailable = { readonly _tag: 'SecretsUnavailable'; readonly
 /** The server keeps no secrets, so no access can be connected. */
 export type NoSecrets = { readonly _tag: 'NoSecrets' }
 
+/** A key carried a provider setting the provider does not take, or a value of the wrong form. */
+export type RefusedSetting = {
+  readonly _tag: 'RefusedSetting'
+  readonly provider: string
+  readonly name: string
+}
+
 export type ModelAccessFailure =
+  | RefusedSetting
   | StorageUnavailable
   | UnknownProvider
   | UnknownSignIn
@@ -155,12 +163,15 @@ export interface ModelAccess {
   /**
    * Runs the provider's sign-in for `owner`, started by `personId`, until it ends, `signal`
    * aborts, or it expires. It fails before its first event when the provider offers no sign-in.
+   * `mayManage` is asked again right before the credential is kept, since rights may change while
+   * the person signs in; when it says no, the sign-in fails with `forbidden` and keeps nothing.
    */
   signIn(
     owner: Owner,
     provider: string,
     personId: string,
     signal: AbortSignal,
+    mayManage: () => Promise<boolean>,
   ): Promise<Result<AsyncIterable<ModelSignInEvent>, ModelAccessFailure>>
   /** The person's answer to the prompt the sign-in shows. */
   answer(

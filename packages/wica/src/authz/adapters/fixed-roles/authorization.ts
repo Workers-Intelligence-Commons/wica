@@ -150,6 +150,13 @@ export type FixedRolesOptions = {
   /** The roles of each person, and whether the API made them an admin of the instance. */
   readonly orgs: Pick<OrgStore, 'viewer'>
   /**
+   * Whether the directory deactivated the person. A deactivated person may do nothing, and
+   * neither may their agents, even those a timer, a webhook or a Connector wakes.
+   */
+  readonly deactivated: (
+    personId: string,
+  ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
+  /**
    * Whether the instance's setting names the person among its first admins; absent, it names
    * none.
    */
@@ -201,6 +208,11 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
         case 'agent':
           // An agent holds no more than its own rights and no more than its person.
           if (!rightsAllow(principal.rights, action)) return ok(false)
+          {
+            const gone = await options.deactivated(principal.personId)
+            if (!gone.ok) return unavailable(gone.failure.cause)
+            if (gone.value) return ok(false)
+          }
           return personMay(principal.personId, action, resource)
       }
     },

@@ -64,9 +64,14 @@ export function closestSkills(skills: readonly Skill[], personId: string): Skill
 /**
  * The skills of a conversation: their list for the instructions, and the `load_skill` tool, which
  * reads each skill from the storage when the model loads it, so an edit since the conversation
- * opened is what the model reads.
+ * opened is what the model reads. `mayUse` is asked on the skill as stored at each load, so a
+ * skill made private, or one of an organization the person left, no longer loads.
  */
-export function conversationSkills(skills: readonly Skill[], store: SkillStore): SkillsKit {
+export function conversationSkills(
+  skills: readonly Skill[],
+  store: SkillStore,
+  mayUse: (skill: Skill) => Promise<boolean>,
+): SkillsKit {
   const byPath = new Map(skills.map((s) => [`${location(s)}/SKILL.md`, s.id]))
   return skillsKit(
     skills.map((s) => ({ name: s.name, description: s.description, location: location(s) })),
@@ -76,7 +81,8 @@ export function conversationSkills(skills: readonly Skill[], store: SkillStore):
       if (id === undefined) throw new Error(`this skill has no file ${path}`)
       const found = await store.get(id)
       if (!found.ok) throw new Error("Wica's storage is unavailable")
-      if (found.value === null) throw new Error('this skill was removed')
+      if (found.value === null || !(await mayUse(found.value)))
+        throw new Error('this skill was removed')
       return skillMarkdown(found.value)
     },
   )

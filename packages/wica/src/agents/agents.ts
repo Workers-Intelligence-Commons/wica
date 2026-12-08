@@ -404,8 +404,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const items = await journalOf(conversationId)
       if (!items.ok) return items
       const at = items.value.findIndex((item) => item.id === edit.itemId)
-      if (at < 0 || items.value[at]?.kind !== 'message')
+      const original = items.value[at]
+      if (original?.kind !== 'message')
         return fail({ _tag: 'UnknownMessage', conversationId, itemId: edit.itemId })
+      const parts = edit.parts ?? original.parts
       const id = await branchId(personId, conversationId, edit)
       const existing = await store.conversation(id)
       if (!existing.ok) return existing
@@ -414,12 +416,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
         const placed = await mayPlace(personId, source.value.organizationId)
         if (!placed.ok) return placed
         // The journal is copied before the branch exists, so no one reads a branch half copied.
-        const copied = await copyJournal(id, items.value.slice(0, at))
+        const copied = await copyJournal(
+          id,
+          withoutInstructions(items.value.slice(0, at), source.value.instructions),
+        )
         if (!copied.ok) return copied
         const created = await store.createConversation({
           ...source.value,
           id,
+          // A branch has no agent (ADR 0023), so it runs without the agent's instructions.
           agent: null,
+          instructions: '',
           parentId: null,
           stopped: false,
           webhookToken: null,
@@ -431,7 +438,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       } else if (branch.owner !== personId) return fail({ _tag: 'Forbidden', conversationId: id })
       const woken = await wakeAgent(
         branch,
-        personMessage([...edit.parts], {
+        personMessage([...parts], {
           reasoning: edit.reasoning,
           actionId: edit.actionId,
           model: edit.model,
@@ -685,4 +692,21 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return storage(await store.nextTimerAt())
     },
   }
+}
+
+/**
+ * A journal to copy into a branch, whose opening holds no longer the agent's instructions: the
+ * harness sends the instructions of the opening with every request, and a branch has no agent
+ * (ADR 0023). Wica's own instructions and the skills' stay, on either side of the agent's.
+ */
+function withoutInstructions(items: readonly Item[], agentInstructions: string): readonly Item[] {
+  const [first, ...rest] = items
+  if (first?.kind !== 'opened' || agentInstructions === '') return items
+  const text = first.instructions
+  const at = text.indexOf(agentInstructions)
+  if (at < 0) return items
+  const before = text.slice(0, at).replace(/\n\n$/, '')
+  const after = text.slice(at + agentInstructions.length).replace(/^\n\n/, '')
+  const instructions = [before, after].filter(Boolean).join('\n\n')
+  return [{ ...first, instructions }, ...rest]
 }
