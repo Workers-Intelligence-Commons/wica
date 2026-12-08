@@ -31,6 +31,8 @@ import { assembleWica } from './assemble.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { inProcessWake } from '../sync/adapters/in-process/wake.ts'
 import { sqliteAgentsStorage, sqlitePorts } from './sqlite.ts'
+import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
+import { fail, ok, type Result } from '../result.ts'
 import type { AuthorizationSettings } from './authorization.ts'
 
 export {
@@ -89,6 +91,13 @@ export const durableObjectUpgradeWebSocket = defineWebSocketHelper(async (c, eve
 })
 
 const newId = () => crypto.randomUUID()
+
+/**
+ * The path at which the Worker asks a person's object to erase everything it holds, as when a
+ * guest is forgotten. The front forwards no request outside the paths of the agents, so no one
+ * else reaches it.
+ */
+export const ERASE_OWNER_PATH = '/.wica/erase-owner'
 
 /** How long after a failed tick the alarm tries again, as `tickForever` waits at most. */
 const RETRY_FAILED_TICK_MS = 60_000
@@ -189,12 +198,42 @@ export function personAgents(options: PersonAgentsOptions): {
   }
   return {
     async fetch(request) {
+      if (request.method === 'POST' && new URL(request.url).pathname === ERASE_OWNER_PATH) {
+        const erased = await wica.agents.eraseOwner(options.personId)
+        await options.setAlarm(null)
+        return new Response(null, { status: erased.ok ? 204 : 503 })
+      }
       const response = await wica.app.fetch(request)
       options.background(tick())
       return response
     },
     alarm: tick,
   }
+}
+
+/**
+ * Forgets the guests idle for 30 days (ADR 0029), from the Worker's cron trigger: each guest's
+ * conversations live in the guest's own object, which `forward` reaches.
+ */
+export function forgetIdleGuestsOnCloudflare(options: {
+  readonly db: SqliteDatabase
+  readonly forward: (personId: string, request: Request) => Promise<Response>
+  readonly now: () => Date
+}): Promise<Result<number, ErasureFailure>> {
+  return forgetIdleGuests({
+    guests: sqlitePorts(options.db).auth.guests,
+    now: options.now,
+    async eraseConversations(ownerId) {
+      const answer = await options
+        .forward(
+          ownerId,
+          new Request(`https://wica.invalid${ERASE_OWNER_PATH}`, { method: 'POST' }),
+        )
+        .catch((cause: unknown) => cause)
+      if (answer instanceof Response && answer.ok) return ok(undefined)
+      return fail({ _tag: 'StorageUnavailable', cause: answer })
+    },
+  })
 }
 
 /** The suites of machine keys a Worker runs: those of WebCrypto. */

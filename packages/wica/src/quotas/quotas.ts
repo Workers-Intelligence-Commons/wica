@@ -59,6 +59,10 @@ export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
         return fail({ _tag: 'InvalidWakeLimit', daily })
       return store.setWakeLimit(nodeKey(path), daily)
     },
+    async forget(segment) {
+      if (!validPath([segment])) return fail({ _tag: 'InvalidPath', path: [segment] })
+      return store.forgetNodesWith(nodeKey([segment]))
+    },
   }
 }
 

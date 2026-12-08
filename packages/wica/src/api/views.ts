@@ -23,6 +23,7 @@ export const agentView = (agent: Conversation): AgentView => ({
   stopped: agent.stopped,
   hasWebhook: agent.webhookToken !== null,
   createdAt: agent.createdAt.toISOString(),
+  deletedAt: agent.deletedAt?.toISOString() ?? null,
 })
 
 /** A conversation, with an agent or none, as the API shows it. */
@@ -35,6 +36,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
   stopped: conversation.stopped,
   branchedFrom: conversation.branchedFrom,
   createdAt: conversation.createdAt.toISOString(),
+  deletedAt: conversation.deletedAt?.toISOString() ?? null,
 })
 
 export const timerView = (timer: Timer): TimerView => ({

@@ -73,6 +73,8 @@ export type ComposedWica = {
   readonly app: Hono
   /** Fires the agents' timers and runs their waiting queues; the process calls it on a schedule. */
   readonly agents: { tick(): Promise<{ ok: true; value: Date | null } | { ok: false }> }
+  /** Forgets the guests idle for 30 days; the process calls it on a timer. */
+  readonly forgetIdleGuests: () => Promise<unknown>
   readonly close: () => Promise<void>
 }
 
@@ -207,7 +209,12 @@ export async function composeWica(
     // Caddy writes the address each request came from, over anything the request said.
     clientAddress: (request) => request.headers.get('x-wica-client-address') ?? undefined,
   })
-  return { app: atPublicOrigin(wica.app, config.publicUrl), agents: wica.agents, close }
+  return {
+    app: atPublicOrigin(wica.app, config.publicUrl),
+    agents: wica.agents,
+    forgetIdleGuests: wica.forgetIdleGuests,
+    close,
+  }
 }
 
 /**

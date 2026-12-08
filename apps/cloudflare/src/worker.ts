@@ -3,6 +3,7 @@ import type {
   DurableObjectNamespace,
   DurableObjectState,
   ExecutionContext,
+  ScheduledController,
 } from '@cloudflare/workers-types'
 import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica'
 import {
@@ -13,6 +14,7 @@ import {
 import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
 import {
   cloudflareFront,
+  forgetIdleGuestsOnCloudflare,
   type MachineObjects,
   machineObject,
   machineSuites,
@@ -118,6 +120,15 @@ function authMode(env: Env): AuthMode {
   return mode
 }
 
+/** Sends a request to the Durable Object of `personId`, telling it whose it is. */
+async function toPerson(env: Env, personId: string, original: Request): Promise<Response> {
+  const forwarded = new Request(original)
+  forwarded.headers.set(PERSON_HEADER, personId)
+  const object = env.PEOPLE.get(env.PEOPLE.idFromName(personId))
+  // Workers' own Request and Response are the ones the object's stub takes and gives.
+  return (await object.fetch(forwarded as never)) as unknown as Response
+}
+
 // Wica on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
 export default {
   fetch(request: Request, env: Env, context: ExecutionContext): Response | Promise<Response> {
@@ -130,15 +141,22 @@ export default {
         objects: machineObjects(env),
         suite: machineSuiteSetting(settingsOf(env), machineSuites),
       },
-      async forward(personId, original) {
-        const forwarded = new Request(original)
-        forwarded.headers.set(PERSON_HEADER, personId)
-        const object = env.PEOPLE.get(env.PEOPLE.idFromName(personId))
-        // Workers' own Request and Response are the ones the object's stub takes and gives.
-        return (await object.fetch(forwarded as never)) as unknown as Response
-      },
+      forward: (personId, original) => toPerson(env, personId, original),
     })
     return wica.fetch(request, env, context)
+  },
+
+  /** The cron trigger of `wrangler.jsonc`: forgets the guests idle for 30 days (ADR 0029). */
+  scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext): void {
+    context.waitUntil(
+      forgetIdleGuestsOnCloudflare({
+        db: d1(env.DB),
+        forward: (personId, request) => toPerson(env, personId, request),
+        now,
+      }).then((forgotten) => {
+        if (!forgotten.ok) console.error('could not forget the idle guests', forgotten.failure)
+      }),
+    )
   },
 }
 

@@ -47,6 +47,12 @@ export interface SyncLog {
    * then reloads.
    */
   trim(stream: string, keep: number): Promise<Result<void, SyncStorageFailure>>
+  /**
+   * Erases `stream`: its changes, its entries and its head, so that nothing it held stays. It is
+   * then at head 0 with no entry, as a stream that never changed, and a reader reloads it.
+   * Erasing a stream that holds nothing changes nothing.
+   */
+  erase(stream: string): Promise<Result<void, SyncStorageFailure>>
 }
 
 /**

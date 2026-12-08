@@ -25,6 +25,9 @@
     { "tag": "v1", "new_sqlite_classes": ["PersonObject"] },
     { "tag": "v2", "new_sqlite_classes": ["MachineObject"] },
   ],
+  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029). Each
+  // person's object empties its own trash from its alarm.
+  "triggers": { "crons": ["17 * * * *"] },
   // The interface is served from the CDN; Wica's own paths go to the Worker first.
   "assets": {
     "directory": "../web/dist",

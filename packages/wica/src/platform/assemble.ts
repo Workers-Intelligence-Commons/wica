@@ -37,6 +37,8 @@ import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
 import type { Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
+import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
+import type { Result } from '../result.ts'
 
 export type { TokenPrices }
 
@@ -139,6 +141,11 @@ export type AssembledWica = {
   readonly app: Hono
   /** The agents, whose `tick` the platform calls when their next timer is due. */
   readonly agents: Agents & { readonly drain: (agentId: string) => Promise<void> }
+  /**
+   * Forgets the guests idle for 30 days, with their conversations (ADR 0029): a platform whose
+   * process keeps running calls it on a timer. Returns how many it forgot.
+   */
+  readonly forgetIdleGuests: () => Promise<Result<number, ErasureFailure>>
   /** Closes the connections the agents hold to their Connectors. */
   readonly close: () => Promise<void>
 }
@@ -381,5 +388,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
   })
-  return { app, agents: runtime.agents, close: () => connectors.close() }
+  return {
+    app,
+    agents: runtime.agents,
+    forgetIdleGuests: () =>
+      forgetIdleGuests({
+        guests: ports.auth.guests,
+        eraseConversations: (ownerId) => runtime.agents.eraseOwner(ownerId),
+        now,
+      }),
+    close: () => connectors.close(),
+  }
 }

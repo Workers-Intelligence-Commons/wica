@@ -94,8 +94,10 @@ export {
   type AgentsRuntimeOptions,
   type AgentsStorage,
   realTimers,
+  repeatForever,
   tickForever,
 } from './runtime.ts'
+export { FRESH_SIGN_IN_MINUTES, GUEST_IDLE_DAYS } from './account/erasure.ts'
 export type { MasterKey, Secrets } from './secrets/port.ts'
 export { createConsents } from './consent/consents.ts'
 export type { Consents, ConsentText, Instance } from './consent/port.ts'

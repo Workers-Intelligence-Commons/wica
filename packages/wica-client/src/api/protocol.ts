@@ -44,6 +44,10 @@ export const API_PREFIX = '/api'
  *   to connect;
  * - `UnknownSignIn` (404): no sign-in to a provider of models that the person started waits for
  *   an answer under this identifier;
+ * - `InTrash` (409): the conversation is in the trash, and takes no input until it is restored;
+ * - `NotInTrash` (409): only a conversation in the trash can be erased at once;
+ * - `SignInAgain` (403): the action needs a sign-in of the last minutes, such as deleting the
+ *   account: the person signs in again first;
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -77,6 +81,9 @@ export type ApiErrorTag =
   | 'SignInFailed'
   | 'UnknownProvider'
   | 'UnknownSignIn'
+  | 'InTrash'
+  | 'NotInTrash'
+  | 'SignInAgain'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -110,6 +117,9 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   SignInFailed: 502,
   UnknownProvider: 404,
   UnknownSignIn: 404,
+  InTrash: 409,
+  NotInTrash: 409,
+  SignInAgain: 403,
   StorageUnavailable: 503,
 }
 
@@ -146,6 +156,8 @@ export type AgentView = {
   readonly hasWebhook: boolean
   /** An ISO 8601 date. */
   readonly createdAt: string
+  /** When the agent went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
+  readonly deletedAt: string | null
 }
 
 /** Where a branch comes from: the conversation and the person's message whose edit made it. */
@@ -167,6 +179,8 @@ export type ConversationView = {
   readonly branchedFrom: BranchOriginView | null
   /** An ISO 8601 date. */
   readonly createdAt: string
+  /** When the conversation went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
+  readonly deletedAt: string | null
 }
 
 export type TimerView = {
@@ -802,6 +816,11 @@ export type IndexAgent = {
   readonly hasWebhook: boolean
   /** An ISO 8601 date. */
   readonly createdAt: string
+  /**
+   * When the agent went in the trash, an ISO 8601 date; `null` outside it. Absent from the
+   * entries written before Wica had a trash.
+   */
+  readonly deletedAt?: string | null
 }
 
 /** The key prefix of agents in an index stream. */
@@ -817,6 +836,11 @@ export type IndexConversation = {
   readonly branchedFrom: BranchOriginView | null
   /** An ISO 8601 date. */
   readonly createdAt: string
+  /**
+   * When the conversation went in the trash, an ISO 8601 date; `null` outside it. Absent from the
+   * entries written before Wica had a trash.
+   */
+  readonly deletedAt?: string | null
 }
 
 /**
@@ -889,6 +913,12 @@ export const apiPaths = {
     `${API_PREFIX}/conversations/${segment(conversationId)}/interrupt`,
   resume: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/resume`,
+  /** The person's trash: what they deleted, which Wica erases after 30 days (ADR 0027). */
+  trash: () => `${API_PREFIX}/trash`,
+  /** A conversation of the trash: erasing it erases it at once. */
+  trashed: (conversationId: string) => `${API_PREFIX}/trash/${segment(conversationId)}`,
+  /** Takes a conversation out of the trash. */
+  restore: (conversationId: string) => `${API_PREFIX}/trash/${segment(conversationId)}/restore`,
   timers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/timers`,
   timer: (agentId: string, timerId: string) =>
     `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}`,

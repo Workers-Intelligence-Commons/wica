@@ -101,6 +101,11 @@ export interface ModelAccessStore {
    * ChatGPT subscription does. The first call keeps `candidate`; every later call returns it.
    */
   installationId(candidate: string): Promise<Result<string, StorageUnavailable>>
+  /**
+   * Forgets the sign-ins the person started and the warnings given to the owner `ownerKey`, as
+   * when the person deletes their account (ADR 0027).
+   */
+  forget(personId: string, ownerKey: string): Promise<Result<void, StorageUnavailable>>
 }
 
 /** No provider has this identifier, or it offers no such way to connect. */

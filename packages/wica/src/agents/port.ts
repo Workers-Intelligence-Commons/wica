@@ -15,6 +15,9 @@ import type { Resource } from '../authz/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 
+/** Days a conversation stays in the trash before Wica erases it (ADR 0027). */
+export const TRASH_DAYS = 30
+
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 export type UnknownConversation = {
   readonly _tag: 'UnknownConversation'
@@ -60,6 +63,11 @@ export type Conversation = {
   /** For a branch, the conversation and the message it was made from. */
   readonly branchedFrom: BranchOrigin | null
   readonly createdAt: Date
+  /**
+   * When the conversation went in its person's trash (ADR 0027), `null` outside it. A
+   * conversation in the trash takes no input, and its timers wait.
+   */
+  readonly deletedAt: Date | null
 }
 
 /**
@@ -292,6 +300,33 @@ export interface AgentStore {
     limit: number,
   ): Promise<Result<readonly Conversation[], StorageUnavailable>>
 
+  /**
+   * Puts the conversation and the sub-agents under it in the trash at `at`, as one step; one
+   * already in the trash keeps its date. With `null`, takes out of the trash the conversation and
+   * the sub-agents under it that went in at the same date as it. Their index entries change with
+   * them. Returns the conversation as it is after.
+   */
+  trash(
+    id: string,
+    at: Date | null,
+  ): Promise<Result<Conversation, StorageUnavailable | UnknownConversation>>
+  /** The conversations that went in the trash at `before` or earlier, oldest first, at most `limit`. */
+  trashedBefore(
+    before: Date,
+    limit: number,
+  ): Promise<Result<readonly Conversation[], StorageUnavailable>>
+  /** When the conversation longest in the trash went in; `null` when no conversation is there. */
+  firstTrashedAt(): Promise<Result<Date | null, StorageUnavailable>>
+  /**
+   * Erases the conversations `ids`, as one step: their rows, queues, timers, pinned memories,
+   * held notifications, lineage questions, results and budgets, embeddings and journal heads, and
+   * their entries in their persons' index streams. Their journals' own streams are the caller's to
+   * erase. An identifier no conversation has changes nothing.
+   */
+  erase(ids: readonly string[]): Promise<Result<void, StorageUnavailable>>
+  /** Forgets the person's notification settings, permission rules and held notifications. */
+  forgetPerson(personId: string): Promise<Result<void, StorageUnavailable>>
+
   /** The pinned memory of the agent, empty when it wrote none. */
   memory(agentId: string): Promise<Result<string, StorageUnavailable>>
   setMemory(agentId: string, text: string): Promise<Result<void, StorageUnavailable>>
@@ -330,9 +365,15 @@ export interface AgentStore {
   /** Removes the agent's timer; `false` when it had none with this identifier. */
   cancelTimer(agentId: string, timerId: string): Promise<Result<boolean, StorageUnavailable>>
   timersOf(agentId: string): Promise<Result<readonly Timer[], StorageUnavailable>>
-  /** Timers due at `now`, oldest due first, at most `limit`. */
+  /**
+   * Timers due at `now`, oldest due first, at most `limit`. The timers of a conversation in the
+   * trash wait with it, so they are left out.
+   */
   dueTimers(now: Date, limit: number): Promise<Result<readonly Timer[], StorageUnavailable>>
-  /** When the next timer is due, for a platform that sets an alarm; `null` without timers. */
+  /**
+   * When the next timer is due, for a platform that sets an alarm; `null` without timers. The
+   * timers of a conversation in the trash are left out.
+   */
   nextTimerAt(): Promise<Result<Date | null, StorageUnavailable>>
   /**
    * Fires `timer` as one step: if it is still due at `timer.nextAt`, moves it to `next` (removes
@@ -454,6 +495,10 @@ export type AgentFailure =
   | { readonly _tag: 'HasAgent'; readonly conversationId: string }
   /** The conversation holds no message of the person with this identifier. */
   | { readonly _tag: 'UnknownMessage'; readonly conversationId: string; readonly itemId: string }
+  /** The conversation is in the trash: it takes no input until it is restored (ADR 0027). */
+  | { readonly _tag: 'InTrash'; readonly conversationId: string }
+  /** Only a conversation in the trash can be erased at once. */
+  | { readonly _tag: 'NotInTrash'; readonly conversationId: string }
   /** Wica has no such thing, such as a notification channel it does not send on. */
   | { readonly _tag: 'NotOffered'; readonly reason: string }
   /** The person had Wica send as many confirmation emails as it sends in a day. */
@@ -515,13 +560,41 @@ export type EditedMessage = {
  */
 export interface Agents {
   create(personId: string, agent: NewAgent): Promise<Result<Conversation, AgentFailure>>
-  /** The person's agents, without sub-agents. */
+  /** The person's agents, without sub-agents and without those in the trash. */
   list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
-   * Every conversation of the person: their agents, the sub-agents those started and their
-   * conversations without agent, each kind oldest first.
+   * Every conversation of the person, those in the trash included: their agents, the sub-agents
+   * those started and their conversations without agent, each kind oldest first.
    */
   everything(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
+  /**
+   * The person's trash: the conversations, with an agent or none, that the person deleted, last
+   * deleted first. The sub-agents that went in with their agent are not listed apart.
+   */
+  trashed(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
+  /**
+   * Puts the conversation in its person's trash, with the sub-agents under it (ADR 0027): its
+   * work stops, it takes no input, its timers and its webhook address wait, and Wica erases it
+   * after `TRASH_DAYS` days. A conversation already in the trash stays as it was.
+   */
+  trash(personId: string, conversationId: string): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Takes the conversation out of the trash as it was, with the sub-agents that went in with it.
+   * A conversation outside the trash stays as it was.
+   */
+  restore(personId: string, conversationId: string): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Erases a conversation of the trash at once, with the sub-agents under it, their timers and
+   * their webhook addresses; fails with `NotInTrash` for a conversation outside the trash.
+   */
+  erase(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
+  /**
+   * Erases everything the owner, a person or a guest, has here: every conversation, in the trash
+   * or not, their notification settings and permission rules, and their index stream, as when
+   * a person deletes their account or a guest is forgotten. Running again after a failure goes
+   * on where it stopped.
+   */
+  eraseOwner(ownerId: string): Promise<Result<void, AgentFailure>>
   get(personId: string, conversationId: string): Promise<Result<Conversation, AgentFailure>>
   /**
    * The conversation, whoever it belongs to, or `null`: what the authorization decides on before
@@ -695,9 +768,10 @@ export interface Agents {
   ): Promise<Result<void, AgentFailure>>
 
   /**
-   * Fires the due timers, sends the notifications whose quiet hours ended, and runs the queues
-   * left waiting. The platform calls it on a schedule or an alarm. Returns when the next timer is
-   * due, `null` without timers.
+   * Fires the due timers, sends the notifications whose quiet hours ended, runs the queues left
+   * waiting, and erases what has been in the trash for `TRASH_DAYS` days. The platform calls it
+   * on a schedule or an alarm. Returns when it next has something to do, `null` when nothing
+   * waits: no timer and an empty trash.
    */
   tick(): Promise<Result<Date | null, AgentFailure>>
 }

@@ -421,8 +421,9 @@ export function createRunner(deps: RunnerDeps): Runner {
           { source: { kind: 'person' }, input: { type: 'interrupt' } },
         )
       }
-      // A stopped agent keeps its queue until it is started again.
-      if (agent.stopped) return 'idle'
+      // A stopped agent keeps its queue until it is started again, and one in the trash until it
+      // comes out.
+      if (agent.stopped || agent.deletedAt !== null) return 'idle'
       const queue = await deps.store.queued(agentId)
       if (!queue.ok) return 'blocked'
       const next = queue.value[0]
@@ -470,6 +471,7 @@ export function createRunner(deps: RunnerDeps): Runner {
         const found = await deps.store.conversation(agentId)
         if (!queue.ok || queue.value.length === 0) return
         if (!found.ok || found.value === null || found.value.stopped) return
+        if (found.value.deletedAt !== null) return
       }
     } finally {
       draining.delete(agentId)

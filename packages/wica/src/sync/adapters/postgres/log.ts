@@ -125,5 +125,18 @@ export function postgresSyncLog(db: PostgresDatabase): SyncLog {
         return unavailable(cause)
       }
     },
+
+    async erase(stream) {
+      try {
+        await db.transaction(async (tx) => {
+          await tx.delete(syncChanges).where(eq(syncChanges.stream, stream))
+          await tx.delete(syncEntries).where(eq(syncEntries.stream, stream))
+          await tx.delete(syncStreams).where(eq(syncStreams.stream, stream))
+        })
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
   }
 }

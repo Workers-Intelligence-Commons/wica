@@ -81,6 +81,11 @@ export interface QuotaStore {
     day: Date,
     limit: number,
   ): Promise<Result<number, StorageUnavailable | { readonly _tag: 'WakeLimitReached' }>>
+  /**
+   * Forgets the caps, usage, wake-up limits and wake-ups of every node whose key ends with `part`
+   * or holds `part` followed by `/`.
+   */
+  forgetNodesWith(part: string): Promise<Result<void, StorageUnavailable>>
 }
 
 export type QuotaFailure =
@@ -122,4 +127,9 @@ export interface Quotas {
   takeWake(path: QuotaPath, at: Date): Promise<Result<number, QuotaFailure>>
   /** Sets the agent's own daily limit of wake-ups, or returns it to Wica's default with `null`. */
   setWakeLimit(path: QuotaPath, daily: number | null): Promise<Result<void, QuotaFailure>>
+  /**
+   * Forgets every node whose path holds the segment `segment`, and the nodes under them, such as
+   * `person:<id>` once the person is erased (ADR 0027). Their parents keep what they recorded.
+   */
+  forget(segment: string): Promise<Result<void, QuotaFailure>>
 }

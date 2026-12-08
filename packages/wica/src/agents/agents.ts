@@ -11,23 +11,26 @@ import type {
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { LineageFailed, lineageFromPromise } from '@workers-intelligence-commons/lineage'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
+import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { asPerson, type Authorization } from '../authz/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
+import type { SyncLog } from '../sync/port.ts'
 import { type AgentSkills, assemble } from './assemble.ts'
 import { agentLineage } from './lineage.ts'
 import { createNotifier } from './notifier.ts'
-import type {
-  Conversation,
-  AgentFailure,
-  ChannelTarget,
-  Agents,
-  AgentStore,
-  Embeddings,
-  EditedMessage,
-  NewAgent,
-  NotificationChannel,
-  Wake,
+import {
+  TRASH_DAYS,
+  type Conversation,
+  type AgentFailure,
+  type ChannelTarget,
+  type Agents,
+  type AgentStore,
+  type Embeddings,
+  type EditedMessage,
+  type NewAgent,
+  type NotificationChannel,
+  type Wake,
 } from './port.ts'
 import { budgetPath, createRunner, DEADLINE_TIMER, type LiveText, type Runner } from './runner.ts'
 import { firing, plan } from './timers.ts'
@@ -63,6 +66,8 @@ export type AgentsDeps = {
   readonly embeddings?: Embeddings
   readonly live?: LiveText
   readonly streamOf: (conversationId: string) => string
+  /** The streams' log, from which erasing a conversation removes its stream and its history. */
+  readonly log: Pick<SyncLog, 'erase' | 'trim'>
   readonly now: () => Date
   /** A new unique identifier. */
   readonly newId: () => string
@@ -104,9 +109,15 @@ const CONFIRMATION_WINDOW_MS = 86_400_000
 /** Confirmation emails a person can have Wica send in a day. */
 const DAILY_CONFIRMATIONS = 5
 
-const storage = <A>(
-  result: Result<A, { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }>,
-) => result
+const DAY_MS = 86_400_000
+/** How long a conversation stays in the trash before Wica erases it. */
+const TRASH_MS = TRASH_DAYS * DAY_MS
+/** Conversations one tick erases from the trash at most; the next tick goes on. */
+const PURGE_BATCH = 50
+
+/** The earlier of two dates, either of which may be absent. */
+const earlier = (a: Date | null, b: Date | null) =>
+  a === null ? b : b === null ? a : a.getTime() <= b.getTime() ? a : b
 
 /** The longest title Wica takes from a first message. */
 const AUTO_TITLE_MAX = 60
@@ -203,6 +214,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /** Queues a wake-up and runs the conversation's queue in the background. */
   async function wakeAgent(agent: Conversation, value: Wake): Promise<Result<void, AgentFailure>> {
+    if (agent.deletedAt !== null) return fail({ _tag: 'InTrash', conversationId: agent.id })
     if (agent.stopped) return fail({ _tag: 'AgentStopped', conversationId: agent.id })
     const queued = await store.enqueue(agent.id, value, deps.now())
     if (!queued.ok) return queued
@@ -229,6 +241,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       webhookToken: null,
       branchedFrom: null,
       createdAt: deps.now(),
+      deletedAt: null,
     }
   }
 
@@ -310,6 +323,82 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return fail({ _tag: 'StorageUnavailable', cause: copied })
   }
 
+  /** The conversation and the sub-agents under it, the conversation first. */
+  async function treeOf(root: Conversation): Promise<Result<Conversation[], AgentFailure>> {
+    const tree = [root]
+    for (let i = 0; i < tree.length; i++) {
+      const children = await store.childrenOf((tree[i] as Conversation).id)
+      if (!children.ok) return children
+      tree.push(...children.value)
+    }
+    return ok(tree)
+  }
+
+  /**
+   * Erases the conversation and the sub-agents under it: their journals' streams first, then
+   * their rows, timers and webhook addresses with their index entries, then the history of the
+   * index stream, which still holds their titles. Each step erases what is left, so running again
+   * after a failure finishes the erasure.
+   */
+  async function eraseTree(root: Conversation): Promise<Result<void, AgentFailure>> {
+    const tree = await treeOf(root)
+    if (!tree.ok) return tree
+    for (const conversation of tree.value) {
+      const erased = await deps.log.erase(deps.streamOf(conversation.id))
+      if (!erased.ok) return fail({ _tag: 'StorageUnavailable', cause: erased.failure.cause })
+    }
+    const rows = await store.erase(tree.value.map((c) => c.id))
+    if (!rows.ok) return rows
+    const trimmed = await deps.log.trim(indexStream(root.owner), 0)
+    return trimmed.ok
+      ? ok(undefined)
+      : fail({ _tag: 'StorageUnavailable', cause: trimmed.failure.cause })
+  }
+
+  /** Stops the work of the conversations, as they go in the trash. */
+  function stopTree(tree: readonly Conversation[]) {
+    for (const conversation of tree) background(runner.stop(conversation.id))
+  }
+
+  /** Puts the conversation and the sub-agents under it in the trash, and stops their work. */
+  async function putInTrash(id: string): Promise<Result<Conversation, AgentFailure>> {
+    const trashed = await store.trash(id, deps.now())
+    if (!trashed.ok) return trashed
+    const tree = await treeOf(trashed.value)
+    if (tree.ok) stopTree(tree.value)
+    return trashed
+  }
+
+  /** Erases what has been in the trash for `TRASH_MS`; returns when the next one is due. */
+  async function emptyTrash(): Promise<Result<Date | null, AgentFailure>> {
+    const due = await store.trashedBefore(new Date(deps.now().getTime() - TRASH_MS), PURGE_BATCH)
+    if (!due.ok) return due
+    const erased = new Set<string>()
+    for (const conversation of due.value) {
+      // A sub-agent that went with its parent is already erased.
+      if (erased.has(conversation.id)) continue
+      const tree = await treeOf(conversation)
+      if (!tree.ok) return tree
+      for (const c of tree.value) erased.add(c.id)
+      const done = await eraseTree(conversation)
+      if (!done.ok) return done
+    }
+    const first = await store.firstTrashedAt()
+    if (!first.ok) return first
+    return ok(first.value === null ? null : new Date(first.value.getTime() + TRASH_MS))
+  }
+
+  /** Every conversation of the person, those in the trash included. */
+  async function everything(personId: string): Promise<Result<Conversation[], AgentFailure>> {
+    const found: Conversation[] = []
+    for (const kind of ['agent', 'sub-agent', null] as const) {
+      const some = await store.agentsOf(personId, kind)
+      if (!some.ok) return some
+      found.push(...some.value)
+    }
+    return ok(found)
+  }
+
   async function fireTimers(): Promise<Result<void, AgentFailure>> {
     const now = deps.now()
     const due = await store.dueTimers(now, 100)
@@ -336,7 +425,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!placed.ok) return placed
       return store.createConversation(newConversation(personId, request, 'agent'))
     },
-    list: (personId) => store.agentsOf(personId, 'agent'),
+    async list(personId) {
+      const agents = await store.agentsOf(personId, 'agent')
+      return agents.ok ? ok(agents.value.filter((a) => a.deletedAt === null)) : agents
+    },
     get: owned,
     find: (agentId) => store.conversation(agentId),
     async children(personId, agentId) {
@@ -360,14 +452,67 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return changed
     },
 
-    async everything(personId) {
-      const found: Conversation[] = []
-      for (const kind of ['agent', 'sub-agent', null] as const) {
-        const some = await store.agentsOf(personId, kind)
-        if (!some.ok) return some
-        found.push(...some.value)
+    everything,
+
+    async trashed(personId) {
+      const all = await everything(personId)
+      if (!all.ok) return all
+      const byId = new Map(all.value.map((c) => [c.id, c]))
+      // A sub-agent that went in with its parent is listed with it, not apart.
+      const withParent = (c: Conversation) => {
+        const parent = c.parentId === null ? undefined : byId.get(c.parentId)
+        return parent?.deletedAt != null && parent.deletedAt.getTime() === c.deletedAt?.getTime()
       }
-      return ok(found)
+      return ok(
+        all.value
+          .filter((c) => c.deletedAt !== null && !withParent(c))
+          .toSorted((a, b) => (b.deletedAt?.getTime() ?? 0) - (a.deletedAt?.getTime() ?? 0)),
+      )
+    },
+    async trash(personId, conversationId) {
+      const conversation = await owned(personId, conversationId)
+      if (!conversation.ok) return conversation
+      if (conversation.value.deletedAt !== null) return conversation
+      return putInTrash(conversationId)
+    },
+    async restore(personId, conversationId) {
+      const conversation = await owned(personId, conversationId)
+      if (!conversation.ok) return conversation
+      if (conversation.value.deletedAt === null) return conversation
+      const restored = await store.trash(conversationId, null)
+      if (!restored.ok) return restored
+      // What waited in their queues while they were in the trash runs now.
+      const tree = await treeOf(restored.value)
+      if (tree.ok) for (const c of tree.value) background(runner.drain(c.id))
+      return restored
+    },
+    async erase(personId, conversationId) {
+      const conversation = await owned(personId, conversationId)
+      if (!conversation.ok) return conversation
+      if (conversation.value.deletedAt === null) return fail({ _tag: 'NotInTrash', conversationId })
+      return eraseTree(conversation.value)
+    },
+    async eraseOwner(ownerId) {
+      const all = await everything(ownerId)
+      if (!all.ok) return all
+      // Each one goes in the trash first, which stops its work and its timers, then goes. A
+      // sub-agent whose parent is already gone goes on its own.
+      const ids = new Set(all.value.map((c) => c.id))
+      const roots = all.value.filter((c) => c.parentId === null || !ids.has(c.parentId))
+      for (const conversation of roots) {
+        if (conversation.deletedAt === null) {
+          const trashed = await putInTrash(conversation.id)
+          if (!trashed.ok) return trashed
+        }
+        const erased = await eraseTree(conversation)
+        if (!erased.ok) return erased
+      }
+      const forgotten = await store.forgetPerson(ownerId)
+      if (!forgotten.ok) return forgotten
+      const index = await deps.log.erase(indexStream(ownerId))
+      return index.ok
+        ? ok(undefined)
+        : fail({ _tag: 'StorageUnavailable', cause: index.failure.cause })
     },
 
     takeGuestConversations: (personId, guestOwner) => store.giveConversations(guestOwner, personId),
@@ -432,6 +577,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
           webhookToken: null,
           branchedFrom: { conversationId, itemId: edit.itemId },
           createdAt: deps.now(),
+          deletedAt: null,
         })
         if (!created.ok) return created
         branch = created.value
@@ -540,7 +686,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async receiveWebhook(token, body, requestId) {
       const agent = await store.agentByWebhook(token)
       if (!agent.ok) return agent
-      if (agent.value === null) return ok(false)
+      // The address of an agent in the trash waits with it, and answers as unknown meanwhile.
+      if (agent.value === null || agent.value.deletedAt !== null) return ok(false)
       const woken = await wakeAgent(agent.value, webhookWake(body, requestId))
       return woken.ok ? ok(true) : woken
     },
@@ -689,7 +836,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const waiting = await store.agentsWithQueue()
       if (!waiting.ok) return waiting
       for (const agentId of waiting.value) background(runner.drain(agentId))
-      return storage(await store.nextTimerAt())
+      const trashDue = await emptyTrash()
+      if (!trashDue.ok) return trashDue
+      const timerDue = await store.nextTimerAt()
+      if (!timerDue.ok) return timerDue
+      return ok(earlier(timerDue.value, trashDue.value))
     },
   }
 }

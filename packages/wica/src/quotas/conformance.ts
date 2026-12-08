@@ -88,6 +88,40 @@ export function quotaStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('forgets every node that holds a segment, and the nodes under it only', async () => {
+        const { store, close } = await open()
+        const nodes = [
+          '/person:ada',
+          '/person:ada/agent:a1',
+          '/organization:acme/person:ada',
+          '/person:ada_b',
+          '/person:adam',
+          '/organization:acme',
+        ]
+        for (const node of nodes) {
+          await store.setCap(node, { kind: 'amount', amount: 5 })
+          await store.setWakeLimit(node, 3)
+          await store.takeWake(node, monday, 10)
+        }
+        await store.record(nodes, monday, 2)
+        expect(await store.forgetNodesWith('/person:ada')).toEqual({ ok: true, value: undefined })
+        const caps = await store.caps(nodes)
+        expect(caps.ok && caps.value.map((cap) => cap !== null)).toEqual([
+          false,
+          false,
+          false,
+          true,
+          true,
+          true,
+        ])
+        expect(await store.usage(nodes, monday)).toEqual({ ok: true, value: [0, 0, 0, 2, 2, 2] })
+        expect(await store.wakeLimit('/person:ada/agent:a1')).toEqual({ ok: true, value: null })
+        expect(await store.wakeLimit('/person:adam')).toEqual({ ok: true, value: 3 })
+        // The wake-ups counted are forgotten too: the day starts again from one.
+        expect(await store.takeWake('/person:ada', monday, 10)).toEqual({ ok: true, value: 1 })
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()

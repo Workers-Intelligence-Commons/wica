@@ -15,9 +15,10 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import type { Conversation } from '../agents/port.ts'
+import type { ChannelTarget, Conversation } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import { type Action, guestOwnerId, ownerIdOf, type Resource } from '../authz/port.ts'
+import { FRESH_SIGN_IN_MINUTES } from './erasure.ts'
 import type { AccountOptions } from './port.ts'
 
 type Env = { Variables: { principal: Principal; person: string } }
@@ -40,8 +41,23 @@ const conversationOf = (agent: Conversation, items: readonly unknown[]) => ({
   toolMode: agent.toolMode,
   stopped: agent.stopped,
   createdAt: agent.createdAt.toISOString(),
+  deletedAt: agent.deletedAt?.toISOString() ?? null,
   items,
 })
+
+/**
+ * Notification settings without what proves or opens an address: an email's confirmation shows
+ * only whether it is confirmed, and a browser's push subscription loses its keys.
+ */
+const exportedTarget = (target: ChannelTarget) => {
+  if (target.channel === 'web-push') {
+    const { keys: _keys, ...rest } = target
+    return rest
+  }
+  if (target.channel !== 'email' || target.confirmation === undefined) return target
+  const { confirmation, ...rest } = target
+  return { ...rest, confirmed: confirmation.state === 'confirmed' }
+}
 
 export function accountRoutes(options: AccountOptions): Hono<Env> {
   const { authenticator, authorization, people, orgs, agents, now } = options
@@ -137,6 +153,32 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     return c.json({ conversations: taken.value })
   })
 
+  // Deleting the account erases everything the person owns (ADR 0027). Only a sign-in of the last
+  // minutes may do it, so that someone who finds an open session cannot.
+  app.delete('/', async (c) => {
+    const refused = await deny(c, 'settings.manage')
+    if (refused) return refused
+    const { principal } = c.var
+    if (principal.kind !== 'person') return refuse(c, 'Forbidden')
+    if (!options.erasure) return refuse(c, 'NotOffered')
+    const signedInAt = principal.signedInAt?.getTime()
+    if (signedInAt === undefined || now().getTime() - signedInAt > FRESH_SIGN_IN_MINUTES * 60_000)
+      return refuse(
+        c,
+        'SignInAgain',
+        `Sign in again, then delete your account within ${FRESH_SIGN_IN_MINUTES} minutes.`,
+      )
+    const erased = await options.erasure.eraseAccount(principal.personId)
+    if (erased.ok) return c.body(null, 204)
+    if (erased.failure._tag === 'LastOwner')
+      return refuse(
+        c,
+        'LastOwner',
+        'You are the only owner of an organization: give it another owner first.',
+      )
+    return refuse(c, 'StorageUnavailable')
+  })
+
   app.get('/consents', async (c) => {
     const refused = await deny(c, 'settings.manage')
     if (refused) return refused
@@ -165,7 +207,8 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     })
   })
 
-  // Everything the account holds, as one file: never a secret's value, a token or a key's hash.
+  // Everything the account holds, as one file, the trash included: never a secret's value, a
+  // password, a token, a key or a hash of one.
   app.get('/export', async (c) => {
     const refused = await deny(c, 'settings.manage', 'conversation.see')
     if (refused) return refused
@@ -213,7 +256,8 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
         .map((entry) => entry.item)
       conversations.push(conversationOf(agent, items))
     }
-    const { confirmationsSent: _sent, ...notificationSettings } = notifications.value
+    const { confirmationsSent: _sent, ...kept } = notifications.value
+    const notificationSettings = { ...kept, targets: kept.targets.map(exportedTarget) }
     const at = now()
     const file = {
       exportedAt: at.toISOString(),

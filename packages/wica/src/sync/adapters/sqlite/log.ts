@@ -128,5 +128,18 @@ export function sqliteSyncLog(db: SqliteSyncDatabase): SyncLog {
         return unavailable(cause)
       }
     },
+
+    async erase(stream) {
+      try {
+        db.transaction((tx) => {
+          tx.delete(syncChanges).where(eq(syncChanges.stream, stream)).run()
+          tx.delete(syncEntries).where(eq(syncEntries.stream, stream)).run()
+          tx.delete(syncStreams).where(eq(syncStreams.stream, stream)).run()
+        })
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
   }
 }

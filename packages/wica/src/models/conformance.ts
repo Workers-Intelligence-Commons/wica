@@ -118,6 +118,28 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
         await close()
       })
 
+      test("forgets the sign-ins a person started and the warnings of the person's access", async () => {
+        const { store, close } = await open()
+        const bobs = { ...signIn('s2'), personId: 'bob', ownerKey: 'person:bob' }
+        await store.openSignIn(signIn('s1'))
+        await store.openSignIn(bobs)
+        await store.markWarned('person:ada', 'openai', t(0))
+        await store.markWarned('person:bob', 'openai', t(0))
+        expect(await store.forget('ada', 'person:ada')).toEqual({ ok: true, value: undefined })
+        expect(await store.signIn('s1', t(1))).toEqual({ ok: true, value: null })
+        expect(await store.signIn('s2', t(1))).toEqual({ ok: true, value: bobs })
+        // Forgotten, the warning is given again; the other person's is kept.
+        expect(await store.markWarned('person:ada', 'openai', t(2))).toEqual({
+          ok: true,
+          value: true,
+        })
+        expect(await store.markWarned('person:bob', 'openai', t(2))).toEqual({
+          ok: true,
+          value: false,
+        })
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()

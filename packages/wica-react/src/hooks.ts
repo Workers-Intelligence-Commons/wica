@@ -59,7 +59,10 @@ export type AgentsState = {
 
 const byCreation = (a: AgentRow, b: AgentRow) => a.createdAt.localeCompare(b.createdAt)
 
-/** The person's agents, kept current from their index stream. */
+/** Whether the row is out of the trash: the index keeps the trash's rows until they are erased. */
+const kept = (row: { readonly deletedAt?: string | null }) => (row.deletedAt ?? null) === null
+
+/** The person's agents out of the trash, kept current from their index stream. */
 export function useAgents(): AgentsState {
   const client = useWicaClient()
   const person = usePerson()
@@ -68,7 +71,7 @@ export function useAgents(): AgentsState {
   const query = useLiveQuery(() => (person === null ? undefined : client.agents(person)))
   const rows = query.data
   return useMemo(() => {
-    const all = [...(rows ?? [])].toSorted(byCreation)
+    const all = [...(rows ?? [])].filter(kept).toSorted(byCreation)
     const children = new Map<string, AgentRow[]>()
     for (const row of all) {
       if (row.parentId === null) continue
@@ -138,7 +141,7 @@ function useOwner(): string | null {
 }
 
 export type ConversationsState = {
-  /** The conversations without agent, branches included, newest first. */
+  /** The conversations without agent out of the trash, branches included, newest first. */
   readonly conversations: readonly ConversationRow[]
   readonly isLoading: boolean
 }
@@ -151,7 +154,9 @@ export function useConversations(): ConversationsState {
   const rows = query.data
   return useMemo(
     () => ({
-      conversations: [...(rows ?? [])].toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      conversations: [...(rows ?? [])]
+        .filter(kept)
+        .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)),
       isLoading: owner === null || query.isLoading,
     }),
     [rows, owner, query.isLoading],

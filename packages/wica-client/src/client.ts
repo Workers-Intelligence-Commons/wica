@@ -453,6 +453,22 @@ export function createWicaClient(options: WicaClientOptions) {
     interrupt: (agentId: string) => call('POST', apiPaths.interrupt(agentId), {}, none),
     resume: (agentId: string) => call('POST', apiPaths.resume(agentId), {}, none),
 
+    // The trash (ADR 0027)
+    /**
+     * Puts a conversation, with an agent or none, in the trash: it stops and takes no input, and
+     * Wica erases it after 30 days unless it is restored.
+     */
+    trash: (conversationId: string) =>
+      call<ConversationView>('DELETE', apiPaths.conversation(conversationId)),
+    /** The person's trash, last deleted first. */
+    trashed: () => call<{ conversations: ConversationView[] }>('GET', apiPaths.trash()),
+    /** Takes a conversation out of the trash, as it was. */
+    restore: (conversationId: string) =>
+      call<ConversationView>('POST', apiPaths.restore(conversationId), {}),
+    /** Erases a conversation of the trash at once, with its sub-agents, timers and webhook. */
+    erase: (conversationId: string) =>
+      call('DELETE', apiPaths.trashed(conversationId), undefined, none),
+
     // Timers, memory, webhook and limits
     timers: (agentId: string) => call<{ timers: TimerView[] }>('GET', apiPaths.timers(agentId)),
     setTimer: (agentId: string, body: TimerBody) =>
@@ -609,6 +625,11 @@ export function createWicaClient(options: WicaClientOptions) {
           : { _tag: 'UnexpectedResponse', status: response.status },
       )
     },
+    /**
+     * Deletes the account: erases everything the person owns, at once. Only within 5 minutes of a
+     * sign-in; otherwise it fails with `SignInAgain`.
+     */
+    deleteAccount: () => call('DELETE', apiPaths.me(), undefined, none),
     /** Everything the account holds, as one JSON document. */
     exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
     /** The address of the same document, for a browser to download as a file. */
