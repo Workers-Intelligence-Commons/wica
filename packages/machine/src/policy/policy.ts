@@ -1,5 +1,5 @@
-// The machine's local policy, which the person writes in settings.json and the hub cannot widen:
-// every request from the hub goes through these decisions, and nothing the hub sends changes them.
+// The machine's local policy, which the person writes in settings.json and Wica cannot widen:
+// every request from Wica goes through these decisions, and nothing Wica sends changes them.
 // The decisions are pure: callers resolve real paths before asking.
 
 import { isAbsolute, relative, sep } from 'node:path'
@@ -121,7 +121,7 @@ const quote = (arg: string) =>
 export const commandLine = (server: LocalServerConfig): string =>
   [server.command, ...server.args].map(quote).join(' ')
 
-/** Whether the policy lets the machine run a Local server whose configuration the hub holds. */
+/** Whether the policy lets the machine run a Local server whose configuration Wica holds. */
 export function checkLocalServer(
   policy: Policy,
   server: LocalServerConfig,

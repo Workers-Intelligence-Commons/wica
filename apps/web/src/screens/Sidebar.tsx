@@ -1,8 +1,8 @@
 // The person's agents, with the sub-agents each one started under it (ADR 0014), and the ways to a
 // new agent, a loose thread and the settings.
 
-import type { AgentRow } from '@workers-intelligence-commons/wica-hub-client'
-import { useAgents } from '@workers-intelligence-commons/wica-hub-react'
+import type { AgentRow } from '@workers-intelligence-commons/wica-client'
+import { useAgents } from '@workers-intelligence-commons/wica-react'
 import {
   Button,
   ConversationItem,
@@ -63,7 +63,7 @@ export function Sidebar(props: {
     <WebView role="complementary" style={props.narrow ? styles.above : styles.beside}>
       <View style={styles.head}>
         <Link to={{ page: 'home' }} label="Home">
-          <Mark name="hub" height={32} label="WIC hub" />
+          <Mark name="hub" height={32} label="Wica" />
         </Link>
         <Button variant="primary" onClick={() => setCreating(true)}>
           New agent

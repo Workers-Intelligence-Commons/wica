@@ -1,9 +1,9 @@
-// A loose thread: a small question outside any agent (ADR 0014). The hub keeps loose threads
+// A loose thread: a small question outside any agent (ADR 0014). Wica keeps loose threads
 // without listing them, so this page starts a new one, shows one by its address, and turns it into
 // an agent whose conversation starts with the thread.
 
-import type { AgentView } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import type { AgentView } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
 import { Conversation } from '../conversation/Conversation.tsx'
@@ -28,7 +28,7 @@ export function Thread(props: { readonly threadId: string | null }) {
 }
 
 function StartThread() {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -69,7 +69,7 @@ function StartThread() {
 }
 
 function OpenThread(props: { readonly threadId: string }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [thread, setThread] = useState<AgentView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [promoting, setPromoting] = useState(false)

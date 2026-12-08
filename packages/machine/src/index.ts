@@ -1,5 +1,5 @@
-// The machine of ADR 0012: it pairs with a hub, proves itself with a key, and runs file and
-// terminal tools, processes, Local servers and the tools other programs attach to it for the hub,
+// The machine of ADR 0012: it pairs with a server, proves itself with a key, and runs file and
+// terminal tools, processes, Local servers and the tools other programs attach to it for Wica,
 // within the policy the person wrote.
 
 export { AttachedTools, type AttachFailure, type Attachment } from './attach/attached.ts'

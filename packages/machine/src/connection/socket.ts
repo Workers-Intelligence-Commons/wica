@@ -37,14 +37,14 @@ export const openWebSocket: OpenSocket = (url, events) => {
 }
 
 /**
- * The WebSocket address where `machineId` connects to a hub, from the hub's address. The address
- * names the machine so that a hub such as Cloudflare's routes the socket to where the machine's
+ * The WebSocket address where `machineId` connects to a server, from Wica's address. The address
+ * names the machine so that a server such as Cloudflare's routes the socket to where the machine's
  * connection lives before the handshake proves who connects.
  */
-export function connectUrl(hub: string, machineId: string): string {
+export function connectUrl(wica: string, machineId: string): string {
   const url = new URL(
     `machines/connect/${encodeURIComponent(machineId)}`,
-    hub.endsWith('/') ? hub : `${hub}/`,
+    wica.endsWith('/') ? wica : `${wica}/`,
   )
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return url.toString()

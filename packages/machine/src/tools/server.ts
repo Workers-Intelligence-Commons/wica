@@ -1,4 +1,4 @@
-// The MCP server a machine offers the hub: its file and terminal tools, its processes as tasks, and
+// The MCP server a machine offers Wica: its file and terminal tools, its processes as tasks, and
 // the tools of its Local servers and of the programs attached to it. Every call goes through the
 // machine's policy and confirmations.
 
@@ -158,7 +158,7 @@ export async function callMachineTool(
   }
 }
 
-/** A new MCP server over the machine's services, for one connection to the hub. */
+/** A new MCP server over the machine's services, for one connection to Wica. */
 export function machineServer(services: MachineServices): Server {
   const server = new Server(
     { name: 'wica-machine', version: '0.0.0' },

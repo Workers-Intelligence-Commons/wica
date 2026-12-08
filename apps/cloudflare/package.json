@@ -8,7 +8,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
-    "@workers-intelligence-commons/wica-hub": "workspace:*",
+    "@workers-intelligence-commons/wica": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23"
   },

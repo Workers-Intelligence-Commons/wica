@@ -19,12 +19,12 @@ test('sends through the binding, from the address of WICA_EMAIL_FROM', async () 
       return { messageId: '1' }
     },
   }
-  const sender = emailOf({ ...env, EMAIL, WICA_EMAIL_FROM: 'hub@example.org' } as never)
+  const sender = emailOf({ ...env, EMAIL, WICA_EMAIL_FROM: 'wica@example.org' } as never)
   expect(
     await sender?.send({ to: 'ada@example.org', subject: 'Hello', text: 'Hello Ada' }),
   ).toEqual({ ok: true, value: undefined })
   expect(handed).toEqual([
-    { from: 'hub@example.org', to: 'ada@example.org', subject: 'Hello', text: 'Hello Ada' },
+    { from: 'wica@example.org', to: 'ada@example.org', subject: 'Hello', text: 'Hello Ada' },
   ])
 })
 
@@ -35,7 +35,7 @@ test('sends no email without the binding and the address, and stops on only one'
   expect(() => emailOf({ ...env, EMAIL } as never)).toThrow(
     'WICA_EMAIL_FROM must be set with the EMAIL binding',
   )
-  expect(() => emailOf({ ...env, WICA_EMAIL_FROM: 'hub@example.org' } as never)).toThrow(
+  expect(() => emailOf({ ...env, WICA_EMAIL_FROM: 'wica@example.org' } as never)).toThrow(
     'WICA_EMAIL_FROM is set, but the EMAIL binding is not',
   )
 })

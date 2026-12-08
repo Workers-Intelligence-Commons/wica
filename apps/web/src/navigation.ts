@@ -1,6 +1,6 @@
-// The interface's addresses. The hub serves its own routes under /api, /auth, /oauth, /machines,
+// The interface's addresses. Wica serves its own routes under /api, /auth, /oauth, /machines,
 // /agents and /mcp, and sends the interface the pages it names: `/`, `/sign-in`, `/pair`,
-// `/oauth/consent` and `/reset-password`. The interface's other pages take paths the hub does not
+// `/oauth/consent` and `/reset-password`. The interface's other pages take paths Wica does not
 // use.
 
 import { useEffect, useState } from 'react'
@@ -20,7 +20,7 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]
 export type Route =
   | { readonly page: 'home' }
   | { readonly page: 'sign-in'; readonly error: string | null }
-  /** The choice of a new password, with the token of the link the hub emailed. */
+  /** The choice of a new password, with the token of the link Wica emailed. */
   | { readonly page: 'reset-password'; readonly token: string }
   | { readonly page: 'agent'; readonly agentId: string }
   /** A loose thread: a new one, or the one named. */

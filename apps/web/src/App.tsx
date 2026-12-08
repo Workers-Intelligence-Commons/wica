@@ -1,9 +1,9 @@
-// The interface: the hub's client for the origin that served the page, the person's session, and
+// The interface: Wica's client for the origin that served the page, the person's session, and
 // the page the address names. The browser's session cookie signs every request in.
 
-import { createHubClient, storageReplicaStore } from '@workers-intelligence-commons/wica-hub-client'
-import { indexedDbStorage } from '@workers-intelligence-commons/wica-hub-client/indexeddb'
-import { HubProvider, useHubClient, useSession } from '@workers-intelligence-commons/wica-hub-react'
+import { createWicaClient, storageReplicaStore } from '@workers-intelligence-commons/wica-client'
+import { indexedDbStorage } from '@workers-intelligence-commons/wica-client/indexeddb'
+import { WicaProvider, useWicaClient, useSession } from '@workers-intelligence-commons/wica-react'
 import { Mark, Notice, Skeleton } from '@workers-intelligence-commons/components'
 import { useMemo } from 'react'
 import { StyleSheet, useWindowDimensions, View } from 'react-native'
@@ -33,13 +33,13 @@ const replicas =
 
 export function App() {
   const client = useMemo(
-    () => createHubClient({ url: location.origin, ...(replicas ? { store: replicas } : {}) }),
+    () => createWicaClient({ url: location.origin, ...(replicas ? { store: replicas } : {}) }),
     [],
   )
   return (
-    <HubProvider client={client}>
+    <WicaProvider client={client}>
       <Session />
-    </HubProvider>
+    </WicaProvider>
   )
 }
 
@@ -52,7 +52,7 @@ const NARROW = 800
 
 function Session() {
   const session = useSession()
-  const client = useHubClient()
+  const client = useWicaClient()
   const route = useRoute()
   const { width } = useWindowDimensions()
   if (session.state === 'loading')
@@ -71,8 +71,8 @@ function Session() {
     if (!signedOut && session.state === 'failed')
       return (
         <Standalone>
-          <Mark name="hub" height={56} label="WIC hub" />
-          <Notice title="The hub does not answer">{describe(session.failure)}</Notice>
+          <Mark name="hub" height={56} label="Wica" />
+          <Notice title="Wica does not answer">{describe(session.failure)}</Notice>
         </Standalone>
       )
     return (

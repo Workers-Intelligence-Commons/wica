@@ -1,4 +1,4 @@
-// The frames the hub and a machine exchange over the WebSocket the machine opens. The hub defines
+// The frames Wica and a machine exchange over the WebSocket the machine opens. Wica defines
 // this transport because no MCP transport lets a server open the connection to its client: the
 // machine is the MCP server, and MCP messages travel inside `mcp` frames.
 
@@ -11,17 +11,17 @@ export type MachineDescription = {
   readonly programs: readonly string[]
 }
 
-/** A Local server as the hub holds it: an MCP server started by a command on the machine. */
+/** A Local server as Wica holds it: an MCP server started by a command on the machine. */
 export type LocalServerConfig = {
   readonly name: string
   readonly command: string
   readonly args: readonly string[]
 }
 
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 /**
- * Why the hub closed the connection. The hub closes with code `REFUSAL_CODE` and the reason as
+ * Why Wica closed the connection. Wica closes with code `REFUSAL_CODE` and the reason as
  * the close reason, because a refusal may come once the machine already expects sealed frames.
  */
 export const REFUSAL_CODE = 4001
@@ -33,7 +33,7 @@ export type RefusalReason =
   | 'version'
   | 'malformed'
 
-/** Why the hub kept the machine's current key; in every case the hub changed nothing. */
+/** Why Wica kept the machine's current key; in every case Wica changed nothing. */
 export type RotationRefusal =
   | 'bad-signature'
   | 'suite-unavailable'
@@ -46,15 +46,15 @@ export type HandshakeFrame =
       readonly t: 'challenge'
       readonly v: number
       readonly nonce: string
-      /** The suite the hub wants keys in; a machine whose key has another suite rotates. */
+      /** The suite Wica wants keys in; a machine whose key has another suite rotates. */
       readonly suite: string
-      /** Absent when the hub's runtime offers no hybrid key exchange. */
+      /** Absent when Wica's runtime offers no hybrid key exchange. */
       readonly exchange?: { readonly id: string; readonly offer: string }
     }
   | {
       readonly t: 'proof'
       readonly machineId: string
-      /** Changes at each start of the machine, which tells the hub its processes are gone. */
+      /** Changes at each start of the machine, which tells Wica its processes are gone. */
       readonly bootId: string
       readonly description: MachineDescription
       readonly exchange?: { readonly answer: string }

@@ -1,0 +1,163 @@
+import { passkey } from '@better-auth/passkey'
+import { betterAuth, type BetterAuthOptions } from 'better-auth'
+import { APIError, createAuthMiddleware } from 'better-auth/api'
+import { magicLink } from 'better-auth/plugins/magic-link'
+import { Hono } from 'hono'
+import type { Email, EmailSender } from '../../../email/port.ts'
+import type { ProvedIdentity, SignInContext, SignInMethod } from '../../port.ts'
+
+// Wica's own accounts, kept by Better Auth: a person proves themselves with a password, a link
+// sent by email, or a passkey, as they choose. Better Auth keeps its users and their credentials;
+// each Better Auth user is an identity of this method, whose subject is the user's id. Whenever
+// Better Auth opens a session, the method finishes the sign-in with Wica.
+
+/** The storage Better Auth uses: `postgresAccountsDatabase` or `sqliteAccountsDatabase`. */
+export type AccountsDatabase = NonNullable<BetterAuthOptions['database']>
+
+export const PASSWORD_LENGTH = { min: 10, max: 128 } as const
+
+export type AccountsOptions = {
+  readonly database: AccountsDatabase
+  /** Wica's public address, from which the links in emails are made. */
+  readonly wicaUrl: string
+  /** Better Auth's own signing secret, at least 32 characters. */
+  readonly secret: string
+  /**
+   * Sends the emails of the accounts: the confirmation of an address, a forgotten password and
+   * the sign-in link (ADR 0021). Without it, addresses are not confirmed, a forgotten password
+   * stays lost and there is no sign-in link.
+   */
+  readonly email?: EmailSender
+  /** The name passkeys show for Wica. */
+  readonly relyingPartyName?: string
+  readonly id?: string
+  readonly label?: string
+}
+
+export function accountsSignIn(options: AccountsOptions): SignInMethod {
+  const id = options.id ?? 'accounts'
+  const basePath = `/auth/methods/${id}`
+  const sender = options.email
+  // Better Auth learns of a failed send by a throw, and answers the request with its status.
+  const send = sender
+    ? async (email: Email) => {
+        const sent = await sender.send(email)
+        if (!sent.ok)
+          throw new APIError('SERVICE_UNAVAILABLE', { message: 'The email could not be sent.' })
+      }
+    : null
+
+  return {
+    id,
+    label: options.label ?? 'Email',
+    flow: 'accounts',
+    ...(send ? { emailLinks: true as const } : {}),
+    routes(context: SignInContext) {
+      // The identity each request proved, from Better Auth's hook to the answer.
+      const proved = new WeakMap<Request, ProvedIdentity>()
+
+      const auth = betterAuth({
+        database: options.database,
+        secret: options.secret,
+        baseURL: options.wicaUrl,
+        basePath,
+        logger: { level: 'error' },
+        emailAndPassword: {
+          enabled: true,
+          minPasswordLength: PASSWORD_LENGTH.min,
+          maxPasswordLength: PASSWORD_LENGTH.max,
+          ...(send
+            ? {
+                requireEmailVerification: true,
+                revokeSessionsOnPasswordReset: true,
+                // Wica's own sessions of the account end too: a reset may follow a theft.
+                onPasswordReset: async ({ user }) => {
+                  const ended = await context.endSessions(user.id)
+                  if (!ended.ok)
+                    throw new APIError('SERVICE_UNAVAILABLE', {
+                      message: 'The sessions of the account could not be ended.',
+                    })
+                },
+                sendResetPassword: ({ user, url }) =>
+                  send({
+                    to: user.email,
+                    subject: 'Reset your password',
+                    text: `Choose a new password for your account at this address, within an hour:\n\n${url}\n\nIf you did not ask for it, ignore this email.`,
+                  }),
+              }
+            : {}),
+        },
+        ...(send
+          ? {
+              emailVerification: {
+                sendOnSignUp: true,
+                // Signing in before confirming sends a new link, in case the first one was lost.
+                sendOnSignIn: true,
+                autoSignInAfterVerification: true,
+                sendVerificationEmail: ({ user, url }) =>
+                  send({
+                    to: user.email,
+                    subject: 'Confirm your email address',
+                    text: `Confirm the address of your account by opening this address:\n\n${url}`,
+                  }),
+              },
+            }
+          : {}),
+        plugins: [
+          passkey({
+            rpName: options.relyingPartyName ?? 'Wica',
+            schema: { passkey: { modelName: 'auth_passkeys' } },
+          }),
+          ...(send
+            ? [
+                magicLink({
+                  storeToken: 'hashed',
+                  sendMagicLink: ({ email, url }) =>
+                    send({
+                      to: email,
+                      subject: 'Your sign-in link',
+                      text: `Sign in by opening this address, within five minutes:\n\n${url}\n\nIf you did not ask for it, ignore this email.`,
+                    }),
+                }),
+              ]
+            : []),
+        ],
+        hooks: {
+          after: createAuthMiddleware(async (ctx) => {
+            const session = ctx.context.newSession
+            if (session && ctx.request) {
+              proved.set(ctx.request, {
+                subject: session.user.id,
+                name: session.user.name || session.user.email,
+              })
+            }
+          }),
+        },
+        user: { modelName: 'auth_users' },
+        session: { modelName: 'auth_sessions' },
+        account: { modelName: 'auth_accounts' },
+        verification: { modelName: 'auth_verifications' },
+        telemetry: { enabled: false },
+      })
+
+      return new Hono().all('/*', async (c) => {
+        const request = c.req.raw
+        const answer = await auth.handler(request)
+        const identity = proved.get(request)
+        if (identity === undefined) return answer
+        const completed = await context.complete(request, identity)
+        const headers = new Headers(answer.headers)
+        if (!completed.ok) {
+          // Better Auth's session stays out of Wica: its cookie goes.
+          headers.delete('set-cookie')
+          return Response.json(
+            { error: completed.failure._tag },
+            { status: completed.failure._tag === 'StorageUnavailable' ? 503 : 409, headers },
+          )
+        }
+        for (const cookie of completed.value.setCookies) headers.append('set-cookie', cookie)
+        return new Response(answer.body, { status: answer.status, headers })
+      })
+    },
+  }
+}

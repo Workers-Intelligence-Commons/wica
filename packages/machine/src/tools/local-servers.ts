@@ -1,4 +1,4 @@
-// The Local servers of the machine: MCP servers whose configuration the hub holds and which run on
+// The Local servers of the machine: MCP servers whose configuration Wica holds and which run on
 // this machine only, when its policy accepts them. A server starts at its first use.
 
 import { Client, type Transport } from '@modelcontextprotocol/client'
@@ -57,7 +57,7 @@ export class LocalServers {
   }
 
   /**
-   * Takes the configurations the hub holds. The policy decides which ones run; a server whose
+   * Takes the configurations Wica holds. The policy decides which ones run; a server whose
    * configuration changed or went away is stopped.
    */
   async update(configs: readonly LocalServerConfig[]): Promise<LocalServersStatus> {

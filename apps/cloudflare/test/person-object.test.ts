@@ -11,7 +11,7 @@ const { PersonObject } = await import('../src/worker.ts')
 const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 5))
 
 const request = () =>
-  new Request('https://hub.example.org/health/live', { headers: { 'x-wica-person': 'ada' } })
+  new Request('https://wica.example.org/health/live', { headers: { 'x-wica-person': 'ada' } })
 
 /** A Durable Object's state, whose storage answers each read after a turn of the event loop. */
 function fakeState() {
@@ -20,7 +20,7 @@ function fakeState() {
   return {
     reads,
     blockConcurrencyWhile: async (run: () => Promise<unknown>) => run(),
-    // The work that outlives a request reads the hub's database, which this test does not hold;
+    // The work that outlives a request reads Wica's database, which this test does not hold;
     // a Durable Object's `waitUntil` only logs the work that fails.
     waitUntil: (work: Promise<unknown>) => void work.catch(() => undefined),
     storage: {

@@ -5,8 +5,8 @@ import type {
   AgentView,
   ClientResult,
   NewAgentBody,
-} from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+} from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Dialog, TextArea, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
@@ -20,7 +20,7 @@ export function NewAgent(props: {
   readonly fromThread?: string
   readonly defaultName?: string
 }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
   const [instructions, setInstructions] = useState('')
   const [busy, setBusy] = useState(false)

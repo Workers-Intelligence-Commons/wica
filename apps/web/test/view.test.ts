@@ -1,7 +1,7 @@
 // What a conversation shows the person, from journals shaped as the harness writes them.
 
 import { describe, expect, test } from 'bun:test'
-import type { Item } from '@workers-intelligence-commons/wica-hub-client'
+import type { Item } from '@workers-intelligence-commons/wica-client'
 import { conversationView, liveChannel } from '../src/conversation/view.ts'
 
 let n = 0
@@ -77,7 +77,7 @@ describe('a call that needs the person', () => {
     const asked = [
       message('Share it'),
       call('c1', 'notes__share'),
-      item({ kind: 'permission', callId: 'c1', answer: 'allow', decidedBy: 'hub' }),
+      item({ kind: 'permission', callId: 'c1', answer: 'allow', decidedBy: 'wica' }),
       item({ kind: 'tool_question', callId: 'c1', question, state: { via: 'connection' } }),
     ]
     const view = conversationView(asked, none)
@@ -137,7 +137,7 @@ describe('the end of a turn', () => {
   })
 })
 
-describe('what the hub puts in the conversation', () => {
+describe('what Wica puts in the conversation', () => {
   test('the loose thread an agent was made from shows, and waits for the next message', () => {
     const thread = item({
       kind: 'context',

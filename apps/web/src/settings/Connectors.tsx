@@ -1,9 +1,9 @@
 // The person's Connectors (ADR 0017): remote MCP servers whose tools their agents use. A Connector
 // signs in with OAuth, where the server's own page asks the person, or with a key the person
-// pastes; the hub keeps either and never shows it again (ADR 0013).
+// pastes; Wica keeps either and never shows it again (ADR 0013).
 
-import type { ClientResult, ConnectorView } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import type { ClientResult, ConnectorView } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Badge, Button, SecretField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -24,7 +24,7 @@ import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 import { Shown, useLoad } from './load.tsx'
 
-/** What the hub said when the person came back from a sign-in, read from the page's address. */
+/** What Wica said when the person came back from a sign-in, read from the page's address. */
 function signInOutcome(search: string): string | null {
   const query = new URLSearchParams(search)
   if (query.has('connected')) return 'The Connector is signed in.'
@@ -40,13 +40,13 @@ const ownerText = (connector: ConnectorView) =>
     ? 'yours'
     : connector.owner.kind === 'organization'
       ? `of ${connector.owner.id}`
-      : 'of this hub'
+      : 'of this server'
 
-/** A Connector's name: lowercase letters, digits and dashes, as the hub takes it. */
+/** A Connector's name: lowercase letters, digits and dashes, as Wica takes it. */
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
 
 export function Connectors() {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [loaded, reload] = useLoad(client.connectors)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
@@ -92,8 +92,8 @@ export function Connectors() {
     <Stack>
       <P>
         Remote MCP servers your agents use, such as Notion. Add the server's address, then sign in
-        if it asks: the hub keeps the access and never shows it again. Tools appear to your agents
-        as <Ledger>name__tool</Ledger>.
+        if it asks: Wica keeps the access and never shows it again. Tools appear to your agents as{' '}
+        <Ledger>name__tool</Ledger>.
       </P>
       {outcome ? (
         <WebView role="status">

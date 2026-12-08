@@ -3,7 +3,7 @@
 // The answer leaves through the callback; the journal then shows it settled.
 
 import type { AskUserAnswer, AskUserInput } from '@workers-intelligence-commons/question-tools'
-import type { ToolAnswerBody } from '@workers-intelligence-commons/wica-hub-client'
+import type { ToolAnswerBody } from '@workers-intelligence-commons/wica-client'
 import {
   Button,
   Checkbox,
@@ -234,7 +234,7 @@ export function AskUser(props: {
   }
 }
 
-/** The answers to a server's question, one per request, as the hub takes them. */
+/** The answers to a server's question, one per request, as Wica takes them. */
 export type ServerAnswers = ToolAnswerBody['answer']
 
 type FieldSchema = {

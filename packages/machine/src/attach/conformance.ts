@@ -1,4 +1,4 @@
-// What every way of attaching a program's tools to a machine promises: the hub sees the tools
+// What every way of attaching a program's tools to a machine promises: Wica sees the tools
 // through the machine's two fixed tools for as long as the program stays connected.
 
 import { describe, expect, test } from 'bun:test'

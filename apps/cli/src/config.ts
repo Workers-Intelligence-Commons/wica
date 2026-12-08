@@ -1,26 +1,26 @@
-// The command line's settings: its arguments, and for the local hub a few environment variables,
+// The command line's settings: its arguments, and for the local server a few environment variables,
 // read once at start. A malformed one stops the command with a message naming it.
 
 import { fileURLToPath } from 'node:url'
-import { type DefaultModelOptions } from '@workers-intelligence-commons/wica-hub/platform/models'
-import { smtpSetting } from '@workers-intelligence-commons/wica-hub/platform/settings'
-import type { SmtpOptions } from '@workers-intelligence-commons/wica-hub/platform/smtp'
+import { type DefaultModelOptions } from '@workers-intelligence-commons/wica/platform/models'
+import { smtpSetting } from '@workers-intelligence-commons/wica/platform/settings'
+import type { SmtpOptions } from '@workers-intelligence-commons/wica/platform/smtp'
 import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
 
 /** Every suite this runtime knows; one it cannot run answers that it is unavailable. */
 export const SUITES: readonly Suite[] = [defaultSuite, slhDsaSuite]
 
-/** The name a hub shows the person when the command line asks to sign in. */
+/** The name a server shows the person when the command line asks to sign in. */
 export const CLIENT_NAME = 'Wica command line'
 
 export type Command =
   | { readonly name: 'start'; readonly port: number; readonly browser: boolean }
-  | { readonly name: 'acp'; readonly hub: string | null }
-  | { readonly name: 'login'; readonly hub: string }
+  | { readonly name: 'acp'; readonly wica: string | null }
+  | { readonly name: 'login'; readonly wica: string }
   | {
       readonly name: 'pair'
-      readonly hub: string
+      readonly wica: string
       readonly machineName: string | null
       readonly browser: boolean
     }
@@ -30,18 +30,18 @@ export type Command =
 export const USAGE = `Usage: wica [command]
 
   wica [start] [--port <port>] [--no-browser]
-      Runs the local hub and this machine, and opens the interface in the browser.
-  wica acp [--hub <address>]
-      Serves the Agent Client Protocol to the editor that starts it, over the local hub
-      or the remote hub at <address>.
+      Runs the local server and this machine, and opens the interface in the browser.
+  wica acp [--server <address>]
+      Serves the Agent Client Protocol to the editor that starts it, over the local server
+      or the remote server at <address>.
   wica login <address>
-      Signs the command line in to a remote hub, for wica acp --hub.
+      Signs the command line in to a remote server, for wica acp --server.
   wica pair <address> [--name <name>] [--no-browser]
-      Pairs this machine with a remote hub.
+      Pairs this machine with a remote server.
   wica machine
-      Connects this machine to the remote hub it paired with.
+      Connects this machine to the remote server it paired with.
 
-The local hub reads WICA_MODEL_URL, WICA_MODEL and WICA_API_KEY for its model,
+The local server reads WICA_MODEL_URL, WICA_MODEL and WICA_API_KEY for its model,
 WICA_MACHINE_SUITE for the suite of new machine keys, WICA_WEB for the folder
 of the interface's web build, and for email notifications WICA_SMTP_HOST,
 WICA_SMTP_PORT, WICA_SMTP_SECURITY, WICA_SMTP_USER, WICA_SMTP_PASSWORD and
@@ -49,15 +49,15 @@ WICA_EMAIL_FROM.`
 
 export class UsageError extends Error {}
 
-const hubAddress = (value: string | undefined) => {
-  if (value === undefined) throw new UsageError('a hub address is missing')
+const wicaAddress = (value: string | undefined) => {
+  if (value === undefined) throw new UsageError('a server address is missing')
   try {
     const url = new URL(value)
     if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin
   } catch {
     // Falls through to the error below.
   }
-  throw new UsageError(`${value} is not the address of a hub`)
+  throw new UsageError(`${value} is not the address of a server`)
 }
 
 /** The command the arguments name. */
@@ -84,15 +84,15 @@ export function readCommand(args: readonly string[]): Command {
       return { name, port, browser: !flag('--no-browser') }
     }
     case 'acp': {
-      const hub = value('--hub')
-      return { name, hub: hub === undefined ? null : hubAddress(hub) }
+      const wica = value('--server')
+      return { name, wica: wica === undefined ? null : wicaAddress(wica) }
     }
     case 'login':
-      return { name, hub: hubAddress(positional) }
+      return { name, wica: wicaAddress(positional) }
     case 'pair':
       return {
         name,
-        hub: hubAddress(positional),
+        wica: wicaAddress(positional),
         machineName: value('--name') ?? null,
         browser: !flag('--no-browser'),
       }
@@ -106,18 +106,18 @@ export function readCommand(args: readonly string[]): Command {
   }
 }
 
-export type LocalHubSettings = {
+export type LocalServerSettings = {
   /** Absent, agents tell the person that no model is configured. */
   readonly model: DefaultModelOptions | null
   readonly suite: Suite
   readonly web: string
-  /** The SMTP server of email notifications; absent, the hub sends no email. */
+  /** The SMTP server of email notifications; absent, Wica sends no email. */
   readonly smtp: SmtpOptions | null
 }
 
-export function readLocalHubSettings(
+export function readLocalServerSettings(
   env: Readonly<Record<string, string | undefined>>,
-): LocalHubSettings {
+): LocalServerSettings {
   const baseUrl = env.WICA_MODEL_URL
   const model = env.WICA_MODEL
   if (Boolean(baseUrl) !== Boolean(model))

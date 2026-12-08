@@ -1,5 +1,5 @@
-// The tools a machine offers the hub, as MCP declares them. Their list never changes, so the tool
-// list the hub shows its agents never does either.
+// The tools a machine offers Wica, as MCP declares them. Their list never changes, so the tool
+// list Wica shows its agents never does either.
 
 type Schema = Record<string, unknown>
 const object = (properties: Record<string, Schema>, required: string[] = []): Schema => ({
@@ -122,7 +122,7 @@ export const MACHINE_TOOLS = [
   },
 ] as const
 
-/** The failure's tag travels in `_meta`, so that the hub tells failures apart without reading text. */
+/** The failure's tag travels in `_meta`, so that Wica tells failures apart without reading text. */
 export const FAILURE_META = 'wica/failure'
 
 /** The states of an MCP task that a process can be in. */

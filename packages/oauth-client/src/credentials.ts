@@ -1,13 +1,13 @@
-// The tokens a program holds for each remote hub, in one file only the person can read,
-// and the requests that carry them, refreshed when the hub no longer takes the access token.
+// The tokens a program holds for each remote server, in one file only the person can read,
+// and the requests that carry them, refreshed when Wica no longer takes the access token.
 
 import { rm, stat, writeFile } from 'node:fs/promises'
 import { isRecord, readJson, writeJson } from '@workers-intelligence-commons/wica-json-files'
-import { type HubTokens, refresh } from './oauth.ts'
+import { type WicaTokens, refresh } from './oauth.ts'
 
-const origin = (hub: string) => new URL(hub).origin
+const origin = (wica: string) => new URL(wica).origin
 
-const isTokens = (value: unknown): value is HubTokens =>
+const isTokens = (value: unknown): value is WicaTokens =>
   isRecord(value) &&
   typeof value.clientId === 'string' &&
   typeof value.accessToken === 'string' &&
@@ -19,24 +19,24 @@ async function all(path: string): Promise<Record<string, unknown>> {
   return read.ok && isRecord(read.value) ? read.value : {}
 }
 
-/** The tokens held for `hub`, or `null` when the program never signed in to it. */
-export async function tokensFor(path: string, hub: string): Promise<HubTokens | null> {
-  const found = (await all(path))[origin(hub)]
+/** The tokens held for `wica`, or `null` when the program never signed in to it. */
+export async function tokensFor(path: string, wica: string): Promise<WicaTokens | null> {
+  const found = (await all(path))[origin(wica)]
   return isTokens(found) ? found : null
 }
 
-export async function saveTokens(path: string, hub: string, tokens: HubTokens) {
-  return writeJson(path, { ...(await all(path)), [origin(hub)]: tokens })
+export async function saveTokens(path: string, wica: string, tokens: WicaTokens) {
+  return writeJson(path, { ...(await all(path)), [origin(wica)]: tokens })
 }
 
-/** How the client of a hub sends its requests and opens its sockets with a credential. */
-export type HubAccess = {
+/** How the client of a server sends its requests and opens its sockets with a credential. */
+export type WicaAccess = {
   readonly fetch: (request: Request) => Promise<Response>
   readonly webSocket: (url: string) => WebSocket
 }
 
-/** Requests and sockets that carry `headers`, such as the local hub's session cookie. */
-export function withHeaders(headers: Record<string, string>): HubAccess {
+/** Requests and sockets that carry `headers`, such as the local server's session cookie. */
+export function withHeaders(headers: Record<string, string>): WicaAccess {
   return {
     fetch: (request) => {
       const sent = new Request(request)
@@ -71,24 +71,24 @@ async function withLock<A>(path: string, work: () => Promise<A>, staleMs = 30_00
 }
 
 /**
- * Requests and sockets that carry the access token of `hub`. When the hub answers 401, the tokens
- * are renewed once and the request is sent again. Several processes share the file at `path`: the
- * hub revokes every token of a sign-in when a refresh token is used twice, so a process renews
+ * Requests and sockets that carry the access token of `wica`. When Wica answers 401, the tokens
+ * are renewed once and the request is sent again. Several processes share the file at `path`:
+ * Wica revokes every token of a sign-in when a refresh token is used twice, so a process renews
  * under a lock, and takes the tokens another process saved instead of refreshing spent ones.
  */
-export function withTokens(path: string, hub: string, first: HubTokens): HubAccess {
+export function withTokens(path: string, wica: string, first: WicaTokens): WicaAccess {
   let tokens = first
   let refreshing: Promise<boolean> | null = null
   const renewUnderLock = async () => {
-    const saved = await tokensFor(path, hub)
+    const saved = await tokensFor(path, wica)
     if (saved !== null && saved.refreshToken !== tokens.refreshToken) {
       tokens = saved
       return true
     }
-    const renewed = await refresh(hub, tokens)
+    const renewed = await refresh(wica, tokens)
     if (!renewed.ok) return false
     tokens = renewed.value
-    await saveTokens(path, hub, tokens)
+    await saveTokens(path, wica, tokens)
     return true
   }
   const renew = () =>

@@ -1,4 +1,4 @@
-import type { ClientFailure, ClientResult } from '@workers-intelligence-commons/wica-hub-client'
+import type { ClientFailure, ClientResult } from '@workers-intelligence-commons/wica-client'
 import { Notice, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
@@ -28,7 +28,7 @@ export function useLoad<A>(read: () => ClientResult<A>): [Loaded<A>, () => Promi
   return [loaded, reload]
 }
 
-/** Shows a section once loaded; a hub that does not run the feature says so. */
+/** Shows a section once loaded; a server that does not run the feature says so. */
 export function Shown<A>(props: {
   readonly loaded: Loaded<A>
   readonly label: string
@@ -42,8 +42,8 @@ export function Shown<A>(props: {
     (loaded.failure._tag === 'UnexpectedResponse' && loaded.failure.status === 404)
   )
     return (
-      <Notice title="Not on this hub">
-        This hub does not run this. Its operator can turn it on.
+      <Notice title="Not on this server">
+        This server does not run this. Its operator can turn it on.
       </Notice>
     )
   return <Failure>{describe(loaded.failure)}</Failure>

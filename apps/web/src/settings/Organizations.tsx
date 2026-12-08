@@ -1,5 +1,5 @@
 // Members and roles (ADR 0020): the instance's admins create organizations and name other admins;
-// an organization's admins give its members a role, and only its owners touch an owner. The hub
+// an organization's admins give its members a role, and only its owners touch an owner. Wica
 // decides every change; a refusal shows here as it comes.
 
 import type {
@@ -7,9 +7,9 @@ import type {
   MemberView,
   OrganizationView,
   RoleName,
-} from '@workers-intelligence-commons/wica-hub-client'
-import { ROLE_NAMES } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient, useSession } from '@workers-intelligence-commons/wica-hub-react'
+} from '@workers-intelligence-commons/wica-client'
+import { ROLE_NAMES } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient, useSession } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { useCallback, useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -35,11 +35,11 @@ import { Secrets } from './Secrets.tsx'
 
 const ROLE_OPTIONS = ROLE_NAMES.map((role) => ({ value: role, label: role }))
 
-/** What each role may do, as the hub's fixed roles give it. */
+/** What each role may do, as Wica's fixed roles give it. */
 const ROLE_HINT =
   'A viewer sees what the organization shares; a member also talks to its agents and uses its machines, Connectors and secrets; an admin also manages them, the members and the quotas; an owner also makes and removes owners.'
 
-/** The identifier of an organization, as the hub takes it. */
+/** The identifier of an organization, as Wica takes it. */
 const ORG_ID = /^[a-z0-9][a-z0-9-]{0,62}$/
 
 /** Runs a change and holds its failure, the way every form of this section does. */
@@ -58,7 +58,7 @@ function useChange() {
 }
 
 export function Organizations() {
-  const client = useHubClient()
+  const client = useWicaClient()
   const session = useSession()
   const [list, reload] = useLoad(client.organizations)
   const [open, setOpen] = useState<string | null>(null)
@@ -68,7 +68,7 @@ export function Organizations() {
     <Stack>
       {me ? (
         <P>
-          Your identifier on this hub is <Ledger>{me.personId}</Ledger>: an admin adds you to an
+          Your identifier on this server is <Ledger>{me.personId}</Ledger>: an admin adds you to an
           organization with it.
         </P>
       ) : null}
@@ -100,8 +100,7 @@ function OpenByIdentifier(props: { readonly onOpen: (id: string) => void }) {
   return (
     <>
       <P>
-        Only the hub's admins see every organization. If you administer one, open it by its
-        identifier.
+        Only Wica's admins see every organization. If you administer one, open it by its identifier.
       </P>
       <TextInput
         label="Organization"
@@ -125,7 +124,7 @@ function InstanceAdmin(props: {
   readonly open: string | null
   readonly onOpen: (id: string) => void
 }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const change = useChange()
   const [id, setId] = useState('')
   const [name, setName] = useState('')
@@ -190,7 +189,7 @@ function InstanceAdmin(props: {
       </View>
       <InstanceAdmins />
       <View style={styles.box}>
-        <Heading level={3}>Secrets of the hub</Heading>
+        <Heading level={3}>Secrets of Wica</Heading>
         <Secrets owner={{ kind: 'instance' }} />
       </View>
     </>
@@ -199,7 +198,7 @@ function InstanceAdmin(props: {
 
 /** The people the API made admins of the instance; those the setting names stay admins. */
 function InstanceAdmins() {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [admins, reload] = useLoad(client.instanceAdmins)
   const change = useChange()
   const [person, setPerson] = useState('')
@@ -214,8 +213,8 @@ function InstanceAdmins() {
   }
   return (
     <View style={styles.box}>
-      <Heading level={3}>Admins of the hub</Heading>
-      <P>The admins the hub's setting names stay admins and are not listed here.</P>
+      <Heading level={3}>Admins of Wica</Heading>
+      <P>The admins Wica's setting names stay admins and are not listed here.</P>
       {admins.state === 'loading' ? (
         <Skeleton lines={2} label="Loading the admins" />
       ) : admins.state === 'failed' ? (
@@ -243,7 +242,7 @@ function InstanceAdmins() {
       )}
       <TextInput
         label="Person"
-        hint="Their identifier on this hub."
+        hint="Their identifier on this server."
         value={person}
         onChange={(e) => setPerson(e.target.value)}
         {...submitOnEnter(name)}
@@ -260,7 +259,7 @@ function InstanceAdmins() {
 
 /** One organization's members and their roles. */
 function Organization(props: { readonly id: string }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const change = useChange()
   const [found, setFound] = useState<
     | { readonly state: 'loading' }
@@ -338,7 +337,7 @@ function Organization(props: { readonly id: string }) {
       )}
       <TextInput
         label="Person"
-        hint="Their identifier on this hub."
+        hint="Their identifier on this server."
         value={person}
         onChange={(e) => setPerson(e.target.value)}
         {...submitOnEnter(add)}

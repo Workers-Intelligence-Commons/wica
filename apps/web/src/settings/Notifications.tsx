@@ -1,8 +1,8 @@
-// Where the hub notifies the person, and which notifications pass when (ADR 0014): each target
+// Where Wica notifies the person, and which notifications pass when (ADR 0014): each target
 // takes notifications from an urgency up, and quiet hours hold back all but the urgent ones.
 
-import type { NotificationSettings, Urgency } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import type { NotificationSettings, Urgency } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Checkbox, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -20,19 +20,19 @@ const URGENCIES = (['low', 'normal', 'high'] as const satisfies readonly Urgency
 
 const targetLabel = (target: Target) =>
   target.channel === 'email'
-    ? `Email to ${target.address}${target.confirmed === false ? ' (waiting: open the link the hub sent there)' : ''}`
+    ? `Email to ${target.address}${target.confirmed === false ? ' (waiting: open the link Wica sent there)' : ''}`
     : target.channel === 'ntfy'
       ? `ntfy topic ${target.topic} on ${target.server}`
       : 'Web push to a browser'
 
 export function Notifications() {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [loaded, reload] = useLoad(client.notificationSettings)
   const [channels] = useLoad(client.notificationChannels)
   return (
     <Shown loaded={loaded} label="Loading your notification settings">
       {(settings) => (
-        <Shown loaded={channels} label="Loading the hub's channels">
+        <Shown loaded={channels} label="Loading Wica's channels">
           {(offered) => (
             <Editor
               initial={settings}
@@ -56,11 +56,11 @@ type Addable = (typeof ADDABLE)[number]
 
 function Editor(props: {
   readonly initial: NotificationSettings
-  /** The channels this hub sends on, among those a target can be added on. */
+  /** The channels this server sends on, among those a target can be added on. */
   readonly offered: readonly Addable[]
   readonly onSave: (
     next: NotificationSettings,
-  ) => ReturnType<ReturnType<typeof useHubClient>['setNotificationSettings']>
+  ) => ReturnType<ReturnType<typeof useWicaClient>['setNotificationSettings']>
 }) {
   const [targets, setTargets] = useState<readonly Target[]>(props.initial.targets)
   const [quiet, setQuiet] = useState(props.initial.quietHours)
@@ -84,7 +84,7 @@ function Editor(props: {
     <Stack>
       <Heading level={3}>Where</Heading>
       {targets.length === 0 ? (
-        <Empty>No target: the hub notifies nobody.</Empty>
+        <Empty>No target: Wica notifies nobody.</Empty>
       ) : (
         <Rows>
           {targets.map((target, i) => (
@@ -103,7 +103,7 @@ function Editor(props: {
         </Rows>
       )}
       {channel === undefined ? (
-        <Empty>This hub sends notifications on no channel you can add here.</Empty>
+        <Empty>This server sends notifications on no channel you can add here.</Empty>
       ) : (
         <WebView role="group" aria-label="Add a target" style={styles.box}>
           <Choice

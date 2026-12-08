@@ -1,5 +1,5 @@
-// The machine's side of its connection to the hub. The machine opens a WebSocket, so it needs no
-// open port; it proves its identity by signing the hub's challenge, seals the session with the
+// The machine's side of its connection to Wica. The machine opens a WebSocket, so it needs no
+// open port; it proves its identity by signing Wica's challenge, seals the session with the
 // exchanged key, serves its tools over MCP, and opens the connection again when it drops.
 
 import { type KeyRef, type MachineState, writeState } from '../config/state.ts'
@@ -28,7 +28,7 @@ export type ConnectionEvent =
       readonly reason: string
       readonly retryInMs: number
     }
-  /** The hub refused the machine for good, for example because the person removed it. */
+  /** Wica refused the machine for good, for example because the person removed it. */
   | { readonly type: 'refused'; readonly reason: string }
   | { readonly type: 'rotated'; readonly suite: string }
   | { readonly type: 'rotation-failed'; readonly failure: RotationFailure }
@@ -37,9 +37,9 @@ export type RotationFailure =
   | { readonly _tag: 'NotConnected' }
   | { readonly _tag: 'SuiteUnavailable'; readonly suite: string }
   | { readonly _tag: 'KeyUnavailable'; readonly cause: unknown }
-  /** The hub refused the new key; the machine keeps its current key. */
+  /** Wica refused the new key; the machine keeps its current key. */
   | { readonly _tag: 'RotationRefused'; readonly reason: string }
-  /** The hub took the new key, but state.json could not record it; `nextKey` there still points to it. */
+  /** Wica took the new key, but state.json could not record it; `nextKey` there still points to it. */
   | { readonly _tag: 'StateUnwritable'; readonly cause: unknown }
 
 export type ConnectionOptions = {
@@ -73,7 +73,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 
 class Connection implements MachineConnection {
   readonly #options: ConnectionOptions
-  /** Changes at each start of the machine, which tells the hub its earlier processes are gone. */
+  /** Changes at each start of the machine, which tells Wica its earlier processes are gone. */
   readonly #bootId = toBase64Url(randomBytes(16))
   #state: MachineState
   #wire: Wire | null = null
@@ -111,7 +111,7 @@ class Connection implements MachineConnection {
     let phase: 'challenge' | 'welcome' | 'ready' = 'challenge'
     let transport: WireTransport | null = null
     const openSocket = this.#options.openSocket ?? openWebSocket
-    const socket = openSocket(connectUrl(this.#state.hub, this.#state.machineId), {
+    const socket = openSocket(connectUrl(this.#state.wica, this.#state.machineId), {
       open: () => {},
       text: (text) => wire.receive(text),
       close: (code, reason) => wire.closedBySocket(code, reason),
@@ -198,7 +198,7 @@ class Connection implements MachineConnection {
     const localServers = await services.localServers.update(welcome.localServers)
     wire.startHeartbeat(welcome.heartbeatMs)
     const server = machineServer(services)
-    // The hub calls the machine once MCP's own handshake is done, so the machine is connected then.
+    // Wica calls the machine once MCP's own handshake is done, so the machine is connected then.
     server.oninitialized = () => void this.#initialized(wire, localServers, welcome.suite)
     await server.connect(transport)
   }
@@ -217,9 +217,9 @@ class Connection implements MachineConnection {
   async #closed(code: number, reason: string) {
     if (this.#stopped) return
     if (code === REFUSAL_CODE && reason === 'bad-signature' && this.#state.nextKey) {
-      // The hub took the next key while the machine stopped before recording it.
+      // Wica took the next key while the machine stopped before recording it.
       const promoted = {
-        hub: this.#state.hub,
+        wica: this.#state.wica,
         machineId: this.#state.machineId,
         key: this.#state.nextKey,
       }
@@ -255,8 +255,8 @@ class Connection implements MachineConnection {
     if (currentKey === null)
       return fail({ _tag: 'KeyUnavailable', cause: 'the current key is gone' })
 
-    // The new key and its reference are stored before the hub hears of it; each step is undone
-    // if a later one fails before the hub accepts.
+    // The new key and its reference are stored before Wica hears of it; each step is undone
+    // if a later one fails before Wica accepts.
     const next: KeyRef = { store: current.store, id: crypto.randomUUID(), suite: suiteId }
     const store = this.#options.keyStores[next.store]
     const put = await store.put(next.id, pair.value.privateKey)
@@ -291,8 +291,8 @@ class Connection implements MachineConnection {
     const frame = await answer
     this.#rotation = null
     if (frame === null || frame.t !== 'rotated') {
-      // A connection lost here leaves the hub's choice unknown: `nextKey` stays, and the next
-      // handshake finds out which key the hub holds.
+      // A connection lost here leaves Wica's choice unknown: `nextKey` stays, and the next
+      // handshake finds out which key Wica holds.
       if (frame === null) return fail({ _tag: 'NotConnected' })
       await undo()
       return fail({
@@ -301,7 +301,7 @@ class Connection implements MachineConnection {
       })
     }
     const rotated: MachineState = {
-      hub: this.#state.hub,
+      wica: this.#state.wica,
       machineId: this.#state.machineId,
       key: next,
     }
@@ -321,7 +321,7 @@ class Connection implements MachineConnection {
   }
 }
 
-/** Connects the machine to its hub and keeps it connected until `stop`. */
+/** Connects the machine to its server and keeps it connected until `stop`. */
 export function connectMachine(options: ConnectionOptions): MachineConnection {
   return new Connection(options)
 }

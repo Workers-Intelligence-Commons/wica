@@ -1,19 +1,19 @@
-// An editor's connection to a hub (ADR 0017): its sessions are conversations of the hub, reached
-// through the hub's client, and its files and terminal join the machine that runs this process for
+// An editor's connection to a server (ADR 0017): its sessions are conversations of Wica, reached
+// through Wica's client, and its files and terminal join the machine that runs this process for
 // as long as the editor stays connected.
 
 import type * as acp from '@agentclientprotocol/sdk'
 import { acpAgent, editorOffers } from '@workers-intelligence-commons/acp'
-import type { HubClient } from '@workers-intelligence-commons/wica-hub-client'
+import type { WicaClient } from '@workers-intelligence-commons/wica-client'
 import type { AttachFailure, AttachServer } from '@workers-intelligence-commons/wica-machine'
 import { editorToolsServer } from './editor-tools.ts'
-import { hubSessions, type SessionRecord } from './hub-sessions.ts'
+import { wicaSessions, type SessionRecord } from './wica-sessions.ts'
 import { followTurns } from './turns.ts'
 
 export type ServeEditorOptions = {
   /** The ACP connection to the editor, such as standard input and output. */
   readonly stream: acp.Stream
-  readonly client: HubClient
+  readonly client: WicaClient
   readonly record: SessionRecord
   /** A new session's identifier. */
   readonly newId: () => string
@@ -24,7 +24,7 @@ export type ServeEditorOptions = {
   /** The current time, as an ISO 8601 date. */
   readonly now: () => string
   readonly agentInfo: { readonly name: string; readonly version: string }
-  /** Hands the editor's tools to the machine; absent, the hub's agents do not reach the editor. */
+  /** Hands the editor's tools to the machine; absent, Wica's agents do not reach the editor. */
   readonly machine?: AttachServer
   /** Hears why the editor's tools did not join the machine; the sessions work without them. */
   readonly onAttachFailure?: (failure: AttachFailure) => void
@@ -32,7 +32,7 @@ export type ServeEditorOptions = {
 
 /** Serves the editor until it closes the connection, then takes its tools off the machine. */
 export async function serveEditor(options: ServeEditorOptions): Promise<void> {
-  const { sessions, newSession } = hubSessions(options)
+  const { sessions, newSession } = wicaSessions(options)
   const followed = followTurns(sessions)
   const cwds = new Map<string, string>()
   let attaching: ReturnType<AttachServer> | undefined

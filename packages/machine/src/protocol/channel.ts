@@ -1,5 +1,5 @@
 // What the two sides sign and how they seal the session. The machine signs a transcript of the
-// handshake, which binds the hub's challenge and the key exchange to the machine's key; both sides
+// handshake, which binds Wica's challenge and the key exchange to the machine's key; both sides
 // then derive one AES-GCM key per direction from the exchanged secret and that transcript.
 
 import { fromBase64Url, fromUtf8, toBase64Url, utf8 } from './bytes.ts'
@@ -76,14 +76,14 @@ async function directionKey(secret: Bytes, salt: Bytes, info: string): Promise<C
 export async function sealedChannel(
   secret: Bytes,
   transcript: Bytes,
-  side: 'hub' | 'machine',
+  side: 'server' | 'machine',
 ): Promise<Channel> {
   const salt = new Uint8Array(await crypto.subtle.digest('SHA-256', transcript))
-  const [toMachine, toHub] = await Promise.all([
-    directionKey(secret, salt, 'wica-channel-v1 hub to machine'),
-    directionKey(secret, salt, 'wica-channel-v1 machine to hub'),
+  const [toMachine, toServer] = await Promise.all([
+    directionKey(secret, salt, 'wica-channel-v2 server to machine'),
+    directionKey(secret, salt, 'wica-channel-v2 machine to server'),
   ])
-  const [sending, receiving] = side === 'hub' ? [toMachine, toHub] : [toHub, toMachine]
+  const [sending, receiving] = side === 'server' ? [toMachine, toServer] : [toServer, toMachine]
   let sent = 0
   let received = 0
   return {

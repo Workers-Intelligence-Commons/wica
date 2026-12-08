@@ -1,0 +1,471 @@
+// The client of Wica (ADR 0008): every action of the public API as a function, and every
+// stream the person reads as a TanStack DB collection kept current from Wica.
+
+import { type Collection, createCollection } from '@tanstack/db'
+import {
+  type AgentPatchBody,
+  type AgentView,
+  type AnswerBody,
+  API_ERROR_STATUS,
+  type ApiErrorTag,
+  apiPaths,
+  type Cap,
+  type ConnectorKeyBody,
+  type ConnectorPatchBody,
+  type ConnectorView,
+  type ConsentBody,
+  type ConsentTextView,
+  type ContributionView,
+  type ContributorBody,
+  type ContributorView,
+  type ConversationEntry,
+  type DecisionBody,
+  INDEX_AGENT_PREFIX,
+  type IndexAgent,
+  type MachineView,
+  type MemberView,
+  type NewAgentBody,
+  type NewConnectorBody,
+  type NewOrganizationBody,
+  type NotificationSettings,
+  type OAuthRequestView,
+  type OrganizationView,
+  type PermissionRule,
+  type RoleName,
+  type SecretOwner,
+  type SecretView,
+  type SendBody,
+  type SignInMethods,
+  type StreamRead,
+  type TimerBody,
+  type TimerView,
+  type ToolAnswerBody,
+  type VisibilityView,
+} from './api/protocol.ts'
+import { fail, ok, type Result } from './result.ts'
+import { streamCollectionOptions } from './sync/collection.ts'
+import { defaultTimers } from './sync/clock.ts'
+import type { FollowerOptions, ReplicaStore, Timers } from './sync/follower.ts'
+import { conversationStream, indexStream } from './sync/protocol.ts'
+import { type SharedStream, sharedStream } from './sync/shared.ts'
+import { memoryReplicaStore } from './sync/stores.ts'
+import { webSocketConnect } from './sync/websocket.ts'
+
+/**
+ * Why an action failed: a refusal of Wica, with its tag; a request that never got an answer;
+ * or an answer this client does not understand, as from a server of another version.
+ */
+export type ClientFailure =
+  | { readonly _tag: ApiErrorTag; readonly reason?: string }
+  | { readonly _tag: 'NetworkFailed'; readonly cause: unknown }
+  | { readonly _tag: 'UnexpectedResponse'; readonly status: number }
+
+export type ClientResult<A> = Promise<Result<A, ClientFailure>>
+
+export type WicaClientOptions = {
+  /** Wica's origin, such as `https://wica.example.org`. */
+  readonly url: string
+  /**
+   * Sends the API's requests. A client that signs in with a token adds it here; in a browser on
+   * Wica's own origin, the platform's `fetch` sends the session cookie.
+   */
+  readonly fetch?: (request: Request) => Promise<Response>
+  /** Opens a stream's WebSocket, for a platform that adds credentials to it. */
+  readonly webSocket?: (url: string) => WebSocket
+  /** Where replicas are kept between two runs; without it, for the life of the client. */
+  readonly store?: ReplicaStore
+  readonly timers?: Timers
+  readonly random?: () => number
+  readonly follower?: Partial<FollowerOptions>
+}
+
+/** A row of the agents collection: an agent of the person's index, keyed by its id. */
+export type AgentRow = IndexAgent
+
+/** A row of a conversation's collection: an item, keyed by its id, and its place. */
+export type ItemRow = ConversationEntry & { readonly id: string }
+
+/** Who the client acts as, as Wica's authentication says. */
+export type Session =
+  | { readonly kind: 'person'; readonly personId: string; readonly name: string }
+  | { readonly kind: 'guest'; readonly guestId: string }
+
+const none = async () => undefined
+
+/**
+ * The identifier of a message the person sends: a hash of its agent, its content and a nonce, so
+ * two sends of the same text stay two messages, and a send repeated keeps its identifier.
+ */
+async function actionId(agentId: string, body: SendBody, random: () => number): Promise<string> {
+  const nonce = Array.from({ length: 4 }, () => Math.floor(random() * 2 ** 32).toString(36))
+  const content = JSON.stringify([agentId, body.parts, body.reasoning ?? null, nonce])
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(content))
+  return [...new Uint8Array(digest).slice(0, 16)]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+export type WicaClient = ReturnType<typeof createWicaClient>
+
+export function createWicaClient(options: WicaClientOptions) {
+  const base = options.url.replace(/\/$/, '')
+  const send = options.fetch ?? ((request: Request) => fetch(request))
+  const store = options.store ?? memoryReplicaStore()
+  const timers = options.timers ?? defaultTimers
+  const random = options.random ?? Math.random
+  const socketUrl = (name: string) => `${base.replace(/^http/, 'ws')}${apiPaths.socket(name)}`
+  const connect = webSocketConnect(socketUrl, options.webSocket)
+
+  async function call<A>(
+    method: string,
+    path: string,
+    body?: unknown,
+    read: (response: Response) => Promise<A> = async (r) => (await r.json()) as A,
+  ): ClientResult<A> {
+    let response: Response
+    try {
+      response = await send(
+        new Request(`${base}${path}`, {
+          method,
+          ...(body === undefined
+            ? {}
+            : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+        }),
+      )
+    } catch (cause) {
+      return fail({ _tag: 'NetworkFailed', cause })
+    }
+    if (response.ok) {
+      try {
+        return ok(await read(response))
+      } catch {
+        return fail({ _tag: 'UnexpectedResponse', status: response.status })
+      }
+    }
+    const refusal = (await response.json().catch(() => null)) as {
+      error?: unknown
+      reason?: unknown
+    } | null
+    const tag = refusal?.error
+    if (typeof tag === 'string' && tag in API_ERROR_STATUS)
+      return fail({
+        _tag: tag as ApiErrorTag,
+        ...(typeof refusal?.reason === 'string' ? { reason: refusal.reason } : {}),
+      })
+    return fail({ _tag: 'UnexpectedResponse', status: response.status })
+  }
+
+  const streams = new Map<string, SharedStream>()
+  /** The stream, followed once for the whole client. */
+  function stream(name: string): SharedStream {
+    let shared = streams.get(name)
+    if (shared === undefined) {
+      shared = sharedStream({
+        stream: name,
+        connect,
+        timers,
+        random,
+        store,
+        ...(options.follower ? { options: options.follower } : {}),
+      })
+      streams.set(name, shared)
+    }
+    return shared
+  }
+
+  const collections = new Map<string, Collection<object, string>>()
+  function collectionOf<T extends object>(
+    name: string,
+    toRow: (key: string, value: unknown) => T | null,
+    getKey: (row: T) => string,
+  ): Collection<T, string> {
+    const found = collections.get(name)
+    if (found) return found as unknown as Collection<T, string>
+    const shared = stream(name)
+    const created = createCollection(
+      streamCollectionOptions<T>({
+        id: name,
+        follow: (onEvent) =>
+          shared.listen((event) => {
+            // Entries this client does not show are left out of the rows.
+            if (event.type === 'reset') {
+              const kept = new Map([...event.entries].filter(([k, v]) => toRow(k, v) !== null))
+              onEvent({ type: 'reset', entries: kept })
+            } else if (event.type === 'changes') {
+              const kept = event.changes.filter(
+                (c) => c.op === 'delete' || toRow(c.key, c.value) !== null,
+              )
+              if (kept.length > 0) onEvent({ type: 'changes', changes: kept })
+            } else onEvent(event)
+          }),
+        toRow: (key, value) => toRow(key, value) as T,
+        getKey,
+      }),
+    )
+    collections.set(name, created as unknown as Collection<object, string>)
+    return created
+  }
+
+  return {
+    url: base,
+
+    /** Who the client acts as; `Unauthenticated` without a credential. */
+    async session(): ClientResult<Session> {
+      const answer = await call<{
+        principal: { kind: string; personId?: string; guestId?: string }
+        person?: { name: string }
+      }>('GET', apiPaths.session())
+      if (!answer.ok) return answer
+      const { principal, person } = answer.value
+      if (principal.kind === 'guest' && principal.guestId)
+        return ok({ kind: 'guest', guestId: principal.guestId })
+      if (principal.personId)
+        return ok({ kind: 'person', personId: principal.personId, name: person?.name ?? '' })
+      return fail({ _tag: 'UnexpectedResponse', status: 200 })
+    },
+
+    /** The ways to sign in to this server. */
+    signInMethods: () => call<SignInMethods>('GET', apiPaths.signInMethods()),
+    /**
+     * Signs in with Wica's own accounts. A wrong email or password answers
+     * `UnexpectedResponse` with status 401; an address not confirmed yet answers 403, and gets a
+     * new link that confirms it.
+     */
+    signInWithEmail: (methodId: string, email: string, password: string) =>
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'sign-in/email'),
+        // An address not confirmed yet gets a new link, which returns to the sign-in page.
+        { email, password, callbackURL: '/sign-in' },
+        none,
+      ),
+    /**
+     * Creates an account of Wica's own accounts, and signs in with it. When the method sends
+     * links by email, it sends a link that confirms the address instead, and the browser that
+     * opens it signs in at `/sign-in`, or lands on `/sign-in?error=<code>` once it no longer works.
+     */
+    signUpWithEmail: (methodId: string, name: string, email: string, password: string) =>
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'sign-up/email'),
+        { name, email, password, callbackURL: '/sign-in' },
+        none,
+      ),
+    /**
+     * Emails a link that signs the browser that opens it in, creating the account the first
+     * time. A link that no longer works sends the browser to `/sign-in?error=<code>`.
+     */
+    sendSignInLink: (methodId: string, email: string) =>
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'sign-in/magic-link'),
+        { email, callbackURL: '/', errorCallbackURL: '/sign-in' },
+        none,
+      ),
+    /**
+     * Emails a link to choose a new password, if an account has this address. The link opens
+     * `/reset-password?token=<token>`, or `?error=<code>` once it no longer works.
+     */
+    requestPasswordReset: (methodId: string, email: string) =>
+      call(
+        'POST',
+        apiPaths.signInMethod(methodId, 'request-password-reset'),
+        { email, redirectTo: '/reset-password' },
+        none,
+      ),
+    /** Sets a new password with the token of a reset link; the account's sessions end. */
+    resetPassword: (methodId: string, token: string, newPassword: string) =>
+      call('POST', apiPaths.signInMethod(methodId, 'reset-password'), { token, newPassword }, none),
+    /** Signs in with a username and a password, as from a company's directory. */
+    signInWithPassword: (methodId: string, username: string, password: string) =>
+      call('POST', apiPaths.signInMethod(methodId, 'start'), { username, password }, none),
+    /** The address where a browser starts a sign-in that goes through another site. */
+    signInAddress: (methodId: string) => `${base}${apiPaths.signInMethod(methodId, 'start')}`,
+    /** Ends the browser's session. */
+    signOut: () => call('DELETE', apiPaths.session(), undefined, none),
+
+    /** What an application asks before it may act for the person (ADR 0016). */
+    oauthRequest: (requestId: string) =>
+      call<OAuthRequestView>('GET', apiPaths.oauthRequest(requestId)),
+    /** Answers it, and gives the address to send the browser back to the application. */
+    decideOAuthRequest: (requestId: string, approve: boolean) =>
+      call<{ redirect: string }>('POST', apiPaths.oauthRequest(requestId), { approve }),
+
+    // Machines
+    machines: () => call<{ machines: MachineView[] }>('GET', apiPaths.machines()),
+    removeMachine: (machineId: string) =>
+      call('DELETE', apiPaths.machine(machineId), undefined, none),
+    setMachineVisibility: (machineId: string, visibility: VisibilityView) =>
+      call<{ id: string; visibility: VisibilityView }>(
+        'PUT',
+        apiPaths.machineVisibility(machineId),
+        visibility,
+      ),
+    /** Approves the pairing a machine showed with `code`. */
+    approvePairing: (code: string) =>
+      call<{ machine: { id: string; name: string }; redirect: string | null }>(
+        'POST',
+        apiPaths.approvePairing(),
+        { code },
+      ),
+
+    // Agents
+    listAgents: () => call<{ agents: AgentView[] }>('GET', apiPaths.agents()),
+    createAgent: (body: NewAgentBody) => call<AgentView>('POST', apiPaths.agents(), body),
+    agent: (agentId: string) => call<AgentView>('GET', apiPaths.agent(agentId)),
+    updateAgent: (agentId: string, body: AgentPatchBody) =>
+      call<AgentView>('PATCH', apiPaths.agent(agentId), body),
+    children: (agentId: string) => call<{ agents: AgentView[] }>('GET', apiPaths.children(agentId)),
+
+    // The conversation
+    /**
+     * Sends a message under an identifier computed from it, unless the body names one, and sends
+     * it again once if the network failed: Wica delivers it once either way.
+     */
+    async send(agentId: string, body: SendBody): ClientResult<{ readonly id: string }> {
+      const id = body.id ?? (await actionId(agentId, body, random))
+      const named = { ...body, id }
+      let sent = await call('POST', apiPaths.messages(agentId), named, none)
+      if (!sent.ok && sent.failure._tag === 'NetworkFailed')
+        sent = await call('POST', apiPaths.messages(agentId), named, none)
+      return sent.ok ? ok({ id }) : sent
+    },
+    decide: (agentId: string, body: DecisionBody) =>
+      call('POST', apiPaths.decisions(agentId), body, none),
+    answer: (agentId: string, body: AnswerBody) =>
+      call('POST', apiPaths.answers(agentId), body, none),
+    /** Answers the question an MCP server asked while one of its tools ran. */
+    answerTool: (agentId: string, body: ToolAnswerBody) =>
+      call('POST', apiPaths.toolAnswers(agentId), body, none),
+    interrupt: (agentId: string) => call('POST', apiPaths.interrupt(agentId), {}, none),
+    resume: (agentId: string) => call('POST', apiPaths.resume(agentId), {}, none),
+
+    // Timers, memory, webhook and limits
+    timers: (agentId: string) => call<{ timers: TimerView[] }>('GET', apiPaths.timers(agentId)),
+    setTimer: (agentId: string, body: TimerBody) =>
+      call<TimerView>('POST', apiPaths.timers(agentId), body),
+    cancelTimer: (agentId: string, timerId: string) =>
+      call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
+    memory: (agentId: string) => call<{ text: string }>('GET', apiPaths.memory(agentId)),
+    setMemory: (agentId: string, text: string) =>
+      call('PUT', apiPaths.memory(agentId), { text }, none),
+    newWebhook: (agentId: string) =>
+      call<{ token: string; url: string }>('POST', apiPaths.webhook(agentId), {}),
+    setBudget: (agentId: string, cap: Cap | null) =>
+      call('PUT', apiPaths.budget(agentId), { cap }, none),
+    setWakeLimit: (agentId: string, daily: number | null) =>
+      call('PUT', apiPaths.wakeLimit(agentId), { daily }, none),
+
+    // Loose threads
+    startThread: (title: string) => call<AgentView>('POST', apiPaths.threads(), { title }),
+    searchThreads: (query: string) =>
+      call<{ threads: AgentView[] }>('GET', `${apiPaths.threads()}?q=${encodeURIComponent(query)}`),
+    promoteThread: (threadId: string, body: NewAgentBody) =>
+      call<AgentView>('POST', apiPaths.promote(threadId), body),
+
+    // Settings
+    notificationSettings: () => call<NotificationSettings>('GET', apiPaths.notifications()),
+    /** The channels Wica sends notifications on; a target on another one is refused. */
+    notificationChannels: () =>
+      call<{ channels: NotificationSettings['targets'][number]['channel'][] }>(
+        'GET',
+        apiPaths.notificationChannels(),
+      ),
+    setNotificationSettings: (settings: NotificationSettings) =>
+      call('PUT', apiPaths.notifications(), settings, none),
+    permissionRules: () => call<{ rules: PermissionRule[] }>('GET', apiPaths.permissions()),
+    setPermissionRules: (rules: readonly PermissionRule[]) =>
+      call('PUT', apiPaths.permissions(), { rules }, none),
+
+    /**
+     * The person's secrets, or those of `owner`, without their values, which never leave Wica.
+     */
+    secrets: (owner?: SecretOwner) =>
+      call<{ secrets: SecretView[] }>('GET', apiPaths.secrets(owner)),
+    writeSecret: (name: string, value: string, owner?: SecretOwner) =>
+      call<SecretView>('PUT', apiPaths.secret(name, owner), { value }),
+    removeSecret: (name: string, owner?: SecretOwner) =>
+      call('DELETE', apiPaths.secret(name, owner), undefined, none),
+
+    // Connectors
+    /** The Connectors the person may use or manage. */
+    connectors: () => call<{ connectors: ConnectorView[] }>('GET', apiPaths.connectors()),
+    addConnector: (body: NewConnectorBody) =>
+      call<ConnectorView>('POST', apiPaths.connectors(), body),
+    updateConnector: (connectorId: string, body: ConnectorPatchBody) =>
+      call<ConnectorView>('PATCH', apiPaths.connector(connectorId), body),
+    removeConnector: (connectorId: string) =>
+      call('DELETE', apiPaths.connector(connectorId), undefined, none),
+    /**
+     * Starts the OAuth sign-in of a Connector: the person opens `url`, signs in there, and comes
+     * back to Wica's settings.
+     */
+    signInConnector: (connectorId: string) =>
+      call<{ url: string }>('POST', apiPaths.connectorSignIn(connectorId), {}),
+    setConnectorKey: (connectorId: string, body: ConnectorKeyBody) =>
+      call<ConnectorView>('PUT', apiPaths.connectorKey(connectorId), body),
+    /** Forgets the credential Wica holds for a Connector. */
+    signOutConnector: (connectorId: string) =>
+      call<ConnectorView>('DELETE', apiPaths.connectorCredential(connectorId)),
+
+    contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
+    setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),
+    /** The association's texts to accept before going on, on the official instance only. */
+    pendingConsents: () => call<{ texts: ConsentTextView[] }>('GET', apiPaths.consents()),
+    acceptConsent: (consentId: string, body: ConsentBody) =>
+      call('PUT', apiPaths.consent(consentId), body, none),
+    /** Gives the conversation of an agent or a loose thread to the commons. */
+    contribute: (agentId: string) =>
+      call<ContributionView>('PUT', apiPaths.contribution(agentId), undefined),
+    contribution: (agentId: string) =>
+      call<ContributionView | null>('GET', apiPaths.contribution(agentId)),
+
+    /**
+     * The administration (ADR 0020). The instance's admins list and create organizations and name
+     * other admins; an organization's admins manage its members, and only its owners touch an
+     * owner. Anyone else gets `Forbidden`.
+     */
+    organizations: () =>
+      call<{ organizations: OrganizationView[] }>('GET', apiPaths.organizations()),
+    createOrganization: (body: NewOrganizationBody) =>
+      call<OrganizationView>('POST', apiPaths.organizations(), body),
+    organization: (organizationId: string) =>
+      call<OrganizationView & { members: MemberView[] }>(
+        'GET',
+        apiPaths.organization(organizationId),
+      ),
+    setMember: (organizationId: string, personId: string, role: RoleName) =>
+      call('PUT', apiPaths.member(organizationId, personId), { role }, none),
+    removeMember: (organizationId: string, personId: string) =>
+      call('DELETE', apiPaths.member(organizationId, personId), undefined, none),
+    instanceAdmins: () => call<{ admins: string[] }>('GET', apiPaths.instanceAdmins()),
+    setInstanceAdmin: (personId: string, admin: boolean) =>
+      call(admin ? 'PUT' : 'DELETE', apiPaths.instanceAdmin(personId), undefined, none),
+
+    /** Reads a stream from a position over HTTP, for a client that follows no socket. */
+    read: (name: string, after: number | null) =>
+      call<StreamRead>('GET', `${apiPaths.stream(name)}${after === null ? '' : `?after=${after}`}`),
+
+    /** A stream followed over its WebSocket, shared by everything in the client that reads it. */
+    stream,
+
+    /** The person's agents, sub-agents included, kept current. */
+    agents: (personId: string): Collection<AgentRow, string> =>
+      collectionOf<AgentRow>(
+        indexStream(personId),
+        (key, value) => (key.startsWith(INDEX_AGENT_PREFIX) ? (value as AgentRow) : null),
+        (row) => row.id,
+      ),
+
+    /** The items of an agent's conversation, kept current; order them by `seq`. */
+    conversation: (agentId: string): Collection<ItemRow, string> =>
+      collectionOf<ItemRow>(
+        conversationStream(agentId),
+        (key, value) => ({ ...(value as ConversationEntry), id: key }),
+        (row) => row.id,
+      ),
+
+    /** The stream of an agent's conversation, for its live text and its status. */
+    conversationStream: (agentId: string) => stream(conversationStream(agentId)),
+  }
+}

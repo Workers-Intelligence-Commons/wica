@@ -1,17 +1,17 @@
 {
-  // The hub on Cloudflare. The Worker serves the hub on D1 and the web build of the interface;
+  // Wica on Cloudflare. The Worker serves Wica on D1 and the web build of the interface;
   // each person's agents live in their own Durable Object, on its own SQLite.
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "wica-hub",
+  "name": "wica",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "wica-hub",
+      "database_name": "wica",
       "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "../../packages/hub/migrations/sqlite",
+      "migrations_dir": "../../packages/wica/migrations/sqlite",
     },
   ],
   // Each machine's socket lives in its own Durable Object, which holds no storage of its own.
@@ -25,7 +25,7 @@
     { "tag": "v1", "new_sqlite_classes": ["PersonObject"] },
     { "tag": "v2", "new_sqlite_classes": ["MachineObject"] },
   ],
-  // The interface is served from the CDN; the hub's own paths go to the Worker first.
+  // The interface is served from the CDN; Wica's own paths go to the Worker first.
   "assets": {
     "directory": "../web/dist",
     "not_found_handling": "single-page-application",
@@ -43,7 +43,7 @@
   },
   // Email (ADR 0021): with this binding and WICA_EMAIL_FROM, on a domain the account sends from,
   // Cloudflare's email service sends the accounts' sign-in links, confirmations and password
-  // resets, and the email notifications. Without both, the hub sends no email.
+  // resets, and the email notifications. Without both, Wica sends no email.
   // "send_email": [{ "name": "EMAIL" }],
   // The Durable Objects migrate their own SQLite from these files.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
@@ -51,12 +51,12 @@
   // secrets, never here. The other settings of apps/compose/.env.example apply here too, except
   // LDAP and SAML, and WICA_MACHINE_SUITE names only a suite of WebCrypto.
   "vars": {
-    // The hub's public address, from which the accounts' emails make their links.
+    // Wica's public address, from which the accounts' emails make their links.
     "WICA_URL": "",
     "WICA_MODEL_URL": "",
     "WICA_MODEL": "",
     "WICA_DAILY_WAKES": "100",
-    // The address the hub's emails come from, such as "Wica <hub@example.org>".
+    // The address Wica's emails come from, such as "Wica <wica@example.org>".
     "WICA_EMAIL_FROM": "",
   },
 }

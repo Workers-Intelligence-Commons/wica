@@ -1,0 +1,346 @@
+// Wica with its agents, assembled once for every platform (ADR 0010, 0018). A platform chooses
+// its adapters, its model and its settings; this file holds the choices they all share: the
+// quotas around each agent's model, the Machines MCP among each agent's tools, the notification
+// channels, and Wica that serves them.
+
+import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness'
+import type { Hono } from 'hono'
+import type { UpgradeWebSocket } from 'hono/ws'
+import type { Agent, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
+import { builtinModels, type FindModel, modelCatalog } from '../agents/model.ts'
+import { budgetPath } from '../agents/runner.ts'
+import type { AuthPages } from '../auth/pages.ts'
+import type { AuthMode } from '../auth/routes.ts'
+import type { Consents } from '../consent/port.ts'
+import { connectorTools } from '../connectors/tools.ts'
+import {
+  type ConnectorsOptions,
+  createWica,
+  type WicaPorts,
+  type MachinesOptions,
+} from '../wica.ts'
+import { backgroundMachineCalls } from '../machines/background.ts'
+import { machineCalls } from '../machines/calls.ts'
+import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
+import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
+import { machineResource } from '../machines/port.ts'
+import { toolsFor } from '../agents/assemble.ts'
+import { asAgent } from '../authz/port.ts'
+import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
+import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
+import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
+import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
+import type { Secrets } from '../secrets/port.ts'
+import type { Wake } from '../sync/port.ts'
+
+export type { TokenPrices }
+
+/**
+ * How Wica counts what agents use. A single-person instance counts no spending (ADR 0003); a server of
+ * several people checks every cap before a model call and records its cost after it (ADR 0005).
+ * Both keep the daily limit of wake-ups, which stops an agent that wakes itself in a loop (ADR
+ * 0014): it is a guard, not a spending cap.
+ */
+export type QuotaSettings =
+  | {
+      readonly kind: 'none'
+      /** Wake-ups an agent may take per day when it has no limit of its own; 100 when absent. */
+      readonly dailyWakes?: number
+    }
+  | {
+      readonly kind: 'caps'
+      /** Wake-ups an agent may take per day when it has no limit of its own. */
+      readonly dailyWakes: number
+      /** What tokens cost, in the unit the caps count. */
+      readonly prices: TokenPrices
+      readonly period?: QuotaPeriod
+      /** Told of a cost that went through but could not be recorded. */
+      readonly unrecorded?: (failure: QuotaFailure, path: QuotaPath, amount: number) => void
+    }
+
+export type AssembleWicaOptions = {
+  readonly ports: WicaPorts
+  /** The agents' storage on the platform's database, and the wake of their streams' readers. */
+  readonly agentsStorage: AgentsRuntimeOptions['storage']
+  readonly wake: Wake
+  /** The platform's WebSocket upgrade, for the streams and the machines. */
+  readonly upgradeWebSocket: UpgradeWebSocket
+  readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
+  readonly now: () => Date
+  /** The model of every agent that names none: the operator's. */
+  readonly defaultModel: ModelPort
+  /**
+   * The models an agent can name as `<provider>/<model>`, which call the provider with the key
+   * the agent's payer stored in the secrets. pi-ai's built-in providers when absent.
+   */
+  readonly findModel?: FindModel
+  readonly quotas: QuotaSettings
+  /**
+   * The machines, which the agents reach through the Machines MCP. With `routes`, Wica also
+   * serves the machine endpoints, where machines pair, and where their sockets arrive in this
+   * process and go to `host`.
+   */
+  readonly machines?: {
+    /** The way to the machines, wherever their sockets are, endpoints included. */
+    readonly links: MachineLinks
+    readonly routes?: Omit<MachinesOptions, 'links' | 'sockets'> & {
+      readonly host: LinkHost
+      readonly heartbeatMs?: number
+    }
+    /** How long a background call waits for an offline machine. */
+    readonly backgroundWaitMs?: number
+    /**
+     * The person whose background calls this server takes up when it starts, when it serves the
+     * agents of one person only, such as a person's Durable Object; absent, it takes up all.
+     */
+    readonly owner?: string
+  }
+  /** How Wica reaches the Connectors people add, whose tools the agents use. */
+  readonly connectors?: ConnectorsOptions
+  /** The person's other tools, each used as a whole. */
+  readonly toolSources?: (agent: Agent) => readonly ToolsPort[]
+  readonly channels?: readonly NotificationChannel[]
+  readonly embeddings?: Embeddings
+  readonly secrets?: Secrets
+  readonly consents?: Consents
+  /** A new secret for a webhook address; a random one when absent. */
+  readonly newToken?: () => string
+  /** Keeps work going after a request answered, such as `waitUntil` on Cloudflare. */
+  readonly background?: (work: Promise<unknown>) => void
+  readonly newId?: () => string
+  /** Messages a guest may send per day; Wica's default when absent. */
+  readonly guestDailyMessages?: number
+}
+
+export type AssembledWica = {
+  /** Wica's HTTP server. */
+  readonly app: Hono
+  /** The agents, whose `tick` the platform calls when their next timer is due. */
+  readonly agents: Agents & { readonly drain: (agentId: string) => Promise<void> }
+  /** Closes the connections the agents hold to their Connectors. */
+  readonly close: () => Promise<void>
+}
+
+const randomId = () => crypto.randomUUID()
+
+/**
+ * Tells each conversation whose processes ended when their machine restarted, as a notification
+ * of the Machines MCP, which wakes its agent (ADR 0012).
+ */
+export function tasksGoneNotices(
+  notify: Pick<Agents, 'mcpNotification'>['mcpNotification'],
+  background: (work: Promise<unknown>) => void,
+): (tasks: readonly MachineTask[]) => void {
+  return (tasks) => {
+    for (const task of tasks) {
+      const body = `The process ${task.taskId} on the machine ${task.machineId} ended: the machine restarted.`
+      background(
+        notify(task.conversationId, MACHINES_SERVER, body, `gone:${task.machineId}:${task.taskId}`),
+      )
+    }
+  }
+}
+
+export function assembleWica(options: AssembleWicaOptions): AssembledWica {
+  const { ports, now } = options
+  const newId = options.newId ?? randomId
+  const background =
+    options.background ??
+    ((work: Promise<unknown>) => void work.catch((error: unknown) => console.error(error)))
+  const settings = options.quotas
+  const quotas = createQuotas(ports.quotas, {
+    period: settings.kind === 'caps' ? (settings.period ?? { kind: 'month' }) : { kind: 'month' },
+    dailyWakes: settings.dailyWakes ?? DEFAULT_DAILY_WAKES,
+  })
+  // The agents are built below with a model and tools that need them back: a sub-agent's path
+  // reads the store, and a background call's outcome wakes its agent.
+  const late: { agents?: Agents; store?: Parameters<typeof budgetPath>[0] } = {}
+
+  const catalog = modelCatalog({
+    defaultModel: options.defaultModel,
+    find: options.findModel ?? builtinModels(),
+    authorization: ports.authorization,
+    ...(options.secrets ? { secrets: options.secrets } : {}),
+  })
+  const model = (agent: Agent): ModelPort => {
+    const base = catalog(agent)
+    if (settings.kind === 'none') return base
+    return quotaModel(base, {
+      quotas,
+      pathOf: async () => {
+        if (!late.store) throw new Error('the agents are not built yet')
+        return budgetPath(late.store, agent)
+      },
+      cost: tokenCost(settings.prices),
+      now,
+      unrecorded: settings.unrecorded ?? (() => undefined),
+    })
+  }
+
+  const machines = options.machines
+  const calls = machines
+    ? machineCalls({
+        store: ports.machines,
+        links: machines.links,
+        now,
+        // A person reaches the machines shared with their organizations.
+        organizationsOf: async (personId) => {
+          const viewer = await ports.orgs.viewer(personId)
+          return viewer.ok
+            ? { ok: true, value: [...viewer.value.organizations.keys()] }
+            : { ok: false, failure: { _tag: 'StorageUnavailable', cause: viewer.failure } }
+        },
+      })
+    : null
+  const { authorization } = ports
+  /** Names this process when it holds an agent or a background call. */
+  const holder = newId()
+  // Kept in the storage, so a call that a restart of Wica interrupted is taken up again below.
+  const backgroundCalls =
+    machines && calls
+      ? backgroundMachineCalls({
+          store: ports.machines,
+          links: machines.links,
+          calls,
+          now,
+          background,
+          holder,
+          // A background call asks the authorization for its conversation's agent as it is now.
+          mayUse: (conversationId) => async (machine) => {
+            if (!late.store) throw new Error('the agents are not built yet')
+            const agent = await late.store.agent(conversationId)
+            if (!agent.ok) return agent
+            if (agent.value === null) return { ok: true, value: false }
+            return authorization.may(asAgent(agent.value), 'machine.use', machineResource(machine))
+          },
+          outcome: async (conversationId, callId, output, isError) => {
+            const delivered = await late.agents?.backgroundOutcome(
+              conversationId,
+              callId,
+              output,
+              isError,
+            )
+            // An agent removed since the call started waits for nothing: the call is done with.
+            return delivered && !delivered.ok && delivered.failure._tag === 'UnknownAgent'
+              ? { ok: true }
+              : delivered
+          },
+        })
+      : null
+  // One MCP client per Connector and agent, each Connector gated on its own placement; a server's
+  // notification wakes the agent.
+  const connectors = connectorTools({
+    store: ports.connectors,
+    authorization,
+    organizationsOf: async (personId) => {
+      const viewer = await ports.orgs.viewer(personId)
+      return viewer.ok ? { ok: true, value: [...viewer.value.organizations.keys()] } : viewer
+    },
+    ...(options.secrets ? { secrets: options.secrets } : {}),
+    notify: async (agentId, server, body, notificationId) =>
+      late.agents?.mcpNotification(agentId, server, body, notificationId),
+    now,
+    ...(options.connectors?.fetch ? { fetch: options.connectors.fetch } : {}),
+    newId,
+  })
+  const toolSources = (agent: Agent): readonly ToolsPort[] => {
+    const space = { kind: 'person', id: agent.owner } as const
+    const others = [
+      connectors.forAgent(agent),
+      // Any other source is used as a whole, as one Connector of the person.
+      ...(options.toolSources?.(agent) ?? []).map((tools) =>
+        toolsFor(authorization, agent, 'connector.use', space, tools),
+      ),
+    ]
+    if (!machines || !calls || !backgroundCalls) return others
+    const tools = machinesTools(
+      {
+        store: ports.machines,
+        links: machines.links,
+        calls,
+        now,
+        backgroundCalls,
+        ...(machines.backgroundWaitMs === undefined
+          ? {}
+          : { backgroundWaitMs: machines.backgroundWaitMs }),
+      },
+      {
+        owner: agent.owner,
+        conversationId: agent.id,
+        mayUse: (machine) =>
+          authorization.may(asAgent(agent), 'machine.use', machineResource(machine)),
+      },
+    )
+    return [toolsFor(authorization, agent, 'machine.use', space, tools), ...others]
+  }
+
+  const runtime = agentsRuntime({
+    storage: (changed) => {
+      const storage = options.agentsStorage(changed)
+      late.store = storage.store
+      return storage
+    },
+    wake: options.wake,
+    model,
+    toolSources,
+    channels: options.channels ?? [],
+    quotas,
+    authorization,
+    now,
+    newId,
+    newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
+    holder,
+    background,
+    ...(options.embeddings ? { embeddings: options.embeddings } : {}),
+  })
+  late.agents = runtime.agents
+  if (backgroundCalls) {
+    background(
+      backgroundCalls.resume(machines?.owner).then((resumed) => {
+        if (!resumed.ok)
+          throw new Error('could not read the background calls to take up', {
+            cause: resumed.failure.cause,
+          })
+      }),
+    )
+  }
+
+  const machinesOptions = (
+    routes: NonNullable<NonNullable<AssembleWicaOptions['machines']>['routes']>,
+  ): MachinesOptions => {
+    const { host, heartbeatMs, ...rest } = routes
+    return {
+      ...rest,
+      links: machines?.links as MachineLinks,
+      sockets: {
+        kind: 'here',
+        host,
+        suites: routes.suites,
+        suite: routes.suite,
+        upgradeWebSocket: options.upgradeWebSocket,
+        tasksGone: tasksGoneNotices(runtime.agents.mcpNotification, background),
+        ...(heartbeatMs === undefined ? {} : { heartbeatMs }),
+      },
+    }
+  }
+
+  const app = createWica({
+    ports,
+    auth: options.auth,
+    now,
+    ...(machines?.routes ? { machines: machinesOptions(machines.routes) } : {}),
+    agents: {
+      agents: runtime.agents,
+      newId,
+      log: runtime.log,
+      sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
+    },
+    ...(options.secrets ? { secrets: options.secrets } : {}),
+    ...(options.consents ? { consents: options.consents } : {}),
+    ...(options.connectors ? { connectors: options.connectors } : {}),
+    ...(options.guestDailyMessages === undefined
+      ? {}
+      : { guestDailyMessages: options.guestDailyMessages }),
+  })
+  return { app, agents: runtime.agents, close: () => connectors.close() }
+}

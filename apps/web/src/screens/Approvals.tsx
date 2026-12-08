@@ -1,8 +1,8 @@
-// The two pages the hub sends a signed-in browser to, to approve something that asks to act for
+// The two pages Wica sends a signed-in browser to, to approve something that asks to act for
 // the person: a machine that pairs (ADR 0012), and an application that signs in (ADR 0016).
 
-import type { OAuthRequestView } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import type { OAuthRequestView } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Notice, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
 import { describe } from '../failures.ts'
@@ -19,14 +19,14 @@ import {
   TopBar,
 } from '../ui/kit.tsx'
 
-/** The failures of a pairing, by the status the hub answers with. */
+/** The failures of a pairing, by the status Wica answers with. */
 const PAIRING_FAILURES: Record<number, string> = {
   404: 'No machine waits with this code. Check it, or start the pairing again.',
   410: 'This pairing ended. Start it again on the machine.',
 }
 
 export function Pair(props: { readonly code: string }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [code, setCode] = useState(props.code)
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<{ paired: string } | { failure: string } | null>(null)
@@ -84,7 +84,7 @@ export function Pair(props: { readonly code: string }) {
 }
 
 export function Consent(props: { readonly requestId: string }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [request, setRequest] = useState<OAuthRequestView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

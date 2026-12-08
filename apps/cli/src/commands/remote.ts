@@ -1,4 +1,4 @@
-// The commands that join this machine and the command line to a remote hub: `wica login` signs
+// The commands that join this machine and the command line to a remote server: `wica login` signs
 // the command line in, `wica pair` pairs the machine (ADR 0012), and `wica machine` connects it.
 
 import { hostname } from 'node:os'
@@ -29,9 +29,9 @@ const signalOf = (stopped: Promise<void>) => {
   return controller.signal
 }
 
-export async function login(options: Common & { readonly hub: string }): Promise<number> {
+export async function login(options: Common & { readonly wica: string }): Promise<number> {
   const signedIn = await signIn({
-    hub: options.hub,
+    wica: options.wica,
     clientName: CLIENT_NAME,
     show: (url) => options.log(`Approve the command line at: ${url}`),
     openBrowser,
@@ -41,24 +41,24 @@ export async function login(options: Common & { readonly hub: string }): Promise
     options.log(`The sign-in failed: ${signedIn.failure._tag}.`)
     return 1
   }
-  const saved = await saveTokens(options.paths.credentials, options.hub, signedIn.value)
+  const saved = await saveTokens(options.paths.credentials, options.wica, signedIn.value)
   if (!saved.ok) {
     options.log(`Could not save the credentials in ${options.paths.credentials}.`)
     return 1
   }
-  options.log(`The command line is signed in to ${options.hub}.`)
+  options.log(`The command line is signed in to ${options.wica}.`)
   return 0
 }
 
 export async function pair(
   options: Common & {
-    readonly hub: string
+    readonly wica: string
     readonly machineName: string | null
     readonly browser: boolean
   },
 ): Promise<number> {
   const paired = await pairMachine({
-    hub: options.hub,
+    wica: options.wica,
     name: options.machineName ?? hostname(),
     description: await describeMachine(),
     suites: SUITES,
@@ -72,7 +72,7 @@ export async function pair(
     options.log(`The pairing failed: ${paired.failure._tag}.`)
     return 1
   }
-  options.log(`This machine is paired with ${options.hub}. Connect it with: wica machine`)
+  options.log(`This machine is paired with ${options.wica}. Connect it with: wica machine`)
   return 0
 }
 
@@ -93,16 +93,16 @@ export async function machine(
     onListenFailure: (failure) =>
       options.log(`Editors cannot add their tools to this machine: ${failure._tag}.`),
     onEvent: (event) => {
-      if (event.type === 'connected') options.log('Connected to the hub.')
+      if (event.type === 'connected') options.log('Connected to Wica.')
       if (event.type === 'disconnected')
         options.log(`Disconnected (${event.reason}); trying again in ${event.retryInMs} ms.`)
-      if (event.type === 'refused') options.log(`The hub refused this machine: ${event.reason}`)
+      if (event.type === 'refused') options.log(`Wica refused this machine: ${event.reason}`)
     },
   })
   if (!started.ok) {
     options.log(
       started.failure._tag === 'NotPaired'
-        ? 'This machine is paired with no hub: run wica pair <address>.'
+        ? 'This machine is paired with no server: run wica pair <address>.'
         : `The machine could not start: ${started.failure._tag}.`,
     )
     return 1

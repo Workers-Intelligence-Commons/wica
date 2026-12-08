@@ -1,5 +1,5 @@
-// Composes a machine from its files: the settings give the policy, the state gives the hub and the
-// key, and the connection serves the machine's tools to the hub.
+// Composes a machine from its files: the settings give the policy, the state gives Wica and the
+// key, and the connection serves the machine's tools to Wica.
 
 import { homedir, platform } from 'node:os'
 import type { Transport } from '@modelcontextprotocol/client'
@@ -86,7 +86,7 @@ export type RunningMachine = {
   readonly stop: () => Promise<void>
 }
 
-/** Starts a paired machine: reads its settings and state, and connects it to its hub. */
+/** Starts a paired machine: reads its settings and state, and connects it to its server. */
 export async function startMachine(
   options: StartOptions,
 ): Promise<Result<RunningMachine, StartFailure>> {

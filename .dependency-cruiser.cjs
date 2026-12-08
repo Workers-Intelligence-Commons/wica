@@ -1,32 +1,32 @@
 // Module rules of ADR 0010. A workspace import resolves either to the package folder or, through
 // the isolated linker, to its link under node_modules; both forms are checked.
-const hubSrc = '(^packages/hub/|node_modules/@workers-intelligence-commons/wica-hub/)src/'
+const wicaSrc = '(^packages/wica/|node_modules/@workers-intelligence-commons/wica/)src/'
 // The composition roots, which choose the adapters, and the conformance suites, which run them.
 const adapterUsers = [
   '^apps/(cloudflare|compose|cli)/',
-  `${hubSrc}platform/`,
-  `${hubSrc}[^/]+/conformance[.]ts$`,
+  `${wicaSrc}platform/`,
+  `${wicaSrc}[^/]+/conformance[.]ts$`,
 ]
 
 module.exports = {
   forbidden: [
     {
-      name: 'hub-module-through-port',
-      comment: 'A module of the hub reaches another module only through its port.ts.',
+      name: 'wica-module-through-port',
+      comment: 'A module of Wica reaches another module only through its port.ts.',
       severity: 'error',
-      from: { path: `${hubSrc}([^/]+)/`, pathNot: `${hubSrc}platform/` },
+      from: { path: `${wicaSrc}([^/]+)/`, pathNot: `${wicaSrc}platform/` },
       to: {
-        path: `${hubSrc}[^/]+/`,
-        pathNot: [`${hubSrc}$2/`, `${hubSrc}[^/]+/port[.]ts$`],
+        path: `${wicaSrc}[^/]+/`,
+        pathNot: [`${wicaSrc}$2/`, `${wicaSrc}[^/]+/port[.]ts$`],
       },
     },
     {
-      name: 'hub-adapters-in-composition-roots',
+      name: 'wica-adapters-in-composition-roots',
       comment:
         'Only composition roots and conformance suites import adapters; inside an adapters folder, files import each other.',
       severity: 'error',
-      from: { pathNot: [...adapterUsers, `${hubSrc}[^/]+/adapters/`] },
-      to: { path: `${hubSrc}[^/]+/adapters/` },
+      from: { pathNot: [...adapterUsers, `${wicaSrc}[^/]+/adapters/`] },
+      to: { path: `${wicaSrc}[^/]+/adapters/` },
     },
     {
       name: 'packages-without-apps',
@@ -40,10 +40,10 @@ module.exports = {
     {
       name: 'web-standard-packages',
       comment:
-        'The hub runs on Cloudflare Workers, and the client and its hooks in browsers and React Native.',
+        'Wica runs on Cloudflare Workers, and the client and its hooks in browsers and React Native.',
       severity: 'error',
       from: {
-        path: '^packages/(hub|hub-client|hub-react)/src/',
+        path: '^packages/(wica|wica-client|wica-react)/src/',
         pathNot: '(^|/)conformance[.]ts$',
       },
       to: { dependencyTypes: ['core'] },
@@ -51,7 +51,7 @@ module.exports = {
     {
       name: 'machine-protocol-web-standard',
       comment:
-        'The hub runs the machine protocol and suites on Cloudflare Workers; what needs Node goes in a node.ts.',
+        'Wica runs the machine protocol and suites on Cloudflare Workers; what needs Node goes in a node.ts.',
       severity: 'error',
       from: {
         path: '^packages/machine/src/(protocol|suites)/',

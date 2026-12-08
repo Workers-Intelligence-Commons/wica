@@ -1,8 +1,8 @@
 // The person's permission rules: which tools their agents call without asking, and which they
 // never call. A call no rule decides waits for the person in the conversation.
 
-import type { PermissionRule } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import type { PermissionRule } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
@@ -36,7 +36,7 @@ const ANSWERS = [
 ] as const satisfies readonly { value: Answer; label: string }[]
 
 export function Permissions() {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [loaded, reload] = useLoad(client.permissionRules)
   const [tool, setTool] = useState('')
   const [answer, setAnswer] = useState<Answer>('allow')

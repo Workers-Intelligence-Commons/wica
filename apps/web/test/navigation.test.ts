@@ -1,11 +1,11 @@
-// The interface's addresses: each page reads back from its own address, and the pages the hub
-// sends a browser to land where the hub expects.
+// The interface's addresses: each page reads back from its own address, and the pages Wica
+// sends a browser to land where Wica expects.
 
 import { expect, test } from 'bun:test'
 import { parseRoute, pathOf, type Route, SETTINGS_SECTIONS } from '../src/navigation.ts'
 
 const read = (path: string) => {
-  const url = new URL(path, 'http://hub.test')
+  const url = new URL(path, 'http://wica.test')
   return parseRoute(url.pathname, url.search)
 }
 
@@ -40,8 +40,8 @@ test('every page reads back from its address', () => {
   for (const route of routes) expect(read(pathOf(route))).toEqual(route)
 })
 
-test('the pages the hub names are the ones it sends a browser to', () => {
-  // packages/hub/src/auth/pages.ts and the machines' default approval page.
+test('the pages Wica names are the ones it sends a browser to', () => {
+  // packages/wica/src/auth/pages.ts and the machines' default approval page.
   expect(read('/')).toEqual({ page: 'home' })
   expect(read('/sign-in?error=AccessDenied')).toEqual({ page: 'sign-in', error: 'AccessDenied' })
   expect(read('/oauth/consent?request=r1')).toEqual({ page: 'consent', requestId: 'r1' })

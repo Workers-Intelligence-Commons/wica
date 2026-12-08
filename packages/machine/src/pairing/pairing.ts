@@ -1,6 +1,6 @@
-// Pairing: the machine creates its key pair, asks the hub to pair with a code, and waits while the
-// person approves the code at the hub. With a browser, the command line opens the hub at the code,
-// and the hub's answer comes back through a callback to a local address on the machine. Without
+// Pairing: the machine creates its key pair, asks Wica to pair with a code, and waits while the
+// person approves the code at Wica. With a browser, the command line opens Wica at the code,
+// and Wica's answer comes back through a callback to a local address on the machine. Without
 // one, the machine shows the code and waits while the person approves it from another device.
 
 import { createServer, type Server } from 'node:http'
@@ -14,17 +14,17 @@ import { fail, ok, type Result } from '../result.ts'
 import type { Suite } from '../suites/port.ts'
 
 export type PairingFailure =
-  | { readonly _tag: 'HubUnreachable'; readonly cause: unknown }
-  | { readonly _tag: 'HubRefused'; readonly status: number; readonly message: string }
-  /** The hub asks for a suite this runtime lacks. */
+  | { readonly _tag: 'WicaUnreachable'; readonly cause: unknown }
+  | { readonly _tag: 'WicaRefused'; readonly status: number; readonly message: string }
+  /** Wica asks for a suite this runtime lacks. */
   | { readonly _tag: 'SuiteUnavailable'; readonly suite: string }
   | { readonly _tag: 'KeyStoreUnavailable'; readonly cause: unknown }
   | { readonly _tag: 'PairingExpired' }
   | { readonly _tag: 'Cancelled' }
-  /** The hub approved, but state.json could not be written; the key was removed. */
+  /** Wica approved, but state.json could not be written; the key was removed. */
   | { readonly _tag: 'StateUnwritable'; readonly cause: unknown }
 
-/** What the person needs to approve the pairing: the code, and the hub's page for it. */
+/** What the person needs to approve the pairing: the code, and Wica's page for it. */
 export type PairingPrompt = {
   readonly code: string
   readonly url: string
@@ -32,8 +32,8 @@ export type PairingPrompt = {
 }
 
 export type PairOptions = {
-  /** The hub's address, such as `https://hub.example`. */
-  readonly hub: string
+  /** Wica's address, such as `https://wica.example`. */
+  readonly wica: string
   readonly name: string
   readonly description: MachineDescription
   readonly suites: readonly Suite[]
@@ -54,10 +54,10 @@ export type PairOptions = {
 
 const nothing = () => {}
 
-const url = (hub: string, path: string) =>
-  new URL(path, hub.endsWith('/') ? hub : `${hub}/`).toString()
+const url = (wica: string, path: string) =>
+  new URL(path, wica.endsWith('/') ? wica : `${wica}/`).toString()
 
-async function hubJson(
+async function wicaJson(
   fetcher: typeof fetch,
   target: string,
   init?: RequestInit,
@@ -66,13 +66,13 @@ async function hubJson(
   try {
     response = await fetcher(target, init)
   } catch (cause) {
-    return fail({ _tag: 'HubUnreachable', cause })
+    return fail({ _tag: 'WicaUnreachable', cause })
   }
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
   return ok({ status: response.status, body })
 }
 
-/** A local server that wakes the wait when the hub's callback reaches it. */
+/** A local server that wakes the wait when Wica's callback reaches it. */
 function listenForCallback(
   token: string,
   wake: () => void,
@@ -101,12 +101,12 @@ function listenForCallback(
 }
 
 /**
- * Pairs the machine with a hub, and writes state.json once the person approved. On any failure,
+ * Pairs the machine with a server, and writes state.json once the person approved. On any failure,
  * the key it created is removed and state.json is left as it was.
  */
 export async function pair(options: PairOptions): Promise<Result<MachineState, PairingFailure>> {
   const fetcher = options.fetch ?? fetch
-  const suites = await hubJson(fetcher, url(options.hub, 'machines/suites'))
+  const suites = await wicaJson(fetcher, url(options.wica, 'machines/suites'))
   if (!suites.ok) return suites
   const suiteId = String(suites.value.body.suite ?? '')
   const suite = options.suites.find((s) => s.id === suiteId)
@@ -149,7 +149,7 @@ async function approve(
       pairingMessage(suite.id, publicKey, options.name),
     )
     if (!proof.ok) return fail({ _tag: 'SuiteUnavailable', suite: suite.id })
-    const created = await hubJson(fetcher, url(options.hub, 'machines/pairings'), {
+    const created = await wicaJson(fetcher, url(options.wica, 'machines/pairings'), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -165,7 +165,7 @@ async function approve(
     const { status, body } = created.value
     if (status !== 201)
       return fail({
-        _tag: 'HubRefused',
+        _tag: 'WicaRefused',
         status,
         message: String(body.reason ?? body.error ?? ''),
       })
@@ -177,15 +177,15 @@ async function approve(
     options.show(prompt)
     if (options.openBrowser) await options.openBrowser(prompt.url).catch(() => false)
 
-    const statusUrl = url(options.hub, `machines/pairings/${String(body.id)}`)
+    const statusUrl = url(options.wica, `machines/pairings/${String(body.id)}`)
     const secret = String(body.secret)
     while (!options.signal?.aborted) {
-      const polled = await hubJson(fetcher, statusUrl, {
+      const polled = await wicaJson(fetcher, statusUrl, {
         headers: { authorization: `Pairing ${secret}` },
       })
       if (polled.ok && polled.value.status === 200 && polled.value.body.status === 'approved') {
         const state: MachineState = {
-          hub: options.hub,
+          wica: options.wica,
           machineId: String(polled.value.body.machineId),
           key,
         }

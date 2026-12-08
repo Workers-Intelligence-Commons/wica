@@ -1,13 +1,13 @@
 // The conversation of an agent or of a loose thread: its journal kept current, the text the model
 // writes as it writes it, the calls that wait for the person, and the composer.
 
-import type { AskUserAnswer, Part } from '@workers-intelligence-commons/wica-hub-client'
+import type { AskUserAnswer, Part } from '@workers-intelligence-commons/wica-client'
 import {
   useAction,
   useConversation,
-  useHubClient,
+  useWicaClient,
   useSend,
-} from '@workers-intelligence-commons/wica-hub-react'
+} from '@workers-intelligence-commons/wica-react'
 import {
   Button,
   Composer,
@@ -41,7 +41,7 @@ export function Conversation(props: {
   readonly onRestart?: () => Promise<unknown>
 }) {
   const { agentId } = props
-  const client = useHubClient()
+  const client = useWicaClient()
   const conversation = useConversation(agentId)
   const send = useSend(agentId)
   const decide = useAction(client.decide)

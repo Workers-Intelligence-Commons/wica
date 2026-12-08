@@ -1,4 +1,4 @@
-// Byte helpers on web-standard APIs only: the hub runs this code on Cloudflare Workers.
+// Byte helpers on web-standard APIs only: Wica runs this code on Cloudflare Workers.
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()

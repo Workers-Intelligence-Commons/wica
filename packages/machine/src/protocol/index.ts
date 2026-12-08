@@ -1,4 +1,4 @@
-// The protocol between the hub and its machines. It uses only web-standard APIs, because the hub
+// The protocol between Wica and its machines. It uses only web-standard APIs, because Wica
 // runs it on Cloudflare Workers.
 
 export { fromBase64Url, randomBytes, toBase64Url } from './bytes.ts'

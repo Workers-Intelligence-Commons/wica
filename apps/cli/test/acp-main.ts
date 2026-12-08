@@ -10,7 +10,7 @@ const home = homedir()
 process.exit(
   await acp({
     paths: cliPaths(env, home),
-    hub: null,
+    wica: null,
     log: (line) => console.error(line),
     local: { env, home, keychain: null },
   }),

@@ -1,10 +1,10 @@
-import type { ClientFailure } from '@workers-intelligence-commons/wica-hub-client'
+import type { ClientFailure } from '@workers-intelligence-commons/wica-client'
 
 /** What the person reads when an action failed, by the failure's tag. */
 export function describe(failure: ClientFailure): string {
   switch (failure._tag) {
     case 'InvalidRequest':
-      return 'The hub refused what was sent: check the fields.'
+      return 'Wica refused what was sent: check the fields.'
     case 'Unauthenticated':
       return 'You are signed out. Sign in again.'
     case 'Forbidden':
@@ -17,13 +17,13 @@ export function describe(failure: ClientFailure): string {
       return 'This agent is stopped. Start it again first.'
     case 'InvalidTimer':
     case 'InvalidLimit':
-      return failure.reason ?? 'The hub refused this value.'
+      return failure.reason ?? 'Wica refused this value.'
     case 'NotAMember':
       return 'You are not a member of this organization.'
     case 'AlreadyPromoted':
       return 'This loose thread is already an agent.'
     case 'NotOffered':
-      return failure.reason ?? 'This hub does not offer this.'
+      return failure.reason ?? 'This server does not offer this.'
     case 'OutdatedVersion':
       return failure.reason ?? 'The text changed since you read it.'
     case 'UnknownOrganization':
@@ -47,12 +47,12 @@ export function describe(failure: ClientFailure): string {
     case 'PairingClosed':
       return 'This pairing code expired or was used. Start the pairing again from the machine.'
     case 'SignInFailed':
-      return "The server's sign-in refused the hub, or answered in a way the hub cannot follow."
+      return "The server's sign-in refused Wica, or answered in a way Wica cannot follow."
     case 'StorageUnavailable':
-      return 'The hub cannot reach its storage now. Try again in a moment.'
+      return 'Wica cannot reach its storage now. Try again in a moment.'
     case 'NetworkFailed':
-      return 'The hub did not answer. Check your connection.'
+      return 'Wica did not answer. Check your connection.'
     case 'UnexpectedResponse':
-      return `The hub answered in a way this page does not understand (status ${failure.status}).`
+      return `Wica answered in a way this page does not understand (status ${failure.status}).`
   }
 }

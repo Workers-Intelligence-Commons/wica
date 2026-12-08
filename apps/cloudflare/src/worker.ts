@@ -4,20 +4,20 @@ import type {
   DurableObjectState,
   ExecutionContext,
 } from '@cloudflare/workers-types'
-import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica-hub'
+import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica'
 import {
   cloudflareSender,
   type EmailSender,
   type SendEmailBinding,
-} from '@workers-intelligence-commons/wica-hub/platform/email'
-import { defaultModel } from '@workers-intelligence-commons/wica-hub/platform/models'
+} from '@workers-intelligence-commons/wica/platform/email'
+import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
 import {
   cloudflareFront,
   type MachineObjects,
   machineObject,
   machineSuites,
   personAgents,
-} from '@workers-intelligence-commons/wica-hub/platform/cloudflare'
+} from '@workers-intelligence-commons/wica/platform/cloudflare'
 import {
   channelsSetting,
   dailyWakesSetting,
@@ -33,9 +33,9 @@ import {
   firstAdminsSetting,
   guestDailyMessagesSetting,
   type Settings,
-} from '@workers-intelligence-commons/wica-hub/platform/settings'
-import { accountsSignIn } from '@workers-intelligence-commons/wica-hub/platform/sign-in'
-import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica-hub/platform/sqlite'
+} from '@workers-intelligence-commons/wica/platform/settings'
+import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
+import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica/platform/sqlite'
 import { drizzle as d1 } from 'drizzle-orm/d1'
 import { drizzle as durableSqlite } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
@@ -49,13 +49,13 @@ type Env = {
   readonly WICA_MODEL: string
   readonly WICA_API_KEY?: string
   readonly WICA_DAILY_WAKES?: string
-  /** The hub's public address, from which the links in emails are made. */
+  /** Wica's public address, from which the links in emails are made. */
   readonly WICA_URL?: string
-  /** Better Auth's signing secret; absent, the hub's own accounts are off. */
+  /** Better Auth's signing secret; absent, Wica's own accounts are off. */
   readonly WICA_ACCOUNTS_SECRET?: string
-  /** Cloudflare's email service, through the `send_email` binding; absent, the hub sends no email. */
+  /** Cloudflare's email service, through the `send_email` binding; absent, Wica sends no email. */
   readonly EMAIL?: SendEmailBinding
-  /** The address the hub's emails come from, on a domain the account sends from. */
+  /** The address Wica's emails come from, on a domain the account sends from. */
   readonly WICA_EMAIL_FROM?: string
 }
 
@@ -75,14 +75,14 @@ const machineObjects = (env: Env): MachineObjects => ({
   },
 })
 
-/** The deployment's text settings, which turn the hub's adapters on (`platform/settings`). */
+/** The deployment's text settings, which turn Wica's adapters on (`platform/settings`). */
 const settingsOf = (env: Env): Settings =>
   Object.fromEntries(
     Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   )
 
 /**
- * The sender of the hub's emails, through Cloudflare's email service once its binding and the
+ * The sender of Wica's emails, through Cloudflare's email service once its binding and the
  * sender's address are both set (ADR 0021).
  */
 export function emailOf(env: Env): EmailSender | null {
@@ -91,7 +91,7 @@ export function emailOf(env: Env): EmailSender | null {
 }
 
 /**
- * The hub's mode, with the sign-in methods and SCIM the settings turn on. The settings do not
+ * Wica's mode, with the sign-in methods and SCIM the settings turn on. The settings do not
  * change while the isolate lives, so it is built once.
  */
 let authOf: { env: Env; mode: AuthMode } | null = null
@@ -104,7 +104,7 @@ function authMode(env: Env): AuthMode {
       ? [
           accountsSignIn({
             database: sqliteAccountsDatabase(d1(env.DB)),
-            hubUrl: env.WICA_URL ?? '',
+            wicaUrl: env.WICA_URL ?? '',
             secret: env.WICA_ACCOUNTS_SECRET,
             ...(email ? { email } : {}),
           }),
@@ -113,15 +113,15 @@ function authMode(env: Env): AuthMode {
     ...providerSignIns(settings),
   ]
   const scim = scimSetting(settings)
-  const mode: AuthMode = { kind: 'hub', methods, ...(scim ? { scim } : {}) }
+  const mode: AuthMode = { kind: 'sign-in', methods, ...(scim ? { scim } : {}) }
   authOf = { env, mode }
   return mode
 }
 
-// The hub on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
+// Wica on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
 export default {
   fetch(request: Request, env: Env, context: ExecutionContext): Response | Promise<Response> {
-    const hub = cloudflareFront({
+    const wica = cloudflareFront({
       db: d1(env.DB),
       auth: { mode: authMode(env) },
       authorization: { firstAdmins: firstAdminsSetting(settingsOf(env)) },
@@ -138,7 +138,7 @@ export default {
         return (await object.fetch(forwarded as never)) as unknown as Response
       },
     })
-    return hub.fetch(request, env, context)
+    return wica.fetch(request, env, context)
   },
 }
 
@@ -180,7 +180,7 @@ export class PersonObject {
     const embeddings = embeddingsSetting(settings)
     const guestDailyMessages = guestDailyMessagesSetting(settings)
     return personAgents({
-      hubDb: d1(env.DB),
+      wicaDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
       personId: person,
       auth: authMode(env),

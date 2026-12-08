@@ -1,10 +1,10 @@
-// Signing a program of this computer, such as the command line, in to a remote hub with the hub's
-// OAuth 2.1 server (ADR 0016): the program registers itself as a public client, opens the hub in
+// Signing a program of this computer, such as the command line, in to a remote server with Wica's
+// OAuth 2.1 server (ADR 0016): the program registers itself as a public client, opens Wica in
 // the browser, and receives the answer at a local address on this machine (RFC 8252), with PKCE.
 
 import { createServer, type Server } from 'node:http'
 
-export type HubTokens = {
+export type WicaTokens = {
   readonly clientId: string
   readonly accessToken: string
   readonly refreshToken: string
@@ -13,8 +13,8 @@ export type HubTokens = {
 }
 
 export type SignInFailure =
-  | { readonly _tag: 'HubUnreachable'; readonly cause: unknown }
-  | { readonly _tag: 'HubRefused'; readonly step: string; readonly error: string }
+  | { readonly _tag: 'WicaUnreachable'; readonly cause: unknown }
+  | { readonly _tag: 'WicaRefused'; readonly step: string; readonly error: string }
   /** The person refused in the browser, or the browser came back with an error. */
   | { readonly _tag: 'AccessDenied'; readonly error: string }
   | { readonly _tag: 'Cancelled' }
@@ -34,7 +34,7 @@ const challengeOf = async (verifier: string) =>
     new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))),
   )
 
-const endpoint = (hub: string, path: string) => new URL(path, hub).href
+const endpoint = (wica: string, path: string) => new URL(path, wica).href
 
 async function post(
   url: string,
@@ -52,19 +52,19 @@ async function post(
         : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     })
   } catch (cause) {
-    return { ok: false, failure: { _tag: 'HubUnreachable', cause } }
+    return { ok: false, failure: { _tag: 'WicaUnreachable', cause } }
   }
   const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
   if (!response.ok) {
     return {
       ok: false,
-      failure: { _tag: 'HubRefused', step, error: String(answer.error ?? response.status) },
+      failure: { _tag: 'WicaRefused', step, error: String(answer.error ?? response.status) },
     }
   }
   return { ok: true, value: answer }
 }
 
-const tokensOf = (clientId: string, answer: Record<string, unknown>, now: number): HubTokens => ({
+const tokensOf = (clientId: string, answer: Record<string, unknown>, now: number): WicaTokens => ({
   clientId,
   accessToken: String(answer.access_token),
   refreshToken: String(answer.refresh_token),
@@ -106,9 +106,9 @@ function listenOnce(): Promise<{ server: Server; address: string; answer: Promis
 }
 
 export type SignInOptions = {
-  /** The hub's address, such as `https://hub.example`. */
-  readonly hub: string
-  /** The name the hub shows the person when it asks them to approve, such as `Wica command line`. */
+  /** Wica's address, such as `https://wica.example`. */
+  readonly wica: string
+  /** The name Wica shows the person when it asks them to approve, such as `Wica command line`. */
   readonly clientName: string
   /** Shows the address to the person, for when no browser opens. */
   readonly show: (url: string) => void
@@ -119,13 +119,13 @@ export type SignInOptions = {
   readonly signal?: AbortSignal
 }
 
-export async function signIn(options: SignInOptions): Promise<Result<HubTokens>> {
+export async function signIn(options: SignInOptions): Promise<Result<WicaTokens>> {
   const fetcher = options.fetch ?? fetch
   const now = options.now ?? Date.now
   const local = await listenOnce()
   try {
     const registered = await post(
-      endpoint(options.hub, '/oauth/register'),
+      endpoint(options.wica, '/oauth/register'),
       {
         client_name: options.clientName,
         redirect_uris: [local.address],
@@ -139,7 +139,7 @@ export async function signIn(options: SignInOptions): Promise<Result<HubTokens>>
     const clientId = String(registered.value.client_id)
     const verifier = randomText()
     const state = randomText()
-    const authorize = new URL(endpoint(options.hub, '/oauth/authorize'))
+    const authorize = new URL(endpoint(options.wica, '/oauth/authorize'))
     for (const [key, value] of Object.entries({
       response_type: 'code',
       client_id: clientId,
@@ -166,7 +166,7 @@ export async function signIn(options: SignInOptions): Promise<Result<HubTokens>>
       }
     }
     const issued = await post(
-      endpoint(options.hub, '/oauth/token'),
+      endpoint(options.wica, '/oauth/token'),
       {
         grant_type: 'authorization_code',
         code: callback.code,
@@ -185,14 +185,14 @@ export async function signIn(options: SignInOptions): Promise<Result<HubTokens>>
   }
 }
 
-/** New tokens for `tokens`; the hub rotates the refresh token at each use. */
+/** New tokens for `tokens`; Wica rotates the refresh token at each use. */
 export async function refresh(
-  hub: string,
-  tokens: HubTokens,
+  wica: string,
+  tokens: WicaTokens,
   options: { fetch?: typeof fetch; now?: () => number } = {},
-): Promise<Result<HubTokens>> {
+): Promise<Result<WicaTokens>> {
   const issued = await post(
-    endpoint(hub, '/oauth/token'),
+    endpoint(wica, '/oauth/token'),
     { grant_type: 'refresh_token', refresh_token: tokens.refreshToken, client_id: tokens.clientId },
     true,
     'refresh',

@@ -1,0 +1,332 @@
+// The tools Wica gives each agent over its own conversation and its own time (ADR 0014): search
+// its history, compact on request, its pinned memory, its timers, notifying the person, and
+// reading the person's loose threads.
+
+import type {
+  Item,
+  PromiseTools,
+  ToolRequest,
+  ToolRun,
+  ToolSpec,
+} from '@workers-intelligence-commons/harness'
+import type { Agent, AgentStore, Embeddings, Urgency } from './port.ts'
+import { itemText, searchable, searchItems } from './history.ts'
+import type { Notifier } from './notifier.ts'
+import { plan } from './timers.ts'
+
+/** Set on every tool of this file, so permission rules can tell them apart. */
+export const AGENT_TOOL_META = { source: 'wica-agent' } as const
+
+export const SEARCH_HISTORY = 'search_history'
+export const COMPACT = 'compact_conversation'
+export const READ_MEMORY = 'read_memory'
+export const WRITE_MEMORY = 'write_memory'
+export const NOTIFY = 'notify'
+export const SET_TIMER = 'set_timer'
+export const LIST_TIMERS = 'list_timers'
+export const CANCEL_TIMER = 'cancel_timer'
+export const SEARCH_THREADS = 'search_threads'
+export const READ_THREAD = 'read_thread'
+
+const spec = (
+  name: string,
+  description: string,
+  properties: Record<string, unknown>,
+  required: string[],
+  readOnly: boolean,
+): ToolSpec => ({
+  name,
+  description,
+  inputSchema: { type: 'object', properties, required, additionalProperties: false },
+  modes: ['awaited'],
+  annotations: { readOnlyHint: readOnly, openWorldHint: false },
+  meta: AGENT_TOOL_META,
+})
+
+const SPECS: Record<string, ToolSpec> = {
+  [SEARCH_HISTORY]: spec(
+    SEARCH_HISTORY,
+    'Search your whole conversation, including what came before a compaction, by words and by meaning. Returns the best matching items with their time.',
+    {
+      query: { type: 'string', description: 'What to look for.' },
+      limit: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 50,
+        description: 'At most this many items; 10 by default.',
+      },
+    },
+    ['query'],
+    true,
+  ),
+  [COMPACT]: spec(
+    COMPACT,
+    'Compact your conversation now, for example at the end of a task: what came before this call is replaced by a summary, followed by your pinned memory. Name what the summary must keep in full.',
+    { keep: { type: 'string', description: 'What the summary must keep in full.' } },
+    [],
+    false,
+  ),
+  [READ_MEMORY]: spec(
+    READ_MEMORY,
+    'Read your pinned memory: notes that last through compactions. It enters your context only at a compaction, so read it here to see its current text.',
+    {},
+    [],
+    true,
+  ),
+  [WRITE_MEMORY]: spec(
+    WRITE_MEMORY,
+    'Replace your pinned memory with this text. It enters your context at the next compaction.',
+    { text: { type: 'string', description: 'The whole new memory.' } },
+    ['text'],
+    false,
+  ),
+  [NOTIFY]: spec(
+    NOTIFY,
+    'Notify the person on their phone, by email or elsewhere, as their settings decide. Use it for what they should know without opening the conversation.',
+    {
+      title: { type: 'string', description: 'A few words.' },
+      text: { type: 'string', description: 'The notification.' },
+      urgency: {
+        type: 'string',
+        enum: ['low', 'normal', 'high'],
+        description: 'How urgent; high passes quiet hours.',
+      },
+    },
+    ['title', 'text', 'urgency'],
+    false,
+  ),
+  [SET_TIMER]: spec(
+    SET_TIMER,
+    'Wake yourself up later: at a date, after a delay, or repeatedly. When the timer fires, you receive its note.',
+    {
+      note: { type: 'string', description: 'What to do when it fires.' },
+      at: { type: 'string', description: 'An ISO 8601 date.' },
+      in_minutes: { type: 'number', minimum: 0, description: 'A delay from now.' },
+      every_minutes: { type: 'number', minimum: 1, description: 'Repeat with this period.' },
+    },
+    ['note'],
+    false,
+  ),
+  [LIST_TIMERS]: spec(LIST_TIMERS, 'List your timers.', {}, [], true),
+  [CANCEL_TIMER]: spec(
+    CANCEL_TIMER,
+    'Cancel one of your timers.',
+    { id: { type: 'string', description: 'The timer, as list_timers gives it.' } },
+    ['id'],
+    false,
+  ),
+  [SEARCH_THREADS]: spec(
+    SEARCH_THREADS,
+    "Search the person's loose threads, the small conversations they had outside any agent, by title.",
+    { query: { type: 'string', description: 'Words of the title.' } },
+    ['query'],
+    true,
+  ),
+  [READ_THREAD]: spec(
+    READ_THREAD,
+    "Read one of the person's loose threads.",
+    { id: { type: 'string', description: 'The thread, as search_threads gives it.' } },
+    ['id'],
+    true,
+  ),
+}
+
+/** The tools an agent of each kind has. A loose thread has no memory, no timer and no notification. */
+export function agentToolNames(kind: Agent['kind']): readonly string[] {
+  const own = [SEARCH_HISTORY, COMPACT]
+  if (kind === 'thread') return own
+  return [
+    ...own,
+    READ_MEMORY,
+    WRITE_MEMORY,
+    NOTIFY,
+    SET_TIMER,
+    LIST_TIMERS,
+    CANCEL_TIMER,
+    SEARCH_THREADS,
+    READ_THREAD,
+  ]
+}
+
+const done = (value: string, isError = false): ToolRun => ({
+  type: 'done',
+  output: [{ type: 'text', text: value }],
+  ...(isError ? { isError: true } : {}),
+})
+
+const failed = (what: string) => done(`Could not ${what}: Wica's storage did not answer.`, true)
+
+export type AgentToolsDeps = {
+  readonly store: AgentStore
+  readonly readJournal: (conversationId: string) => Promise<readonly Item[]>
+  readonly notifier: Notifier
+  readonly embeddings?: Embeddings
+}
+
+type Input = Record<string, unknown>
+const str = (input: Input, key: string): string | undefined =>
+  typeof input[key] === 'string' ? (input[key] as string) : undefined
+const num = (input: Input, key: string): number | undefined =>
+  typeof input[key] === 'number' ? (input[key] as number) : undefined
+
+/**
+ * Wica's tools for `agent`. `compact_conversation` answers `running`: Wica compacts once the
+ * turn waits, and delivers the outcome.
+ */
+export function agentTools(agent: Agent, deps: AgentToolsDeps): PromiseTools {
+  const names = agentToolNames(agent.kind)
+  const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
+
+  async function searchHistory(input: Input): Promise<ToolRun> {
+    const query = str(input, 'query') ?? ''
+    const limit = num(input, 'limit') ?? 10
+    const items = await deps.readJournal(agent.id)
+    const meaning = deps.embeddings ? await vectors(items, query, deps.embeddings) : undefined
+    const hits = searchItems(items, query, { limit, ...(meaning ? { meaning } : {}) })
+    if (hits.length === 0) return done('Nothing in the conversation matches.')
+    return done(hits.map((h) => `[${h.at}] (${h.kind}) ${h.text}`).join('\n\n'))
+  }
+
+  /** Vectors of the query and of every item, embedding the items not stored yet. */
+  async function vectors(items: readonly Item[], query: string, embeddings: Embeddings) {
+    const stored = await deps.store.embeddings(agent.id)
+    if (!stored.ok) return undefined
+    const missing = searchable(items).filter((i) => !stored.value.has(i.id))
+    const embedded = await embeddings.embed([query, ...missing.map((i) => i.text)])
+    if (!embedded.ok) return undefined
+    const [queryVector, ...itemVectors] = embedded.value
+    if (queryVector === undefined) return undefined
+    const added = new Map(missing.map((m, i) => [m.id, itemVectors[i] ?? []] as const))
+    // A failed store only means embedding them again next time.
+    if (added.size > 0) await deps.store.putEmbeddings(agent.id, added)
+    return { query: queryVector, items: new Map([...stored.value, ...added]) }
+  }
+
+  async function run(request: ToolRequest): Promise<ToolRun> {
+    const input = (request.input ?? {}) as Input
+    switch (request.tool) {
+      case SEARCH_HISTORY:
+        return searchHistory(input)
+      case COMPACT:
+        return { type: 'running' }
+      case READ_MEMORY: {
+        const memory = await deps.store.memory(agent.id)
+        if (!memory.ok) return failed('read the memory')
+        return done(memory.value === '' ? 'Your pinned memory is empty.' : memory.value)
+      }
+      case WRITE_MEMORY: {
+        const written = await deps.store.setMemory(agent.id, str(input, 'text') ?? '')
+        return written.ok
+          ? done('Pinned memory written. It enters your context at the next compaction.')
+          : failed('write the memory')
+      }
+      case NOTIFY: {
+        const urgency = (str(input, 'urgency') ?? 'normal') as Urgency
+        const sent = await deps.notifier.notify({
+          personId: agent.owner,
+          agentId: agent.id,
+          title: str(input, 'title') ?? agent.name,
+          text: str(input, 'text') ?? '',
+          urgency,
+        })
+        if (!sent.ok) return failed('notify the person')
+        const delivery = sent.value
+        if (delivery.kind === 'held') {
+          return done(`Quiet hours: the notification waits until ${delivery.until.toISOString()}.`)
+        }
+        return done(
+          delivery.sent > 0
+            ? 'The person was notified.'
+            : 'No channel of the person took the notification.',
+          delivery.sent === 0 && delivery.failures.length > 0,
+        )
+      }
+      case SET_TIMER: {
+        const planned = plan(
+          {
+            ...(str(input, 'at') !== undefined ? { at: str(input, 'at') as string } : {}),
+            ...(num(input, 'in_minutes') !== undefined
+              ? { inMinutes: num(input, 'in_minutes') as number }
+              : {}),
+            ...(num(input, 'every_minutes') !== undefined
+              ? { everyMinutes: num(input, 'every_minutes') as number }
+              : {}),
+          },
+          new Date(request.at),
+        )
+        if ('error' in planned) return done(`The timer was not set: ${planned.error}.`, true)
+        // The call identifier names the timer, so a call run twice sets one timer.
+        const id = `timer-${request.callId}`
+        const set = await deps.store.setTimer({
+          id,
+          agentId: agent.id,
+          setBy: 'agent',
+          note: str(input, 'note') ?? '',
+          nextAt: planned.nextAt,
+          everyMs: planned.everyMs,
+        })
+        if (!set.ok) return failed('set the timer')
+        return done(`Timer ${id} set for ${planned.nextAt.toISOString()}.`)
+      }
+      case LIST_TIMERS: {
+        const timers = await deps.store.timersOf(agent.id)
+        if (!timers.ok) return failed('list the timers')
+        if (timers.value.length === 0) return done('You have no timer.')
+        return done(
+          timers.value
+            .map((t) => {
+              const every = t.everyMs === null ? '' : `, every ${t.everyMs / 60_000} minutes`
+              return `${t.id}: next at ${t.nextAt.toISOString()}${every}, set by the ${t.setBy}: ${t.note}`
+            })
+            .join('\n'),
+        )
+      }
+      case CANCEL_TIMER: {
+        const cancelled = await deps.store.cancelTimer(agent.id, str(input, 'id') ?? '')
+        if (!cancelled.ok) return failed('cancel the timer')
+        return cancelled.value
+          ? done('Timer cancelled.')
+          : done('You have no timer with this identifier.', true)
+      }
+      case SEARCH_THREADS: {
+        const found = await deps.store.searchThreads(agent.owner, str(input, 'query') ?? '', 20)
+        if (!found.ok) return failed('search the threads')
+        if (found.value.length === 0) return done('No loose thread has these words in its title.')
+        return done(
+          found.value.map((t) => `${t.id}: ${t.name} (${t.createdAt.toISOString()})`).join('\n'),
+        )
+      }
+      case READ_THREAD: {
+        const id = str(input, 'id') ?? ''
+        const thread = await deps.store.agent(id)
+        if (!thread.ok) return failed('read the thread')
+        if (
+          thread.value === null ||
+          thread.value.kind !== 'thread' ||
+          thread.value.owner !== agent.owner
+        ) {
+          return done('The person has no loose thread with this identifier.', true)
+        }
+        return done(transcript(await deps.readJournal(id)) || 'The thread is empty.')
+      }
+      default:
+        return done(`There is no tool named ${request.tool}.`, true)
+    }
+  }
+
+  return { list: () => specs, run }
+}
+
+const who = (item: Item) =>
+  item.kind === 'message' ? 'Person' : item.kind === 'text' ? 'Assistant' : undefined
+
+/** A conversation as plain text, for the agent that reads a loose thread or starts from one. */
+export function transcript(items: readonly Item[]): string {
+  return items
+    .flatMap((item) => {
+      const speaker = who(item)
+      const value = itemText(item)
+      return speaker && value ? [`${speaker}: ${value}`] : []
+    })
+    .join('\n\n')
+}

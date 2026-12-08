@@ -1,0 +1,25 @@
+{
+  "name": "@workers-intelligence-commons/wica-client",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Workers-Intelligence-Commons/wica.git",
+    "directory": "packages/wica-client"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./api": "./src/api/protocol.ts",
+    "./protocol": "./src/sync/protocol.ts",
+    "./indexeddb": "./src/sync/indexeddb.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "dependencies": {
+    "@tanstack/db": "1.0.0-rc.1.7",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/question-tools": "workspace:*"
+  }
+}

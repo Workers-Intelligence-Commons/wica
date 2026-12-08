@@ -1,4 +1,4 @@
-// One end of the connection between the hub and a machine: it turns frames into socket text through
+// One end of the connection between Wica and a machine: it turns frames into socket text through
 // the channel, in order, checks the heartbeat, and carries MCP messages as `mcp` frames.
 
 import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/server'

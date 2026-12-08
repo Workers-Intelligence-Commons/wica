@@ -4,7 +4,7 @@ import { isAbsolute, join } from 'node:path'
 export type MachinePaths = {
   /** The person's settings, which hold the local policy and no secret. */
   readonly settings: string
-  /** What the machine writes for itself: the hub, its identifier, a reference to its key. */
+  /** What the machine writes for itself: Wica, its identifier, a reference to its key. */
   readonly state: string
   /** The folder of private keys, when no system keychain holds them. */
   readonly keys: string

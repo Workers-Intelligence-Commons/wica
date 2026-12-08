@@ -1,25 +1,25 @@
-// The settings of the hub on Compose, read from the environment once at start. A missing or
+// The settings of Wica on Compose, read from the environment once at start. A missing or
 // malformed setting stops the start with a message naming it.
 
 import {
   dailyWakesSetting,
   defaultModelSetting,
-} from '@workers-intelligence-commons/wica-hub/platform/settings'
+} from '@workers-intelligence-commons/wica/platform/settings'
 
 export type ComposeConfig = {
   readonly databaseUrl: string
   readonly port: number
-  /** The hub's public address, as people reach it through the reverse proxy. */
+  /** Wica's public address, as people reach it through the reverse proxy. */
   readonly publicUrl: string
-  /** Better Auth's signing secret; absent, the hub's own accounts are off. */
+  /** Better Auth's signing secret; absent, Wica's own accounts are off. */
   readonly accountsSecret: string | null
   readonly model: { readonly baseUrl: string; readonly model: string; readonly apiKey?: string }
   /** Wake-ups an agent may take per day when it has no limit of its own. */
   readonly dailyWakes: number
-  /** The folder of the hub's Postgres migrations. */
+  /** The folder of Wica's Postgres migrations. */
   readonly migrations: string
   /**
-   * Every setting of the deployment, from which the hub turns on its sign-in methods, SCIM, its
+   * Every setting of the deployment, from which Wica turns on its sign-in methods, SCIM, its
    * notification channels, its secrets and the official instance (`platform/settings`).
    */
   readonly settings: Readonly<Record<string, string | undefined>>

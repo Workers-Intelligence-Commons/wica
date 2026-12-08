@@ -1,7 +1,7 @@
 // What a conversation shows, from its journal and the text the model writes now. Pure: the screen
 // renders the entries, and the journal stays the only record.
 
-import type { Item, Part } from '@workers-intelligence-commons/wica-hub-client'
+import type { Item, Part } from '@workers-intelligence-commons/wica-client'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
 
 /** Where a call stands, in the words of the design system's `ToolCall`. */
@@ -20,7 +20,7 @@ export type Entry =
       readonly streaming: boolean
     }
   /**
-   * What the hub put in the conversation other than the person's words: a wake-up by a timer, a
+   * What Wica put in the conversation other than the person's words: a wake-up by a timer, a
    * webhook or a server, or the loose thread the agent was made from.
    */
   | { readonly type: 'wake'; readonly key: string; readonly text: string }
@@ -94,7 +94,7 @@ const textOf = (parts: readonly Part[]) =>
     .join('\n')
     .trim()
 
-/** The words a wake-up shows, by its source as the hub recorded it on the item. */
+/** The words a wake-up shows, by its source as Wica recorded it on the item. */
 function wakeText(item: Item, parts: readonly Part[]): string {
   const source = (item.meta as { wake?: { kind?: string; server?: string } } | undefined)?.wake
   switch (source?.kind) {
@@ -111,7 +111,7 @@ function wakeText(item: Item, parts: readonly Part[]): string {
   }
 }
 
-/** The live channel that writes after `itemId`, as the hub names it. */
+/** The live channel that writes after `itemId`, as Wica names it. */
 export const liveChannel = (itemId: string | null) => `after:${itemId ?? 'start'}`
 
 /**

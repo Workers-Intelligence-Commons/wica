@@ -1,15 +1,15 @@
-// `wica start` as the person runs it, in a temporary home: the local hub with its record, this
-// machine connected to it, a second start that finds the running hub, and the stop.
+// `wica start` as the person runs it, in a temporary home: the local server with its record, this
+// machine connected to it, a second start that finds the running server, and the stop.
 
 import { afterEach, expect, test } from 'bun:test'
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Item } from '@workers-intelligence-commons/harness'
-import { conversationStream, createHubClient } from '@workers-intelligence-commons/wica-hub-client'
+import { conversationStream, createWicaClient } from '@workers-intelligence-commons/wica-client'
 import { start } from '../src/commands/start.ts'
 import { withHeaders } from '@workers-intelligence-commons/wica-oauth-client'
-import { launchSession, runningLocalHub } from '../src/local-record.ts'
+import { launchSession, runningLocalServer } from '../src/local-record.ts'
 import { cliPaths } from '../src/paths.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
@@ -26,7 +26,7 @@ async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean
   throw new Error('it never happened')
 }
 
-test('runs the local hub and this machine until it is stopped', async () => {
+test('runs the local server and this machine until it is stopped', async () => {
   const home = await mkdtemp(join(tmpdir(), 'wica-start-'))
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const env = {
@@ -52,16 +52,16 @@ test('runs the local hub and this machine until it is stopped', async () => {
 
   const record = await eventually(
     async () => {
-      const found = await runningLocalHub(paths.localHub)
+      const found = await runningLocalServer(paths.localServer)
       return found.ok ? found.value : null
     },
     (found) => found !== null,
   )
   expect(record!.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
-  await access(paths.hubDatabase)
+  await access(paths.wicaDatabase)
   const session = await launchSession(record!)
   if (!session.ok) throw new Error('the launch failed')
-  const client = createHubClient({ url: record!.url, ...withHeaders({ cookie: session.value }) })
+  const client = createWicaClient({ url: record!.url, ...withHeaders({ cookie: session.value }) })
 
   const machines = await eventually(
     async () =>
@@ -89,12 +89,12 @@ test('runs the local hub and this machine until it is stopped', async () => {
     error: expect.stringContaining('WICA_MODEL_URL'),
   })
 
-  // A second start finds the hub that runs.
+  // A second start finds Wica that runs.
   expect(await start({ ...options, stopped: Promise.resolve() })).toBe(0)
-  expect(lines).toContain(`The local hub already runs at ${record!.url}.`)
+  expect(lines).toContain(`The local server already runs at ${record!.url}.`)
 
   stop()
   expect(await running).toBe(0)
-  expect(await runningLocalHub(paths.localHub)).toEqual({ ok: true, value: null })
+  expect(await runningLocalServer(paths.localServer)).toEqual({ ok: true, value: null })
   expect(fetch(`${record!.url}/health`)).rejects.toThrow()
 })

@@ -1,5 +1,5 @@
 // The editor's files as tools of this machine during a `wica acp` session (ADR 0017): an agent of
-// a real local hub calls the editor's tool on the machine, the machine hands the call to the
+// a real local server calls the editor's tool on the machine, the machine hands the call to the
 // editor's connection over the machine's socket, and a scripted editor answers.
 
 import { afterEach, expect, test } from 'bun:test'
@@ -9,7 +9,7 @@ import { serveEditor, type SessionRecord } from '@workers-intelligence-commons/w
 import { attachOverSocket, attachSocketPath } from '@workers-intelligence-commons/wica-machine'
 import { webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { startLocalMachine } from '../src/local-machine.ts'
-import { startLocalHub } from './fixtures.ts'
+import { startLocalServer } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -42,11 +42,11 @@ const memoryRecord = (): SessionRecord & { held: Map<string, string> } => {
   }
 }
 
-test("an agent of the hub reaches the editor's files through this machine while the editor stays", async () => {
+test("an agent of Wica reaches the editor's files through this machine while the editor stays", async () => {
   let machineId = ''
   let seen = ''
   let afterLeaving = ''
-  const h = await startLocalHub({
+  const h = await startLocalServer({
     script: (request, n) => {
       if (n === 0)
         return callTool('c1', 'machines__call_machine_tool', {
@@ -67,7 +67,7 @@ test("an agent of the hub reaches the editor's files through this machine while 
   cleanups.push(h.stop)
   const socket = attachSocketPath(h.paths.localMachineState)
   const machine = await startLocalMachine({
-    hub: h.url,
+    wica: h.url,
     cookie: h.cookie,
     statePath: h.paths.localMachineState,
     keysFolder: h.paths.machine.keys,

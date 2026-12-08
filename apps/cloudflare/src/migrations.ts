@@ -1,21 +1,22 @@
-// The hub's SQLite migrations, bundled for the Durable Objects, which migrate their own database.
+// Wica's SQLite migrations, bundled for the Durable Objects, which migrate their own database.
 // Wrangler loads the `.sql` files as text (see `rules` in wrangler.jsonc).
 
-import journal from '@workers-intelligence-commons/wica-hub/migrations/sqlite/meta/_journal.json'
-import m0000 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0000_health.sql'
-import m0001 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0001_auth.sql'
-import m0002 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0002_orgs_quotas_consent.sql'
-import m0003 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0003_secrets.sql'
-import m0004 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0004_sync.sql'
-import m0005 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0005_machines.sql'
-import m0006 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0006_agents.sql'
-import m0007 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0007_lineage_charges.sql'
-import m0008 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0008_directory_groups.sql'
-import m0009 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0009_machine_endpoints.sql'
-import m0010 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0010_background_calls.sql'
-import m0011 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0011_connectors.sql'
-import m0012 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0012_call_holds_and_sign_in_servers.sql'
-import m0013 from '@workers-intelligence-commons/wica-hub/migrations/sqlite/0013_machine_visibility.sql'
+import journal from '@workers-intelligence-commons/wica/migrations/sqlite/meta/_journal.json'
+import m0000 from '@workers-intelligence-commons/wica/migrations/sqlite/0000_health.sql'
+import m0001 from '@workers-intelligence-commons/wica/migrations/sqlite/0001_auth.sql'
+import m0002 from '@workers-intelligence-commons/wica/migrations/sqlite/0002_orgs_quotas_consent.sql'
+import m0003 from '@workers-intelligence-commons/wica/migrations/sqlite/0003_secrets.sql'
+import m0004 from '@workers-intelligence-commons/wica/migrations/sqlite/0004_sync.sql'
+import m0005 from '@workers-intelligence-commons/wica/migrations/sqlite/0005_machines.sql'
+import m0006 from '@workers-intelligence-commons/wica/migrations/sqlite/0006_agents.sql'
+import m0007 from '@workers-intelligence-commons/wica/migrations/sqlite/0007_lineage_charges.sql'
+import m0008 from '@workers-intelligence-commons/wica/migrations/sqlite/0008_directory_groups.sql'
+import m0009 from '@workers-intelligence-commons/wica/migrations/sqlite/0009_machine_endpoints.sql'
+import m0010 from '@workers-intelligence-commons/wica/migrations/sqlite/0010_background_calls.sql'
+import m0011 from '@workers-intelligence-commons/wica/migrations/sqlite/0011_connectors.sql'
+import m0012 from '@workers-intelligence-commons/wica/migrations/sqlite/0012_call_holds_and_sign_in_servers.sql'
+import m0013 from '@workers-intelligence-commons/wica/migrations/sqlite/0013_machine_visibility.sql'
+import m0014 from '@workers-intelligence-commons/wica/migrations/sqlite/0014_rename_values_to_wica.sql'
 
 export const migrations = {
   journal,
@@ -34,5 +35,6 @@ export const migrations = {
     m0011,
     m0012,
     m0013,
+    m0014,
   },
 }

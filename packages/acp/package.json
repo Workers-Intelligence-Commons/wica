@@ -16,7 +16,7 @@
     "@workers-intelligence-commons/acp": "workspace:*",
     "@workers-intelligence-commons/harness": "workspace:*",
     "@workers-intelligence-commons/question-tools": "workspace:*",
-    "@workers-intelligence-commons/wica-hub-client": "workspace:*",
+    "@workers-intelligence-commons/wica-client": "workspace:*",
     "@workers-intelligence-commons/wica-json-files": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*"
   },

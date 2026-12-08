@@ -9,26 +9,26 @@ async function pair() {
   const secret = randomBytes(64)
   const transcript = utf8('transcript')
   return {
-    hub: await sealedChannel(secret, transcript, 'hub'),
+    wica: await sealedChannel(secret, transcript, 'server'),
     machine: await sealedChannel(secret, transcript, 'machine'),
   }
 }
 
 test('a sealed frame opens once, in order, on the other side only', async () => {
-  const { hub, machine } = await pair()
-  const first = await hub.seal('one')
-  const second = await hub.seal('two')
+  const { wica, machine } = await pair()
+  const first = await wica.seal('one')
+  const second = await wica.seal('two')
   expect(await machine.open(second)).toBeNull()
   expect(await machine.open(first)).toBe('one')
   expect(await machine.open(first)).toBeNull()
   expect(await machine.open(second)).toBe('two')
   // A frame comes back to its sender: the directions have different keys.
-  expect(await hub.open(await hub.seal('three'))).toBeNull()
+  expect(await wica.open(await wica.seal('three'))).toBeNull()
 })
 
 test('a frame changed on the way does not open', async () => {
-  const { hub, machine } = await pair()
-  const sealed = await hub.seal('{"t":"mcp"}')
+  const { wica, machine } = await pair()
+  const sealed = await wica.seal('{"t":"mcp"}')
   const flipped = (sealed[0] === 'A' ? 'B' : 'A') + sealed.slice(1)
   expect(await machine.open(flipped)).toBeNull()
   expect(await machine.open('not base64!')).toBeNull()
@@ -62,7 +62,7 @@ test('a side that stops answering is found by the heartbeat and closed', async (
 const text = (value: string) => ({ content: [{ type: 'text', text: value }] })
 
 describe('the answer of start_process', () => {
-  test('gives the hub its task identifier, and nothing for a failure or another text', () => {
+  test('gives Wica its task identifier, and nothing for a failure or another text', () => {
     const task: ProcessTask = {
       taskId: 't1',
       command: 'make',

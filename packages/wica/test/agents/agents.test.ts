@@ -1,0 +1,486 @@
+import { describe, expect, test } from 'bun:test'
+import {
+  type ItemOf,
+  type ModelRequest,
+  type ToolSpec,
+  toolsFromPromise,
+} from '@workers-intelligence-commons/harness'
+import { callTool, reply } from '@workers-intelligence-commons/testing'
+import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { memoryBlock } from '../../src/agents/compaction.ts'
+import { agentsRoutes } from '../../src/agents/routes.ts'
+import { WAKE_META } from '../../src/agents/wakes.ts'
+import { agentsFixture, texts } from './fixture.ts'
+
+const say = (text: string) => [{ type: 'text' as const, text }]
+
+const lastText = (request: ModelRequest) => {
+  const last = request.view.at(-1)
+  if (!last || !('parts' in last)) return ''
+  return last.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+}
+
+const tool = (name: string): ToolSpec => ({
+  name,
+  description: name,
+  inputSchema: { type: 'object' },
+  modes: ['awaited'],
+})
+
+const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
+  if (!result.ok) throw new Error(JSON.stringify(result.failure))
+  return result.value
+}
+
+describe('an agent', () => {
+  test('spends for an organization only when its person is a member', async () => {
+    const fx = await agentsFixture({
+      script: () => reply('Noted.'),
+      memberships: { ada: ['acme'] },
+    })
+    expect(
+      value(await fx.agents.create('ada', { name: 'A', organizationId: 'acme' })),
+    ).toMatchObject({
+      organizationId: 'acme',
+    })
+    for (const organizationId of ['globex', 'acme/person:ada']) {
+      expect(await fx.agents.create('ada', { name: 'B', organizationId })).toEqual({
+        ok: false,
+        failure: { _tag: 'NotAMember', organizationId },
+      })
+    }
+    const thread = value(await fx.agents.startThread('ada', 'Question'))
+    expect(
+      await fx.agents.promoteThread('ada', thread.id, { name: 'C', organizationId: 'globex' }),
+    ).toEqual({ ok: false, failure: { _tag: 'NotAMember', organizationId: 'globex' } })
+    expect(value(await fx.agents.list('ada')).map((a) => a.name)).toEqual(['A'])
+    await fx.close()
+  })
+
+  test("answers the person's message, and the item names its source", async () => {
+    const fx = await agentsFixture({ script: () => reply('Hello Ada.') })
+    const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
+    value(await fx.agents.send('ada', agent.id, say('Hello')))
+    await fx.settle()
+    const items = await fx.items(agent.id)
+    expect(texts(items)).toEqual(['person: Hello', 'assistant: Hello Ada.'])
+    expect(items.find((i) => i.kind === 'message')?.meta).toEqual({
+      [WAKE_META]: { kind: 'person' },
+    })
+    const index = value(await fx.log.snapshot(indexStream('ada')))
+    expect(index.entries.map((e) => e.key)).toEqual([`agent:${agent.id}`])
+    expect(value(await fx.store.queued(agent.id))).toEqual([])
+    await fx.close()
+  })
+
+  test("refuses someone else's agent", async () => {
+    const fx = await agentsFixture({ script: () => reply('x') })
+    const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
+    expect(await fx.agents.send('bob', agent.id, say('Hi'))).toEqual({
+      ok: false,
+      failure: { _tag: 'Forbidden', agentId: agent.id },
+    })
+    await fx.close()
+  })
+
+  test('takes a message sent while it works at its next model call', async () => {
+    let agentId = ''
+    let fx: Awaited<ReturnType<typeof agentsFixture>>
+    fx = await agentsFixture({
+      script: (request, n) => {
+        if (n === 0) return callTool('c1', 'look_up')
+        return reply(`seen: ${lastText(request)}`)
+      },
+      toolSources: () => [
+        toolsFromPromise({
+          list: () => [tool('look_up')],
+          run: async () => {
+            value(await fx.agents.send('ada', agentId, say('also this')))
+            return { type: 'done', output: say('found') }
+          },
+        }),
+      ],
+    })
+    value(await fx.agents.setPermissionRules('ada', [{ tool: 'look_up', answer: 'allow' }]))
+    agentId = value(await fx.agents.create('ada', { name: 'Research' })).id
+    value(await fx.agents.send('ada', agentId, say('look it up')))
+    await fx.settle()
+    expect(texts(await fx.items(agentId))).toEqual([
+      'person: look it up',
+      'person: also this',
+      'assistant: seen: also this',
+    ])
+    expect(fx.model.requests).toHaveLength(2)
+    expect(value(await fx.store.queued(agentId))).toEqual([])
+    await fx.close()
+  })
+
+  test('stops its work when the person presses stop', async () => {
+    let agentId = ''
+    let fx: Awaited<ReturnType<typeof agentsFixture>>
+    fx = await agentsFixture({
+      script: () => callTool('c1', 'long_job'),
+      toolSources: () => [
+        toolsFromPromise({
+          list: () => [tool('long_job')],
+          run: async () => {
+            value(await fx.agents.interrupt('ada', agentId))
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            return { type: 'done', output: say('finished') }
+          },
+        }),
+      ],
+    })
+    value(await fx.agents.setPermissionRules('ada', [{ tool: 'long_job', answer: 'allow' }]))
+    agentId = value(await fx.agents.create('ada', { name: 'Builder' })).id
+    value(await fx.agents.send('ada', agentId, say('build it')))
+    await fx.settle()
+    const items = await fx.items(agentId)
+    expect(items.map((i) => i.kind)).toContain('interrupted')
+    const result = items.find((i): i is ItemOf<'tool_result'> => i.kind === 'tool_result')
+    expect(result?.output).toEqual(say('Interrupted.'))
+    expect(value(await fx.store.takeStop(agentId))).toBe(false)
+    await fx.close()
+  })
+
+  test('asks the person for a permission, notifies them, and goes on with their decision', async () => {
+    const ran: string[] = []
+    const fx = await agentsFixture({
+      script: (_request, n) => (n === 0 ? callTool('c1', 'delete_files') : reply('deleted')),
+      toolSources: () => [
+        toolsFromPromise({
+          list: () => [tool('delete_files')],
+          run: async (request) => {
+            ran.push(request.callId)
+            return { type: 'done', output: say('gone') }
+          },
+        }),
+      ],
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Cleaner' }))
+    value(await fx.agents.send('ada', agent.id, say('clean up')))
+    await fx.settle()
+    expect(ran).toEqual([])
+    expect(fx.channel.sent.map((n) => n.title)).toEqual(['Cleaner waits for you'])
+    value(await fx.agents.decide('ada', agent.id, 'c1', { answer: 'allow' }))
+    await fx.settle()
+    expect(ran).toEqual(['c1'])
+    expect(texts(await fx.items(agent.id)).at(-1)).toBe('assistant: deleted')
+    await fx.close()
+  })
+
+  test('asks the person a question, notifies them, and goes on with their answer', async () => {
+    const fx = await agentsFixture({
+      script: (request, n) =>
+        n === 0
+          ? callTool('c1', 'ask_user', { kind: 'text', question: 'Which year?' })
+          : reply(`answered: ${JSON.stringify(request.view.at(-1))}`),
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Taxes' }))
+    value(await fx.agents.send('ada', agent.id, say('file my taxes')))
+    await fx.settle()
+    expect(fx.channel.sent.map((n) => n.title)).toEqual(['Taxes asks you'])
+    value(await fx.agents.answer('ada', agent.id, 'c1', { kind: 'text', text: '2025' }))
+    await fx.settle()
+    expect(texts(await fx.items(agent.id)).at(-1)).toContain('2025')
+    await fx.close()
+  })
+
+  test('drops an input the conversation cannot take, and goes on with its queue', async () => {
+    const fx = await agentsFixture({ script: () => reply('ok') })
+    const agent = value(await fx.agents.create('ada', { name: 'Plain' }))
+    value(await fx.agents.send('ada', agent.id, say('hi')))
+    await fx.settle()
+    value(await fx.agents.decide('ada', agent.id, 'no-such-call', { answer: 'allow' }))
+    value(await fx.agents.send('ada', agent.id, say('still there?')))
+    await fx.settle()
+    expect(value(await fx.store.queued(agent.id))).toEqual([])
+    expect(fx.model.requests).toHaveLength(2)
+    await fx.close()
+  })
+
+  test('sets its own repeating timer, which fires once after Wica was down', async () => {
+    const fx = await agentsFixture({
+      script: (request, n) => {
+        if (n === 0) {
+          return callTool('c1', 'set_timer', { note: 'water the plants', every_minutes: 60 })
+        }
+        if (n === 1) return reply('Timer set.')
+        return reply(`woken: ${lastText(request)}`)
+      },
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Garden' }))
+    value(await fx.agents.send('ada', agent.id, say('remind yourself hourly')))
+    await fx.settle()
+    const [timer] = value(await fx.store.timersOf(agent.id))
+    expect(timer?.nextAt).toEqual(new Date('2026-12-05T11:00:00.000Z'))
+    fx.clock.advance(5 * 3_600_000 + 60_000)
+    expect(value(await fx.agents.tick())).toEqual(new Date('2026-12-05T16:00:00.000Z'))
+    await fx.settle()
+    expect(value(await fx.agents.tick())).toEqual(new Date('2026-12-05T16:00:00.000Z'))
+    await fx.settle()
+    const items = await fx.items(agent.id)
+    const woken = items.filter((i) => i.kind === 'context')
+    expect(woken).toHaveLength(1)
+    expect(woken[0]?.meta?.[WAKE_META]).toEqual({
+      kind: 'timer',
+      timerId: 'timer-c1',
+      setBy: 'agent',
+      due: '2026-12-05T15:00:00.000Z',
+      missed: 4,
+    })
+    expect(texts(items).at(-1)).toContain('woken: Timer timer-c1 fired: water the plants.')
+    await fx.close()
+  })
+
+  test('compacts its conversation on request, keeping what it named and its pinned memory', async () => {
+    const fx = await agentsFixture({
+      script: (request, n) => {
+        if (n === 0) return reply('The code is 42.')
+        if (n === 1) return callTool('c1', 'compact_conversation', { keep: 'the code' })
+        if (n === 2) {
+          expect(lastText(request)).toContain(
+            'Keep in full, word for word where it matters: the code',
+          )
+          return reply('We found the code 42.')
+        }
+        const first = request.view[0]
+        return reply(first?.kind === 'summary' ? `summary first: ${first.text}` : 'no summary')
+      },
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Vault' }))
+    value(await fx.agents.setMemory('ada', agent.id, 'Ada prefers short answers.'))
+    value(await fx.agents.send('ada', agent.id, say('find the code')))
+    await fx.settle()
+    value(await fx.agents.send('ada', agent.id, say('now compact')))
+    await fx.settle()
+    const items = await fx.items(agent.id)
+    const compacted = items.find((i): i is ItemOf<'compacted'> => i.kind === 'compacted')
+    expect(compacted?.summary).toBe(
+      `We found the code 42.${memoryBlock('Ada prefers short answers.')}`,
+    )
+    expect(texts(items).at(-1)).toBe(`assistant: summary first: ${compacted?.summary}`)
+    await fx.close()
+  })
+
+  test('drops a wake-up past its daily limit and tells the person', async () => {
+    const fx = await agentsFixture({ script: () => reply('ok'), wakeLimit: 0 })
+    const agent = value(await fx.agents.create('ada', { name: 'Watcher' }))
+    value(await fx.agents.mcpNotification(agent.id, 'mail', 'new mail', 'n1'))
+    await fx.settle()
+    expect(fx.model.requests).toHaveLength(0)
+    expect(fx.channel.sent.map((n) => n.title)).toEqual(['Watcher reached its wake-ups'])
+    value(await fx.agents.send('ada', agent.id, say('hi')))
+    await fx.settle()
+    expect(fx.model.requests).toHaveLength(1)
+    await fx.close()
+  })
+
+  test('counts a wake-up once, however many times its turn fails and runs again', async () => {
+    let failures = 1
+    const fx = await agentsFixture({
+      script: () => reply('ok'),
+      wakeLimit: 1,
+      journal: (journal) => ({
+        ...journal,
+        append: async (...args) => {
+          if (failures-- > 0) throw new Error('the storage is down')
+          return journal.append(...args)
+        },
+      }),
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Watcher' }))
+    value(await fx.agents.mcpNotification(agent.id, 'mail', 'new mail', 'n1'))
+    await fx.settle()
+    expect(fx.model.requests).toHaveLength(0)
+    await fx.agents.drain(agent.id)
+    await fx.settle()
+    expect(fx.model.requests).toHaveLength(1)
+    expect(fx.channel.sent.map((n) => n.title)).not.toContain('Watcher reached its wake-ups')
+    await fx.close()
+  })
+
+  test('wakes on a request to its webhook address, as untrusted context', async () => {
+    const fx = await agentsFixture({ script: () => reply('noted') })
+    const agent = value(await fx.agents.create('ada', { name: 'Hooks' }))
+    const token = value(await fx.agents.newWebhook('ada', agent.id))
+    expect(value(await fx.agents.receiveWebhook('wrong', '{}', 'r0'))).toBe(false)
+    expect(value(await fx.agents.receiveWebhook(token, '{"build":"green"}', 'r1'))).toBe(true)
+    expect(value(await fx.agents.receiveWebhook(token, '{"build":"green"}', 'r1'))).toBe(true)
+    await fx.settle()
+    const contexts = (await fx.items(agent.id)).filter(
+      (i): i is ItemOf<'context'> => i.kind === 'context',
+    )
+    expect(contexts).toHaveLength(1)
+    expect(contexts[0]?.trust).toBe('untrusted')
+    expect(contexts[0]?.meta?.[WAKE_META]).toEqual({ kind: 'webhook' })
+    await fx.close()
+  })
+
+  test('starts sub-agents that Wica shows under it', async () => {
+    const fx = await agentsFixture({
+      script: (request, n) => {
+        if (request.conversationId.includes('/')) return reply('child at work')
+        return n === 0
+          ? callTool('c1', 'create_child', { name: 'helper', task: 'add 2 and 2' })
+          : reply('waiting')
+      },
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Lead' }))
+    value(await fx.agents.send('ada', agent.id, say('delegate')))
+    await fx.settle()
+    const children = value(await fx.agents.children('ada', agent.id))
+    expect(children.map((c) => [c.id, c.kind, c.parentId, c.name])).toEqual([
+      [`${agent.id}/c1`, 'sub-agent', agent.id, 'helper'],
+    ])
+    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
+    const childItems = await fx.items(`${agent.id}/c1`)
+    const task = childItems.find((i) => i.kind === 'agent_message')
+    expect(task?.meta?.[WAKE_META]).toEqual({ kind: 'agent', agentId: agent.id })
+    await fx.close()
+  })
+})
+
+describe('the webhook address', () => {
+  test('queues a request once per idempotency key, and refuses an unknown address', async () => {
+    const fx = await agentsFixture({ script: () => reply('noted') })
+    const agent = value(await fx.agents.create('ada', { name: 'Hooks' }))
+    const token = value(await fx.agents.newWebhook('ada', agent.id))
+    const routes = agentsRoutes(fx.agents, () => 'generated')
+    const post = (path: string, key?: string) =>
+      routes.request(path, {
+        method: 'POST',
+        body: 'ping',
+        headers: key ? { 'idempotency-key': key } : {},
+      })
+    expect((await post(`/hooks/${token}`, 'k1')).status).toBe(202)
+    expect((await post(`/hooks/${token}`, 'k1')).status).toBe(202)
+    expect((await post('/hooks/unknown')).status).toBe(404)
+    await fx.settle()
+    expect((await fx.items(agent.id)).filter((i) => i.kind === 'context')).toHaveLength(1)
+    await fx.close()
+  })
+})
+
+describe('a loose thread', () => {
+  test('becomes an agent once, however many times it is promoted', async () => {
+    const fx = await agentsFixture({ script: () => reply('Noted.') })
+    const thread = value(await fx.agents.startThread('ada', 'Tax question'))
+    const agent = value(await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' }))
+    expect(await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })).toEqual({
+      ok: false,
+      failure: { _tag: 'AlreadyPromoted', agentId: thread.id, promotedTo: agent.id },
+    })
+    await fx.settle()
+    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
+    await fx.close()
+  })
+
+  test('promoted again after its transcript failed to reach the agent, sends it there once', async () => {
+    let refuse = false
+    const fx = await agentsFixture({
+      script: () => reply('VAT is a tax on sales.'),
+      store: (store) => ({
+        ...store,
+        enqueue: (...args) =>
+          refuse
+            ? Promise.resolve({ ok: false, failure: { _tag: 'StorageUnavailable', cause: 'down' } })
+            : store.enqueue(...args),
+      }),
+    })
+    const thread = value(await fx.agents.startThread('ada', 'Tax question'))
+    value(await fx.agents.send('ada', thread.id, say('What is VAT?')))
+    await fx.settle()
+    refuse = true
+    const failed = await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })
+    expect(failed.ok ? null : failed.failure._tag).toBe('StorageUnavailable')
+    refuse = false
+    const again = await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })
+    const promotedTo = again.ok
+      ? null
+      : again.failure._tag === 'AlreadyPromoted' && again.failure.promotedTo
+    expect(typeof promotedTo).toBe('string')
+    expect(await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' })).toMatchObject({
+      ok: false,
+      failure: { _tag: 'AlreadyPromoted' },
+    })
+    await fx.settle()
+    const contexts = (await fx.items(promotedTo as string)).filter((i) => i.kind === 'context')
+    expect(contexts).toHaveLength(1)
+    expect(JSON.stringify(contexts[0])).toContain('Person: What is VAT?')
+    await fx.close()
+  })
+
+  test('becomes one agent when two promotions arrive together', async () => {
+    const fx = await agentsFixture({ script: () => reply('Noted.') })
+    const thread = value(await fx.agents.startThread('ada', 'Tax question'))
+    const both = await Promise.all([
+      fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' }),
+      fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' }),
+    ])
+    expect(both.filter((r) => r.ok)).toHaveLength(1)
+    await fx.settle()
+    expect(value(await fx.agents.list('ada'))).toHaveLength(1)
+    await fx.close()
+  })
+
+  test('is kept, not listed, found by title, and turned into an agent that starts with it', async () => {
+    const fx = await agentsFixture({ script: () => reply('VAT is a tax on sales.') })
+    const thread = value(await fx.agents.startThread('ada', 'Tax question'))
+    value(await fx.agents.send('ada', thread.id, say('What is VAT?')))
+    await fx.settle()
+    expect(value(await fx.agents.list('ada'))).toEqual([])
+    expect(value(await fx.agents.searchThreads('ada', 'tax')).map((t) => t.id)).toEqual([thread.id])
+    expect(await fx.agents.setTimer('ada', thread.id, { note: 'x', inMinutes: 5 })).toEqual({
+      ok: false,
+      failure: { _tag: 'NotAnAgent', agentId: thread.id },
+    })
+    const agent = value(await fx.agents.promoteThread('ada', thread.id, { name: 'Taxes' }))
+    await fx.settle()
+    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
+    expect(value(await fx.agents.get('ada', thread.id)).promotedTo).toBe(agent.id)
+    const [opened, context] = await fx.items(agent.id)
+    expect(opened?.kind).toBe('opened')
+    expect(context?.kind === 'context' && context.defer).toBe(true)
+    expect(JSON.stringify(context)).toContain('Person: What is VAT?')
+    expect(JSON.stringify(context)).toContain('Assistant: VAT is a tax on sales.')
+    const index = value(await fx.log.snapshot(indexStream('ada')))
+    expect(index.entries.map((e) => e.key)).toEqual([`agent:${agent.id}`])
+    await fx.close()
+  })
+})
+
+describe("an agent's tools", () => {
+  test("a guest's loose thread receives no tool, a person's thread its own", async () => {
+    const fx = await agentsFixture({ script: () => reply('Hi.') })
+    const guestThread = value(await fx.agents.startThread('guest:g1', 'Hello'))
+    const personThread = value(await fx.agents.startThread('ada', 'Hello'))
+    value(await fx.agents.send('guest:g1', guestThread.id, say('Hi')))
+    value(await fx.agents.send('ada', personThread.id, say('Hi')))
+    await fx.settle()
+    const toolsOf = (conversationId: string) =>
+      fx.model.requests.find((r) => r.conversationId === conversationId)?.tools.length
+    expect(toolsOf(guestThread.id)).toBe(0)
+    expect(toolsOf(personThread.id)).toBeGreaterThan(0)
+    await fx.close()
+  })
+
+  test("an agent whose person may use nothing receives none of Wica's own tools", async () => {
+    const fx = await agentsFixture({
+      script: () => reply('Hi.'),
+      toolSources: () => [
+        toolsFromPromise({ list: () => [tool('outside')], run: async () => ({ type: 'running' }) }),
+      ],
+      authorization: {
+        may: async (_principal, action) => ({ ok: true, value: action.endsWith('.see') }),
+      },
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Bare' }))
+    value(await fx.agents.send('ada', agent.id, say('Hi')))
+    await fx.settle()
+    const names = fx.model.requests[0]?.tools.map((t) => t.name) ?? []
+    // Wica's own tools and lineage are gated; a source is the platform's to gate.
+    expect(names).toEqual(['outside'])
+    await fx.close()
+  })
+})

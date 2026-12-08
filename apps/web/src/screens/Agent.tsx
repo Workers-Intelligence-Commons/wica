@@ -1,6 +1,6 @@
 // One agent: its name, whether it runs, and its one conversation with the person (ADR 0014).
 
-import { useAction, useAgents, useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import { useAction, useAgents, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
@@ -8,7 +8,7 @@ import { Link } from '../Link.tsx'
 import { Aside, Failure, P, Page, PageBody, Spacer, TopBar } from '../ui/kit.tsx'
 
 export function Agent(props: { readonly agentId: string }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const { agents, children, isLoading } = useAgents()
   const update = useAction(client.updateAgent)
   const all = [...agents, ...[...children.values()].flat()]

@@ -1,5 +1,5 @@
 // `wica acp` end to end: a scripted editor speaks ACP to the agent, whose sessions are
-// conversations of a real local hub reached through the hub's client, with a scripted model.
+// conversations of a real local server reached through Wica's client, with a scripted model.
 
 import { afterEach, describe, expect, test } from 'bun:test'
 import * as acp from '@agentclientprotocol/sdk'
@@ -8,15 +8,15 @@ import { type Item, type ModelPort, modelFromPromise } from '@workers-intelligen
 import { callTool, reply, type Script } from '@workers-intelligence-commons/testing'
 import {
   conversationStream,
-  type HubClient,
+  type WicaClient,
   type StreamEvent,
-} from '@workers-intelligence-commons/wica-hub-client'
+} from '@workers-intelligence-commons/wica-client'
 import {
-  hubSessions,
+  wicaSessions,
   type SessionRecord,
   sessionFile,
 } from '@workers-intelligence-commons/wica-acp'
-import { startLocalHub } from './fixtures.ts'
+import { startLocalServer } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -35,21 +35,21 @@ function memoryRecord(): SessionRecord & { held: Map<string, string> } {
 type Editor = {
   client?: (app: acp.ClientApp) => acp.ClientApp
   record?: SessionRecord
-  /** Changes the hub's client the sessions use, for example to stand in for the hub. */
-  hubClient?: (client: HubClient) => HubClient
+  /** Changes Wica's client the sessions use, for example to stand in for Wica. */
+  wicaClient?: (client: WicaClient) => WicaClient
 }
 
 async function setup(script: Script | ModelPort) {
-  const hub = await startLocalHub(typeof script === 'function' ? { script } : { model: script })
-  cleanups.push(hub.stop)
+  const wica = await startLocalServer(typeof script === 'function' ? { script } : { model: script })
+  cleanups.push(wica.stop)
   const record = memoryRecord()
   let sessionCount = 0
 
   /** One editor connection, as one run of `wica acp`, doing `op`. */
   function connect<T>(op: (ctx: acp.ClientContext) => Promise<T>, editor: Editor = {}) {
     const updates: acp.SessionUpdate[] = []
-    const { sessions, newSession } = hubSessions({
-      client: (editor.hubClient ?? ((c) => c))(hub.client()),
+    const { sessions, newSession } = wicaSessions({
+      client: (editor.wicaClient ?? ((c) => c))(wica.client()),
       record: editor.record ?? record,
       newId: () => `session-${++sessionCount}`,
       title: (cwd) => cwd.split('/').at(-1) ?? cwd,
@@ -75,10 +75,10 @@ async function setup(script: Script | ModelPort) {
     return { result, updates }
   }
 
-  /** The items of the hub conversation behind a session. */
+  /** The items of the Wica conversation behind a session. */
   async function items(sessionId: string): Promise<Item[]> {
     const agentId = record.held.get(sessionId) ?? sessionId
-    const read = await hub.client().read(conversationStream(agentId), null)
+    const read = await wica.client().read(conversationStream(agentId), null)
     if (!read.ok || read.value.kind !== 'reload') throw new Error('unreadable conversation')
     return read.value.entries
       .map((e) => e.value as unknown as { seq: number; item: Item })
@@ -86,7 +86,7 @@ async function setup(script: Script | ModelPort) {
       .map((e) => e.item)
   }
 
-  return { hub, record, connect, items }
+  return { wica, record, connect, items }
 }
 
 const open = (ctx: acp.ClientContext) =>
@@ -101,30 +101,30 @@ const texts = (updates: acp.SessionUpdate[]) =>
   )
 
 describe('a session', () => {
-  test('opens a loose thread of the hub, and a prompt brings back the answer', async () => {
-    const s = await setup(() => reply('Hello from the hub'))
+  test('opens a loose thread of Wica, and a prompt brings back the answer', async () => {
+    const s = await setup(() => reply('Hello from Wica'))
     const { result, updates } = s.connect(async (ctx) => {
       const { sessionId } = await open(ctx)
       return { sessionId, ...(await prompt(ctx, sessionId, 'Hi')) }
     })
     const { sessionId, stopReason } = await result
     expect(stopReason).toBe('end_turn')
-    expect(texts(updates).join('')).toBe('Hello from the hub')
+    expect(texts(updates).join('')).toBe('Hello from Wica')
 
     const threadId = s.record.held.get(sessionId)
-    const thread = await s.hub.client().agent(threadId!)
+    const thread = await s.wica.client().agent(threadId!)
     expect(thread).toMatchObject({ ok: true, value: { kind: 'thread', name: 'project' } })
     expect(kinds(await s.items(sessionId))).toContain('message')
     expect((await s.items(sessionId)).at(-1)).toMatchObject({
       kind: 'text',
-      text: 'Hello from the hub',
+      text: 'Hello from Wica',
     })
   })
 
   test('opened again in a later run, returns to the same conversation', async () => {
     const s = await setup((_, n) => reply(`Answer ${n + 1}`))
     // Each run reads the sessions' file afresh, as two runs of `wica acp` do.
-    const run = () => ({ record: sessionFile(s.hub.paths.sessions, s.hub.url) })
+    const run = () => ({ record: sessionFile(s.wica.paths.sessions, s.wica.url) })
     const first = s.connect(async (ctx) => {
       const { sessionId } = await open(ctx)
       await prompt(ctx, sessionId, 'One')
@@ -143,13 +143,13 @@ describe('a session', () => {
     expect(
       (await s.items(threadId!)).filter((i) => i.kind === 'message' || i.kind === 'text'),
     ).toHaveLength(4)
-    // Another hub's sessions are kept apart.
-    expect(await sessionFile(s.hub.paths.sessions, 'http://127.0.0.1:1').get(sessionId)).toBeNull()
+    // Another server's sessions are kept apart.
+    expect(await sessionFile(s.wica.paths.sessions, 'http://127.0.0.1:1').get(sessionId)).toBeNull()
   })
 
   test('opens the conversation of an agent the editor names', async () => {
     const s = await setup(() => reply('Agent here'))
-    const client = s.hub.client()
+    const client = s.wica.client()
     const created = await client.createAgent({ name: 'Helper' })
     if (!created.ok) throw new Error('no agent')
     const agentId = created.value.id
@@ -178,13 +178,13 @@ describe('a session', () => {
 })
 
 describe('the person decides in the editor', () => {
-  test('a permission the hub leaves pending', async () => {
+  test('a permission Wica leaves pending', async () => {
     const s = await setup((request) =>
       request.view.some((e) => e.kind === 'tool_result')
         ? reply('Searched')
         : callTool('k1', 'search_history', { query: 'x' }),
     )
-    const rules = await s.hub
+    const rules = await s.wica
       .client()
       .setPermissionRules([{ tool: 'search_history', answer: 'pending' }])
     expect(rules.ok).toBe(true)
@@ -240,7 +240,7 @@ describe('the person decides in the editor', () => {
 })
 
 describe('cancelling in the editor', () => {
-  test('interrupts the agent on the hub', async () => {
+  test('interrupts the agent on Wica', async () => {
     const { promise: writing, resolve: started } = Promise.withResolvers<void>()
     // A model that writes until it is stopped.
     const endless = modelFromPromise({
@@ -273,7 +273,7 @@ describe('cancelling in the editor', () => {
   })
 })
 
-describe('a stream the hub stops serving', () => {
+describe('a stream Wica stops serving', () => {
   test('ends the running turn instead of waiting for ever', async () => {
     const { promise: writing, resolve: started } = Promise.withResolvers<void>()
     const endless = modelFromPromise({
@@ -286,9 +286,9 @@ describe('a stream the hub stops serving', () => {
       },
     })
     const s = await setup(endless)
-    // The hub's refusal, as the follower reports it when the person's rights are gone.
+    // Wica's refusal, as the follower reports it when the person's rights are gone.
     const refusal: { send?: () => void } = {}
-    const refusing = (client: HubClient): HubClient => ({
+    const refusing = (client: WicaClient): WicaClient => ({
       ...client,
       conversationStream: (agentId) => {
         const stream = client.conversationStream(agentId)
@@ -313,20 +313,20 @@ describe('a stream the hub stops serving', () => {
           () => 'failed',
         )
       },
-      { hubClient: refusing },
+      { wicaClient: refusing },
     )
     const ended = await Promise.race([result, Bun.sleep(2_000).then(() => 'still waiting')])
     expect(ended).toBe('failed')
   })
 })
 
-describe('wica acp without a hub', () => {
-  test('runs a local hub for as long as the editor keeps it', async () => {
+describe('wica acp without a server', () => {
+  test('runs a local server for as long as the editor keeps it', async () => {
     const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
     const { tmpdir } = await import('node:os')
     const { join } = await import('node:path')
     const { cliPaths } = await import('../src/paths.ts')
-    const { runningLocalHub } = await import('../src/local-record.ts')
+    const { runningLocalServer } = await import('../src/local-record.ts')
     const home = await mkdtemp(join(tmpdir(), 'wica-acp-'))
     cleanups.push(() => rm(home, { recursive: true, force: true }))
     const env = {
@@ -358,10 +358,10 @@ describe('wica acp without a hub', () => {
     const { value } = await reader.read()
     const answer = JSON.parse(new TextDecoder().decode(value).split('\n')[0]!) as { id: number }
     expect(answer.id).toBe(1)
-    const running = await runningLocalHub(paths.localHub)
+    const running = await runningLocalServer(paths.localServer)
     expect(running.ok && running.value?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
     await child.stdin.end()
     expect(await child.exited).toBe(0)
-    expect(await runningLocalHub(paths.localHub)).toEqual({ ok: true, value: null })
+    expect(await runningLocalServer(paths.localServer)).toEqual({ ok: true, value: null })
   }, 20_000)
 })

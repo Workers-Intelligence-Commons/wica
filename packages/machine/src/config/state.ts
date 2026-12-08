@@ -13,14 +13,14 @@ export type KeyRef = {
 }
 
 export type MachineState = {
-  /** The hub's address, such as `https://hub.example`. */
-  readonly hub: string
+  /** Wica's address, such as `https://wica.example`. */
+  readonly wica: string
   readonly machineId: string
   readonly key: KeyRef
   /**
-   * A key the machine is moving to. It is written before the hub hears of it, so that when the
-   * machine stops between the hub's acceptance and this file's update, the next connection still
-   * finds the key the hub now holds.
+   * A key the machine is moving to. It is written before Wica hears of it, so that when the
+   * machine stops between Wica's acceptance and this file's update, the next connection still
+   * finds the key Wica now holds.
    */
   readonly nextKey?: KeyRef
 }
@@ -53,7 +53,7 @@ export async function readState(path: string): Promise<Result<MachineState | nul
   try {
     const v = JSON.parse(text) as Record<string, unknown>
     if (
-      typeof v.hub === 'string' &&
+      typeof v.wica === 'string' &&
       typeof v.machineId === 'string' &&
       isKeyRef(v.key) &&
       (v.nextKey === undefined || isKeyRef(v.nextKey))

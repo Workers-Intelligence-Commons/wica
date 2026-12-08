@@ -1,5 +1,5 @@
-// Which editor sessions have an input in progress. A call to the editor's tools comes from the
-// hub with no session attached, so it goes to the one session the person is waiting on.
+// Which editor sessions have an input in progress. A call to the editor's tools comes from
+// Wica with no session attached, so it goes to the one session the person is waiting on.
 
 import type { AcpSessions } from '@workers-intelligence-commons/acp'
 

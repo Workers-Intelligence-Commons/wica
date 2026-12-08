@@ -1,8 +1,8 @@
 // The machines paired with the person (ADR 0012), which run tools for their agents through the
 // Machines MCP. A machine pairs from its own command line; this page shows and removes them.
 
-import type { MachineView, VisibilityView } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import type { MachineView, VisibilityView } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Badge, Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
@@ -13,7 +13,7 @@ import { WebText } from '../ui/web.ts'
 import { Shown, useLoad } from './load.tsx'
 
 export function Machines() {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [loaded, reload] = useLoad(client.machines)
   const [failure, setFailure] = useState<string | null>(null)
   return (
@@ -74,7 +74,7 @@ export function Machines() {
 const LEVELS = [
   { value: 'private', label: 'my agents' },
   { value: 'organization', label: 'an organization' },
-  { value: 'instance', label: 'everyone on this hub' },
+  { value: 'instance', label: 'everyone on this server' },
 ] as const
 
 /** Whose agents may use the machine: the person's, an organization's members', or everyone's. */

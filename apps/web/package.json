@@ -8,7 +8,7 @@
   "scripts": {
     "start": "expo start --web",
     "build": "expo export --platform web && bun scripts/copy-fonts.ts",
-    "demo": "bun test/e2e/hub.ts",
+    "demo": "bun test/e2e/wica.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
@@ -16,8 +16,8 @@
     "@workers-intelligence-commons/components": "workspace:*",
     "@workers-intelligence-commons/question-tools": "workspace:*",
     "@workers-intelligence-commons/tokens": "workspace:*",
-    "@workers-intelligence-commons/wica-hub-client": "workspace:*",
-    "@workers-intelligence-commons/wica-hub-react": "workspace:*",
+    "@workers-intelligence-commons/wica-client": "workspace:*",
+    "@workers-intelligence-commons/wica-react": "workspace:*",
     "expo": "58.1.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -28,7 +28,7 @@
     "@types/bun": "1.4.5",
     "@types/react": "19.3.3",
     "@workers-intelligence-commons/harness": "workspace:*",
-    "@workers-intelligence-commons/wica-hub": "workspace:*",
+    "@workers-intelligence-commons/wica": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23"

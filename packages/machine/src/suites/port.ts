@@ -32,7 +32,7 @@ export interface KeyExchange {
 
 /**
  * A named group of algorithms: a hybrid signature, which holds while either of its two algorithms
- * stands, and a hybrid key exchange. Each key records the suite that created it, so a hub can move
+ * stands, and a hybrid key exchange. Each key records the suite that created it, so a server can move
  * to another suite without a change to the code.
  */
 export interface Suite {

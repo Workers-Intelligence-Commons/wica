@@ -1,9 +1,9 @@
 // Secrets (ADR 0013): a person's own, or those of an organization or of the instance, which their
-// admins write. Written here, used by the hub at the moment of a call, and never shown again, not
+// admins write. Written here, used by Wica at the moment of a call, and never shown again, not
 // even to the person who wrote them.
 
-import type { ClientResult, SecretOwner } from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+import type { ClientResult, SecretOwner } from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, SecretField, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
@@ -24,7 +24,7 @@ import { Shown, useLoad } from './load.tsx'
 
 /** The secrets of `owner`, by default the person's own. */
 export function Secrets(props: { readonly owner?: SecretOwner }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const { owner } = props
   // Read when the section appears: a section shows one owner for its whole life.
   const [loaded, reload] = useLoad(() => client.secrets(owner))
@@ -59,8 +59,8 @@ export function Secrets(props: { readonly owner?: SecretOwner }) {
           ? "Keys and tokens your agents use, such as a model provider's API key."
           : owner.kind === 'organization'
             ? "Keys the agents that spend for this organization use, such as a model provider's API key under model:anthropic."
-            : 'Keys of the hub itself, which its admins write.'}{' '}
-        The hub encrypts each one and never shows it again: to change one, write it again under the
+            : 'Keys of Wica itself, which its admins write.'}{' '}
+        Wica encrypts each one and never shows it again: to change one, write it again under the
         same name.
       </P>
       <Shown loaded={loaded} label="Loading the secrets">

@@ -1,5 +1,5 @@
-# The hub on Compose: Postgres, the hub on Node, and Caddy, which serves the interface and passes
-# the hub's paths on. Values come from `.env` (see `.env.example`). The hub migrates its schema at
+# Wica on Compose: Postgres, Wica on Node, and Caddy, which serves the interface and passes
+# Wica's paths on. Values come from `.env` (see `.env.example`). Wica migrates its schema at
 # each start. Only Caddy is published.
 
 services:
@@ -17,11 +17,11 @@ services:
       retries: 30
     restart: unless-stopped
 
-  hub:
+  wica:
     build:
       context: ../..
       dockerfile: apps/compose/Dockerfile
-      target: hub
+      target: wica
     env_file: .env
     environment:
       DATABASE_URL: postgresql://wica:${POSTGRES_PASSWORD}@db:5432/wica?sslmode=disable
@@ -46,7 +46,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - hub
+      - wica
     restart: unless-stopped
 
 volumes:

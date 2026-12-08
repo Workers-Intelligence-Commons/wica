@@ -1,0 +1,43 @@
+{
+  "name": "@workers-intelligence-commons/wica",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./platform/*": "./src/platform/*.ts",
+    "./migrations/*": "./migrations/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "db:generate": "drizzle-kit generate --config drizzle.postgres.config.ts && drizzle-kit generate --config drizzle.sqlite.config.ts"
+  },
+  "dependencies": {
+    "@authenio/samlify-node-xmllint": "2.0.0",
+    "@better-auth/passkey": "1.7.29",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@workers-intelligence-commons/harness": "workspace:*",
+    "@workers-intelligence-commons/lineage": "workspace:*",
+    "@workers-intelligence-commons/model-compat": "workspace:*",
+    "@workers-intelligence-commons/model-pi": "workspace:*",
+    "@workers-intelligence-commons/question-tools": "workspace:*",
+    "@workers-intelligence-commons/wica-client": "workspace:*",
+    "@workers-intelligence-commons/wica-machine": "workspace:*",
+    "better-auth": "1.7.29",
+    "drizzle-orm": "0.45.4",
+    "effect": "4.2.0",
+    "emailjs": "6.0.0",
+    "hono": "4.13.23",
+    "jose": "6.3.0",
+    "ldapts": "9.3.6",
+    "samlify": "2.15.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "@workers-intelligence-commons/testing": "workspace:*",
+    "drizzle-kit": "0.31.11"
+  }
+}

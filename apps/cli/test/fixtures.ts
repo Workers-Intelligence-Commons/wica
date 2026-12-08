@@ -1,4 +1,4 @@
-// A real local hub on a free loopback port, with an in-memory database and a scripted model, and a
+// A real local server on a free loopback port, with an in-memory database and a scripted model, and a
 // temporary home for the files of the command line and the machine. Nothing here leaves this
 // computer.
 
@@ -7,17 +7,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ModelPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
-import { createHubClient } from '@workers-intelligence-commons/wica-hub-client'
-import type { EmailSender } from '@workers-intelligence-commons/wica-hub/platform/email'
+import { createWicaClient } from '@workers-intelligence-commons/wica-client'
+import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
 import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { withHeaders } from '@workers-intelligence-commons/wica-oauth-client'
-import { localHub, openHubDatabase, serveLoopback } from '../src/local-hub.ts'
+import { localServer, openWicaDatabase, serveLoopback } from '../src/local-server.ts'
 import { launchSession } from '../src/local-record.ts'
 import { cliPaths } from '../src/paths.ts'
 
-export type TestHub = Awaited<ReturnType<typeof startLocalHub>>
+export type TestWica = Awaited<ReturnType<typeof startLocalServer>>
 
-export async function startLocalHub(
+export async function startLocalServer(
   options: { script?: Script; model?: ModelPort; web?: string; email?: EmailSender } = {},
 ) {
   const home = await mkdtemp(join(tmpdir(), 'wica-cli-'))
@@ -28,11 +28,11 @@ export async function startLocalHub(
   await mkdir(join(home, 'config', 'wica'), { recursive: true })
   await writeFile(paths.machine.settings, JSON.stringify({ folders: [work] }))
 
-  const database = openHubDatabase(':memory:')
+  const database = openWicaDatabase(':memory:')
   const model =
     options.model ?? scriptedModel(options.script ?? (() => [{ type: 'text', text: 'Hello' }]))
   const launchToken = 'launch-token-of-the-test'
-  const hub = localHub({
+  const wica = localServer({
     db: database.db,
     launchToken,
     model,
@@ -41,7 +41,7 @@ export async function startLocalHub(
     ...(options.web === undefined ? {} : { web: options.web }),
     ...(options.email === undefined ? {} : { email: options.email }),
   })
-  const server = serveLoopback(hub.app, 0)
+  const server = serveLoopback(wica.app, 0)
   const record = { url: server.url, launchToken }
   const session = await launchSession(record)
   if (!session.ok) throw new Error(`the launch failed: ${session.failure._tag}`)
@@ -53,9 +53,9 @@ export async function startLocalHub(
     url: server.url,
     record,
     cookie,
-    agents: hub.agents,
-    /** A client of the hub signed in as its person. */
-    client: () => createHubClient({ url: server.url, ...withHeaders({ cookie }) }),
+    agents: wica.agents,
+    /** A client of Wica signed in as its person. */
+    client: () => createWicaClient({ url: server.url, ...withHeaders({ cookie }) }),
     get: (path: string, headers: Record<string, string> = { cookie }) =>
       fetch(`${server.url}${path}`, { headers, redirect: 'manual' }),
     stop: async () => {

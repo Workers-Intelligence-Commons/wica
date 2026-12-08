@@ -1,5 +1,5 @@
 // The editor's files and terminal as an MCP server, which `wica acp` adds to its machine for the
-// length of the editor's connection (ADR 0017). The hub's agents reach them as tools of that
+// length of the editor's connection (ADR 0017). Wica's agents reach them as tools of that
 // machine; each call is carried out by the editor, through ACP, in the session the person is
 // waiting on.
 
@@ -160,7 +160,7 @@ async function run(
 }
 
 /**
- * The session a call goes to: the one whose input is in progress, since the hub runs the agent's
+ * The session a call goes to: the one whose input is in progress, since Wica runs the agent's
  * calls while the editor waits for its answer.
  */
 function sessionFor(turns: Turns): string | CallResult {

@@ -1,12 +1,12 @@
-// Signing in with the methods the hub's operator turned on (ADR 0016). A single-person hub has no
+// Signing in with the methods Wica's operator turned on (ADR 0016). A single-person instance has no
 // sign-in: the command line opens the interface already signed in (ADR 0003).
 
 import type {
   ClientResult,
   SignInMethods,
   SignInMethodView,
-} from '@workers-intelligence-commons/wica-hub-client'
-import { useHubClient } from '@workers-intelligence-commons/wica-hub-react'
+} from '@workers-intelligence-commons/wica-client'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import {
   AccountField,
   Button,
@@ -24,11 +24,11 @@ import { Failure, Heading, Ledger, P, Row, Stack, Standalone, submitOnEnter } fr
 import { space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
 
-/** What the hub's `?error=` after a failed sign-in through another site means. */
+/** What Wica's `?error=` after a failed sign-in through another site means. */
 const SIGN_IN_ERRORS: Record<string, string> = {
   AccessDenied: 'The sign-in was refused.',
-  NotLinked: 'No account of this hub uses this identity.',
-  // A link the hub emailed that no longer works.
+  NotLinked: 'No account of this server uses this identity.',
+  // A link Wica emailed that no longer works.
   INVALID_TOKEN:
     'This link no longer works: it was used already, or it expired. Ask for a new one.',
   TOKEN_EXPIRED: 'This link expired. Ask for a new one.',
@@ -36,7 +36,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
 }
 
 export function SignIn(props: { readonly error: string | null; readonly onSignedIn: () => void }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [methods, setMethods] = useState<SignInMethods | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
@@ -48,7 +48,7 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
 
   return (
     <Standalone>
-      <Mark name="hub" height={56} label="WIC hub" />
+      <Mark name="hub" height={56} label="Wica" />
       <Heading>Sign in</Heading>
       {props.error ? (
         <Notice title="The sign-in failed">{SIGN_IN_ERRORS[props.error] ?? props.error}</Notice>
@@ -59,13 +59,13 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           <Skeleton lines={4} label="Loading the ways to sign in" />
         )
       ) : methods.mode === 'single-person' ? (
-        <Notice title="This hub opens from the command line">
+        <Notice title="This server opens from the command line">
           It has one person and no sign-in. Run <Ledger>wica</Ledger> on this computer: it opens
           this page signed in.
         </Notice>
       ) : methods.methods.length === 0 ? (
         <Notice title="No way to sign in">
-          The operator of this hub turned on no sign-in method yet.
+          The operator of this server turned on no sign-in method yet.
         </Notice>
       ) : (
         methods.methods.map((method) => (
@@ -78,7 +78,7 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
 
 function Method(props: { readonly method: SignInMethodView; readonly onSignedIn: () => void }) {
   const { method } = props
-  const client = useHubClient()
+  const client = useWicaClient()
   if (method.flow === 'redirect')
     return (
       <OutLink href={client.signInAddress(method.id)} button="ink">
@@ -89,11 +89,11 @@ function Method(props: { readonly method: SignInMethodView; readonly onSignedIn:
   return <AccountsForm {...props} />
 }
 
-/** Why a request of a sign-in form failed, from the status of the hub's answer. */
+/** Why a request of a sign-in form failed, from the status of Wica's answer. */
 const REFUSALS: Record<number, string> = {
   401: 'Wrong identifier or password.',
-  403: 'Confirm your address first: the hub sent you a new link to confirm it.',
-  503: 'The hub could not send the email. Try again in a moment.',
+  403: 'Confirm your address first: Wica sent you a new link to confirm it.',
+  503: 'Wica could not send the email. Try again in a moment.',
 }
 
 /**
@@ -122,7 +122,7 @@ function PasswordForm(props: {
   readonly method: SignInMethodView
   readonly onSignedIn: () => void
 }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const { busy, failure, run } = useSignIn(props.onSignedIn)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -161,7 +161,7 @@ function AccountsForm(props: {
   readonly method: SignInMethodView
   readonly onSignedIn: () => void
 }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const { method } = props
   const { busy, failure, notice, run } = useSignIn(props.onSignedIn)
   const [creating, setCreating] = useState(false)
@@ -177,7 +177,7 @@ function AccountsForm(props: {
           : client.signInWithEmail(method.id, email, password),
       // With email, a new account signs in from the link that confirms its address.
       creating && method.emailLinks
-        ? `The hub sent a link to ${email}. Open it to confirm your address and sign in.`
+        ? `Wica sent a link to ${email}. Open it to confirm your address and sign in.`
         : null,
     )
   }
@@ -190,14 +190,14 @@ function AccountsForm(props: {
     () =>
       void run(
         () => client.sendSignInLink(method.id, email.trim()),
-        `The hub sent a sign-in link to ${email.trim()}. It works for five minutes.`,
+        `Wica sent a sign-in link to ${email.trim()}. It works for five minutes.`,
       ),
   )
   const forgot = byEmail(
     () =>
       void run(
         () => client.requestPasswordReset(method.id, email.trim()),
-        `If an account uses ${email.trim()}, the hub sent it a link to choose a new password.`,
+        `If an account uses ${email.trim()}, Wica sent it a link to choose a new password.`,
       ),
   )
   return (
@@ -268,11 +268,11 @@ function AccountsForm(props: {
 }
 
 /**
- * The choice of a new password, from the link the hub emailed (`/reset-password?token=`). The
+ * The choice of a new password, from the link Wica emailed (`/reset-password?token=`). The
  * account's sessions end, so the person then signs in with the new password.
  */
 export function ResetPassword(props: { readonly token: string }) {
-  const client = useHubClient()
+  const client = useWicaClient()
   const [methodId, setMethodId] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -283,7 +283,7 @@ export function ResetPassword(props: { readonly token: string }) {
       if (!found.ok) return setFailure(describe(found.failure))
       const accounts = found.value.methods.find((m) => m.flow === 'accounts' && m.emailLinks)
       if (accounts) setMethodId(accounts.id)
-      else setFailure('This hub resets no password.')
+      else setFailure('This server resets no password.')
     })
   }, [client])
   const submit = () => {
@@ -303,7 +303,7 @@ export function ResetPassword(props: { readonly token: string }) {
   }
   return (
     <Standalone>
-      <Mark name="hub" height={56} label="WIC hub" />
+      <Mark name="hub" height={56} label="Wica" />
       <Heading>Choose a new password</Heading>
       {done ? (
         <>
