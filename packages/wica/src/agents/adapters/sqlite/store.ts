@@ -253,35 +253,6 @@ export function sqliteAgentStore(
         ? fail({ _tag: 'UnknownConversation', conversationId: id })
         : ok(result.value)
     },
-    async giveAgent(id, agent) {
-      let before: Conversation | undefined
-      const result = await withIndex(
-        (tx, index) => {
-          const row = conversationRow(tx, id)
-          if (row === undefined) return 'unknown' as const
-          before = toConversation(row)
-          if (before.agent !== null) return null
-          const after: Conversation = { ...before, ...agent, agent: 'agent' }
-          tx.update(conversations)
-            .set({ ...agent, agent: 'agent' })
-            .where(and(eq(conversations.id, id), isNull(conversations.agent)))
-            .run()
-          for (const entry of indexChanges(after, before)) index(entry.stream, entry.change)
-          return after
-        },
-        () => {
-          if (before?.agent === null)
-            db.update(conversations)
-              .set(conversationColumns(before))
-              .where(eq(conversations.id, id))
-              .run()
-        },
-      )
-      if (!result.ok) return result
-      return result.value === 'unknown'
-        ? fail({ _tag: 'UnknownConversation', conversationId: id })
-        : ok(result.value)
-    },
     async giveConversations(from, to) {
       let ids: string[] = []
       return withIndex(

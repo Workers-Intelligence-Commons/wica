@@ -1,5 +1,5 @@
-// pi-ai's providers as Wica shows and calls them: their logo and models, and the credential each
-// call hands pi-ai, derived from the secret its owner connected.
+// pi-ai's providers as Wica shows and calls them: their logo and models, the credential each
+// call hands pi-ai, derived from the secret its owner connected, and the check of a new key.
 
 import {
   type Api,
@@ -9,8 +9,13 @@ import {
   type OAuthCredential,
   type Provider,
 } from '@earendil-works/pi-ai'
-import { REASONING_LEVELS, type ReasoningLevel } from '@workers-intelligence-commons/harness'
-import type { PiCredential } from '@workers-intelligence-commons/model-pi'
+import {
+  type ModelRequest,
+  REASONING_LEVELS,
+  type ReasoningLevel,
+} from '@workers-intelligence-commons/harness'
+import { type PiCredential, piModel } from '@workers-intelligence-commons/model-pi'
+import { Effect, Stream } from 'effect'
 import type {
   ModelAccessLevel,
   ModelProviderView,
@@ -272,3 +277,82 @@ export function refusedSetting(
  * its address comes from a region, which `refusedSetting` keeps to a name.
  */
 export const takesFetch = (model: Model<Api>): boolean => model.api !== 'bedrock-converse-stream'
+
+/** What the provider said of a key Wica checked with one call. */
+export type KeyCheck =
+  | { readonly kind: 'accepted' }
+  /** The provider refused the key or a setting it carries: its own words, for the person. */
+  | { readonly kind: 'refused'; readonly reason: string }
+  /** The provider could not be reached, or failed on its side: the key is neither good nor bad. */
+  | { readonly kind: 'unreachable'; readonly reason: string }
+
+const price = (model: Model<Api>) => model.cost.input + model.cost.output
+
+/** The model a check calls: the cheapest the provider lists, so the check costs the least. */
+function cheapest(provider: Provider): Model<Api> | undefined {
+  return provider
+    .getModels()
+    .reduce<Model<Api> | undefined>(
+      (best, model) => (best === undefined || price(model) < price(best) ? model : best),
+      undefined,
+    )
+}
+
+/** How many tokens the check's answer may take: enough for any provider to accept the request. */
+const CHECK_TOKENS = 16
+/** How long the check waits for the provider. */
+const CHECK_TIMEOUT_MS = 30_000
+
+/**
+ * Checks `credential` with one short call to the provider's cheapest model, through `fetch` when
+ * the provider's API takes one. A refusal of the request (an HTTP status from 400 to 499, except
+ * 429, which a provider sends to a key it knows) refuses the key; a provider out of reach, or
+ * failing on its side, checks nothing.
+ */
+export async function checkKey(
+  provider: Provider,
+  credential: PiCredential,
+  fetch?: typeof globalThis.fetch,
+): Promise<KeyCheck> {
+  const model = cheapest(provider)
+  if (model === undefined) return { kind: 'accepted' }
+  const port = piModel({
+    provider,
+    model,
+    credential: () => credential,
+    ...(fetch && takesFetch(model) ? { fetch } : {}),
+    // One call: a retry would be a second.
+    request: { maxTokens: CHECK_TOKENS, maxRetries: 0 },
+  })
+  const request: ModelRequest = {
+    conversationId: 'key-check',
+    instructions: '',
+    tools: [],
+    view: [
+      {
+        id: 'key-check',
+        at: new Date().toISOString(),
+        kind: 'message',
+        parts: [{ type: 'text', text: 'Hi' }],
+      },
+    ],
+    toolSearch: false,
+  }
+  const answer = await Effect.runPromise(
+    Effect.result(Stream.runDrain(port.stream(request)).pipe(Effect.timeout(CHECK_TIMEOUT_MS))),
+  )
+  if (answer._tag === 'Success') return { kind: 'accepted' }
+  const failure = answer.failure
+  // A response cut short still came from a provider that took the key.
+  if (failure._tag === 'ModelCutShort') return { kind: 'accepted' }
+  if (failure._tag === 'ModelFailed' && failure.status !== undefined) {
+    if (failure.status === 429) return { kind: 'accepted' }
+    if (failure.status >= 400 && failure.status < 500)
+      return { kind: 'refused', reason: failure.message }
+  }
+  return {
+    kind: 'unreachable',
+    reason:
+      failure._tag === 'ModelFailed' ? failure.message : `${provider.name} did not answer in time.`,
+  }
+}

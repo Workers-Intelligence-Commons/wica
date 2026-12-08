@@ -13,7 +13,12 @@ export type ComposeConfig = {
   readonly publicUrl: string
   /** Better Auth's signing secret; absent, Wica's own accounts are off. */
   readonly accountsSecret: string | null
-  readonly model: { readonly baseUrl: string; readonly model: string; readonly apiKey?: string }
+  /** The model of every agent that names none; absent, such an agent calls the Test provider. */
+  readonly model: {
+    readonly baseUrl: string
+    readonly model: string
+    readonly apiKey?: string
+  } | null
   /** Wake-ups an agent may take per day when it has no limit of its own. */
   readonly dailyWakes: number
   /** The folder of Wica's Postgres migrations. */

@@ -42,6 +42,9 @@ export const API_PREFIX = '/api'
  *   what Wica cannot follow;
  * - `UnknownProvider` (404): no provider of models has this identifier, or it offers no such way
  *   to connect;
+ * - `KeyRefused` (422): the provider of models refused the key when Wica called it once with it;
+ * - `ProviderUnreachable` (502): the provider of models could not be reached, or failed on its
+ *   side, so Wica could not check the key and did not keep it;
  * - `UnknownSignIn` (404): no sign-in to a provider of models that the person started waits for
  *   an answer under this identifier;
  * - `InTrash` (409): the conversation is in the trash, and takes no input until it is restored;
@@ -83,6 +86,8 @@ export type ApiErrorTag =
   | 'PairingClosed'
   | 'SignInFailed'
   | 'UnknownProvider'
+  | 'KeyRefused'
+  | 'ProviderUnreachable'
   | 'UnknownSignIn'
   | 'InTrash'
   | 'NotInTrash'
@@ -121,6 +126,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   PairingClosed: 410,
   SignInFailed: 502,
   UnknownProvider: 404,
+  KeyRefused: 422,
+  ProviderUnreachable: 502,
   UnknownSignIn: 404,
   InTrash: 409,
   NotInTrash: 409,
@@ -251,22 +258,13 @@ export type Cap =
   | { readonly kind: 'share'; readonly share: number }
 
 /**
- * Whose secrets a call reaches: the person's own, an organization's, which its admins write, or
- * the instance's, which its admins write.
+ * Whose secrets a call reaches, such as the keys of model providers: the person's own, an
+ * organization's, which its admins write, or the instance's, which its admins write.
  */
 export type SecretOwner =
   | { readonly kind: 'person' }
   | { readonly kind: 'organization'; readonly id: string }
   | { readonly kind: 'instance' }
-
-/** A secret, as anyone may see it: everything but its value (ADR 0013). */
-export type SecretView = {
-  readonly name: string
-  readonly kind: 'key' | 'oauth'
-  /** ISO 8601 dates. */
-  readonly createdAt: string
-  readonly updatedAt: string
-}
 
 /** A provider of models, as the model picker and the settings show it (ADR 0022). */
 export type ModelProviderView = {
@@ -783,6 +781,10 @@ export type ConversationPatchBody = { readonly title?: string; readonly stopped?
  * names the action, as in `SendBody`, so that the edit sent again makes one branch.
  */
 export type EditBody = {
+  /**
+   * The person's message the edit replaces. Without `parts`, it may also be an item of a reply,
+   * which answers the person's last message before it.
+   */
   readonly itemId: string
   /** The edited message; absent, the message stays as it was and its answer is made again. */
   readonly parts?: readonly Part[]
@@ -791,9 +793,6 @@ export type EditBody = {
   readonly model?: string
   readonly id?: string
 }
-
-/** A secret's value, which Wica encrypts and never sends back. */
-export type SecretBody = { readonly value: string }
 
 /**
  * An API key for a provider of models, encrypted and never sent back. `env` holds the values some
@@ -952,13 +951,6 @@ export const INDEX_CONVERSATION_PREFIX = 'conversation:'
 
 const segment = encodeURIComponent
 
-const secretsOf = (owner: SecretOwner) =>
-  owner.kind === 'person'
-    ? '/settings/secrets'
-    : owner.kind === 'organization'
-      ? `/organizations/${segment(owner.id)}/secrets`
-      : '/instance/secrets'
-
 const modelAccessOf = (owner: ModelAccessOwner) =>
   owner.kind === 'person'
     ? '/models/access/person'
@@ -1028,9 +1020,6 @@ export const apiPaths = {
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
   /** The secrets of the person, by default, or of an organization or the instance. */
-  secrets: (owner: SecretOwner = { kind: 'person' }) => `${API_PREFIX}${secretsOf(owner)}`,
-  secret: (name: string, owner: SecretOwner = { kind: 'person' }) =>
-    `${API_PREFIX}${secretsOf(owner)}/${segment(name)}`,
   /** The models the person's access reaches, or the access of an organization they spend for. */
   models: (organizationId?: string) =>
     `${API_PREFIX}/models${organizationId === undefined ? '' : `?organization=${segment(organizationId)}`}`,

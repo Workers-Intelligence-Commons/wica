@@ -11,7 +11,8 @@ import { type PostgresNotifications, postgresWake } from './adapters/postgres-no
 import { sqliteSyncLog } from './adapters/sqlite/log.ts'
 import type { ChangeInput, SyncLog, Wake, WakeEvent } from './port.ts'
 
-type OpenLog = () => Promise<{
+/** A new, empty log of one adapter. */
+export type OpenLog = () => Promise<{
   log: SyncLog
   /** Runs `write` on a log built over a transaction of the same database, then rolls it back. */
   rolledBack: (write: (log: SyncLog) => Promise<unknown>) => Promise<void>
@@ -23,7 +24,11 @@ class Rollback extends Error {}
 const puts = (...keys: string[]): ChangeInput[] => keys.map((key) => ({ key, value: { key } }))
 
 /** Runs the behavior `SyncLog` promises against every adapter of the port. */
-export function syncLogConformance(databases: ConformanceDatabases): void {
+export function syncLogConformance(
+  databases: ConformanceDatabases,
+  /** Logs whose adapters run apart from the suite, such as in a Durable Object, by name. */
+  remote: Readonly<Record<string, OpenLog>> = {},
+): void {
   const adapters: Record<string, OpenLog> = {
     postgres: async () => {
       const { db, close } = await databases.postgres()
@@ -59,6 +64,7 @@ export function syncLogConformance(databases: ConformanceDatabases): void {
         close,
       }
     },
+    ...remote,
   }
 
   for (const [name, open] of Object.entries(adapters)) {

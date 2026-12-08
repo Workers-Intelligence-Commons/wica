@@ -22,8 +22,12 @@ test('reads the settings, with their defaults', () => {
   })
 })
 
-test('names the setting that is missing or malformed', () => {
+test('runs with no default model, but not with half of one', () => {
+  expect(readConfig({ ...env, WICA_MODEL_URL: '', WICA_MODEL: '' }).model).toBeNull()
   expect(() => readConfig({ ...env, WICA_MODEL: '' })).toThrow('WICA_MODEL is not set')
+})
+
+test('names the setting that is missing or malformed', () => {
   expect(() => readConfig({ ...env, PORT: 'eighty' })).toThrow('PORT must be a whole number')
 })
 

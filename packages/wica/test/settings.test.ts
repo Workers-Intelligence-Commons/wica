@@ -22,15 +22,17 @@ import {
 const now = () => new Date()
 
 describe('the settings of a hosted instance', () => {
-  test('read the daily wake-ups, the default model and the machine suite, or stop the start', () => {
+  test('read the daily wake-ups, the optional default model and the machine suite, or stop the start', () => {
     expect(dailyWakesSetting({})).toBe(100)
     expect(dailyWakesSetting({ WICA_DAILY_WAKES: '20' })).toBe(20)
     expect(() => dailyWakesSetting({ WICA_DAILY_WAKES: 'twenty' })).toThrow(
       'WICA_DAILY_WAKES must be a whole number',
     )
+    expect(defaultModelSetting({})).toBeNull()
     expect(() => defaultModelSetting({ WICA_MODEL_URL: 'https://m.example/v1' })).toThrow(
       'WICA_MODEL is not set',
     )
+    expect(() => defaultModelSetting({ WICA_MODEL: 'm' })).toThrow('WICA_MODEL_URL is not set')
     expect(
       defaultModelSetting({ WICA_MODEL_URL: 'https://m.example/v1', WICA_MODEL: 'm' }),
     ).toEqual({ baseUrl: 'https://m.example/v1', model: 'm' })

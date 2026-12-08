@@ -1,11 +1,9 @@
 import type {
   AgentView,
   ConversationView,
-  SecretView,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Conversation, NotificationSettings, Timer } from '../agents/port.ts'
-import type { SecretInfo } from '../secrets/port.ts'
 
 /**
  * An agent as the API shows it, from its conversation, which the routes of agents reach only when
@@ -45,13 +43,6 @@ export const timerView = (timer: Timer): TimerView => ({
   note: timer.note,
   nextAt: timer.nextAt.toISOString(),
   everyMs: timer.everyMs,
-})
-
-export const secretView = (secret: SecretInfo): SecretView => ({
-  name: secret.name,
-  kind: secret.kind,
-  createdAt: secret.createdAt.toISOString(),
-  updatedAt: secret.updatedAt.toISOString(),
 })
 
 /**

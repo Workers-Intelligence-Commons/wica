@@ -363,32 +363,44 @@ describe('the webhook address', () => {
 })
 
 describe('a conversation without agent', () => {
-  test('receives an agent once, however many times it is given one', async () => {
+  test('gives one agent, however many times it is given one, and stays as it was', async () => {
     const fx = await agentsFixture({ script: () => reply('Noted.') })
     const conversation = value(await fx.agents.startConversation('ada', 'Tax question'))
     const agent = value(await fx.agents.giveAgent('ada', conversation.id, { name: 'Taxes' }))
-    expect(agent).toMatchObject({ id: conversation.id, agent: 'agent', title: 'Taxes' })
-    expect(await fx.agents.giveAgent('ada', conversation.id, { name: 'Taxes' })).toEqual({
+    expect(agent).toMatchObject({ agent: 'agent', title: 'Taxes' })
+    expect(agent.id).not.toBe(conversation.id)
+    const again = await Promise.all([
+      fx.agents.giveAgent('ada', conversation.id, { name: 'Taxes' }),
+      fx.agents.giveAgent('ada', conversation.id, { name: 'Taxes' }),
+    ])
+    expect(again.map((r) => r.ok && r.value.id)).toEqual([agent.id, agent.id])
+    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
+    expect(value(await fx.agents.get('ada', conversation.id)).agent).toBeNull()
+    expect(await fx.agents.giveAgent('ada', agent.id, { name: 'Other' })).toEqual({
       ok: false,
-      failure: { _tag: 'HasAgent', conversationId: conversation.id },
+      failure: { _tag: 'HasAgent', conversationId: agent.id },
     })
-    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([conversation.id])
     await fx.close()
   })
 
-  test('receives one agent when two arrive together', async () => {
+  test('receives one agent when two arrive together, with one copy of the conversation', async () => {
     const fx = await agentsFixture({ script: () => reply('Noted.') })
     const conversation = value(await fx.agents.startConversation('ada', 'Tax question'))
+    value(await fx.agents.send('ada', conversation.id, say('What is VAT?')))
+    await fx.settle()
     const both = await Promise.all([
       fx.agents.giveAgent('ada', conversation.id, { name: 'Taxes' }),
       fx.agents.giveAgent('ada', conversation.id, { name: 'Taxes' }),
     ])
-    expect(both.filter((r) => r.ok)).toHaveLength(1)
+    const ids = new Set(both.flatMap((r) => (r.ok ? [r.value.id] : [])))
+    expect(ids.size).toBe(1)
     expect(value(await fx.agents.list('ada'))).toHaveLength(1)
+    const [id] = ids
+    expect(texts(await fx.items(id ?? ''))).toEqual(['person: What is VAT?', 'assistant: Noted.'])
     await fx.close()
   })
 
-  test('is listed, found by title, has no timer, and an agent takes it as its own', async () => {
+  test("is listed, found by title, has no timer, and gives the agent's conversation its start", async () => {
     const fx = await agentsFixture({ script: () => reply('VAT is a tax on sales.') })
     const conversation = value(await fx.agents.startConversation('ada', 'Tax question'))
     value(await fx.agents.send('ada', conversation.id, say('What is VAT?')))
@@ -403,27 +415,42 @@ describe('a conversation without agent', () => {
       ok: false,
       failure: { _tag: 'NotAnAgent', conversationId: conversation.id },
     })
-    value(
+    const before = await fx.items(conversation.id)
+    const agent = value(
       await fx.agents.giveAgent('ada', conversation.id, {
         name: 'Taxes',
         instructions: 'Answer tax questions.',
       }),
     )
-    value(await fx.agents.send('ada', conversation.id, say('And the rate?')))
+    value(await fx.agents.send('ada', agent.id, say('And the rate?')))
     await fx.settle()
-    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([conversation.id])
-    expect(value(await fx.agents.searchConversations('ada', 'tax'))).toEqual([])
-    const items = await fx.items(conversation.id)
-    expect(texts(items).slice(0, 2)).toEqual([
+    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
+    // The conversation without agent stays as it was.
+    expect(await fx.items(conversation.id)).toEqual(before)
+    expect(value(await fx.agents.searchConversations('ada', 'tax')).map((t) => t.id)).toEqual([
+      conversation.id,
+    ])
+    // The agent's conversation opened with its instructions and its tools, then holds the history.
+    const items = await fx.items(agent.id)
+    const opened = items[0]
+    const openedBefore = before[0]
+    if (opened?.kind !== 'opened' || openedBefore?.kind !== 'opened') throw new Error('not opened')
+    expect(opened.instructions).toContain('Answer tax questions.')
+    const toolsBefore = new Set(openedBefore.tools.map((t) => t.name))
+    expect(opened.tools.some((t) => !toolsBefore.has(t.name))).toBe(true)
+    expect(texts(items)).toEqual([
       'person: What is VAT?',
       'assistant: VAT is a tax on sales.',
+      'person: And the rate?',
+      'assistant: VAT is a tax on sales.',
     ])
-    // The conversation opened without the agent's instructions, which come as context.
-    const context = items.find((i) => i.kind === 'context')
-    expect(JSON.stringify(context)).toContain('Answer tax questions.')
+    const asked = fx.model.requests.filter((r) => r.conversationId === agent.id)
+    expect(asked.at(-1)?.instructions).toContain('Answer tax questions.')
     const index = value(await fx.log.snapshot(indexStream('ada')))
-    expect(index.entries.map((e) => e.key)).toEqual([`agent:${conversation.id}`])
-    expect(value(await fx.agents.timers('ada', conversation.id))).toEqual([])
+    expect(index.entries.map((e) => e.key).toSorted()).toEqual(
+      [`agent:${agent.id}`, `conversation:${conversation.id}`].toSorted(),
+    )
+    expect(value(await fx.agents.timers('ada', agent.id))).toEqual([])
     await fx.close()
   })
 })
@@ -477,6 +504,45 @@ describe('editing an earlier message', () => {
       `agent:${agent.id}`,
       `conversation:${branch.id}`,
     ])
+    await fx.close()
+  })
+
+  test('regenerating a reply makes a branch that answers its message again, from any item of the reply', async () => {
+    let n = 0
+    const fx = await agentsFixture({ script: (request) => reply(`${lastText(request)} #${++n}`) })
+    const conversation = value(await fx.agents.startConversation('ada', 'Hi'))
+    value(await fx.agents.send('ada', conversation.id, say('first')))
+    await fx.settle()
+    value(await fx.agents.send('ada', conversation.id, say('second')))
+    await fx.settle()
+    const original = await fx.items(conversation.id)
+    const message = original.filter((i) => i.kind === 'message')[1]
+    const answer = original.filter((i) => i.kind === 'text')[1]
+    const branch = value(
+      await fx.agents.branch('ada', conversation.id, { itemId: answer?.id ?? '' }),
+    )
+    await fx.settle()
+    expect(branch.branchedFrom).toEqual({
+      conversationId: conversation.id,
+      itemId: message?.id ?? '',
+    })
+    expect(texts(await fx.items(branch.id))).toEqual([
+      'person: first',
+      'assistant: first #1',
+      'person: second',
+      'assistant: second #3',
+    ])
+    expect(await fx.items(conversation.id)).toEqual(original)
+    // An item before the person's first message answers nothing.
+    const opened = original.find((i) => i.kind === 'opened')
+    expect(await fx.agents.branch('ada', conversation.id, { itemId: opened?.id ?? '' })).toEqual({
+      ok: false,
+      failure: {
+        _tag: 'UnknownMessage',
+        conversationId: conversation.id,
+        itemId: opened?.id ?? '',
+      },
+    })
     await fx.close()
   })
 

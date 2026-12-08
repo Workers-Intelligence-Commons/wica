@@ -1,5 +1,5 @@
-// Making an agent: from nothing, or for a conversation without agent, which it takes as its own
-// (ADR 0023). The name is all an agent needs; its instructions can be written now or never.
+// Making an agent: from nothing, or from a conversation without agent, which its own conversation
+// goes on from (ADR 0023). The name is all an agent needs; its instructions can be written now or never.
 
 import type {
   AgentView,
@@ -16,7 +16,7 @@ export function NewAgent(props: {
   readonly open: boolean
   readonly onClose: () => void
   readonly onCreated: (agentId: string) => void
-  /** The conversation without agent the agent takes; absent, the agent starts empty. */
+  /** The conversation without agent the agent goes on from; absent, the agent starts empty. */
   readonly fromThread?: string
   readonly defaultName?: string
 }) {
@@ -54,7 +54,7 @@ export function NewAgent(props: {
     >
       <Stack>
         {props.fromThread === undefined ? null : (
-          <P>The agent keeps this conversation and goes on from it.</P>
+          <P>The agent starts with what was said here, and this conversation stays as it is.</P>
         )}
         <TextInput
           label="Name"

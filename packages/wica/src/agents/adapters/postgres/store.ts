@@ -226,27 +226,6 @@ export function postgresAgentStore(
         ? fail({ _tag: 'UnknownConversation', conversationId: id })
         : ok(result.value)
     },
-    async giveAgent(id, agent) {
-      const result = await withIndex(async (tx, index) => {
-        // The update takes the row only while it has no agent, so two requests give it one agent.
-        const [given] = await tx
-          .update(conversations)
-          .set({ ...agent, agent: 'agent' })
-          .where(and(eq(conversations.id, id), isNull(conversations.agent)))
-          .returning({ id: conversations.id })
-        const row = await conversationRow(tx, id)
-        if (row === undefined) return 'unknown' as const
-        if (given === undefined) return null
-        const after = toConversation(row)
-        const before: Conversation = { ...after, agent: null }
-        for (const entry of indexChanges(after, before)) await index(entry.stream, entry.change)
-        return after
-      })
-      if (!result.ok) return result
-      return result.value === 'unknown'
-        ? fail({ _tag: 'UnknownConversation', conversationId: id })
-        : ok(result.value)
-    },
     async giveConversations(from, to) {
       return withIndex(async (tx, index) => {
         const given = await tx

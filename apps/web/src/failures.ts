@@ -62,6 +62,10 @@ export function describe(failure: ClientFailure): string {
       return "The server's sign-in refused Wica, or answered in a way Wica cannot follow."
     case 'UnknownProvider':
       return 'This provider does not exist, or cannot be connected this way.'
+    case 'KeyRefused':
+      return `The provider refused this key${failure.reason ? `: ${failure.reason}` : '.'} Check it and try again.`
+    case 'ProviderUnreachable':
+      return 'Wica could not reach the provider to check this key, so it did not keep it. Try again in a moment.'
     case 'UnknownSignIn':
       return 'This sign-in ended. Start it again.'
     case 'InTrash':

@@ -9,9 +9,11 @@ import { forgetIdleGuests } from '../src/account/erasure.ts'
 import { guestOwnerId } from '../src/authz/port.ts'
 import type { Email } from '../src/email/port.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
+import { recordingProvider } from './models/fake-provider.ts'
 
 const MINUTE = 60_000
 const DAY = 86_400_000
+const faux = recordingProvider()
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
   if (!result.ok) throw new Error(JSON.stringify(result.failure))
@@ -32,6 +34,7 @@ async function start(extras: { outbox?: Email[] } = {}) {
   let time = Date.UTC(2026, 11, 8, 10)
   const wica = await startSinglePersonWica(() => reply('Noted.'), {
     secrets: true,
+    providers: [faux.provider],
     now: () => new Date(time),
     ...extras,
   })
@@ -90,7 +93,7 @@ test('the export holds the trash, and no secret, key or proof of an address', as
   value(await client.send(diary.id, { parts: [{ type: 'text', text: 'Dear diary' }] }))
   await wica.settle()
   value(await client.trash(diary.id))
-  value(await client.writeSecret('model:anthropic', 'sk-very-secret'))
+  value(await client.connectModelKey(faux.provider.id, { key: 'sk-very-secret' }))
   const key = value(await client.createApiKey({ name: 'script', rights: ['agents'] }))
   value(
     await client.setNotificationSettings({
@@ -117,7 +120,7 @@ test('the account is deleted only within 5 minutes of a sign-in, with all it own
   const diary = value(await client.createAgent({ name: 'Diary' }))
   value(await client.send(diary.id, { parts: [{ type: 'text', text: 'Dear diary' }] }))
   await wica.settle()
-  value(await client.writeSecret('model:anthropic', 'sk-very-secret'))
+  value(await client.connectModelKey(faux.provider.id, { key: 'sk-very-secret' }))
   value(
     await client.addSkill({ name: 'diary', description: 'Keep a diary.', body: 'Write daily.' }),
   )

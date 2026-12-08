@@ -12,7 +12,6 @@ import type { Principal } from '../auth/port.ts'
 import { type Action, ownerIdOf, type Resource } from '../authz/port.ts'
 import type { Contribution } from '../consent/port.ts'
 import type { Result } from '../result.ts'
-import { type Owner as SecretOwner, secretResource } from '../secrets/port.ts'
 import {
   readAnswer,
   readCap,
@@ -26,8 +25,6 @@ import {
   readEdit,
   readPatch,
   readRules,
-  readSecretName,
-  readSecretValue,
   readSend,
   readTimer,
   readNewConversation,
@@ -35,13 +32,7 @@ import {
   readWakeLimit,
 } from './bodies.ts'
 import type { ApiOptions, StreamConnection } from './port.ts'
-import {
-  agentView,
-  conversationView,
-  notificationSettingsView,
-  secretView,
-  timerView,
-} from './views.ts'
+import { agentView, conversationView, notificationSettingsView, timerView } from './views.ts'
 
 /** Changes one HTTP read returns at most; a reader asks again from the last one. */
 const PAGE = 500
@@ -100,7 +91,6 @@ const contributionView = (mark: Contribution) => ({
 })
 
 /** The owner of a person's secrets. */
-const personal = (person: string): SecretOwner => ({ kind: 'person', id: person })
 
 type Env = {
   Variables: {
@@ -496,55 +486,7 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     return answer(c, agents.setPermissionRules(c.var.person, rules), nothing)
   })
 
-  // Secrets: the value goes in and never comes back (ADR 0013). A person writes their own under
-  // `/settings`; an organization's admins write its secrets, such as the model keys its agents
-  // spend, and the instance's admins the instance's.
-  const { secrets, consents } = options
-  /** The owner of the secrets a route reaches, and what managing them as a whole asks. */
-  type SecretScope = { readonly owner: SecretOwner; readonly whole: Resource }
-  const secretRoutes = (path: string, scopeOf: (c: Context<Env>) => SecretScope) => {
-    app.get(path, async (c) => {
-      const { owner, whole } = scopeOf(c)
-      const refused = await deny(c, 'secret.manage', whole)
-      if (refused) return refused
-      if (!secrets) return refuse(c, 'NotOffered')
-      const list = await secrets.list(owner)
-      if (!list.ok) return refuse(c, 'StorageUnavailable')
-      return c.json({ secrets: list.value.map(secretView) })
-    })
-    app.put(`${path}/:name`, async (c) => {
-      const { owner } = scopeOf(c)
-      const name = readSecretName(c.req.param('name'))
-      const refused = await deny(c, 'secret.manage', secretResource({ owner, name: name ?? '' }))
-      if (refused) return refused
-      if (!secrets) return refuse(c, 'NotOffered')
-      const value = readSecretValue(await body(c))
-      if (name === null || value === null) return refuse(c, 'InvalidRequest')
-      const written = await secrets.write({ owner, name }, { kind: 'key', key: value })
-      if (!written.ok) return refuse(c, 'StorageUnavailable')
-      return c.json(secretView(written.value))
-    })
-    app.delete(`${path}/:name`, async (c) => {
-      const { owner } = scopeOf(c)
-      const name = readSecretName(c.req.param('name'))
-      const refused = await deny(c, 'secret.manage', secretResource({ owner, name: name ?? '' }))
-      if (refused) return refused
-      if (!secrets) return refuse(c, 'NotOffered')
-      if (name === null) return refuse(c, 'InvalidRequest')
-      // Removing a secret that is not there leaves the same state: no secret of that name.
-      const removed = await secrets.remove({ owner, name })
-      return removed.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
-    })
-  }
-  secretRoutes('/settings/secrets', (c) => ({ owner: personal(c.var.person), whole: self(c) }))
-  secretRoutes('/organizations/:org/secrets', (c) => {
-    const id = c.req.param('org') ?? ''
-    return { owner: { kind: 'organization', id }, whole: { kind: 'organization', id } }
-  })
-  secretRoutes('/instance/secrets', () => ({
-    owner: { kind: 'instance' },
-    whole: secretResource({ owner: { kind: 'instance' }, name: '' }),
-  }))
+  const { consents } = options
 
   // The association's texts, which every account of the official instance accepts (ADR 0015).
   app.get('/settings/consents', async (c) => {

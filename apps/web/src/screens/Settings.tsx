@@ -10,7 +10,6 @@ import { Machines } from '../settings/Machines.tsx'
 import { Notifications } from '../settings/Notifications.tsx'
 import { Organizations } from '../settings/Organizations.tsx'
 import { Permissions } from '../settings/Permissions.tsx'
-import { Secrets } from '../settings/Secrets.tsx'
 import { Heading, P, Page, TopBar } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
@@ -19,7 +18,6 @@ const TITLES: Record<SettingsSection, string> = {
   account: 'Account',
   connectors: 'Connectors',
   machines: 'Machines',
-  secrets: 'Secrets',
   notifications: 'Notifications',
   permissions: 'Permissions',
   contributor: 'Contributing',
@@ -87,8 +85,6 @@ function Section(props: {
       return <Connectors />
     case 'machines':
       return <Machines />
-    case 'secrets':
-      return <Secrets />
     case 'notifications':
       return <Notifications />
     case 'permissions':

@@ -9,7 +9,6 @@ export const SETTINGS_SECTIONS = [
   'account',
   'connectors',
   'machines',
-  'secrets',
   'notifications',
   'permissions',
   'contributor',

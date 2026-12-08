@@ -31,6 +31,23 @@ export type SyncLogs = {
 
 type Opened<T> = { value: T; log: SyncLog; close: () => Promise<void> }
 
+/**
+ * The agents' storage whose adapters run apart from the suite, such as inside a Durable Object in
+ * Miniflare (ADR 0031), by name: each call opens a new, empty one, whose `changed` hears each
+ * stream a write woke.
+ */
+export type RemoteAgentsStorage = Readonly<
+  Record<
+    string,
+    (changed?: (stream: string) => Promise<void>) => Promise<{
+      readonly store: AgentStore
+      readonly journal: PromiseJournal
+      readonly log: SyncLog
+      readonly close: () => Promise<void>
+    }>
+  >
+>
+
 const at = (minutes: number) => new Date(Date.UTC(2026, 11, 5, 10, minutes))
 
 const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
@@ -73,7 +90,11 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 }
 
 /** Runs the behavior `AgentStore` promises against every adapter of the port. */
-export function agentStoreConformance(databases: ConformanceDatabases, logs: SyncLogs): void {
+export function agentStoreConformance(
+  databases: ConformanceDatabases,
+  logs: SyncLogs,
+  remote: RemoteAgentsStorage = {},
+): void {
   type Changed = (stream: string) => Promise<void>
   const adapters: Record<string, (changed?: Changed) => Promise<Opened<AgentStore>>> = {
     postgres: async (changed) => {
@@ -87,6 +108,11 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
       return { value: store, log: logs.sqlite(db), close }
     },
   }
+  for (const [name, open] of Object.entries(remote))
+    adapters[name] = async (changed) => {
+      const { store, log, close } = await open(changed)
+      return { value: store, log, close }
+    }
 
   for (const [name, open] of Object.entries(adapters)) {
     describe(`AgentStore on ${name}`, () => {
@@ -181,37 +207,6 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
         value(await store.createConversation(agent()))
         value(await store.updateConversation('a1', { title: 'Papers' }))
         expect(found).toEqual([1, 2])
-        await close()
-      })
-
-      test('gives a conversation without agent one agent, once', async () => {
-        const { value: store, log, close } = await open()
-        value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
-        const given = {
-          title: 'Accountant',
-          instructions: 'Do the taxes.',
-          model: 'm',
-          toolMode: 'open' as const,
-          organizationId: null,
-        }
-        const both = await Promise.all([
-          store.giveAgent('c1', given),
-          store.giveAgent('c1', { ...given, title: 'Other' }),
-        ])
-        const answers = both.map(value)
-        expect(answers.filter((a) => a === null)).toHaveLength(1)
-        const winner = answers.find((a) => a !== null)
-        const expected = agent({ id: 'c1', ...given, title: winner?.title ?? '' })
-        expect(winner).toEqual(expected)
-        expect(value(await store.conversation('c1'))).toEqual(expected)
-        // Its index entry becomes the agent's.
-        const snapshot = value(await log.snapshot(indexStream('ada')))
-        expect(snapshot.entries.map((e) => e.key)).toEqual(['agent:c1'])
-        expect(value(await store.giveAgent('c1', given))).toBeNull()
-        expect(await store.giveAgent('nobody', given)).toEqual({
-          ok: false,
-          failure: { _tag: 'UnknownConversation', conversationId: 'nobody' },
-        })
         await close()
       })
 
@@ -568,7 +563,11 @@ export function agentStoreConformance(databases: ConformanceDatabases, logs: Syn
  * Runs the SDK's journal conformance suite, and what Wica adds to it, against every journal
  * adapter: each item is an entry of the conversation's sync stream.
  */
-export function journalAdapterConformance(databases: ConformanceDatabases, logs: SyncLogs): void {
+export function journalAdapterConformance(
+  databases: ConformanceDatabases,
+  logs: SyncLogs,
+  remote: RemoteAgentsStorage = {},
+): void {
   const closers: (() => Promise<void>)[] = []
   afterAll(async () => {
     for (const close of closers) await close()
@@ -585,6 +584,12 @@ export function journalAdapterConformance(databases: ConformanceDatabases, logs:
       return { journal: sqliteJournal(db, logs.sqlite), log: logs.sqlite(db) }
     },
   }
+  for (const [name, open] of Object.entries(remote))
+    adapters[name] = async () => {
+      const { journal, log, close } = await open()
+      closers.push(close)
+      return { journal, log }
+    }
   for (const [name, open] of Object.entries(adapters)) {
     runSuite(
       journalConformance(name, async () => journalFromPromise((await open()).journal)),
