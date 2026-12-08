@@ -18,13 +18,7 @@ import { openBrowser } from '../browser.ts'
 import { readLocalServerSettings, SUITES } from '../config.ts'
 import { terminalConfirm } from '../confirm.ts'
 import { forgetLocalPairing, startLocalMachine } from '../local-machine.ts'
-import {
-  localServer,
-  localMasterKey,
-  missingModel,
-  openWicaDatabase,
-  serveLoopback,
-} from '../local-server.ts'
+import { localServer, localMasterKey, openWicaDatabase, serveLoopback } from '../local-server.ts'
 import {
   launchSession,
   type LocalServerRecord,
@@ -52,7 +46,8 @@ export type StartOptions = LocalServerRunOptions & {
 }
 
 const NO_MODEL =
-  'No model is configured for the local server: start it with WICA_MODEL_URL and WICA_MODEL set.'
+  'No model is configured for the local server: agents use the Test provider until you connect ' +
+  'one in the settings, or start the server with WICA_MODEL_URL and WICA_MODEL set.'
 
 /** A local server this process runs, with this machine connected to it. */
 export type RunningLocalServer = {
@@ -79,7 +74,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   const wica = localServer({
     db: database.db,
     launchToken,
-    model: settings.model ? defaultModel(settings.model) : missingModel(NO_MODEL),
+    ...(settings.model ? { model: defaultModel(settings.model) } : {}),
     suites: SUITES,
     suite: settings.suite,
     web: settings.web,

@@ -58,7 +58,19 @@ export {
 } from './sync/server.ts'
 export { syncWriter, type SyncWriter } from './sync/writer.ts'
 export { createAgents, type AgentsDeps } from './agents/agents.ts'
-export { secretModel } from './agents/model.ts'
+export { createModelAccess, type ModelAccessOptions, payerOf } from './models/access.ts'
+export {
+  INSTANCE_PROVIDER,
+  type InstanceModel,
+  type ModelAccess,
+  type ModelAccessFailure,
+  type ModelAccessStore,
+  modelSecretName,
+  SUBSCRIPTION_WARNING,
+  TERMS_NOTICE,
+  TEST_PROVIDER,
+} from './models/port.ts'
+export { TEST_MODELS, testModel, testResponse } from './models/test-provider.ts'
 export type {
   Agent,
   AgentFailure,

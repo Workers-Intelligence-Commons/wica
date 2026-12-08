@@ -15,6 +15,8 @@ import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
 import { inProcessLinks } from '../../src/platform/process.ts'
 import { emailChannel } from '../../src/platform/notifications.ts'
 import type { Email } from '../../src/email/port.ts'
+import type { Provider } from '@earendil-works/pi-ai'
+import { createModelAccess } from '../../src/models/access.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
@@ -43,6 +45,8 @@ export type WicaExtras = {
    * address waits for its confirmation; absent, an email channel that sends nothing and asks none.
    */
   readonly outbox?: Email[]
+  /** The providers of models people connect; none when absent. */
+  readonly providers?: readonly Provider[]
 }
 
 /** Machine endpoints over links in this process, without a check of their own on the person. */
@@ -110,17 +114,26 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
       pending.add(tracked)
     },
   })
+  const secrets = extras.secrets
+    ? createSecrets({
+        store: ports.secrets,
+        masterKey: environmentMasterKey({ current: MASTER_KEY }),
+        now,
+      })
+    : null
+  const models = createModelAccess({
+    store: ports.models,
+    authorization: ports.authorization,
+    providers: extras.providers ?? [],
+    now,
+    newId: () => `sign-in${++ids}`,
+    // A sign-in looks for the person's answer often, so a test does not wait.
+    sleep: (ms) => Bun.sleep(Math.min(ms, 5)),
+    ...(secrets ? { secrets } : {}),
+  })
   const wica = createWica({
     ports,
-    ...(extras.secrets
-      ? {
-          secrets: createSecrets({
-            store: ports.secrets,
-            masterKey: environmentMasterKey({ current: MASTER_KEY }),
-            now,
-          }),
-        }
-      : {}),
+    ...(secrets ? { secrets } : {}),
     ...(extras.instance ? { consents: createConsents(ports.consent, extras.instance) } : {}),
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
     ...(extras.machines ? { machines: machinesOptions() } : {}),
@@ -133,6 +146,7 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
       newId: () => `request${++ids}`,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket },
+      models,
     },
   })
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', websocket, fetch: wica.fetch })

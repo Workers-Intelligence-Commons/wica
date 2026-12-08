@@ -31,7 +31,12 @@ export function secretResource(ref: SecretRef): Resource {
   return { kind: 'secret', id: ref.name, placement }
 }
 
-export type KeyMaterial = { readonly kind: 'key'; readonly key: string }
+export type KeyMaterial = {
+  readonly kind: 'key'
+  readonly key: string
+  /** Values a provider needs besides the key, such as the account a Cloudflare key belongs to. */
+  readonly env?: Readonly<Record<string, string>>
+}
 
 export type OAuthMaterial = {
   readonly kind: 'oauth'
@@ -39,6 +44,8 @@ export type OAuthMaterial = {
   readonly refreshToken: string | null
   /** When the access token stops working, or `null` when the provider did not say. */
   readonly expiresAt: Date | null
+  /** What else the sign-in gave and the provider needs at each call, such as an account's address. */
+  readonly extra?: Readonly<Record<string, unknown>>
 }
 
 /** What a secret holds: an API key or a static token, or a set of OAuth tokens. */
@@ -165,6 +172,12 @@ export interface Secrets {
    * or a fresh access token at each call, and throws `SecretUseError`.
    */
   credential(owner: Owner, options: CredentialOptions): (provider: string) => Promise<string>
+  /**
+   * The whole material of a secret, for a call about to be made, such as a model call whose
+   * provider needs more than a token. An OAuth token that expires soon is refreshed first, by one
+   * turn at a time. What it returns goes to the call only, never to a client or a model.
+   */
+  material(ref: SecretRef, refresh?: Refresher): Promise<Result<SecretMaterial, UseFailure>>
   /**
    * Encrypts again with the current master key every data key that an older master key
    * encrypted, and leaves the secrets themselves as they are. A data key no master key opens is

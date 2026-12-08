@@ -244,6 +244,17 @@ export function createRunner(deps: RunnerDeps): Runner {
     }
   }
 
+  /**
+   * The agent with the model the person chose for the message of `wake`, which it calls from this
+   * input on. When the change cannot be written, the agent keeps the model it had.
+   */
+  async function withChosenModel(agent: Agent, wake: Wake): Promise<Agent> {
+    const model = wake.source.kind === 'person' ? wake.source.model : undefined
+    if (model === undefined || model === agent.model) return agent
+    const changed = await deps.store.updateAgent(agent.id, { model })
+    return changed.ok ? changed.value : agent
+  }
+
   /** The person's next message in the queue, which enters at the next model call. */
   async function personMessage(agentId: string): Promise<QueuedWake | undefined> {
     const queue = await deps.store.queued(agentId)
@@ -255,7 +266,8 @@ export function createRunner(deps: RunnerDeps): Runner {
    * Handles one queued wake-up to the end of its turn. Returns `false` when the queue should wait,
    * because the harness or the storage failed and the wake-up stays queued.
    */
-  async function turn(agent: Agent, wake: QueuedWake): Promise<boolean> {
+  async function turn(taken: Agent, wake: QueuedWake): Promise<boolean> {
+    let agent = await withChosenModel(taken, wake)
     let input = inputOf(wake, deps.now())
     let current: Wake | undefined = wake
     let pending: number | undefined = wake.seq
@@ -307,6 +319,7 @@ export function createRunner(deps: RunnerDeps): Runner {
           }
           const message = await personMessage(agent.id)
           if (message !== undefined) {
+            agent = await withChosenModel(agent, message)
             input = inputOf(message, deps.now())
             current = message
             pending = message.seq

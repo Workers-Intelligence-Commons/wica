@@ -98,16 +98,23 @@ export function useConversation(agentId: string): ConversationState {
   return { ...stream, items, isLoading: query.isLoading }
 }
 
-/** Sends the person's messages to an agent: text, with the reasoning level the person chose. */
+/**
+ * Sends the person's messages to an agent: text, with the reasoning level and the model the person
+ * chose in the composer; without a model, the agent keeps the one it has.
+ */
 export function useSend(
   agentId: string,
-): ActionState<{ readonly id: string }, [text: string, reasoning?: ReasoningLevel]> {
+): ActionState<
+  { readonly id: string },
+  [text: string, reasoning?: ReasoningLevel, model?: string]
+> {
   const client = useWicaClient()
   const send = useCallback(
-    (text: string, reasoning?: ReasoningLevel) =>
+    (text: string, reasoning?: ReasoningLevel, model?: string) =>
       client.send(agentId, {
         parts: [{ type: 'text', text }],
         ...(reasoning === undefined ? {} : { reasoning }),
+        ...(model === undefined ? {} : { model }),
       }),
     [client, agentId],
   )

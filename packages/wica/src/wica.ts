@@ -26,6 +26,8 @@ import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorStore } from './connectors/port.ts'
 import { connectorRoutes } from './connectors/routes.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
+import type { ModelAccess, ModelAccessStore } from './models/port.ts'
+import { modelRoutes } from './models/routes.ts'
 import { machineCalls } from './machines/calls.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
 import { MACHINES_SERVER } from './machines/tools.ts'
@@ -48,6 +50,8 @@ export type WicaPorts = {
   readonly secrets: SecretStore
   readonly machines: MachineStore
   readonly connectors: ConnectorStore
+  /** The sign-ins to providers of models in progress, and the warnings given (ADR 0022). */
+  readonly models: ModelAccessStore
 }
 
 /** How Wica reaches the Connectors people add (ADR 0017). */
@@ -87,6 +91,8 @@ export type WicaOptions = {
       readonly server: StreamServer
       readonly upgradeWebSocket: UpgradeWebSocket
     }
+    /** The models the agents call and the access people connect to them (ADR 0022). */
+    readonly models: ModelAccess
   }
   /**
    * Where each person's agents live when they live apart from this server, which then authenticates
@@ -192,9 +198,11 @@ export function createWica({
           : {}),
       }),
     )
+    app.route('/api/models', modelRoutes({ authenticator, authorization, access: agents.models }))
     app.route(
       '/api',
       apiRoutes({
+        models: agents.models,
         authenticator,
         authorization,
         agents: agents.agents,

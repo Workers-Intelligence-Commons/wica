@@ -40,7 +40,7 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },
     now,
-    defaultModel: model,
+    defaultModel: { id: 'scripted', port: model },
     quotas: { kind: 'none' },
     secrets,
     connectors: { fetch: server.fetch },

@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test'
 import { callTool, reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
-import { fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
+import { recordingProvider } from './models/fake-provider.ts'
 import { agents } from '../src/agents/adapters/sqlite/schema.ts'
 import { assembleWica, tasksGoneNotices } from '../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
@@ -40,7 +40,7 @@ async function assembled(
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
     now: () => new Date(),
-    defaultModel: model,
+    defaultModel: { id: 'scripted', port: model },
     quotas:
       quotas === 'none'
         ? { kind: 'none' }
@@ -101,33 +101,6 @@ test('a single-person instance counts nothing', async () => {
   await wica.close()
 })
 
-/** pi-ai's faux provider, which records the key each call was given. */
-function recordingProvider() {
-  const handle = fauxProvider()
-  handle.setResponses(
-    Array.from({ length: 3 }, () => fauxAssistantMessage([fauxText('From the provider.')])),
-  )
-  const keys: (string | undefined)[] = []
-  const model = handle.getModel()
-  return {
-    keys,
-    name: `${model.provider}/${model.id}`,
-    secretName: `model:${model.provider}`,
-    find: (provider: string, id: string) =>
-      provider === model.provider && id === model.id
-        ? {
-            model,
-            provider: {
-              streamSimple: ((m, context, options) => {
-                keys.push(options?.apiKey)
-                return handle.provider.streamSimple(m, context, options)
-              }) as typeof handle.provider.streamSimple,
-            },
-          }
-        : null,
-  }
-}
-
 test("an agent that names a model calls it with its person's key, read at the call", async () => {
   const provider = recordingProvider()
   const { db, close } = await databases.sqlite()
@@ -136,7 +109,7 @@ test("an agent that names a model calls it with its person's key, read at the ca
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
     now: () => new Date(),
   })
-  const wica = await assembled('none', { secrets, findModel: provider.find })
+  const wica = await assembled('none', { secrets, providers: [provider.provider] })
   await secrets.write(
     { owner: { kind: 'person', id: 'ada' }, name: provider.secretName },
     { kind: 'key', key: 'ada-key' },
@@ -159,7 +132,7 @@ test('an agent that spends for an organization stops calling its key once its pe
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
     now: () => new Date(),
   })
-  const wica = await assembled('none', { secrets, findModel: provider.find })
+  const wica = await assembled('none', { secrets, providers: [provider.provider] })
   const { orgs } = wica.ports
   await orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   await orgs.setMember('acme', { personId: 'bob', role: 'member' })
@@ -191,7 +164,7 @@ test('an agent that spends for an organization stops calling its key once its pe
 
 test('an agent that names a model Wica does not know calls no model', async () => {
   const provider = recordingProvider()
-  const wica = await assembled('none', { findModel: provider.find })
+  const wica = await assembled('none', { providers: [provider.provider] })
   const created = await wica.agents.create('ada', { name: 'Unknown', model: 'nowhere/none' })
   if (!created.ok) throw new Error('no agent')
   await wica.agents.send('ada', created.value.id, say('Hello.'))
@@ -301,7 +274,7 @@ test('a background call on an offline machine reaches it after Wica restarted, a
       upgradeWebSocket,
       auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
       now: () => new Date(),
-      defaultModel: model,
+      defaultModel: { id: 'scripted', port: model },
       quotas: { kind: 'none' },
       machines: { links },
       background: (work) => {
@@ -377,7 +350,10 @@ test("a machine shared with an organization reaches its members' agents, not its
     if (last !== undefined) outcomes.set(request.conversationId, JSON.stringify(last))
     return reply('Done.')
   })
-  const wica = await assembled('none', { machines: { links }, defaultModel: model })
+  const wica = await assembled('none', {
+    machines: { links },
+    defaultModel: { id: 'scripted', port: model },
+  })
   const { orgs, machines } = wica.ports
   const t0 = new Date()
   await machines.createPairing({

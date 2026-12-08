@@ -9,6 +9,7 @@ import type { Authenticator, Principal } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
 import type { Consents } from '../consent/port.ts'
 import type { Secrets } from '../secrets/port.ts'
+import type { ModelAccess } from '../models/port.ts'
 import type { Result } from '../result.ts'
 import type { ServerSocket, StreamRights, SyncLog } from '../sync/port.ts'
 
@@ -31,6 +32,8 @@ export type ApiOptions = {
   /** Decides every route before it acts. */
   readonly authorization: Authorization
   readonly agents: Agents
+  /** Whether a message's model is one its agent's access reaches. */
+  readonly models: Pick<ModelAccess, 'reaches'>
   /** Wica's clock, which dates consents. */
   readonly now: () => Date
   /** The streams' log, which HTTP reads use. */

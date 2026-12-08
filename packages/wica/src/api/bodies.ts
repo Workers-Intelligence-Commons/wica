@@ -86,14 +86,18 @@ export function readPatch(body: unknown): AgentPatchBody | null {
 
 /** An action's identifier: letters, digits, `-` and `_`, as a hash in base64url or hex is. */
 const isActionId = (value: unknown) => typeof value === 'string' && /^[\w-]{8,128}$/u.test(value)
+/** `<provider>/<model>`, as the models of the API are named. */
+const isModelName = (value: unknown) =>
+  typeof value === 'string' && value.length <= 300 && /^[^/\s]+\/\S+$/u.test(value)
 
 export function readSend(body: unknown): SendBody | null {
   if (!isRecord(body) || !Array.isArray(body.parts) || body.parts.length === 0) return null
   if (!body.parts.every(isPart) || !optional(body, 'reasoning', isReasoning)) return null
-  if (!optional(body, 'id', isActionId)) return null
+  if (!optional(body, 'id', isActionId) || !optional(body, 'model', isModelName)) return null
   return {
     parts: body.parts,
     ...(body.id === undefined ? {} : { id: body.id as string }),
+    ...(body.model === undefined ? {} : { model: body.model as string }),
     ...(body.reasoning === undefined ? {} : { reasoning: body.reasoning as ReasoningLevel }),
   }
 }

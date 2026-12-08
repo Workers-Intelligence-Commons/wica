@@ -7,7 +7,11 @@ import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness
 import type { Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agent, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
-import { builtinModels, type FindModel, modelCatalog } from '../agents/model.ts'
+import type { Provider } from '@earendil-works/pi-ai'
+import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
+import { createModelAccess } from '../models/access.ts'
+import type { InstanceModel } from '../models/port.ts'
+import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
 import type { AuthPages } from '../auth/pages.ts'
 import type { AuthMode } from '../auth/routes.ts'
@@ -67,13 +71,18 @@ export type AssembleWicaOptions = {
   readonly upgradeWebSocket: UpgradeWebSocket
   readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
   readonly now: () => Date
-  /** The model of every agent that names none: the operator's. */
-  readonly defaultModel: ModelPort
   /**
-   * The models an agent can name as `<provider>/<model>`, which call the provider with the key
-   * the agent's payer stored in the secrets. pi-ai's built-in providers when absent.
+   * The model of every agent that names none: the operator's. Absent, such an agent calls the
+   * Test provider, whose replies are written in advance.
    */
-  readonly findModel?: FindModel
+  readonly defaultModel?: InstanceModel
+  /**
+   * The providers whose models an agent can name as `<provider>/<model>`, called with the access
+   * its payer, otherwise the instance, connected. pi-ai's built-in providers when absent.
+   */
+  readonly providers?: readonly Provider[]
+  /** How the Test provider streams its replies. */
+  readonly testModels?: TestModelOptions
   readonly quotas: QuotaSettings
   /**
    * The machines, which the agents reach through the Machines MCP. With `routes`, Wica also
@@ -156,14 +165,18 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   // reads the store, and a background call's outcome wakes its agent.
   const late: { agents?: Agents; store?: Parameters<typeof budgetPath>[0] } = {}
 
-  const catalog = modelCatalog({
-    defaultModel: options.defaultModel,
-    find: options.findModel ?? builtinModels(),
+  const models = createModelAccess({
+    store: ports.models,
     authorization: ports.authorization,
+    providers: options.providers ?? builtinProviders(),
+    now,
+    newId,
+    ...(options.defaultModel ? { instanceModel: options.defaultModel } : {}),
     ...(options.secrets ? { secrets: options.secrets } : {}),
+    ...(options.testModels ? { testModels: options.testModels } : {}),
   })
   const model = (agent: Agent): ModelPort => {
-    const base = catalog(agent)
+    const base = models.modelOf(agent)
     if (settings.kind === 'none') return base
     return quotaModel(base, {
       quotas,
@@ -334,6 +347,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       newId,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
+      models,
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),

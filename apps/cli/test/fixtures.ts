@@ -35,7 +35,7 @@ export async function startLocalServer(
   const wica = localServer({
     db: database.db,
     launchToken,
-    model,
+    model: { id: 'scripted', port: model },
     suites: webSuites,
     suite: defaultSuite,
     ...(options.web === undefined ? {} : { web: options.web }),

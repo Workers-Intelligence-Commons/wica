@@ -3,7 +3,7 @@
 // streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
 // machine's own Durable Object, through which the Worker and the people's objects reach it.
 
-import type { ModelPort } from '@workers-intelligence-commons/harness'
+import type { InstanceModel } from '../models/port.ts'
 import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
@@ -101,8 +101,8 @@ export type PersonAgentsOptions = {
   readonly personId: string
   /** The same mode as the Worker's, so the object authenticates requests as the Worker did. */
   readonly auth: AuthMode
-  /** The default model, which every agent calls. */
-  readonly model: ModelPort
+  /** The model of every agent that names none; absent, such an agent calls the Test provider. */
+  readonly model?: InstanceModel
   /** Wake-ups an agent may take per day when it has no limit of its own. */
   readonly dailyWakes: number
   /** What tokens cost, in the unit the caps count. */
@@ -151,7 +151,7 @@ export function personAgents(options: PersonAgentsOptions): {
     upgradeWebSocket: durableObjectUpgradeWebSocket,
     auth: { mode: options.auth },
     now,
-    defaultModel: options.model,
+    ...(options.model ? { defaultModel: options.model } : {}),
     quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
     ...(options.channels ? { channels: options.channels } : {}),
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import {
   agentsRuntime,
   createConsents,
+  createModelAccess,
   createWica,
   type Instance,
   type SignInMethod,
@@ -109,6 +110,20 @@ export async function startDemoWica(mode: DemoMode, port = 0) {
       ? { kind: 'official', texts: [terms], contribution }
       : { kind: 'self-hosted' }
   const machineLinks = inProcessLinks()
+  const secrets = createSecrets({
+    store: ports.secrets,
+    masterKey: environmentMasterKey({ current: MASTER_KEY }),
+    now,
+  })
+  // The demonstration lists the Test provider's models and connects no provider.
+  const models = createModelAccess({
+    store: ports.models,
+    authorization: ports.authorization,
+    providers: [],
+    secrets,
+    now,
+    newId: () => `sign-in${++ids}`,
+  })
   const wica = createWica({
     ports,
     auth: {
@@ -123,6 +138,7 @@ export async function startDemoWica(mode: DemoMode, port = 0) {
       newId: () => `request${++ids}`,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket },
+      models,
     },
     machines: {
       links: machineLinks,
@@ -145,11 +161,7 @@ export async function startDemoWica(mode: DemoMode, port = 0) {
         return principal.personId ?? null
       },
     },
-    secrets: createSecrets({
-      store: ports.secrets,
-      masterKey: environmentMasterKey({ current: MASTER_KEY }),
-      now,
-    }),
+    secrets,
     consents: createConsents(ports.consent, instance),
   })
 

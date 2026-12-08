@@ -1,0 +1,164 @@
+// Access to models through the published client against a real server (ADR 0008, 0022): the
+// models the composer offers, the providers each level connects, keys, subscription sign-ins that
+// show a code to paste, and the model a message names.
+
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { reply } from '@workers-intelligence-commons/testing'
+import {
+  createWicaClient,
+  type ModelSignInEvent,
+  type WicaClient,
+} from '@workers-intelligence-commons/wica-client'
+import { SUBSCRIPTION_WARNING, TERMS_NOTICE } from '../../src/models/port.ts'
+import { type RunningWica, startSinglePersonWica } from '../fixtures/wica.ts'
+import { fakeSubscription, GOOD_CODE, recordingProvider } from './fake-provider.ts'
+
+const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
+  if (!result.ok) throw new Error(JSON.stringify(result.failure))
+  return result.value
+}
+const tagOf = (result: { ok: true } | { ok: false; failure: { _tag: string } }) =>
+  result.ok ? 'ok' : result.failure._tag
+
+const faux = recordingProvider({ oauth: fakeSubscription().oauth })
+const fauxId = faux.provider.id
+
+let wica: RunningWica
+let client: WicaClient
+
+beforeAll(async () => {
+  wica = await startSinglePersonWica(() => reply('Done.'), {
+    secrets: true,
+    providers: [faux.provider],
+  })
+  const cookie = await wica.launch()
+  client = createWicaClient({
+    url: wica.url,
+    fetch: (request) => {
+      request.headers.set('cookie', cookie)
+      return fetch(request)
+    },
+  })
+})
+
+afterAll(async () => {
+  await wica.settle()
+  await wica.stop()
+})
+
+/** Runs a sign-in, answering each prompt with what `answers` gives, and returns its events. */
+async function signIn(
+  answers: (prompt: Extract<ModelSignInEvent, { type: 'prompt' }>) => string,
+): Promise<ModelSignInEvent[]> {
+  const events: ModelSignInEvent[] = []
+  let id = ''
+  for await (const event of value(await client.signInModel(fauxId))) {
+    events.push(event)
+    if (event.type === 'started') id = event.signInId
+    if (event.type === 'prompt') value(await client.answerModelSignIn(id, answers(event)))
+  }
+  return events
+}
+
+describe('access to models through the client', () => {
+  test('with no access, the composer offers the Test models, which an agent naming none calls', async () => {
+    const models = value(await client.models())
+    expect(models.default).toBe('test/replies')
+    expect(models.models.map((m) => m.id)).toEqual(['test/replies', 'test/tools', 'test/questions'])
+    for (const model of models.models) {
+      expect(model.provider).toEqual({ id: 'test', name: 'Test', logo: null })
+      expect(model.reasoningLevels.length).toBeGreaterThan(0)
+      expect(model.contextSize).toBeGreaterThan(0)
+      expect(model.access).toBeNull()
+    }
+  })
+
+  test('each level lists every provider, the ways to connect it, and the notice about its terms', async () => {
+    const access = value(await client.modelAccess())
+    expect(access.notice).toBe(TERMS_NOTICE)
+    expect(access.providers).toEqual([
+      {
+        id: fauxId,
+        name: 'Faux',
+        logo: null,
+        apiKey: { name: 'Faux key' },
+        signIn: { name: 'Faux (subscription)', subscription: true },
+        connection: null,
+      },
+      {
+        id: 'test',
+        name: 'Test',
+        logo: null,
+        apiKey: null,
+        signIn: null,
+        connection: { kind: 'always' },
+      },
+    ])
+  })
+
+  test('a key connects a provider, whose models the composer offers until it is disconnected', async () => {
+    const connected = value(await client.connectModelKey(fauxId, { key: 'ada-key' }))
+    expect(connected.notice).toBe(TERMS_NOTICE)
+    expect(connected.provider.connection?.kind).toBe('key')
+    const offered = value(await client.models()).models.find((m) => m.id === faux.name)
+    expect(offered).toEqual({
+      id: faux.name,
+      name: faux.model.name,
+      provider: { id: fauxId, name: 'Faux', logo: null },
+      reasoningLevels: [],
+      contextSize: faux.model.contextWindow,
+      access: 'person',
+    })
+    value(await client.disconnectModel(fauxId))
+    expect(value(await client.models()).models.some((m) => m.id === faux.name)).toBe(false)
+    expect(value(await client.modelAccess()).providers[0]?.connection).toBeNull()
+  })
+
+  test('a subscription sign-in shows the page and the code to paste, keeps the token, and warns once', async () => {
+    const first = await signIn(() => GOOD_CODE)
+    expect(first.map((e) => e.type)).toEqual(['started', 'open', 'prompt', 'done'])
+    expect(first[0]).toMatchObject({ type: 'started', notice: TERMS_NOTICE })
+    expect(first[1]).toEqual({ type: 'open', url: 'https://faux.example/authorize' })
+    expect(first[2]).toEqual({
+      type: 'prompt',
+      prompt: { kind: 'code', message: 'Paste the code' },
+    })
+    expect(first[3]).toMatchObject({
+      type: 'done',
+      notice: TERMS_NOTICE,
+      warning: SUBSCRIPTION_WARNING,
+      provider: { id: fauxId, connection: { kind: 'sign-in' } },
+    })
+    const again = await signIn(() => GOOD_CODE)
+    expect(again.at(-1)).toMatchObject({ type: 'done', warning: null })
+    expect(value(await client.models()).models.some((m) => m.id === faux.name)).toBe(true)
+    value(await client.disconnectModel(fauxId))
+  })
+
+  test('a code the provider refuses ends the sign-in with its reason and connects nothing', async () => {
+    const events = await signIn(() => 'wrong')
+    expect(events.at(-1)).toEqual({ type: 'failed', reason: 'The provider refused the code.' })
+    expect(value(await client.modelAccess()).providers[0]?.connection).toBeNull()
+    expect(tagOf(await client.answerModelSignIn('no-such-sign-in', 'x'))).toBe('UnknownSignIn')
+  })
+
+  test('a message names its model among those the access reaches, and the agent keeps it', async () => {
+    const agent = value(await client.createAgent({ name: 'Helper' }))
+    expect(agent.model).toBeNull()
+    const text = [{ type: 'text' as const, text: 'Ask me something.' }]
+    value(await client.send(agent.id, { parts: text, model: 'test/questions' }))
+    await wica.settle()
+    expect(value(await client.agent(agent.id)).model).toBe('test/questions')
+    const refused = await client.send(agent.id, { parts: text, model: faux.name })
+    expect(tagOf(refused)).toBe('NotOffered')
+    expect(tagOf(await client.send(agent.id, { parts: text, model: 'no slash' }))).toBe(
+      'InvalidRequest',
+    )
+  })
+
+  test('a provider Wica does not know is refused', async () => {
+    expect(tagOf(await client.connectModelKey('nowhere', { key: 'k' }))).toBe('UnknownProvider')
+    expect(tagOf(await client.signInModel('test'))).toBe('UnknownProvider')
+    expect(tagOf(await client.disconnectModel('nowhere'))).toBe('UnknownProvider')
+  })
+})

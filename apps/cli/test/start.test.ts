@@ -72,21 +72,22 @@ test('runs the local server and this machine until it is stopped', async () => {
   )
   expect(machines.machines).toHaveLength(1)
 
-  // Without a model, an agent says why it cannot answer.
+  // Without a model, an agent answers through the Test provider, and the start says how to set one.
+  expect(lines.some((line) => line.includes('WICA_MODEL_URL'))).toBe(true)
   const thread = await client.startThread('Hello')
   if (!thread.ok) throw new Error('no thread')
   await client.send(thread.value.id, { parts: [{ type: 'text', text: 'Hi' }] })
-  const failed = await eventually(
+  const answered = await eventually(
     async () => {
       const read = await client.read(conversationStream(thread.value.id), null)
       return read.ok && read.value.kind === 'reload'
         ? read.value.entries.map((e) => (e.value as unknown as { item: Item }).item)
         : []
     },
-    (items) => items.some((i) => i.kind === 'model_failed'),
+    (items) => items.some((i) => i.kind === 'text'),
   )
-  expect(failed.find((i) => i.kind === 'model_failed')).toMatchObject({
-    error: expect.stringContaining('WICA_MODEL_URL'),
+  expect(answered.find((i) => i.kind === 'text')).toMatchObject({
+    text: expect.stringContaining('Test provider'),
   })
 
   // A second start finds Wica that runs.

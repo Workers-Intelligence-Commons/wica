@@ -24,6 +24,12 @@ import {
   type IndexAgent,
   type MachineView,
   type MemberView,
+  type ModelAccessOwner,
+  type ModelAccessView,
+  type ModelConnectedView,
+  type ModelKeyBody,
+  type ModelSignInEvent,
+  type ModelsView,
   type NewAgentBody,
   type NewConnectorBody,
   type NewOrganizationBody,
@@ -92,6 +98,50 @@ export type Session =
 
 const none = async () => undefined
 
+/** The failure a refusal of Wica stands for, by the tag of its body. */
+async function refusalOf(response: Response): Promise<ClientFailure> {
+  const refusal = (await response.json().catch(() => null)) as {
+    error?: unknown
+    reason?: unknown
+  } | null
+  const tag = refusal?.error
+  if (typeof tag === 'string' && tag in API_ERROR_STATUS)
+    return {
+      _tag: tag as ApiErrorTag,
+      ...(typeof refusal?.reason === 'string' ? { reason: refusal.reason } : {}),
+    }
+  return { _tag: 'UnexpectedResponse', status: response.status }
+}
+
+/** The events of a server-sent stream whose `data` lines each hold one JSON value. */
+async function* serverSentEvents<A>(response: Response): AsyncIterable<A> {
+  const body = response.body
+  if (body === null) return
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffered = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffered += value
+      let end = buffered.indexOf('\n\n')
+      while (end >= 0) {
+        const block = buffered.slice(0, end)
+        buffered = buffered.slice(end + 2)
+        const data = block
+          .split('\n')
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trimStart())
+          .join('\n')
+        if (data !== '') yield JSON.parse(data) as A
+        end = buffered.indexOf('\n\n')
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 /**
  * The identifier of a message the person sends: a hash of its agent, its content and a nonce, so
  * two sends of the same text stay two messages, and a send repeated keeps its identifier.
@@ -142,17 +192,7 @@ export function createWicaClient(options: WicaClientOptions) {
         return fail({ _tag: 'UnexpectedResponse', status: response.status })
       }
     }
-    const refusal = (await response.json().catch(() => null)) as {
-      error?: unknown
-      reason?: unknown
-    } | null
-    const tag = refusal?.error
-    if (typeof tag === 'string' && tag in API_ERROR_STATUS)
-      return fail({
-        _tag: tag as ApiErrorTag,
-        ...(typeof refusal?.reason === 'string' ? { reason: refusal.reason } : {}),
-      })
-    return fail({ _tag: 'UnexpectedResponse', status: response.status })
+    return fail(await refusalOf(response))
   }
 
   const streams = new Map<string, SharedStream>()
@@ -386,6 +426,53 @@ export function createWicaClient(options: WicaClientOptions) {
       call<SecretView>('PUT', apiPaths.secret(name, owner), { value }),
     removeSecret: (name: string, owner?: SecretOwner) =>
       call('DELETE', apiPaths.secret(name, owner), undefined, none),
+
+    // Models (ADR 0022)
+    /**
+     * The models the person's access reaches, then the instance's, then the Test provider's, with
+     * what the model picker shows of each; with `organizationId`, the access of an organization
+     * the person spends for.
+     */
+    models: (organizationId?: string) => call<ModelsView>('GET', apiPaths.models(organizationId)),
+    /**
+     * Every provider of models, with how the person, an organization or the instance reaches it,
+     * and the notice to show wherever someone connects one.
+     */
+    modelAccess: (owner?: ModelAccessOwner) =>
+      call<ModelAccessView>('GET', apiPaths.modelAccess(owner)),
+    /** Connects a provider with an API key, which Wica keeps encrypted and never sends back. */
+    connectModelKey: (provider: string, body: ModelKeyBody, owner?: ModelAccessOwner) =>
+      call<ModelConnectedView>('PUT', apiPaths.modelKey(provider, owner), body),
+    /** Forgets the key or the sign-in of a provider. */
+    disconnectModel: (provider: string, owner?: ModelAccessOwner) =>
+      call('DELETE', apiPaths.modelConnection(provider, owner), undefined, none),
+    /**
+     * Signs in to a provider, such as a subscription: the events tell the person where to sign in
+     * and what to paste back, which `answerModelSignIn` sends. Aborting `signal` ends the sign-in.
+     */
+    async signInModel(
+      provider: string,
+      owner?: ModelAccessOwner,
+      signal?: AbortSignal,
+    ): ClientResult<AsyncIterable<ModelSignInEvent>> {
+      let response: Response
+      try {
+        response = await send(
+          new Request(`${base}${apiPaths.modelSignIn(provider, owner)}`, {
+            method: 'POST',
+            headers: { accept: 'text/event-stream' },
+            ...(signal ? { signal } : {}),
+          }),
+        )
+      } catch (cause) {
+        return fail({ _tag: 'NetworkFailed', cause })
+      }
+      if (response.ok) return ok(serverSentEvents<ModelSignInEvent>(response))
+      return fail(await refusalOf(response))
+    },
+    /** Answers what a sign-in asked: the text, or the `id` of the chosen option. */
+    answerModelSignIn: (signInId: string, answer: string) =>
+      call('POST', apiPaths.modelSignInAnswer(signInId), { answer }, none),
 
     // Connectors
     /** The Connectors the person may use or manage. */
