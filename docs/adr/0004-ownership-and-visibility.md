@@ -8,7 +8,7 @@ Models, Connectors ([ADR 0017](0017-protocols-at-the-edge.md)), machines and age
 
 ## Decision
 
-Every resource the hub holds has an owner, which is a person, an organization or the instance, and a visibility on the same levels. The hub applies these rights in two places. When the hub assembles a conversation, it gives the conversation only the tools, skills, machines and models that its person may use, so the model never sees the others. When a tool is called, these rights feed the harness's permissions port, for example to deny a call on a machine that belongs to someone else.
+Every resource Wica holds has an owner, which is a person, an organization or the instance, and a visibility on the same levels. Wica applies these rights in two places. When Wica assembles a conversation, it gives the conversation only the tools, skills, machines and models that its person may use, so the model never sees the others. When a tool is called, these rights feed the harness's permissions port, for example to deny a call on a machine that belongs to someone else.
 
 ## Consequences
 

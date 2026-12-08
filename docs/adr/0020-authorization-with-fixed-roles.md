@@ -4,7 +4,7 @@ Status: accepted, 2026-12-06
 
 ## Context
 
-Resources have an owner and a visibility ([ADR 0004](0004-ownership-and-visibility.md)), but nothing says what another member may do with a resource visible to their organization, and checks are spread across the hub.
+Resources have an owner and a visibility ([ADR 0004](0004-ownership-and-visibility.md)), but nothing says what another member may do with a resource visible to their organization, and checks are spread across Wica.
 
 ## Decision
 
@@ -16,4 +16,4 @@ A setting of the instance names its first admins. Organizations are administered
 
 ## Consequences
 
-Who may do what is decided in one place, and a test can go through every path of the hub against it.
+Who may do what is decided in one place, and a test can go through every path of Wica against it.

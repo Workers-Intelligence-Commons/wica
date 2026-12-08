@@ -16,7 +16,7 @@ An agent's model calls use the access of the one who pays for the agent: the org
 
 ### The interface asks people to check the provider's terms
 
-Wherever someone connects access to models, at every level, the interface asks them to check that their use respects the provider's terms. The hub restricts no level itself, because the terms differ between providers and between their offers.
+Wherever someone connects access to models, at every level, the interface asks them to check that their use respects the provider's terms. Wica restricts no level itself, because the terms differ between providers and between their offers.
 
 ### The person picks the model in the composer
 

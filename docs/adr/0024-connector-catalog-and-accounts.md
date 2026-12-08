@@ -8,9 +8,9 @@ A Connector is a remote MCP server that a person or an organization connects ([A
 
 ## Decision
 
-### The hub ships a catalog of known servers
+### Wica ships a catalog of known servers
 
-The hub's code holds a catalog of known MCP servers. Each entry gives a service's name, the address of its official remote server and its sign-in method. The first entries are Notion, GitHub, Linear and Google (Drive, Gmail and Calendar), each where the service offers an official remote server. A person can still add any other server by its address.
+Wica's code holds a catalog of known MCP servers. Each entry gives a service's name, the address of its official remote server and its sign-in method. The first entries are Notion, GitHub, Linear and Google (Drive, Gmail and Calendar), each where the service offers an official remote server. A person can still add any other server by its address.
 
 The catalog changes with the code, and no migration writes it into the database.
 
@@ -20,4 +20,4 @@ A Connector holds one account or more on its server. Each account has its own cr
 
 ## Consequences
 
-Connecting a known service takes a sign-in and no address. A new entry in the catalog reaches every hub with the next release.
+Connecting a known service takes a sign-in and no address. A new entry in the catalog reaches every server with the next release.

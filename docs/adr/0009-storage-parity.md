@@ -4,7 +4,7 @@ Status: accepted, 2026-12-05
 
 ## Context
 
-The hub must store its data in both Postgres and SQLite. Postgres lets the hub leave Cloudflare and lets a company host the hub on its own Postgres. SQLite is what D1, Durable Objects and the local hub use. Drizzle has one table builder per dialect and no shared table definition, so each storage port has one implementation per dialect.
+Wica must store its data in both Postgres and SQLite. Postgres lets Wica leave Cloudflare and lets a company host Wica on its own Postgres. SQLite is what D1, Durable Objects and the local server use. Drizzle has one table builder per dialect and no shared table definition, so each storage port has one implementation per dialect.
 
 ## Decision
 

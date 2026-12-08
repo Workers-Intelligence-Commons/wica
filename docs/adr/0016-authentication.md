@@ -1,41 +1,41 @@
-# 0016. Authentication is a module of adapters, and the hub is its clients' OAuth server
+# 0016. Authentication is a module of adapters, and Wica is its clients' OAuth server
 
 Status: accepted, 2026-12-05
 
 ## Context
 
-The hub serves people in a browser, on the command line, in the desktop application, in other people's applications and in MCP clients. It also serves machines and agents.
+Wica serves people in a browser, on the command line, in the desktop application, in other people's applications and in MCP clients. It also serves machines and agents.
 
-A company that hosts the hub signs its people in with its own directory.
+A company that hosts Wica signs its people in with its own directory.
 
-Today the hub signs people in either with its own accounts, which use Better Auth with an email and a password, or with generic OIDC. The `WICA_AUTH` environment variable chooses between the two. The rest of the code sees only a `Principal`.
+Today Wica signs people in either with its own accounts, which use Better Auth with an email and a password, or with generic OIDC. The `WICA_AUTH` environment variable chooses between the two. The rest of the code sees only a `Principal`.
 
 ## Decision
 
 ### Ways to sign in are adapters
 
-Authentication is a module whose port gives the rest of the hub a `Principal`, and each way to sign in is an adapter that the operator turns on. The hub's own accounts prove a person with a passkey, a link sent by email, or a password, as the person chooses. The hub also signs people in with Google, Microsoft, Apple, GitHub or any OIDC provider, as an OAuth client of that provider. For companies, SAML and LDAP sign people in from the company's directory. SCIM creates and removes members when that directory changes.
+Authentication is a module whose port gives the rest of Wica a `Principal`, and each way to sign in is an adapter that the operator turns on. Wica's own accounts prove a person with a passkey, a link sent by email, or a password, as the person chooses. Wica also signs people in with Google, Microsoft, Apple, GitHub or any OIDC provider, as an OAuth client of that provider. For companies, SAML and LDAP sign people in from the company's directory. SCIM creates and removes members when that directory changes.
 
-A person links a second way to sign in to their account only while signed in to it. The hub never links two accounts only because they share an email address.
+A person links a second way to sign in to their account only while signed in to it. Wica never links two accounts only because they share an email address.
 
-### The hub is the OAuth 2.1 server of its own clients
+### Wica is the OAuth 2.1 server of its own clients
 
-The hub runs an OAuth 2.1 server for its own clients. The MCP specification requires OAuth 2.1 from a client that connects to an MCP server, and other tools connect to the Hub MCP ([ADR 0017](0017-protocols-at-the-edge.md)). The command line, the desktop application and other people's applications use the same OAuth 2.1 flow. The command line opens the hub in the browser and receives the answer at a local address on the machine. API keys remain for scripts.
+Wica runs an OAuth 2.1 server for its own clients. The MCP specification requires OAuth 2.1 from a client that connects to an MCP server, and other tools connect to the Wica MCP ([ADR 0017](0017-protocols-at-the-edge.md)). The command line, the desktop application and other people's applications use the same OAuth 2.1 flow. The command line opens Wica in the browser and receives the answer at a local address on the machine. API keys remain for scripts.
 
 ### Other callers
 
-The local hub has no sign-in. Instead, it listens on the loopback address only. When the command line opens the interface in the browser, it puts a random token for that launch in the address, and the hub exchanges that token for a session cookie, as Jupyter does. In the desktop application, the hub runs inside the application's own process.
+The local server has no sign-in. Instead, it listens on the loopback address only. When the command line opens the interface in the browser, it puts a random token for that launch in the address, and Wica exchanges that token for a session cookie, as Jupyter does. In the desktop application, Wica runs inside the application's own process.
 
 An agent acts under its own identity, on behalf of its person. The journal therefore names the person or the agent that did each action. An agent's rights are no wider than its person's, and a sub-agent's rights are no wider than its parent's.
 
 A machine proves itself with its key pair ([ADR 0012](0012-environment-machines.md)), never with a person's token.
 
-### Guests are part of every hub
+### Guests are part of every server
 
-Guests are part of every hub, with no setting and no condition, like the harness itself.
+Guests are part of every server, with no setting and no condition, like the harness itself.
 
 A guest has loose threads only, uses the instance's model, and has a daily count of messages.
 
 ## Consequences
 
-A company adds its directory by turning on adapters, without changing the code. One sign-in flow serves every application through which a person uses the hub, MCP clients included.
+A company adds its directory by turning on adapters, without changing the code. One sign-in flow serves every application through which a person uses Wica, MCP clients included.
