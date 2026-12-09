@@ -53,6 +53,23 @@ export function sqliteMachineStore(db: SqliteDatabase): MachineStore {
         return unavailable(cause)
       }
     },
+    async closePairing(id, now) {
+      try {
+        await db
+          .update(machinePairings)
+          .set({ expiresAt: now })
+          .where(
+            and(
+              eq(machinePairings.id, id),
+              isNull(machinePairings.machineId),
+              gt(machinePairings.expiresAt, now),
+            ),
+          )
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async approvePairing({ code, owner, machineId, now }) {
       try {
         // Claiming the pairing first makes a second approval find it closed.

@@ -74,6 +74,11 @@ export type Pairings = {
     id: string,
     secret: string,
   ): Promise<Result<PairingStatus | null, { _tag: 'StorageUnavailable' }>>
+  /**
+   * Ends the pending pairing for the machine that holds its secret, which stopped waiting, so that
+   * its code can no longer be approved; `false` for anyone else.
+   */
+  cancel(id: string, secret: string): Promise<Result<boolean, { _tag: 'StorageUnavailable' }>>
   /** Approves the code for `owner`; the redirect leads the browser to the machine's callback. */
   approve(
     owner: string,
@@ -149,6 +154,13 @@ export function pairings(deps: {
       if (pairing.machineId !== null)
         return ok({ status: 'approved', machineId: pairing.machineId })
       return ok(pairing.expiresAt <= now() ? { status: 'expired' } : { status: 'pending' })
+    },
+    async cancel(id, secret) {
+      const found = await store.pairing(id)
+      if (!found.ok) return fail({ _tag: 'StorageUnavailable' })
+      if (found.value === null || found.value.secretHash !== (await hash(secret))) return ok(false)
+      const closed = await store.closePairing(id, now())
+      return closed.ok ? ok(true) : fail({ _tag: 'StorageUnavailable' })
     },
     async approve(owner, code) {
       const approved = await store.approvePairing({

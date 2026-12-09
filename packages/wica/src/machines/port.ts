@@ -131,6 +131,12 @@ export interface MachineStore {
     Result<{ machine: Machine; pairing: Pairing }, StorageUnavailable | NotFound | PairingClosed>
   >
 
+  /**
+   * Ends the pending pairing `id` at `now`, as if it expired then, so that its code can no longer
+   * be approved. A pairing already approved or expired stays as it is.
+   */
+  closePairing(id: string, now: Date): Promise<Result<void, StorageUnavailable>>
+
   machine(id: string): Promise<Result<Machine | null, StorageUnavailable>>
   /** The machines of `owner`, by name. */
   machines(owner: string): Promise<Result<Machine[], StorageUnavailable>>

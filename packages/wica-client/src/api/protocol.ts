@@ -1090,6 +1090,12 @@ export const interfacePages = {
   consent: '/oauth/consent',
   /** The approval of a machine's pairing, which receives `?code=<code>`. */
   pair: '/pair',
+  /**
+   * Where the browser comes back from an OAuth sign-in for a program that cannot receive the
+   * answer itself, such as the command line over SSH: it shows `?code=` for the person to paste
+   * into the program, or `?error=` when the person refused.
+   */
+  signInCode: '/sign-in/code',
   /** The Connectors, after a sign-in: `?connected=<id>`, or `?error=<tag>`. */
   connectors: '/settings/connectors',
   /** The notifications, after an address is confirmed: `?confirmed=<target>`, or `?error=<tag>`. */

@@ -51,6 +51,8 @@ test('every page reads back from its address', () => {
       { page: 'conversation', conversationId: id },
       { page: 'pair', code: id },
       { page: 'consent', requestId: id },
+      { page: 'sign-in-code', code: id, error: null },
+      { page: 'sign-in-code', code: null, error: id },
       { page: 'sign-in', error: id },
       { page: 'reset-password', token: id },
       ...ORGANIZATION_SECTIONS.map((section) => ({
@@ -70,6 +72,12 @@ test('the pages Wica names are the ones it sends a browser to', () => {
   })
   expect(read(`${pages.consent}?request=r1`)).toEqual({ page: 'consent', requestId: 'r1' })
   expect(read(`${pages.pair}?code=ABCD-1234`)).toEqual({ page: 'pair', code: 'ABCD-1234' })
+  // The command line's sign-in without a browser comes back with the code, and the state Wica adds.
+  expect(read(`${pages.signInCode}?code=wica_code&state=s1&iss=x`)).toEqual({
+    page: 'sign-in-code',
+    code: 'wica_code',
+    error: null,
+  })
   const connectors: Route = { page: 'settings', place: { group: 'you', section: 'connectors' } }
   expect(read(`${pages.connectors}?connected=c1`)).toEqual(connectors)
   expect(read(`${pages.connectors}?error=SignInFailed`)).toEqual(connectors)

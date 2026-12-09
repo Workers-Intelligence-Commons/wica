@@ -142,6 +142,29 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('a closed pairing can no longer be approved, and closing changes no approved one', async () => {
+        const { store, close } = await open()
+        await store.createPairing(pairing())
+        await store.createPairing(pairing({ id: 'pairing-2', code: 'AAAA-BBBB' }))
+        await store.approvePairing({ code: 'AAAA-BBBB', owner: 'ada', machineId: 'm2', now: at(4) })
+        expect(await store.closePairing('pairing-1', at(5))).toEqual({ ok: true, value: undefined })
+        expect(await store.closePairing('pairing-2', at(5))).toEqual({ ok: true, value: undefined })
+        expect(
+          tag(
+            await store.approvePairing({
+              code: 'K7QF-3MZD',
+              owner: 'ada',
+              machineId: 'm1',
+              now: at(6),
+            }),
+          ),
+        ).toBe('PairingClosed')
+        expect(await store.machine('m1')).toEqual({ ok: true, value: null })
+        const approved = await store.pairing('pairing-2')
+        expect(approved.ok && approved.value?.machineId).toBe('m2')
+        await close()
+      })
+
       test('a code held by another pairing is refused', async () => {
         const { store, close } = await open()
         await store.createPairing(pairing())

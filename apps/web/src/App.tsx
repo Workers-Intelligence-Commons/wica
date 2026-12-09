@@ -28,7 +28,7 @@ import { forgetEarlierKey, forgetGuestKey, guestKey, handedKey, keysAtSignIn } f
 import { Link } from './Link.tsx'
 import { navigate, type Route, useRoute } from './navigation.ts'
 import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
-import { Consent, Pair } from './screens/Approvals.tsx'
+import { Consent, Pair, SignInCode } from './screens/Approvals.tsx'
 import { Consents } from './screens/Consents.tsx'
 import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Guest } from './screens/Guest.tsx'
@@ -98,6 +98,8 @@ function Session() {
     )
   // A reset link opens the same page whether a session is open or not.
   if (route.page === 'reset-password') return <ResetPassword token={route.token} />
+  // The code to paste shows whether a session is open or not: it is the application's.
+  if (route.page === 'sign-in-code') return <SignInCode code={route.code} error={route.error} />
   if (session.state === 'failed' || session.session.kind !== 'person') {
     const signedOut =
       session.state === 'failed'

@@ -1,6 +1,6 @@
 // The interface's addresses. Wica serves its own routes under /api, /auth, /oauth, /machines,
-// /agents and /mcp, and sends the interface the pages it names: `/`, `/sign-in`, `/pair`,
-// `/oauth/consent` and `/reset-password`. The interface's other pages take paths Wica does not
+// /agents and /mcp, and sends the interface the pages it names: `/`, `/sign-in`, `/sign-in/code`,
+// `/pair`, `/oauth/consent` and `/reset-password`. The interface's other pages take paths Wica does not
 // use.
 
 import { useEffect, useState } from 'react'
@@ -104,6 +104,11 @@ export type Route =
   | { readonly page: 'pair'; readonly code: string }
   /** The approval of an application that asks to act for the person. */
   | { readonly page: 'consent'; readonly requestId: string }
+  /**
+   * The code a program that cannot receive it, such as the command line over SSH, asks the
+   * person to paste, or why there is none.
+   */
+  | { readonly page: 'sign-in-code'; readonly code: string | null; readonly error: string | null }
   | { readonly page: 'not-found' }
 
 /** The page an address names. */
@@ -122,6 +127,8 @@ export function parseRoute(pathname: string, search: string): Route {
   if (first === undefined) return { page: 'home' }
   if (first === 'sign-in' && second === undefined)
     return { page: 'sign-in', error: query.get('error') }
+  if (first === 'sign-in' && second === 'code')
+    return { page: 'sign-in-code', code: query.get('code'), error: query.get('error') }
   if (first === 'reset-password' && second === undefined) {
     // A link that no longer works comes back with an error instead of a token.
     const token = query.get('token')
@@ -163,6 +170,13 @@ export function pathOf(route: Route): string {
       return `/pair?code=${segment(route.code)}`
     case 'consent':
       return `/oauth/consent?request=${segment(route.requestId)}`
+    case 'sign-in-code': {
+      const query = new URLSearchParams()
+      if (route.code !== null) query.set('code', route.code)
+      if (route.error !== null) query.set('error', route.error)
+      const search = query.toString()
+      return search === '' ? '/sign-in/code' : `/sign-in/code?${search}`
+    }
   }
 }
 

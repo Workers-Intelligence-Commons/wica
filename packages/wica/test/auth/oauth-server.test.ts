@@ -253,6 +253,25 @@ describe('OAuth server', () => {
     )
   })
 
+  test('a page of Wica itself is a redirect, even over plain HTTP; another site over HTTP is not', async () => {
+    const { fetch } = await setup()
+    // A server reached without TLS, as on a private network, at its own origin.
+    const at = (request: Request) =>
+      fetch(new Request(request.url.replace(WICA, 'http://wica.test'), request))
+    const own = await register(at, {
+      client_name: 'Wica command line',
+      redirect_uris: ['http://wica.test/sign-in/code'],
+      token_endpoint_auth_method: 'none',
+    })
+    expect(own.status).toBe(201)
+    const elsewhere = await register(at, {
+      client_name: 'Somewhere',
+      redirect_uris: ['http://elsewhere.test/sign-in/code'],
+      token_endpoint_auth_method: 'none',
+    })
+    expect(elsewhere).toEqual({ status: 400, body: { error: 'invalid_redirect_uri' } })
+  })
+
   test('the consent needs the person’s browser', async () => {
     const { fetch } = await setup()
     expect((await fetch(new Request(`${WICA}/oauth/requests/any`))).status).toBe(401)

@@ -129,10 +129,13 @@ export function oauthServerRoutes({ stores, now, pages, authenticate }: OAuthSer
   app.post('/oauth/register', async (c) => {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     const uris = body?.redirect_uris
+    // A page of Wica itself is a redirect too: it shows the code to a person whose program
+    // cannot receive it, such as the command line over SSH.
+    const ownPage = (u: string) => URL.canParse(u) && new URL(u).origin === issuer(c)
     if (
       !Array.isArray(uris) ||
       uris.length === 0 ||
-      !uris.every((u) => typeof u === 'string' && acceptableRedirect(u))
+      !uris.every((u) => typeof u === 'string' && (acceptableRedirect(u) || ownPage(u)))
     ) {
       return c.json({ error: 'invalid_redirect_uri' }, 400)
     }

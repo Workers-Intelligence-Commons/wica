@@ -230,6 +230,16 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
     return c.json(status.value, status.value.status === 'expired' ? 410 : 200)
   })
 
+  // The machine stopped waiting: its code can no longer be approved.
+  app.delete('/pairings/:id', async (c) => {
+    const secret = /^Pairing (.+)$/.exec(c.req.header('authorization') ?? '')?.[1]
+    if (secret === undefined) return refuse(c, 'Unauthenticated', 'The pairing secret is missing.')
+    const cancelled = await pairing.cancel(c.req.param('id'), secret)
+    if (!cancelled.ok) return refuse(c, 'StorageUnavailable')
+    if (!cancelled.value) return refuse(c, 'UnknownPairing')
+    return c.body(null, 204)
+  })
+
   app.post('/pairings/approve', async (c) => {
     const owner = await manager(c, 'Sign in to approve a machine.')
     if (typeof owner !== 'string') return owner
