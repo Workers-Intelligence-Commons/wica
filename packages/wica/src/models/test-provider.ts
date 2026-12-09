@@ -15,7 +15,10 @@ import {
 import type { ModelView } from '@workers-intelligence-commons/wica-client/api'
 import { TEST_PROVIDER } from './port.ts'
 
-/** The Test models: `replies` writes text, `tools` calls a tool, `questions` asks the person. */
+/**
+ * The Test models: `replies` writes text, `tools` calls a tool, the one a message names as
+ * `{ "tool", "input" }` when it can, and `questions` asks the person.
+ */
 export const TEST_MODELS = ['replies', 'tools', 'questions'] as const
 export type TestModel = (typeof TEST_MODELS)[number]
 
@@ -87,9 +90,39 @@ function sampleInput(tool: PresentedTool): Record<string, unknown> {
   )
 }
 
-/** The call `tools` makes: a harmless tool when there is one, through `call_tool` if needed. */
+/**
+ * The call the person's last message asks for, when the whole message is a JSON object
+ * `{ "tool": <name>, "input": <object> }`: so a person, or a test, picks the tool `tools` calls.
+ */
+function askedCall(view: readonly ViewEntry[]): { tool: string; input: unknown } | null {
+  const message = view.findLast((e) => e.kind === 'message')
+  if (message === undefined || message.kind !== 'message') return null
+  const text = message.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
+  let asked: unknown
+  try {
+    asked = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (typeof asked !== 'object' || asked === null) return null
+  const { tool, input } = asked as { tool?: unknown; input?: unknown }
+  if (typeof tool !== 'string') return null
+  return { tool, input: typeof input === 'object' && input !== null ? input : {} }
+}
+
+/**
+ * The call `tools` makes: the one the person's message asks for, otherwise a harmless tool when
+ * there is one, through `call_tool` if needed.
+ */
 function toolCall(request: ModelRequest): { tool: string; input: unknown } | null {
   const names = new Set(request.tools.map((t) => t.name))
+  const asked = askedCall(request.view)
+  if (asked !== null) {
+    if (names.has(asked.tool)) return asked
+    if (names.has(CALL_TOOL.name))
+      return { tool: CALL_TOOL.name, input: { name: asked.tool, input: asked.input } }
+    return null
+  }
   const harmless = HARMLESS.find((name) => names.has(name))
   if (harmless) return { tool: harmless, input: {} }
   if (names.has(CALL_TOOL.name)) return { tool: CALL_TOOL.name, input: { name: 'list_timers' } }
