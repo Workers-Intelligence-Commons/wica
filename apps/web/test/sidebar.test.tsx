@@ -36,6 +36,19 @@ test('an agent of the list shows its own crab before its name, hidden from scree
   expect(html.indexOf('wica-crab')).toBeLessThan(html.indexOf('>Rosa<'))
 })
 
+test('the current row draws its crab on its own scrap, so its ochre stays seen on the ochre strip', () => {
+  const html = renderToStaticMarkup(
+    <WicamaradeRow
+      agent={{ id: 'agt_3c6ef362', name: 'Rosa', stopped: false }}
+      current
+      depth={0}
+    />,
+  )
+  const svg = /<svg[^>]*class="wica-crab"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? ''
+  expect(points(svg)).toEqual(points(crab('agt_3c6ef362', { size: 28, scrap: true })))
+  expect(svg).toMatch(/^<svg[^>]*><polygon fill="var\(--paper\)"/u)
+})
+
 test('two agents show different crabs', () => {
   expect(points(itemOf('agt_3c6ef362'))).not.toEqual(points(itemOf('agt_daa66d13')))
 })

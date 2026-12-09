@@ -8,7 +8,7 @@
 import { Crab } from '@workers-intelligence-commons/wica-crab'
 import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ToastSlot } from '../notices.tsx'
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { useLayout } from '../ui/useLayout.ts'
@@ -39,9 +39,11 @@ export const openingView = (views: readonly DockView[], last: string | null): st
 
 export function Room(props: {
   readonly title: string
-  /** The Wicamarade whose crab stands on the wall; `null` for a quick question. */
+  /** The Wicamarade whose crab stands on the wall; `null` for a quick question or Settings. */
   readonly crab: string | null
-  /** A line under the name: who started a Wichild, or what the Wicamarade does now. */
+  /** The icon on the wall of a room without a crab; a quick question's by default. */
+  readonly icon?: IconName
+  /** A line under the name, such as who started a Wichild. */
   readonly about?: ReactNode
   /** The actions on the room itself, as icons. */
   readonly actions?: ReactNode
@@ -49,16 +51,34 @@ export function Room(props: {
   readonly children: ReactNode
 }) {
   const layout = useLayout()
+  const phone = layout === 'phone'
   // Every room opens with its dock closed.
   const [open, setOpen] = useState<string | null>(null)
+  const room = useRef<unknown>(null)
   const choose = (id: string | null) => {
     if (id !== null) keepView(id)
     setOpen(id)
   }
+  // On a phone the open view covers the screen: Escape closes it, and the focus goes back to the
+  // button that opened it.
+  useEffect(() => {
+    if (!phone || open === null) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setOpen(null)
+      const element = room.current as HTMLElement | null
+      element?.querySelector<HTMLElement>('[data-back-room]')?.focus()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [phone, open])
   const view = props.views.find((v) => v.id === open) ?? null
   const ink = props.crab === null ? 'ink' : inkOf(props.crab)
   return (
-    <WebView style={classes(`wica-room wica-room-${layout}${view ? ' wica-room-docked' : ''}`)}>
+    <WebView
+      ref={room as never}
+      style={classes(`wica-room wica-room-${layout}${view ? ' wica-room-docked' : ''}`)}
+    >
       <WebView style={classes('wica-room-main wica-opening')}>
         <WebView role="banner" style={classes(`wica-wall wica-wall-${ink}`)}>
           <IconLink
@@ -72,9 +92,9 @@ export function Room(props: {
           />
           <WebView style={classes('wica-wall-crab')}>
             {props.crab === null ? (
-              <Icon name="chat-circle-dots" size={24} />
+              <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
             ) : (
-              <Crab seed={props.crab} size={layout === 'phone' ? 48 : 88} />
+              <Crab seed={props.crab} size={phone ? 48 : 88} />
             )}
           </WebView>
           <WebView style={classes('wica-wall-text')}>
@@ -91,8 +111,10 @@ export function Room(props: {
             </WebView>
             <WebView style={classes('wica-wall-actions')}>
               {props.actions}
-              {props.views.length === 0 ? null : (
+              {/* From a tablet up, the dock's tabs stay on the edge and open it themselves. */}
+              {props.views.length === 0 || !phone ? null : (
                 <IconButton
+                  backRoom
                   icon="sidebar-simple"
                   label={view ? 'Close the back room' : 'Open the back room'}
                   tip="down"
@@ -110,6 +132,28 @@ export function Room(props: {
   )
 }
 
+/**
+ * The tab the focus moves to from tab `at` of `count` for `key`: the arrows move to the next or
+ * previous one, wrapping, Home and End to the first and last; `null` for any other key.
+ */
+export function nextTab(key: string, at: number, count: number): number | null {
+  if (count === 0 || at < 0) return null
+  switch (key) {
+    case 'ArrowDown':
+    case 'ArrowRight':
+      return (at + 1) % count
+    case 'ArrowUp':
+    case 'ArrowLeft':
+      return (at - 1 + count) % count
+    case 'Home':
+      return 0
+    case 'End':
+      return count - 1
+    default:
+      return null
+  }
+}
+
 /** The dock: the open view beside its tabs, or over the room when the screen is narrower. */
 function Dock(props: {
   readonly views: readonly DockView[]
@@ -124,7 +168,12 @@ function Dock(props: {
       style={classes(`wica-dock${open ? ' wica-dock-open' : ''}`)}
     >
       {open === null ? null : (
-        <WebView role="tabpanel" aria-label={open.label} style={classes('wica-dock-view')}>
+        <WebView
+          role="tabpanel"
+          nativeID={`dock-${open.id}`}
+          aria-label={open.label}
+          style={classes('wica-dock-view')}
+        >
           <WebView style={classes('wica-dock-head')}>
             <WebText role="heading" aria-level={2} style={classes('wica-dock-title')}>
               {open.label}
@@ -139,10 +188,23 @@ function Dock(props: {
         aria-orientation="vertical"
         aria-label="Views"
         style={classes('wica-dock-tabs')}
+        onKeyDown={(event) => {
+          const key = (event as unknown as { key: string }).key
+          const target = (event as unknown as { target: HTMLElement }).target
+          const tabs = [
+            ...(target.closest('[role="tablist"]')?.querySelectorAll<HTMLElement>('[role="tab"]') ??
+              []),
+          ]
+          const to = nextTab(key, tabs.indexOf(target), tabs.length)
+          if (to === null) return
+          ;(event as unknown as { preventDefault(): void }).preventDefault()
+          tabs[to]?.focus()
+        }}
       >
         {props.views.map((v) => (
           <IconButton
             key={v.id}
+            controls={v.id === open?.id ? `dock-${v.id}` : undefined}
             role="tab"
             icon={v.icon}
             label={v.label}

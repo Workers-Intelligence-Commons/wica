@@ -317,3 +317,25 @@ describe('administration', () => {
     ).toBe(403)
   })
 })
+
+describe("a person's own spending", () => {
+  test('is theirs to read, for their own work or an organization they belong to', async () => {
+    const { orgs } = wica.ports
+    await orgs.createOrganization({ id: 'globex', name: 'Globex', createdAt: new Date() })
+    await orgs.setMember('globex', { personId: 'local', role: 'member' })
+    await orgs.createOrganization({ id: 'umbrella', name: 'Umbrella', createdAt: new Date() })
+    const own = await asPerson('/api/me/spending')
+    expect(own.status).toBe(200)
+    const view = (await own.json()) as { since: string; spent: number; limit: number | null }
+    expect(view.spent).toBe(0)
+    expect(view.limit).toBeNull()
+    expect(new Date(view.since).getUTCDate()).toBe(1)
+    expect((await asPerson('/api/me/spending?organization=globex')).status).toBe(200)
+    // Not an organization the person is in.
+    expect((await asPerson('/api/me/spending?organization=umbrella')).status).toBe(404)
+    // A guest has no spending of a person.
+    const guest = await newGuest()
+    expect((await guest('/api/me/spending')).status).toBe(403)
+    expect((await fetch(`${wica.url}/api/me/spending`)).status).toBe(401)
+  })
+})

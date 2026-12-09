@@ -11,17 +11,17 @@ import {
   useAgents,
   useConversations,
   useModels,
-  useSession,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
 import { Pressable } from 'react-native'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { AskUser, Approval, ServerQuestionSheet } from '../conversation/Question.tsx'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
-import { ToastSlot } from '../notices.tsx'
+import { ToastSlot, useNotice } from '../notices.tsx'
+import { describe } from '../failures.ts'
 import { useStartConversation } from '../screens/ConversationScreen.tsx'
 import { NewAgent } from '../screens/NewAgent.tsx'
 import { inOrganization } from '../shell/organization.tsx'
@@ -65,6 +65,10 @@ export function waitingOf(
   return [...requests, ...results]
 }
 
+/** The doors of the row: the Wicamarade already in front, as the focal door, is not there twice. */
+export const doorsOf = (agents: readonly AgentRow[], focal: Waiting | undefined) =>
+  agents.filter((a) => a.id !== focal?.agent.id)
+
 const excerpt = (text: string) =>
   text.length <= EXCERPT ? text : `${text.slice(0, EXCERPT).trimEnd()}…`
 
@@ -72,10 +76,7 @@ export function Hall(props: { readonly organizationId: string | null }) {
   const { agents, children } = useAgents()
   const { conversations } = useConversations()
   const states = useRoomStates()
-  const session = useSession()
-  const personId =
-    session.state === 'ready' && session.session.kind === 'person' ? session.session.personId : ''
-  const cost = useMonthCost(personId, props.organizationId)
+  const cost = useMonthCost(props.organizationId)
   const [creating, setCreating] = useState(false)
   const all = [...agents, ...[...children.values()].flat()]
   // What waits comes from every organization: it needs the person wherever it is.
@@ -99,7 +100,7 @@ export function Hall(props: { readonly organizationId: string | null }) {
       {focal === undefined ? (
         <QuickQuestion organizationId={props.organizationId} />
       ) : (
-        <FocalWaiting waiting={focal} />
+        <FocalWaiting waiting={focal} state={states.get(focal.agent.id)} />
       )}
       {others.length === 0 ? null : (
         <WebView style={classes('wica-hall-others')}>
@@ -116,7 +117,7 @@ export function Hall(props: { readonly organizationId: string | null }) {
         Your Wicamarades
       </WebText>
       <WebView role="list" style={classes('wica-doors')}>
-        {here.map((agent) => (
+        {doorsOf(here, focal).map((agent) => (
           <Door key={agent.id} agent={agent} state={states.get(agent.id)} />
         ))}
         <WebView role="listitem">
@@ -219,6 +220,12 @@ function RequestSheet(props: { readonly agent: AgentRow; readonly request: Reque
   const decide = useAction(client.decide)
   const answer = useAction(client.answer)
   const answerTool = useAction(client.answerTool)
+  const notice = useNotice()
+  const failure = decide.failure ?? answer.failure ?? answerTool.failure
+  // An answer that did not reach Wica says so; the sheet stays, to answer again.
+  useEffect(() => {
+    if (failure) notice({ text: describe(failure), warn: true })
+  }, [failure, notice])
   const { agent, request } = props
   const from = `${agent.name} asks you`
   switch (request.type) {
@@ -251,9 +258,11 @@ function RequestSheet(props: { readonly agent: AgentRow; readonly request: Reque
 }
 
 /** The first thing that waits: the Wicamarade's door, big, with its request or its reply beside it. */
-function FocalWaiting(props: { readonly waiting: Waiting }) {
+function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomState | undefined }) {
   const { waiting } = props
   const { agent } = waiting
+  // The crab moves only to say something true: here, that its Wicamarade works.
+  const working = props.state?.presence === 'working'
   return (
     <WebView style={classes('wica-focal-door')}>
       <Link
@@ -264,7 +273,7 @@ function FocalWaiting(props: { readonly waiting: Waiting }) {
         <WebText style={classes('wica-door-plate')} aria-hidden>
           {agent.name}
         </WebText>
-        <WebView style={classes('wica-door-crab wica-working')}>
+        <WebView style={classes(working ? 'wica-door-crab wica-working' : 'wica-door-crab')}>
           <Crab seed={agent.id} size={96} />
         </WebView>
         <WebText style={classes('wica-door-doing')} aria-hidden>
@@ -338,7 +347,7 @@ function QuickQuestion(props: { readonly organizationId: string | null }) {
   const start = useStartConversation(props.organizationId)
   return (
     <WebView style={classes('wica-focal wica-hall-ask')}>
-      <WebText style={classes('wica-tape')}>Nothing waits for you</WebText>
+      <WebText style={classes('wica-hall-calm')}>Nothing waits for you.</WebText>
       <MessageComposer
         label="A quick question"
         placeholder="Ask a quick question"

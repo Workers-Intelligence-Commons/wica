@@ -12,7 +12,12 @@ const src = fileURLToPath(new URL('../src', import.meta.url))
 
 /** The words that never reach the person outside Settings. */
 const FORBIDDEN =
-  /\b(agents?|sub-agents?|harness|journals?|sessions?|tokens?|environments?|MCP|tool calls?)\b/iu
+  /\b(agents?|sub-agents?|harness|journals?|sessions?|tokens?|environments?|MCP|tool calls?|connectors?)\b/iu
+
+/** A Connector keeps its name only in Settings: a sentence that sends the person there names it. */
+const SENDS_TO_SETTINGS = /\bSettings\b/u
+const allowed = (text: string) =>
+  SENDS_TO_SETTINGS.test(text) ? text.replace(/\bConnectors?\b/gu, '') : text
 
 /** Settings name the technical things the person deals with there, under their own names. */
 const SETTINGS = [/^settings\//u, /^screens\/Settings\.tsx$/u]
@@ -23,7 +28,7 @@ export function forbiddenWords(path: string, source: string): string[] {
   const found: string[] = []
   const check = (node: ts.Node, text: string) => {
     if (!/\s/u.test(text) && !ts.isJsxText(node)) return
-    if (!FORBIDDEN.test(text)) return
+    if (!FORBIDDEN.test(allowed(text))) return
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file))
     found.push(`${path}:${line + 1} ${text.trim()}`)
   }
@@ -42,11 +47,12 @@ export function forbiddenWords(path: string, source: string): string[] {
 
 test('the check finds a forbidden word in a sentence, and lets code names through', () => {
   const source =
-    "const a = { page: 'agent' }; const b = 'Make an agent'; const c = <P>Your tokens</P>; const d = `Ask ${x} its token`"
+    "const a = { page: 'agent' }; const b = 'Make an agent'; const c = <P>Your tokens</P>; const d = `Ask ${x} its token`; const e = 'Connectors it uses'; const f = 'Add one in Settings, under Connectors'"
   expect(forbiddenWords('sample.tsx', source)).toEqual([
     'sample.tsx:1 Make an agent',
     'sample.tsx:1 Your tokens',
     'sample.tsx:1 Ask  its token',
+    'sample.tsx:1 Connectors it uses',
   ])
 })
 

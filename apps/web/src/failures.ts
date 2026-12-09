@@ -39,16 +39,16 @@ export function describe(failure: ClientFailure): string {
     case 'DailyLimitReached':
       return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
     case 'UnknownConnector':
-      return 'This Connector does not exist, or you may not see it.'
+      return 'This tool does not exist, or you may not see it.'
     case 'UnknownAccount':
-      return 'This account is not on this Connector any more.'
+      return 'This account is not on this tool any more.'
     case 'LastAccount':
-      return 'A Connector keeps one account at least. Remove the Connector instead.'
+      return 'A tool keeps one account at least. Remove the tool instead.'
     case 'UnknownCatalogEntry':
       return 'Wica does not know this service.'
     case 'NameTaken':
       return failure.reason === undefined
-        ? 'A Connector with this name exists already. Choose another name.'
+        ? 'A tool with this name exists already. Choose another name.'
         : `This name is taken: ${failure.reason} Choose another one.`
     case 'UnknownSkill':
       return 'This skill does not exist, or you may not see it.'

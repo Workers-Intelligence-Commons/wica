@@ -3,7 +3,6 @@
 // search across every room, the month's cost, Settings, and the person's menu. On a phone it is
 // the top bar, where the organizations fold into one button.
 
-import { Choice } from '../ui/kit.tsx'
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { Popover } from '../ui/Popover.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -12,10 +11,9 @@ import { navigate, type Route } from '../navigation.ts'
 import { CostMeter, useMonthCost } from '../rooms/Cost.tsx'
 import { useRoomStates, waitingCount } from '../rooms/watch.tsx'
 import { Pressable } from 'react-native'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { initialsOf } from './organization.tsx'
 import { SearchDialog } from './Search.tsx'
-import { type ThemeChoice, useTheme } from './theme.ts'
 
 export type Organization = { readonly id: string | null; readonly name: string }
 
@@ -52,16 +50,17 @@ function OrganizationButton(props: {
 export function Rail(props: {
   readonly route: Route
   readonly layout: Layout
-  readonly personId: string
   readonly name: string
   readonly organizations: readonly Organization[]
   readonly organizationId: string | null
   readonly onOrganization: (id: string | null) => void
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
+  /** On a phone, opens the list of the organization's rooms; `null` elsewhere. */
+  readonly onRooms?: (() => void) | null
 }) {
   const waiting = waitingCount(useRoomStates())
-  const cost = useMonthCost(props.personId, props.organizationId)
+  const cost = useMonthCost(props.organizationId)
   const [searching, setSearching] = useState(false)
   const phone = props.layout === 'phone'
   const current = props.organizations.find((o) => o.id === props.organizationId) ?? JUST_ME
@@ -70,8 +69,18 @@ export function Rail(props: {
     navigate({ page: 'home' })
   }
   const home = props.route.page === 'home'
+  const rail = useRef<unknown>(null)
+  useTipsOnScreen(rail)
   return (
-    <WebView role="navigation" aria-label="Everywhere" style={classes('wica-rail')}>
+    <WebView
+      ref={rail as never}
+      role="navigation"
+      aria-label="Everywhere"
+      style={classes('wica-rail')}
+    >
+      {props.onRooms ? (
+        <IconButton icon="list" tip="down" label="Your rooms" onPress={props.onRooms} />
+      ) : null}
       <WebView style={classes('wica-rail-home')}>
         <IconLink
           icon="house"
@@ -163,19 +172,37 @@ export function Rail(props: {
   )
 }
 
-const THEMES: readonly { readonly value: ThemeChoice; readonly label: string }[] = [
-  { value: 'system', label: 'As the system' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
+/**
+ * The rail scrolls when it is taller than the window, so it clips what sticks out of it: the
+ * tooltips on its right are placed on the screen instead, from their button's place, which the
+ * button gives them in `--tip-x` and `--tip-y` when it is hovered or focused.
+ */
+function useTipsOnScreen(rail: { readonly current: unknown }) {
+  useEffect(() => {
+    const element = rail.current as HTMLElement | null
+    if (!element) return
+    const place = (event: Event) => {
+      const button = (event.target as Element | null)?.closest<HTMLElement>('.wica-tip-right')
+      if (!button || !element.contains(button)) return
+      const box = button.getBoundingClientRect()
+      button.style.setProperty('--tip-x', `${box.right + 6}px`)
+      button.style.setProperty('--tip-y', `${box.top + box.height / 2}px`)
+    }
+    element.addEventListener('pointerover', place)
+    element.addEventListener('focusin', place)
+    return () => {
+      element.removeEventListener('pointerover', place)
+      element.removeEventListener('focusin', place)
+    }
+  }, [rail])
+}
 
-/** The person's menu: their profile, the theme, the trash, and signing out. */
+/** The person's menu: their profile, the trash, and signing out. */
 function PersonMenu(props: {
   readonly name: string
   readonly phone: boolean
   readonly onSignOut: (() => void) | null
 }) {
-  const [theme, setTheme] = useTheme()
   const initial = [...props.name.trim()][0]?.toLocaleUpperCase() ?? '?'
   return (
     <Popover
@@ -184,7 +211,7 @@ function PersonMenu(props: {
       trigger={(open, toggle) => (
         <Pressable
           role="button"
-          aria-label={`${props.name}: profile, theme, trash and sign out`}
+          aria-label={`${props.name}: profile, trash and sign out`}
           aria-expanded={open}
           onPress={toggle}
           style={classes(`wica-me wic-focus wica-tip-${props.phone ? 'down' : 'right'}`)}
@@ -208,12 +235,6 @@ function PersonMenu(props: {
           <MenuLink to={{ page: 'trash' }} onGo={close}>
             Trash
           </MenuLink>
-          <Choice
-            label="Theme"
-            options={THEMES}
-            value={theme}
-            onChange={(value) => setTheme(value)}
-          />
           {props.onSignOut === null ? null : (
             <Pressable
               role="button"

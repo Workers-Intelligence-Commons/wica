@@ -3,16 +3,12 @@
 // of the month, the layout of a width and the time a toast stays.
 
 import { describe, expect, test } from 'bun:test'
-import type {
-  InstanceLimitsView,
-  Item,
-  OrganizationLimitsView,
-} from '@workers-intelligence-commons/wica-client'
+import type { Item } from '@workers-intelligence-commons/wica-client'
 import { toolDoing, toolKind, toolLabel } from '../src/conversation/tool-label.ts'
-import { groupTip, shownEntries } from '../src/conversation/turns.ts'
+import { groupTip, runningReasoning, shownEntries } from '../src/conversation/turns.ts'
 import { conversationView, type Entry } from '../src/conversation/view.ts'
 import { conversationMarkdown, markdownFileName, stepsOf } from '../src/rooms/backroom.ts'
-import { costSentence, monthCost, share } from '../src/rooms/cost.ts'
+import { costSentence, share } from '../src/rooms/cost.ts'
 import { presenceOf } from '../src/rooms/presence.ts'
 import { unreadOf } from '../src/rooms/unread.ts'
 import { roomStateOf, waitingCount } from '../src/rooms/watch.tsx'
@@ -94,6 +90,20 @@ describe('a finished reply', () => {
     const shown = shownEntries(working.entries, working.working)
     expect(shown.every((s) => s.kind === 'entry' && s.footer === null)).toBe(true)
     expect(shown.map((s) => (s.kind === 'entry' ? s.entry.type : 'footer'))).toEqual(['person'])
+  })
+
+  test('keeps the reasoning of the work going on behind the live line, and only that', () => {
+    const earlier = [
+      message('Hello'),
+      item({ kind: 'reasoning', text: 'A greeting.' }),
+      text('Hello!'),
+    ]
+    const working = conversationView([...earlier, ...items.slice(0, 5)], none)
+    expect(runningReasoning(working.entries, working.working)).toEqual([
+      'It is likely in my notes.',
+    ])
+    const done = conversationView(items, none)
+    expect(runningReasoning(done.entries, done.working)).toEqual([])
   })
 
   test('steps back once the person writes again', () => {
@@ -195,29 +205,8 @@ describe('the dock', () => {
 })
 
 describe('the cost of the month', () => {
-  const instance: InstanceLimitsView = {
-    since: '2026-12-01T00:00:00.000Z',
-    instance: { cap: null, limit: null, spent: 30 },
-    people: [{ personId: 'ada', name: 'Ada', cap: null, limit: 40, spent: 18.4 }],
-  }
-  const organization: OrganizationLimitsView = {
-    since: '2026-12-01T00:00:00.000Z',
-    organization: { cap: null, limit: null, spent: 5 },
-    members: [{ personId: 'bo', name: 'Bo', cap: null, limit: null, spent: 2 }],
-  }
-
-  test("is the person's own line, from the instance's limits or an organization's", () => {
-    expect(monthCost('ada', instance, [organization])).toEqual({
-      spent: 18.4,
-      limit: 40,
-      since: instance.since,
-    })
-    expect(monthCost('bo', null, [organization])?.spent).toBe(2)
-    expect(monthCost('cy', instance, [organization])).toBeNull()
-  })
-
   test('says the month, the amount and the limit', () => {
-    const cost = monthCost('ada', instance, [])!
+    const cost = { since: '2026-12-01T00:00:00.000Z', spent: 18.4, limit: 40 }
     expect(costSentence(cost)).toBe('December: $18.40 of your $40.00 limit')
     expect(share(cost)).toBeCloseTo(0.46)
     expect(share({ ...cost, limit: null })).toBeNull()

@@ -8,7 +8,7 @@ import type {
 } from '@workers-intelligence-commons/wica-client'
 import type { Resource } from '@workers-intelligence-commons/wica-react'
 import { Composer, Picker } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Popover } from '../ui/Popover.tsx'
 import { classes, WebView } from '../ui/web.ts'
@@ -119,17 +119,56 @@ function ModelChoice(props: { readonly models: ModelsView | null; readonly choic
         />
       )}
     >
-      {() => (
-        <WebView style={classes('wica-model-choice')}>
-          <ModelPicker models={props.models} choice={props.choice} />
-          <ReasoningPicker models={props.models} choice={props.choice} />
-        </WebView>
-      )}
+      {() => <ModelMenus models={props.models} choice={props.choice} />}
     </Popover>
   )
 }
 
-function ModelPicker(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
+/** The space a list keeps from the window's edge. */
+const EDGE = 16
+
+/**
+ * Where the lists of models and levels open: toward the larger space, above or below their
+ * button, and no taller than that space, so that every option stays inside the window.
+ */
+export function listRoom(
+  box: { readonly top: number; readonly bottom: number },
+  windowHeight: number,
+): { readonly placement: 'above' | 'below'; readonly height: number } {
+  const above = box.top - EDGE
+  const below = windowHeight - box.bottom - EDGE
+  return above >= below
+    ? { placement: 'above', height: Math.max(0, above) }
+    : { placement: 'below', height: Math.max(0, below) }
+}
+
+function ModelMenus(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
+  const box = useRef<unknown>(null)
+  const [room, setRoom] = useState<ReturnType<typeof listRoom>>({
+    placement: 'above',
+    height: 420,
+  })
+  // Once the sheet is in its place on the screen, which its own layout sets first.
+  useEffect(() => {
+    const element = box.current as HTMLElement | null
+    if (!element) return
+    const measured = listRoom(element.getBoundingClientRect(), innerHeight)
+    setRoom(measured)
+    element.style.setProperty('--wica-list-room', `${measured.height}px`)
+  }, [])
+  return (
+    <WebView ref={box as never} style={classes('wica-model-choice')}>
+      <ModelPicker models={props.models} choice={props.choice} placement={room.placement} />
+      <ReasoningPicker models={props.models} choice={props.choice} placement={room.placement} />
+    </WebView>
+  )
+}
+
+function ModelPicker(props: {
+  readonly models: ModelsView | null
+  readonly choice: ChoiceState
+  readonly placement: 'above' | 'below'
+}) {
   const { models, choice } = props
   const shown = models ? (choice.model ?? modelOf(models, null)?.id ?? models.default) : null
   const options = models ? modelOptions(models, shown) : []
@@ -139,7 +178,7 @@ function ModelPicker(props: { readonly models: ModelsView | null; readonly choic
   return (
     <Picker
       label="Model"
-      placement="above"
+      placement={props.placement}
       placeholder="Loading the models"
       options={options}
       value={shown}
@@ -160,6 +199,7 @@ function ModelPicker(props: { readonly models: ModelsView | null; readonly choic
 function ReasoningPicker(props: {
   readonly models: ModelsView | null
   readonly choice: ChoiceState
+  readonly placement: 'above' | 'below'
 }) {
   const { choice } = props
   const levels = levelsOf(props.models, choice.model)
@@ -171,7 +211,7 @@ function ReasoningPicker(props: {
   return (
     <Picker
       label="Reasoning"
-      placement="above"
+      placement={props.placement}
       options={options}
       value={choice.reasoning ?? ''}
       onChange={(value) => choice.setReasoning(value === '' ? null : (value as ReasoningLevel))}

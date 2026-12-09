@@ -146,6 +146,17 @@
   top: 50%;
   transform: translateY(-50%);
 }
+/* The rail clips what sticks out of it, so its tooltips are placed on the screen (shell/Rail.tsx). */
+#root .wica-rail .wica-tip-right > .wica-tip {
+  position: fixed;
+  left: var(--tip-x, 80px);
+  top: var(--tip-y, 0);
+  z-index: 60;
+}
+/* A lifted button would hold its fixed tooltip, so the rail's buttons do not lift. */
+#root .wica-rail .wica-ib:hover {
+  transform: none;
+}
 /* An expanded button already shows what its tooltip names. */
 #root .wica-ib[aria-expanded='true'] > .wica-tip {
   display: none;
@@ -157,8 +168,11 @@
   display: flex;
   align-items: center;
 }
+/* Placed on the screen from its button's place (ui/Popover.tsx), so nothing around it clips it. */
 #root .wica-pop {
-  position: absolute;
+  position: fixed;
+  top: 0;
+  left: 0;
   z-index: 50;
   min-width: 220px;
   max-width: min(360px, calc(100vw - 24px));
@@ -166,22 +180,6 @@
   background: var(--paper-raised);
   border: 2px solid var(--ink);
   animation: wic-paste var(--motion-paste) var(--ease-paste) both;
-}
-#root .wica-pop-right {
-  left: calc(100% + 8px);
-  bottom: 0;
-}
-#root .wica-pop-above {
-  bottom: calc(100% + 8px);
-  left: 0;
-}
-#root .wica-pop-below {
-  top: calc(100% + 8px);
-  left: 0;
-}
-#root .wica-pop-below-end {
-  top: calc(100% + 8px);
-  right: 0;
 }
 #root .wica-menu {
   display: flex;
@@ -197,7 +195,10 @@
 }
 #root .wica-menu-item {
   display: flex;
+  flex-direction: row;
   align-items: center;
+  justify-content: flex-start;
+  text-align: left;
   min-height: 44px;
   padding: 0 var(--space-2);
   cursor: pointer;
@@ -206,6 +207,10 @@
   font-size: 15px;
   line-height: 20px;
   color: var(--ink);
+}
+#root .wica-menu-item > * {
+  font: inherit;
+  color: inherit;
 }
 #root .wica-menu-item:hover {
   text-decoration: underline;
@@ -220,6 +225,10 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+/* A list of models fits the space on the side it opens to (composer/MessageComposer.tsx). */
+#root .wica-model-choice .wic-picker-panel {
+  max-height: min(420px, 60dvh, var(--wica-list-room, 420px));
+}
 
 /* ---------- The rail: everything global. A column on the left, the top bar on a phone. */
 #root .wica-rail {
@@ -232,6 +241,9 @@
   border-right: 1px solid var(--line);
   overflow-y: auto;
   overflow-x: hidden;
+  /* Every view of React Native for Web starts a layer of its own: the rail's sheets and tooltips
+     lie over the sidebar beside it. */
+  z-index: 30;
 }
 #root .wica-rail-home {
   position: relative;
@@ -612,6 +624,34 @@
   }
 }
 
+/* ---------- The house crab, holding its text up on its card in an empty room. */
+#root .wica-house {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
+  padding: var(--space-6) 0;
+}
+#root .wica-house-drawing {
+  position: relative;
+  flex: none;
+}
+#root .wica-house-card {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2);
+  box-sizing: border-box;
+}
+#root .wica-house-text {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 17px;
+  text-align: center;
+  color: var(--ink);
+}
+
 /* ---------- Toasts: in the slot of the wall, one at a time, never over anything. */
 #root .wica-toast {
   display: flex;
@@ -619,7 +659,7 @@
   align-items: center;
   gap: var(--space-2);
   max-width: 420px;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 0 0 var(--space-3);
   background: var(--ink);
   color: var(--paper);
@@ -648,7 +688,7 @@
 #root .wica-toast-action {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 var(--space-2);
   cursor: pointer;
   text-decoration: underline;
@@ -662,8 +702,8 @@
 }
 #root .wica-toast-close {
   color: inherit;
-  height: 40px;
-  min-width: 40px;
+  height: 44px;
+  min-width: 44px;
 }
 #root .wica-toast .wica-tip {
   display: none !important;
@@ -674,6 +714,8 @@
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  /* One row the height of the room, so the dock and the composer reach its foot. */
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -1024,6 +1066,12 @@
   background: transparent;
   outline: 1px solid var(--line);
 }
+#root .wica-live-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 72ch;
+}
 #root .wica-live {
   display: flex;
   flex-direction: row;
@@ -1131,14 +1179,14 @@
 #root .wica-hall-slot {
   display: flex;
   justify-content: flex-end;
-  min-height: 40px;
+  min-height: 44px;
 }
 #root .wica-tape {
   align-self: flex-start;
   display: inline-flex;
   padding: 1px var(--space-3);
-  background: var(--red);
-  color: var(--on-red);
+  background: var(--ochre);
+  color: var(--on-ochre);
   font-family: var(--font-gothic);
   font-weight: 700;
   font-size: 15px;
@@ -1161,9 +1209,13 @@
 #root .wica-focal-door .wica-focal {
   margin: 0 0 var(--space-8) calc(-1 * var(--space-6));
 }
-#root .wica-focal .wic-question-label {
-  background: var(--red);
-  color: var(--on-red);
+/* A calm hall says so quietly: nothing there asks for the eye. */
+#root .wica-hall-calm {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink-muted);
 }
 #root .wica-focal .wic-question-text {
   font-size: 24px;
@@ -1350,8 +1402,10 @@
     min-width: 0;
     max-width: 100%;
   }
+  /* A toast of two lines fits in the slot, so the request under it never moves. */
   #root .wica-hall-slot {
     width: 100%;
+    min-height: 62px;
   }
   #root .wica-hall-slot .wica-toast {
     max-width: none;
@@ -1419,4 +1473,10 @@
   #root .wica-door {
     transition: none;
   }
+}
+
+/* Under a reply, a tooltip starts at its icon, so the first icons' never leave the column. */
+#root .wica-footer .wica-tip-up > .wica-tip {
+  left: 0;
+  transform: none;
 }

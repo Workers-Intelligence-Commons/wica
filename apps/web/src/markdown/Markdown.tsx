@@ -96,8 +96,20 @@ const rehypePlugins: StreamdownProps['rehypePlugins'] = [
  */
 type Props<Tag extends keyof JSX.IntrinsicElements> = Omit<ComponentProps<Tag>, 'ref'> & ExtraProps
 
+/**
+ * The fragments of a reply's footnotes, which lead from a note's number to the note and back: the
+ * sanitizer gives every name of the reply this start, so they never reach Wica's own names.
+ */
+const FOOTNOTE = /^#user-content-fn(?:ref)?-[\w-]+$/u
+
 /** A link of a reply, which opens in a new tab; one to an address it may not open stays text. */
-function Link({ href, children }: Props<'a'>) {
+function Link({ href, id, children }: Props<'a'>) {
+  if (href !== undefined && FOOTNOTE.test(href))
+    return (
+      <WebText href={href} {...(id === undefined ? {} : { nativeID: id })} style={styles.link}>
+        {children}
+      </WebText>
+    )
   const safe = href === undefined ? null : safeHref(href)
   if (safe === null) return <>{children}</>
   return (

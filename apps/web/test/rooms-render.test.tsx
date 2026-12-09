@@ -23,7 +23,11 @@ const { PresenceDot } = await import('../src/rooms/Avatar.tsx')
 const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
-const { waitingOf } = await import('../src/rooms/Hall.tsx')
+const { waitingOf, doorsOf } = await import('../src/rooms/Hall.tsx')
+const { LiveLine } = await import('../src/conversation/Conversation.tsx')
+const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
+const { withRooms } = await import('../src/screens/Shell.tsx')
+const { Text } = await import('react-native')
 
 const html = renderToStaticMarkup
 
@@ -72,7 +76,7 @@ describe('a room', () => {
   test('opens with its dock closed, its tabs on the edge, and its name on the wall', () => {
     const out = html(
       <Room title="Papers" crab="agt_3c6ef362" views={views}>
-        conversation
+        <Text>conversation</Text>
       </Room>,
     )
     expect(out).toMatch(/<h1[^>]*role="heading"/u)
@@ -109,7 +113,8 @@ describe('a toast', () => {
         onClose={() => {}}
       />,
     )
-    expect(out).toContain('role="status"')
+    // A warning is said at once to screen readers.
+    expect(out).toContain('role="alert"')
     expect(out).toContain('wica-toast-warn')
     expect(out).toContain('“Papers” is in the trash.')
     expect(out).toContain('aria-label="2 more"')
@@ -193,5 +198,62 @@ describe('the hall', () => {
       ['request', 'papers'],
       ['result', 'garden'],
     ])
+  })
+})
+
+const named = (id: string) => ({ id, name: id }) as unknown as AgentRow
+
+const line = (reasoning: readonly string[]) =>
+  html(
+    <LiveLine
+      doing="Searching your notes…"
+      reasoning={reasoning}
+      crab="agt_3c6ef362"
+      replier="Papers"
+      onStop={() => {}}
+    />,
+  )
+
+describe('the live line', () => {
+  test('keeps what the Wicamarade reasoned so far behind an icon, folded', () => {
+    const out = line(['It is likely in my notes.'])
+    expect(out).toContain('aria-label="Show how Papers thinks about it"')
+    expect(out).toContain('aria-expanded="false"')
+    expect(out).not.toContain('It is likely in my notes.')
+    expect(out).toContain('aria-label="Stop Papers"')
+  })
+
+  test('shows no icon while there is no reasoning', () => {
+    expect(line([])).not.toContain('thinks about it')
+  })
+})
+
+describe('the house crab', () => {
+  test('holds its text up on its card, and says nothing itself', () => {
+    const out = html(<HouseCrab>Nothing yet. Write the first message below.</HouseCrab>)
+    expect(out).toContain('class="wica-crab"')
+    expect(out).toMatch(
+      /wica-house-card[^>]*>[\s\S]*Nothing yet\. Write the first message below\./u,
+    )
+    expect(out).not.toContain('role="img"')
+  })
+})
+
+describe('the hall', () => {
+  test('shows the Wicamarade in front only once, as its big door', () => {
+    const agents = [named('a'), named('b')]
+    const focal = { kind: 'result', agent: agents[1]!, unread: 1, text: 'Done.' } as const
+    expect(doorsOf(agents, focal).map((a) => a.id)).toEqual(['a'])
+    expect(doorsOf(agents, undefined).map((a) => a.id)).toEqual(['a', 'b'])
+  })
+
+  test('has the list of rooms beside it, as every room has, but not Settings or the trash', () => {
+    expect(withRooms({ page: 'home' })).toBe(true)
+    expect(withRooms({ page: 'agent', agentId: 'a' })).toBe(true)
+    expect(withRooms({ page: 'conversation', conversationId: null })).toBe(true)
+    expect(withRooms({ page: 'trash' })).toBe(false)
+    expect(withRooms({ page: 'settings', place: { group: 'you', section: 'appearance' } })).toBe(
+      false,
+    )
   })
 })

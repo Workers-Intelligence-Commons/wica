@@ -1,7 +1,8 @@
 // How the entries of a conversation are laid out (the wica-interface skill, "The live line, and
 // tools as icons"): the calls of tools and the reasoning never show inline. Once a piece of work
 // is over, its calls gather as one icon per kind under its last reply, with a count, and its
-// reasoning behind one more icon; while it goes on, the live line alone says what happens.
+// reasoning behind one more icon; while it goes on, the live line alone says what happens, with
+// the reasoning so far behind an icon of its own.
 // Everything before the newest piece of work steps back. Pure, like the view it reads.
 
 import type { IconName } from '@workers-intelligence-commons/icons'
@@ -86,6 +87,16 @@ export function shownEntries(entries: readonly Entry[], working: boolean): Shown
       shown.push({ kind: 'footer', key: `footer:${piece[0]!.key}`, footer, past })
   })
   return shown
+}
+
+/**
+ * The reasoning of the piece of work that goes on, oldest first, which the live line keeps behind
+ * an icon until the piece ends and its reply holds it; empty when nothing goes on.
+ */
+export function runningReasoning(entries: readonly Entry[], working: boolean): string[] {
+  if (!working) return []
+  const start = entries.findLastIndex(starts)
+  return entries.slice(Math.max(0, start)).flatMap((e) => (e.type === 'reasoning' ? [e.text] : []))
 }
 
 /** The tooltip of a group of calls: what they did, the same calls counted once. */

@@ -189,6 +189,21 @@ describe('the links of a reply', () => {
   })
 })
 
+describe('footnotes', () => {
+  test('lead from the number to the note and back', () => {
+    const out = page('Note[^1].\n\n[^1]: The note.')
+    expect(out).toMatch(
+      /<sup[^>]*><a[^>]*href="#user-content-fn-1"[^>]*id="user-content-fnref-1"|<sup[^>]*><a[^>]*id="user-content-fnref-1"[^>]*href="#user-content-fn-1"/u,
+    )
+    expect(out).toContain('id="user-content-fn-1"')
+    expect(out).toMatch(/<a[^>]*href="#user-content-fnref-1"[^>]*>↩<\/a>/u)
+  })
+
+  test('take no other fragment of the page', () => {
+    expect(page('[x](#settings)')).not.toContain('href=')
+  })
+})
+
 describe('code', () => {
   test('is coloured in the design system’s inks', async () => {
     const lines = await highlight('const a = "x" // note', 'ts')

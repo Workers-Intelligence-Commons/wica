@@ -31,7 +31,7 @@ import { Consents } from './screens/Consents.tsx'
 import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Guest } from './screens/Guest.tsx'
 import { Settings } from './screens/Settings.tsx'
-import { Shell } from './screens/Shell.tsx'
+import { Shell, withRooms } from './screens/Shell.tsx'
 import { ResetPassword, SignIn } from './screens/SignIn.tsx'
 import { Trash } from './screens/Trash.tsx'
 import { Hall } from './rooms/Hall.tsx'
@@ -110,7 +110,7 @@ function Session() {
     return <Guest route={route} />
   }
 
-  const { name, personId } = session.session
+  const { name } = session.session
   const signOut = () =>
     void client
       .signOut()
@@ -122,12 +122,7 @@ function Session() {
       <OrganizationProvider>
         <RoomsProvider currentRoom={roomOf(route)}>
           <TakeGuestConversations client={client} />
-          <SignedIn
-            route={route}
-            name={name}
-            personId={personId}
-            onSignOut={singlePerson ? null : signOut}
-          />
+          <SignedIn route={route} name={name} onSignOut={singlePerson ? null : signOut} />
         </RoomsProvider>
       </OrganizationProvider>
     </Consents>
@@ -146,7 +141,6 @@ const roomOf = (route: Route): string | null =>
 function SignedIn(props: {
   readonly route: Route
   readonly name: string
-  readonly personId: string
   readonly onSignOut: (() => void) | null
 }) {
   const { route } = props
@@ -164,28 +158,26 @@ function SignedIn(props: {
   return (
     <Shell
       route={route}
-      rail={
+      rail={(openRooms) => (
         <Rail
           route={route}
+          onRooms={openRooms}
           layout={layout}
-          personId={props.personId}
           name={props.name}
           organizations={organizations}
           organizationId={organizationId}
           onOrganization={place.set}
           onSignOut={props.onSignOut}
         />
-      }
+      )}
       sidebar={
-        roomOf(route) !== null ||
-        (route.page === 'conversation' && route.conversationId === null) ? (
-          <RoomList
-            route={route}
-            organizationId={organizationId}
-            organizationName={organization.name}
-          />
-        ) : null
+        <RoomList
+          route={route}
+          organizationId={organizationId}
+          organizationName={organization.name}
+        />
       }
+      beside={withRooms(route)}
     >
       <Content
         route={route}

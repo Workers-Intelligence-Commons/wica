@@ -61,6 +61,10 @@ export function IconButton(
     /** For a tab of a tab list. */
     readonly selected?: boolean
     readonly role?: 'button' | 'tab'
+    /** The id of what the button opens, when it is on the page. */
+    readonly controls?: string | undefined
+    /** Marks the button that opens a room's back room, which gets the focus back when it closes. */
+    readonly backRoom?: boolean
   },
 ) {
   return (
@@ -69,6 +73,8 @@ export function IconButton(
       aria-label={props.label}
       {...(props.expanded === undefined ? {} : { 'aria-expanded': props.expanded })}
       {...(props.selected === undefined ? {} : { 'aria-selected': props.selected })}
+      {...(props.controls === undefined ? {} : { 'aria-controls': props.controls })}
+      {...(props.backRoom ? { dataSet: { backRoom: '' } } : {})}
       disabled={props.disabled === true}
       aria-disabled={props.disabled === true}
       onPress={props.onPress}

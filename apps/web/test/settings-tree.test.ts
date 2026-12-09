@@ -36,6 +36,7 @@ const column = (c: SettingsContext) =>
 
 const YOU = [
   'Profile',
+  'Appearance',
   'Sign-in',
   'Models',
   'Connectors',

@@ -19,6 +19,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Authenticator, AuthStores } from './auth/port.ts'
 import { adminRoutes } from './admin/routes.ts'
+import { spendingRoutes } from './admin/spending.ts'
 import type { AuthPages } from './auth/pages.ts'
 import { type AuthMode, authentication } from './auth/routes.ts'
 import type { ConsentStore } from './consent/port.ts'
@@ -213,6 +214,17 @@ export function createWica({
       people: ports.auth.people,
       sessions: ports.auth.sessions,
       ...(passwords ? { passwords } : {}),
+    }),
+  )
+  // Before `/api/me`, whose routes would answer first.
+  app.route(
+    '/api/me/spending',
+    spendingRoutes({
+      authenticator,
+      authorization,
+      orgs: ports.orgs,
+      quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
+      now,
     }),
   )
   const limit = guestDailyMessages ?? GUEST_DAILY_MESSAGES

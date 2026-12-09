@@ -6,6 +6,7 @@ import type { OrganizationSection, SettingsPlace, WicaSection, YourSection } fro
 
 export const YOUR_TITLES: Record<YourSection, string> = {
   profile: 'Profile',
+  appearance: 'Appearance',
   'sign-in': 'Sign-in',
   models: 'Models',
   connectors: 'Connectors',

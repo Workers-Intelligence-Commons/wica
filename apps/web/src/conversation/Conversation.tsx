@@ -41,13 +41,14 @@ import { OutLink } from '../Link.tsx'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
 import { useNotice } from '../notices.tsx'
+import { HouseCrab } from '../rooms/HouseCrab.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Aside, Empty, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { AskUser, Approval, type ServerAnswers, ServerQuestionSheet } from './Question.tsx'
 import { callDetails, replyCalls } from './stats.ts'
-import { type Footer, groupTip, shownEntries } from './turns.ts'
+import { type Footer, groupTip, runningReasoning, shownEntries } from './turns.ts'
 import { conversationView, type Entry } from './view.ts'
 
 /** What the person reads while the conversation is not current. */
@@ -90,6 +91,7 @@ export function Conversation(props: {
     [conversation.items, conversation.live],
   )
   const shown = useMemo(() => shownEntries(view.entries, view.working), [view])
+  const thinking = useMemo(() => runningReasoning(view.entries, view.working), [view])
   const calls = useMemo(() => replyCalls(conversation.items), [conversation.items])
 
   // Only the entries that appear while the page is open arrive pasted.
@@ -150,7 +152,7 @@ export function Conversation(props: {
       )}
       <MessageList label="Conversation">
         {view.entries.length === 0 ? (
-          <Empty>Nothing yet. Write the first message below.</Empty>
+          <HouseCrab>Nothing yet. Write the first message below.</HouseCrab>
         ) : null}
         {shown.map((item) =>
           item.kind === 'footer' ? (
@@ -204,6 +206,7 @@ export function Conversation(props: {
         {view.doing === null || props.stopped ? null : (
           <LiveLine
             doing={view.doing}
+            reasoning={thinking}
             crab={props.crab}
             replier={props.replier}
             onStop={() => void interrupt.run(id)}
@@ -262,21 +265,46 @@ export function Conversation(props: {
  * What the Wicamarade does now, in one line at the end of the conversation, with its crab at work
  * and the way to stop it.
  */
-function LiveLine(props: {
+export function LiveLine(props: {
   readonly doing: string
+  /** What it reasoned so far in this piece of work, behind an icon. */
+  readonly reasoning: readonly string[]
   readonly crab: string | null
   readonly replier: string
   readonly onStop: () => void
 }) {
+  const [open, setOpen] = useState(false)
   return (
-    <WebView role="status" style={classes('wica-live')}>
-      {props.crab === null ? null : (
-        <WebView style={classes('wica-live-crab')}>
-          <Crab seed={props.crab} size={28} />
+    <WebView style={classes('wica-live-wrap')}>
+      <WebView role="status" style={classes('wica-live')}>
+        {props.crab === null ? null : (
+          <WebView style={classes('wica-live-crab')}>
+            <Crab seed={props.crab} size={28} />
+          </WebView>
+        )}
+        <WebText style={classes('wica-live-text')}>{props.doing}</WebText>
+        {props.reasoning.length === 0 ? null : (
+          <IconButton
+            icon="brain"
+            label={open ? 'Hide the reasoning' : `Show how ${props.replier} thinks about it`}
+            expanded={open}
+            onPress={() => setOpen(!open)}
+          />
+        )}
+        <IconButton
+          icon="stop"
+          word="Stop"
+          label={`Stop ${props.replier}`}
+          onPress={props.onStop}
+        />
+      </WebView>
+      {open && props.reasoning.length > 0 ? (
+        <WebView style={classes('wica-reasoning')}>
+          {props.reasoning.map((text, i) => (
+            <Markdown key={i} text={text} />
+          ))}
         </WebView>
-      )}
-      <WebText style={classes('wica-live-text')}>{props.doing}</WebText>
-      <IconButton icon="stop" word="Stop" label={`Stop ${props.replier}`} onPress={props.onStop} />
+      ) : null}
     </WebView>
   )
 }

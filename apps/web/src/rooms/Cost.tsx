@@ -2,33 +2,23 @@
 // away (the wica-interface skill, "Costs"). Wica gives no cost per day yet, nor the part of it
 // that a subscription covers: the details hold what Wica gives, the month's total and its limit.
 
-import type {
-  ClientFailure,
-  ClientResult,
-  InstanceLimitsView,
-  OrganizationLimitsView,
-} from '@workers-intelligence-commons/wica-client'
+import type { OwnSpendingView } from '@workers-intelligence-commons/wica-client'
 import { useResource } from '@workers-intelligence-commons/wica-react'
 import { Pressable } from 'react-native'
 import { Popover, type PopoverSide } from '../ui/Popover.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { amount, costSentence, type MonthCost, monthCost, monthOf, share } from './cost.ts'
+import { amount, costSentence, type MonthCost, monthOf, share } from './cost.ts'
 
-const nothing = <A,>(): ClientResult<A> =>
-  Promise.resolve({ ok: false, failure: { _tag: 'UnknownOrganization' } satisfies ClientFailure })
-
-/** The person's cost this month, from the usage limits open to them; `null` when none is. */
-export function useMonthCost(personId: string, organizationId: string | null): MonthCost | null {
-  const instance = useResource<InstanceLimitsView>((c) => c.instanceLimits())
-  const organization = useResource<OrganizationLimitsView>(
-    (c) => (organizationId === null ? nothing() : c.organizationLimits(organizationId)),
+/**
+ * What the person spent this month, for their own work or for the organization they are in;
+ * `null` while it loads, or where Wica does not tell it.
+ */
+export function useMonthCost(organizationId: string | null): MonthCost | null {
+  const spending = useResource<OwnSpendingView>(
+    (c) => c.ownSpending(organizationId),
     organizationId ?? '',
   )
-  return monthCost(
-    personId,
-    instance.state === 'ready' ? instance.value : null,
-    organization.state === 'ready' ? [organization.value] : [],
-  )
+  return spending.state === 'ready' ? spending.value : null
 }
 
 /** A bar of how full the month is, in ink, or empty without a limit. */

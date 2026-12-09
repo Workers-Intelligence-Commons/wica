@@ -23,7 +23,6 @@ import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Room } from '../rooms/Room.tsx'
-import { useRoomState } from '../rooms/watch.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Empty, Failure, Page, PageBody, TopBar } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
@@ -72,7 +71,6 @@ function WithAgent(props: { readonly info: ConversationView }) {
   const { agents, children } = useAgents()
   const update = useAction(client.updateAgent)
   const models = useModels(info.organizationId ?? undefined)
-  const state = useRoomState(info.id)
   const all = [...agents, ...[...children.values()].flat()]
   const agent = all.find((a) => a.id === info.id)
   const parent = agent?.parentId ? all.find((a) => a.id === agent.parentId) : undefined
@@ -91,9 +89,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
           <>
             started by <Link to={{ page: 'agent', agentId: parent.id }}>{parent.name}</Link>
           </>
-        ) : (
-          (state?.doing ?? null)
-        )
+        ) : null
       }
       views={backRoomViews({
         conversationId: info.id,

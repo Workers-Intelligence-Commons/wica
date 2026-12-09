@@ -1,6 +1,6 @@
-// The settings, grouped by who they act for (ADR 0026): the person's own sections, one group per
-// organization they belong to, and this Wica for its administrators. Each section has its own
-// address.
+// The settings, a room with its wall like every room (the wica-interface skill), grouped by who
+// they act for (ADR 0026): the person's own sections, one group per organization they belong to,
+// and this Wica for its administrators. Each section has its own address.
 
 import type { AccountView } from '@workers-intelligence-commons/wica-client'
 import { useAccount, useResource } from '@workers-intelligence-commons/wica-react'
@@ -11,6 +11,7 @@ import { Link } from '../Link.tsx'
 import { navigate, type SettingsPlace } from '../navigation.ts'
 import { Accounts } from '../settings/Accounts.tsx'
 import { ApiKeys } from '../settings/ApiKeys.tsx'
+import { Appearance } from '../settings/Appearance.tsx'
 import { Commons } from '../settings/Commons.tsx'
 import { Connectors } from '../settings/Connectors.tsx'
 import { failureText, type Scope } from '../settings/frame.tsx'
@@ -26,7 +27,8 @@ import { ToolApprovals } from '../settings/ToolApprovals.tsx'
 import { type SettingsContext, sees, settingsTree, titleOf } from '../settings/tree.ts'
 import { UsageLimits } from '../settings/UsageLimits.tsx'
 import { YourData } from '../settings/YourData.tsx'
-import { Failure, Heading, P, Page, TopBar } from '../ui/kit.tsx'
+import { Room } from '../rooms/Room.tsx'
+import { Failure, Heading, P } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 
@@ -166,8 +168,7 @@ function Frame(props: {
   readonly children?: React.ReactNode
 }) {
   return (
-    <Page>
-      <TopBar title="Settings" />
+    <Room title="Settings" crab={null} icon="gear" views={[]}>
       <ScrollView
         style={styles.fill}
         contentContainerStyle={styles.body}
@@ -175,7 +176,7 @@ function Frame(props: {
       >
         {props.children}
       </ScrollView>
-    </Page>
+    </Room>
   )
 }
 
@@ -210,6 +211,8 @@ function Section(props: {
               singlePerson={context.singlePerson}
             />
           )
+        case 'appearance':
+          return <Appearance />
         case 'sign-in':
           return <SignInWays name={account.name} />
         case 'models':
@@ -307,6 +310,8 @@ const styles = StyleSheet.create({
     fontWeight: '400',
     fontSize: 15,
     lineHeight: 20,
+    alignItems: 'center',
+    minHeight: 44,
     paddingVertical: space[2],
     paddingHorizontal: space[3],
     textDecorationLine: 'none',

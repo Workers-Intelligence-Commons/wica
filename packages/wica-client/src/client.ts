@@ -41,6 +41,7 @@ import {
   type GuestKeyView,
   type IndexAgent,
   type InstanceLimitsView,
+  type OwnSpendingView,
   type IndexConversation,
   type IdentityView,
   type LocalServerView,
@@ -785,6 +786,9 @@ export function createWicaClient(options: WicaClientOptions) {
       call('PUT', apiPaths.organizationCap(organizationId), { cap }, none),
     setMemberCap: (organizationId: string, personId: string, cap: Cap | null) =>
       call('PUT', apiPaths.memberCap(organizationId, personId), { cap }, none),
+    /** What the person spent this month, for their own work or for an organization of theirs. */
+    ownSpending: (organizationId: string | null) =>
+      call<OwnSpendingView>('GET', apiPaths.ownSpending(organizationId)),
     /** The limits of this Wica and every account, and what they spent this month. */
     instanceLimits: () => call<InstanceLimitsView>('GET', apiPaths.instanceLimits()),
     setInstanceCap: (cap: Cap | null) => call('PUT', apiPaths.instanceCap(), { cap }, none),

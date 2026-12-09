@@ -14,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { Pressable } from 'react-native'
 import { countdown } from './ui/countdown.ts'
@@ -29,7 +30,10 @@ export type Notice = {
   readonly action?: { readonly label: string; readonly run: () => Promise<unknown> | void }
   /** A warning, such as an action that failed, rather than news. */
   readonly warn?: boolean
-  /** Stays until the person closes it or acts, for an offer that is found nowhere else. */
+  /**
+   * Stays until the person closes it or acts, for an offer that is found nowhere else. A toast with
+   * an action always stays, so that a slow hand never loses its Undo.
+   */
   readonly stays?: boolean
 }
 
@@ -40,19 +44,11 @@ export type ShownNotice = Notice & {
   readonly at: string
 }
 
-type Notices = {
-  readonly show: (notice: Notice | null) => void
-  readonly close: (id: number) => void
+/** The toasts of the page: the queue shown in the slot, and the log kept for the dock. */
+export type NoticeState = {
   readonly queue: readonly ShownNotice[]
   readonly log: readonly ShownNotice[]
 }
-
-const NoticesContext = createContext<Notices>({
-  show: () => {},
-  close: () => {},
-  queue: [],
-  log: [],
-})
 
 /** The most toasts kept for the dock, the oldest leaving first. */
 const KEPT = 200
@@ -60,39 +56,55 @@ const KEPT = 200
 /** The place a toast belongs to: the path of the page it was shown on. */
 const placeNow = () => (typeof location === 'undefined' ? '/' : location.pathname)
 
-export function NoticesProvider(props: { readonly children: ReactNode }) {
-  const [queue, setQueue] = useState<readonly ShownNotice[]>([])
-  const [log, setLog] = useState<readonly ShownNotice[]>([])
-  const next = useRef(0)
-  const value = useMemo<Notices>(
-    () => ({
-      show: (notice) => {
-        // `null` closes the toast shown now.
-        if (notice === null) return setQueue((now) => now.slice(1))
-        const shown = {
-          ...notice,
-          id: ++next.current,
-          place: placeNow(),
-          at: new Date().toISOString(),
-        }
-        setQueue((now) => [...now, shown])
-        setLog((now) => [...now, shown].slice(-KEPT))
-      },
-      close: (id) => setQueue((now) => now.filter((n) => n.id !== id)),
-      queue,
-      log,
-    }),
-    [queue, log],
-  )
-  return <NoticesContext value={value}>{props.children}</NoticesContext>
+/**
+ * The toasts of the page, outside React, so that `show` and `close` stay the same functions while
+ * the queue changes: an effect that shows a toast when an action failed then runs once per
+ * failure, not again each time the queue moves.
+ */
+export function createNotices(place: () => string = placeNow, now: () => Date = () => new Date()) {
+  let state: NoticeState = { queue: [], log: [] }
+  let next = 0
+  const listeners = new Set<() => void>()
+  const set = (changed: NoticeState) => {
+    state = changed
+    for (const listener of listeners) listener()
+  }
+  return {
+    /** Shows a toast, or closes the one shown now with `null`. */
+    show: (notice: Notice | null) => {
+      if (notice === null) return set({ ...state, queue: state.queue.slice(1) })
+      const shown = { ...notice, id: ++next, place: place(), at: now().toISOString() }
+      set({ queue: [...state.queue, shown], log: [...state.log, shown].slice(-KEPT) })
+    },
+    close: (id: number) => set({ ...state, queue: state.queue.filter((n) => n.id !== id) }),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    snapshot: () => state,
+  }
 }
 
-/** Shows a toast, or closes the one shown with `null`. */
+export type NoticeStore = ReturnType<typeof createNotices>
+
+const NoticesContext = createContext<NoticeStore>(createNotices())
+
+export function NoticesProvider(props: { readonly children: ReactNode }) {
+  const [store] = useState(() => createNotices())
+  return <NoticesContext value={store}>{props.children}</NoticesContext>
+}
+
+const useNotices = (): NoticeState => {
+  const store = useContext(NoticesContext)
+  return useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot)
+}
+
+/** Shows a toast, or closes the one shown with `null`; the same function on every render. */
 export const useNotice = () => useContext(NoticesContext).show
 
 /** The toasts shown on the page at `place`, oldest first. */
 export function useNoticeLog(place: string): readonly ShownNotice[] {
-  const { log } = useContext(NoticesContext)
+  const { log } = useNotices()
   return useMemo(() => log.filter((n) => n.place === place), [log, place])
 }
 
@@ -101,7 +113,8 @@ export function useNoticeLog(place: string): readonly ShownNotice[] {
  * the first one and the count of the others.
  */
 export function ToastSlot() {
-  const { queue, close } = useContext(NoticesContext)
+  const { close } = useContext(NoticesContext)
+  const { queue } = useNotices()
   const current = queue[0]
   if (current === undefined) return null
   return (
@@ -113,6 +126,9 @@ export function ToastSlot() {
     />
   )
 }
+
+/** Whether a toast waits for the person rather than leaving after `TOAST_MS`. */
+export const staysOpen = (notice: Notice) => notice.stays === true || notice.action !== undefined
 
 export function Toast(props: {
   readonly notice: ShownNotice
@@ -127,7 +143,7 @@ export function Toast(props: {
   const close = useRef(onClose)
   close.current = onClose
   useEffect(() => {
-    if (notice.stays) return
+    if (staysOpen(notice)) return
     timer.current = countdown(TOAST_MS, () => close.current())
     return () => timer.current?.stop()
   }, [notice])
@@ -138,7 +154,7 @@ export function Toast(props: {
   const { action } = notice
   return (
     <WebView
-      role="status"
+      role={notice.warn ? 'alert' : 'status'}
       style={classes(notice.warn ? 'wica-toast wica-toast-warn' : 'wica-toast')}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}

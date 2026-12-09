@@ -22,6 +22,8 @@ import { describe } from '../failures.ts'
 import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { WorksFor } from './WorksFor.tsx'
+import { text } from '../ui/theme.ts'
+import { WebText } from '../ui/web.ts'
 
 export function NewAgent(props: {
   readonly open: boolean
@@ -104,9 +106,9 @@ export function NewAgent(props: {
           hint="A Wicamarade that works for an organization uses its models and counts against its limits."
         />
         <Stack gap={0}>
-          <P>Connectors it uses</P>
+          <WebText style={text.cue}>Tools it uses</WebText>
           {list.state === 'loading' ? (
-            <Skeleton lines={2} label="Loading your Connectors" />
+            <Skeleton lines={2} label="Loading your tools" />
           ) : list.state === 'failed' ? (
             <Failure>{describe(list.failure)}</Failure>
           ) : (

@@ -1,5 +1,5 @@
-// The theme: the system's, unless the person chose light or dark in their menu, which this browser
-// keeps. The design system's tokens switch on `data-theme` of the page's root.
+// The theme: the system's, unless the person chose light or dark in Settings, Appearance, which this
+// browser keeps. The design system's tokens switch on `data-theme` of the page's root.
 
 import { useState } from 'react'
 

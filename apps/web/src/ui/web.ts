@@ -2,7 +2,7 @@
 // level, the roles it turns into the page's own elements, and the design system's classes on a
 // React Native component. On iOS and Android these props have no effect.
 
-import type { ComponentType } from 'react'
+import type { ComponentType, Ref } from 'react'
 import {
   Text,
   type TextProps,
@@ -37,7 +37,11 @@ export type WebTextProps = Omit<TextProps, 'role'> &
     readonly hrefAttrs?: { readonly target?: '_blank'; readonly rel?: string }
   }
 
-export type WebViewProps = Omit<ViewProps, 'role'> & WebProps
+export type WebViewProps = Omit<ViewProps, 'role'> &
+  WebProps & {
+    /** The element of the page, on the web. */
+    readonly ref?: Ref<unknown>
+  }
 
 export const WebText = Text as unknown as ComponentType<WebTextProps>
 export const WebView = View as unknown as ComponentType<WebViewProps>

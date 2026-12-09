@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 /** The sections of the person's own settings, under "You" (ADR 0026). */
 export const YOUR_SECTIONS = [
   'profile',
+  'appearance',
   'sign-in',
   'models',
   'connectors',

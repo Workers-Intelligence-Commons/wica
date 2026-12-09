@@ -64,7 +64,7 @@ export function useMoveToTrash() {
     if (!trashed.ok) return describe(trashed.failure)
     navigate({ page: 'home' })
     notice({
-      text: `“${name}” is in the trash. Wica erases it on ${erasedOn(new Date().toISOString())}.`,
+      text: `“${name}” went to the trash, to be erased on ${erasedOn(new Date().toISOString())}.`,
       action: {
         label: 'Undo',
         run: async () => {

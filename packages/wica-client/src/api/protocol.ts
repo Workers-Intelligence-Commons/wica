@@ -500,6 +500,17 @@ export type InstanceLimitsView = {
   readonly people: readonly (SpendingView & { readonly personId: string; readonly name: string })[]
 }
 
+/**
+ * What the person spent on models this month, for their own work or for one organization, and the
+ * most they may spend there, `null` for no limit; in US dollars (ADR 0028).
+ */
+export type OwnSpendingView = {
+  /** An ISO 8601 date: the start of the month the amount spent counts from. */
+  readonly since: string
+  readonly spent: number
+  readonly limit: number | null
+}
+
 /** The usage limits of an organization and of each of its members, since the start of the month. */
 export type OrganizationLimitsView = {
   /** An ISO 8601 date: the start of the month the amounts spent count from. */
@@ -1199,6 +1210,9 @@ export const apiPaths = {
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}/cap`,
   memberCap: (organizationId: string, personId: string) =>
     `${API_PREFIX}/admin/organizations/${segment(organizationId)}/members/${segment(personId)}/cap`,
+  /** What the person spent this month, for their own work or for an organization. */
+  ownSpending: (organizationId: string | null) =>
+    `${API_PREFIX}/me/spending${organizationId === null ? '' : `?organization=${encodeURIComponent(organizationId)}`}`,
   /** The usage limits of the instance and every account, and what they spent this month. */
   instanceLimits: () => `${API_PREFIX}/admin/instance/limits`,
   instanceCap: () => `${API_PREFIX}/admin/instance/cap`,
