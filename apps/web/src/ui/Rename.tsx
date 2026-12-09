@@ -3,6 +3,7 @@
 
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { IconButton } from './IconButton.tsx'
 import { Failure, Row } from './kit.tsx'
 
 export function Rename(props: {
@@ -11,12 +12,21 @@ export function Rename(props: {
   readonly value: string
   readonly maxLength?: number
   readonly save: (name: string) => Promise<string | null>
+  /** Draws the button as a pencil, with these words as its tooltip, such as in a room's wall. */
+  readonly icon?: string
 }) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(props.value)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
 
+  const start = () => {
+    setName(props.value)
+    setFailure(null)
+    setEditing(true)
+  }
+  if (!editing && props.icon !== undefined)
+    return <IconButton icon="pencil-simple" tip="down" label={props.icon} onPress={start} />
   if (!editing)
     return (
       <Button

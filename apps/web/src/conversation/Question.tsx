@@ -1,4 +1,4 @@
-// What an agent asks the person: to allow a call, to answer an `ask_user` question in one of its
+// What a Wicamarade asks the person: to allow a call, to answer an `ask_user` question in one of its
 // five forms, or to answer the question an MCP server asked while its tool ran (MCP elicitation).
 // The answer leaves through the callback; the journal then shows it settled.
 
@@ -14,7 +14,9 @@ import {
 import { useState } from 'react'
 import { OutLink } from '../Link.tsx'
 import { Choice, Ledger, OptionButton, P, Stack } from '../ui/kit.tsx'
+import { IconButton } from '../ui/IconButton.tsx'
 import { space } from '../ui/theme.ts'
+import { toolDoing } from './tool-label.ts'
 import type { ServerQuestion } from './view.ts'
 
 /** Runs an answer while its buttons wait. */
@@ -40,6 +42,8 @@ const submitted = (send: () => void) => (event: { preventDefault(): void }) => {
 export function Approval(props: {
   readonly tool: string
   readonly input: unknown
+  /** Who asks, as the tape of the sheet says it. */
+  readonly from?: string
   readonly onDecide: (
     decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
   ) => Promise<unknown>
@@ -47,10 +51,12 @@ export function Approval(props: {
   const [busy, run] = useBusy()
   const [refusing, setRefusing] = useState(false)
   const [reason, setReason] = useState('')
+  // What the call would send is useful only sometimes: it unfolds on request.
+  const [showing, setShowing] = useState(false)
   return (
     <Sheet
-      from="approval needed"
-      question={`Allow ${props.tool}?`}
+      from={props.from ?? 'May it go on?'}
+      question={`${toolDoing(props.tool)}: allow it?`}
       onSubmit={submitted(
         () =>
           void run(() => props.onDecide({ answer: 'deny', reason: reason.trim() || 'Refused.' })),
@@ -81,10 +87,16 @@ export function Approval(props: {
         )
       }
     >
-      <Ledger>{JSON.stringify(props.input, null, 2)}</Ledger>
+      <IconButton
+        icon={showing ? 'eye-slash' : 'eye'}
+        label={showing ? 'Hide what it would send' : 'Show what it would send'}
+        expanded={showing}
+        onPress={() => setShowing(!showing)}
+      />
+      {showing ? <Ledger>{JSON.stringify(props.input, null, 2)}</Ledger> : null}
       {refusing ? (
         <TextArea
-          label="Why, for the agent"
+          label="Why, for the Wicamarade"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
@@ -95,6 +107,8 @@ export function Approval(props: {
 
 export function AskUser(props: {
   readonly input: AskUserInput
+  /** Who asks, as the tape of the sheet says it. */
+  readonly from?: string
   readonly onAnswer: (answer: AskUserAnswer) => Promise<unknown>
 }) {
   const { input } = props
@@ -108,6 +122,7 @@ export function AskUser(props: {
     case 'confirm':
       return (
         <Sheet
+          from={props.from}
           question={input.question}
           actions={
             <>
@@ -127,7 +142,7 @@ export function AskUser(props: {
       )
     case 'choice':
       return (
-        <Sheet question={input.question}>
+        <Sheet from={props.from} question={input.question}>
           <Stack gap={space[2]}>
             {input.options.map((o) => (
               <OptionButton
@@ -144,6 +159,7 @@ export function AskUser(props: {
     case 'multiple':
       return (
         <Sheet
+          from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'multiple', labels: picked }))}
           actions={
@@ -170,6 +186,7 @@ export function AskUser(props: {
     case 'text':
       return (
         <Sheet
+          from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'text', text }))}
           actions={
@@ -189,6 +206,7 @@ export function AskUser(props: {
     case 'form':
       return (
         <Sheet
+          from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'form', values }))}
           actions={
@@ -257,6 +275,8 @@ function fieldsOf(schema: Record<string, unknown>): [string, FieldSchema][] {
  */
 export function ServerQuestionSheet(props: {
   readonly question: ServerQuestion
+  /** Who asks, as the tape of the sheet says it; the server's name by default. */
+  readonly from?: string
   readonly onAnswer: (answers: ServerAnswers) => Promise<unknown>
 }) {
   const { question } = props
@@ -284,7 +304,7 @@ export function ServerQuestionSheet(props: {
     )
   return (
     <Sheet
-      from={`${question.server} asks`}
+      from={props.from ?? `${question.server} asks`}
       question={requests.map(([, r]) => r.message).join('\n') || `${question.tool} needs you`}
       onSubmit={submitted(send)}
       actions={

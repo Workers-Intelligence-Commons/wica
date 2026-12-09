@@ -9,7 +9,18 @@ import type {
 import type { Resource } from '@workers-intelligence-commons/wica-react'
 import { Composer, Picker } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
-import { keptLevel, LEVEL_NAMES, levelsOf, modelOf, modelOptions, UNAVAILABLE } from './choice.ts'
+import { IconButton } from '../ui/IconButton.tsx'
+import { Popover } from '../ui/Popover.tsx'
+import { classes, WebView } from '../ui/web.ts'
+import {
+  keptLevel,
+  LEVEL_NAMES,
+  levelsOf,
+  modelName,
+  modelOf,
+  modelOptions,
+  UNAVAILABLE,
+} from './choice.ts'
 import { ProviderLogo } from './ProviderLogo.tsx'
 
 /** What the person chose for the next message: `null` leaves it to the conversation. */
@@ -70,13 +81,51 @@ export function MessageComposer(props: {
       onStop={props.onStop}
       onCancel={props.onCancel}
       onSend={props.onSend}
-      tools={
-        <>
-          <ModelPicker models={models} choice={props.choice} />
-          <ReasoningPicker models={models} choice={props.choice} />
-        </>
-      }
+      tools={<ModelChoice models={models} choice={props.choice} />}
     />
+  )
+}
+
+/** The words of the model icon: the model and the level the next message goes with. */
+export function choiceWords(models: ModelsView | null, choice: Choice): string {
+  if (models === null) return 'Loading the models'
+  const model = modelName(models, choice.model)
+  const levels = levelsOf(models, choice.model)
+  if (levels.length === 0) return `Model: ${model}`
+  const level =
+    choice.reasoning === null
+      ? 'default reasoning'
+      : LEVEL_NAMES[choice.reasoning].toLocaleLowerCase()
+  return `Model: ${model}, ${level}`
+}
+
+/**
+ * The model and the reasoning level of the next message, behind one icon whose tooltip names the
+ * current choice (the wica-interface skill, "Shown or hidden"); a click opens both menus.
+ */
+function ModelChoice(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
+  const words = choiceWords(props.models, props.choice)
+  return (
+    <Popover
+      label="Model and reasoning"
+      side="above"
+      trigger={(open, toggle) => (
+        <IconButton
+          icon="cpu"
+          label={`${words}. Change it.`}
+          expanded={open}
+          disabled={props.models === null}
+          onPress={toggle}
+        />
+      )}
+    >
+      {() => (
+        <WebView style={classes('wica-model-choice')}>
+          <ModelPicker models={props.models} choice={props.choice} />
+          <ReasoningPicker models={props.models} choice={props.choice} />
+        </WebView>
+      )}
+    </Popover>
   )
 }
 
