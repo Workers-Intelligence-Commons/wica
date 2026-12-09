@@ -200,7 +200,7 @@ describe('giving a tool to a Wicamarade', () => {
   test('in its room: a press gives it and takes it back, and a drop on the wall gives it', async () => {
     const { context, page } = await open(1024)
     await noTools(page)
-    await page.goto(`${wica.url}/a/${ids.Papers}`)
+    await page.goto(`${wica.url}/local/${ids.Papers}`)
     await page.getByRole('button', { name: 'Give Papers a tool' }).click()
     await page.getByRole('button', { name: /^calendar: press to give/ }).click()
     await expect(
@@ -227,7 +227,7 @@ describe('finding words in a room', () => {
   for (const width of [1280, 360]) {
     test(`marks every match and moves between them, at ${width} pixels`, async () => {
       const { context, page } = await open(width)
-      await page.goto(`${wica.url}/a/${ids.Papers}`)
+      await page.goto(`${wica.url}/local/${ids.Papers}`)
       await page.getByText('the receipt for the shed').first().waitFor()
       await page.keyboard.press('Control+f')
       const field = page.getByRole('textbox', { name: 'Find in this conversation' })
@@ -290,7 +290,7 @@ describe('Wica on a phone', () => {
 
   test('a room takes the whole screen, its toast under its name, its back room a sheet', async () => {
     const { context, page } = await open(360)
-    await page.goto(`${wica.url}/a/${ids.Papers}`)
+    await page.goto(`${wica.url}/local/${ids.Papers}`)
     await page.getByRole('heading', { level: 1, name: 'Papers' }).waitFor()
     expect(await page.locator('[role="navigation"][aria-label="Everywhere"]').count()).toBe(0)
     expect(await page.getByRole('link', { name: /^Back to Home/ }).count()).toBe(1)

@@ -186,6 +186,7 @@ export function createWica({
     now,
     ...auth,
     pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
+    ...(interfaceAddress === '' ? {} : { interfaceAddress }),
   })
   const { authorization } = ports
   // Wica's own accounts, when they send no email: their admins set forgotten passwords.

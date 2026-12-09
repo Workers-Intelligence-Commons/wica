@@ -7,9 +7,9 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start --web",
-    "build": "expo export --platform web && bun scripts/base-path.ts && bun scripts/copy-fonts.ts && bun scripts/copy-logos.ts && bun scripts/build-embed.ts",
+    "build": "bun scripts/build.ts",
     "demo": "bun test/e2e/wica.ts",
-    "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts",
+    "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts ./test/browser/addresses.browser.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {

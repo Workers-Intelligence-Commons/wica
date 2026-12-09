@@ -1126,12 +1126,14 @@ export const interfacePages = {
  * The pages of `interfacePages` at the interface's public address, its origin and base path, such
  * as `https://wica.app/space` (ADR 0041); `''` for the root of Wica's own origin.
  */
-export function interfacePagesAt(address: string): typeof interfacePages {
+export function interfacePagesAt(address: string): {
+  readonly [Page in keyof typeof interfacePages]: string
+} {
   const at = address.replace(/\/+$/u, '')
   const page = (path: string) => (at === '' ? path : path === '/' ? `${at}/` : `${at}${path}`)
   return Object.fromEntries(
     Object.entries(interfacePages).map(([name, path]) => [name, page(path)]),
-  ) as unknown as typeof interfacePages
+  ) as { readonly [Page in keyof typeof interfacePages]: string }
 }
 
 /**

@@ -67,7 +67,7 @@ test('every page reads back from its address', () => {
       { page: 'reset-password', token: id },
     )
   // An organization's id has no slash, which Expo Router reads as a new segment of Settings.
-  for (const id of [...identifiers()].filter((id) => !id.includes('/')))
+  for (const id of [...identifiers()].filter((one) => !one.includes('/')))
     routes.push(
       ...ORGANIZATION_SECTIONS.map((section) => ({
         page: 'settings' as const,
@@ -142,8 +142,9 @@ test('no owner takes a fixed first segment, and every fixed page has one', () =>
   const firsts = routeFiles
     .map((file) => file.split('/')[0] ?? '')
     .filter((first) => !['_layout', 'index', '+not-found', '[owner]'].includes(first))
-  expect(firsts.filter((first) => !(fixedFirstSegments as readonly string[]).includes(first)))
-    .toEqual([])
+  expect(
+    firsts.filter((first) => !(fixedFirstSegments as readonly string[]).includes(first)),
+  ).toEqual([])
 })
 
 test('the pages Wica names are the ones it sends a browser to', () => {

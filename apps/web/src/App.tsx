@@ -211,15 +211,15 @@ function SetupFirst(props: { readonly personId: string; readonly children: React
     <>
       <PageTitle route={null} page="Setup" />
       <Setup
-      personId={props.personId}
-      account={account.value}
-      place={kept ?? FIRST_PLACE}
-      onEnd={(to) => {
-        forgetPlace(props.personId)
-        setEnded(true)
-        navigate(to)
-      }}
-    />
+        personId={props.personId}
+        account={account.value}
+        place={kept ?? FIRST_PLACE}
+        onEnd={(to) => {
+          forgetPlace(props.personId)
+          setEnded(true)
+          navigate(to)
+        }}
+      />
     </>
   )
 }
@@ -307,7 +307,8 @@ function useFollowRoom(route: Route, personId: string) {
         ? null
         : route.ownerId
       : undefined
-  const organizationId = named !== undefined ? named : rows.find((row) => row.id === id)?.organizationId
+  const organizationId =
+    named !== undefined ? named : rows.find((row) => row.id === id)?.organizationId
   const { current, set } = place
   useEffect(() => {
     if (organizationId !== undefined && organizationId !== current) set(organizationId)

@@ -181,7 +181,9 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
         : { page: 'not-found' }
     }
     case '[owner]/new':
-      return owned ? { page: 'conversation', conversationId: null, ...owned } : { page: 'not-found' }
+      return owned
+        ? { page: 'conversation', conversationId: null, ...owned }
+        : { page: 'not-found' }
     // The earlier addresses, which name no owner: the page shows, and its address becomes the new
     // one once the owner is known (see `useCanonicalAddress`).
     case 'a/[agent]': {
@@ -190,7 +192,9 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
     }
     case 'c/[conversation]': {
       const conversationId = one('conversation')
-      return conversationId === null ? { page: 'not-found' } : { page: 'conversation', conversationId }
+      return conversationId === null
+        ? { page: 'not-found' }
+        : { page: 'conversation', conversationId }
     }
     case 'new':
       return { page: 'conversation', conversationId: null }

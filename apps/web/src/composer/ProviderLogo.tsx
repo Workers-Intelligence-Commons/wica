@@ -32,7 +32,10 @@ export function ProviderLogo(props: { readonly provider: ModelProviderView }) {
       </View>
     )
   return (
-    <View aria-hidden style={[styles.logo, masked(`${basePath()}/logos/${encodeURIComponent(logo)}.svg`)]} />
+    <View
+      aria-hidden
+      style={[styles.logo, masked(`${basePath()}/logos/${encodeURIComponent(logo)}.svg`)]}
+    />
   )
 }
 

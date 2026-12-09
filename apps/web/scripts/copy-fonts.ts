@@ -4,6 +4,7 @@
 
 import { cp } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { out } from './out.ts'
 
 const fonts = fileURLToPath(
   new URL(
@@ -11,5 +12,5 @@ const fonts = fileURLToPath(
     import.meta.resolve('@workers-intelligence-commons/tokens/fonts/OFL-barriecito.txt'),
   ),
 )
-const target = fileURLToPath(new URL('../dist/_expo/static/fonts/', import.meta.url))
+const target = out('_expo/static/fonts/')
 await cp(fonts, target, { recursive: true })

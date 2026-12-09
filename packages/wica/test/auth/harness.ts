@@ -78,7 +78,12 @@ export type TestWica = {
 export async function testWica(
   mode: AuthMode | readonly SignInMethod[],
   now: () => Date = () => new Date(),
-  signUp: { mode?: SignUpMode; firstAdmins?: readonly Identity[] } = {},
+  signUp: {
+    mode?: SignUpMode
+    firstAdmins?: readonly Identity[]
+    /** The interface's public address, when it is not at Wica's root (ADR 0041). */
+    interfaceAddress?: string
+  } = {},
 ): Promise<TestWica> {
   const { db } = await databases.sqlite()
   const stores = sqliteAuthStores(db)
@@ -91,6 +96,7 @@ export async function testWica(
     mode: resolved,
     now,
     ...(signUp.firstAdmins ? { firstAdmins: signUp.firstAdmins } : {}),
+    ...(signUp.interfaceAddress ? { interfaceAddress: signUp.interfaceAddress } : {}),
   })
   const fetch: Site = (request) => routes.fetch(request)
   const methods = resolved.kind === 'sign-in' ? resolved.methods : []

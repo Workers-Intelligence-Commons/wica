@@ -48,7 +48,8 @@ export const SESSION_ENDED = 'SessionEnded'
 export function failureText(failure: ClientFailure, organization?: string): string {
   switch (failure._tag) {
     case 'Unauthenticated':
-      if (typeof location !== 'undefined') location.assign(`${basePath()}/sign-in?error=${SESSION_ENDED}`)
+      if (typeof location !== 'undefined')
+        location.assign(`${basePath()}/sign-in?error=${SESSION_ENDED}`)
       return 'Your session ended. Sign in again to continue.'
     case 'StorageUnavailable':
       return 'Wica could not do this right now. Try again in a moment.'

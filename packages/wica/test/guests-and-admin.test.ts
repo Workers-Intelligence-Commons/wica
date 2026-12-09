@@ -160,6 +160,17 @@ describe('administration', () => {
       ...json({ id: 'globex', name: 'Globex' }),
     })
     expect(again.status).toBe(409)
+    // A room's address starts with its owner's id, so no organization takes a word of Wica's
+    // fixed addresses (ADR 0041).
+    for (const id of ['settings', 'api', 'new'])
+      expect(
+        (
+          await asPerson('/api/admin/organizations', {
+            method: 'POST',
+            ...json({ id, name: 'Clash' }),
+          })
+        ).status,
+      ).toBe(400)
     const shown = (await (await asPerson('/api/admin/organizations/globex')).json()) as {
       members: unknown
     }

@@ -37,7 +37,9 @@ export function Organizations() {
     if (!ORG_ID.test(id.trim()))
       return changes.setFailure('Use lowercase letters, digits and dashes.')
     if ((fixedFirstSegments as readonly string[]).includes(id.trim()))
-      return changes.setFailure('Wica’s addresses already use this word. Choose another identifier.')
+      return changes.setFailure(
+        'Wica’s addresses already use this word. Choose another identifier.',
+      )
     const done = await changes.run(
       () => client.createOrganization({ id: id.trim(), name: name.trim() }),
       (failure) =>
