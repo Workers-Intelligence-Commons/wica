@@ -178,6 +178,10 @@ export type AgentView = {
   readonly kind: 'agent' | 'sub-agent'
   readonly parentId: string | null
   readonly name: string
+  /**
+   * The instructions the person wrote for an agent made before ADR 0035, which it keeps; empty for
+   * the agents made since, whose instructions come from Wica alone.
+   */
   readonly instructions: string
   readonly model: string | null
   readonly organizationId: string | null
@@ -786,9 +790,12 @@ export type OAuthRequestView = {
 // ---------------------------------------------------------------------------------------------
 // Bodies of the actions
 
+/**
+ * A new agent. Its instructions and tools come from Wica, so a body that holds `instructions` is
+ * refused (ADR 0035); the person shapes the agent by talking to it.
+ */
 export type NewAgentBody = {
   readonly name: string
-  readonly instructions?: string
   readonly model?: string | null
   readonly organizationId?: string | null
   readonly toolMode?: ToolMode

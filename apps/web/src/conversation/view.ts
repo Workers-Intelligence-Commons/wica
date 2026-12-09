@@ -28,7 +28,7 @@ export type Entry =
     }
   /**
    * What Wica put in the conversation other than the person's words: a wake-up by a timer, a
-   * webhook or a server, or the instructions of an agent given the conversation.
+   * webhook or a server, or the note that an agent's conversation goes on from another.
    */
   | { readonly type: 'wake'; readonly key: string; readonly text: string }
   | {
@@ -223,8 +223,8 @@ function entryOf(
       const rewrite = item.meta?.[REWRITE_META]
       if (rewrite === 'opening') return null
       if (rewrite === 'ran') return { type: 'wake', key, text: ranText(item.parts) }
-      // A deferred context, such as the instructions of an agent given the conversation, waits
-      // for the next model call, and the person sees it in place.
+      // A deferred context, such as the note that an agent's conversation goes on from another,
+      // waits for the next model call, and the person sees it in place.
       return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null
     }
     case 'reasoning':

@@ -415,7 +415,10 @@ describe('a conversation without agent', () => {
   })
 
   test("is listed, found by title, has no timer, and gives the agent's conversation its start", async () => {
-    const fx = await agentsFixture({ script: () => reply('VAT is a tax on sales.') })
+    const fx = await agentsFixture({
+      script: () => reply('VAT is a tax on sales.'),
+      instructions: 'You are a Wicamarade.',
+    })
     const conversation = value(await fx.agents.startConversation('ada', 'Tax question'))
     value(await fx.agents.send('ada', conversation.id, say('What is VAT?')))
     await fx.settle()
@@ -430,12 +433,7 @@ describe('a conversation without agent', () => {
       failure: { _tag: 'NotAnAgent', conversationId: conversation.id },
     })
     const before = await fx.items(conversation.id)
-    const agent = value(
-      await fx.agents.giveAgent('ada', conversation.id, {
-        name: 'Taxes',
-        instructions: 'Answer tax questions.',
-      }),
-    )
+    const agent = value(await fx.agents.giveAgent('ada', conversation.id, { name: 'Taxes' }))
     value(await fx.agents.send('ada', agent.id, say('And the rate?')))
     await fx.settle()
     expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
@@ -444,12 +442,13 @@ describe('a conversation without agent', () => {
     expect(value(await fx.agents.searchConversations('ada', 'tax')).map((t) => t.id)).toEqual([
       conversation.id,
     ])
-    // The agent's conversation opened with its instructions and its tools, then holds the history.
+    // The agent's conversation opened with Wica's instructions and its tools, then holds the
+    // history.
     const items = await fx.items(agent.id)
     const opened = items[0]
     const openedBefore = before[0]
     if (opened?.kind !== 'opened' || openedBefore?.kind !== 'opened') throw new Error('not opened')
-    expect(opened.instructions).toContain('Answer tax questions.')
+    expect(opened.instructions).toBe('You are a Wicamarade.')
     const toolsBefore = new Set(openedBefore.tools.map((t) => t.name))
     expect(opened.tools.some((t) => !toolsBefore.has(t.name))).toBe(true)
     expect(texts(items)).toEqual([
@@ -459,7 +458,7 @@ describe('a conversation without agent', () => {
       'assistant: VAT is a tax on sales.',
     ])
     const asked = fx.model.requests.filter((r) => r.conversationId === agent.id)
-    expect(asked.at(-1)?.instructions).toContain('Answer tax questions.')
+    expect(asked.at(-1)?.instructions).toContain('You are a Wicamarade.')
     const index = value(await fx.log.snapshot(indexStream('ada')))
     expect(index.entries.map((e) => e.key).toSorted()).toEqual(
       [`agent:${agent.id}`, `conversation:${conversation.id}`].toSorted(),
