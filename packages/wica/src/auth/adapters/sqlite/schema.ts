@@ -9,6 +9,8 @@ export const people = sqliteTable('people', {
   name: text('name').notNull(),
   createdAt: at('created_at').notNull(),
   deactivatedAt: at('deactivated_at'),
+  /** When the person finished or skipped the setup of their first visit. */
+  setupEndedAt: at('setup_ended_at'),
 })
 
 /** The ways each person signs in: one row per identity at a provider. */

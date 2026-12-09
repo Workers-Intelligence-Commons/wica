@@ -116,6 +116,7 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
         c.var.principal.kind === 'person'
           ? (c.var.principal.signedInAt?.toISOString() ?? null)
           : null,
+      setupEndedAt: person.value?.setupEndedAt?.toISOString() ?? null,
       organizations: organizations.toSorted((a, b) => a.name.localeCompare(b.name)),
     }
   }
@@ -134,6 +135,17 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
   app.get('/', async (c) => {
     const refused = await deny(c, 'settings.manage')
     if (refused) return refused
+    const view = await account(c)
+    return view ? c.json(view) : refuse(c, 'StorageUnavailable')
+  })
+
+  // Setup shows once: finishing or skipping it ends it for good, on every device.
+  app.post('/setup', async (c) => {
+    const refused = await deny(c, 'settings.manage')
+    if (refused) return refused
+    const ended = await options.people.endSetup(c.var.person, now())
+    if (!ended.ok) return refuse(c, 'StorageUnavailable')
+    if (!ended.value) return refuse(c, 'UnknownPerson')
     const view = await account(c)
     return view ? c.json(view) : refuse(c, 'StorageUnavailable')
   })

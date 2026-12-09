@@ -221,7 +221,7 @@ function ProviderButtons(props: {
 }
 
 /** The window that connects a provider with an API key and the values it needs besides. */
-function KeyWindow(props: {
+export function KeyWindow(props: {
   readonly provider: ProviderAccessView
   readonly notice: string
   readonly owner: ModelAccessOwner
@@ -315,7 +315,7 @@ const lastOf = <T extends ModelSignInEvent['type']>(
   )
 
 /** The window that follows a provider's sign-in step by step; closing it ends the sign-in. */
-function SignInWindow(props: {
+export function SignInWindow(props: {
   readonly provider: ProviderAccessView
   readonly notice: string
   readonly owner: ModelAccessOwner

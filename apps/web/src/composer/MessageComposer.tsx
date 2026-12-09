@@ -22,6 +22,7 @@ import {
   UNAVAILABLE,
 } from './choice.ts'
 import { ProviderLogo } from './ProviderLogo.tsx'
+import { explains } from '../explain/explanations.ts'
 
 /** What the person chose for the next message: `null` leaves it to the conversation. */
 export type Choice = {
@@ -72,17 +73,19 @@ export function MessageComposer(props: {
 }) {
   const models = props.models.state === 'ready' ? props.models.value : null
   return (
-    <Composer
-      label={props.label ?? 'Message'}
-      placeholder={props.placeholder}
-      defaultValue={props.defaultValue}
-      sendLabel={props.sendLabel}
-      running={props.running}
-      onStop={props.onStop}
-      onCancel={props.onCancel}
-      onSend={props.onSend}
-      tools={<ModelChoice models={models} choice={props.choice} />}
-    />
+    <WebView {...explains('composer')} style={classes('wica-explain-zone')}>
+      <Composer
+        label={props.label ?? 'Message'}
+        placeholder={props.placeholder}
+        defaultValue={props.defaultValue}
+        sendLabel={props.sendLabel}
+        running={props.running}
+        onStop={props.onStop}
+        onCancel={props.onCancel}
+        onSend={props.onSend}
+        tools={<ModelChoice models={models} choice={props.choice} />}
+      />
+    </WebView>
   )
 }
 

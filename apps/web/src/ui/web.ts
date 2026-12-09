@@ -1,5 +1,5 @@
 // What React Native for Web does beyond React Native's types: a text that is a link, a heading's
-// level, the roles it turns into the page's own elements, and the design system's classes on a
+// level, the `data-*` attributes, the roles it turns into the page's own elements, and the design system's classes on a
 // React Native component. On iOS and Android these props have no effect.
 
 import type { ComponentType, Ref } from 'react'
@@ -27,7 +27,9 @@ type WebProps = {
   readonly role?: WebRole
   /** The level of a `heading`, from 1 to 6. */
   readonly 'aria-level'?: number
-  readonly 'aria-current'?: 'page' | boolean
+  readonly 'aria-current'?: 'page' | 'step' | boolean
+  /** Attributes `data-*` of the element, such as `{ explain: 'rail' }` for `data-explain`. */
+  readonly dataSet?: Readonly<Record<string, string>>
 }
 
 export type WebTextProps = Omit<TextProps, 'role'> &

@@ -14,17 +14,19 @@ import {
   useAccount,
   useAgents,
   useConversations,
+  useModels,
   useResource,
   useSession,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
-import { Notice, Skeleton } from '@workers-intelligence-commons/components'
-import { useEffect, useMemo, useRef } from 'react'
+import { Button, Skeleton } from '@workers-intelligence-commons/components'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
+import { ExplainProvider } from './explain/Explain.tsx'
 import { forgetEarlierKey, forgetGuestKey, guestKey, handedKey, keysAtSignIn } from './guest.ts'
 import { Link } from './Link.tsx'
-import { type Route, useRoute } from './navigation.ts'
+import { navigate, type Route, useRoute } from './navigation.ts'
 import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
 import { Consent, Pair } from './screens/Approvals.tsx'
 import { Consents } from './screens/Consents.tsx'
@@ -35,18 +37,23 @@ import { Shell, withRooms } from './screens/Shell.tsx'
 import { ResetPassword, SignIn } from './screens/SignIn.tsx'
 import { Trash } from './screens/Trash.tsx'
 import { Hall } from './rooms/Hall.tsx'
+import { Blocking } from './rooms/HouseCrab.tsx'
+import { Setup } from './setup/Setup.tsx'
+import { FIRST_PLACE, forgetPlace, keptPlace, setupDue } from './setup/setup.ts'
 import { RoomsProvider } from './rooms/watch.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
 import { applyTheme } from './shell/theme.ts'
-import { Heading, P, Page, PageBody, Standalone, WicaMark } from './ui/kit.tsx'
+import { Page, PageBody, Standalone, WicaMark } from './ui/kit.tsx'
 import { useLayout } from './ui/useLayout.ts'
 // Metro puts the stylesheet in the build; the import has no value.
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './shell.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import './house.css'
 
 /**
  * The device's copy of the streams, from which a reloaded page resumes and which stays readable
@@ -100,7 +107,16 @@ function Session() {
       return (
         <Standalone>
           <WicaMark height={56} />
-          <Notice title="Wica does not answer">{describe(session.failure)}</Notice>
+          <Blocking
+            title="Wica does not answer"
+            action={
+              <Button variant="primary" onClick={() => location.reload()}>
+                Try again
+              </Button>
+            }
+          >
+            {describe(session.failure)}
+          </Blocking>
         </Standalone>
       )
     if (route.page === 'sign-in') return <SignIn error={route.error} onSignedIn={signedIn(route)} />
@@ -119,13 +135,63 @@ function Session() {
       .then(() => location.assign('/sign-in'))
   return (
     <Consents onSignOut={signOut}>
-      <OrganizationProvider>
-        <RoomsProvider currentRoom={roomOf(route)}>
-          <TakeGuestConversations client={client} />
-          <SignedIn route={route} name={name} onSignOut={singlePerson ? null : signOut} />
-        </RoomsProvider>
-      </OrganizationProvider>
+      <SetupFirst personId={session.session.personId}>
+        <OrganizationProvider>
+          <RoomsProvider currentRoom={roomOf(route)}>
+            <TakeGuestConversations client={client} />
+            <ExplainProvider>
+              <SignedIn route={route} name={name} onSignOut={singlePerson ? null : signOut} />
+            </ExplainProvider>
+          </RoomsProvider>
+        </OrganizationProvider>
+      </SetupFirst>
     </Consents>
+  )
+}
+
+/**
+ * Setup, full screen, before anything else, for a person it is due to (see `setupDue`); the
+ * person's pages otherwise. Whether it shows is decided once per page, so that a model connected
+ * at its first step does not end it.
+ */
+function SetupFirst(props: { readonly personId: string; readonly children: ReactNode }) {
+  const account = useAccount()
+  const { agents, isLoading } = useAgents()
+  const models = useModels()
+  const kept = useMemo(() => keptPlace(props.personId), [props.personId])
+  const [ended, setEnded] = useState(false)
+  const decided = useRef<boolean | null>(null)
+  if (decided.current === null && account.state !== 'loading') {
+    if (account.state === 'failed' || account.value.setupEndedAt !== null) decided.current = false
+    else if (kept !== null) decided.current = true
+    else if (!isLoading && models.state !== 'loading')
+      decided.current =
+        models.state === 'ready' &&
+        setupDue({
+          setupEndedAt: account.value.setupEndedAt,
+          kept,
+          wicamarades: agents.length,
+          models: models.value,
+        })
+  }
+  if (ended || decided.current === false) return props.children
+  if (decided.current === null || account.state !== 'ready')
+    return (
+      <View style={styles.fill}>
+        <Skeleton lines={6} label="Loading" />
+      </View>
+    )
+  return (
+    <Setup
+      personId={props.personId}
+      account={account.value}
+      place={kept ?? FIRST_PLACE}
+      onEnd={(to) => {
+        forgetPlace(props.personId)
+        setEnded(true)
+        navigate(to)
+      }}
+    />
   )
 }
 
@@ -289,9 +355,16 @@ function Content(props: {
       return (
         <Page>
           <PageBody>
-            <Heading>No such page</Heading>
-            <P>This address leads to no page of Wica. It may have changed, or been mistyped.</P>
-            <Link to={{ page: 'home' }}>Back to Home</Link>
+            <Blocking
+              title="No such page"
+              action={
+                <Link button="primary" to={{ page: 'home' }}>
+                  Back to Home
+                </Link>
+              }
+            >
+              This address leads to no page of Wica. It may have changed, or been mistyped.
+            </Blocking>
           </PageBody>
         </Page>
       )

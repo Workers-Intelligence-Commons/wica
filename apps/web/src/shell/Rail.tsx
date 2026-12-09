@@ -14,6 +14,8 @@ import { Pressable } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
 import { initialsOf } from './organization.tsx'
 import { SearchDialog } from './Search.tsx'
+import { useAsking } from '../explain/Explain.tsx'
+import { explains } from '../explain/explanations.ts'
 
 export type Organization = { readonly id: string | null; readonly name: string }
 
@@ -34,6 +36,7 @@ function OrganizationButton(props: {
       role="button"
       aria-label={organization.name}
       aria-pressed={props.current}
+      {...explains('organizations')}
       onPress={props.onPress}
       style={classes(
         `wica-org wic-focus wica-tip-right${props.current ? ' wica-org-current' : ''}`,
@@ -76,6 +79,7 @@ export function Rail(props: {
       ref={rail as never}
       role="navigation"
       aria-label="Everywhere"
+      {...explains('rail')}
       style={classes('wica-rail')}
     >
       {props.onRooms ? (
@@ -88,6 +92,7 @@ export function Rail(props: {
           tip={phone ? 'down' : 'right'}
           to={{ page: 'home' }}
           current={home}
+          explain="home"
           label={
             waiting === 0
               ? 'Home'
@@ -111,6 +116,7 @@ export function Rail(props: {
                 role="button"
                 aria-label={`${current.name}: change the organization`}
                 aria-expanded={open}
+                {...explains('organizations')}
                 onPress={toggle}
                 style={classes('wica-org wica-org-current wic-focus')}
               >
@@ -153,6 +159,7 @@ export function Rail(props: {
         icon="magnifying-glass"
         tip={phone ? 'down' : 'right'}
         label="Search everywhere"
+        explain="search"
         onPress={() => setSearching(true)}
       />
       {cost === null ? null : (
@@ -163,12 +170,32 @@ export function Rail(props: {
         size={24}
         tip={phone ? 'down' : 'right'}
         label="Settings"
+        explain="settings"
         to={{ page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }}
         current={props.route.page === 'settings'}
       />
+      <AskButton phone={phone} />
       <PersonMenu name={props.name} phone={phone} onSignOut={props.onSignOut} />
       <SearchDialog open={searching} onClose={() => setSearching(false)} />
     </WebView>
+  )
+}
+
+/**
+ * The question button: the person asks what a part of the screen is, and the house crab explains
+ * the part they click next. It is the rail's, because asking acts on every screen.
+ */
+function AskButton(props: { readonly phone: boolean }) {
+  const asking = useAsking()
+  return (
+    <IconButton
+      icon="question"
+      tip={props.phone ? 'down' : 'right'}
+      label={asking.on ? 'Stop asking what things are' : 'What is this? Then click any part'}
+      pressed={asking.on}
+      dataSet={{ explainToggle: '' }}
+      onPress={() => asking.toggle(document.querySelector('[data-explain-toggle]'))}
+    />
   )
 }
 
@@ -213,6 +240,7 @@ function PersonMenu(props: {
           role="button"
           aria-label={`${props.name}: profile, trash and sign out`}
           aria-expanded={open}
+          {...explains('person')}
           onPress={toggle}
           style={classes(`wica-me wic-focus wica-tip-${props.phone ? 'down' : 'right'}`)}
         >

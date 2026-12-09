@@ -8,6 +8,7 @@ import { Pressable } from 'react-native'
 import { Popover, type PopoverSide } from '../ui/Popover.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { amount, costSentence, type MonthCost, monthOf, share } from './cost.ts'
+import { explains } from '../explain/explanations.ts'
 
 /**
  * What the person spent this month, for their own work or for the organization they are in;
@@ -78,6 +79,7 @@ export function CostMeter(props: {
           role="button"
           aria-label={`${sentence}. Show the details.`}
           aria-expanded={open}
+          {...explains('cost')}
           onPress={toggle}
           style={classes(
             `wica-cost wica-cost-${props.look} wic-focus wica-tip-${props.look === 'rail' ? 'right' : 'down'}`,

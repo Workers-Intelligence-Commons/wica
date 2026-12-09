@@ -28,12 +28,17 @@ import { inOrganization } from '../shell/organization.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { CostMeter, useMonthCost } from './Cost.tsx'
+import { HouseCrab } from './HouseCrab.tsx'
 import { inkOf } from './Avatar.tsx'
 import { PRESENCE_WORDS } from './presence.ts'
 import { type Request, type RoomState, useRoomStates } from './watch.tsx'
+import { explains } from '../explain/explanations.ts'
 
 /** How many quick questions the hall lists; the search finds the others. */
 const QUESTIONS_SHOWN = 6
+
+/** What the house crab holds up in a hall with no Wicamarade yet. */
+export const EMPTY_HALL = 'No Wicamarade here yet.'
 
 /** How much of an unread reply the hall shows. */
 const EXCERPT = 280
@@ -73,7 +78,7 @@ const excerpt = (text: string) =>
   text.length <= EXCERPT ? text : `${text.slice(0, EXCERPT).trimEnd()}…`
 
 export function Hall(props: { readonly organizationId: string | null }) {
-  const { agents, children } = useAgents()
+  const { agents, children, isLoading } = useAgents()
   const { conversations } = useConversations()
   const states = useRoomStates()
   const cost = useMonthCost(props.organizationId)
@@ -87,7 +92,7 @@ export function Hall(props: { readonly organizationId: string | null }) {
     .filter((c) => inOrganization(c, props.organizationId))
     .slice(0, QUESTIONS_SHOWN)
   return (
-    <WebView style={classes('wica-hall')}>
+    <WebView {...explains('hall')} style={classes('wica-hall')}>
       <WebView style={classes('wica-hall-head')}>
         <WebText role="heading" aria-level={1} style={classes('wica-hall-title')}>
           Home
@@ -117,12 +122,21 @@ export function Hall(props: { readonly organizationId: string | null }) {
         Your Wicamarades
       </WebText>
       <WebView role="list" style={classes('wica-doors')}>
+        {/* An empty hall: the house crab stands where the doors would be. */}
+        {here.length === 0 && !isLoading ? (
+          <WebView role="listitem" style={classes('wica-hall-empty')}>
+            <HouseCrab size={220} look="wica-hall-crab">
+              {EMPTY_HALL}
+            </HouseCrab>
+          </WebView>
+        ) : null}
         {doorsOf(here, focal).map((agent) => (
           <Door key={agent.id} agent={agent} state={states.get(agent.id)} />
         ))}
         <WebView role="listitem">
           <Pressable
             role="button"
+            {...explains('new-wicamarade')}
             onPress={() => setCreating(true)}
             style={classes('wica-door wica-door-new wic-focus')}
           >
@@ -181,6 +195,7 @@ function Door(props: { readonly agent: AgentRow; readonly state: RoomState | und
         aria-label={[agent.name, doing, unread > 0 ? `${unread} unread` : '']
           .filter(Boolean)
           .join(', ')}
+        {...explains('wicamarade')}
         style={classes(`wica-door wica-door-${inkOf(agent.id)} wic-focus`)}
         onPress={(event) => {
           const click = event as unknown as {

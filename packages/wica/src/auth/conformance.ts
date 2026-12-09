@@ -45,7 +45,13 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           )
           expect(created).toEqual({
             ok: true,
-            value: { id: 'p1', name: 'Ada', createdAt: at(0), deactivatedAt: null },
+            value: {
+              id: 'p1',
+              name: 'Ada',
+              createdAt: at(0),
+              deactivatedAt: null,
+              setupEndedAt: null,
+            },
           })
           expect(await people.owner(google)).toEqual({ ok: true, value: 'p1' })
           expect(await people.owner({ provider: 'google', subject: 'other' })).toEqual({
@@ -106,9 +112,27 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await people.setDeactivated('p1', at(2))).toEqual({ ok: true, value: true })
           expect(await people.get('p1')).toEqual({
             ok: true,
-            value: { id: 'p1', name: 'Ada L.', createdAt: at(0), deactivatedAt: at(2) },
+            value: {
+              id: 'p1',
+              name: 'Ada L.',
+              createdAt: at(0),
+              deactivatedAt: at(2),
+              setupEndedAt: null,
+            },
           })
           expect(await people.setDeactivated('nobody', null)).toEqual({ ok: true, value: false })
+        }),
+      )
+
+      test(
+        'keeps when a person first ended setup',
+        withStores(async ({ people }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          expect(await people.endSetup('p1', at(3))).toEqual({ ok: true, value: true })
+          expect(await people.endSetup('p1', at(5))).toEqual({ ok: true, value: true })
+          const found = await people.get('p1')
+          expect(found.ok && found.value?.setupEndedAt).toEqual(at(3))
+          expect(await people.endSetup('nobody', at(3))).toEqual({ ok: true, value: false })
         }),
       )
 

@@ -13,6 +13,7 @@ import { ToastSlot } from '../notices.tsx'
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { type ExplanationKey, explains } from '../explain/explanations.ts'
 import { inkOf } from './Avatar.tsx'
 
 /** A view of the dock: its tab's icon and words, and what it shows once open. */
@@ -48,6 +49,8 @@ export function Room(props: {
   /** The actions on the room itself, as icons. */
   readonly actions?: ReactNode
   readonly views: readonly DockView[]
+  /** What the house crab says the room's body is, when the person asks; a conversation by default. */
+  readonly explain?: ExplanationKey
   readonly children: ReactNode
 }) {
   const layout = useLayout()
@@ -80,7 +83,7 @@ export function Room(props: {
       style={classes(`wica-room wica-room-${layout}${view ? ' wica-room-docked' : ''}`)}
     >
       <WebView style={classes('wica-room-main wica-opening')}>
-        <WebView role="banner" style={classes(`wica-wall wica-wall-${ink}`)}>
+        <WebView role="banner" {...explains('wall')} style={classes(`wica-wall wica-wall-${ink}`)}>
           <IconLink
             icon="arrow-left"
             size={16}
@@ -125,7 +128,9 @@ export function Room(props: {
             </WebView>
           </WebView>
         </WebView>
-        <WebView style={classes('wica-room-body')}>{props.children}</WebView>
+        <WebView {...explains(props.explain ?? 'conversation')} style={classes('wica-room-body')}>
+          {props.children}
+        </WebView>
       </WebView>
       {props.views.length === 0 ? null : <Dock views={props.views} open={view} onChoose={choose} />}
     </WebView>
@@ -165,6 +170,7 @@ function Dock(props: {
     <WebView
       role="complementary"
       aria-label="Behind this room"
+      {...explains('back-room')}
       style={classes(`wica-dock${open ? ' wica-dock-open' : ''}`)}
     >
       {open === null ? null : (

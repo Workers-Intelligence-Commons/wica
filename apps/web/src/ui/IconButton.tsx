@@ -5,6 +5,7 @@
 
 import { Icon, type IconName, type IconSize } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
+import type { ExplanationKey } from '../explain/explanations.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
 import { classes, WebText } from './web.ts'
 
@@ -23,6 +24,8 @@ type Common = {
   readonly tip?: TipSide
   /** Extra classes of Wica's stylesheet, such as the look of the current place. */
   readonly look?: string
+  /** What the house crab says this is, when the person asks (see `explanations.ts`). */
+  readonly explain?: ExplanationKey
 }
 
 const lookOf = (props: Common, extra = '') =>
@@ -65,8 +68,17 @@ export function IconButton(
     readonly controls?: string | undefined
     /** Marks the button that opens a room's back room, which gets the focus back when it closes. */
     readonly backRoom?: boolean
+    /** For a button that stays on or off, such as asking what things are. */
+    readonly pressed?: boolean
+    /** Attributes `data-*` of the button. */
+    readonly dataSet?: Readonly<Record<string, string>>
   },
 ) {
+  const dataSet = {
+    ...props.dataSet,
+    ...(props.backRoom ? { backRoom: '' } : {}),
+    ...(props.explain ? { explain: props.explain } : {}),
+  }
   return (
     <Pressable
       role={props.role ?? 'button'}
@@ -74,11 +86,12 @@ export function IconButton(
       {...(props.expanded === undefined ? {} : { 'aria-expanded': props.expanded })}
       {...(props.selected === undefined ? {} : { 'aria-selected': props.selected })}
       {...(props.controls === undefined ? {} : { 'aria-controls': props.controls })}
-      {...(props.backRoom ? { dataSet: { backRoom: '' } } : {})}
+      {...(props.pressed === undefined ? {} : { 'aria-pressed': props.pressed })}
+      {...(Object.keys(dataSet).length > 0 ? { dataSet } : {})}
       disabled={props.disabled === true}
       aria-disabled={props.disabled === true}
       onPress={props.onPress}
-      style={lookOf(props, props.selected || props.expanded ? 'wica-ib-on' : '')}
+      style={lookOf(props, props.selected || props.expanded || props.pressed ? 'wica-ib-on' : '')}
     >
       <Inside {...props} />
     </Pressable>
@@ -93,6 +106,7 @@ export function IconLink(props: Common & { readonly to: Route; readonly current?
       href={pathOf(props.to)}
       aria-label={props.label}
       {...(props.current ? { 'aria-current': 'page' as const } : {})}
+      {...(props.explain ? { dataSet: { explain: props.explain } } : {})}
       style={lookOf(props, props.current ? 'wica-ib-on' : '')}
       onPress={(event) => {
         const click = event as unknown as {

@@ -11,6 +11,7 @@ import type {
   VisibilityView,
 } from '@workers-intelligence-commons/wica-client'
 import {
+  type Resource,
   useConnectorCatalog,
   useResource,
   useWicaClient,
@@ -58,7 +59,7 @@ const WRONG_NAME = 'Use lowercase letters, digits and dashes, 32 at most.'
 const taken = (name: string) => `You already use “${name}”. Pick another one.`
 
 /** What Wica said when the person came back from a sign-in, read from the page's address. */
-function signInOutcome(search: string): string | null {
+export function signInOutcome(search: string): string | null {
   const query = new URLSearchParams(search)
   if (query.has('connected')) return 'Signed in.'
   const error = query.get('error')
@@ -125,7 +126,7 @@ export function Connectors(props: {
     await Promise.all([connectors.reload(), catalog.reload(), clients.reload()])
   }
   const changes = useChanges(reload, organization)
-  const [window, setWindow] = useState<Window | null>(null)
+  const [window, setWindow] = useState<ConnectorWindowState | null>(null)
   const removeConnector = useConfirm(
     (connector: ConnectorView) => client.removeConnector(connector.id),
     reload,
@@ -143,55 +144,13 @@ export function Connectors(props: {
   )
 
   const entries = catalog.state === 'ready' ? catalog.value.entries : []
-  const entryOf = (connector: ConnectorView) =>
-    entries.find((entry) => entry.id === connector.catalogId)
-  const serviceName = (connector: ConnectorView) => entryOf(connector)?.name ?? connector.name
-
-  /** Signs an account in: a key to paste, or the service's own page. */
-  const signIn = async (connector: ConnectorView, connectorAccount: ConnectorAccountView) => {
-    const entry = entryOf(connector)
-    if (entry?.signIn[0] === 'key') {
-      setWindow({ kind: 'key', connector, account: connectorAccount })
-      return
-    }
-    const started = await changes.run(
-      () => client.signInConnector(connector.id, connectorAccount.id),
-      (failure) =>
-        failure._tag === 'SignInFailed'
-          ? `${serviceName(connector)} refused the sign-in. Try again, or check the account on ${serviceName(connector)}'s side.`
-          : null,
-    )
-    if (started !== null) location.assign(started.url)
-  }
-
-  /**
-   * Connects a service of the catalog, then signs its first account in. A service connected
-   * already signs in its account that waits for it, or takes another account.
-   */
-  const connect = async (entry: CatalogEntryView) => {
-    const present =
-      connectors.state === 'ready'
-        ? connectors.value.connectors.find(
-            (c) => c.catalogId === entry.id && ownedBy(c.owner, scope),
-          )
-        : undefined
-    if (present) {
-      const waiting = present.accounts.find((a) => a.status === 'sign-in')
-      if (waiting) await signIn(present, waiting)
-      else setWindow({ kind: 'account', connector: present })
-      return
-    }
-    const added = await changes.run(
-      () =>
-        client.addConnector({
-          catalogId: entry.id,
-          ...(scope.kind === 'person' ? {} : { owner: ownerOf(scope) }),
-        }),
-      (failure) => (failure._tag === 'NameTaken' ? taken(entry.id) : null),
-    )
-    const first = added?.accounts[0]
-    if (added && first && first.status === 'sign-in') await signIn(added, first)
-  }
+  const { entryOf, serviceName, signIn, connect } = useServiceSignIn({
+    scope,
+    connectors,
+    entries,
+    changes,
+    onWindow: setWindow,
+  })
 
   const description =
     scope.kind === 'person'
@@ -347,6 +306,73 @@ export function Connectors(props: {
   )
 }
 
+/**
+ * Connecting a service of the catalog and signing its accounts in, for a section of Settings or
+ * for setup. A service that takes a key opens the window for it through `onWindow`; the others
+ * leave for the service's own page, which sends the person back to Wica.
+ */
+export function useServiceSignIn(given: {
+  readonly scope: Scope
+  readonly connectors: Resource<{ connectors: ConnectorView[] }>
+  readonly entries: readonly CatalogEntryView[]
+  readonly changes: ReturnType<typeof useChanges>
+  readonly onWindow: (window: ConnectorWindowState) => void
+}) {
+  const client = useWicaClient()
+  const { scope, connectors, entries, changes, onWindow } = given
+  const entryOf = (connector: ConnectorView) =>
+    entries.find((entry) => entry.id === connector.catalogId)
+  const serviceName = (connector: ConnectorView) => entryOf(connector)?.name ?? connector.name
+
+  /** Signs an account in: a key to paste, or the service's own page. */
+  const signIn = async (connector: ConnectorView, connectorAccount: ConnectorAccountView) => {
+    const entry = entryOf(connector)
+    if (entry?.signIn[0] === 'key') {
+      onWindow({ kind: 'key', connector, account: connectorAccount })
+      return
+    }
+    const started = await changes.run(
+      () => client.signInConnector(connector.id, connectorAccount.id),
+      (failure) =>
+        failure._tag === 'SignInFailed'
+          ? `${serviceName(connector)} refused the sign-in. Try again, or check the account on ${serviceName(connector)}'s side.`
+          : null,
+    )
+    if (started !== null) location.assign(started.url)
+  }
+
+  /**
+   * Connects a service of the catalog, then signs its first account in. A service connected
+   * already signs in its account that waits for it, or takes another account.
+   */
+  const connect = async (entry: CatalogEntryView) => {
+    const present =
+      connectors.state === 'ready'
+        ? connectors.value.connectors.find(
+            (c) => c.catalogId === entry.id && ownedBy(c.owner, scope),
+          )
+        : undefined
+    if (present) {
+      const waiting = present.accounts.find((a) => a.status === 'sign-in')
+      if (waiting) await signIn(present, waiting)
+      else onWindow({ kind: 'account', connector: present })
+      return
+    }
+    const added = await changes.run(
+      () =>
+        client.addConnector({
+          catalogId: entry.id,
+          ...(scope.kind === 'person' ? {} : { owner: ownerOf(scope) }),
+        }),
+      (failure) => (failure._tag === 'NameTaken' ? taken(entry.id) : null),
+    )
+    const first = added?.accounts[0]
+    if (added && first && first.status === 'sign-in') await signIn(added, first)
+  }
+
+  return { entryOf, serviceName, signIn, connect }
+}
+
 const loading = (scope: Scope) =>
   scope.kind === 'person'
     ? 'Loading your Connectors'
@@ -364,7 +390,7 @@ const logoImage = (path: string) =>
  * A service's mark: the logo Wica's catalog gives, on its colour, or the initial of a server
  * added by its address.
  */
-function ServiceLogo(props: {
+export function ServiceLogo(props: {
   readonly name: string
   readonly logo?: { readonly path: string; readonly color: string } | undefined
 }) {
@@ -453,7 +479,7 @@ function ConnectorCard(props: {
 }
 
 /** A window of a Connector: a new account, a key, a new label, its address, who uses it. */
-type Window =
+export type ConnectorWindowState =
   | { readonly kind: 'account'; readonly connector: ConnectorView }
   | {
       readonly kind: 'key' | 'rename'
@@ -462,14 +488,14 @@ type Window =
     }
   | { readonly kind: 'address' | 'share'; readonly connector: ConnectorView }
 
-function ConnectorWindow(props: {
-  readonly window: Window
+export function ConnectorWindow(props: {
+  readonly window: ConnectorWindowState
   readonly entry: CatalogEntryView | undefined
   readonly service: string
   readonly account: AccountView
   readonly organization: string | undefined
   readonly onClose: () => void
-  readonly onDone: (next: Window | null) => Promise<void>
+  readonly onDone: (next: ConnectorWindowState | null) => Promise<void>
   readonly onSignIn: (connector: ConnectorView, account: ConnectorAccountView) => void
 }) {
   const client = useWicaClient()

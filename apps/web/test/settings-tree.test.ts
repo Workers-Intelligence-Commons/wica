@@ -18,6 +18,7 @@ const account = (roles: readonly RoleName[] = [], administrator = false): Accoun
   name: 'Ada',
   administrator,
   signedInAt: null,
+  setupEndedAt: null,
   organizations: roles.map((role, i) => ({ id: `o${i}`, name: `Org ${i}`, role })),
 })
 
