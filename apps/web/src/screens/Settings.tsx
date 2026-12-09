@@ -300,7 +300,14 @@ const styles = StyleSheet.create({
   },
   // Alone on a narrow screen, the list takes the width and needs no line beside it.
   navAlone: { flexBasis: '100%', paddingRight: 0, borderRightWidth: 0 },
-  back: { ...text.cue, flexBasis: '100%', textDecorationLine: 'none' },
+  back: {
+    ...text.cue,
+    display: 'flex',
+    alignItems: 'center',
+    minHeight: 44,
+    flexBasis: '100%',
+    textDecorationLine: 'none',
+  },
   group: { gap: space[1] },
   groupHeading: { ...text.cue, paddingHorizontal: space[3] },
   role: { ...text.aside, fontSize: 15 },

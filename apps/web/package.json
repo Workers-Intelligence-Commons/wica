@@ -9,11 +9,14 @@
     "start": "expo start --web",
     "build": "expo export --platform web && bun scripts/copy-fonts.ts && bun scripts/copy-logos.ts && bun scripts/build-embed.ts",
     "demo": "bun test/e2e/wica.ts",
+    "browser": "bun test/browser/check.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.18",
     "@lobehub/icons-static-svg": "1.101.0",
+    "@streamdown/code": "2.0.1",
+    "@streamdown/math": "1.1.0",
     "@workers-intelligence-commons/components": "workspace:*",
     "@workers-intelligence-commons/icons": "workspace:*",
     "@workers-intelligence-commons/question-tools": "workspace:*",
@@ -23,14 +26,10 @@
     "@workers-intelligence-commons/wica-guest-chat": "workspace:*",
     "@workers-intelligence-commons/wica-react": "workspace:*",
     "expo": "58.1.1",
-    "katex": "0.16.47",
-    "mdast-util-math": "3.0.0",
-    "micromark-extension-math": "3.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-web": "0.21.4",
-    "shiki": "4.6.1",
     "streamdown": "2.8.2"
   },
   "devDependencies": {

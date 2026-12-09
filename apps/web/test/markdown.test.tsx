@@ -4,11 +4,10 @@
 
 import { plugin } from 'bun'
 import { describe, expect, mock, test } from 'bun:test'
-import katex from 'katex'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { codeInInks, highlight, toHighlightResult } from '../src/markdown/highlight.ts'
+import { codeInInks } from '../src/markdown/highlight.ts'
 import { safeHref } from '../src/markdown/links.ts'
-import { fittingScale, mathMarkup } from '../src/markdown/math.ts'
+import { fittingScale } from '../src/markdown/math.ts'
 
 // React Native for Web stands in for React Native, as Expo's web export does.
 plugin({
@@ -31,14 +30,14 @@ const { Markdown } = await import('../src/markdown/Markdown.tsx')
 const page = (text: string, streaming = false): string =>
   renderToStaticMarkup(<Markdown text={text} streaming={streaming} />)
     .replaceAll(/ (?:class|style)="[^"]*"/gu, '')
-    .replaceAll(/ dir="auto"/gu, '')
+    .replaceAll(/ (?:dir="auto"|data-reply="[^"]*")/gu, '')
     .replace(/^<div>/u, '')
     .replace(/<\/div>$/u, '')
 
 describe('the page a reply becomes', () => {
   test('has the class the stylesheet sets its type and inks under', () => {
     expect(renderToStaticMarkup(<Markdown text="a" />)).toMatch(
-      /^<div class="[^"]*\bwica-markdown\b/u,
+      /^<div [^>]*class="[^"]*\bwica-markdown\b/u,
     )
   })
 
@@ -98,11 +97,12 @@ describe('the page a reply becomes', () => {
     expect(html).not.toContain('counter')
   })
 
-  test('math shows its source until KaTeX has set it', () => {
+  test('math is set as MathML, inside the text or on its own line', () => {
     const html = page('Inline $$x^2$$.\n\n$$\n\\frac{1}{2}\n$$\n\n```math\ny\n```')
-    expect(html).toContain('Inline <code role="code">x^2</code>.')
-    expect(html).toContain('<div><code role="code">\\frac{1}{2}</code></div>')
-    expect(html).toContain('<div><code role="code">y</code></div>')
+    expect(html).toMatch(/^<p>Inline <span><math [^>]*><semantics><mrow><msup><mi>x<\/mi>/u)
+    expect(html.match(/<span><math [^>]*display="block"/gu)).toHaveLength(2)
+    expect(html).toContain('<mfrac><mn>1</mn><mn>2</mn></mfrac>')
+    expect(html).not.toContain('data-streamdown="code-block"')
   })
 
   test('prices in dollars stay text, and inline math takes two dollar signs', () => {
@@ -204,66 +204,90 @@ describe('footnotes', () => {
   })
 })
 
+/** The tokens the code plugin gives for `code` in `language`, once its grammar has loaded. */
+async function codeTokens(code: string, language: string) {
+  const options = { code, language, themes: codeInInks.getThemes() } as never
+  const known = codeInInks.highlight(options)
+  if (known !== null) return known.tokens
+  const result = await new Promise<{ tokens: unknown[][] }>((resolve) => {
+    if (codeInInks.highlight(options, resolve as never) !== null) throw new Error('known at once')
+  })
+  return result.tokens as {
+    content: string
+    htmlStyle?: Record<string, string>
+  }[][]
+}
+
 describe('code', () => {
   test('is coloured in the design system’s inks', async () => {
-    const lines = await highlight('const a = "x" // note', 'ts')
-    const ink = (content: string) => lines![0]!.find((t) => t.content === content)
-    expect(ink('const')).toEqual({ content: 'const', ink: 'red-ink', italic: false })
-    expect(lines![0]!.find((t) => t.content.includes('='))?.ink).toBe('ink')
-    expect(ink('x')?.ink).toBe('ink-muted')
-    expect(ink('// note')).toEqual({ content: '// note', ink: 'ink-muted', italic: true })
+    const [line] = await codeTokens('const a = "x" // note', 'ts')
+    const style = (content: string) =>
+      line!.find((t) => t.content.trim().endsWith(content))?.htmlStyle
+    expect(style('const')).toMatchObject({ color: 'var(--red-ink)' })
+    expect(style('a =')).toMatchObject({ color: 'var(--ink)' })
+    expect(style('x')).toMatchObject({ color: 'var(--ink-muted)' })
+    expect(style('// note')).toMatchObject({
+      color: 'var(--ink-muted)',
+      '--shiki-light-font-style': 'italic',
+    })
+    // The inks change with the page's theme, so the dark theme names the same inks.
+    expect(style('const')).toMatchObject({ '--shiki-dark': 'var(--red-ink)' })
+  })
+
+  test('takes its italics from the stylesheet, which reads them from the plugin', async () => {
+    const css = await Bun.file(new URL('../src/styles.css', import.meta.url)).text()
+    expect(css).toMatch(
+      /code > span > span \{[^}]*color: var\(--sdm-c, inherit\);[^}]*font-style: var\(--shiki-light-font-style, normal\)/u,
+    )
   })
 
   test('in a language Shiki does not know stays plain', async () => {
-    expect(await highlight('anything', 'no-such-language')).toBeNull()
-  })
-
-  test('reaches Streamdown as tokens in the inks’ own colours', () => {
-    expect(
-      toHighlightResult([
-        [
-          { content: 'if', ink: 'red-ink', italic: false },
-          { content: '// x', ink: 'ink-muted', italic: true },
-        ],
-      ]),
-    ).toEqual({
-      tokens: [
-        [
-          { content: 'if', color: 'var(--red-ink)' },
-          { content: '// x', color: 'var(--ink-muted)', htmlStyle: { fontStyle: 'italic' } },
-        ],
-      ],
-    })
+    const [line] = await codeTokens('anything at all', 'no-such-language')
+    expect(line).toEqual([expect.objectContaining({ content: 'anything at all', htmlStyle: {} })])
   })
 
   test('stays plain while its fence is open, then is coloured and remembered', async () => {
-    const options = { code: 'let b = 2', language: 'ts', themes: codeInInks.getThemes() } as const
-    expect(codeInInks.highlight({ ...options, isIncomplete: true }, () => {})).toBeNull()
+    const options = { code: 'let b = 2', language: 'ts', themes: codeInInks.getThemes() } as never
+    const open = mock()
+    expect(
+      codeInInks.highlight({ ...(options as object), isIncomplete: true } as never, open),
+    ).toBeNull()
+    const [line] = await codeTokens('let b = 2', 'ts')
+    expect(line!.find((t) => t.content === 'let')?.htmlStyle?.color).toBe('var(--red-ink)')
+    expect(open).not.toHaveBeenCalled()
+    expect(codeInInks.highlight(options)?.tokens[0]).toEqual(line)
+  })
+
+  test('that names no language stays plain', () => {
     const callback = mock()
+    const options = { code: 'plain', language: '', themes: codeInInks.getThemes() } as never
     expect(codeInInks.highlight(options, callback)).toBeNull()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    while (callback.mock.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 10))
-    const result = callback.mock.calls[0]![0] as { tokens: { content: string; color: string }[][] }
-    expect(result.tokens[0]!.find((t) => t.content === 'let')?.color).toBe('var(--red-ink)')
-    expect(codeInInks.highlight(options)).toEqual(result)
+    expect(callback).not.toHaveBeenCalled()
   })
 })
 
+/** The page a reply becomes, with its inline styles. */
+const styled = (text: string, streaming = false) =>
+  renderToStaticMarkup(<Markdown text={text} streaming={streaming} />)
+
 describe('math', () => {
-  test('is set as MathML', () => {
-    expect(mathMarkup(katex, 'x^2', false)).toContain('<math')
-    expect(mathMarkup(katex, 'x^2', true)).toContain('display="block"')
+  test('is MathML alone, with no HTML of KaTeX, which only its stylesheet would hide', () => {
+    const html = styled('Inline $$x^2$$ and\n\n$$\ny\n$$')
+    expect(html).toContain('<math')
+    expect(html).not.toContain('katex-html')
+    expect(html).not.toContain('aria-hidden')
   })
 
   test('KaTeX cannot read shows in red ink, or in muted ink while the reply streams', () => {
-    expect(mathMarkup(katex, 'a^', false)).toContain('color:var(--red-ink)')
-    expect(mathMarkup(katex, 'a^', false, true)).toContain('color:var(--ink-muted)')
+    expect(styled('$$a^$$')).toContain('color:var(--red-ink)')
+    expect(styled('$$a^$$', true)).toContain('color:var(--ink-muted)')
   })
 
   test('reaches nothing outside the formula', () => {
-    const markup = mathMarkup(katex, '\\href{javascript:alert(1)}{x}', false)
-    expect(markup).not.toContain('href=')
-    expect(markup).not.toContain('<a ')
+    const html = styled('$$\\href{javascript:alert(1)}{x}$$ $$\\htmlClass{wic-button}{y}$$')
+    expect(html).not.toContain('href=')
+    expect(html).not.toContain('<a ')
+    expect(html).not.toContain('wic-button"')
   })
 
   test('too wide for its column is set smaller, and keeps its size when it fits', () => {
@@ -277,7 +301,7 @@ describe('math', () => {
 describe('the width of a reply', () => {
   test('a long word, link, line of code or table wraps instead of widening the reply', async () => {
     const css = await Bun.file(new URL('../src/styles.css', import.meta.url)).text()
-    expect(css).toMatch(/\.wica-markdown \*\s*\{[^}]*overflow-wrap: anywhere/u)
+    expect(css).toMatch(/\.wica-markdown \*:not\(\.katex \*\)\s*\{[^}]*overflow-wrap: anywhere/u)
     expect(css).toMatch(/\.wica-markdown \{[^}]*min-width: 0/u)
     expect(css).toMatch(/\[data-streamdown='code-block-body'\] pre \{[^}]*white-space: pre-wrap/u)
     expect(css).toMatch(/\[data-streamdown='table'\] \{[^}]*table-layout: fixed/u)

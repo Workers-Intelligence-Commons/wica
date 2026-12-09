@@ -1,67 +1,44 @@
-// Math written in TeX, set by KaTeX as MathML, which browsers draw with their own math fonts: no
-// stylesheet or font file of KaTeX loads. KaTeX loads the first time a reply holds math.
+// Math written in TeX, read and set by Streamdown's math plugin (@streamdown/math), which runs
+// KaTeX. Math takes `$$`, inside the text or on its own lines, or a ```math fence, and never a
+// single `$`, so two prices in one sentence stay text.
 //
-// Streamdown reads math with the plugin below, which takes `$$` and never a single `$`, so two
-// prices in one sentence stay text. A formula reaches the page as code in the language `math`,
-// as GitHub writes it: inside the text for `$$x$$`, on its own line for a `$$` fence or a
-// ```math fence.
+// KaTeX writes only MathML, which browsers draw with their own math fonts: no stylesheet or font
+// file of KaTeX loads. A formula cannot wrap, and the page scrolls only down, so one too wide for
+// its column is set smaller until it fits.
 
-import { mathFromMarkdown } from 'mdast-util-math'
-import { math as mathSyntax } from 'micromark-extension-math'
-
-/** What a remark plugin reaches of the processor it extends. */
-type RemarkProcessor = { data(): Record<string, unknown> }
+import { createMathPlugin, type MathPlugin } from '@streamdown/math'
 
 /**
- * A remark plugin that reads math in `$$`, inline or on its own lines, and not in a single `$`.
- * Unified calls it with the processor as `this`.
+ * The plugin, with a formula KaTeX cannot read shown as its source in `errorColor`.
+ *
+ * The plugin passes the options of its rehype plugin to KaTeX, as rehype-katex does, and lets
+ * KaTeX write HTML beside the MathML, which only its stylesheet hides: the options below keep the
+ * MathML alone, and keep off the commands that reach outside the formula, such as `\href` or
+ * `\htmlClass`.
  */
-function remarkMathPlugin(this: RemarkProcessor): void {
-  const data = this.data()
-  const add = (field: string, extension: unknown) => {
-    const list = (data[field] ??= []) as unknown[]
-    list.push(extension)
+function mathPlugin(errorColor: string): MathPlugin {
+  const plugin = createMathPlugin({ singleDollarTextMath: false, errorColor })
+  const [rehypeKatex, options] = plugin.rehypePlugin as [unknown, Record<string, unknown>]
+  return {
+    name: plugin.name,
+    type: plugin.type,
+    remarkPlugin: plugin.remarkPlugin,
+    rehypePlugin: [
+      rehypeKatex,
+      { ...options, output: 'mathml', trust: false, strict: 'ignore' },
+    ] as MathPlugin['rehypePlugin'],
   }
-  add('micromarkExtensions', mathSyntax({ singleDollarTextMath: false }))
-  add('fromMarkdownExtensions', mathFromMarkdown())
 }
 
-export const remarkMath = remarkMathPlugin
+/** Math in a finished reply, where a formula KaTeX cannot read is a mistake, in red ink. */
+export const mathInReply = mathPlugin('var(--red-ink)')
 
-type Katex = typeof import('katex').default
-
-let katex: Promise<Katex> | null = null
-
-export function loadKatex(): Promise<Katex> {
-  katex ??= import('katex').then((module) => module.default)
-  return katex
-}
-
-/**
- * The MathML of a formula. Commands that reach outside the formula, such as `\href` or
- * `\htmlClass`, stay off, and a formula KaTeX cannot read shows its source in red ink, or in
- * muted ink while the reply still streams, since the formula may be only half written.
- */
-export function mathMarkup(
-  engine: Katex,
-  tex: string,
-  display: boolean,
-  streaming = false,
-): string {
-  return engine.renderToString(tex, {
-    displayMode: display,
-    output: 'mathml',
-    throwOnError: false,
-    trust: false,
-    strict: 'ignore',
-    errorColor: streaming ? 'var(--ink-muted)' : 'var(--red-ink)',
-  })
-}
+/** Math in a reply still streaming, where a formula may be only half written, in muted ink. */
+export const mathWhileStreaming = mathPlugin('var(--ink-muted)')
 
 /**
  * The factor a formula `width` pixels wide must be set at to fit in `room` pixels, 1 when it fits
- * already. A formula cannot wrap, and the page scrolls only down, so one too wide for its column is
- * set smaller.
+ * already.
  */
 export function fittingScale(width: number, room: number): number {
   if (room <= 0 || width <= room) return 1
@@ -69,28 +46,90 @@ export function fittingScale(width: number, room: number): number {
 }
 
 /**
- * Sets a formula's MathML in `box` at a size that fits the column: the box's own width for a
- * formula on its own line, its line's width for a formula inside text. Returns what stops
- * following the column's width.
+ * The block a formula is measured against: its own line for a formula on its own line, its
+ * paragraph for a formula inside text. An inline element, such as a bold, has no width.
  */
-export function setFittingMath(box: HTMLElement, markup: string, display: boolean): () => void {
-  box.innerHTML = markup
-  const math = box.querySelector('math')
-  const room = display ? box : box.parentElement
-  if (math === null || room === null) return () => {}
-  const fit = () => {
+function blockAround(katex: HTMLElement): HTMLElement | null {
+  let box: HTMLElement | null = katex
+  while (box !== null && getComputedStyle(box).display.startsWith('inline')) box = box.parentElement
+  return box
+}
+
+/**
+ * The width a formula draws over. A formula on its own line is a block as wide as its line, and
+ * the parts of a formula may reach past the box of the part that holds them, so the width is the
+ * span of all its parts.
+ */
+function drawnWidth(math: HTMLElement): number {
+  let left = Infinity
+  let right = -Infinity
+  for (const part of math.querySelectorAll('*')) {
+    const box = part.getBoundingClientRect()
+    if (box.width === 0) continue
+    left = Math.min(left, box.left)
+    right = Math.max(right, box.right)
+  }
+  return right > left ? right - left : 0
+}
+
+/** The width inside a box's padding. */
+function widthInside(box: HTMLElement): number {
+  const style = getComputedStyle(box)
+  return box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+}
+
+/** The smallest size a formula is set at, as a part of its text's size, before it shows as TeX. */
+const SMALLEST = 0.4
+
+/**
+ * Sets every formula under `root` at a size that fits its column: the width of its own line for a
+ * formula on its own line, the width of its paragraph for a formula inside text. A formula that
+ * would fit only below `SMALLEST` of its size, where it can no longer be read, shows its TeX
+ * source instead, which wraps like code.
+ */
+export function fitFormulas(root: HTMLElement): void {
+  for (const katex of root.querySelectorAll<HTMLElement>('.katex')) {
+    const math = katex.querySelector<HTMLElement>(':scope > math')
+    const room = blockAround(katex)
+    if (math === null || room === null) continue
+    delete katex.dataset['fit']
     math.style.fontSize = ''
-    // Spacing in a formula does not all scale with its letters, so the size is narrowed a few
-    // times until the formula fits.
+    const fits = () => fittingScale(drawnWidth(math), widthInside(room))
+    // Spacing in a formula does not all scale with its letters, and a browser draws no letter
+    // under a smallest size of its own, so the size is narrowed a few times, until the formula
+    // fits or reaches the smallest size.
     let percent = 100
-    for (let i = 0; i < 4; i++) {
-      const scale = fittingScale(math.getBoundingClientRect().width, room.clientWidth)
-      if (scale === 1) break
-      percent = Math.floor(percent * scale * 10) / 10
+    for (let i = 0; i < 6 && fits() < 1 && percent > SMALLEST * 100; i++) {
+      percent = Math.max(SMALLEST * 100, Math.floor(percent * fits() * 10) / 10)
       math.style.fontSize = `${percent}%`
     }
+    if (fits() < 1) {
+      math.style.fontSize = ''
+      katex.dataset['tex'] = math.querySelector('annotation')?.textContent?.trim() ?? ''
+      katex.dataset['fit'] = 'source'
+    }
   }
-  fit()
-  window.addEventListener('resize', fit)
-  return () => window.removeEventListener('resize', fit)
+}
+
+/**
+ * Keeps the formulas under `root` fitting its width as the reply grows and as its column changes
+ * width. Each change is answered before the page is drawn again, so no formula ever shows wider
+ * than its column. Returns what stops it.
+ */
+export function keepFormulasFitting(root: HTMLElement): () => void {
+  let width = -1
+  const resized = new ResizeObserver(([entry]) => {
+    // Setting a formula smaller changes only the reply's height, which must not fit it again.
+    if (entry === undefined || entry.contentRect.width === width) return
+    width = entry.contentRect.width
+    fitFormulas(root)
+  })
+  const changed = new MutationObserver(() => fitFormulas(root))
+  resized.observe(root)
+  changed.observe(root, { childList: true, subtree: true, characterData: true })
+  fitFormulas(root)
+  return () => {
+    resized.disconnect()
+    changed.disconnect()
+  }
 }
