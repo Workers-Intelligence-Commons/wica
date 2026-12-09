@@ -236,7 +236,7 @@ describe('access to models through the client', () => {
     )
   })
 
-  test('an edited message names its model too, and the branch keeps it', async () => {
+  test('an edited message names its model too, and the conversation keeps it', async () => {
     const started = value(await client.startConversation('Edits'))
     const text = [{ type: 'text' as const, text: 'Hello.' }]
     value(await client.send(started.id, { parts: text }))
@@ -247,11 +247,12 @@ describe('access to models through the client', () => {
     const itemId = message?.id ?? ''
     const refused = await client.edit(started.id, { itemId, parts: text, model: faux.name })
     expect(tagOf(refused)).toBe('NotOffered')
-    const branch = value(
+    const rewritten = value(
       await client.edit(started.id, { itemId, parts: text, model: 'test/questions' }),
     )
     await wica.settle()
-    expect(value(await client.conversationInfo(branch.id)).model).toBe('test/questions')
+    expect(rewritten.id).toBe(started.id)
+    expect(value(await client.conversationInfo(started.id)).model).toBe('test/questions')
   })
 
   test('a provider Wica does not know is refused', async () => {

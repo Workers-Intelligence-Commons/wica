@@ -406,7 +406,9 @@ test("a machine shared with an organization reaches its members' agents, not its
   await orgs.setMember('acme', { personId: 'carl', role: 'viewer' })
   const run = async (person: string) => {
     await wica.agents.setPermissionRules(person, [{ tool: 'machines__*', answer: 'allow' }])
-    const agent = await wica.agents.create(person, { name: 'Hands' })
+    const agent = await wica.agents.create(person, {
+      name: `Hands ${received.length}-${outcomes.size}`,
+    })
     if (!agent.ok) throw new Error('no agent')
     await wica.agents.send(person, agent.value.id, say('Run it.'))
     await wica.settle()

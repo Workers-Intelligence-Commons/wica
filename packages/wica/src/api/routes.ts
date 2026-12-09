@@ -24,6 +24,7 @@ import {
   readConversationPatch,
   readEdit,
   readPatch,
+  readRestore,
   readRules,
   readSend,
   readTimer,
@@ -53,6 +54,8 @@ function refusal(c: Context, failure: AgentFailure) {
     case 'NotOffered':
     case 'DailyLimitReached':
       return refuse(c, failure._tag, failure.reason)
+    case 'NameTaken':
+      return refuse(c, 'NameTaken', `You already have an agent named "${failure.name}".`)
     default:
       return refuse(c, failure._tag)
   }
@@ -177,6 +180,10 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     if (patch === null) return refuse(c, 'InvalidRequest')
     const changed = await change(c, agent, { title: patch.name, stopped: patch.stopped })
     if (changed) return changed
+    if (patch.connectors !== undefined) {
+      const set = await agents.setConnectors(agent.owner, agent.id, patch.connectors)
+      if (!set.ok) return refusal(c, set.failure)
+    }
     return answer(c, agents.get(agent.owner, agent.id), agentView)
   })
   app.get('/agents/:id/children', async (c) => {
@@ -268,11 +275,10 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     if (request === null) return refuse(c, 'InvalidRequest')
     return answer(c, agents.giveAgent(conversation.owner, conversation.id, request), agentView)
   })
-  app.post('/conversations/:id/branches', async (c) => {
+  // Editing a message or making a reply again rewrites the conversation in place (ADR 0033).
+  app.post('/conversations/:id/rewrite', async (c) => {
     const conversation = await reach(c, 'conversation.talk')
     if (conversation instanceof Response) return conversation
-    const refused = await deny(c, 'conversation.start', { kind: 'person', id: conversation.owner })
-    if (refused) return refused
     const edit = readEdit(await body(c))
     if (edit === null) return refuse(c, 'InvalidRequest')
     const unreached = await unreachable(c, conversation, edit.model)
@@ -282,7 +288,7 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     const { itemId, parts, reasoning, id, model } = edit
     return answer(
       c,
-      agents.branch(conversation.owner, conversation.id, {
+      agents.rewrite(conversation.owner, conversation.id, {
         itemId,
         ...(parts === undefined ? {} : { parts }),
         ...(reasoning === undefined ? {} : { reasoning }),
@@ -290,7 +296,6 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
         ...(id === undefined ? {} : { actionId: id }),
       }),
       conversationView,
-      201,
     )
   })
   // Deleting puts a conversation, with an agent or none, in the trash, where Wica erases it after
@@ -310,8 +315,15 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
   app.post('/trash/:id/restore', async (c) => {
     const conversation = await reach(c, 'conversation.manage')
     if (conversation instanceof Response) return conversation
-    return answer(c, agents.restore(conversation.owner, conversation.id), conversationView)
+    const restore = readRestore(await body(c))
+    if (restore === null) return refuse(c, 'InvalidRequest')
+    return answer(
+      c,
+      agents.restore(conversation.owner, conversation.id, restore.name),
+      conversationView,
+    )
   })
+
   app.delete('/trash/:id', async (c) => {
     const conversation = await reach(c, 'conversation.manage')
     if (conversation instanceof Response) return conversation

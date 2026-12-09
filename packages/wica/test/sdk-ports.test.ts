@@ -191,7 +191,9 @@ const conversation = (id: string): Conversation => ({
   toolMode: 'fixed',
   stopped: false,
   webhookToken: null,
-  branchedFrom: null,
+  rewrites: 0,
+  connectors: [],
+  toolsChanged: false,
   deletedAt: null,
   createdAt: new Date(),
 })
@@ -257,7 +259,7 @@ runSuite(
       fetch: server.fetch,
     } as never)
     return {
-      tools: connectors.forAgent(conversation('c1')),
+      tools: connectors.forAgent({ ...conversation('c1'), connectors: ['notes'] }),
       call: { tool: 'notes__search', input: { query: 'tax' } },
     }
   }),

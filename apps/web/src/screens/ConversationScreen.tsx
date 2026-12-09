@@ -1,5 +1,5 @@
 // One screen for every conversation (ADR 0023): an agent's, with the agent's name and its stop,
-// or one without agent, with the button that gives it one. A branch says where it comes from.
+// or one without agent, with the button that gives it one.
 // The person renames and deletes either one; a deleted one shows its place in the trash (ADR 0027).
 // A guest only talks. The same screen starts a new conversation from its first message.
 
@@ -24,6 +24,7 @@ import { Aside, Empty, Failure, Page, PageBody, Spacer, TopBar } from '../ui/kit
 import { Rename } from '../ui/Rename.tsx'
 import { space } from '../ui/theme.ts'
 import { NewAgent } from './NewAgent.tsx'
+import { AgentConnectorsButton } from './AgentConnectors.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
 
@@ -88,6 +89,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
             return renamed.ok ? null : describe(renamed.failure)
           }}
         />
+        <AgentConnectorsButton agentId={info.id} />
         <DeleteButton id={info.id} name={name} />
         {stopped ? null : (
           <Button
@@ -124,14 +126,6 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
   return (
     <Page>
       <TopBar title={title}>
-        {info.branchedFrom ? (
-          <Aside>
-            a branch of{' '}
-            <Link to={{ page: 'conversation', conversationId: info.branchedFrom.conversationId }}>
-              the conversation it comes from
-            </Link>
-          </Aside>
-        ) : null}
         <Spacer />
         {guest ? null : (
           <>

@@ -22,10 +22,14 @@ export const conversations = sqliteTable(
     toolMode: text('tool_mode').notNull(),
     stopped: boolean('stopped').notNull(),
     webhookToken: text('webhook_token'),
-    /** For a branch, the conversation it was made from and the message whose edit made it. */
-    branchedFrom: text('branched_from'),
-    branchedAt: text('branched_at'),
+    /** How many times the person rewrote the conversation (ADR 0033), which names its journal. */
+    rewrites: integer('rewrites').notNull().default(0),
+    /** The Connectors the agent uses, as a JSON list of identifiers; `null` without agent. */
+    connectors: text('connectors'),
+    /** The conversation's tools changed since its journal opened (ADR 0033). */
+    toolsChanged: boolean('tools_changed').notNull().default(false),
     createdAt: at('created_at').notNull(),
+
     memory: text('memory').notNull(),
     /** The last number given to a wake-up of the conversation's queue. */
     queueSeq: integer('queue_seq').notNull(),

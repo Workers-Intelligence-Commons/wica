@@ -1,6 +1,7 @@
 // A conversation, of an agent or without one (ADR 0023): its journal kept current, the text the
-// model writes as it writes it, the calls that wait for the person, the line under each reply, and
-// the composer. Editing an earlier message or answering again makes a branch, which opens.
+// model writes as it writes it, the calls that wait for the person, the reasoning and the details
+// of each reply behind a button, and the composer. Editing an earlier message or answering again
+// rewrites the conversation in place (ADR 0033), which the page shows once Wica did it.
 
 import type {
   AskUserAnswer,
@@ -36,7 +37,6 @@ import {
 } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
 import { OutLink } from '../Link.tsx'
-import { navigate } from '../navigation.ts'
 import { Aside, Empty, Failure, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
@@ -50,10 +50,6 @@ const STREAM_STATUS = {
   closed: 'offline, reconnecting',
   forbidden: 'you may not read this conversation',
 } as const
-
-/** Opens the branch an edit or a new answer made. */
-const openBranch = (branch: ConversationView) =>
-  navigate({ page: 'conversation', conversationId: branch.id })
 
 export function Conversation(props: {
   readonly conversation: ConversationView
@@ -101,14 +97,8 @@ export function Conversation(props: {
 
   if (conversation.isLoading) return <Skeleton lines={8} label="Loading the conversation" />
 
-  const answerAgain = async (itemId: string) => {
-    const made = await regenerate.run(
-      itemId,
-      choice.model ?? undefined,
-      choice.reasoning ?? undefined,
-    )
-    if (made.ok) openBranch(made.value)
-  }
+  const answerAgain = (itemId: string) =>
+    regenerate.run(itemId, choice.model ?? undefined, choice.reasoning ?? undefined)
 
   const details = (entry: Entry) => {
     const call = calls.get(entry.key)
@@ -142,7 +132,6 @@ export function Conversation(props: {
                 const made = await edit.run(entry.key, text, model, reasoning)
                 if (!made.ok) throw new Error(describe(made.failure))
                 setEditing(null)
-                openBranch(made.value)
               }}
             />
           ) : (
@@ -218,7 +207,7 @@ export function Conversation(props: {
   )
 }
 
-/** The composer in place of a message of the person, whose edit starts a branch. */
+/** The composer in place of a message of the person, whose edit rewrites the conversation. */
 function EditMessage(props: {
   readonly text: string
   readonly models: Resource<ModelsView>
@@ -234,7 +223,8 @@ function EditMessage(props: {
   return (
     <Stack gap={space[2]}>
       <Aside>
-        Your edit starts a new conversation from this message, which opens. This one stays as it is.
+        The conversation goes on from your edited message, and what came after it goes away. What
+        tools already did stays done.
       </Aside>
       <MessageComposer
         label="Edited message"
@@ -285,12 +275,22 @@ function EntryView(props: {
           label={props.replier}
           streaming={entry.streaming}
           entering={entering}
-          actions={actions}
-          details={details}
+          actions={
+            details === undefined ? (
+              actions
+            ) : (
+              <>
+                {actions}
+                <Details line={details} />
+              </>
+            )
+          }
         >
           <Paragraphs text={entry.text} />
         </Message>
       )
+    case 'reasoning':
+      return <Reasoning text={entry.text} />
     case 'wake':
       return <Empty>{entry.text}</Empty>
     case 'tool':
@@ -330,6 +330,34 @@ function EntryView(props: {
     case 'compacted':
       return <Empty>The agent summarized the conversation up to here.</Empty>
   }
+}
+
+/** The model's reasoning before a reply, folded until the person opens it. */
+function Reasoning(props: { readonly text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Stack gap={space[1]}>
+      <Row>
+        <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Hide the reasoning' : 'Show the reasoning'}
+        </Button>
+      </Row>
+      {open ? <Paragraphs text={props.text} /> : null}
+    </Stack>
+  )
+}
+
+/** The model, reasoning level, speed and tokens of a reply, shown when the person asks. */
+function Details(props: { readonly line: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide details' : 'Details'}
+      </Button>
+      {open ? <Aside>{props.line}</Aside> : null}
+    </>
+  )
 }
 
 /** The parts of a message other than its words: text a tool returned, images and files. */

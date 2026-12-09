@@ -22,7 +22,14 @@ import { quotaPath } from '../quotas/port.ts'
 import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './compaction.ts'
 import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
-import type { Conversation, AgentStore, QueuedWake, StorageUnavailable, Wake } from './port.ts'
+import {
+  currentJournal,
+  type Conversation,
+  type AgentStore,
+  type QueuedWake,
+  type StorageUnavailable,
+  type Wake,
+} from './port.ts'
 import { COMPACT } from './tools.ts'
 import { inputOf, withWakeSource } from './wakes.ts'
 
@@ -37,8 +44,20 @@ export type LiveText = {
 
 export type RunnerDeps = {
   readonly store: AgentStore
-  /** The journals of every conversation, on the sync streams' storage. */
+  /**
+   * The journals of every conversation, on the sync streams' storage: under a conversation's
+   * identifier, its current journal.
+   */
   readonly journal: PromiseJournal
+  /**
+   * Rewrites the agent's conversation (ADR 0033) into a new journal that holds its current one
+   * up to `before`, or all of it, with its tools listed again, and answers the agent as it is
+   * after. Without it, Wica rewrites nothing.
+   */
+  readonly rewrite?: (
+    agent: Conversation,
+    before: string | undefined,
+  ) => Promise<Result<Conversation, { readonly _tag: string }>>
   /** The harness of an agent over `journal`, as the composition assembles it. */
   readonly harness: (agent: Conversation, journal: PromiseJournal) => Promise<Harness>
   /** The model that writes the summary of a compaction the agent asked for. */
@@ -47,8 +66,8 @@ export type RunnerDeps = {
   /** Counts wake-ups against each agent's daily limit; without it, there is no limit. */
   readonly quotas?: Pick<Quotas, 'takeWake'>
   readonly live?: LiveText
-  /** The sync stream of a conversation. */
-  readonly streamOf: (conversationId: string) => string
+  /** The sync stream of a journal. */
+  readonly streamOf: (journal: string) => string
   readonly now: () => Date
   /** Names this process when it claims an agent. */
   readonly holder: string
@@ -196,7 +215,7 @@ export function createRunner(deps: RunnerDeps): Runner {
     const harness = await deps.harness(agent, journalFor(deps.journal, input, wake, clock))
     const controller = new AbortController()
     running.set(agent.id, controller)
-    const stream = deps.streamOf(agent.id)
+    const stream = deps.streamOf(currentJournal(agent))
     let last: Item | undefined
     let offset = 0
     let channel: string | undefined
@@ -312,7 +331,10 @@ export function createRunner(deps: RunnerDeps): Runner {
   async function personMessage(agentId: string): Promise<QueuedWake | undefined> {
     const queue = await deps.store.queued(agentId)
     if (!queue.ok) return undefined
-    return queue.value.find((w) => w.source.kind === 'person' && w.input.type === 'message')
+    // A message that rewrites the conversation waits for its own turn.
+    return queue.value.find(
+      (w) => w.source.kind === 'person' && w.input.type === 'message' && w.rewrite === undefined,
+    )
   }
 
   /**
@@ -460,7 +482,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       const found = await deps.store.conversation(agentId)
       if (!found.ok) return 'blocked'
       if (found.value === null) return 'idle'
-      const agent = found.value
+      let agent = found.value
       const stop = await deps.store.takeStop(agentId)
       if (stop.ok && stop.value) {
         const at = deps.now().toISOString()
@@ -494,6 +516,11 @@ export function createRunner(deps: RunnerDeps): Runner {
           continue
         }
         charged.add(counted)
+      }
+      if (deps.rewrite !== undefined && rewrites(agent, next)) {
+        const rewritten = await deps.rewrite(agent, next.rewrite?.before)
+        if (!rewritten.ok) return 'blocked'
+        agent = rewritten.value
       }
       if (!(await turn(agent, next))) return 'blocked'
       charged.delete(counted)
@@ -542,6 +569,16 @@ export function createRunner(deps: RunnerDeps): Runner {
     },
   }
 }
+
+/**
+ * Whether `wake` rewrites the agent's conversation before its turn (ADR 0033): a rewrite asked
+ * while the conversation had as many rewrites as now, or the person's message to a conversation
+ * whose tools changed.
+ */
+const rewrites = (agent: Conversation, wake: Wake) =>
+  wake.rewrite !== undefined
+    ? wake.rewrite.from === agent.rewrites
+    : agent.toolsChanged && wake.source.kind === 'person' && wake.input.type === 'message'
 
 const unexpectedEnd = {
   _tag: 'AdapterCrashed',

@@ -162,6 +162,20 @@
       "when": 1796801972891,
       "tag": "0022_connector_labels",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796814092956,
+      "tag": "0023_agent_connectors_and_rewrites",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796814097131,
+      "tag": "0024_no_branches",
+      "breakpoints": true
     }
   ]
 }

@@ -33,6 +33,7 @@ import {
   type ConversationView,
   type DecisionBody,
   type EditBody,
+  type RestoreBody,
   GUEST_HEADER,
   INDEX_AGENT_PREFIX,
   INDEX_CONVERSATION_PREFIX,
@@ -308,13 +309,13 @@ export function createWicaClient(options: WicaClientOptions) {
     return created
   }
 
-  /** Makes a branch, sent again once if the network failed: Wica makes one branch either way. */
-  async function branch(conversationId: string, body: EditBody): ClientResult<ConversationView> {
+  /** Rewrites a conversation, sent again once if the network failed: Wica rewrites it once. */
+  async function rewrite(conversationId: string, body: EditBody): ClientResult<ConversationView> {
     const id = body.id ?? (await actionId(conversationId, body, random))
     const named = { ...body, id }
-    const sent = await call<ConversationView>('POST', apiPaths.branches(conversationId), named)
+    const sent = await call<ConversationView>('POST', apiPaths.rewrite(conversationId), named)
     if (!sent.ok && sent.failure._tag === 'NetworkFailed')
-      return call<ConversationView>('POST', apiPaths.branches(conversationId), named)
+      return call<ConversationView>('POST', apiPaths.rewrite(conversationId), named)
     return sent
   }
 
@@ -484,23 +485,23 @@ export function createWicaClient(options: WicaClientOptions) {
     giveAgent: (conversationId: string, body: NewAgentBody) =>
       call<AgentView>('PUT', apiPaths.conversationAgent(conversationId), body),
     /**
-     * Edits an earlier message of the person: Wica makes a branch, a new conversation without
-     * agent that holds the edited message in its place, and answers it. Without parts, the
-     * message stays as it was, so the branch holds a new answer to it. The edit is sent under
-     * an identifier computed from it, unless the body names one, and sent again once if the
-     * network failed: Wica makes one branch either way.
+     * Edits an earlier message of the person (ADR 0033): the conversation, with its agent and
+     * title, goes on from that message, which holds the edit, and what came after it is no longer
+     * shown. Without parts, the message stays as it was and is answered again. The edit is sent
+     * under an identifier computed from it, unless the body names one, and sent again once if the
+     * network failed: Wica rewrites once either way. The answer's `journal` names the journal the
+     * conversation now shows.
      */
-    edit: branch,
+    edit: rewrite,
     /**
-     * Regenerates a reply as a branch (ADR 0023): Wica makes a new conversation without agent
-     * that copies this one up to the message the reply answers, and answers that message again.
-     * `itemId` names any item of the reply, or the message itself. The conversation stays as it
-     * was.
+     * Makes a reply again (ADR 0033): the conversation goes on from the message the reply
+     * answers, which is answered again. `itemId` names any item of the reply, or the message
+     * itself.
      */
     regenerate: (
       conversationId: string,
       body: Omit<EditBody, 'parts'>,
-    ): ClientResult<ConversationView> => branch(conversationId, body),
+    ): ClientResult<ConversationView> => rewrite(conversationId, body),
     /**
      * Sends a message under an identifier computed from it, unless the body names one, and sends
      * it again once if the network failed: Wica delivers it once either way.
@@ -532,9 +533,12 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('DELETE', apiPaths.conversation(conversationId)),
     /** The person's trash, last deleted first. */
     trashed: () => call<{ conversations: ConversationView[] }>('GET', apiPaths.trash()),
-    /** Takes a conversation out of the trash, as it was. */
-    restore: (conversationId: string) =>
-      call<ConversationView>('POST', apiPaths.restore(conversationId), {}),
+    /**
+     * Takes a conversation out of the trash, as it was, or renamed to `name`. Fails with
+     * `NameTaken` when another agent of the person has its name (ADR 0034).
+     */
+    restore: (conversationId: string, body: RestoreBody = {}) =>
+      call<ConversationView>('POST', apiPaths.restore(conversationId), body),
     /** Erases a conversation of the trash at once, with its sub-agents, timers and webhook. */
     erase: (conversationId: string) =>
       call('DELETE', apiPaths.trashed(conversationId), undefined, none),
@@ -815,7 +819,7 @@ export function createWicaClient(options: WicaClientOptions) {
         (row) => row.id,
       ),
 
-    /** The person's conversations without agent, branches included, kept current. */
+    /** The person's conversations without agent, kept current. */
     conversations: (personId: string): Collection<ConversationRow, string> =>
       collectionOf<ConversationRow>(
         indexStream(personId),
@@ -824,16 +828,19 @@ export function createWicaClient(options: WicaClientOptions) {
         (row) => row.id,
       ),
 
-    /** The items of a conversation, kept current; order them by `seq`. */
-    conversation: (conversationId: string): Collection<ItemRow, string> =>
+    /**
+     * The items of a journal of a conversation, kept current; order them by `seq`. Name the
+     * journal by the `journal` of the conversation's view or index entry.
+     */
+    conversation: (journal: string): Collection<ItemRow, string> =>
       collectionOf<ItemRow>(
-        conversationStream(conversationId),
+        conversationStream(journal),
         '',
         (key, value) => ({ ...(value as ConversationEntry), id: key }),
         (row) => row.id,
       ),
 
-    /** The stream of a conversation, for its live text and its status. */
-    conversationStream: (conversationId: string) => stream(conversationStream(conversationId)),
+    /** The stream of a journal of a conversation, for its live text and its status. */
+    conversationStream: (journal: string) => stream(conversationStream(journal)),
   }
 }

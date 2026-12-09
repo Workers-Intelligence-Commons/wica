@@ -20,6 +20,7 @@ import {
   conversationColumns,
   encodeWake,
   indexChanges,
+  journalHeads,
   likePattern,
   newConversationRow,
   toConversation,
@@ -63,8 +64,9 @@ const rowColumns = {
   toolMode: conversations.toolMode,
   stopped: conversations.stopped,
   webhookToken: conversations.webhookToken,
-  branchedFrom: conversations.branchedFrom,
-  branchedAt: conversations.branchedAt,
+  rewrites: conversations.rewrites,
+  connectors: conversations.connectors,
+  toolsChanged: conversations.toolsChanged,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -236,7 +238,7 @@ export function sqliteAgentStore(
           if (Object.keys(columns).length > 0) {
             tx.update(conversations).set(columns).where(eq(conversations.id, id)).run()
           }
-          const after: Conversation = { ...before, ...columns }
+          const after = toConversation({ ...row, ...columns })
           for (const entry of indexChanges(after)) index(entry.stream, entry.change)
           return after
         },
@@ -420,7 +422,9 @@ export function sqliteAgentStore(
           tx.delete(agentLineageBudgets).where(inArray(agentLineageBudgets.tree, list)).run()
           tx.delete(agentLineageCharges).where(inArray(agentLineageCharges.tree, list)).run()
           tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list)).run()
-          tx.delete(agentJournals).where(inArray(agentJournals.conversationId, list)).run()
+          tx.delete(agentJournals)
+            .where(inArray(agentJournals.conversationId, journalHeads(list, erased)))
+            .run()
           for (const conversation of erased)
             for (const entry of indexChanges(conversation))
               index(entry.stream, { key: entry.change.key, value: null })

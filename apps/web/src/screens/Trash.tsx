@@ -2,9 +2,16 @@
 // right after. Here the person restores what they deleted, or erases it at once; Wica erases the
 // rest 30 days after it came.
 
-import type { ConversationView } from '@workers-intelligence-commons/wica-client'
+import type { ClientFailure, ConversationView } from '@workers-intelligence-commons/wica-client'
+
 import { useResource, useTrash, useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button, Checkbox, Dialog, Skeleton } from '@workers-intelligence-commons/components'
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Skeleton,
+  TextInput,
+} from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
@@ -22,6 +29,7 @@ import {
   Rows,
   Spacer,
   Stack,
+  submitOnEnter,
   TopBar,
 } from '../ui/kit.tsx'
 
@@ -61,6 +69,8 @@ export function useMoveToTrash() {
         run: async () => {
           const restored = await client.restore(id)
           if (restored.ok) navigate(pageOf(restored.value))
+          // Another agent took its name meanwhile: its page asks for another one.
+          else if (restored.failure._tag === 'NameTaken') navigate({ page: 'agent', agentId: id })
           else notice({ text: describe(restored.failure) })
         },
       },
@@ -135,6 +145,8 @@ function Trashed(props: {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  /** The agents whose name another agent took, which come back under a new name, one by one. */
+  const [renaming, setRenaming] = useState<readonly ConversationView[]>([])
   const { conversations } = props
   const chosen = conversations.filter((c) => selected.has(c.id))
   const all = conversations.length > 0 && chosen.length === conversations.length
@@ -149,13 +161,24 @@ function Trashed(props: {
   }
 
   /** Runs `act` on each chosen row, then says which failed. */
-  const each = async (act: (id: string) => Promise<{ readonly ok: boolean }>) => {
+  const each = async (
+    act: (
+      id: string,
+    ) => Promise<{ readonly ok: true } | { readonly ok: false; failure: ClientFailure }>,
+  ) => {
     setBusy(true)
     setConfirming(false)
     setFailure(null)
     const failed: string[] = []
-    for (const row of chosen) if (!(await act(row.id)).ok) failed.push(row.title)
+    const taken: ConversationView[] = []
+    for (const row of chosen) {
+      const done = await act(row.id)
+      if (done.ok) continue
+      if (done.failure._tag === 'NameTaken') taken.push(row)
+      else failed.push(row.title)
+    }
     setSelected(new Set())
+    setRenaming(taken)
     await props.reload()
     setBusy(false)
     if (failed.length > 0)
@@ -178,7 +201,7 @@ function Trashed(props: {
         <Button
           variant="ink"
           disabled={busy || chosen.length === 0}
-          onClick={() => void each(client.restore)}
+          onClick={() => void each((id) => client.restore(id))}
         >
           Restore
         </Button>
@@ -208,6 +231,17 @@ function Trashed(props: {
           </RowItem>
         ))}
       </Rows>
+      {renaming[0] ? (
+        <RestoreUnderName
+          key={renaming[0].id}
+          conversation={renaming[0]}
+          onClose={() => setRenaming(renaming.slice(1))}
+          onRestored={async () => {
+            setRenaming(renaming.slice(1))
+            await props.reload()
+          }}
+        />
+      ) : null}
       <Dialog title="Erase now" open={confirming} onClose={() => setConfirming(false)}>
         <Stack>
           <Heading level={3}>
@@ -246,6 +280,7 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
   const client = useWicaClient()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const [renaming, setRenaming] = useState(false)
   const title = conversation.title || 'Untitled'
   const what = conversation.agent === null ? 'This conversation' : 'This agent'
   return (
@@ -268,6 +303,7 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
               void client.restore(conversation.id).then((restored) => {
                 setBusy(false)
                 if (restored.ok) navigate(pageOf(restored.value), { replace: true })
+                else if (restored.failure._tag === 'NameTaken') setRenaming(true)
                 else setFailure(describe(restored.failure))
               })
             }}
@@ -276,7 +312,65 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
           </Button>
         </Row>
         <Failure>{failure}</Failure>
+        {renaming ? (
+          <RestoreUnderName
+            conversation={conversation}
+            onClose={() => setRenaming(false)}
+            onRestored={(restored) => navigate(pageOf(restored), { replace: true })}
+          />
+        ) : null}
       </PageBody>
     </Page>
+  )
+}
+
+/**
+ * Asks a new name for an agent to restore, whose name another agent of the person took while it
+ * was in the trash (ADR 0034), and restores it under that name.
+ */
+function RestoreUnderName(props: {
+  readonly conversation: ConversationView
+  readonly onClose: () => void
+  readonly onRestored: (restored: ConversationView) => void | Promise<void>
+}) {
+  const client = useWicaClient()
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
+  const restore = async () => {
+    if (busy || !name.trim()) return
+    setBusy(true)
+    setFailure(null)
+    const restored = await client.restore(props.conversation.id, { name: name.trim() })
+    setBusy(false)
+    if (restored.ok) await props.onRestored(restored.value)
+    else setFailure(describe(restored.failure))
+  }
+  return (
+    <Dialog title="Restore under another name" open onClose={props.onClose}>
+      <Stack>
+        <P>
+          Another of your agents is now named “{props.conversation.title}”. Give this one another
+          name to restore it.
+        </P>
+        <TextInput
+          label="New name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={200}
+          required
+          {...submitOnEnter(() => void restore())}
+        />
+        <Failure>{failure}</Failure>
+        <Row>
+          <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void restore()}>
+            Restore
+          </Button>
+          <Button variant="quiet" onClick={props.onClose}>
+            Cancel
+          </Button>
+        </Row>
+      </Stack>
+    </Dialog>
   )
 }

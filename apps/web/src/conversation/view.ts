@@ -2,6 +2,7 @@
 // renders the entries, and the journal stays the only record.
 
 import type { Item, Part } from '@workers-intelligence-commons/wica-client'
+import { REWRITE_META } from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
 
 /** Where a call stands, in the words of the design system's `ToolCall`. */
@@ -12,6 +13,11 @@ export type Entry =
   | { readonly type: 'person'; readonly key: string; readonly text: string; readonly files: Part[] }
   /** A message from another agent, such as a sub-agent reporting. */
   | { readonly type: 'agent'; readonly key: string; readonly from: string; readonly text: string }
+  /**
+   * What the model thought before it answered, as its provider gave it in words: shown with its
+   * reply, folded until the person opens it.
+   */
+  | { readonly type: 'reasoning'; readonly key: string; readonly text: string }
   /** What the agent wrote; `streaming` while the model still writes it. */
   | {
       readonly type: 'assistant'
@@ -111,7 +117,14 @@ function wakeText(item: Item, parts: readonly Part[]): string {
   }
 }
 
+/** The note of the tool calls that ran before a rewrite, in the person's words. */
+function ranText(parts: readonly Part[]): string {
+  const [, ...calls] = textOf(parts).split('\n')
+  return ['Before your change, these tools ran. What they did stays done:', ...calls].join('\n')
+}
+
 /** The live channel that writes after `itemId`, as Wica names it. */
+
 export const liveChannel = (itemId: string | null) => `after:${itemId ?? 'start'}`
 
 /**
@@ -175,10 +188,18 @@ function entryOf(
       }
     case 'agent_message':
       return { type: 'agent', key, from: item.agent, text: textOf(item.parts) }
-    case 'context':
-      // A deferred context, such as the instructions of an agent given the conversation, waits for the next
-      // model call, and the person sees it in place.
+    case 'context': {
+      // A rewrite opens its new journal with a note for the model alone; its note of the tool
+      // calls that ran before the change is the person's to read too (ADR 0033).
+      const rewrite = item.meta?.[REWRITE_META]
+      if (rewrite === 'opening') return null
+      if (rewrite === 'ran') return { type: 'wake', key, text: ranText(item.parts) }
+      // A deferred context, such as the instructions of an agent given the conversation, waits
+      // for the next model call, and the person sees it in place.
       return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null
+    }
+    case 'reasoning':
+      return item.text?.trim() ? { type: 'reasoning', key, text: item.text.trim() } : null
     case 'text':
       return item.text.trim() === ''
         ? null

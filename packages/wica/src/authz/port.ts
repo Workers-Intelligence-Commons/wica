@@ -24,7 +24,7 @@ export const ACTIONS = [
    * and edit an earlier message.
    */
   'conversation.talk',
-  /** On a person, start one of their conversations without agent, such as a branch. */
+  /** On a person, start one of their conversations without agent. */
   'conversation.start',
   /** Rename, stop and contribute a conversation, and give it an agent. */
   'conversation.manage',

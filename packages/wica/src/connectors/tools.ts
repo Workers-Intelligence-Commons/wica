@@ -1,9 +1,10 @@
-// The Connectors as the tools of one agent (ADR 0017). Each account of a Connector the agent's
-// person may use (ADR 0020) is a set of tools named `<name>_<label>__<tool>` (ADR 0024), with its own MCP
-// client for that agent, opened at the first listing and kept while the process lives, so the
-// server's notifications reach the agent as wake-ups (ADR 0007), and a
-// server's question to the person waits as the SDK's waiting call. The credential is added at each
-// request by the secrets' authenticated `fetch` (ADR 0013): no agent ever holds it.
+// The Connectors as the tools of one agent (ADR 0017). Each account of a Connector on the agent's
+// own list (ADR 0033) that its person may use (ADR 0020) is a set of tools named
+// `<name>_<label>__<tool>` (ADR 0024), with its own MCP client for that agent, opened at the first
+// listing and kept while the process lives, so the server's notifications reach the agent as
+// wake-ups (ADR 0007), and a server's question to the person waits as the SDK's waiting call. The
+// credential is added at each request by the secrets' authenticated `fetch` (ADR 0013): no agent
+// ever holds it.
 
 import {
   type JSONRPCMessage,
@@ -288,7 +289,11 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     const near = (connector: Connector) => nearness(connector, agent.owner)
     /** The account that holds each prefix, ready or not. */
     const chosen = new Map<string, Usable>()
+    // An agent uses the Connectors on its own list alone (ADR 0033); a conversation without agent
+    // uses every one its person may use.
+    const listed = agent.connectors === null ? null : new Set(agent.connectors)
     for (const connector of visible.value.toSorted((a, b) => near(a) - near(b))) {
+      if (listed !== null && !listed.has(connector.id)) continue
       const may = await deps.authorization.may(
         principal,
         'connector.use',

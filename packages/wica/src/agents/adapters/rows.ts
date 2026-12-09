@@ -9,16 +9,18 @@ import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ToolRun } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { ChangeInput, Json } from '../../sync/port.ts'
-import type {
-  Conversation,
-  ConversationChange,
-  HeldNotification,
-  LineageQuestion,
-  NotificationSettings,
-  QueuedWake,
-  Timer,
-  Urgency,
-  Wake,
+import {
+  currentJournal,
+  journalsOf,
+  type Conversation,
+  type ConversationChange,
+  type HeldNotification,
+  type LineageQuestion,
+  type NotificationSettings,
+  type QueuedWake,
+  type Timer,
+  type Urgency,
+  type Wake,
 } from '../port.ts'
 
 export type ConversationRow = {
@@ -33,33 +35,38 @@ export type ConversationRow = {
   toolMode: string
   stopped: boolean
   webhookToken: string | null
-  branchedFrom: string | null
-  branchedAt: string | null
+  rewrites: number
+  /** A JSON list of Connector identifiers, or `null`. */
+  connectors: string | null
+  toolsChanged: boolean
   createdAt: Date
   deletedAt: Date | null
 }
 
-export const toConversation = ({
-  branchedFrom,
-  branchedAt,
-  ...row
-}: ConversationRow): Conversation => ({
+export const toConversation = (row: ConversationRow): Conversation => ({
   ...row,
   agent: row.agent as Conversation['agent'],
   toolMode: row.toolMode as Conversation['toolMode'],
-  branchedFrom:
-    branchedFrom === null ? null : { conversationId: branchedFrom, itemId: branchedAt ?? '' },
+  connectors: row.connectors === null ? null : (JSON.parse(row.connectors) as string[]),
 })
 
+/** The columns a list of Connectors is kept in. */
+const connectorsColumn = (connectors: readonly string[] | null) =>
+  connectors === null ? null : JSON.stringify(connectors)
+
 /** The columns of a conversation's row that hold the conversation itself. */
-export const conversationColumns = ({
-  branchedFrom,
-  ...conversation
-}: Conversation): ConversationRow => ({
+export const conversationColumns = (conversation: Conversation): ConversationRow => ({
   ...conversation,
-  branchedFrom: branchedFrom?.conversationId ?? null,
-  branchedAt: branchedFrom?.itemId ?? null,
+  connectors: connectorsColumn(conversation.connectors),
 })
+
+/**
+ * The journal heads erasing conversations removes: those of the identifiers asked for, and of
+ * every journal the conversations found may hold (ADR 0033).
+ */
+export const journalHeads = (ids: readonly string[], erased: readonly Conversation[]): string[] => [
+  ...new Set([...ids, ...erased.flatMap(journalsOf)]),
+]
 
 /** The columns a new conversation's row starts with, beyond the conversation itself. */
 export const newConversationRow = (conversation: Conversation) => ({
@@ -72,10 +79,16 @@ export const newConversationRow = (conversation: Conversation) => ({
 })
 
 /** The columns `change` sets; absent fields stay as they are. */
-export const changedColumns = (change: ConversationChange) =>
+export const changedColumns = ({
+  connectors,
+  ...change
+}: ConversationChange): Partial<ConversationRow> =>
   Object.fromEntries(
-    Object.entries(change).filter(([, v]) => v !== undefined),
-  ) as ConversationChange
+    Object.entries({
+      ...change,
+      ...(connectors === undefined ? {} : { connectors: connectorsColumn(connectors) }),
+    }).filter(([, v]) => v !== undefined),
+  ) as Partial<ConversationRow>
 
 /** The key of a conversation's entry in its person's index stream. */
 const indexKey = (conversation: Conversation) =>
@@ -99,6 +112,7 @@ export function indexChanges(
     organizationId: conversation.organizationId,
     model: conversation.model,
     stopped: conversation.stopped,
+    journal: currentJournal(conversation),
     createdAt: conversation.createdAt.toISOString(),
   }
   const deletedAt = conversation.deletedAt?.toISOString() ?? null
@@ -107,7 +121,6 @@ export function indexChanges(
       ? {
           ...shared,
           title: conversation.title,
-          branchedFrom: conversation.branchedFrom,
           deletedAt,
         }
       : {
@@ -133,7 +146,11 @@ export function indexChanges(
 }
 
 export const encodeWake = (wake: Wake): string =>
-  JSON.stringify({ source: wake.source, input: wake.input })
+  JSON.stringify({
+    source: wake.source,
+    input: wake.input,
+    ...(wake.rewrite === undefined ? {} : { rewrite: wake.rewrite }),
+  })
 
 export const toQueuedWake = (row: {
   agentId: string
@@ -142,7 +159,7 @@ export const toQueuedWake = (row: {
   wake: string
   queuedAt: Date
 }): QueuedWake => {
-  const wake = JSON.parse(row.wake) as Pick<Wake, 'source' | 'input'>
+  const wake = JSON.parse(row.wake) as Pick<Wake, 'source' | 'input' | 'rewrite'>
   return {
     ...wake,
     ...(row.key === null ? {} : { key: row.key }),

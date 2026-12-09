@@ -2,7 +2,12 @@ import { type Item } from '@workers-intelligence-commons/harness'
 import type { ConversationEntry } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server'
-import { type AgentFailure, type Conversation, conversationResource } from '../agents/port.ts'
+import {
+  type AgentFailure,
+  type Conversation,
+  conversationResource,
+  currentJournal,
+} from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import { type Action, ownerIdOf } from '../authz/port.ts'
 import type { WicaMcpOptions } from './port.ts'
@@ -107,6 +112,7 @@ const failureText: Record<AgentFailure['_tag'], string> = {
   DailyLimitReached: 'Wica reached its limit for today.',
   InTrash: 'The agent is in the trash; it takes no message until it is restored.',
   NotInTrash: 'Only a conversation in the trash can be erased.',
+  NameTaken: 'Another agent of the person already has this name.',
 }
 
 const refused = (failure: AgentFailure): ToolResult =>
@@ -228,7 +234,7 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
   async function items(agentId: string): Promise<{ seq: number; item: Item }[] | ToolResult> {
     const agent = await reach(agentId, 'conversation.see')
     if (!isAgent(agent)) return agent
-    const snapshot = await log.snapshot(conversationStream(agentId))
+    const snapshot = await log.snapshot(conversationStream(currentJournal(agent)))
     if (!snapshot.ok) return refused({ _tag: 'StorageUnavailable', cause: snapshot.failure })
     return snapshot.value.entries
       .map((e) => e.value as unknown as ConversationEntry)

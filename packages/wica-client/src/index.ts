@@ -36,6 +36,8 @@ export {
 export {
   conversationStream,
   indexStream,
+  journalId,
+  journalOf,
   type Change,
   type Entry,
   type Json,

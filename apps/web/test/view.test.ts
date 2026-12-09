@@ -173,7 +173,7 @@ describe('what Wica puts in the conversation', () => {
     expect(view.working).toBe(true)
   })
 
-  test('the opening item and reasoning show nothing', () => {
+  test('the opening item shows nothing, and reasoning shows folded', () => {
     const items = [
       item({
         kind: 'opened',
@@ -187,6 +187,34 @@ describe('what Wica puts in the conversation', () => {
       message('Hi'),
       item({ kind: 'reasoning', text: 'thinking' }),
     ]
-    expect(types(items)).toEqual(['person'])
+    expect(types(items)).toEqual(['person', 'reasoning'])
+  })
+})
+
+const context = (text: string, rewrite: string) =>
+  item({ kind: 'context', role: 'user', parts: [{ type: 'text', text }], meta: { rewrite } })
+
+describe('a rewritten conversation (ADR 0033)', () => {
+  test('leaves out the note that opens the new journal', () => {
+    const opening = context('The person changed this conversation.', 'opening')
+    expect(types([opening, message('Hi')])).toEqual(['person'])
+  })
+
+  test('tells the person which tools ran in the part cut', () => {
+    const ran = context('Before the change, these ran:\n- send_mail {} returned: sent', 'ran')
+    expect(conversationView([ran], none).entries).toMatchObject([
+      {
+        type: 'wake',
+        text: 'Before your change, these tools ran. What they did stays done:\n- send_mail {} returned: sent',
+      },
+    ])
+  })
+})
+
+test("shows the model's reasoning as its own entry, which the page folds", () => {
+  const items = [message('Why?'), item({ kind: 'reasoning', text: ' Because. ' })]
+  expect(conversationView(items, none).entries.at(-1)).toMatchObject({
+    type: 'reasoning',
+    text: 'Because.',
   })
 })

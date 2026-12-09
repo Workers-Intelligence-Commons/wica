@@ -62,7 +62,9 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   toolMode: 'fixed',
   stopped: false,
   webhookToken: null,
-  branchedFrom: null,
+  rewrites: 0,
+  connectors: [],
+  toolsChanged: false,
   createdAt: at(0),
   deletedAt: null,
   ...overrides,
@@ -136,15 +138,20 @@ export function agentStoreConformance(
         await close()
       })
 
-      test('keeps where a branch comes from', async () => {
+      test("keeps a conversation's rewrites, its agent's Connectors and whether its tools changed", async () => {
         const { value: store, close } = await open()
-        const branch = agent({
-          id: 'c2',
-          agent: null,
-          branchedFrom: { conversationId: 'a1', itemId: 'i3' },
-        })
-        value(await store.createConversation(branch))
-        expect(value(await store.conversation('c2'))).toEqual(branch)
+        value(await store.createConversation(agent({ connectors: ['n1', 'n2'] })))
+        value(await store.createConversation(agent({ id: 'c1', agent: null, connectors: null })))
+        expect(value(await store.conversation('a1'))?.connectors).toEqual(['n1', 'n2'])
+        expect(value(await store.conversation('c1'))?.connectors).toBeNull()
+        const changed = value(
+          await store.updateConversation('a1', { connectors: ['n3'], toolsChanged: true }),
+        )
+        expect(changed).toEqual(agent({ connectors: ['n3'], toolsChanged: true }))
+        value(await store.updateConversation('a1', { rewrites: 2, toolsChanged: false }))
+        expect(value(await store.conversation('a1'))).toEqual(
+          agent({ connectors: ['n3'], rewrites: 2 }),
+        )
         await close()
       })
 
@@ -156,7 +163,7 @@ export function agentStoreConformance(
         )
         value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
         value(await store.updateConversation('a1', { title: 'Papers', webhookToken: 'secret' }))
-        value(await store.updateConversation('c1', { title: 'Taxes' }))
+        value(await store.updateConversation('c1', { title: 'Taxes', rewrites: 1 }))
         const snapshot = value(await log.snapshot(indexStream('ada')))
         expect(snapshot.head).toBe(5)
         expect(snapshot.entries.map((e) => e.key)).toEqual([
@@ -173,6 +180,7 @@ export function agentStoreConformance(
           organizationId: null,
           stopped: false,
           hasWebhook: true,
+          journal: 'a1',
           createdAt: at(0).toISOString(),
           deletedAt: null,
         })
@@ -182,8 +190,10 @@ export function agentStoreConformance(
           model: null,
           organizationId: null,
           stopped: false,
-          branchedFrom: null,
+          // The journal the interface shows follows the rewrites (ADR 0033).
+          journal: 'c1~1',
           createdAt: at(0).toISOString(),
+
           deletedAt: null,
         })
         expect(JSON.stringify(snapshot.entries)).not.toContain('secret')
@@ -278,7 +288,9 @@ export function agentStoreConformance(
         value(await store.createConversation(agent()))
         value(await store.createConversation(agent({ id: 'a2' })))
         const first = value(await store.enqueue('a1', message('one', 'k1'), at(1)))
-        const second = value(await store.enqueue('a1', message('two'), at(2)))
+        // A rewrite by the person (ADR 0033) waits in the queue with its message.
+        const rewrite = { before: 'i3', from: 0 }
+        const second = value(await store.enqueue('a1', { ...message('two'), rewrite }, at(2)))
         const again = value(await store.enqueue('a1', message('one again', 'k1'), at(3)))
         expect(first.seq).toBeLessThan(second.seq)
         expect(again).toEqual(first)
@@ -296,7 +308,9 @@ export function agentStoreConformance(
         expect(value(await store.agentsWithQueue())).toEqual(['a1', 'a2'])
         value(await store.dequeue('a1', first.seq))
         value(await store.dequeue('a1', first.seq))
-        expect(value(await store.queued('a1')).map((w) => w.seq)).toEqual([second.seq])
+        expect(value(await store.queued('a1'))).toEqual([second])
+        expect(second.rewrite).toEqual(rewrite)
+
         await close()
       })
 

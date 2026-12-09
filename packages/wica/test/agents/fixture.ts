@@ -5,7 +5,12 @@ import { fixedRolesAuthorization } from '../../src/authz/adapters/fixed-roles/au
 import type { Authorization } from '../../src/authz/port.ts'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
 import { sqliteAgentStore } from '../../src/agents/adapters/sqlite/store.ts'
-import type { AgentStore, Notification, NotificationChannel } from '../../src/agents/port.ts'
+import {
+  type AgentStore,
+  currentJournal,
+  type Notification,
+  type NotificationChannel,
+} from '../../src/agents/port.ts'
 import { fail, ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { databases } from '../storage.ts'
@@ -116,7 +121,13 @@ export async function agentsFixture(options: {
     async settle() {
       while (pending.size > 0) await Promise.all(pending)
     },
-    items: (id: string): Promise<readonly Item[]> => journal.read(id),
+    /** The conversation's current journal (ADR 0033), or the journal of that identifier. */
+    async items(id: string): Promise<readonly Item[]> {
+      const found = await store.conversation(id)
+      return journal.read(found.ok && found.value ? currentJournal(found.value) : id)
+    },
+    /** A journal by its own identifier, such as one a rewrite replaced. */
+    journalItems: (journalId: string): Promise<readonly Item[]> => journal.read(journalId),
     close,
   }
 }

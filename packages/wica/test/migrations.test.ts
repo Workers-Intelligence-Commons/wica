@@ -229,3 +229,56 @@ describe('the migration that makes the conversation the stored unit', () => {
     client.close()
   })
 })
+
+// ADR 0033 gave each agent its own list of Connectors and ended branches. A database written
+// before holds an agent, a sub-agent, a conversation and a branch, then takes the migrations.
+
+/** The rows a database held before ADR 0033, with `at` and `no` as its dialect writes them. */
+const beforeRewrites = (at: string, no: string) => {
+  const row = (id: string, agent: string, parent: string, branchedFrom: string) =>
+    `('${id}', 'ada', NULL, ${agent}, ${parent}, '${id}', '', NULL, 'fixed', ${no}, NULL, ${branchedFrom}, NULL, ${at}, '', 0, NULL, NULL, ${no}, NULL)`
+  return [
+    `INSERT INTO conversations (id, owner, organization_id, agent, parent_id, title, instructions, model, tool_mode, stopped, webhook_token, branched_from, branched_at, created_at, memory, queue_seq, claim_holder, claim_until, stop_requested, deleted_at) VALUES
+       ${row('a1', `'agent'`, 'NULL', 'NULL')},
+       ${row('s1', `'sub-agent'`, `'a1'`, 'NULL')},
+       ${row('c1', 'NULL', 'NULL', 'NULL')},
+       ${row('branch-1', 'NULL', 'NULL', `'a1'`)}`,
+  ]
+}
+
+const rewriteReads =
+  'SELECT id, agent, connectors, rewrites, tools_changed AS "toolsChanged" FROM conversations ORDER BY id'
+
+const afterRewrites = (no: unknown) => [
+  { id: 'a1', agent: 'agent', connectors: '[]', rewrites: 0, toolsChanged: no },
+  // A branch stays as an ordinary conversation without agent.
+  { id: 'branch-1', agent: null, connectors: null, rewrites: 0, toolsChanged: no },
+  { id: 'c1', agent: null, connectors: null, rewrites: 0, toolsChanged: no },
+  { id: 's1', agent: 'sub-agent', connectors: '[]', rewrites: 0, toolsChanged: no },
+]
+
+describe('the migrations that give agents their Connectors and end branches', () => {
+  test('on Postgres', async () => {
+    const client = new PGlite()
+    for (const statement of [
+      ...statementsUpTo('postgres', 22),
+      ...beforeRewrites(pgTime(0), 'false'),
+      ...statementsUpTo('postgres', 24).slice(statementsUpTo('postgres', 22).length),
+    ])
+      await client.exec(statement)
+    expect((await client.query(rewriteReads)).rows).toEqual(afterRewrites(false))
+    await client.close()
+  })
+
+  test('on SQLite', () => {
+    const client = new Database(':memory:')
+    for (const statement of [
+      ...statementsUpTo('sqlite', 22),
+      ...beforeRewrites(sqliteTime(0), '0'),
+      ...statementsUpTo('sqlite', 24).slice(statementsUpTo('sqlite', 22).length),
+    ])
+      client.run(statement)
+    expect(client.query(rewriteReads).all()).toEqual(afterRewrites(0))
+    client.close()
+  })
+})

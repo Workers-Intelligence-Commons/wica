@@ -19,6 +19,7 @@ import {
   changedColumns,
   encodeWake,
   indexChanges,
+  journalHeads,
   likePattern,
   newConversationRow,
   toConversation,
@@ -62,8 +63,9 @@ const rowColumns = {
   toolMode: conversations.toolMode,
   stopped: conversations.stopped,
   webhookToken: conversations.webhookToken,
-  branchedFrom: conversations.branchedFrom,
-  branchedAt: conversations.branchedAt,
+  rewrites: conversations.rewrites,
+  connectors: conversations.connectors,
+  toolsChanged: conversations.toolsChanged,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -217,7 +219,7 @@ export function postgresAgentStore(
         if (Object.keys(columns).length > 0) {
           await tx.update(conversations).set(columns).where(eq(conversations.id, id))
         }
-        const after: Conversation = { ...toConversation(row), ...columns }
+        const after = toConversation({ ...row, ...columns })
         for (const entry of indexChanges(after)) await index(entry.stream, entry.change)
         return after
       })
@@ -367,7 +369,9 @@ export function postgresAgentStore(
         await tx.delete(agentLineageBudgets).where(inArray(agentLineageBudgets.tree, list))
         await tx.delete(agentLineageCharges).where(inArray(agentLineageCharges.tree, list))
         await tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list))
-        await tx.delete(agentJournals).where(inArray(agentJournals.conversationId, list))
+        await tx
+          .delete(agentJournals)
+          .where(inArray(agentJournals.conversationId, journalHeads(list, erased)))
         for (const conversation of erased)
           for (const entry of indexChanges(conversation))
             await index(entry.stream, { key: entry.change.key, value: null })

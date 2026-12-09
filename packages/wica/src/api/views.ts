@@ -3,7 +3,12 @@ import type {
   ConversationView,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
-import type { Conversation, NotificationSettings, Timer } from '../agents/port.ts'
+import {
+  type Conversation,
+  currentJournal,
+  type NotificationSettings,
+  type Timer,
+} from '../agents/port.ts'
 
 /**
  * An agent as the API shows it, from its conversation, which the routes of agents reach only when
@@ -20,6 +25,8 @@ export const agentView = (agent: Conversation): AgentView => ({
   toolMode: agent.toolMode,
   stopped: agent.stopped,
   hasWebhook: agent.webhookToken !== null,
+  connectors: agent.connectors ?? [],
+  journal: currentJournal(agent),
   createdAt: agent.createdAt.toISOString(),
   deletedAt: agent.deletedAt?.toISOString() ?? null,
 })
@@ -32,7 +39,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
   organizationId: conversation.organizationId,
   model: conversation.model,
   stopped: conversation.stopped,
-  branchedFrom: conversation.branchedFrom,
+  journal: currentJournal(conversation),
   createdAt: conversation.createdAt.toISOString(),
   deletedAt: conversation.deletedAt?.toISOString() ?? null,
 })

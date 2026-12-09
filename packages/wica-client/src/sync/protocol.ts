@@ -152,9 +152,31 @@ export function parseWicaMessage(text: string): WicaMessage | null {
   }
 }
 
-/** The stream of a conversation: its journal, one entry per item keyed by the item's identifier. */
-export const conversationStream = (conversationId: string): string =>
-  `conversation:${conversationId}`
+/**
+ * The stream of a journal of a conversation, one entry per item keyed by the item's identifier.
+ * Name a journal with `journalId`: the first journal of a conversation has the conversation's
+ * identifier.
+ */
+export const conversationStream = (journal: string): string => `conversation:${journal}`
+
+/**
+ * The identifier of a conversation's journal after `rewrites` rewrites by the person (ADR 0033):
+ * the conversation's own identifier before the first, then `<id>~<rewrites>`. Only the last one is
+ * shown and continued.
+ */
+export const journalId = (conversationId: string, rewrites: number): string =>
+  rewrites === 0 ? conversationId : `${conversationId}~${rewrites}`
+
+/** The conversation and the rewrite a journal identifier names, as `journalId` builds it. */
+export function journalOf(journal: string): {
+  readonly conversationId: string
+  readonly rewrites: number
+} {
+  const found = /^(.+)~(\d+)$/u.exec(journal)
+  return found
+    ? { conversationId: found[1] as string, rewrites: Number(found[2]) }
+    : { conversationId: journal, rewrites: 0 }
+}
 
 /** The index stream of a person: their agents and settings. */
 export const indexStream = (personId: string): string => `index:${personId}`
