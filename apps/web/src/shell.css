@@ -658,7 +658,7 @@
   flex-direction: row;
   align-items: center;
   gap: var(--space-2);
-  max-width: 420px;
+  max-width: min(420px, 100%);
   min-height: 44px;
   padding: 0 0 0 var(--space-3);
   background: var(--ink);
@@ -1179,6 +1179,8 @@
 #root .wica-hall-slot {
   display: flex;
   justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
   min-height: 44px;
 }
 #root .wica-tape {

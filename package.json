@@ -19,7 +19,8 @@
     "test": "bun test",
     "boundaries": "depcruise packages apps --config .dependency-cruiser.cjs",
     "licenses": "bun scripts/check-licenses.mjs",
-    "ready": "bun run typecheck && bun run lint && bun run fmt:check && bun run test && bun run boundaries && bun run licenses"
+    "browser": "bun run --cwd apps/web browser",
+    "ready": "bun run typecheck && bun run lint && bun run fmt:check && bun run test && bun run boundaries && bun run licenses && bun run browser"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
@@ -27,6 +28,7 @@
     "license-checker-rseidelsohn": "5.0.1",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
+    "playwright-core": "1.65.2",
     "typescript": "6.0.3"
   }
 }

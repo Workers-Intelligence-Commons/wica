@@ -1,0 +1,308 @@
+// The browser checks of the interface, which `bun run ready` runs: the rules of the wica-interface
+// skill that only a drawn page can show. It builds the web export, starts the local server from
+// code with its files in a temporary folder, opens the interface in Chromium at 360, 768, 1280 and
+// 1920 pixels, and checks, on the hall, a room with its dock closed and open, a room while a reply
+// in Markdown streams, and every page of Settings:
+//
+// - scrolling is vertical only, and nothing in a reply reaches past its edges;
+// - every element a person can click is at least 44 by 44 pixels;
+// - the person's menu and every other popover lie inside the window, and nothing covers what they
+//   hold;
+// - a toast covers nothing a person can click.
+//
+// It runs the Chromium or Google Chrome installed on the computer, found on the PATH, or the one
+// `WICA_CHROMIUM` names. It prints every problem it finds, and fails when it finds one.
+//
+//   bun test/browser/check.ts             # in apps/web
+//   bun test/browser/check.ts --no-build  # with the export already in dist/
+//   SHOTS=/some/folder bun test/browser/check.ts   # and a screenshot of each place
+
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { type Browser, chromium, type Page } from 'playwright-core'
+import { installRules, type Rules } from './rules.ts'
+import { startCheckServer } from './server.ts'
+
+const WIDTHS = [360, 768, 1280, 1920] as const
+/** The height of the window at each width: a phone's, then a laptop's. */
+const heightAt = (width: number) => (width < 768 ? 740 : 900)
+
+const web = join(import.meta.dir, '../..')
+const dist = join(web, 'dist')
+
+/** The names Chromium and Google Chrome install under. */
+const BROWSERS = [
+  'chromium',
+  'chromium-browser',
+  'google-chrome-stable',
+  'google-chrome',
+  'chrome',
+] as const
+
+/** The browser the checks run: the one `WICA_CHROMIUM` names, or one found on the PATH. */
+export function findChromium(env: Record<string, string | undefined> = process.env): string {
+  const named = env['WICA_CHROMIUM']
+  if (named !== undefined && named !== '') {
+    if (existsSync(named)) return named
+    throw new Error(`WICA_CHROMIUM names ${named}, which does not exist.`)
+  }
+  for (const folder of (env['PATH'] ?? '').split(delimiter).filter(Boolean))
+    for (const name of BROWSERS) {
+      const path = join(folder, name)
+      if (existsSync(path)) return path
+    }
+  throw new Error(
+    `The browser checks found no Chromium. Install Chromium or Google Chrome, or set WICA_CHROMIUM to the path of its program (one of ${BROWSERS.join(', ')} is looked for on the PATH).`,
+  )
+}
+
+/** Problems found, each with the place and width it was found at. */
+const problems: string[] = []
+let place = ''
+
+/** Keeps the problems found at the place checked now; one found again there is kept once. */
+function report(found: readonly string[]) {
+  for (const problem of found) {
+    const told = `${place}: ${problem}`
+    if (!problems.includes(told)) problems.push(told)
+  }
+}
+
+const rule = (page: Page, name: keyof Rules) =>
+  page.evaluate((which) => globalThis.wicaRules[which](), name)
+
+/** Waits until the page has drawn and nothing moves: fonts loaded, no animation running. */
+async function settled(page: Page) {
+  await page.waitForLoadState('load')
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    // An animation that never ends, such as a working crab's, is not waited for.
+    const ending = document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+    await Promise.all(ending.map((a) => a.finished.catch(() => undefined)))
+  })
+  await page.waitForTimeout(150)
+}
+
+async function shoot(page: Page, name: string) {
+  const folder = process.env['SHOTS']
+  if (folder) await page.screenshot({ path: join(folder, `${name}.png`) })
+}
+
+/** The width-bound checks of the place shown: scrolling, the size of targets, the popovers. */
+async function checkPlace(page: Page, name: string, width: number) {
+  place = `${name} at ${width}px`
+  await settled(page)
+  await shoot(page, `${name.replaceAll(/\W+/gu, '-')}-${width}`)
+  report(await rule(page, 'horizontal'))
+  report(await rule(page, 'targets'))
+  await checkPopovers(page, name, width)
+}
+
+/** The toast shown covers nothing, and its own buttons keep the size and the column's width. */
+async function checkToast(page: Page) {
+  report(await rule(page, 'toast'))
+  report(await rule(page, 'targets'))
+  report(await rule(page, 'horizontal'))
+}
+
+/** Opens each popover of the place in turn, checks it, and closes it. */
+async function checkPopovers(page: Page, name: string, width: number) {
+  const triggers = page.locator('.wica-pop-anchor > :first-child')
+  const count = await triggers.count()
+  let menu = false
+  for (let i = 0; i < count; i++) {
+    const trigger = triggers.nth(i)
+    // A button under a view that slides over the room, as the dock does on a tablet, is not
+    // reached until the view closes.
+    const reachable = await trigger.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      if (box.width === 0 || box.height === 0) return false
+      const found = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+      return found !== null && (found === button || button.contains(found))
+    })
+    if (!reachable) continue
+    const label = (await trigger.getAttribute('aria-label')) ?? `popover ${i + 1}`
+    menu ||= label.startsWith('Me:')
+    place = `${name} at ${width}px, ${label}`
+    await trigger.click()
+    await page.locator('.wica-pop').waitFor()
+    await settled(page)
+    await shoot(page, `${name.replaceAll(/\W+/gu, '-')}-${width}-popover-${i + 1}`)
+    report(await rule(page, 'popover'))
+    await page.keyboard.press('Escape')
+    await page.locator('.wica-pop').waitFor({ state: 'detached' })
+  }
+  place = `${name} at ${width}px`
+  if (!menu) report(["the person's menu is not on the screen"])
+}
+
+/**
+ * Opens the dock of the room shown on its first view: from its tabs, or on a phone from the wall's
+ * button, which opens it as a sheet.
+ */
+async function openDock(page: Page) {
+  const button = page.getByRole('button', { name: 'Open the back room' })
+  if (await button.isVisible()) await button.click()
+  else await page.getByRole('tab').first().click()
+  await page.getByRole('tabpanel').waitFor()
+}
+
+/** Runs one step of the checks; a step that throws is a problem, and the next steps still run. */
+async function step(name: string, body: () => Promise<void>) {
+  try {
+    await body()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    problems.push(`${name}: ${message.split('\n').slice(0, 4).join(' ')}`)
+  }
+}
+
+/** Makes a Wicamarade from the hall, and gives the address of its room. */
+async function makeWicamarade(page: Page, name: string): Promise<string> {
+  await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
+  await page.getByRole('textbox', { name: 'Name' }).fill(name)
+  await page.getByRole('button', { name: 'Make the Wicamarade' }).click()
+  await page.getByRole('heading', { level: 1, name }).waitFor()
+  return new URL(page.url()).pathname
+}
+
+/**
+ * Sends `message` in the room shown and checks that nothing scrolls sideways at each step of the
+ * reply as it streams, then once it ends.
+ */
+async function streamReply(page: Page, message: string, width: number) {
+  place = `a reply streaming at ${width}px`
+  const composer = page.getByRole('textbox', { name: 'Message' })
+  await composer.fill(message)
+  await composer.press('Enter')
+  const working = page.getByRole('status').filter({ hasText: 'Writing its reply' })
+  await working.waitFor()
+  while (await working.isVisible()) {
+    report(await rule(page, 'horizontal'))
+    await page.waitForTimeout(100)
+  }
+  await settled(page)
+  report(await rule(page, 'horizontal'))
+}
+
+async function run(browser: Browser, url: string, launch: string) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: heightAt(1280) },
+    reducedMotion: 'reduce',
+  })
+  await context.addInitScript(installRules)
+  const page = await context.newPage()
+  page.on('pageerror', (error) => problems.push(`the page failed: ${error.message}`))
+  await page.goto(launch)
+  await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
+  const garden = await makeWicamarade(page, 'Garden')
+  await page.goto(url)
+  const paperwork = await makeWicamarade(page, 'Paperwork')
+
+  for (const width of WIDTHS)
+    await step(`a reply streaming at ${width}px`, async () => {
+      await page.setViewportSize({ width, height: heightAt(width) })
+      await page.goto(new URL(garden, url).href)
+      await streamReply(page, 'markdown', width)
+      await streamReply(page, 'wide', width)
+    })
+
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: heightAt(width) })
+    await step(`the hall at ${width}px`, async () => {
+      await page.goto(url)
+      await checkPlace(page, 'the hall', width)
+    })
+    await step(`a room at ${width}px`, async () => {
+      await page.goto(new URL(garden, url).href)
+      await checkPlace(page, 'a room, dock closed', width)
+      await openDock(page)
+      await checkPlace(page, 'a room, dock open', width)
+    })
+    let sections: string[] = []
+    await step(`Settings at ${width}px`, async () => {
+      await page.goto(new URL('/settings', url).href)
+      await checkPlace(page, 'Settings', width)
+      sections = await page
+        .locator('a[href^="/settings/"]')
+        .evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute('href')!))])
+    })
+    for (const section of sections)
+      await step(`Settings ${section} at ${width}px`, async () => {
+        await page.goto(new URL(section, url).href)
+        await checkPlace(page, `Settings ${section}`, width)
+      })
+  }
+
+  // A toast with an Undo stays until the person acts, so one toast is checked at every width, in
+  // the hall where it shows first, then in a room the person moves to.
+  await page.setViewportSize({ width: 1280, height: heightAt(1280) })
+  await page.goto(new URL(paperwork, url).href)
+  await page.getByRole('button', { name: 'Put “Paperwork” in the trash' }).click()
+  await page.locator('.wica-toast').waitFor()
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: heightAt(width) })
+    place = `the hall with a toast at ${width}px`
+    await settled(page)
+    await shoot(page, `toast-hall-${width}`)
+    await checkToast(page)
+  }
+  // The room is reached by a link of the page, so the toast stays.
+  await page
+    .getByRole('link', { name: /^Garden/u })
+    .first()
+    .click()
+  await page.getByRole('heading', { level: 1, name: 'Garden' }).waitFor()
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: heightAt(width) })
+    place = `a room with a toast at ${width}px`
+    await settled(page)
+    await shoot(page, `toast-room-${width}`)
+    await checkToast(page)
+  }
+  await context.close()
+}
+
+async function build() {
+  const built = Bun.spawnSync(['bun', 'run', 'build'], { cwd: web, stdout: 'pipe', stderr: 'pipe' })
+  if (built.exitCode !== 0) {
+    process.stderr.write(built.stdout)
+    process.stderr.write(built.stderr)
+    throw new Error('The web export failed to build.')
+  }
+}
+
+if (import.meta.main) {
+  const executablePath = findChromium()
+  if (!process.argv.includes('--no-build')) await build()
+  const folder = await mkdtemp(join(tmpdir(), 'wica-browser-checks-'))
+  const server = startCheckServer(folder, dist)
+  // The browser's home is the temporary folder too, so it writes nothing in the person's.
+  const home = join(folder, 'home')
+  const browser = await chromium.launch({
+    executablePath,
+    env: {
+      ...process.env,
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, '.config'),
+      XDG_CACHE_HOME: join(home, '.cache'),
+    },
+  })
+  try {
+    await run(browser, server.url, server.launch)
+  } finally {
+    await browser.close()
+    await server.stop()
+    await rm(folder, { recursive: true, force: true })
+  }
+  if (problems.length > 0) {
+    console.error(`The browser checks found ${problems.length} problems:`)
+    for (const problem of problems) console.error(`- ${problem}`)
+    process.exit(1)
+  }
+  console.log(`The browser checks found no problem, with ${executablePath}.`)
+}

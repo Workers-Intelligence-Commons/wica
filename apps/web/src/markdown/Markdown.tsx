@@ -2,7 +2,8 @@
 // Streamdown cuts the reply into blocks, parses only the block that changes, and closes what a
 // piece still arriving leaves open, such as a bold or a code fence. Wica gives it its own pieces:
 // links that open only web pages and email, images shown as links, headings under the page's
-// title, code coloured in the design system's inks, and math set by KaTeX. Raw HTML stays text.
+// title, and Streamdown's code and math plugins, with code coloured in the design system's inks
+// and math set by KaTeX. Raw HTML stays text.
 // The stylesheet `styles.css` sets the type and the inks of Streamdown's elements under
 // `.wica-markdown`, and lays out its tables to fit the column.
 //
@@ -10,20 +11,10 @@
 // are React Native components, as everywhere in the interface. `Markdown.native.tsx` shows the
 // text plainly on iOS and Android.
 
-import {
-  type ComponentProps,
-  createContext,
-  type JSX,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import { StyleSheet, Text, type TextStyle, View } from 'react-native'
+import { type ComponentProps, type JSX, useEffect, useId } from 'react'
+import { StyleSheet, type TextStyle } from 'react-native'
 import {
   type Components,
-  type CustomRendererProps,
   defaultRehypePlugins,
   defaultRemarkPlugins,
   type ExtraProps,
@@ -31,53 +22,52 @@ import {
   Streamdown,
   type StreamdownProps,
 } from 'streamdown'
-import { color, space, text } from '../ui/theme.ts'
+import { color, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { codeInInks } from './highlight.ts'
 import { safeHref } from './links.ts'
-import { loadKatex, mathMarkup, remarkMath, setFittingMath } from './math.ts'
+import { keepFormulasFitting, mathInReply, mathWhileStreaming } from './math.ts'
 import { rehypeTableColumns } from './tables.ts'
 
 /** A reply in Markdown; `streaming` while its text still grows. */
 export function Markdown(props: { readonly text: string; readonly streaming?: boolean }) {
   const streaming = props.streaming === true
+  // Streamdown takes no ref, so its element is found by a name of its own.
+  const id = useId()
+  useEffect(() => {
+    const root = document.querySelector<HTMLElement>(`[data-reply="${CSS.escape(id)}"]`)
+    if (root !== null) return keepFormulasFitting(root)
+  }, [id])
   return (
-    <Streaming value={streaming}>
-      <Streamdown
-        className="wica-markdown"
-        mode="streaming"
-        // A finished reply is read as written; only a reply still arriving is completed.
-        parseIncompleteMarkdown={streaming}
-        isAnimating={streaming}
-        components={components}
-        plugins={plugins}
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
-        // Streamdown's buttons, line numbers and inner scrolling stay off: a code block or a table
-        // grows with its content, and the conversation is the only thing that scrolls.
-        controls={false}
-        lineNumbers={false}
-        codeBlockMaxHeight={0}
-        tableMaxHeight={0}
-        // A link opens in a new tab at once, like every link of Wica.
-        linkSafety={linkSafety}
-      >
-        {props.text}
-      </Streamdown>
-    </Streaming>
+    <Streamdown
+      data-reply={id}
+      className="wica-markdown"
+      mode="streaming"
+      // A finished reply is read as written; only a reply still arriving is completed.
+      parseIncompleteMarkdown={streaming}
+      isAnimating={streaming}
+      components={components}
+      plugins={streaming ? pluginsWhileStreaming : plugins}
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
+      // Streamdown's buttons, line numbers and inner scrolling stay off: a code block or a table
+      // grows with its content, and the conversation is the only thing that scrolls.
+      controls={false}
+      lineNumbers={false}
+      codeBlockMaxHeight={0}
+      tableMaxHeight={0}
+      // A link opens in a new tab at once, like every link of Wica.
+      linkSafety={linkSafety}
+    >
+      {props.text}
+    </Streamdown>
   )
 }
 
-/** Whether the reply around a piece still streams. */
-const Streaming = createContext(false)
-
 const linkSafety = { enabled: false }
 
-/** Math in `$$`, after GitHub's additions: tables, strikethrough, task lists, bare links. */
-const remarkPlugins: StreamdownProps['remarkPlugins'] = [
-  ...Object.values(defaultRemarkPlugins),
-  remarkMath as never,
-]
+/** GitHub's additions: tables, strikethrough, task lists, bare links. */
+const remarkPlugins: StreamdownProps['remarkPlugins'] = Object.values(defaultRemarkPlugins)
 
 /**
  * Streamdown's sanitizer, without `raw`, so raw HTML stays text and never runs, and without
@@ -148,10 +138,8 @@ const heading = (depth: number) =>
     )
   }
 
-/** Code inside the text, or a formula in `$$` inside the text. */
-function InlineCode({ className, children }: Props<'code'>) {
-  if (className?.split(' ').includes('language-math') === true)
-    return <MathView tex={String(children ?? '')} display={false} />
+/** Code inside the text. */
+function InlineCode({ children }: Props<'code'>) {
   return (
     <WebText role="code" style={styles.inlineCode}>
       {children}
@@ -171,61 +159,8 @@ const components: Components = {
   inlineCode: InlineCode,
 }
 
-/** A formula on its own line: a `$$` fence, or a fence in the language `math`. */
-function MathBlock(props: CustomRendererProps) {
-  // A fence's code ends with its last line's break.
-  return <MathView tex={props.code.replace(/\n+$/u, '')} display />
-}
-
-const plugins: PluginConfig = {
-  code: codeInInks,
-  renderers: [{ language: 'math', component: MathBlock }],
-}
-
-/** A formula set by KaTeX, shown as its TeX source until KaTeX has loaded. */
-function MathView(props: { readonly tex: string; readonly display: boolean }): ReactNode {
-  const box = useRef<unknown>(null)
-  const streaming = useContext(Streaming)
-  const [markup, setMarkup] = useState<string | null>(null)
-  useEffect(() => {
-    let current = true
-    void loadKatex().then((katex) => {
-      if (current) setMarkup(mathMarkup(katex, props.tex, props.display, streaming))
-    })
-    return () => {
-      current = false
-    }
-  }, [props.tex, props.display, streaming])
-  useEffect(() => {
-    // On the web, React Native's components are elements of the page, which take the MathML.
-    if (markup !== null && box.current !== null)
-      return setFittingMath(box.current as HTMLElement, markup, props.display)
-  }, [markup, props.display])
-  if (markup === null)
-    return props.display ? (
-      <View style={styles.displayMath}>
-        <WebText role="code" style={[text.ledger, wraps]}>
-          {props.tex}
-        </WebText>
-      </View>
-    ) : (
-      <WebText role="code" style={styles.inlineCode}>
-        {props.tex}
-      </WebText>
-    )
-  return props.display ? (
-    <View key="set" ref={box as never} style={styles.displayMath} />
-  ) : (
-    <Text key="set" ref={box as never} style={inherits} />
-  )
-}
-
-/** Text outside React Native's own text takes the type of the reply around it. */
-const inherits = {
-  fontFamily: 'inherit',
-  fontSize: 'inherit',
-  lineHeight: 'inherit',
-} as unknown as TextStyle
+const plugins: PluginConfig = { code: codeInInks, math: mathInReply }
+const pluginsWhileStreaming: PluginConfig = { code: codeInInks, math: mathWhileStreaming }
 
 const styles = StyleSheet.create({
   link: { ...text.link, ...wraps },
@@ -237,5 +172,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
     ...wraps,
   },
-  displayMath: { alignItems: 'center', paddingVertical: space[2] },
 })

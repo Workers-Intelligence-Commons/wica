@@ -17,6 +17,15 @@ body {
   font-family: var(--font-serif);
 }
 
+/* A switch's label turns it on and off, so its line is 44 pixels tall: the switch and its label
+   make one target of the size every click target has (the wica-interface skill). The design
+   system draws the switch 24 pixels tall, and this rule belongs there. */
+.wic-switch .wic-check-label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* The messages of a conversation fill the height between its status and its composer, and scroll
    there; React Native styles cannot reach the design system's own element. */
 .wic-messages {
@@ -52,11 +61,13 @@ body {
   line-height: 30px;
   color: var(--ink);
 }
+/* A formula keeps its own layout, which KaTeX measures, so the rule stops at its edge. */
 .wica-markdown,
-.wica-markdown * {
+.wica-markdown *:not(.katex *) {
   overflow-wrap: anywhere;
   min-width: 0;
 }
+
 /* A heading is a block of its own, which React Native for Web would set inline as any text. */
 .wica-markdown.wica-markdown > [role='heading'] {
   display: block;
@@ -137,17 +148,32 @@ body {
 }
 .wica-markdown [data-streamdown='code-block-body'] code > span > span {
   color: var(--sdm-c, inherit);
+  font-style: var(--shiki-light-font-style, normal);
 }
 
-/* A formula on its own line, centred; KaTeX sets it as MathML, set smaller when too wide. */
-.wica-markdown [data-streamdown='math-block'] {
+/* A formula on its own line, centred; KaTeX sets it as MathML, set smaller when too wide
+   (src/markdown/math.ts). */
+.wica-markdown .katex:has(> math[display='block']) {
+  display: block;
   text-align: center;
   padding: var(--space-2) 0;
 }
-.wica-markdown [data-streamdown='math-block'] > code {
+/* A formula that fits its column only too small to read shows its TeX source, which wraps. */
+/* Doubled to win over the centring of a formula on its own line. */
+.wica-markdown .katex.katex[data-fit='source'] {
+  text-align: start;
+}
+.wica-markdown .katex[data-fit='source'] > math {
+  display: none;
+}
+.wica-markdown .katex[data-fit='source']::after {
+  content: attr(data-tex);
   font-family: var(--font-typewriter);
   font-size: 15px;
   line-height: 23px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  background: var(--paper-raised);
 }
 
 /* A table fits its column: fixed columns whose cells wrap. Streamdown's wrapper is the box the

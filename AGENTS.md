@@ -28,4 +28,4 @@ The architecture rules of this repository are enforced by checks, which are the 
 
 Wica uses the same tools as the SDK ([ADR 0019](docs/adr/0019-tooling-like-the-sdk.md)): Bun for workspaces, scripts, tests and builds, oxlint for linting and oxfmt for formatting. Expo builds the interface, and Wrangler deploys Wica to Cloudflare.
 
-Run `bun run ready` before you say that a change is done. It runs every check of the repository: type checking, oxlint, oxfmt, the tests, the dependency rules and the license check.
+Run `bun run ready` before you say that a change is done. It runs every check of the repository: type checking, oxlint, oxfmt, the tests, the dependency rules, the license check, and the browser checks of the interface, which need Chromium or Google Chrome installed on the computer (or `WICA_CHROMIUM` set to its program).

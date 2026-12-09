@@ -261,6 +261,8 @@ export const styles = StyleSheet.create({
   standaloneColumn: { width: '100%', maxWidth: 480, gap: space[4] },
   choice: { gap: space[2], flexShrink: 1, minWidth: 0, maxWidth: '100%' },
   option: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: space[2],
     paddingHorizontal: space[3],
     borderWidth: 1,
