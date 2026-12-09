@@ -1,6 +1,7 @@
 // The interface: Wica's client for the origin that served the page, the person's session, and
-// the page the address names. The browser's session cookie signs every request in. A visitor
-// without a session talks to Wica as a guest, or signs in.
+// the frame around the page the address names, which Expo Router draws from its file of `src/app`
+// (ADR 0041). The browser's session cookie signs every request in. A visitor without a session
+// talks to Wica as a guest, or signs in.
 
 import {
   createWicaClient,
@@ -25,18 +26,15 @@ import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
 import { forgetGuestKey, guestKey, keysAtSignIn } from './guest.ts'
-import { Link } from './Link.tsx'
-import { navigate, type Route, useRoute } from './navigation.ts'
+import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
+import { FrameContext } from './pages.tsx'
+import { useAddressBook } from './shell/addresses.ts'
+import { PageTitle, RoomTitle } from './shell/title.tsx'
 import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
-import { Consent, Pair, SignInCode } from './screens/Approvals.tsx'
 import { Consents } from './screens/Consents.tsx'
-import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Guest } from './screens/Guest.tsx'
-import { Settings } from './screens/Settings.tsx'
 import { Shell, withRooms } from './screens/Shell.tsx'
-import { ResetPassword, SignIn } from './screens/SignIn.tsx'
-import { Trash } from './screens/Trash.tsx'
-import { Hall } from './rooms/Hall.tsx'
+import { SignIn } from './screens/SignIn.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { Setup } from './setup/Setup.tsx'
 import { FIRST_PLACE, forgetPlace, keptPlace, setupDue } from './setup/setup.ts'
@@ -45,7 +43,7 @@ import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
 import { applyTheme } from './shell/theme.ts'
-import { Page, PageBody, Standalone, WicaMark } from './ui/kit.tsx'
+import { Standalone, WicaMark } from './ui/kit.tsx'
 import { useLayout } from './ui/useLayout.ts'
 // Metro puts the stylesheet in the build; the import has no value.
 // oxlint-disable-next-line import/no-unassigned-import
@@ -65,7 +63,8 @@ const replicas =
 // The theme the person chose in this browser applies before the first page is drawn.
 applyTheme()
 
-export function App() {
+/** `page`: the page the address names, which Expo Router draws. */
+export function App(props: { readonly page: ReactNode }) {
   const client = useMemo(
     () => createWicaClient({ url: location.origin, ...(replicas ? { store: replicas } : {}) }),
     [],
@@ -73,7 +72,7 @@ export function App() {
   return (
     <WicaProvider client={client}>
       <NoticesProvider>
-        <Session />
+        <Session page={props.page} />
       </NoticesProvider>
     </WicaProvider>
   )
@@ -81,9 +80,9 @@ export function App() {
 
 /** After a sign-in, the page loads again with the new session: every stream starts over. */
 const signedIn = (route: Route) => () =>
-  location.assign(route.page === 'sign-in' ? '/' : location.href)
+  location.assign(route.page === 'sign-in' ? pathOf({ page: 'home' }) : location.href)
 
-function Session() {
+function Session(props: { readonly page: ReactNode }) {
   const session = useSession()
   const client = useWicaClient()
   // A Wica that runs for one person opens signed in from the command line, with no way back in.
@@ -93,13 +92,19 @@ function Session() {
   if (session.state === 'loading')
     return (
       <View style={styles.fill}>
+        <PageTitle route={null} />
         <Skeleton lines={6} label="Loading" />
       </View>
     )
-  // A reset link opens the same page whether a session is open or not.
-  if (route.page === 'reset-password') return <ResetPassword token={route.token} />
-  // The code to paste shows whether a session is open or not: it is the application's.
-  if (route.page === 'sign-in-code') return <SignInCode code={route.code} error={route.error} />
+  // A reset link opens the same page whether a session is open or not, and so does the code to
+  // paste, which is the application's.
+  if (route.page === 'reset-password' || route.page === 'sign-in-code')
+    return (
+      <>
+        <PageTitle route={route} />
+        {props.page}
+      </>
+    )
   if (session.state === 'failed' || session.session.kind !== 'person') {
     const signedOut =
       session.state === 'failed'
@@ -108,6 +113,7 @@ function Session() {
     if (!signedOut && session.state === 'failed')
       return (
         <Standalone>
+          <PageTitle route={null} />
           <WicaMark height={56} />
           <Blocking
             title="Wica does not answer"
@@ -121,10 +127,21 @@ function Session() {
           </Blocking>
         </Standalone>
       )
-    if (route.page === 'sign-in') return <SignIn error={route.error} onSignedIn={signedIn(route)} />
+    if (route.page === 'sign-in')
+      return (
+        <>
+          <PageTitle route={route} />
+          <SignIn error={route.error} onSignedIn={signedIn(route)} />
+        </>
+      )
     // The approvals a link opens need an account: signing in comes back to them.
     if (route.page === 'pair' || route.page === 'consent' || route.page === 'settings')
-      return <SignIn error={null} onSignedIn={signedIn(route)} />
+      return (
+        <>
+          <PageTitle route={{ page: 'sign-in', error: null }} />
+          <SignIn error={null} onSignedIn={signedIn(route)} />
+        </>
+      )
     return <Guest route={route} />
   }
 
@@ -134,7 +151,7 @@ function Session() {
       .signOut()
       .then(() => replicas?.forgetAll())
       .catch(() => undefined)
-      .then(() => location.assign('/sign-in'))
+      .then(() => location.assign(pathOf({ page: 'sign-in', error: null })))
   return (
     <Consents onSignOut={signOut}>
       <SetupFirst personId={session.session.personId}>
@@ -142,7 +159,13 @@ function Session() {
           <RoomsProvider currentRoom={roomOf(route)}>
             <TakeGuestConversations client={client} />
             <ExplainProvider>
-              <SignedIn route={route} name={name} onSignOut={singlePerson ? null : signOut} />
+              <SignedIn
+                route={route}
+                name={name}
+                personId={session.session.personId}
+                onSignOut={singlePerson ? null : signOut}
+                page={props.page}
+              />
             </ExplainProvider>
           </RoomsProvider>
         </OrganizationProvider>
@@ -180,20 +203,24 @@ function SetupFirst(props: { readonly personId: string; readonly children: React
   if (decided.current === null || account.state !== 'ready')
     return (
       <View style={styles.fill}>
+        <PageTitle route={null} />
         <Skeleton lines={6} label="Loading" />
       </View>
     )
   return (
-    <Setup
-      personId={props.personId}
-      account={account.value}
-      place={kept ?? FIRST_PLACE}
-      onEnd={(to) => {
-        forgetPlace(props.personId)
-        setEnded(true)
-        navigate(to)
-      }}
-    />
+    <>
+      <PageTitle route={null} page="Setup" />
+      <Setup
+        personId={props.personId}
+        account={account.value}
+        place={kept ?? FIRST_PLACE}
+        onEnd={(to) => {
+          forgetPlace(props.personId)
+          setEnded(true)
+          navigate(to)
+        }}
+      />
+    </>
   )
 }
 
@@ -209,7 +236,9 @@ const roomOf = (route: Route): string | null =>
 function SignedIn(props: {
   readonly route: Route
   readonly name: string
+  readonly personId: string
   readonly onSignOut: (() => void) | null
+  readonly page: ReactNode
 }) {
   const { route } = props
   const layout = useLayout()
@@ -221,7 +250,8 @@ function SignedIn(props: {
     account.state === 'ready' && !organizations.some((o) => o.id === place.current)
       ? null
       : place.current
-  useFollowRoom(route)
+  useFollowRoom(route, props.personId)
+  useAddressBook(route, props.personId, organizationId)
   const organization = organizations.find((o) => o.id === organizationId) ?? JUST_ME
   return (
     <Shell
@@ -246,25 +276,39 @@ function SignedIn(props: {
       }
       beside={withRooms(route)}
     >
-      <Content
-        route={route}
-        name={props.name}
-        onSignOut={props.onSignOut}
-        organizationId={organizationId}
-        organizationName={organization.name}
-      />
+      <RoomTitle route={route} />
+      <FrameContext
+        value={{
+          name: props.name,
+          onSignOut: props.onSignOut,
+          organizationId,
+          organizationName: organization.name,
+        }}
+      >
+        {props.page}
+      </FrameContext>
     </Shell>
   )
 }
 
-/** Entering a room of another organization moves the person to that organization. */
-function useFollowRoom(route: Route) {
+/**
+ * Entering a room of another organization moves the person to that organization, and so does the
+ * address of a new quick question that names another owner.
+ */
+function useFollowRoom(route: Route, personId: string) {
   const { agents, children } = useAgents()
   const { conversations } = useConversations()
   const place = useOrganizationPlace()
   const id = roomOf(route)
   const rows = [...agents, ...[...children.values()].flat(), ...conversations]
-  const organizationId = rows.find((row) => row.id === id)?.organizationId
+  const named =
+    route.page === 'conversation' && route.conversationId === null && route.ownerId !== undefined
+      ? route.ownerId === personId
+        ? null
+        : route.ownerId
+      : undefined
+  const organizationId =
+    named !== undefined ? named : rows.find((row) => row.id === id)?.organizationId
   const { current, set } = place
   useEffect(() => {
     if (organizationId !== undefined && organizationId !== current) set(organizationId)
@@ -305,62 +349,6 @@ const guestNotice = (moved: number): NoticeValue => ({
       ? 'Your conversation as a guest is now in your account. Find it with the search.'
       : `Your ${moved} conversations as a guest are now in your account. Find them with the search.`,
 })
-
-function Content(props: {
-  readonly route: Route
-  readonly name: string
-  /** `null` where no one signs out, on a Wica that runs for one person. */
-  readonly onSignOut: (() => void) | null
-  readonly organizationId: string | null
-  readonly organizationName: string
-}) {
-  const { route } = props
-  switch (route.page) {
-    case 'home':
-    case 'sign-in':
-    case 'reset-password':
-      return (
-        <Hall
-          route={route}
-          organizationId={props.organizationId}
-          organizationName={props.organizationName}
-        />
-      )
-    case 'agent':
-      return <ConversationScreen key={route.agentId} conversationId={route.agentId} />
-    case 'conversation':
-      return route.conversationId === null ? (
-        <NewConversation key="new" organizationId={props.organizationId} />
-      ) : (
-        <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
-      )
-    case 'settings':
-      return <Settings place={route.place} menu={route.menu === true} onSignOut={props.onSignOut} />
-    case 'trash':
-      return <Trash />
-    case 'pair':
-      return <Pair code={route.code} />
-    case 'consent':
-      return <Consent requestId={route.requestId} />
-    case 'not-found':
-      return (
-        <Page>
-          <PageBody>
-            <Blocking
-              title="No such page"
-              action={
-                <Link button="primary" to={{ page: 'home' }}>
-                  Back to Home
-                </Link>
-              }
-            >
-              This address leads to no page of Wica. It may have changed, or been mistyped.
-            </Blocking>
-          </PageBody>
-        </Page>
-      )
-  }
-}
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

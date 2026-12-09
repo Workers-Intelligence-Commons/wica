@@ -101,6 +101,7 @@ async function checkPlace(page: Page, name: string, width: number, rail = true) 
   report(await rule(page, 'horizontal'))
   report(await rule(page, 'targets'))
   report(await rule(page, 'reachable'))
+  report(await rule(page, 'silent'))
   await checkPopovers(page, name, width, rail)
 }
 

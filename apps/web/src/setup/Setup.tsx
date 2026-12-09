@@ -381,7 +381,6 @@ function ModelChoices() {
           </WebView>
         </Paper>
       ) : null}
-      <WebText style={classes('wica-setup-notice')}>{notice}</WebText>
       {keyFor ? (
         <KeyWindow
           provider={keyFor}

@@ -17,9 +17,11 @@ import {
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
+import { Button } from '@workers-intelligence-commons/components'
 import { Pressable } from 'react-native'
 import { useEffect, useState } from 'react'
 import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
+import { failureWords } from '../conversation/failure-words.ts'
 import { AskUser, Approval, ServerQuestionSheet } from '../conversation/Question.tsx'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
@@ -51,6 +53,8 @@ const EXCERPT = 280
 
 /** Something that waits for the person, in the order the hall shows it. */
 export type Waiting =
+  /** A Wicamarade stopped on a failure, such as a key its provider refused, until it resumes. */
+  | { readonly kind: 'failure'; readonly agent: AgentRow; readonly failure: string }
   | { readonly kind: 'request'; readonly agent: AgentRow; readonly request: Request }
   | {
       readonly kind: 'result'
@@ -59,21 +63,26 @@ export type Waiting =
       readonly text: string
     }
 
-/** What waits for the person: every request first, then every room with replies unread. */
+/**
+ * What waits for the person: every Wicamarade stopped on a failure first, since nothing goes on
+ * there until they act, then every request, then every room with replies unread.
+ */
 export function waitingOf(
   agents: readonly AgentRow[],
   states: ReadonlyMap<string, RoomState>,
 ): Waiting[] {
+  const failures: Waiting[] = []
   const requests: Waiting[] = []
   const results: Waiting[] = []
   for (const agent of agents) {
     const state = states.get(agent.id)
     if (state === undefined) continue
+    if (state.failure !== null) failures.push({ kind: 'failure', agent, failure: state.failure })
     for (const request of state.requests) requests.push({ kind: 'request', agent, request })
     if (state.unread > 0 && state.lastReply)
       results.push({ kind: 'result', agent, unread: state.unread, text: state.lastReply.text })
   }
-  return [...requests, ...results]
+  return [...failures, ...requests, ...results]
 }
 
 /** The doors of the row: the Wicamarade already in front, as the focal door, is not there twice. */
@@ -124,7 +133,7 @@ export function Hall(props: {
         <WebText style={classes('wica-side-label')}>Also waiting for you</WebText>
         {others.map((w) => (
           <OtherWaiting
-            key={w.kind === 'request' ? w.request.key : `result:${w.agent.id}`}
+            key={w.kind === 'request' ? w.request.key : `${w.kind}:${w.agent.id}`}
             waiting={w}
           />
         ))}
@@ -359,9 +368,37 @@ function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomSt
       <WebView style={classes('wica-focal')}>
         {waiting.kind === 'request' ? (
           <RequestSheet agent={agent} request={waiting.request} />
+        ) : waiting.kind === 'failure' ? (
+          <FailureSheet agent={agent} failure={waiting.failure} />
         ) : (
           <ResultSheet agent={agent} text={waiting.text} unread={waiting.unread} />
         )}
+      </WebView>
+    </WebView>
+  )
+}
+
+/** A Wicamarade stopped on a failure: what happened in daily words, and the way on. */
+function FailureSheet(props: { readonly agent: AgentRow; readonly failure: string }) {
+  const client = useWicaClient()
+  const resume = useAction(client.resume)
+  const notice = useNotice()
+  useEffect(() => {
+    if (resume.failure) notice({ text: describe(resume.failure), warn: true })
+  }, [resume.failure, notice])
+  return (
+    <WebView style={classes('wica-result')}>
+      <WebText style={classes('wica-tape')}>{`${props.agent.name} stopped`}</WebText>
+      <WebText style={classes('wica-result-text')}>{failureWords(props.failure).text}</WebText>
+      <WebView style={classes('wica-result-actions')}>
+        <Button
+          variant="primary"
+          disabled={resume.pending > 0}
+          onClick={() => void resume.run(props.agent.id)}
+        >
+          Resume
+        </Button>
+        <Link to={{ page: 'agent', agentId: props.agent.id }}>Go into its room</Link>
       </WebView>
     </WebView>
   )
@@ -393,7 +430,11 @@ function OtherWaiting(props: { readonly waiting: Waiting }) {
   const { waiting } = props
   const [open, setOpen] = useState(false)
   const line =
-    waiting.kind === 'request' ? `${waiting.agent.name} asks you` : `${waiting.agent.name} answered`
+    waiting.kind === 'request'
+      ? `${waiting.agent.name} asks you`
+      : waiting.kind === 'failure'
+        ? `${waiting.agent.name} stopped`
+        : `${waiting.agent.name} answered`
   return (
     <WebView style={classes('wica-other')}>
       <WebView style={classes('wica-other-line')}>

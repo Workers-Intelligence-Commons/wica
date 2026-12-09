@@ -13,6 +13,8 @@ export type Rules = {
   readonly toast: () => string[]
   /** Nothing a person can click or read lies above where scrolling up can bring it. */
   readonly reachable: () => string[]
+  /** A live region with nothing to say yet takes no room, so a form shows no empty gap. */
+  readonly silent: () => string[]
 }
 
 declare global {
@@ -252,5 +254,30 @@ export function installRules(): void {
     return problems
   }
 
-  globalThis.wicaRules = { horizontal, targets, popover, toast, reachable }
+  /**
+   * An empty alert or status, such as a form's failure before anything failed, adds no height and
+   * no gap of its column. A slot of Wica's own, such as the toast slot of a wall, keeps its room
+   * on purpose, so that what lies under it does not move.
+   */
+  const silent = (): string[] => {
+    const problems: string[] = []
+    for (const element of document.querySelectorAll('[role="alert"], [role="status"]')) {
+      if (element.childElementCount > 0 || (element.textContent ?? '').trim() !== '') continue
+      if (/(^|\s)wica-/u.test(element.getAttribute('class') ?? '')) continue
+      if (element.closest('[aria-hidden="true"]')) continue
+      const style = getComputedStyle(element)
+      if (style.display === 'none') continue
+      const around = element.parentElement ? getComputedStyle(element.parentElement) : null
+      const inFlow = style.position !== 'absolute' && style.position !== 'fixed'
+      const gapped =
+        around !== null &&
+        /flex|grid/u.test(around.display) &&
+        (parseFloat(around.rowGap) > 0 || parseFloat(around.columnGap) > 0)
+      if (element.getBoundingClientRect().height > 1 || (inFlow && gapped))
+        problems.push(`an empty ${describe(element)} takes room in its column`)
+    }
+    return problems
+  }
+
+  globalThis.wicaRules = { horizontal, targets, popover, toast, reachable, silent }
 }

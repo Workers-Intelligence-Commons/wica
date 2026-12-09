@@ -335,3 +335,15 @@ body {
 .wica-crab {
   flex-shrink: 0;
 }
+
+/* The composer's hint about Enter is for the person typing: it shows while the composer has the
+   focus, and never on a phone, whose keyboard has its own send key. Its room stays, so the
+   composer does not move when it shows. */
+.wic-composer:not(:focus-within) .wic-composer-hint {
+  visibility: hidden;
+}
+@media (max-width: 767px) {
+  .wic-composer-hint {
+    display: none;
+  }
+}

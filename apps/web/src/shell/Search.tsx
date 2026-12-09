@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRoute } from '../navigation.ts'
 import { Avatar } from '../rooms/Avatar.tsx'
 import { matchesTitle } from '../screens/Sidebar.tsx'
+import { useFocusWhenOpen } from '../ui/focus.ts'
 import { Empty } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { RoomRow } from './RoomList.tsx'
@@ -29,6 +30,7 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
     if (opened.current !== at) close.current()
     opened.current = at
   }, [at])
+  const field = useFocusWhenOpen(props.open)
   const all = [...agents, ...[...children.values()].flat()]
   const wicamarades = all.filter((a) => matchesTitle(a.name, search))
   const questions = conversations.filter((c) => matchesTitle(c.title, search))
@@ -41,7 +43,7 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
           label="Find a room"
           hint="Your Wicamarades by their names, your quick questions by the words of their titles."
           value={search}
-          autoFocus
+          ref={field}
           onChange={(e) => setSearch(e.target.value)}
         />
         {search.trim() === '' ? null : found === 0 ? (

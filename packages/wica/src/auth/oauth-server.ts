@@ -81,6 +81,12 @@ export type OAuthServerOptions = {
   readonly pages: AuthPages
   /** The person signed in through the browser, or the answer refusing the request. */
   readonly authenticate: (c: Context) => Promise<(Principal & { kind: 'person' }) | Response>
+  /**
+   * The interface's public address, its origin and base path, when it is not at the root of
+   * Wica's own origin (ADR 0041); its pages are then the only pages of Wica a client may name as
+   * its redirect.
+   */
+  readonly interfaceAddress?: string
 }
 
 /** The server's issuer: Wica's origin, as the request reached it. */
@@ -91,7 +97,13 @@ const tokenError = (c: Context, error: string, status: 400 | 401 = 400) => {
   return c.json({ error }, status)
 }
 
-export function oauthServerRoutes({ stores, now, pages, authenticate }: OAuthServerOptions): Hono {
+export function oauthServerRoutes({
+  stores,
+  now,
+  pages,
+  authenticate,
+  interfaceAddress = '',
+}: OAuthServerOptions): Hono {
   const app = new Hono()
 
   app.get('/.well-known/oauth-authorization-server', (c) => {
@@ -131,7 +143,16 @@ export function oauthServerRoutes({ stores, now, pages, authenticate }: OAuthSer
     const uris = body?.redirect_uris
     // A page of Wica itself is a redirect too: it shows the code to a person whose program
     // cannot receive it, such as the command line over SSH.
-    const ownPage = (u: string) => URL.canParse(u) && new URL(u).origin === issuer(c)
+    const ownPage = (u: string) => {
+      if (!URL.canParse(u)) return false
+      const url = new URL(u)
+      if (interfaceAddress === '') return url.origin === issuer(c)
+      const at = new URL(interfaceAddress)
+      const base = at.pathname.replace(/\/+$/u, '')
+      return (
+        url.origin === at.origin && (url.pathname === base || url.pathname.startsWith(`${base}/`))
+      )
+    }
     if (
       !Array.isArray(uris) ||
       uris.length === 0 ||

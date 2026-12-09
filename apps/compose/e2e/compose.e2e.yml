@@ -1,8 +1,8 @@
 # What the end-to-end suite changes in docker-compose.yml, which it runs with this file on top:
-# fixed image names, so each run reuses the last build; the settings `.env` would hold, and the
-# test mode; no port
-# published on the host; a network without a way out, so nothing reaches an outside service; and
-# the person's computer, `cli`, and a headless server of theirs, `server`, which both reach Wica at
+# fixed image names tagged with the version of Wica, so each run reuses the last build of that
+# version; the settings `.env` would hold, and the test mode; no port published on the
+# host; a network without a way out, so nothing reaches an outside service; and the person's
+# computer, `cli`, and a headless server of theirs, `server`, which both reach Wica at
 # https://wica.internal through Caddy.
 
 services:
@@ -10,7 +10,7 @@ services:
     networks: [wica]
 
   wica:
-    image: wica-e2e/wica:latest
+    image: wica-e2e/wica:${WICA_VERSION:?}
     env_file: !reset []
     environment:
       WICA_ACCOUNTS_SECRET: ${WICA_ACCOUNTS_SECRET:?}
@@ -19,7 +19,7 @@ services:
     networks: [wica]
 
   proxy:
-    image: wica-e2e/proxy:latest
+    image: wica-e2e/proxy:${WICA_VERSION:?}
     ports: !reset []
     networks:
       wica:

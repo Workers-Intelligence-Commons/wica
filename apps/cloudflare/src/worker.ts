@@ -34,6 +34,7 @@ import {
   pricesSetting,
   providerSignIns,
   scimSetting,
+  interfaceAddressSetting,
   guestDailyMessagesSetting,
   type Settings,
 } from '@workers-intelligence-commons/wica/platform/settings'
@@ -137,6 +138,7 @@ export default {
     const wica = cloudflareFront({
       db: d1(env.DB),
       auth: { mode: authMode(env) },
+      interfaceAddress: interfaceAddressSetting(settingsOf(env)),
       authorization: guestDailyMessages === null ? {} : { guestDailyMessages },
       now: () => new Date(),
       machines: {

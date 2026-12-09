@@ -23,6 +23,7 @@ export type ServeEditorOptions = {
   readonly followWithinMs: number
   /** The current time, as an ISO 8601 date. */
   readonly now: () => string
+  /** What the editor reads of the agent; the editor's tools report the same version. */
   readonly agentInfo: { readonly name: string; readonly version: string }
   /** Hands the editor's tools to the machine; absent, Wica's agents do not reach the editor. */
   readonly machine?: AttachServer
@@ -49,6 +50,7 @@ export async function serveEditor(options: ServeEditorOptions): Promise<void> {
             capabilities,
             turns: followed.turns,
             cwdOf: (sessionId) => cwds.get(sessionId),
+            version: options.agentInfo.version,
           }),
         )
         void attaching.then((done) => {

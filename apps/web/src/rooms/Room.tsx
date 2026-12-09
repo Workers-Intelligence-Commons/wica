@@ -141,7 +141,11 @@ export function Room(props: {
               </WebText>
             ) : null}
           </WebView>
-          <WebView style={classes('wica-wall-crab')}>
+          <WebView
+            style={classes(
+              props.crab === null ? 'wica-wall-crab wica-wall-icon' : 'wica-wall-crab',
+            )}
+          >
             {props.crab === null ? (
               <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
             ) : (

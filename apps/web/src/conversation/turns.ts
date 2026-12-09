@@ -26,12 +26,18 @@ export type Footer = {
 }
 
 export type Shown =
-  /** `past`: the entry belongs to an earlier piece of work, which steps back. */
+  /**
+   * `past`: the entry belongs to an earlier piece of work, which steps back. `continued`: a reply
+   * that follows another reply of the same piece of work, so it does not sign again. `midway`: a
+   * reply that another one of the same piece follows, whose actions wait for a hover or a focus.
+   */
   | {
       readonly kind: 'entry'
       readonly entry: Entry
       readonly footer: Footer | null
       readonly past: boolean
+      readonly continued: boolean
+      readonly midway: boolean
     }
   /** The icons of a piece of work that ended without a reply, such as on a failure. */
   | {
@@ -40,6 +46,9 @@ export type Shown =
       readonly footer: Footer
       readonly past: boolean
     }
+
+/** Whether an entry is a reply of the Wicamarade. */
+const reply = (entry: Entry | undefined) => entry?.type === 'assistant'
 
 /** The entries that start a piece of work: what the person, another agent or Wica sent. */
 const starts = (entry: Entry) =>
@@ -81,7 +90,14 @@ export function shownEntries(entries: readonly Entry[], working: boolean): Shown
     const kept = piece.filter((e) => e.type !== 'tool' && e.type !== 'reasoning')
     const lastReply = kept.findLastIndex((e) => e.type === 'assistant' && !e.streaming)
     kept.forEach((entry, i) =>
-      shown.push({ kind: 'entry', entry, footer: i === lastReply ? footer : null, past }),
+      shown.push({
+        kind: 'entry',
+        entry,
+        footer: i === lastReply ? footer : null,
+        past,
+        continued: reply(entry) && reply(kept[i - 1]),
+        midway: reply(entry) && reply(kept[i + 1]),
+      }),
     )
     if (footer !== null && lastReply === -1)
       shown.push({ kind: 'footer', key: `footer:${piece[0]!.key}`, footer, past })

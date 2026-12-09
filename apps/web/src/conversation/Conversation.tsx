@@ -28,7 +28,7 @@ import {
   Status,
 } from '@workers-intelligence-commons/components'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Image, StyleSheet, View } from 'react-native'
 import {
   type Choice,
@@ -46,6 +46,7 @@ import { IconButton } from '../ui/IconButton.tsx'
 import { Aside, Empty, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { failureWords } from './failure-words.ts'
 import { AskUser, Approval, type ServerAnswers, ServerQuestionSheet } from './Question.tsx'
 import { callDetails, replyCalls } from './stats.ts'
 import { type Footer, groupTip, runningReasoning, shownEntries } from './turns.ts'
@@ -105,6 +106,8 @@ export function Conversation(props: {
 
   // Only the entries that appear while the page is open arrive pasted.
   const initial = useRef<Set<string> | null>(null)
+  const box = useRef<unknown>(null)
+  const following = useFollow(box, view.working, !conversation.isLoading)
   if (initial.current === null && !conversation.isLoading)
     initial.current = new Set(view.entries.map((e) => e.key))
   const entering = (entry: Entry) => initial.current !== null && !initial.current.has(entry.key)
@@ -151,7 +154,7 @@ export function Conversation(props: {
     ) : null
 
   return (
-    <View style={styles.conversation}>
+    <View ref={box as never} style={styles.conversation}>
       {conversation.status === 'live' ? null : (
         <View style={styles.status}>
           <Status kind={conversation.status === 'connecting' ? 'waiting' : 'offline'}>
@@ -188,7 +191,18 @@ export function Conversation(props: {
               }}
             />
           ) : (
-            <WebView key={item.entry.key} style={classes(item.past ? 'wica-past' : 'wica-now')}>
+            <WebView
+              key={item.entry.key}
+              style={classes(
+                [
+                  item.past ? 'wica-past' : 'wica-now',
+                  item.continued ? 'wica-continued' : '',
+                  item.midway ? 'wica-midway' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+              )}
+            >
               <EntryView
                 entry={item.entry}
                 replier={props.replier}
@@ -200,6 +214,14 @@ export function Conversation(props: {
                       replier={props.replier}
                       actions={actionsOf(item.entry)}
                       details={details(item.entry)}
+                    />
+                  ) : item.entry.type === 'failure' ? (
+                    <ReplyFooter
+                      footer={null}
+                      replier={props.replier}
+                      actions={actionsOf(item.entry)}
+                      details={failureWords(item.entry.text).detail ?? undefined}
+                      detailsLabel="What the provider said"
                     />
                   ) : (
                     actionsOf(item.entry)
@@ -223,7 +245,7 @@ export function Conversation(props: {
         )}
       </MessageList>
       {props.stopped ? (
-        <WebView role="status" style={classes('wica-blocking')}>
+        <WebView role="status" style={classes('wica-room-bar')}>
           <Row>
             <P>This Wicamarade is stopped: it takes no message and no timer wakes it.</P>
             {props.onRestart ? (
@@ -236,10 +258,14 @@ export function Conversation(props: {
       ) : (
         <>
           {view.resumable ? (
-            <WebView role="status" style={classes('wica-blocking')}>
+            <WebView role="status" style={classes('wica-room-bar')}>
               <Row>
-                <P>The model failed. The conversation goes on when you resume it.</P>
-                <Button disabled={resume.pending > 0} onClick={() => void resume.run(id)}>
+                <P>{props.replier} stopped on this failure, and goes on when you resume.</P>
+                <Button
+                  variant="primary"
+                  disabled={resume.pending > 0}
+                  onClick={() => void resume.run(id)}
+                >
                   Resume
                 </Button>
               </Row>
@@ -261,6 +287,7 @@ export function Conversation(props: {
                 const sent = await send.run(text, reasoning, model)
                 // The composer keeps the text when the promise rejects.
                 if (!sent.ok) throw new Error(describe(sent.failure))
+                following.start()
               }}
             />
           </WebView>
@@ -268,6 +295,50 @@ export function Conversation(props: {
       )}
     </View>
   )
+}
+
+/** The list of messages inside `box`, the conversation's element. */
+const listIn = (box: unknown): Element | null =>
+  box instanceof Element ? box.querySelector('.wic-messages') : null
+
+/**
+ * Once the person sends a message, the conversation shows its end at every change, so that they
+ * see their message and the reply as it grows, wherever they had scrolled before; it stops when
+ * the reply is done or when the person scrolls the conversation themselves. The design system's
+ * list follows a reply only while it was at its end, and loses it when the end moves under it.
+ */
+function useFollow(box: { readonly current: unknown }, working: boolean, drawn: boolean) {
+  const on = useRef(false)
+  const sawWork = useRef(false)
+  useLayoutEffect(() => {
+    if (!on.current) return
+    if (working) sawWork.current = true
+    const list = listIn(box.current)
+    if (list) list.scrollTop = list.scrollHeight
+    if (sawWork.current && !working) on.current = false
+  })
+  useEffect(() => {
+    const element = box.current
+    if (!(element instanceof Element)) return
+    // A wheel, a finger or a key in the list is the person reading on their own.
+    const stop = (event: Event) => {
+      if (event.target instanceof Node && listIn(element)?.contains(event.target))
+        on.current = false
+    }
+    const kinds = ['wheel', 'touchstart', 'keydown'] as const
+    for (const kind of kinds) element.addEventListener(kind, stop, { passive: true })
+    return () => {
+      for (const kind of kinds) element.removeEventListener(kind, stop)
+    }
+  }, [box, drawn])
+  return {
+    start: () => {
+      on.current = true
+      sawWork.current = false
+      const list = listIn(box.current)
+      if (list) list.scrollTop = list.scrollHeight
+    },
+  }
 }
 
 /**
@@ -327,6 +398,8 @@ function ReplyFooter(props: {
   readonly replier: string
   readonly actions: ReactNode
   readonly details: string | undefined
+  /** The words of the icon that unfolds the details. */
+  readonly detailsLabel?: string
 }) {
   const { footer } = props
   const [open, setOpen] = useState<'reasoning' | 'details' | string | null>(null)
@@ -366,7 +439,7 @@ function ReplyFooter(props: {
         {props.details === undefined ? null : (
           <IconButton
             icon="info"
-            label="Details of this reply"
+            label={props.detailsLabel ?? 'Details of this reply'}
             expanded={open === 'details'}
             onPress={() => toggle('details')}
           />
@@ -420,7 +493,7 @@ function EditMessage(props: {
   )
 }
 
-function EntryView(props: {
+export function EntryView(props: {
   readonly entry: Entry
   /** Who the replies are from, as their label reads. */
   readonly replier: string
@@ -487,10 +560,17 @@ function EntryView(props: {
           onAnswer={(given) => props.onAnswerTool(entry.callId, given)}
         />
       )
+    // What the provider wrote stays behind an icon: the reply says it in daily words.
     case 'failure':
       return (
-        <Message from="assistant" end="failed" entering={entering} actions={actions}>
-          <Paragraphs text={entry.text} />
+        <Message
+          from="assistant"
+          label={props.replier}
+          end="failed"
+          entering={entering}
+          actions={actions}
+        >
+          <P>{failureWords(entry.text).text}</P>
         </Message>
       )
     case 'interrupted':

@@ -25,6 +25,7 @@ export const EXPLANATIONS = {
   conversation: 'The conversation. The newest message is at the bottom.',
   composer: 'Write here, then send. The icon beside it picks the model that answers.',
   'settings-room': 'Settings, grouped by who they act for: you, your organizations, this Wica.',
+  'trash-room': 'The trash: what you deleted, kept 30 days so that you can restore it.',
 } as const
 
 export type ExplanationKey = keyof typeof EXPLANATIONS

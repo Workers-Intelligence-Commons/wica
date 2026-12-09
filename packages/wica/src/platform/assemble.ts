@@ -131,6 +131,8 @@ export type AssembleWicaOptions = {
   /** Keeps work going after a request answered, such as `waitUntil` on Cloudflare. */
   readonly background?: (work: Promise<unknown>) => void
   readonly newId?: () => string
+  /** The interface's public address, its origin and base path (ADR 0041). */
+  readonly interfaceAddress?: string
   /** The network address a request came from, as the platform's proxy tells it. */
   readonly clientAddress?: (request: Request) => string | undefined
   /**
@@ -391,6 +393,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.connectors ? { connectors: options.connectors } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
+    ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
   })
   return {
     app,

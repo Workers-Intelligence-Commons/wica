@@ -29,6 +29,8 @@ export type RoomState = {
   readonly requests: readonly Request[]
   /** The newest reply, for the hall to show when it was not read. */
   readonly lastReply: { readonly key: string; readonly text: string } | null
+  /** The failure the Wicamarade stopped on until the person resumes it, as the model wrote it. */
+  readonly failure: string | null
 }
 
 type Rooms = {
@@ -49,12 +51,19 @@ export function roomStateOf(
 ): RoomState & { readonly replies: number } {
   const replies = view.entries.filter((e) => e.type === 'assistant' && !e.streaming)
   const last = replies.at(-1)
+  const failed = view.resumable ? view.entries.findLast((e) => e.type === 'failure') : undefined
   return {
-    presence: presenceOf({ waiting: view.waiting, working: view.working, stopped }),
+    // A Wicamarade stopped on a failure waits for the person to resume it.
+    presence: presenceOf({
+      waiting: view.waiting || failed !== undefined,
+      working: view.working,
+      stopped,
+    }),
     doing: view.doing,
     unread: unreadOf(replies.length, seen),
     requests: view.entries.filter(isRequest),
     lastReply: last && last.type === 'assistant' ? { key: last.key, text: last.text } : null,
+    failure: failed?.type === 'failure' ? failed.text : null,
     replies: replies.length,
   }
 }
@@ -133,7 +142,8 @@ export const useRoomStates = (): ReadonlyMap<string, RoomState> => useContext(Ro
 /** What waits for the person across every room: each request, and each room with unread replies. */
 export const waitingCount = (states: ReadonlyMap<string, RoomState>) =>
   [...states.values()].reduce(
-    (sum, state) => sum + state.requests.length + (state.unread > 0 ? 1 : 0),
+    (sum, state) =>
+      sum + state.requests.length + (state.unread > 0 ? 1 : 0) + (state.failure === null ? 0 : 1),
     0,
   )
 

@@ -6,6 +6,6 @@
     "jsx": "react-jsx",
     "types": []
   },
-  "include": ["src", "index.ts"],
+  "include": ["src"],
   "exclude": ["src/**/conformance.ts"]
 }

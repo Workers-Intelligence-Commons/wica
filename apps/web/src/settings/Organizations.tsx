@@ -1,6 +1,7 @@
 // The organizations of this Wica, for its administrators (ADR 0020): they create one, and open
 // any of them to manage it as its owner would.
 
+import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
@@ -20,6 +21,7 @@ import {
 import { text } from '../ui/theme.ts'
 import { Loaded, Panel, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
+import { basePath } from '../navigation.ts'
 
 /** The identifier of an organization, as Wica takes it. */
 const ORG_ID = /^[a-z0-9][a-z0-9-]{0,62}$/u
@@ -34,6 +36,10 @@ export function Organizations() {
     if (changes.busy || !name.trim()) return
     if (!ORG_ID.test(id.trim()))
       return changes.setFailure('Use lowercase letters, digits and dashes.')
+    if ((fixedFirstSegments as readonly string[]).includes(id.trim()))
+      return changes.setFailure(
+        'Wica’s addresses already use this word. Choose another identifier.',
+      )
     const done = await changes.run(
       () => client.createOrganization({ id: id.trim(), name: name.trim() }),
       (failure) =>
@@ -45,7 +51,7 @@ export function Organizations() {
     )
     if (done === null) return
     // The account now names the new organization, so the column shows it.
-    location.assign(`/settings/organizations/${encodeURIComponent(id.trim())}/members`)
+    location.assign(`${basePath()}/settings/organizations/${encodeURIComponent(id.trim())}/members`)
   }
   return (
     <Stack>

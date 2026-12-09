@@ -1,9 +1,10 @@
-import type {
-  AdminAccountView,
-  CandidateView,
-  MemberView,
-  SignUpView,
-  SpendingView,
+import {
+  type AdminAccountView,
+  type CandidateView,
+  fixedFirstSegments,
+  type MemberView,
+  type SignUpView,
+  type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import { type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
@@ -40,6 +41,14 @@ const body = (c: Context): Promise<unknown> => c.req.json().catch(() => undefine
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/
+
+/**
+ * Whether `id` can name an organization: lowercase letters, digits and dashes, and none of the
+ * first segments of the interface's fixed addresses, since a room's address starts with its
+ * owner's id (ADR 0041).
+ */
+const isOrganizationId = (id: string) =>
+  ID.test(id) && !(fixedFirstSegments as readonly string[]).includes(id)
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
 const EMAIL_MAX = 320
 /** An address with one `@` between two parts without spaces, as forms check it. */
@@ -138,11 +147,11 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     const refused = await deny(c, 'instance.administer', INSTANCE)
     if (refused) return refused
     const given = await body(c)
-    if (!isRecord(given) || typeof given.id !== 'string' || !ID.test(given.id)) {
+    if (!isRecord(given) || typeof given.id !== 'string' || !isOrganizationId(given.id)) {
       return refuse(
         c,
         'InvalidRequest',
-        'An organization needs an id of lowercase letters, digits and dashes.',
+        'An organization needs an id of lowercase letters, digits and dashes, other than a word the addresses of Wica use, such as settings.',
       )
     }
     const name = typeof given.name === 'string' ? given.name.trim() : ''

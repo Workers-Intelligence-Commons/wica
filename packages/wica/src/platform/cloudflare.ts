@@ -344,7 +344,7 @@ export const cloudflareMachineLinks = (db: SqliteDatabase, objects: MachineObjec
  * each machine's socket forwarded to the machine's object, which the address names.
  */
 export function cloudflareFront(
-  options: Pick<WicaOptions, 'auth' | 'now'> & {
+  options: Pick<WicaOptions, 'auth' | 'now' | 'interfaceAddress'> & {
     readonly db: SqliteDatabase
     readonly forward: (personId: string, request: Request) => Promise<Response>
     /** The settings of the authorization, the same as the Durable Objects'. */
@@ -373,6 +373,7 @@ export function cloudflareFront(
         }
       : {}),
     people: { forward: options.forward },
+    ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
   })
 }
 

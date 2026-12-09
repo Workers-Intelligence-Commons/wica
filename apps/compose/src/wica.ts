@@ -41,6 +41,7 @@ import {
   providerSignIns,
   samlSetting,
   scimSetting,
+  interfaceAddressSetting,
   guestDailyMessagesSetting,
   type Settings,
   smtpSetting,
@@ -187,6 +188,7 @@ export async function composeWica(
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),
+    interfaceAddress: interfaceAddressSetting(settings),
     // Caddy writes the address each request came from, over anything the request said.
     clientAddress: (request) => request.headers.get('x-wica-client-address') ?? undefined,
   })

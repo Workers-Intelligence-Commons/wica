@@ -1,17 +1,18 @@
 // The end-to-end suite of Wica on Compose, run by `bun run e2e:docker`. It builds the images of
-// apps/compose and of a computer with the `wica` command line, starts them as one Compose project,
-// and plays what a person does: the person signs up, signs the command line in and approves it
-// on the interface's page as the browser would, signs in a headless server of theirs by pasting a
-// code, pairs the computer's machine and connects it, then an agent driven by the Test provider
+// apps/compose, which carry the version of Wica as their tag and label, and of a computer with the
+// `wica` command line, starts them as one Compose project, and plays what a person does: the
+// person signs up, signs the command line in and approves it on the interface's page as the
+// browser would, signs in a headless server of theirs by pasting a code, pairs the computer's machine and connects it, then an agent driven by the Test provider
 // lists a folder of that computer. Then Wica restarts and the machine stops, a pairing stopped
 // with Ctrl-C can no longer be approved, and with Wica down behind Caddy every command says so.
 // The project, its containers, network and volumes are removed at the end, even after a failure.
 
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { COMPOSE_FILE, wicaVersion } from '../scripts/compose.ts'
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url))
-const BASE = fileURLToPath(new URL('../docker-compose.yml', import.meta.url))
+const BASE = COMPOSE_FILE
 const OVERRIDE = fileURLToPath(new URL('./compose.e2e.yml', import.meta.url))
 const WICA = 'https://wica.internal'
 const HOME = '/home/bun'
@@ -20,8 +21,11 @@ const BROWSER = '/app/apps/compose/e2e/browser.ts'
 
 const token = (bytes: number) => randomBytes(bytes).toString('hex')
 const project = `wica-e2e-${token(4)}`
+const VERSION = await wicaVersion()
 const env = {
   ...process.env,
+  // The images take it as their tag and their label, as `bun run compose` sets it.
+  WICA_VERSION: VERSION,
   POSTGRES_PASSWORD: token(16),
   WICA_DOMAIN: 'wica.internal',
   WICA_ACCOUNTS_SECRET: token(32),
@@ -292,6 +296,21 @@ async function suite() {
   const built = await run(compose('build'))
   if (built.code !== 0) throw new Failure(`the images did not build:\n${built.stderr.slice(-4000)}`)
   console.log(`Images built in ${((performance.now() - building) / 1000).toFixed(1)} s`)
+  for (const image of [`wica-e2e/wica:${VERSION}`, `wica-e2e/proxy:${VERSION}`]) {
+    const label = (
+      await must([
+        'docker',
+        'image',
+        'inspect',
+        '--format',
+        '{{index .Config.Labels "org.opencontainers.image.version"}}',
+        image,
+      ])
+    ).trim()
+    if (label !== VERSION)
+      throw new Failure(`${image} is labelled with the version ${label}, not ${VERSION}`)
+  }
+  console.log(`Both images are tagged and labelled ${VERSION}`)
 
   await scenario('1. The server starts from its image with Postgres and Caddy', async () => {
     const up = await run(

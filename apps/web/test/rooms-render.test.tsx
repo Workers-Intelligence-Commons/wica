@@ -16,11 +16,13 @@ const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
 const { waitingOf, doorsOf } = await import('../src/rooms/Hall.tsx')
-const { LiveLine } = await import('../src/conversation/Conversation.tsx')
+const { EntryView, LiveLine } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
 const { Text } = await import('react-native')
 const { NewAgent } = await import('../src/screens/NewAgent.tsx')
+const { Editor } = await import('../src/settings/Notifications.tsx')
+const { trashedKind } = await import('../src/screens/Trash.tsx')
 const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
 
 const html = renderToStaticMarkup
@@ -43,6 +45,27 @@ describe('an icon alone', () => {
     const link = html(<IconLink icon="house" label="Home" to={{ page: 'home' }} current />)
     expect(link).toContain('href="/"')
     expect(link).toContain('aria-current="page"')
+  })
+})
+
+describe('a model failure in the conversation', () => {
+  test("is signed by the Wicamarade and says in plain words what happened, not the provider's JSON", () => {
+    const raw = '429 {"type":"error","error":{"type":"rate_limit_error","message":"Too fast"}}'
+    const out = html(
+      <EntryView
+        entry={{ type: 'failure', key: 'f1', text: raw }}
+        replier="Garden"
+        entering={false}
+        actions={null}
+        onDecide={async () => {}}
+        onAnswer={async () => {}}
+        onAnswerTool={async () => {}}
+      />,
+    )
+    expect(out).toContain('>Garden<')
+    expect(out).not.toContain('>assistant<')
+    expect(out).toContain('The provider asks to slow down')
+    expect(out).not.toContain('rate_limit_error')
   })
 })
 
@@ -187,6 +210,7 @@ const state = (requests: number, unread: number) => ({
     input: { kind: 'confirm' as const, question: 'Now?' },
   })),
   lastReply: { key: 'r', text: 'Done.' },
+  failure: null as string | null,
 })
 
 describe('the hall', () => {
@@ -202,6 +226,20 @@ describe('the hall', () => {
     expect(waiting.map((w) => [w.kind, w.agent.id])).toEqual([
       ['request', 'papers'],
       ['result', 'garden'],
+    ])
+  })
+
+  test('puts first a Wicamarade stopped on a failure, which nothing moves until the person acts', () => {
+    const waiting = waitingOf(
+      [agent('papers'), agent('garden')],
+      new Map([
+        ['papers', state(1, 0)],
+        ['garden', { ...state(0, 0), failure: '401 invalid x-api-key' }],
+      ]),
+    )
+    expect(waiting.map((w) => [w.kind, w.agent.id])).toEqual([
+      ['failure', 'garden'],
+      ['request', 'papers'],
     ])
   })
 })
@@ -276,5 +314,26 @@ describe('the New Wicamarade dialog', () => {
     expect(out).toContain('You shape it by talking to it.')
     expect(out).not.toMatch(/instructions/iu)
     expect(out).not.toContain('<textarea')
+  })
+})
+
+describe('the notifications of a Wica that sends none', () => {
+  test('says it once, with nothing to set', () => {
+    const out = html(
+      <WicaProvider client={{} as WicaClient}>
+        <Editor current={{ targets: [], quietHours: null }} offered={[]} reload={async () => {}} />
+      </WicaProvider>,
+    )
+    expect(out).toContain('This Wica sends no notification.')
+    expect(out).not.toContain('no notification yet')
+    expect(out).not.toContain('Quiet hours')
+  })
+})
+
+describe('a row of the trash', () => {
+  test('names what it holds in the words of the interface', () => {
+    expect(trashedKind({ agent: 'agent' })).toBe('Wicamarade')
+    expect(trashedKind({ agent: 'sub-agent' })).toBe('Wichild')
+    expect(trashedKind({ agent: null })).toBe('quick question')
   })
 })

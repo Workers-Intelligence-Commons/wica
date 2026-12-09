@@ -200,7 +200,7 @@ describe('giving a tool to a Wicamarade', () => {
   test('in its room: a press gives it and takes it back, and a drop on the wall gives it', async () => {
     const { context, page } = await open(1024)
     await noTools(page)
-    await page.goto(`${wica.url}/a/${ids.Papers}`)
+    await page.goto(`${wica.url}/local/${ids.Papers}`)
     await page.getByRole('button', { name: 'Give Papers a tool' }).click()
     await page.getByRole('button', { name: /^calendar: press to give/ }).click()
     await expect(
@@ -227,7 +227,7 @@ describe('finding words in a room', () => {
   for (const width of [1280, 360]) {
     test(`marks every match and moves between them, at ${width} pixels`, async () => {
       const { context, page } = await open(width)
-      await page.goto(`${wica.url}/a/${ids.Papers}`)
+      await page.goto(`${wica.url}/local/${ids.Papers}`)
       await page.getByText('the receipt for the shed').first().waitFor()
       await page.keyboard.press('Control+f')
       const field = page.getByRole('textbox', { name: 'Find in this conversation' })
@@ -290,7 +290,7 @@ describe('Wica on a phone', () => {
 
   test('a room takes the whole screen, its toast under its name, its back room a sheet', async () => {
     const { context, page } = await open(360)
-    await page.goto(`${wica.url}/a/${ids.Papers}`)
+    await page.goto(`${wica.url}/local/${ids.Papers}`)
     await page.getByRole('heading', { level: 1, name: 'Papers' }).waitFor()
     expect(await page.locator('[role="navigation"][aria-label="Everywhere"]').count()).toBe(0)
     expect(await page.getByRole('link', { name: /^Back to Home/ }).count()).toBe(1)
@@ -305,6 +305,56 @@ describe('Wica on a phone', () => {
     const sheet = await page.locator('.wica-dock-open').boundingBox()
     expect(sheet).toEqual({ x: 0, y: 0, width: 360, height: 860 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await context.close()
+  })
+})
+
+describe('talking in a room', () => {
+  test('a message the person sends brings the conversation to its end, and the reply with it', async () => {
+    const { context, page } = await open(1280, 700)
+    const made = await api(page, 'POST', '/api/agents', { name: 'Letters' })
+    // A letter of many short lines, which the demonstration model says back word by word.
+    const long = Array.from({ length: 30 }, (_, i) => `Line${i + 1}`).join('\n\n')
+    await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
+      parts: [{ type: 'text', text: long }],
+    })
+    await page.goto(`${wica.url}/a/${made.body.id}`)
+    const log = page.getByRole('log', { name: 'Conversation' })
+    await log
+      .getByText('This answer comes from the demonstration model')
+      .waitFor({ timeout: 15_000 })
+    // The person scrolled back up to read the letter.
+    await log.evaluate((list) => {
+      list.scrollTop = 0
+      list.dispatchEvent(new Event('scroll'))
+    })
+    await page.getByRole('textbox', { name: 'Message' }).fill('Hello again')
+    await page.keyboard.press('Enter')
+    await log.getByText('You said: Hello again').waitFor({ timeout: 15_000 })
+    await log.locator('[aria-busy]').waitFor({ state: 'detached', timeout: 15_000 })
+    await page.waitForTimeout(600)
+    const left = await log.evaluate(
+      (list) => list.scrollHeight - list.scrollTop - list.clientHeight,
+    )
+    expect(left).toBeLessThan(40)
+    await context.close()
+  })
+})
+
+describe('a dialog that asks for words', () => {
+  test('takes what the person types as it opens: the search, and the name of a new Wicamarade', async () => {
+    const { context, page } = await open(1280)
+    await page.getByRole('button', { name: 'Search everywhere' }).click()
+    await page.waitForTimeout(200)
+    await page.keyboard.type('Pap')
+    expect(await page.getByRole('searchbox', { name: 'Find a room' }).inputValue()).toBe('Pap')
+    // A search field's first Escape empties it, the second closes the dialog.
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
+    await page.waitForTimeout(200)
+    await page.keyboard.type('Kitchen')
+    expect(await page.getByRole('textbox', { name: 'Name' }).inputValue()).toBe('Kitchen')
     await context.close()
   })
 })

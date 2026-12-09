@@ -16,6 +16,7 @@ import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
+import { Room } from '../rooms/Room.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import {
   Aside,
@@ -110,8 +111,7 @@ export function Trash() {
     given.state === 'ready' ? given.value.contributions.map((c) => c.conversationId) : [],
   )
   return (
-    <Page>
-      <TopBar title="Trash" />
+    <Room title="Trash" crab={null} icon="trash" views={[]} explain="trash-room" find={false}>
       <PageBody>
         <P>
           What you delete waits here for {TRASH_DAYS} days, then Wica erases it. Until then you can
@@ -129,9 +129,17 @@ export function Trash() {
           />
         )}
       </PageBody>
-    </Page>
+    </Room>
   )
 }
+
+/** What a row of the trash holds, in the words of the interface. */
+export const trashedKind = (conversation: Pick<ConversationView, 'agent'>): string =>
+  conversation.agent === null
+    ? 'quick question'
+    : conversation.agent === 'agent'
+      ? 'Wicamarade'
+      : 'Wichild'
 
 function Trashed(props: {
   readonly conversations: readonly ConversationView[]
@@ -221,7 +229,7 @@ function Trashed(props: {
               onChange={() => toggle(c.id)}
             />
             <Aside>
-              {c.agent === null ? 'conversation' : c.agent === 'agent' ? 'agent' : 'sub-agent'}
+              {trashedKind(c)}
               {props.given.has(c.id) ? ', given to the commons' : ''}
             </Aside>
             <Spacer />

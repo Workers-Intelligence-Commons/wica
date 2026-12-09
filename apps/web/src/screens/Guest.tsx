@@ -27,6 +27,8 @@ import {
   WicaMark,
 } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
+import { GuestAddresses } from '../shell/addresses.ts'
+import { RoomTitle } from '../shell/title.tsx'
 import { Shell } from './Shell.tsx'
 import { GuestSidebar } from './Sidebar.tsx'
 import { ConversationScreen, NewConversation } from './ConversationScreen.tsx'
@@ -67,6 +69,8 @@ export function Guest(props: { readonly route: Route }) {
     <WicaProvider client={client}>
       <GuestContext value={true}>
         <Shell route={props.route} sidebar={<GuestSidebar route={props.route} />}>
+          <GuestAddresses route={props.route} />
+          <RoomTitle route={props.route} />
           <GuestContent route={props.route} />
         </Shell>
       </GuestContext>

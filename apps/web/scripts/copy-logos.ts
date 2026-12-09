@@ -3,9 +3,10 @@
 
 import { cp } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { out } from './out.ts'
 
 const icons = fileURLToPath(
   new URL('.', import.meta.resolve('@lobehub/icons-static-svg/icons/anthropic.svg')),
 )
-const target = fileURLToPath(new URL('../dist/logos/', import.meta.url))
+const target = out('logos/')
 await cp(icons, target, { recursive: true })

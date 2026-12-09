@@ -102,6 +102,7 @@ type Env = AuthorizedEnv
 export function apiRoutes(options: ApiOptions): Hono<Env> {
   const { authenticator, authorization, agents, log, rights } = options
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
+  const notificationsPage = options.notificationsPage ?? interfacePages.notifications
   const app = new Hono<Env>()
   app.use(authenticated(authenticator))
   const { deny, may } = gate(authorization, options.orgs)
@@ -493,11 +494,11 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     const confirmed = await agents.confirmTarget(c.var.person, c.req.query('token') ?? '')
     if (confirmed.ok)
       return c.redirect(
-        `${interfacePages.notifications}?confirmed=${encodeURIComponent(confirmed.value)}`,
+        `${notificationsPage}?confirmed=${encodeURIComponent(confirmed.value)}`,
         303,
       )
     if (confirmed.failure._tag === 'UnknownConfirmation')
-      return c.redirect(`${interfacePages.notifications}?error=UnknownConfirmation`, 303)
+      return c.redirect(`${notificationsPage}?error=UnknownConfirmation`, 303)
     return refusal(c, confirmed.failure)
   })
   app.get('/settings/permissions', async (c) => {
