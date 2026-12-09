@@ -1,10 +1,14 @@
 # The reverse proxy of Wica on Compose: HTTPS and HTTP/2 in front of everything. A real domain
 # gets a public certificate; `localhost` gets one from Caddy's local authority. Wica's paths go
 # to Wica, WebSockets included; every other path is the web build of the interface, whose
-# routes all load its `index.html`.
+# routes all load its `index.html`. `/oauth/consent` is a page of the interface, though under
+# Wica's `/oauth/`.
 
 {$WICA_DOMAIN:localhost} {
-	@wica path /api/* /auth/* /oauth/* /.well-known/* /mcp /mcp/* /machines /machines/* /agents/* /health /scim/*
+	@wica {
+		path /api/* /auth/* /oauth/* /.well-known/* /mcp /mcp/* /machines /machines/* /agents/* /health /scim/*
+		not path /oauth/consent
+	}
 	handle @wica {
 		reverse_proxy wica:3000 {
 			# The address each request came from, which counts guests' messages; it replaces any

@@ -10,7 +10,7 @@ import type { PostgresNotifications } from '@workers-intelligence-commons/wica/p
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import { fakeSmtp } from '../../../packages/wica/test/email/fake-smtp.ts'
-import { apiPaths } from '../../../packages/wica-client/src/api/protocol.ts'
+import { apiPaths, interfacePages } from '../../../packages/wica-client/src/api/protocol.ts'
 import { composeWica } from '../src/wica.ts'
 
 const migrations = fileURLToPath(
@@ -100,16 +100,37 @@ test('sends the sign-in links by SMTP and offers email notifications once SMTP i
   await smtp.close()
 })
 
-test("Caddy passes every path of Wica's client on to Wica", async () => {
+const matches = (patterns: string[], path: string) =>
+  patterns.some((m) => (m.endsWith('/*') ? path.startsWith(m.slice(0, -1)) : path === m))
+
+/** Whether Caddy sends `path` to Wica, as the matcher `@wica` of the Caddyfile decides. */
+async function caddyPassesToWica(): Promise<(path: string) => boolean> {
   const caddyfile = await Bun.file(new URL('../Caddyfile', import.meta.url)).text()
-  const matched = /@wica path (.+)/u.exec(caddyfile)?.[1]?.trim().split(/\s+/u) ?? []
-  const passes = (path: string) =>
-    matched.some((m) => (m.endsWith('/*') ? path.startsWith(m.slice(0, -1)) : path === m))
+  const block = /@wica \{([^}]*)\}/u.exec(caddyfile)?.[1] ?? ''
+  const words = (prefix: string) =>
+    block
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith(`${prefix} `))
+      .flatMap((line) => line.slice(prefix.length).trim().split(/\s+/u))
+  const included = words('path')
+  const excluded = words('not path')
+  return (path) => matches(included, path) && !matches(excluded, path)
+}
+
+test("Caddy passes every path of Wica's client on to Wica", async () => {
+  const passes = await caddyPassesToWica()
   // Every function of `apiPaths` takes identifiers only, so any text stands for them.
   const paths = Object.values(apiPaths).map((pathOf) =>
     (pathOf as (...ids: string[]) => string)('x', 'y'),
   )
+  expect(paths.length).toBeGreaterThan(10)
   expect(paths.filter((path) => !passes(path))).toEqual([])
+})
+
+test('Caddy serves every page of the interface Wica sends a browser to, never Wica', async () => {
+  const passes = await caddyPassesToWica()
+  expect(Object.values(interfacePages).filter((path) => passes(path))).toEqual([])
 })
 
 test('the built bundle loads every module and stops at its first missing setting', async () => {
