@@ -40,7 +40,14 @@ test('serves the health, the API and the Wica MCP over Postgres', async () => {
     db,
     notificationsOf(pg),
   )
-  expect((await wica.app.request('/health')).status).toBe(200)
+  const health = await wica.app.request('/health')
+  expect(health.status).toBe(200)
+  const { version } = (await Bun.file(
+    new URL('../../../package.json', import.meta.url),
+  ).json()) as {
+    version: string
+  }
+  expect(((await health.json()) as { version: string }).version).toBe(version)
   expect(await (await wica.app.request('/api/agents')).json()).toEqual({ error: 'Unauthenticated' })
   expect((await wica.app.request('/mcp', { method: 'POST' })).status).toBe(401)
   expect(await wica.agents.tick()).toEqual({ ok: true, value: null })

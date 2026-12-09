@@ -31,6 +31,10 @@ import { Room } from '../rooms/Room.tsx'
 import { Failure, Heading, P } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
+import { WICA_VERSION } from '../version.ts'
+
+/** The version of this Wica, quiet at the end of the list of sections, for a report or a question. */
+export const WicaVersion = () => <WebText style={styles.version}>Wica {WICA_VERSION}</WebText>
 
 const samePlace = (a: SettingsPlace, b: SettingsPlace) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -126,6 +130,7 @@ export function Settings(props: {
               </WebView>
             </View>
           ))}
+          <WicaVersion />
         </WebView>
       )}
       {narrow && props.menu ? null : (
@@ -311,6 +316,7 @@ const styles = StyleSheet.create({
   group: { gap: space[1] },
   groupHeading: { ...text.cue, paddingHorizontal: space[3] },
   role: { ...text.aside, fontSize: 15 },
+  version: { ...text.aside, paddingHorizontal: space[3] },
   navLink: {
     ...text.cue,
     display: 'flex',

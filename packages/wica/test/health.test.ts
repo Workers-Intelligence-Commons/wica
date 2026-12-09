@@ -4,12 +4,17 @@ import { createWica } from '../src/wica.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { databases } from './storage.ts'
 
+/** The version the repository's package.json sets, which every built Wica reports. */
+const { version } = (await Bun.file(new URL('../../../package.json', import.meta.url)).json()) as {
+  version: string
+}
+
 const auth = { mode: { kind: 'sign-in', methods: [] } } as const
 
 healthStoreConformance(databases)
 
 describe('GET /health', () => {
-  test('answers 200 with the probe once the storage answered', async () => {
+  test('answers 200 with the probe and the version of Wica once the storage answered', async () => {
     const { db, close } = await databases.sqlite()
     const now = new Date('2026-12-05T10:00:00Z')
     const wica = createWica({ ports: sqlitePorts(db), auth, now: () => now })
@@ -19,6 +24,7 @@ describe('GET /health', () => {
       status: 'ok',
       checkedAt: '2026-12-05T10:00:00.000Z',
       count: 1,
+      version,
     })
     await close()
   })
@@ -29,6 +35,6 @@ describe('GET /health', () => {
     const wica = createWica({ ports: sqlitePorts(db), auth, now: () => new Date() })
     const response = await wica.request('/health')
     expect(response.status).toBe(503)
-    expect(await response.json()).toEqual({ status: 'unavailable' })
+    expect(await response.json()).toEqual({ status: 'unavailable', version })
   })
 })
