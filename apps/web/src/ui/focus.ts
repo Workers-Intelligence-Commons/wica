@@ -1,0 +1,16 @@
+// A field that takes the focus when its dialog opens. The browser's modal dialog gives the focus to
+// its first button as it opens, the Close of the design system's Dialog, so the field takes it
+// back: the person types at once what the dialog asks.
+
+import { useEffect, useRef } from 'react'
+
+/** The ref of the field to focus each time `open` turns true. */
+export function useFocusWhenOpen(open: boolean) {
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() => field.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [open])
+  return field
+}

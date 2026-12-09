@@ -105,7 +105,6 @@ export function Models(props: {
             .toSorted((a, b) => Number(b.connection !== null) - Number(a.connection !== null))
           return (
             <>
-              <Notice title="Before you connect">{notice}</Notice>
               <TextInput
                 label="Find a provider"
                 type="search"
@@ -210,9 +209,13 @@ function ProviderButtons(props: {
     )
   return (
     <Row gap={space[1]}>
-      {provider.apiKey ? <Button onClick={props.onKey}>Add an API key</Button> : null}
+      {provider.apiKey ? (
+        <Button variant="quiet" onClick={props.onKey}>
+          Add an API key
+        </Button>
+      ) : null}
       {provider.signIn ? (
-        <Button onClick={props.onSignIn}>
+        <Button variant="quiet" onClick={props.onSignIn}>
           {provider.signIn.subscription ? 'Connect a subscription' : 'Sign in'}
         </Button>
       ) : null}
@@ -358,11 +361,19 @@ export function SignInWindow(props: {
               <>
                 <P>Sign in on {page}, then come back here.</P>
                 <Row>
-                  <OutLink href={step.url} newTab button="primary">
+                  {/* Once the page asks for a code, sending it is the next step, and the red. */}
+                  <OutLink
+                    href={step.url}
+                    newTab
+                    button={signIn.prompt === null ? 'primary' : 'ink'}
+                  >
                     Open {page}
                   </OutLink>
                 </Row>
-                {step.instructions ? <Aside>{step.instructions}</Aside> : null}
+                {/* The prompt's own words say it again, so the instructions step back for it. */}
+                {step.instructions && signIn.prompt === null ? (
+                  <Aside>{step.instructions}</Aside>
+                ) : null}
               </>
             ) : null}
             {step?.type === 'device-code' ? (
@@ -424,10 +435,9 @@ export function SignInWindow(props: {
                 ) : (
                   <SecretField
                     label={signIn.prompt.message}
-                    placeholder={signIn.prompt.placeholder}
                     {...(signIn.prompt.kind === 'code'
-                      ? { hint: `Paste the code ${provider.name} showed you after you signed in.` }
-                      : {})}
+                      ? {}
+                      : { placeholder: signIn.prompt.placeholder })}
                     value={answer}
                     onChange={(e) => setAnswer(e.target.value)}
                     {...submitOnEnter(() => void send(answer.trim()))}

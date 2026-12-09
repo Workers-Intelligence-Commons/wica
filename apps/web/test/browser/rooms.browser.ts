@@ -308,3 +308,53 @@ describe('Wica on a phone', () => {
     await context.close()
   })
 })
+
+describe('talking in a room', () => {
+  test('a message the person sends brings the conversation to its end, and the reply with it', async () => {
+    const { context, page } = await open(1280, 700)
+    const made = await api(page, 'POST', '/api/agents', { name: 'Letters' })
+    // A letter of many short lines, which the demonstration model says back word by word.
+    const long = Array.from({ length: 30 }, (_, i) => `Line${i + 1}`).join('\n\n')
+    await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
+      parts: [{ type: 'text', text: long }],
+    })
+    await page.goto(`${wica.url}/a/${made.body.id}`)
+    const log = page.getByRole('log', { name: 'Conversation' })
+    await log
+      .getByText('This answer comes from the demonstration model')
+      .waitFor({ timeout: 15_000 })
+    // The person scrolled back up to read the letter.
+    await log.evaluate((list) => {
+      list.scrollTop = 0
+      list.dispatchEvent(new Event('scroll'))
+    })
+    await page.getByRole('textbox', { name: 'Message' }).fill('Hello again')
+    await page.keyboard.press('Enter')
+    await log.getByText('You said: Hello again').waitFor({ timeout: 15_000 })
+    await log.locator('[aria-busy]').waitFor({ state: 'detached', timeout: 15_000 })
+    await page.waitForTimeout(600)
+    const left = await log.evaluate(
+      (list) => list.scrollHeight - list.scrollTop - list.clientHeight,
+    )
+    expect(left).toBeLessThan(40)
+    await context.close()
+  })
+})
+
+describe('a dialog that asks for words', () => {
+  test('takes what the person types as it opens: the search, and the name of a new Wicamarade', async () => {
+    const { context, page } = await open(1280)
+    await page.getByRole('button', { name: 'Search everywhere' }).click()
+    await page.waitForTimeout(200)
+    await page.keyboard.type('Pap')
+    expect(await page.getByRole('searchbox', { name: 'Find a room' }).inputValue()).toBe('Pap')
+    // A search field's first Escape empties it, the second closes the dialog.
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
+    await page.waitForTimeout(200)
+    await page.keyboard.type('Kitchen')
+    expect(await page.getByRole('textbox', { name: 'Name' }).inputValue()).toBe('Kitchen')
+    await context.close()
+  })
+})

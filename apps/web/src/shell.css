@@ -789,6 +789,11 @@
   color: var(--ink);
   animation: wica-walk 400ms 80ms var(--ease-slide) both;
 }
+/* A room without a crab, such as Settings, shows an icon: it stands level with the middle of the
+   name's letters rather than at their feet. */
+#root .wica-wall-icon {
+  margin-bottom: 30px;
+}
 @keyframes wica-walk {
   from {
     transform: translateX(-90px);
@@ -1094,9 +1099,26 @@
 #root .wica-past .wic-message-body * {
   color: var(--ink-muted);
 }
-#root .wica-past .wic-message-user {
-  background: transparent;
-  outline: 1px solid var(--line);
+/* A message of the person keeps its paper; its edit icon sits in the paper's corner, the icon's
+   own 44-pixel target lined up with the text rather than a row of its own. */
+#root .wic-message-user .wic-message-actions {
+  margin: 0 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
+}
+/* A reply cut into parts by the tools it called reads as one reply: signed once, the parts close
+   together, and the actions of a part shown when the person points at it or reaches it. */
+#root .wica-continued .wic-message-label {
+  display: none;
+}
+#root .wic-messages > .wica-continued {
+  margin-top: calc(-1 * var(--space-6));
+}
+#root .wica-midway .wic-message-actions {
+  opacity: 0;
+  transition: opacity var(--motion-paste) var(--ease-lift);
+}
+#root .wica-midway:hover .wic-message-actions,
+#root .wica-midway:focus-within .wic-message-actions {
+  opacity: 1;
 }
 #root .wica-live-wrap {
   display: flex;
@@ -1167,8 +1189,17 @@
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
-#root .wica-blocking {
+/* A bar above the composer for what holds the room back, such as a failure to resume: it lines up
+   with the composer and stays the focal point while it shows. */
+#root .wica-room-bar {
+  margin: 0 var(--space-4) var(--space-3);
   padding: var(--space-3) var(--space-4);
+  border-left: 3px solid var(--red);
+  background: var(--paper-raised);
+}
+#root .wica-room-bar > * {
+  align-items: center;
+  justify-content: space-between;
 }
 /* While something waits for the person in the room, it is the focal point: Send turns ink. */
 #root .wica-composer-quiet .wic-composer .wic-btn-primary:not(:disabled) {
@@ -1187,6 +1218,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   padding: var(--space-8) var(--space-8) var(--space-12);
+  container: wica-hall / inline-size;
 }
 #root .wica-hall > * {
   max-width: 1100px;
@@ -1272,6 +1304,13 @@
 }
 #root .wica-result > [role='link'] {
   align-self: flex-start;
+}
+#root .wica-result-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
 }
 #root .wica-hall-ask {
   max-width: 720px;
@@ -1486,6 +1525,35 @@
   }
 }
 
+/* A hall too narrow for the waiting door and its request side by side, as on a tablet beside the
+   sidebar, puts the request first, alone, as a phone does. */
+@container wica-hall (width < 720px) {
+  #root .wica-focal-door {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #root .wica-focal-door .wica-focal {
+    margin: 0;
+  }
+  #root .wica-focal-door > .wica-door {
+    display: none;
+  }
+}
+
+/* A hall wide enough keeps its title, its toast and its cost on one line, so that a toast arriving
+   moves nothing under it. */
+@container wica-hall (width >= 720px) {
+  #root .wica-hall-head {
+    flex-wrap: nowrap;
+  }
+  #root .wica-hall-title {
+    flex: none;
+  }
+  #root .wica-hall-slot {
+    flex: 1 1 0;
+  }
+}
+
 #root .wica-search {
   display: flex;
   flex-direction: column;
@@ -1513,6 +1581,17 @@
 #root .wica-footer .wica-tip-up > .wica-tip {
   left: 0;
   transform: none;
+}
+
+/* ---------- A live region waiting for its words, such as a form's failure or its "Saved.", stays
+   on the page for screen readers but takes no room: a column does not open a gap for it. */
+#root [role='alert']:empty:not([class*='wica-']),
+#root [role='status']:empty:not([class*='wica-']) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 /* ---------- Visually hidden: read by screen readers, not drawn. */

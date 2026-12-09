@@ -16,7 +16,7 @@ import { OutLink } from '../Link.tsx'
 import { Choice, Ledger, OptionButton, P, Stack } from '../ui/kit.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { space } from '../ui/theme.ts'
-import { toolDoing } from './tool-label.ts'
+import { toolAsk } from './tool-label.ts'
 import type { ServerQuestion } from './view.ts'
 
 /** Runs an answer while its buttons wait. */
@@ -56,7 +56,7 @@ export function Approval(props: {
   return (
     <Sheet
       from={props.from ?? 'May it go on?'}
-      question={`${toolDoing(props.tool)}: allow it?`}
+      question={toolAsk(props.tool)}
       onSubmit={submitted(
         () =>
           void run(() => props.onDecide({ answer: 'deny', reason: reason.trim() || 'Refused.' })),

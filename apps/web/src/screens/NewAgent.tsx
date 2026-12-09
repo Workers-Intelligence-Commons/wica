@@ -15,6 +15,7 @@ import { Button, Dialog, Skeleton, TextInput } from '@workers-intelligence-commo
 import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
+import { useFocusWhenOpen } from '../ui/focus.ts'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { text } from '../ui/theme.ts'
@@ -32,6 +33,7 @@ export function NewAgent(props: {
 }) {
   const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
+  const field = useFocusWhenOpen(props.open)
   const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -81,6 +83,7 @@ export function NewAgent(props: {
           label="Name"
           hint="Who it is for you, such as Paperwork or Garden. You shape it by talking to it."
           value={name}
+          ref={field}
           onChange={(e) => setName(e.target.value)}
           maxLength={200}
           required
@@ -91,22 +94,25 @@ export function NewAgent(props: {
           onChange={setOrganizationId}
           hint="A Wicamarade that works for an organization uses its models and counts against its limits."
         />
-        <Stack gap={0}>
-          <WebText style={text.cue}>Tools it uses</WebText>
-          {list.state === 'loading' ? (
-            <Skeleton lines={2} label="Loading your tools" />
-          ) : list.state === 'failed' ? (
-            <Failure>{describe(list.failure)}</Failure>
-          ) : (
-            <ConnectorBoxes
-              connectors={all}
-              chosen={chosen}
-              onChange={(next) =>
-                setUnticked(new Set(all.map((c) => c.id).filter((id) => !next.has(id))))
-              }
-            />
-          )}
-        </Stack>
+        {/* Without a tool to give, the choice is not shown: a name is all it needs. */}
+        {list.state === 'ready' && all.length === 0 ? null : (
+          <Stack gap={0}>
+            <WebText style={text.cue}>Tools it uses</WebText>
+            {list.state === 'loading' ? (
+              <Skeleton lines={2} label="Loading your tools" />
+            ) : list.state === 'failed' ? (
+              <Failure>{describe(list.failure)}</Failure>
+            ) : (
+              <ConnectorBoxes
+                connectors={all}
+                chosen={chosen}
+                onChange={(next) =>
+                  setUnticked(new Set(all.map((c) => c.id).filter((id) => !next.has(id))))
+                }
+              />
+            )}
+          </Stack>
+        )}
         <Failure>{failure}</Failure>
         <Row>
           <Button

@@ -98,12 +98,22 @@ const sourceOf = (name: string): { readonly source: string; readonly tool: strin
   return at <= 0 ? null : { source: name.slice(0, at), tool: name.slice(at + SEPARATOR.length) }
 }
 
+/** A tool's name as words: `write_note` and `writeNote` read “write note”. */
+export const toolWords = (name: string): string =>
+  name
+    .replaceAll(/([a-z0-9])([A-Z])/gu, '$1 $2')
+    .replaceAll(/[_\-.]+/gu, ' ')
+    .trim()
+    .toLowerCase()
+
 /** What a call of the tool `name` shows once it ran. */
 export function toolLabel(name: string): string {
   const own = OWN[name]
   if (own !== undefined) return own.done
   const outside = sourceOf(name)
-  return outside === null ? name : `${outside.source} › ${outside.tool}`
+  return outside === null
+    ? `Used “${toolWords(name)}”`
+    : `${outside.source} › ${toolWords(outside.tool)}`
 }
 
 /** What the live line says while the tool `name` runs, without the closing ellipsis. */
@@ -111,7 +121,15 @@ export function toolDoing(name: string): string {
   const own = OWN[name]
   if (own !== undefined) return own.doing
   const outside = sourceOf(name)
-  return `Using ${outside === null ? name : outside.source}`
+  return outside === null ? `Using “${toolWords(name)}”` : `Using ${outside.source}`
+}
+
+/** What a Wicamarade asks before it calls the tool `name`, which waits for the person. */
+export function toolAsk(name: string): string {
+  const outside = sourceOf(name)
+  return outside === null || OWN[name] !== undefined
+    ? `${toolDoing(name)}: allow it?`
+    : `Using ${outside.source} to ${toolWords(outside.tool)}: allow it?`
 }
 
 /**

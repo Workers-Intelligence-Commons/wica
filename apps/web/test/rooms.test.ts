@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/wica-client'
-import { toolDoing, toolKind, toolLabel } from '../src/conversation/tool-label.ts'
+import { toolAsk, toolDoing, toolKind, toolLabel } from '../src/conversation/tool-label.ts'
 import { groupTip, runningReasoning, shownEntries } from '../src/conversation/turns.ts'
 import { conversationView, type Entry } from '../src/conversation/view.ts'
 import { conversationMarkdown, markdownFileName, stepsOf } from '../src/rooms/backroom.ts'
@@ -50,6 +50,15 @@ describe('the live line', () => {
   test('names a Connector by its name while one of its tools runs', () => {
     expect(toolDoing('notion_work__search')).toBe('Using notion_work')
     expect(toolLabel('notion_work__search')).toBe('notion_work › search')
+  })
+
+  test('says the name of a tool as words, never as the name the model calls', () => {
+    expect(toolDoing('write_note')).toBe('Using “write note”')
+    expect(toolLabel('write_note')).toBe('Used “write note”')
+    expect(toolLabel('notion_work__searchPages')).toBe('notion_work › search pages')
+    expect(toolAsk('write_note')).toBe('Using “write note”: allow it?')
+    expect(toolAsk('notion_work__create_page')).toBe('Using notion_work to create page: allow it?')
+    expect(toolAsk('read_memory')).toBe('Reading its memory: allow it?')
   })
 })
 
@@ -112,6 +121,21 @@ describe('a finished reply', () => {
     expect(shown.map((s) => s.past)).toEqual([true, true, false])
   })
 
+  test('signs a reply once, however many parts the tools cut it into', () => {
+    const view = conversationView(
+      [message('Look it up'), text('Let me look.'), call('c1', 'read_memory'), text('Found it.')],
+      none,
+    )
+    const shown = shownEntries(view.entries, view.working).flatMap((s) =>
+      s.kind === 'entry' ? [[s.entry.type, s.continued, s.midway]] : [],
+    )
+    expect(shown).toEqual([
+      ['person', false, false],
+      ['assistant', false, true],
+      ['assistant', true, false],
+    ])
+  })
+
   test('without a reply, gathers its icons on a line of their own', () => {
     const view = conversationView(
       [
@@ -155,6 +179,16 @@ describe('the presence of a Wicamarade', () => {
     expect(state.unread).toBe(1)
     expect(state.lastReply?.text).toBe('One question')
     expect(waitingCount(new Map([['a', state]]))).toBe(2)
+  })
+
+  test('waits for the person when the Wicamarade stopped on a failure, and counts it', () => {
+    const items = [message('Hi'), item({ kind: 'model_failed', error: '401 invalid x-api-key' })]
+    const state = roomStateOf(conversationView(items, none), false, 0)
+    expect(state.presence).toBe('waiting')
+    expect(state.failure).toBe('401 invalid x-api-key')
+    expect(waitingCount(new Map([['a', state]]))).toBe(1)
+    const resumed = roomStateOf(conversationView([...items, text('Hello')], none), false, 1)
+    expect(resumed.failure).toBeNull()
   })
 
   test('counts no reply unread in a room this browser never counted', () => {

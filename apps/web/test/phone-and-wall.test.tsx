@@ -109,6 +109,7 @@ describe('Wica on a phone', () => {
       unread,
       requests: Array.from({ length: requests }, () => ({}) as never),
       lastReply: null,
+      failure: null,
     })
     const states = new Map([
       ['here', state(1, 0)],
@@ -127,6 +128,7 @@ describe('a row of the list of rooms', () => {
     unread: 0,
     requests: [],
     lastReply: { key: 'r', text: 'Three receipts\n\nfrom the garden centre.' },
+    failure: null,
   }
 
   test('says, in the hall of a phone, the start of the newest reply on one line', () => {

@@ -87,7 +87,7 @@ export function Notifications() {
 /** The channels a place can be added on here; a browser's place needs its own permission. */
 const ADDABLE: readonly Channel[] = ['email', 'ntfy']
 
-function Editor(props: {
+export function Editor(props: {
   readonly current: NotificationSettings
   readonly offered: readonly Channel[]
   readonly reload: () => Promise<void>
@@ -100,6 +100,9 @@ function Editor(props: {
     props.reload,
   )
   const addable = ADDABLE.filter((channel) => props.offered.includes(channel))
+  // A Wica that sends no notification has nothing to set here, so it says that once.
+  if (props.offered.length === 0 && current.targets.length === 0)
+    return <P>This Wica sends no notification.</P>
   return (
     <>
       {current.targets.length === 0 ? (
