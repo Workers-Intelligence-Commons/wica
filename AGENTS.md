@@ -12,6 +12,10 @@ One of these records moves the agent harness to its own repository, WIC Agent SD
 
 Each module of Wica has three parts, which are a port that states the module's contract, one adapter for each implementation of that port, and a conformance suite for the port ([ADR 0010](docs/adr/0010-modules-ports-adapters.md)). Every platform picks its own adapters, so a module works the same on all of them only if every adapter of a port behaves like the others. An adapter of a port must therefore pass that port's conformance suite. When you change what a port promises, update its suite in the same change.
 
+## Every adapter counts as much as those of the official instance
+
+Every adapter in this repository is first class, whether or not the official instance runs it ([ADR 0043](docs/adr/0043-every-adapter-is-first-class.md)). The official instance runs on Postgres, so the adapters of a local Wica on SQLite and of Cloudflare Workers with D1 and Durable Objects serve only the people who host Wica themselves. A bug in them therefore never shows on the official instance. Treat such a bug as you would treat a bug in the official instance. Keep these adapters passing their conformance suites as well, even when a change only concerns the official instance.
+
 ## The interface has its own rules
 
 Every change to what a person sees in Wica follows the skill [`wica-interface`](.claude/skills/wica-interface/SKILL.md), which adds the rules of Wica's interface to those of the WIC design system.
