@@ -16,6 +16,10 @@ Each module of Wica has three parts, which are a port that states the module's c
 
 Every change to what a person sees in Wica follows the skill [`wica-interface`](.claude/skills/wica-interface/SKILL.md), which adds the rules of Wica's interface to those of the WIC design system.
 
+## The owner chooses every new dependency
+
+A new third-party package, or a package swapped for another, is a choice the owner of the repository makes. Before you add or replace a dependency, bring the candidates to whoever gave you the task, each with what it does, how well it is maintained and its licence, and wait for the choice. Research may recommend one, but the recommendation is not the choice.
+
 ## Rules are enforced by checks
 
 The architecture rules of this repository are enforced by checks, which are the dependency rules in `.dependency-cruiser.cjs`, the conformance suites, the schema parity test between Postgres and SQLite ([ADR 0009](docs/adr/0009-storage-parity.md)), and the sync simulation ([ADR 0011](docs/adr/0011-log-based-sync.md)). When a check fails, change the code until it passes. Change a check only when the rule it enforces has changed. A new rule goes into a check rather than into a text such as this file.
