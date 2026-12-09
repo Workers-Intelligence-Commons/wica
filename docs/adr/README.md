@@ -55,3 +55,4 @@ A new record starts from [template.md](template.md), whose sections show what ea
 | [0034](0034-agent-names-unique-per-owner.md)                 | Two agents of the same owner never share a name                                                                                |
 | [0035](0035-wica-writes-instructions-and-tools.md)           | Wica writes the instructions and tools of an agent, and the person shapes it by talking to it                                  |
 | [0036](0036-administrators-decide-who-creates-an-account.md) | The administrators decide who creates an account, and the first person of a fresh Wica administers it                          |
+| [0037](0037-one-version-for-all-of-wica.md)                  | Wica has one version, and every application it ships carries it                                                                |
