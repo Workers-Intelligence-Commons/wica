@@ -105,6 +105,23 @@ test('the model a message names answers it: one asks a question, one calls a too
   await t.close()
 })
 
+test('the tool model calls the tool a message names, with its input', async () => {
+  const t = await assembled()
+  const thread = value(await t.agents.startConversation('ada', 'Named tool'))
+  const asked = JSON.stringify({ tool: 'search_history', input: { query: 'tea' } })
+  value(await t.agents.send('ada', thread.id, say(asked), { model: 'test/tools' }))
+  await t.settle()
+  const unknown = JSON.stringify({ tool: 'no_such_tool', input: {} })
+  value(await t.agents.send('ada', thread.id, say(unknown), { model: 'test/tools' }))
+  await t.settle()
+  const items = await t.items(thread.id)
+  expect(items.filter((i) => i.kind === 'tool_call')).toEqual([
+    expect.objectContaining({ tool: 'search_history', input: { query: 'tea' } }),
+  ])
+  expect(items.at(-1)).toMatchObject({ kind: 'text', text: 'There is no tool to call here.' })
+  await t.close()
+})
+
 test("an agent's calls use its payer's access, otherwise the instance's", async () => {
   const t = await assembled()
   const key = (owner: SecretRef['owner'], text: string) =>

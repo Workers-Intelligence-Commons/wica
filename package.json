@@ -20,6 +20,7 @@
     "boundaries": "depcruise packages apps --config .dependency-cruiser.cjs",
     "licenses": "bun scripts/check-licenses.mjs",
     "browser": "bun run --cwd apps/web browser",
+    "e2e:docker": "bun apps/compose/e2e/run.ts",
     "ready": "bun run typecheck && bun run lint && bun run fmt:check && bun run test && bun run boundaries && bun run licenses && bun run browser"
   },
   "devDependencies": {

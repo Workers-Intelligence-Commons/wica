@@ -1,12 +1,16 @@
 // Wica as Compose composes it, on PGlite in place of the Postgres server.
 
 import { expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import type { PostgresNotifications } from '@workers-intelligence-commons/wica/platform/postgres'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import { fakeSmtp } from '../../../packages/wica/test/email/fake-smtp.ts'
+import { apiPaths } from '../../../packages/wica-client/src/api/protocol.ts'
 import { composeWica } from '../src/wica.ts'
 
 const migrations = fileURLToPath(
@@ -93,3 +97,37 @@ test('sends the sign-in links by SMTP and offers email notifications once SMTP i
   await pg.close()
   await smtp.close()
 })
+
+test("Caddy passes every path of Wica's client on to Wica", async () => {
+  const caddyfile = await Bun.file(new URL('../Caddyfile', import.meta.url)).text()
+  const matched = /@wica path (.+)/u.exec(caddyfile)?.[1]?.trim().split(/\s+/u) ?? []
+  const passes = (path: string) =>
+    matched.some((m) => (m.endsWith('/*') ? path.startsWith(m.slice(0, -1)) : path === m))
+  // Every function of `apiPaths` takes identifiers only, so any text stands for them.
+  const paths = Object.values(apiPaths).map((pathOf) =>
+    (pathOf as (...ids: string[]) => string)('x', 'y'),
+  )
+  expect(paths.filter((path) => !passes(path))).toEqual([])
+})
+
+test('the built bundle loads every module and stops at its first missing setting', async () => {
+  const folder = fileURLToPath(new URL('..', import.meta.url))
+  const out = await mkdtemp(join(tmpdir(), 'wica-compose-bundle-'))
+  try {
+    // The package's own build command, writing elsewhere than its dist folder.
+    const pkg = (await Bun.file(join(folder, 'package.json')).json()) as {
+      scripts: { build: string }
+    }
+    const argv = pkg.scripts.build.replace('--outdir=dist', `--outdir=${out}`).split(' ')
+    const built = Bun.spawnSync(argv, { cwd: folder, stderr: 'pipe' })
+    expect(built.exitCode).toBe(0)
+    const started = Bun.spawnSync(['bun', join(out, 'main.js')], {
+      cwd: out,
+      env: { PATH: process.env.PATH ?? '' },
+      stderr: 'pipe',
+    })
+    expect(started.stderr.toString()).toContain('DATABASE_URL is not set')
+  } finally {
+    await rm(out, { recursive: true, force: true })
+  }
+}, 60_000)

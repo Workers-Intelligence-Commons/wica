@@ -12,7 +12,9 @@ RUN bun install --frozen-lockfile \
 FROM node:24-slim AS wica
 ENV NODE_ENV=production
 WORKDIR /app
-COPY --from=build /app/apps/compose/dist/main.js ./main.js
+# The bundle is split in chunks: in one file, Bun's bundler leaves zod's initialisation out of the
+# Model Context Protocol SDK's, and Wica stops at its start with "ZodLazy is not a constructor".
+COPY --from=build /app/apps/compose/dist/ ./
 COPY --from=build /app/packages/wica/migrations/postgres ./migrations
 USER node
 EXPOSE 3000

@@ -1,0 +1,37 @@
+# What the end-to-end suite changes in docker-compose.yml, which it runs with this file on top:
+# fixed image names, so each run reuses the last build; the settings `.env` would hold; no port
+# published on the host; a network without a way out, so nothing reaches an outside service; and
+# the person's computer, `cli`, which reaches Wica at https://wica.internal through Caddy.
+
+services:
+  db:
+    networks: [wica]
+
+  wica:
+    image: wica-e2e/wica:latest
+    env_file: !reset []
+    environment:
+      WICA_ACCOUNTS_SECRET: ${WICA_ACCOUNTS_SECRET:?}
+    networks: [wica]
+
+  proxy:
+    image: wica-e2e/proxy:latest
+    ports: !reset []
+    networks:
+      wica:
+        aliases: [wica.internal]
+
+  cli:
+    build:
+      context: ../..
+      dockerfile: apps/compose/e2e/cli.Dockerfile
+    image: wica-e2e/cli:latest
+    init: true
+    environment:
+      # Caddy's local authority, which the suite copies here once Caddy made it.
+      NODE_EXTRA_CA_CERTS: /home/bun/caddy-root.crt
+    networks: [wica]
+
+networks:
+  wica:
+    internal: true

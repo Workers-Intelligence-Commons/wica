@@ -4,7 +4,7 @@
 # routes all load its `index.html`.
 
 {$WICA_DOMAIN:localhost} {
-	@wica path /api/* /auth/* /oauth/* /.well-known/* /mcp /mcp/* /machines/* /agents/* /health /scim/*
+	@wica path /api/* /auth/* /oauth/* /.well-known/* /mcp /mcp/* /machines /machines/* /agents/* /health /scim/*
 	handle @wica {
 		reverse_proxy wica:3000 {
 			# The address each request came from, which counts guests' messages; it replaces any
