@@ -1,6 +1,6 @@
 # 0038. The command line signs in without a browser on its computer by pasting back a code that a page of Wica shows
 
-Status: enforced, 2026-12-09, by the tests "wica login without a browser" in `apps/cli/test/remote.test.ts`, the test "a page of Wica itself is a redirect" in `packages/wica/test/auth/oauth-server.test.ts` and `apps/web/test/navigation.test.ts`, except what the page `/sign-in/code` shows, which the code follows and the Docker suite of `bun run e2e:docker` plays, but no check of `bun run ready` holds. It adds to the section "Wica is the OAuth 2.1 server of its own clients" of [ADR 0016](0016-authentication.md).
+Status: enforced, 2026-12-09, by the tests "wica login without a browser" in `apps/cli/test/remote.test.ts`, the test "a page of Wica itself is a redirect" in `packages/wica/test/auth/oauth-server.test.ts` and `apps/web/test/navigation.test.ts`, except what the page `/sign-in/code` shows, which the code follows and the Docker suite of `bun run e2e:docker` plays, but no check of `bun run ready` holds. It adds to the section "Wica is the OAuth 2.1 server of its own clients" of [ADR 0016](0016-authentication.md). [ADR 0041](0041-interface-addresses-and-router.md) completes its section "Wica accepts its own pages as redirect addresses" for an interface at another address than the server.
 
 ## Context
 

@@ -58,5 +58,6 @@ A new record starts from [template.md](template.md), whose sections show what ea
 | [0037](0037-one-version-for-all-of-wica.md)                     | Wica has one version, and every application it ships carries it                                                                   |
 | [0038](0038-command-line-signs-in-by-pasting-a-code.md)         | The command line signs in without a browser on its computer by pasting back a code that a page of Wica shows                      |
 | [0039](0039-keys-in-files-when-the-keychain-does-not-answer.md) | When the system keychain does not answer, the command line and the local server keep their keys in files only the person can read |
+| [0041](0041-interface-addresses-and-router.md)                  | The interface's pages are files that Expo Router matches, and a room's address starts with its owner                              |
 | [0042](0042-official-instance-site-interface-and-server.md)     | On the official instance, wica.app serves Wica's site, the interface lives under /space, and the server lives at api.wica.app     |
 | [0043](0043-every-adapter-is-first-class.md)                    | Every adapter in this repository is first class, whether or not the official instance uses it                                     |

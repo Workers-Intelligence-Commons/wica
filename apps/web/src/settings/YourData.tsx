@@ -15,6 +15,7 @@ import { text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, DangerButton, Loaded, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
+import { basePath } from '../navigation.ts'
 
 export function YourData(props: {
   readonly official: boolean
@@ -149,13 +150,13 @@ function DeleteAccount(props: {
           : 'Your account was not deleted, and nothing was erased. Try again.'
       },
     )
-    if (done !== null) location.assign('/sign-in')
+    if (done !== null) location.assign(`${basePath()}/sign-in`)
   }
   const signInAgain = () =>
     void client
       .signOut()
       .catch(() => undefined)
-      .then(() => location.assign('/settings/data'))
+      .then(() => location.assign(`${basePath()}/settings/data`))
   return (
     <>
       <Heading level={3}>Delete your account</Heading>

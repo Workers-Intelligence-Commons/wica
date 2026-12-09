@@ -3,12 +3,13 @@
 // it without asking Wica for cross-site headers.
 
 import { fileURLToPath } from 'node:url'
+import { out } from './out.ts'
 
 const built = await Bun.build({
   entrypoints: [
     fileURLToPath(import.meta.resolve('@workers-intelligence-commons/wica-guest-chat/element')),
   ],
-  outdir: fileURLToPath(new URL('../dist/embed/', import.meta.url)),
+  outdir: out('embed/'),
   naming: 'wica-guest-chat.js',
   format: 'iife',
   target: 'browser',

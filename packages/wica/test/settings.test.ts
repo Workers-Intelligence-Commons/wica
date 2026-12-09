@@ -10,6 +10,7 @@ import {
   embeddingsSetting,
   firstAdminsSetting,
   guestDailyMessagesSetting,
+  interfaceAddressSetting,
   machineSuiteSetting,
   instanceSetting,
   ldapSetting,
@@ -268,4 +269,18 @@ describe('embeddings over an OpenAI-compatible endpoint', () => {
       ['https://e.example/v1/embeddings', 'Bearer key', { model: 'small', input: ['a', 'b'] }],
     ])
   })
+})
+
+test("WICA_INTERFACE_URL is the interface's origin and base path, without a last slash", () => {
+  expect(interfaceAddressSetting({})).toBe('')
+  expect(interfaceAddressSetting({ WICA_INTERFACE_URL: 'https://wica.app/space/' })).toBe(
+    'https://wica.app/space',
+  )
+  expect(interfaceAddressSetting({ WICA_INTERFACE_URL: 'https://wica.example' })).toBe(
+    'https://wica.example',
+  )
+  for (const wrong of ['wica.app/space', 'ftp://wica.app', 'https://wica.app/space?x=1'])
+    expect(() => interfaceAddressSetting({ WICA_INTERFACE_URL: wrong })).toThrow(
+      'WICA_INTERFACE_URL',
+    )
 })

@@ -1,0 +1,47 @@
+// What the addresses of rooms need from the lists (ADR 0041): the owner of each room, which its
+// address starts with, and the space the person is in. A room shown at an address that names no
+// owner, as the earlier `/a/<agent>`, `/c/<conversation>` and `/new` did, or another owner than its
+// own, takes its own address in place of the one shown, as soon as its owner is known.
+
+import { useAgents, useConversations, useSession } from '@workers-intelligence-commons/wica-react'
+import { useEffect } from 'react'
+import { enterSpace, goTo, learnOwners, pathOf, type Route } from '../navigation.ts'
+
+/** The path of `path`, decoded, to compare two ways of writing the same address. */
+const pathPart = (path: string) => {
+  const bare = path.split(/[?#]/u)[0] ?? ''
+  try {
+    return decodeURIComponent(bare)
+  } catch {
+    return bare
+  }
+}
+
+/**
+ * Keeps the owners of the rooms the person sees, and the space they are in, for the addresses the
+ * page draws; `self` owns the rooms of no organization, `null` until it is known. It runs as the
+ * page draws, before the links of the page take their addresses.
+ */
+export function useAddressBook(route: Route, self: string | null, organizationId: string | null) {
+  const { agents, children } = useAgents()
+  const { conversations } = useConversations()
+  if (self !== null) {
+    learnOwners([...agents, ...[...children.values()].flat(), ...conversations], self)
+    enterSpace(organizationId ?? self)
+  }
+  const own = route.page === 'agent' || route.page === 'conversation' ? pathOf(route) : null
+  useEffect(() => {
+    if (own === null || pathPart(own) === pathPart(location.pathname)) return
+    // The query and the fragment stay, such as a guest chat's key.
+    goTo(`${own.split('?')[0]}${location.search}${location.hash}`, { replace: true })
+  }, [own])
+}
+
+/** The address book of a guest, whose conversations their guest's id owns. */
+export function GuestAddresses(props: { readonly route: Route }) {
+  const session = useSession()
+  const self =
+    session.state === 'ready' && session.session.kind === 'guest' ? session.session.guestId : null
+  useAddressBook(props.route, self, null)
+  return null
+}

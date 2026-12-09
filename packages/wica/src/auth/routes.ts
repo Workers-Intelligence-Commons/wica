@@ -48,6 +48,8 @@ export type AuthOptions = {
   readonly mode: AuthMode
   readonly now: Clock
   readonly pages?: Partial<AuthPages>
+  /** The interface's public address, when it is not at the root of Wica's origin (ADR 0041). */
+  readonly interfaceAddress?: string
 }
 
 /** The single person's identifier on a single-person instance. */
@@ -268,7 +270,16 @@ export function authentication(options: AuthOptions): {
     })
   }
 
-  app.route('/', oauthServerRoutes({ stores, now, pages, authenticate: browserPerson }))
+  app.route(
+    '/',
+    oauthServerRoutes({
+      stores,
+      now,
+      pages,
+      authenticate: browserPerson,
+      ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
+    }),
+  )
   if (mode.kind === 'sign-in' && mode.scim)
     app.route('/scim/v2', scimRoutes(stores, now, mode.scim, options.orgs))
 

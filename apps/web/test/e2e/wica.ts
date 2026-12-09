@@ -71,8 +71,16 @@ const contribution = {
 export async function startDemoWica(
   mode: DemoMode,
   port = 0,
-  options: { readonly embedOrigins?: readonly string[] } = {},
+  options: {
+    readonly embedOrigins?: readonly string[]
+    /**
+     * The web build served, and the base path it was built for (ADR 0041); `dist/` at the root
+     * when absent.
+     */
+    readonly web?: { readonly folder: string; readonly base: string }
+  } = {},
 ) {
+  const web = options.web ?? { folder: dist, base: '' }
   const client = new Database(':memory:')
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
@@ -175,15 +183,20 @@ export async function startDemoWica(
     secrets,
     consents: createConsents(ports.consent, instance),
     ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
+    ...(web.base === '' ? {} : { interfaceAddress: `${origin}${web.base}` }),
   })
 
-  const index = Bun.file(`${dist}/index.html`)
+  const index = Bun.file(`${web.folder}/index.html`)
   handle = async (request, bun) => {
     const answer = await wica.fetch(request, bun)
     if (answer.status !== 404 || request.method !== 'GET') return answer
-    const path = decodeURIComponent(new URL(request.url).pathname)
-    const file = Bun.file(`${dist}${path}`)
-    if (!path.includes('..') && path !== '/' && (await file.exists())) return new Response(file)
+    const full = decodeURIComponent(new URL(request.url).pathname)
+    // The build answers only under its base path, as the site holds the rest of the domain.
+    if (web.base !== '' && full !== web.base && !full.startsWith(`${web.base}/`)) return answer
+    const path = full.slice(web.base.length)
+    const file = Bun.file(`${web.folder}${path}`)
+    if (!path.includes('..') && path !== '/' && path !== '' && (await file.exists()))
+      return new Response(file)
     // Only a page load gets the page: a 404 the client asked for stays a 404.
     if (!request.headers.get('accept')?.includes('text/html')) return answer
     return new Response(index, { headers: { 'content-type': 'text/html; charset=utf-8' } })

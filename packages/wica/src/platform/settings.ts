@@ -231,6 +231,26 @@ export function guestDailyMessagesSetting(settings: Settings): number | null {
 }
 
 /**
+ * The interface's public address (ADR 0041): `WICA_INTERFACE_URL`, its origin and base path, such
+ * as `https://wica.app/space`; `''` when unset, for an interface at the root of Wica's own origin.
+ */
+export function interfaceAddressSetting(settings: Settings): string {
+  const raw = value(settings, 'WICA_INTERFACE_URL')
+  if (raw === null) return ''
+  let url: URL | null = null
+  try {
+    url = new URL(raw)
+  } catch {
+    url = null
+  }
+  if (url === null || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash)
+    throw new Error(
+      `WICA_INTERFACE_URL is the interface's address, such as https://wica.app/space, not ${raw}`,
+    )
+  return `${url.origin}${url.pathname.replace(/\/+$/u, '')}`
+}
+
+/**
  * The sites whose pages may hold Wica's guest chat (ADR 0029): `WICA_EMBED_ORIGINS`, origins such
  * as `https://example.org` separated by commas; none when unset.
  */

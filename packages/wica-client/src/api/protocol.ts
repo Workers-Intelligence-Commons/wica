@@ -1122,6 +1122,47 @@ export const interfacePages = {
   notifications: '/settings/notifications',
 } as const
 
+/**
+ * The pages of `interfacePages` at the interface's public address, its origin and base path, such
+ * as `https://wica.app/space` (ADR 0041); `''` for the root of Wica's own origin.
+ */
+export function interfacePagesAt(address: string): {
+  readonly [Page in keyof typeof interfacePages]: string
+} {
+  const at = address.replace(/\/+$/u, '')
+  const page = (path: string) => (at === '' ? path : path === '/' ? `${at}/` : `${at}${path}`)
+  return Object.fromEntries(
+    Object.entries(interfacePages).map(([name, path]) => [name, page(path)]),
+  ) as { readonly [Page in keyof typeof interfacePages]: string }
+}
+
+/**
+ * The first segments of the addresses that lead to no room of the interface: Wica's own routes,
+ * the interface's fixed pages, and its earlier addresses. The address of a room starts with the id
+ * of the person or the organization that owns it (ADR 0041), so no organization takes one of these
+ * as its id. The interface's router, Wica's server and their tests all read this list.
+ */
+export const fixedFirstSegments = [
+  'api',
+  'auth',
+  'oauth',
+  '.well-known',
+  'mcp',
+  'machines',
+  'agents',
+  'health',
+  'scim',
+  'embed',
+  'settings',
+  'trash',
+  'sign-in',
+  'pair',
+  'reset-password',
+  'new',
+  'a',
+  'c',
+] as const
+
 export const apiPaths = {
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,

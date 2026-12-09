@@ -58,6 +58,9 @@
   "vars": {
     // Wica's public address, from which the accounts' emails make their links.
     "WICA_URL": "",
+    // The interface's address when it is not at the root of WICA_URL, such as
+    // https://wica.app/space (ADR 0041); Wica sends browsers to its pages there.
+    "WICA_INTERFACE_URL": "",
     "WICA_MODEL_URL": "",
     "WICA_MODEL": "",
     "WICA_DAILY_WAKES": "100",

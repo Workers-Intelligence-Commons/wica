@@ -28,6 +28,11 @@ export interface StreamServer {
 }
 
 export type ApiOptions = {
+  /**
+   * The interface's page of the notifications, where a confirmed address leads;
+   * `interfacePages.notifications` when absent.
+   */
+  readonly notificationsPage?: string
   readonly authenticator: Authenticator
   /** Decides every route before it acts. */
   readonly authorization: Authorization

@@ -333,7 +333,10 @@ export const cloudflareMachineLinks = (db: SqliteDatabase, objects: MachineObjec
  * each machine's socket forwarded to the machine's object, which the address names.
  */
 export function cloudflareFront(
-  options: Pick<WicaOptions, 'auth' | 'now' | 'embedOrigins' | 'guestDailyMessages'> & {
+  options: Pick<
+    WicaOptions,
+    'auth' | 'now' | 'embedOrigins' | 'guestDailyMessages' | 'interfaceAddress'
+  > & {
     readonly db: SqliteDatabase
     readonly forward: (personId: string, request: Request) => Promise<Response>
     /** The instance's first admins, the same as the Durable Objects'. */
@@ -364,6 +367,7 @@ export function cloudflareFront(
     people: { forward: options.forward },
     // The Worker answers other sites; the objects behind it receive their requests as guests'.
     ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
+    ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
     ...(options.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: options.guestDailyMessages }),

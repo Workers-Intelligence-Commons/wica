@@ -31,6 +31,7 @@ import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, Loaded, Panel, type Scope, useChanges, useConfirm } from './frame.tsx'
 import { manages, ROLE_TITLES } from './tree.ts'
+import { basePath } from '../navigation.ts'
 
 const ROLE_OPTIONS = ROLE_NAMES.map((role) => ({ value: role, label: ROLE_TITLES[role] }))
 
@@ -75,7 +76,7 @@ export function Members(props: {
   )
   const leave = useConfirm(
     () => client.leaveOrganization(scope.id),
-    async () => location.assign('/settings/profile'),
+    async () => location.assign(`${basePath()}/settings/profile`),
     scope.name,
     (failure) =>
       failure._tag === 'LastOwner'

@@ -272,6 +272,26 @@ describe('OAuth server', () => {
     expect(elsewhere).toEqual({ status: 400, body: { error: 'invalid_redirect_uri' } })
   })
 
+  test('with the interface at another address, its pages are the pages of Wica a client names', async () => {
+    // An interface reached without TLS, as on a private network, apart from the server.
+    const { fetch } = await testWica([trustingMethod()], undefined, {
+      interfaceAddress: 'http://wica.lan/space',
+    })
+    const named = async (uri: string) =>
+      (
+        await register(fetch, {
+          client_name: 'Wica command line',
+          redirect_uris: [uri],
+          token_endpoint_auth_method: 'none',
+        })
+      ).status
+    expect(await named('http://wica.lan/space/sign-in/code')).toBe(201)
+    // Outside the interface's path, and on the server's own origin, no page shows the code.
+    expect(await named('http://wica.lan/sign-in/code')).toBe(400)
+    expect(await named('http://wica.lan/spaces/sign-in/code')).toBe(400)
+    expect(await named('http://wica.test/sign-in/code')).toBe(400)
+  })
+
   test('the consent needs the person’s browser', async () => {
     const { fetch } = await setup()
     expect((await fetch(new Request(`${WICA}/oauth/requests/any`))).status).toBe(401)
