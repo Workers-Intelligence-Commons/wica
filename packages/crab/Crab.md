@@ -7,6 +7,7 @@ The Wica crab, cut from paper in the inks of the current theme, so it reverses b
 - `<Crab seed={agent.id} size={32} />` draws an agent's crab. `size` is the height in pixels; at 40 and under the crab takes its avatar cut, with thicker scraps and no scissor jitter, so it reads at 24.
 - `<Crab house size={200} />` draws Wica. Its seed is ignored.
 - `<Crab house pose="card" size={420} />` draws Wica holding up a blank card above its head, for the words it cannot say. Set the text over the card's box, which `drawCrab()` returns as `card` in viewBox units and `crab()` writes in the `data-card` attribute. The card stays at tilt-1 so its text is never turned further.
+- `<Crab seed={agent.id} size={24} scrap />` draws the crab on its own scrap of paper, for a ground cut from one of its inks, such as the ochre strip of the current row of a list, where its ochre or red pieces would vanish.
 - Without `label` the crab is hidden from screen readers, for when the agent's name is written beside it; give a label when the crab stands alone.
 - `crab(seed, options)` returns the same drawing as an SVG string, filled with the tokens' CSS variables. Its third argument, `resolve`, fills with fixed colours instead, for a file that must stand alone.
 - `partsFor(id)` returns the parts an id draws, without drawing.

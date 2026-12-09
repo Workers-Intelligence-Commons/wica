@@ -6,7 +6,7 @@ import katex from 'katex'
 import { splitBlocks } from '../src/markdown/blocks.ts'
 import { highlight } from '../src/markdown/highlight.ts'
 import { safeHref } from '../src/markdown/links.ts'
-import { mathMarkup } from '../src/markdown/math.ts'
+import { fittingScale, mathMarkup } from '../src/markdown/math.ts'
 import { BlockCache, type OpenCode, parseMarkdown, type Root } from '../src/markdown/parse.ts'
 
 // React Native for Web draws the interface on the web, and on Bun.
@@ -40,7 +40,7 @@ describe('the blocks of a reply', () => {
 
   test('each read alone as inside the whole text', () => {
     const text =
-      '# Title\n\nSome **bold** and $x^2$.\n\n1. one\n\n2. two\n\n   still two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```js\nconst a = 1\n\n\nconst b = 2\n```\n\n> quoted\n\nEnd.'
+      '# Title\n\nSome **bold** and $$x^2$$.\n\n$$\na\n\nb\n$$\n\n$$x$$ inline\n\n1. one\n\n2. two\n\n   still two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```js\nconst a = 1\n\n\nconst b = 2\n```\n\n> quoted\n\nEnd.'
     const blocks = splitBlocks(text)!
     expect(blocks.length).toBeGreaterThan(4)
     expect(blocks.flatMap((b) => shape(parseMarkdown(b)) as unknown[])).toEqual(
@@ -48,7 +48,7 @@ describe('the blocks of a reply', () => {
     )
   })
 
-  test('keep a list whose items are apart, and the blank lines of a code block', () => {
+  test('keep a list whose items are apart, and the blank lines of a code block or a formula', () => {
     expect(splitBlocks('- one\n\n- two\n\n  more of two')).toEqual([
       '- one\n\n- two\n\n  more of two',
     ])
@@ -57,10 +57,14 @@ describe('the blocks of a reply', () => {
       '~~~~\na\n~~~\n\nb\n~~~~\n\n',
       'after',
     ])
+    expect(splitBlocks('Before\n\n$$\nx\n\ny\n$$\n\nafter')).toEqual([
+      'Before\n\n',
+      '$$\nx\n\ny\n$$\n\n',
+      'after',
+    ])
   })
 
   test('are one block when the text ties blocks together', () => {
-    expect(splitBlocks('Before\n\n$$\nx\n\ny\n$$')).toBeNull()
     expect(splitBlocks('See this[^1].\n\n[^1]: The note.')).toBeNull()
     expect(splitBlocks('See [the site][s].\n\n[s]: https://example.org')).toBeNull()
     expect(splitBlocks('<div>\n\nraw\n\n</div>')).toBeNull()
@@ -95,9 +99,9 @@ describe('a reply as it streams', () => {
 
   test('falls back to parsing the whole text when blocks are tied together', () => {
     const cache = new BlockCache()
-    const blocks = cache.blocks('Before\n\n$$\nx^2\n$$', true)
+    const blocks = cache.blocks('See this[^1].\n\n[^1]: The note.', true)
     expect(blocks).toHaveLength(1)
-    expect(blocks[0]!.root.children.map((n) => n.type)).toEqual(['paragraph', 'math'])
+    expect(blocks[0]!.root.children.map((n) => n.type)).toEqual(['paragraph', 'footnoteDefinition'])
   })
 
   test('does not show the marker of a bold or a code span still open', async () => {
@@ -174,9 +178,18 @@ describe('the page a reply becomes', () => {
   })
 
   test('math shows its source until KaTeX has set it', async () => {
-    const html = await page('Inline $x^2$.\n\n$$\n\\frac{1}{2}\n$$')
+    const html = await page('Inline $$x^2$$.\n\n$$\n\\frac{1}{2}\n$$')
     expect(html).toContain('<code role="code">x^2</code>')
     expect(html).toContain('<code role="code">\\frac{1}{2}</code>')
+  })
+
+  test('prices in dollars stay text, and inline math takes two dollar signs', async () => {
+    expect(await page('The plan costs $5 a month, or $50 a year.')).toBe(
+      '<div><p role="paragraph">The plan costs $5 a month, or $50 a year.</p></div>',
+    )
+    expect(await page('Inline $$x^2$$ here.')).toBe(
+      '<div><p role="paragraph">Inline <code role="code">x^2</code> here.</p></div>',
+    )
   })
 
   test('links open in a new tab, and an address it may not open stays text', async () => {
@@ -239,5 +252,20 @@ describe('math', () => {
     const markup = mathMarkup(katex, '\\href{javascript:alert(1)}{x}', false)
     expect(markup).not.toContain('href=')
     expect(markup).not.toContain('<a ')
+  })
+
+  test('too wide for its column is set smaller, and keeps its size when it fits', () => {
+    expect(fittingScale(300, 328)).toBe(1)
+    expect(fittingScale(328, 328)).toBe(1)
+    expect(fittingScale(1308, 328)).toBe(0.25)
+    expect(fittingScale(1000, 328)).toBe(0.328)
+  })
+})
+
+describe('the width of a reply', () => {
+  test('a long word, link or line of code wraps instead of widening the reply', async () => {
+    const css = await Bun.file(new URL('../src/styles.css', import.meta.url)).text()
+    expect(css).toMatch(/\.wica-markdown \*\s*\{[^}]*overflow-wrap: anywhere/u)
+    expect(css).toMatch(/\.wica-markdown \{[^}]*min-width: 0/u)
   })
 })

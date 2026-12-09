@@ -8,7 +8,7 @@ import { color, space, text } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { type CodeToken, highlight, type Ink } from './highlight.ts'
 import { safeHref } from './links.ts'
-import { loadKatex, mathMarkup } from './math.ts'
+import { loadKatex, mathMarkup, setFittingMath } from './math.ts'
 import {
   BlockCache,
   type Definition,
@@ -409,8 +409,9 @@ function MathView(props: { readonly tex: string; readonly display: boolean }) {
   }, [props.tex, props.display])
   useEffect(() => {
     // On the web, React Native's components are elements of the page, which take the MathML.
-    if (markup !== null && ref.current !== null) (ref.current as HTMLElement).innerHTML = markup
-  }, [markup])
+    if (markup !== null && ref.current !== null)
+      return setFittingMath(ref.current as HTMLElement, markup, props.display)
+  }, [markup, props.display])
   if (markup === null)
     return props.display ? (
       <View style={styles.displayMath}>

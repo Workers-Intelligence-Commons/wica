@@ -6,18 +6,21 @@
 // as inside the whole text. Syntax that ties blocks together, such as a footnote or a link
 // definition used elsewhere, makes the whole text one block.
 
-/** A line of syntax that can tie blocks together: display math, raw HTML, a link definition. */
+/** A line of syntax that can tie blocks together: display math in `\[`, raw HTML, a link definition. */
 const SPANS_BLOCKS = [
-  // Display math with `$$` or `\[`, and raw HTML, which may run past a blank line.
-  /^ {0,3}(?:\$\$|\\\[|<[A-Za-z!?/])/u,
+  // Display math with `\[`, and raw HTML, which may run past a blank line.
+  /^ {0,3}(?:\\\[|<[A-Za-z!?/])/u,
   // A footnote, whose definition may sit anywhere.
   /\[\^/u,
   // A link reference definition, which applies to the whole text, also inside a quote or a list.
   /^[ \t]*(?:(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))[ \t]*)*\[(?:\\[\s\S]|[^[\]\\])+\]:/u,
 ]
 
-/** An opening or closing code fence, and what follows it on its line. */
-const FENCE = /^([ \t]*)(`{3,}|~{3,})(.*)$/u
+/**
+ * An opening or closing fence of code, or of display math in `$$`, which runs to its closing fence
+ * like code, and what follows it on its line.
+ */
+const FENCE = /^([ \t]*)(`{3,}|~{3,}|\${2,})(.*)$/u
 
 /** The underline of a setext heading, which turns the paragraph above it into a heading. */
 const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/u
@@ -63,8 +66,12 @@ export function splitBlocks(text: string): string[] | null {
         blockStart = lineStart
       }
       afterBlank = false
-      // A backtick fence's info string holds no backtick: "```a```" is inline code.
-      const opens = fenceLine !== null && !(fenceLine[2]![0] === '`' && fenceLine[3]!.includes('`'))
+      // A backtick or dollar fence's info string holds no backtick or dollar: "```a```" is inline
+      // code, and "$$x$$" inline math.
+      const marker = fenceLine?.[2]![0]
+      const opens =
+        fenceLine !== null &&
+        !((marker === '`' || marker === '$') && fenceLine[3]!.includes(marker))
       if (opens) fence = { marker: fenceLine[2]!, indent: fenceLine[1]!.length }
       afterParagraphLine = !opens
     }

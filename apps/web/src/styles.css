@@ -30,6 +30,25 @@ body {
   display: flex;
 }
 
+/* A long word, link, path or line of code wraps anywhere rather than widening the reply, so the
+   conversation scrolls only down. React Native for Web sets its own wrapping on every text, which
+   would keep a long word whole. */
+.wica-markdown {
+  min-width: 0;
+  max-width: 100%;
+}
+/* A reply in Markdown takes the column's width rather than its content's, so a formula, which
+   cannot wrap, is measured against the column and set smaller to fit it. A reply has no ground,
+   so the wider box does not show. */
+.wic-message-assistant:has(.wica-markdown) {
+  box-sizing: border-box;
+  width: 100%;
+}
+.wica-markdown,
+.wica-markdown * {
+  overflow-wrap: anywhere;
+}
+
 /* The button that removes something, in red, which the design system draws no variant of. */
 .wica-btn-danger,
 .wica-btn-danger:hover {

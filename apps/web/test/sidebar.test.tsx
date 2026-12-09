@@ -31,7 +31,9 @@ const itemOf = (id: string) =>
 test('an agent of the list shows its own crab before its name, hidden from screen readers', () => {
   const html = itemOf('agt_3c6ef362')
   const svg = /<svg[^>]*class="wica-crab"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? ''
-  expect(points(svg)).toEqual(points(crab('agt_3c6ef362', { size: 24 })))
+  // On its own scrap of paper, so its ochre pieces stay on the ochre strip of the current row.
+  expect(points(svg)).toEqual(points(crab('agt_3c6ef362', { size: 24, scrap: true })))
+  expect(svg).toMatch(/^<svg[^>]*><polygon fill="var\(--paper\)"/u)
   expect(svg).toContain('aria-hidden="true"')
   expect(html.indexOf('wica-crab')).toBeLessThan(html.indexOf('Rosa'))
   // The design system's class spreads the line, which would push a short name away from its crab.

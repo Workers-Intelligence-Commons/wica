@@ -156,6 +156,46 @@ describe('crab', () => {
   })
 })
 
+/** Whether a point lies inside a polygon, by counting the edges a ray from it crosses. */
+function inside(
+  [x, y]: readonly [number, number],
+  polygon: readonly (readonly [number, number])[],
+) {
+  let crossings = 0
+  polygon.forEach(([x1, y1], i) => {
+    const [x2, y2] = polygon[(i + 1) % polygon.length]!
+    if (y1 > y !== y2 > y && x < x1 + ((y - y1) * (x2 - x1)) / (y2 - y1)) crossings++
+  })
+  return crossings % 2 === 1
+}
+
+describe('a crab on its own scrap of paper', () => {
+  test('keeps every piece it shows on paper, so none vanishes on a ground of its inks', () => {
+    for (const size of [24, 40, 128]) {
+      for (const seed of ids.slice(0, 200)) {
+        const d = drawCrab(seed, { size, scrap: true })
+        const [paper, ...rest] = d.scraps
+        expect(paper!.token).toBe('paper')
+        const [vx, vy, vw, vh] = d.viewBox.split(' ').map(Number) as [
+          number,
+          number,
+          number,
+          number,
+        ]
+        for (const s of rest)
+          for (const p of s.points) {
+            const shown = p[0] >= vx && p[0] <= vx + vw && p[1] >= vy && p[1] <= vy + vh
+            if (shown) expect(inside(p, paper!.points)).toBe(true)
+          }
+      }
+    }
+  })
+
+  test('is drawn without the scrap unless asked', () => {
+    expect(drawCrab('agt_2e2ac0ea', { size: 24 }).scraps[0]!.token).not.toBe('paper')
+  })
+})
+
 describe('Crab', () => {
   test('draws the same scraps as crab()', () => {
     const html = renderToStaticMarkup(

@@ -59,7 +59,7 @@ function Item(props: {
             ...(props.crab === undefined ? {} : { justifyContent: 'flex-start' }),
           }}
         >
-          {props.crab === undefined ? null : <Crab seed={props.crab} size={CRAB_HEIGHT} />}
+          {props.crab === undefined ? null : <Crab seed={props.crab} size={CRAB_HEIGHT} scrap />}
           {p.children}
         </Link>
       )}

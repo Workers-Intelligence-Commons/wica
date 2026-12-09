@@ -1,8 +1,8 @@
 // A model for trying the interface in a browser without a provider: it streams its answers word by
 // word, asks a question when the person's message says "ask", calls a tool that needs the person's
 // approval when it says "tool", calls a tool whose server asks the person to fill a form (MCP
-// elicitation) when it says "form", and writes a reply in Markdown a few letters at a time when it
-// says "markdown".
+// elicitation) when it says "form", writes a reply in Markdown a few letters at a time when it says
+// "markdown", and a reply of long words, links, code and formulas when it says "wide".
 
 import {
   type AssistantPart,
@@ -80,15 +80,26 @@ export const MARKDOWN_REPLY = [
   '# A short guide',
   'Here is **bold**, *italic*, ~~struck~~, `inline code` and a [link](https://example.org).',
   '## A list',
-  '- first point\n- second point with $a^2 + b^2 = c^2$\n- [x] a task done\n- [ ] a task to do',
+  '- first point\n- second point with $$a^2 + b^2 = c^2$$\n- [x] a task done\n- [ ] a task to do',
   '1. one\n2. two',
   '## A table',
   '| Fruit | Colour | Count |\n| :-- | :-- | --: |\n| Apple | Red | 3 |\n| Banana | Yellow | 12 |',
   '## Code',
   '```ts\n// Adds two numbers.\nexport function add(a: number, b: number): number {\n  return a + b\n}\n```',
-  '> A quote, with a formula: $e^{i\\pi} + 1 = 0$.',
+  '> A quote, with a formula: $$e^{i\\pi} + 1 = 0$$.',
+  'The plan costs $5 a month, or $50 a year.',
   '$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$',
   'That is all.',
+].join('\n\n')
+
+/** A reply of long words, links, code and formulas, none of which may widen the conversation. */
+export const WIDE_REPLY = [
+  `A link: https://example.org/${'a-very-long-path-segment-'.repeat(8)}end`,
+  `Inline code: \`${'x'.repeat(200)}\``,
+  '```\nconst line = ' + '"long" + '.repeat(30) + '"end"\n```',
+  `A formula in the text: $$${Array.from({ length: 30 }, (_, i) => `x_{${i}}`).join(' + ')}$$.`,
+  `$$\n${Array.from({ length: 40 }, (_, i) => `\\frac{a_{${i}}}{b_{${i}}}`).join(' + ')}\n$$`,
+  'The end.',
 ].join('\n\n')
 
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -130,6 +141,7 @@ function respond(request: ModelRequest): AssistantPart[] {
       { type: 'tool_call', callId, tool: bookRoomTool.name, input: {} },
     ]
   if (/\bmarkdown\b/iu.test(words)) return [{ type: 'text', text: MARKDOWN_REPLY }]
+  if (/\bwide\b/iu.test(words)) return [{ type: 'text', text: WIDE_REPLY }]
   if (/\btool\b/iu.test(words))
     return [
       { type: 'text', text: 'I will write it down.' },

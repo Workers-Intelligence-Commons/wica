@@ -30,7 +30,8 @@ const CLOSING_FENCE = /\n[ \t]*(`{3,}|~{3,})[ \t]*$/u
 /** Reads Markdown into a tree, marking each fenced code block that is still open. */
 export function parseMarkdown(text: string): Root {
   const root = fromMarkdown(text, {
-    extensions: [gfm(), math()],
+    // Inline math takes `$$`, not a single `$`: two prices in one sentence stay text.
+    extensions: [gfm(), math({ singleDollarTextMath: false })],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown()],
   })
   markOpenFences(root.children, text)

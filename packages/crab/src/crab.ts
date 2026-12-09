@@ -21,6 +21,10 @@ export interface CrabOptions {
   house?: boolean
   // The bare base crab, without parts: for documentation only.
   base?: boolean
+  // Drawn on its own scrap of paper, for a ground cut from one of the
+  // crab's inks, such as the ochre strip of the current row of a list, on
+  // which its ochre or red pieces would vanish.
+  scrap?: boolean
   // Accessible name. Without one the drawing is hidden from screen readers,
   // for when the name is written beside it, as with the Mark.
   label?: string
@@ -129,6 +133,21 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
   }
 
   const f = card ? FRAME_CARD : small ? FRAME_AVATAR : FRAME_STILL
+  if (options.scrap) {
+    // Its top runs past the frame, so a hat reaching the top stays on paper;
+    // its other edges are cut by hand inside the frame.
+    const paper = cut(
+      [
+        [f.x + 0.5, f.y - 3],
+        [f.x + f.w - 0.5, f.y - 3],
+        [f.x + f.w - 1, f.y + f.h - 1],
+        [f.x + 1, f.y + f.h - 0.5],
+      ],
+      'scrap',
+      1,
+    )
+    scraps = [{ token: 'paper', points: paper }, ...scraps]
+  }
   return {
     viewBox: `${f.x} ${f.y} ${f.w} ${f.h}`,
     width: Math.round((size * f.w) / f.h),
