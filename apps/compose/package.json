@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "bun build src/main.ts --target=node --outdir=dist",
+    "build": "bun build src/main.ts --target=node --splitting --outdir=dist",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
