@@ -18,12 +18,14 @@ afterAll(async () => {
   await wica.stop()
 })
 
+let made = 0
+// Each agent takes its own name, which another agent of the person may not have (ADR 0034).
 const create = (headers: Record<string, string>) =>
   fetch(`${wica.url}/api/agents`, {
     method: 'POST',
     // A form or a simple fetch from another page sends text/plain, which needs no preflight.
     headers: { 'content-type': 'text/plain', cookie, ...headers },
-    body: JSON.stringify({ name: 'Helper' }),
+    body: JSON.stringify({ name: `Helper ${++made}` }),
   })
 
 describe('a request with the session cookie', () => {

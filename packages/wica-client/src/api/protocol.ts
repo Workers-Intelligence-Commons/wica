@@ -184,14 +184,18 @@ export type AgentView = {
   readonly toolMode: ToolMode
   readonly stopped: boolean
   readonly hasWebhook: boolean
+  /**
+   * The Connectors the agent uses, by identifier (ADR 0033); no other Connector reaches it. A
+   * change reaches the agent at the person's next message.
+   */
+  readonly connectors: readonly string[]
+  /** The journal the interface shows and the agent continues, as `journalId` names it. */
+  readonly journal: string
   /** An ISO 8601 date. */
   readonly createdAt: string
   /** When the agent went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
   readonly deletedAt: string | null
 }
-
-/** Where a branch comes from: the conversation and the person's message whose edit made it. */
-export type BranchOriginView = { readonly conversationId: string; readonly itemId: string }
 
 /**
  * A conversation, with an agent or none (ADR 0023), as the API shows it. Every conversation
@@ -205,8 +209,11 @@ export type ConversationView = {
   readonly organizationId: string | null
   readonly model: string | null
   readonly stopped: boolean
-  /** For a branch, where it comes from. */
-  readonly branchedFrom: BranchOriginView | null
+  /**
+   * The journal the interface shows and the conversation continues, as `journalId` names it: a
+   * rewrite by the person (ADR 0033) moves it to a new one.
+   */
+  readonly journal: string
   /** An ISO 8601 date. */
   readonly createdAt: string
   /** When the conversation went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
@@ -774,10 +781,25 @@ export type NewAgentBody = {
   readonly model?: string | null
   readonly organizationId?: string | null
   readonly toolMode?: ToolMode
+  /** The Connectors the agent uses, by identifier; absent, it uses none. */
+  readonly connectors?: readonly string[]
 }
 
-/** What can change on an agent; absent fields stay as they are. */
-export type AgentPatchBody = { readonly name?: string; readonly stopped?: boolean }
+/**
+ * What can change on an agent; absent fields stay as they are. A new list of Connectors reaches
+ * the agent at the person's next message, which rewrites its conversation (ADR 0033).
+ */
+export type AgentPatchBody = {
+  readonly name?: string
+  readonly stopped?: boolean
+  readonly connectors?: readonly string[]
+}
+
+/**
+ * Takes a conversation out of the trash. `name` renames the agent as it comes back, which Wica
+ * asks for when another agent of the person took its name meanwhile (ADR 0034).
+ */
+export type RestoreBody = { readonly name?: string }
 
 export type SendBody = {
   readonly parts: readonly Part[]
@@ -824,8 +846,9 @@ export type NewConversationBody = {
 export type ConversationPatchBody = { readonly title?: string; readonly stopped?: boolean }
 
 /**
- * An earlier message of the person, edited: Wica makes a branch that holds it in its place. `id`
- * names the action, as in `SendBody`, so that the edit sent again makes one branch.
+ * An earlier message of the person, edited, or a reply made again: Wica rewrites the conversation
+ * in place from that message (ADR 0033). `id` names the action, as in `SendBody`, so that the edit
+ * sent again rewrites once.
  */
 export type EditBody = {
   /**
@@ -836,7 +859,7 @@ export type EditBody = {
   /** The edited message; absent, the message stays as it was and its answer is made again. */
   readonly parts?: readonly Part[]
   readonly reasoning?: ReasoningLevel
-  /** The model that answers the branch, among those the person's access reaches, as in `SendBody`. */
+  /** The model that answers, among those the person's access reaches, as in `SendBody`. */
   readonly model?: string
   readonly id?: string
 }
@@ -958,6 +981,8 @@ export type IndexAgent = {
   readonly organizationId: string | null
   readonly stopped: boolean
   readonly hasWebhook: boolean
+  /** The journal to show, as `journalId` names it; absent from entries written before rewrites. */
+  readonly journal?: string
   /** An ISO 8601 date. */
   readonly createdAt: string
   /**
@@ -983,6 +1008,13 @@ export type ModelCallMeta = {
   readonly durationMs: number
 }
 
+/**
+ * The key of the item metadata that marks the context Wica writes when the person rewrites a
+ * conversation (ADR 0033): `opening` on the note that opens the new journal, which the interface
+ * leaves out, and `ran` on the note that lists the tool calls that ran in the part cut.
+ */
+export const REWRITE_META = 'rewrite'
+
 /** The key prefix of agents in an index stream. */
 export const INDEX_AGENT_PREFIX = 'agent:'
 
@@ -993,7 +1025,8 @@ export type IndexConversation = {
   readonly organizationId: string | null
   readonly model: string | null
   readonly stopped: boolean
-  readonly branchedFrom: BranchOriginView | null
+  /** The journal to show, as `journalId` names it; absent from entries written before rewrites. */
+  readonly journal?: string
   /** An ISO 8601 date. */
   readonly createdAt: string
   /**
@@ -1050,9 +1083,9 @@ export const apiPaths = {
     `${API_PREFIX}/conversations/${segment(conversationId)}`,
   messages: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/messages`,
-  /** Edits an earlier message: makes a branch. */
-  branches: (conversationId: string) =>
-    `${API_PREFIX}/conversations/${segment(conversationId)}/branches`,
+  /** Edits an earlier message, or makes a reply again: rewrites the conversation in place. */
+  rewrite: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/rewrite`,
   /** Gives a conversation without agent an agent. */
   conversationAgent: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/agent`,

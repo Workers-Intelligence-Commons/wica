@@ -160,8 +160,23 @@ export function wicaSessions(options: WicaSessionsOptions): {
     return agentId
   }
 
+  /**
+   * The journal the conversation shows now, which a rewrite by the person in another client
+   * (ADR 0033) moves to a new one.
+   */
+  async function journalOf(agentId: string): Promise<string | ClientFailure> {
+    const found = await client.conversationInfo(agentId)
+    return found.ok ? found.value.journal : found.failure
+  }
+
   async function items(agentId: string): Promise<Item[] | ClientFailure> {
-    const read = await client.read(conversationStream(agentId), null)
+    const journal = await journalOf(agentId)
+    if (typeof journal !== 'string') return journal
+    return itemsIn(journal)
+  }
+
+  async function itemsIn(journal: string): Promise<Item[] | ClientFailure> {
+    const read = await client.read(conversationStream(journal), null)
     if (!read.ok) return read.failure
     const page = read.value
     return page.kind === 'reload'
@@ -226,13 +241,16 @@ export function wicaSessions(options: WicaSessionsOptions): {
   ): AsyncGenerator<HarnessEvent | SendFailed> {
     const agentId = await agentOf(sessionId)
     if (typeof agentId !== 'string') return yield failed(agentId)
-    const before = await items(agentId)
+    const journal = await journalOf(agentId)
+    if (typeof journal !== 'string') return yield failed(journal)
+    const before = await itemsIn(journal)
     if (!Array.isArray(before)) return yield failed(before)
     const state = replay(before)
 
     // The stream is followed before acting, so that no change made in between is missed, and the
     // text the model streams reaches the editor from the start.
-    const listener = client.conversationStream(agentId).listen((event) => queue.push(event))
+    const listener = client.conversationStream(journal).listen((event) => queue.push(event))
+
     try {
       const early: StreamEvent[] = []
       const deadline = Date.now() + options.followWithinMs
@@ -257,6 +275,8 @@ export function wicaSessions(options: WicaSessionsOptions): {
 
       const shown = new Set(before.map((item) => item.id))
       const streamed = new Map<string, number>()
+      /** The text streamed since the last item, which the response's text item may end. */
+      let sent = ''
       let entries = new Map<string, unknown>()
       while (true) {
         const event = early.shift() ?? (await queue.next())
@@ -271,7 +291,10 @@ export function wicaSessions(options: WicaSessionsOptions): {
         } else if (event.type === 'live') {
           for (const [channel, text] of event.live) {
             const from = streamed.get(channel) ?? 0
-            if (text.length > from) yield { type: 'text_delta', text: text.slice(from) }
+            if (text.length > from) {
+              yield { type: 'text_delta', text: text.slice(from) }
+              sent += text.slice(from)
+            }
             streamed.set(channel, text.length)
           }
           continue
@@ -284,6 +307,13 @@ export function wicaSessions(options: WicaSessionsOptions): {
         for (const item of now) {
           if (shown.has(item.id)) continue
           shown.add(item.id)
+          // Wica ends the live text when the item lands, which may be before the last of it
+          // streamed: the editor, which shows streamed text alone, gets the rest from the item.
+          if (item.kind === 'text' && sent !== '' && item.text.startsWith(sent))
+            if (item.text.length > sent.length)
+              yield { type: 'text_delta', text: item.text.slice(sent.length) }
+          if (item.kind !== 'text' && item.kind !== 'reasoning' && item.kind !== 'tool_call')
+            sent = ''
           yield { type: 'item', item }
         }
         // Until Wica wrote what the input brought, the conversation is where it was.

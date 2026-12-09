@@ -1,6 +1,10 @@
 import type { Principal } from '../auth/port.ts'
 import { type Authorization, ownerIdOf } from '../authz/port.ts'
-import { conversationStream, indexStream } from '@workers-intelligence-commons/wica-client/protocol'
+import {
+  conversationStream,
+  indexStream,
+  journalOf,
+} from '@workers-intelligence-commons/wica-client/protocol'
 import { type Agents, conversationResource } from '../agents/port.ts'
 import { fail, ok } from '../result.ts'
 import type { StreamRights } from '../sync/port.ts'
@@ -9,8 +13,8 @@ const CONVERSATION = conversationStream('')
 
 /**
  * Who reads which stream, as the authorization decides: the index of a person, by whoever may see
- * that person's conversations, and a conversation, with an agent or none, by whoever may see it.
- * Any other stream is read by no one.
+ * that person's conversations, and a journal of a conversation, with an agent or none, by whoever
+ * may see the conversation. Any other stream is read by no one.
  */
 export function agentStreamRights(
   agents: Pick<Agents, 'find'>,
@@ -29,14 +33,17 @@ export function agentStreamRights(
           : fail({ _tag: 'RightsUnavailable', cause: allowed.failure.cause })
       }
       if (!stream.startsWith(CONVERSATION)) return ok(false)
-      const found = await agents.find(stream.slice(CONVERSATION.length))
+      const journal = journalOf(stream.slice(CONVERSATION.length))
+      const found = await agents.find(journal.conversationId)
       if (!found.ok)
         return fail({
           _tag: 'RightsUnavailable',
           cause: 'cause' in found.failure ? found.failure.cause : found.failure,
         })
       const conversation = found.value
-      if (conversation === null) return ok(false)
+      // A journal the conversation has yet to hold is no one's to read.
+      if (conversation === null || journal.rewrites > conversation.rewrites) return ok(false)
+
       const allowed = await authorization.may(
         viewer,
         'conversation.see',

@@ -91,11 +91,31 @@ export type ConversationState = StreamSnapshot & {
   readonly isLoading: boolean
 }
 
-/** A conversation, kept current, with the text the model writes as it writes it. */
-export function useConversation(agentId: string): ConversationState {
+/**
+ * The journal a conversation shows now, as its person's index names it: a rewrite by the person
+ * (ADR 0033) moves it to a new one, which the hooks follow without a change of page.
+ */
+export function useJournal(conversationId: string): string {
   const client = useWicaClient()
-  const query = useLiveQuery(() => client.conversation(agentId))
-  const store = useMemo(() => streamStore(client.conversationStream(agentId)), [client, agentId])
+  const owner = useOwner()
+  const agents = useLiveQuery(() => (owner === null ? undefined : client.agents(owner)))
+  const others = useLiveQuery(() => (owner === null ? undefined : client.conversations(owner)))
+  const rows: readonly { readonly id: string; readonly journal?: string }[] = [
+    ...(agents.data ?? []),
+    ...(others.data ?? []),
+  ]
+  return rows.find((row) => row.id === conversationId)?.journal ?? conversationId
+}
+
+/**
+ * A conversation, kept current, with the text the model writes as it writes it: the items of the
+ * journal it shows now.
+ */
+export function useConversation(conversationId: string): ConversationState {
+  const client = useWicaClient()
+  const journal = useJournal(conversationId)
+  const query = useLiveQuery(() => client.conversation(journal))
+  const store = useMemo(() => streamStore(client.conversationStream(journal)), [client, journal])
   const stream = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
   const rows = query.data
   const items = useMemo(
@@ -141,7 +161,8 @@ function useOwner(): string | null {
 }
 
 export type ConversationsState = {
-  /** The conversations without agent out of the trash, branches included, newest first. */
+  /** The conversations without agent out of the trash, newest first. */
+
   readonly conversations: readonly ConversationRow[]
   readonly isLoading: boolean
 }
@@ -164,8 +185,9 @@ export function useConversations(): ConversationsState {
 }
 
 /**
- * Edits an earlier message of the person in a conversation: the action answers the branch Wica
- * made, which holds the edited message and runs, answered by the model chosen in the composer.
+ * Edits an earlier message of the person in a conversation (ADR 0033): the conversation goes on
+ * from the edited message, answered by the model chosen in the composer, and `useConversation`
+ * shows it once Wica rewrote it.
  */
 export function useEdit(
   conversationId: string,
@@ -188,8 +210,8 @@ export function useEdit(
 }
 
 /**
- * Regenerates a reply of a conversation: the action answers the branch Wica made, which answers
- * the person's message again and runs.
+ * Makes a reply of a conversation again (ADR 0033): the conversation goes on from the message the
+ * reply answers, which is answered again.
  */
 export function useRegenerate(
   conversationId: string,

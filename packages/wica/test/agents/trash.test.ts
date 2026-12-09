@@ -133,7 +133,7 @@ describe('the trash', () => {
 })
 
 describe('a conversation in the trash', () => {
-  test('is neither renamed, stopped, branched nor given an agent, and no agent reads it', async () => {
+  test('is neither renamed, stopped, rewritten nor given an agent, and no agent reads it', async () => {
     let secretId = ''
     const fx = await agentsFixture({
       script: (request, n) =>
@@ -151,8 +151,10 @@ describe('a conversation in the trash', () => {
     value(await fx.agents.trash('ada', secret.id))
     const inTrash = { ok: false, failure: { _tag: 'InTrash', conversationId: secret.id } } as const
     const edit = { itemId: message?.id ?? '', parts: say('Changed.') }
-    expect(await fx.agents.branch('ada', secret.id, edit)).toEqual(inTrash)
-    expect(await fx.agents.branch('ada', secret.id, { itemId: message?.id ?? '' })).toEqual(inTrash)
+    expect(await fx.agents.rewrite('ada', secret.id, edit)).toEqual(inTrash)
+    expect(await fx.agents.rewrite('ada', secret.id, { itemId: message?.id ?? '' })).toEqual(
+      inTrash,
+    )
     expect(await fx.agents.rename('ada', secret.id, 'Other')).toEqual(inTrash)
     expect(await fx.agents.setStopped('ada', secret.id, true)).toEqual(inTrash)
     expect(await fx.agents.giveAgent('ada', secret.id, { name: 'Keeper' })).toEqual(inTrash)

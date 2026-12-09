@@ -24,6 +24,16 @@ async function until(check: () => boolean, ms = 3000) {
   }
 }
 
+/** The journal a conversation names once a rewrite of it ran. */
+async function rewrittenJournal(conversationId: string): Promise<string> {
+  let journal = conversationId
+  for (let tries = 0; journal === conversationId && tries < 300; tries++) {
+    await Bun.sleep(10)
+    journal = value(await client.conversationInfo(conversationId)).journal
+  }
+  return journal
+}
+
 /** The names of the person's secrets, as Wica stores them. */
 const secretNames = async () => {
   const listed = await wica.ports.secrets.list({ kind: 'person', id: 'local' })
@@ -216,52 +226,53 @@ describe('the client against a single-person instance', () => {
     ])
   })
 
-  test('edits an earlier message into a branch, and leaves the conversation as it was', async () => {
+  test('edits an earlier message in place: the conversation goes on from it in a new journal', async () => {
     const started = value(await client.startConversation('Greetings'))
+    expect(started.journal).toBe(started.id)
     value(await client.send(started.id, { parts: [{ type: 'text', text: 'Hello' }] }))
-    const original = client.conversation(started.id)
+    const original = client.conversation(started.journal)
     await original.preload()
     await until(() => original.size === 3)
     const message = original.toArray.find((row) => row.item.kind === 'message')
-    const branch = value(
+    const edited = value(
       await client.edit(started.id, {
         itemId: message?.id ?? '',
         parts: [{ type: 'text', text: 'Good morning' }],
       }),
     )
-    expect(branch).toMatchObject({
-      agent: null,
-      branchedFrom: { conversationId: started.id, itemId: message?.id },
-    })
-    const copy = client.conversation(branch.id)
-    await copy.preload()
+    expect(edited).toMatchObject({ id: started.id, agent: null, title: 'Greetings' })
+    // The rewrite runs after the answer: the conversation then names its new journal.
+    const journal = await rewrittenJournal(started.id)
+    expect(journal).toBe(`${started.id}~1`)
+    const rewritten = client.conversation(journal)
+    await rewritten.preload()
     const said = () =>
-      copy.toArray
+      rewritten.toArray
         .toSorted((a, b) => a.seq - b.seq)
         .map(textOf)
         .filter((t) => t !== null)
     await until(() => said().length === 2)
     expect(said()).toEqual(['person: Good morning', 'assistant: You said: Good morning'])
+    // The earlier journal stays as it was.
     expect(original.size).toBe(3)
     expect(
       await client.edit(started.id, { itemId: 'nothing', parts: [{ type: 'text', text: 'x' }] }),
     ).toEqual({ ok: false, failure: { _tag: 'UnknownMessage' } })
   })
 
-  test('regenerates a reply in a branch that keeps the message it answers', async () => {
+  test('makes a reply again in place, from the message it answers', async () => {
     const started = value(await client.startConversation('Again'))
     value(await client.send(started.id, { parts: [{ type: 'text', text: 'Hello' }] }))
-    const original = client.conversation(started.id)
+    const original = client.conversation(started.journal)
     await original.preload()
     await until(() => original.size === 3)
-    const message = original.toArray.find((row) => row.item.kind === 'message')
     const answer = original.toArray.find((row) => row.item.kind === 'text')
-    const branch = value(await client.regenerate(started.id, { itemId: answer?.id ?? '' }))
-    expect(branch.branchedFrom).toEqual({ conversationId: started.id, itemId: message?.id ?? '' })
-    const copy = client.conversation(branch.id)
-    await copy.preload()
+    const again = value(await client.regenerate(started.id, { itemId: answer?.id ?? '' }))
+    expect(again.id).toBe(started.id)
+    const rewritten = client.conversation(await rewrittenJournal(started.id))
+    await rewritten.preload()
     const said = () =>
-      copy.toArray
+      rewritten.toArray
         .toSorted((a, b) => a.seq - b.seq)
         .map(textOf)
         .filter((t) => t !== null)
@@ -295,6 +306,44 @@ describe('the client against a single-person instance', () => {
     const offline = createWicaClient({ url: 'http://127.0.0.1:1' })
     const failed = await offline.listAgents()
     expect(failed.ok ? null : failed.failure._tag).toBe('NetworkFailed')
+  })
+
+  test("refuses an agent's name the person already uses, and asks a new one when restoring into it", async () => {
+    const first = value(await client.createAgent({ name: 'Bookkeeper' }))
+    const refused = {
+      ok: false,
+      failure: {
+        _tag: 'NameTaken',
+        reason: 'You already have an agent named "bookkeeper".',
+      },
+    } as const
+    expect(await client.createAgent({ name: ' bookkeeper ' })).toEqual(refused)
+    value(await client.trash(first.id))
+    const second = value(await client.createAgent({ name: 'bookkeeper' }))
+    expect(await client.restore(first.id)).toMatchObject({
+      ok: false,
+      failure: { _tag: 'NameTaken' },
+    })
+    expect(value(await client.restore(first.id, { name: 'Old bookkeeper' }))).toMatchObject({
+      title: 'Old bookkeeper',
+      deletedAt: null,
+    })
+    expect(await client.updateAgent(second.id, { name: 'OLD BOOKKEEPER' })).toMatchObject({
+      ok: false,
+      failure: { _tag: 'NameTaken' },
+    })
+  })
+
+  test("sets an agent's Connectors, and reads only the journals a conversation holds", async () => {
+    const agent = value(await client.createAgent({ name: 'Connected', connectors: ['k1'] }))
+    expect(agent).toMatchObject({ connectors: ['k1'], journal: agent.id })
+    const changed = value(await client.updateAgent(agent.id, { connectors: ['k1', 'k2'] }))
+    expect(changed.connectors).toEqual(['k1', 'k2'])
+    expect(value(await client.read(`conversation:${agent.id}`, null)).head).toBe(0)
+    expect(await client.read(`conversation:${agent.id}~1`, null)).toEqual({
+      ok: false,
+      failure: { _tag: 'Forbidden' },
+    })
   })
 
   test('connects a known server from the catalog and gives it a second account', async () => {

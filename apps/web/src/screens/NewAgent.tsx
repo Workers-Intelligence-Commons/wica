@@ -1,5 +1,7 @@
 // Making an agent: from nothing, or from a conversation without agent, which its own conversation
 // goes on from (ADR 0023). The name is all an agent needs; its instructions can be written now or never.
+// Every Connector of the person comes ticked, and the person unticks those the agent does without
+// (ADR 0033).
 
 import type {
   AgentView,
@@ -7,9 +9,17 @@ import type {
   NewAgentBody,
 } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button, Dialog, TextArea, TextInput } from '@workers-intelligence-commons/components'
+import {
+  Button,
+  Dialog,
+  Skeleton,
+  TextArea,
+  TextInput,
+} from '@workers-intelligence-commons/components'
+
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { WorksFor } from './WorksFor.tsx'
 
@@ -27,11 +37,17 @@ export function NewAgent(props: {
   const [organizationId, setOrganizationId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  const list = useConnectorList()
+  /** The Connectors the person unticked; the others are the agent's. */
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set())
+  const all = list.state === 'ready' ? list.value.connectors : []
+  const chosen = new Set(all.map((c) => c.id).filter((id) => !unticked.has(id)))
 
   const create = async () => {
-    if (busy || !name.trim()) return
+    if (busy || !name.trim() || list.state === 'loading') return
     const body: NewAgentBody = {
       name: name.trim(),
+      connectors: [...chosen],
       ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
       ...(organizationId === null ? {} : { organizationId }),
     }
@@ -79,9 +95,29 @@ export function NewAgent(props: {
           onChange={setOrganizationId}
           hint="An agent that works for an organization uses its models and counts against its limits."
         />
+        <Stack gap={0}>
+          <P>Connectors it uses</P>
+          {list.state === 'loading' ? (
+            <Skeleton lines={2} label="Loading your Connectors" />
+          ) : list.state === 'failed' ? (
+            <Failure>{describe(list.failure)}</Failure>
+          ) : (
+            <ConnectorBoxes
+              connectors={all}
+              chosen={chosen}
+              onChange={(next) =>
+                setUnticked(new Set(all.map((c) => c.id).filter((id) => !next.has(id))))
+              }
+            />
+          )}
+        </Stack>
         <Failure>{failure}</Failure>
         <Row>
-          <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void create()}>
+          <Button
+            variant="primary"
+            disabled={busy || !name.trim() || list.state === 'loading'}
+            onClick={() => void create()}
+          >
             {props.fromConversation === undefined ? 'Make the agent' : 'Give it an agent'}
           </Button>
         </Row>

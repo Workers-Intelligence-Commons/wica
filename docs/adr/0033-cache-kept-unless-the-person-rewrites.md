@@ -1,6 +1,6 @@
 # 0033. Wica keeps what the model already received, unless the person rewrites the conversation
 
-Status: not yet followed, 2026-12-09. It replaces the section "Editing or regenerating a message creates a branch" of [ADR 0023](0023-conversations-with-or-without-agent.md).
+Status: enforced, 2026-12-09, by `packages/wica/test/agents/rewrite.test.ts`, `packages/wica/test/connectors/connectors.test.ts`, `packages/wica/test/migrations.test.ts` and `apps/web/test/view.test.ts`, except the details of a reply behind a button, which the code follows and no check holds. It replaces the section "Editing or regenerating a message creates a branch" of [ADR 0023](0023-conversations-with-or-without-agent.md).
 
 ## Context
 

@@ -137,8 +137,8 @@ describe('a session', () => {
       return prompt(ctx, sessionId, 'Two')
     }, run())
     expect((await again.result).stopReason).toBe('end_turn')
-    // The history comes first, then the new answer.
-    expect(texts(again.updates)).toEqual(['Answer 1', 'Answer 2'])
+    // The history comes first, then the new answer, in as many pieces as it streamed.
+    expect(texts(again.updates).join('')).toBe('Answer 1Answer 2')
     const threadId = await run().record.get(sessionId)
     expect(
       (await s.items(threadId!)).filter((i) => i.kind === 'message' || i.kind === 'text'),

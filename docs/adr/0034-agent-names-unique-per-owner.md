@@ -1,6 +1,6 @@
 # 0034. Two agents of the same owner never share a name
 
-Status: not yet followed, 2026-12-09.
+Status: enforced, 2026-12-09, by `packages/wica/test/agents/names.test.ts` and `packages/wica/test/client.test.ts`.
 
 ## Context
 

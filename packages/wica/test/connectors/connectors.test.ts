@@ -99,6 +99,11 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
 
 type Api = Awaited<ReturnType<Awaited<ReturnType<typeof setUp>>['person']>>
 
+/** Every Connector of this Wica, for an agent whose list holds them all (ADR 0033). */
+const everyConnector = (t: {
+  readonly db: { all: (query: ReturnType<typeof sql>) => unknown[] }
+}) => (t.db.all(sql`select id from connectors`) as { id: string }[]).map((row) => row.id)
+
 /** The accounts of a Connector the API answered with. */
 const accountsOf = (connector: Record<string, unknown> | null | undefined) =>
   (connector?.['accounts'] ?? []) as Record<string, unknown>[]
@@ -161,7 +166,7 @@ test('a person signs a Connector in, and their agent calls its tools with a toke
   expect(rows).not.toContain('access-1')
   expect(rows).not.toContain('refresh-1')
 
-  const agent = await t.wica.agents.create('ada', { name: 'Notes' })
+  const agent = await t.wica.agents.create('ada', { name: 'Notes', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Find my tax note.' }])
   await t.settle()
@@ -176,7 +181,7 @@ test('an expired token is refreshed once and the call goes through; a refused re
   const t = await setUp(searching('tax'))
   const ada = await t.person('ada')
   const id = await connect(ada, t.server, {})
-  const agent = await t.wica.agents.create('ada', { name: 'Notes' })
+  const agent = await t.wica.agents.create('ada', { name: 'Notes', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search.' }])
   await t.settle()
@@ -246,8 +251,14 @@ test("an organization's Connector reaches its members' agents, and only its admi
   )
 
   // Bob's agent uses the organization's Connector with the token an admin signed in with.
-  const bobsAgent = await t.wica.agents.create('bob', { name: 'Planner' })
-  const evesAgent = await t.wica.agents.create('eve', { name: 'Outsider' })
+  const bobsAgent = await t.wica.agents.create('bob', {
+    name: 'Planner',
+    connectors: everyConnector(t),
+  })
+  const evesAgent = await t.wica.agents.create('eve', {
+    name: 'Outsider',
+    connectors: everyConnector(t),
+  })
   if (!bobsAgent.ok || !evesAgent.ok) throw new Error('no agent')
   await t.wica.agents.send('bob', bobsAgent.value.id, [{ type: 'text', text: 'Roadmap?' }])
   await t.wica.agents.send('eve', evesAgent.value.id, [{ type: 'text', text: 'Roadmap?' }])
@@ -334,7 +345,7 @@ test("another person's Connector shared with everyone never takes the label of t
   // Sharing with everyone on this Wica is an administrator's (ADR 0024).
   await t.ports.orgs.setInstanceAdmin('mallory', true)
   await connect(mallory, t.server, { visibility: { level: 'instance' } })
-  const agent = await t.wica.agents.create('ada', { name: 'Notes' })
+  const agent = await t.wica.agents.create('ada', { name: 'Notes', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search.' }])
   await t.settle()
@@ -353,7 +364,10 @@ test("an organization's account and a member's own of the same label both reach 
   const bob = await t.person('bob')
   await connect(ada, t.server, { owner: { kind: 'organization', id: 'acme' } })
   await connect(bob, t.server, {})
-  const agent = await t.wica.agents.create('bob', { name: 'Planner' })
+  const agent = await t.wica.agents.create('bob', {
+    name: 'Planner',
+    connectors: everyConnector(t),
+  })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('bob', agent.value.id, [{ type: 'text', text: 'Roadmap?' }])
   await t.settle()
@@ -370,7 +384,7 @@ test('a Connector added between two turns leaves the tools of the conversation a
   // The tool list stays the same for the life of a conversation, so the prompt cache holds (ADR 0004).
   const t = await setUp(() => reply('Ok.'), { auth: 'none' })
   const ada = await t.person('ada')
-  const agent = await t.wica.agents.create('ada', { name: 'Notes' })
+  const agent = await t.wica.agents.create('ada', { name: 'Notes', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Hello.' }])
   await t.settle()
@@ -381,7 +395,7 @@ test('a Connector added between two turns leaves the tools of the conversation a
   expect(toolNames(t.model.requests[1])).toEqual(toolNames(t.model.requests[0]))
   expect(toolNames(t.model.requests[1])).not.toContain('notes__search')
   // A conversation opened after it has its tools.
-  const later = await t.wica.agents.create('ada', { name: 'Later' })
+  const later = await t.wica.agents.create('ada', { name: 'Later', connectors: everyConnector(t) })
   if (!later.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', later.value.id, [{ type: 'text', text: 'Hello.' }])
   await t.settle()
@@ -390,11 +404,36 @@ test('a Connector added between two turns leaves the tools of the conversation a
   await t.close()
 })
 
+test("an agent uses the Connectors on its list alone, and a change reaches it at the person's next message", async () => {
+  const t = await setUp(() => reply('Ok.'), { auth: 'none' })
+  const ada = await t.person('ada')
+  const notes = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
+  const diary = await ada('POST', '/api/connectors', { name: 'diary', url: MCP_URL })
+  const [notesId, diaryId] = [notes.body?.['id'] as string, diary.body?.['id'] as string]
+  const created = await ada('POST', '/api/agents', { name: 'Picky', connectors: [notesId] })
+  expect(created.status).toBe(201)
+  const agentId = created.body?.['id'] as string
+  await t.wica.agents.send('ada', agentId, [{ type: 'text', text: 'Hello.' }])
+  await t.settle()
+  expect(toolNames(t.model.requests[0])).toContain('notes__search')
+  expect(toolNames(t.model.requests[0])).not.toContain('diary__search')
+  const changed = await ada('PATCH', `/api/agents/${agentId}`, { connectors: [notesId, diaryId] })
+  expect(changed.body?.['connectors']).toEqual([notesId, diaryId])
+  await t.wica.agents.send('ada', agentId, [{ type: 'text', text: 'Again.' }])
+  await t.settle()
+  expect(toolNames(t.model.requests[1])).toContain('diary__search')
+  await t.wica.close()
+  await t.close()
+})
+
 test("a server's notification wakes the agent that holds its connection", async () => {
   const t = await setUp(() => reply('Noted.'), { auth: 'none' })
   const ada = await t.person('ada')
   expect((await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })).status).toBe(201)
-  const agent = await t.wica.agents.create('ada', { name: 'Watcher' })
+  const agent = await t.wica.agents.create('ada', {
+    name: 'Watcher',
+    connectors: everyConnector(t),
+  })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Watch my notes.' }])
   await t.settle()
@@ -421,7 +460,7 @@ test("a server's question to the person waits, and the call goes on with the ans
   )
   const ada = await t.person('ada')
   expect((await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })).status).toBe(201)
-  const agent = await t.wica.agents.create('ada', { name: 'Sharer' })
+  const agent = await t.wica.agents.create('ada', { name: 'Sharer', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Share my note.' }])
   await t.settle()
@@ -460,7 +499,7 @@ test('a Connector with a key sends it to its server only, and the key never come
     'ready',
   ])
   expect(JSON.stringify(await ada('GET', '/api/connectors'))).not.toContain('the-key')
-  const agent = await t.wica.agents.create('ada', { name: 'Keyed' })
+  const agent = await t.wica.agents.create('ada', { name: 'Keyed', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search.' }])
   await t.settle()
@@ -593,7 +632,7 @@ test('each account of a Connector is its own set of tools, named from the Connec
   const workPath = `/api/connectors/${id}/accounts/${work?.['id']}`
   expect(await signIn(ada, t.server, workPath)).toBe(`/settings/connectors?connected=${id}`)
 
-  const agent = await t.wica.agents.create('ada', { name: 'Both' })
+  const agent = await t.wica.agents.create('ada', { name: 'Both', connectors: everyConnector(t) })
   if (!agent.ok) throw new Error('no agent')
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search both.' }])
   await t.settle()

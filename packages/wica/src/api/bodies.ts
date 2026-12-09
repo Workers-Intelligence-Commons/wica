@@ -14,6 +14,7 @@ import type {
   Part,
   PermissionRule,
   ReasoningLevel,
+  RestoreBody,
   SendBody,
   TimerBody,
   ToolAnswerBody,
@@ -61,7 +62,8 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     !optional(body, 'instructions', (v) => isText(v)) ||
     !optional(body, 'model', nullableText) ||
     !optional(body, 'organizationId', nullableText) ||
-    !optional(body, 'toolMode', isToolMode)
+    !optional(body, 'toolMode', isToolMode) ||
+    !optional(body, 'connectors', isConnectorList)
   )
     return null
   return {
@@ -72,18 +74,36 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
       ? {}
       : { organizationId: body.organizationId as string | null }),
     ...(body.toolMode === undefined ? {} : { toolMode: body.toolMode as 'fixed' | 'open' }),
+    ...(body.connectors === undefined ? {} : { connectors: body.connectors as string[] }),
   }
 }
 
+/** Identifiers of Connectors, at most a few hundred. */
+const isConnectorList = (value: unknown) =>
+  Array.isArray(value) && value.length <= 500 && value.every((v) => isName(v))
+
 export function readPatch(body: unknown): AgentPatchBody | null {
   if (!isRecord(body)) return null
-  if (!optional(body, 'name', isName) || !optional(body, 'stopped', (v) => typeof v === 'boolean'))
+  if (
+    !optional(body, 'name', isName) ||
+    !optional(body, 'stopped', (v) => typeof v === 'boolean') ||
+    !optional(body, 'connectors', isConnectorList)
+  )
     return null
-  if (body.name === undefined && body.stopped === undefined) return null
+  if (body.name === undefined && body.stopped === undefined && body.connectors === undefined)
+    return null
   return {
     ...(body.name === undefined ? {} : { name: (body.name as string).trim() }),
     ...(body.stopped === undefined ? {} : { stopped: body.stopped as boolean }),
+    ...(body.connectors === undefined ? {} : { connectors: body.connectors as string[] }),
   }
+}
+
+/** A restore of the trash: with no body, or a new name for the agent. */
+export function readRestore(body: unknown): RestoreBody | null {
+  if (body === undefined || body === null) return {}
+  if (!isRecord(body) || !optional(body, 'name', isName)) return null
+  return body.name === undefined ? {} : { name: (body.name as string).trim() }
 }
 
 /** An action's identifier: letters, digits, `-` and `_`, as a hash in base64url or hex is. */

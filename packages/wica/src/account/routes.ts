@@ -15,6 +15,7 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
+import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ChannelTarget, Conversation } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import { type Action, guestOwnerId, ownerIdOf, type Resource } from '../authz/port.ts'
@@ -29,13 +30,17 @@ const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
     API_ERROR_STATUS[error] as ContentfulStatusCode,
   )
 
-const conversationOf = (agent: Conversation, items: readonly unknown[]) => ({
+const conversationOf = (
+  agent: Conversation,
+  items: readonly unknown[],
+  earlier: readonly (readonly unknown[])[],
+) => ({
   id: agent.id,
   agent: agent.agent,
   parentId: agent.parentId,
   title: agent.title,
-  branchedFrom: agent.branchedFrom,
   instructions: agent.instructions,
+  connectors: agent.connectors,
   model: agent.model,
   organizationId: agent.organizationId,
   toolMode: agent.toolMode,
@@ -43,6 +48,8 @@ const conversationOf = (agent: Conversation, items: readonly unknown[]) => ({
   createdAt: agent.createdAt.toISOString(),
   deletedAt: agent.deletedAt?.toISOString() ?? null,
   items,
+  /** The journals the person's rewrites replaced (ADR 0033), oldest first. */
+  earlierJournals: earlier,
 })
 
 /**
@@ -252,14 +259,20 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
       return refuse(c, 'StorageUnavailable')
     const conversations = []
     for (const agent of everything.value) {
-      const read = await options.log.snapshot(options.conversationStream(agent.id))
-      if (!read.ok) return refuse(c, 'StorageUnavailable')
-      const items = read.value.entries
-        .map((entry) => entry.value as ConversationEntry)
-        .toSorted((a, b) => a.seq - b.seq)
-        .map((entry) => entry.item)
-      conversations.push(conversationOf(agent, items))
+      const journals = []
+      for (let n = 0; n <= agent.rewrites; n++) {
+        const read = await options.log.snapshot(options.conversationStream(journalId(agent.id, n)))
+        if (!read.ok) return refuse(c, 'StorageUnavailable')
+        journals.push(
+          read.value.entries
+            .map((entry) => entry.value as ConversationEntry)
+            .toSorted((a, b) => a.seq - b.seq)
+            .map((entry) => entry.item),
+        )
+      }
+      conversations.push(conversationOf(agent, journals.at(-1) ?? [], journals.slice(0, -1)))
     }
+
     const { confirmationsSent: _sent, ...kept } = notifications.value
     const notificationSettings = { ...kept, targets: kept.targets.map(exportedTarget) }
     const at = now()
