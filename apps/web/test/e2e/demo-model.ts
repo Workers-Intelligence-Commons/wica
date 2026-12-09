@@ -1,7 +1,8 @@
 // A model for trying the interface in a browser without a provider: it streams its answers word by
 // word, asks a question when the person's message says "ask", calls a tool that needs the person's
-// approval when it says "tool", and calls a tool whose server asks the person to fill a form (MCP
-// elicitation) when it says "form".
+// approval when it says "tool", calls a tool whose server asks the person to fill a form (MCP
+// elicitation) when it says "form", and writes a reply in Markdown a few letters at a time when it
+// says "markdown".
 
 import {
   type AssistantPart,
@@ -74,6 +75,22 @@ export const demoTools: ToolsPort = toolsFromPromise({
   },
 })
 
+/** A reply with every piece of Markdown the interface draws. */
+export const MARKDOWN_REPLY = [
+  '# A short guide',
+  'Here is **bold**, *italic*, ~~struck~~, `inline code` and a [link](https://example.org).',
+  '## A list',
+  '- first point\n- second point with $a^2 + b^2 = c^2$\n- [x] a task done\n- [ ] a task to do',
+  '1. one\n2. two',
+  '## A table',
+  '| Fruit | Colour | Count |\n| :-- | :-- | --: |\n| Apple | Red | 3 |\n| Banana | Yellow | 12 |',
+  '## Code',
+  '```ts\n// Adds two numbers.\nexport function add(a: number, b: number): number {\n  return a + b\n}\n```',
+  '> A quote, with a formula: $e^{i\\pi} + 1 = 0$.',
+  '$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$',
+  'That is all.',
+].join('\n\n')
+
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve, reject) => {
     const timer = setTimeout(resolve, ms)
@@ -112,6 +129,7 @@ function respond(request: ModelRequest): AssistantPart[] {
       { type: 'text', text: 'I will book a room.' },
       { type: 'tool_call', callId, tool: bookRoomTool.name, input: {} },
     ]
+  if (/\bmarkdown\b/iu.test(words)) return [{ type: 'text', text: MARKDOWN_REPLY }]
   if (/\btool\b/iu.test(words))
     return [
       { type: 'text', text: 'I will write it down.' },
@@ -133,7 +151,12 @@ export function demoModel(delayMs = 60): ModelPort {
       const parts = respond(request)
       for (const part of parts) {
         if (part.type !== 'text') continue
-        for (const word of part.text.split(/(?<=\s)/u)) {
+        // A reply in Markdown arrives a few letters at a time, as a model's tokens do.
+        const pieces =
+          part.text === MARKDOWN_REPLY
+            ? (part.text.match(/[\s\S]{1,3}/gu) ?? [])
+            : part.text.split(/(?<=\s)/u)
+        for (const word of pieces) {
           await sleep(delayMs, signal)
           yield { type: 'text_delta', text: word }
         }
