@@ -38,4 +38,4 @@ Dark glasses, the pork-pie hat with a red band, the closed smile and the lean of
 
 ## License
 
-The crab is not licensed: all rights reserved, like the monograms of the design system. The package declares `LicenseRef-WIC-Logos`, and the repository's `NOTICE` says so.
+The crab's drawing is not licensed: its shapes and parts, in `src/body.ts` and `src/parts.ts`, are all rights reserved, like the monograms of the design system. The code that draws them, the `Crab` component, `crab()`, the geometry helpers and the tests, is `AGPL-3.0-or-later`, as the design system's `Mark` component is. The package declares `AGPL-3.0-or-later AND LicenseRef-WIC-Logos`, and the repository's `NOTICE` says so.

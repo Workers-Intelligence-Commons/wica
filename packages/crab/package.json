@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Wica crab: the mascot every Wicamarade shares, drawn from its id in the inks of the current theme.",
-  "license": "LicenseRef-WIC-Logos",
+  "license": "AGPL-3.0-or-later AND LicenseRef-WIC-Logos",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
