@@ -1,0 +1,24 @@
+{
+  "name": "@workers-intelligence-commons/wica-crab",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Wica crab: the mascot every Wicamarade shares, drawn from its id in the inks of the current theme.",
+  "license": "LicenseRef-WIC-Logos",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "peerDependencies": {
+    "react": "^19"
+  }
+}

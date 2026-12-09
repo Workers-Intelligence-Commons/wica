@@ -1,0 +1,41 @@
+# Crab
+
+The Wica crab, cut from paper in the inks of the current theme, so it reverses by itself on dark grounds like the Mark. Every Wica agent is the same base crab wearing small parts drawn from its id; the house crab is Wica itself.
+
+## Use
+
+- `<Crab seed={agent.id} size={32} />` draws an agent's crab. `size` is the height in pixels; at 40 and under the crab takes its avatar cut, with thicker scraps and no scissor jitter, so it reads at 24.
+- `<Crab house size={200} />` draws Wica. Its seed is ignored.
+- `<Crab house pose="card" size={420} />` draws Wica holding up a blank card above its head, for the words it cannot say. Set the text over the card's box, which `drawCrab()` returns as `card` in viewBox units and `crab()` writes in the `data-card` attribute. The card stays at tilt-1 so its text is never turned further.
+- Without `label` the crab is hidden from screen readers, for when the agent's name is written beside it; give a label when the crab stands alone.
+- `crab(seed, options)` returns the same drawing as an SVG string, filled with the tokens' CSS variables. Its third argument, `resolve`, fills with fixed colours instead, for a file that must stand alone.
+- `partsFor(id)` returns the parts an id draws, without drawing.
+
+A page loads `tokens.css` before drawing a crab, as for every component.
+
+`Crab` draws page elements, `svg` and `polygon`, like the design system's `Mark`, so it draws in the web build of the interface only. The iOS and Android builds will need it drawn another way.
+
+When still, the crab's claws rest on the ground beside its shell, tips down, so the whole outline reads as one calm shape.
+
+## Parts
+
+The application draws the parts, never the agent, and the same id always gives the same crab. Every agent wears a hat, so none is the bare base crab.
+
+- Palette, 4: which ink goes on the shell, the claws and the legs. The shell is red or ochre, never ink. The ring takes the other of red and ochre.
+- Hat, 6: beret, cap, hard hat, antennae, propeller, top hat; in one of the two inks that differ from the shell, tilted by one of five angles.
+- Decoration, 8: none, bow tie, scarf, stripes, spots, flower, note, spark. Marks on the shell follow the rules for marks on a fill.
+- Gaze, 3: left, ahead, right.
+
+Changing `partsFor` or the order of any list changes the crab of every existing agent. The tests pin the parts of known ids for that reason.
+
+## Kept for Wica
+
+Dark glasses, the pork-pie hat with a red band, the closed smile and the lean of tilt-3 belong to the house crab and are never drawn for an agent. Agents' eyes have no rim, so they never look like glasses. Agents have an open mouth: they talk; Wica is mute and content.
+
+## Scraps
+
+`drawCrab()` returns the crab as scraps: polygons, each filled with one token. Some carry a `part` name (`eye`, `pupil`, `lens`, `mouth`, `card`) for an animation to find, such as a blink.
+
+## License
+
+The crab is not licensed: all rights reserved, like the monograms of the design system. The package declares `LicenseRef-WIC-Logos`, and the repository's `NOTICE` says so.

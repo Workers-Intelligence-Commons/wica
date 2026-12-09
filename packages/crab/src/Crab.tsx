@@ -1,0 +1,26 @@
+import { drawCrab, pointsAttr, type CrabOptions } from './crab.ts'
+
+export interface CrabProps extends CrabOptions {
+  // The agent's id. Ignored for the house crab.
+  seed?: string
+}
+
+// The Wica crab, drawn in the inks of the current theme, like the Mark.
+export function Crab({ seed = '', size = 32, label, ...options }: CrabProps) {
+  const d = drawCrab(seed, { ...options, size })
+  const access = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true }
+  return (
+    <svg
+      className="wica-crab"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox={d.viewBox}
+      width={d.width}
+      height={d.height}
+      {...access}
+    >
+      {d.scraps.map((s, i) => (
+        <polygon key={i} fill={`var(--${s.token})`} points={pointsAttr(s.points)} />
+      ))}
+    </svg>
+  )
+}

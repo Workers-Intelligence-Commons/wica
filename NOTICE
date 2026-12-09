@@ -1,0 +1,13 @@
+Wica notice
+
+This repository holds Wica, the server, the interface and the clients of
+Workers' Intelligence Commons.
+
+
+Licenses
+
+- Everything not listed below: AGPL-3.0-or-later, see LICENSE.
+- The Wica crab in packages/crab, its drawings and every build that
+  contains them: not licensed, all rights reserved, like the WPT, WIC and
+  Wica monograms of the design system (see vendor/wic-design-system/NOTICE).
+  Its package declares the license LicenseRef-WIC-Logos.
