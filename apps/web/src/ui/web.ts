@@ -22,6 +22,7 @@ type WebRole =
   | 'deletion'
   | 'blockquote'
   | 'label'
+  | 'search'
 
 type WebProps = {
   readonly role?: WebRole

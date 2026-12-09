@@ -1,8 +1,9 @@
 // The frame of every page, from the outside in (the wica-interface skill, "Global things on the
 // outermost layer"): the rail, then the sidebar of the organization's rooms when the person is in a
-// room, then the place itself. On a phone the rail is the top bar and the place takes the screen;
-// the list of rooms opens over it from a button of the top bar, or from the Menu button of a guest,
-// who has no rail.
+// room, then the place itself. On a phone, Wica is one place at a time, like a messaging app: the
+// rail is the top bar over the hall, which is the list of rooms, over Settings and the trash; a
+// room takes the whole screen, and its wall leads back to the hall. A guest, who has no rail,
+// opens their list from the Menu button.
 
 import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useState } from 'react'
@@ -10,6 +11,7 @@ import { Link } from '../Link.tsx'
 import { pathOf, type Route } from '../navigation.ts'
 import { ToastSlot } from '../notices.tsx'
 import { WicaMark } from '../ui/kit.tsx'
+import type { Layout } from '../ui/layout.ts'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebView } from '../ui/web.ts'
 
@@ -22,17 +24,21 @@ export const isRoom = (route: Route) =>
 
 /**
  * Whether the list of rooms shows beside the page on a tablet or a desktop: in the hall and in
- * every room of a Wicamarade or a quick question, not in Settings or the trash. On a phone it
- * opens from the top bar on every page.
+ * every room of a Wicamarade or a quick question, not in Settings or the trash. On a phone the
+ * hall is the list.
  */
 export const withRooms = (route: Route) =>
   route.page === 'home' || route.page === 'agent' || route.page === 'conversation'
 
+/** Whether the page takes the whole screen without the rail: a conversation's room, on a phone. */
+export const fullScreen = (route: Route, layout: Layout) =>
+  layout === 'phone' && (route.page === 'agent' || route.page === 'conversation')
+
 export function Shell(props: {
   readonly route: Route
-  /** The rail, given the way to open the list of rooms on a phone; absent for a guest. */
-  readonly rail?: (openRooms: (() => void) | null) => ReactNode
-  /** The list of rooms: beside the page on a tablet or a desktop, over it on a phone. */
+  /** The rail; absent for a guest. */
+  readonly rail?: ReactNode
+  /** The list of rooms: beside the page on a tablet or a desktop; on a phone, a guest's menu. */
   readonly sidebar: ReactNode
   /** Whether the list shows beside this page on a tablet or a desktop; it does by default. */
   readonly beside?: boolean
@@ -45,16 +51,19 @@ export function Shell(props: {
   useEffect(() => setOpen(false), [at])
   const phone = layout === 'phone'
   const listed = props.sidebar !== null && props.sidebar !== undefined
-  const rail = props.rail ? props.rail(phone && listed ? () => setOpen(true) : null) : null
+  const full = fullScreen(props.route, layout)
+  const rail = props.rail === undefined || full ? null : props.rail
   const side = listed && !phone && props.beside !== false
+  // A guest's list opens over the page on a phone; a person's is the hall.
+  const menu = phone && listed && props.rail === undefined
   return (
     <WebView
       style={classes(
-        `wica-app wica-app-${layout}${rail === null ? ' wica-app-norail' : ''}${side ? ' wica-app-side' : ''}`,
+        `wica-app wica-app-${layout}${rail === null ? ' wica-app-norail' : ''}${side ? ' wica-app-side' : ''}${full && !menu ? ' wica-app-full' : ''}`,
       )}
     >
       {rail}
-      {rail === null && phone ? (
+      {menu ? (
         <WebView role="banner" style={classes('wica-strip')}>
           <Button variant="quiet" onClick={() => setOpen(true)}>
             Menu
@@ -73,13 +82,8 @@ export function Shell(props: {
         )}
         {props.children}
       </WebView>
-      {phone && listed ? (
-        <Dialog
-          placement="side"
-          title={rail === null ? 'Menu' : 'Your rooms'}
-          open={open}
-          onClose={() => setOpen(false)}
-        >
+      {menu ? (
+        <Dialog placement="side" title="Menu" open={open} onClose={() => setOpen(false)}>
           {props.sidebar}
         </Dialog>
       ) : null}

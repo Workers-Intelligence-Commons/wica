@@ -1,0 +1,166 @@
+// A room's wall, with its search and the tools dropped on it, and Wica on a phone: a room alone on
+// the screen, the hall as the list of rooms. React Native for Web stands in for React Native, as
+// Expo's web export does.
+
+import { plugin } from 'bun'
+import { describe, expect, test } from 'bun:test'
+import { ICONS } from '@workers-intelligence-commons/icons'
+import { renderToStaticMarkup } from 'react-dom/server'
+
+plugin({
+  name: 'react-native for the web',
+  setup(build) {
+    const web = Bun.resolveSync('react-native-web', import.meta.dir)
+    build.onLoad({ filter: /\/node_modules\/react-native\/index\.js$/u }, () => ({
+      contents: `export * from ${JSON.stringify(web)}`,
+      loader: 'js',
+    }))
+  },
+})
+
+const { Room } = await import('../src/rooms/Room.tsx')
+const { fullScreen, Shell } = await import('../src/screens/Shell.tsx')
+const { waitingElsewhere } = await import('../src/rooms/watch.tsx')
+const { rowLine, WicamaradeRow } = await import('../src/shell/RoomList.tsx')
+const { Text } = await import('react-native')
+
+const html = renderToStaticMarkup
+
+const views = [
+  { id: 'did', icon: 'list-checks', label: 'What Papers did', render: () => 'steps' },
+] as const
+
+describe("a room's wall", () => {
+  test('has the search of the room, which opens on demand', () => {
+    const out = html(
+      <Room title="Papers" crab="agt_3c6ef362" views={views}>
+        <Text>the talk</Text>
+      </Room>,
+    )
+    expect(out).toContain('aria-label="Find in this conversation (Ctrl+F)"')
+    expect(out).toContain('data-find=""')
+    expect(out).toContain(`<path d="${ICONS['magnifying-glass']}">`)
+    expect(out).not.toContain('role="search"')
+  })
+
+  test("takes a tool dropped on it, for the room's Wicamarade", () => {
+    const out = html(
+      <Room
+        title="Papers"
+        crab="agt_3c6ef362"
+        views={views}
+        receiver={{ id: 'a1', name: 'Papers' }}
+      >
+        <Text>the talk</Text>
+      </Room>,
+    )
+    const wall = /<[^>]*role="banner"[^>]*>/u.exec(out)?.[0] ?? ''
+    expect(wall).toContain('data-gift-to="a1"')
+    expect(wall).toContain('data-gift-name="Papers"')
+  })
+
+  test('has no search before its conversation exists, and takes no tool without a Wicamarade', () => {
+    const out = html(
+      <Room title="New quick question" crab={null} views={[]} find={false}>
+        <Text>the talk</Text>
+      </Room>,
+    )
+    expect(out).not.toContain('Find in this conversation')
+    expect(out).not.toContain('data-gift-to')
+  })
+
+  test('shows what it is given under the wall and over the conversation, such as the tray of tools', () => {
+    const out = html(
+      <Room title="Papers" crab="agt_3c6ef362" views={views} under={<Text>the tray</Text>}>
+        <Text>the talk</Text>
+      </Room>,
+    )
+    expect(out.indexOf('the tray')).toBeGreaterThan(out.indexOf('role="banner"'))
+    expect(out.indexOf('the tray')).toBeLessThan(out.indexOf('the talk'))
+  })
+})
+
+describe('Wica on a phone', () => {
+  // oxlint-disable-next-line unicorn/consistent-function-scoping
+  const page = (route: Parameters<typeof fullScreen>[0]) =>
+    html(
+      <Shell route={route} rail={<Text>the rail</Text>} sidebar={<Text>the rooms</Text>}>
+        <Text>the place</Text>
+      </Shell>,
+    )
+
+  test('gives a room the whole screen, without the rail', () => {
+    expect(fullScreen({ page: 'agent', agentId: 'a' }, 'phone')).toBe(true)
+    expect(fullScreen({ page: 'conversation', conversationId: 'c' }, 'phone')).toBe(true)
+    expect(fullScreen({ page: 'agent', agentId: 'a' }, 'tablet')).toBe(false)
+    expect(fullScreen({ page: 'home' }, 'phone')).toBe(false)
+    expect(
+      fullScreen({ page: 'settings', place: { group: 'you', section: 'profile' } }, 'phone'),
+    ).toBe(false)
+  })
+
+  // A page drawn outside a browser has no width, so it is drawn as on a phone.
+  test('draws a room alone, and the hall under the top bar with no list over it', () => {
+    const room = page({ page: 'agent', agentId: 'a' })
+    expect(room).not.toContain('the rail')
+    expect(room).toContain('wica-app-full')
+    const hall = page({ page: 'home' })
+    expect(hall).toContain('the rail')
+    expect(hall).not.toContain('the rooms')
+    expect(hall).not.toContain('>Menu<')
+  })
+
+  test('counts on the way back to the hall what waits in the other rooms only', () => {
+    // oxlint-disable-next-line unicorn/consistent-function-scoping
+    const state = (requests: number, unread: number) => ({
+      presence: 'idle' as const,
+      doing: null,
+      unread,
+      requests: Array.from({ length: requests }, () => ({}) as never),
+      lastReply: null,
+    })
+    const states = new Map([
+      ['here', state(1, 0)],
+      ['there', state(2, 3)],
+      ['calm', state(0, 0)],
+    ])
+    expect(waitingElsewhere(states, 'here')).toBe(3)
+    expect(waitingElsewhere(states, null)).toBe(4)
+  })
+})
+
+describe('a row of the list of rooms', () => {
+  const state = {
+    presence: 'idle' as const,
+    doing: null,
+    unread: 0,
+    requests: [],
+    lastReply: { key: 'r', text: 'Three receipts\n\nfrom the garden centre.' },
+  }
+
+  test('says, in the hall of a phone, the start of the newest reply on one line', () => {
+    expect(rowLine(state, 'idle', true)).toBe('Three receipts from the garden centre.')
+    expect(rowLine(state, 'idle', false)).toBe('')
+  })
+
+  test('says first what the Wicamarade does, or that it waits or is stopped', () => {
+    expect(rowLine({ ...state, doing: 'Searching your notes…' }, 'working', true)).toBe(
+      'Searching your notes…',
+    )
+    expect(rowLine(state, 'waiting', true)).toBe('Waits for you')
+    expect(rowLine(state, 'stopped', true)).toBe('Stopped')
+  })
+
+  test("takes a tool dropped on it, for the row's Wicamarade, and carries its ink", () => {
+    const out = html(
+      <WicamaradeRow
+        agent={{ id: 'agt_3c6ef362', name: 'Rosa', stopped: false }}
+        current={false}
+        depth={0}
+      />,
+    )
+    expect(out).toContain('data-gift-to="agt_3c6ef362"')
+    expect(out).toContain('data-gift-name="Rosa"')
+    expect(out).toMatch(/wica-row-(red|ochre)/u)
+  })
+})

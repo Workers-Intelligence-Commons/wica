@@ -1,7 +1,8 @@
 // The rail (the wica-interface skill, "Global things on the outermost layer"): everything that
 // acts on everything, or on the person. Home with the count of what waits, the organizations, the
 // search across every room, the month's cost, Settings, and the person's menu. On a phone it is
-// the top bar, where the organizations fold into one button.
+// the top bar over the hall, which is the list of rooms, where the organizations fold into one
+// button.
 
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { Popover } from '../ui/Popover.tsx'
@@ -56,8 +57,6 @@ export function Rail(props: {
   readonly onOrganization: (id: string | null) => void
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
-  /** On a phone, opens the list of the organization's rooms; `null` elsewhere. */
-  readonly onRooms?: (() => void) | null
 }) {
   const waiting = waitingCount(useRoomStates())
   const cost = useMonthCost(props.organizationId)
@@ -78,9 +77,6 @@ export function Rail(props: {
       aria-label="Everywhere"
       style={classes('wica-rail')}
     >
-      {props.onRooms ? (
-        <IconButton icon="list" tip="down" label="Your rooms" onPress={props.onRooms} />
-      ) : null}
       <WebView style={classes('wica-rail-home')}>
         <IconLink
           icon="house"

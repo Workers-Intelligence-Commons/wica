@@ -23,12 +23,12 @@ import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Room } from '../rooms/Room.tsx'
+import { RoomTray } from '../rooms/Tools.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Empty, Failure, Page, PageBody, TopBar } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { space } from '../ui/theme.ts'
 import { NewAgent } from './NewAgent.tsx'
-import { AgentConnectorsButton } from './AgentConnectors.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
 
@@ -77,6 +77,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
   const stopped = agent?.stopped ?? info.stopped
   const setStopped = (value: boolean) => update.run(info.id, { stopped: value })
   const name = agent?.name ?? info.title
+  const [tools, setTools] = useState(false)
   useEffect(() => {
     if (update.failure) notice({ text: describe(update.failure), warn: true })
   }, [update.failure, notice])
@@ -84,6 +85,9 @@ function WithAgent(props: { readonly info: ConversationView }) {
     <Room
       title={name}
       crab={info.id}
+      roomId={info.id}
+      receiver={{ id: info.id, name }}
+      under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
       about={
         parent ? (
           <>
@@ -109,7 +113,13 @@ function WithAgent(props: { readonly info: ConversationView }) {
               return renamed.ok ? null : describe(renamed.failure)
             }}
           />
-          <AgentConnectorsButton agentId={info.id} />
+          <IconButton
+            icon="plug"
+            tip="down"
+            label={tools ? 'Close your tools' : `Give ${name} a tool`}
+            expanded={tools}
+            onPress={() => setTools(!tools)}
+          />
           <DeleteButton id={info.id} name={name} />
           {stopped ? null : (
             <IconButton
@@ -153,6 +163,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
     <Room
       title={title}
       crab={null}
+      roomId={info.id}
       views={
         guest
           ? []
@@ -234,7 +245,12 @@ export function NewConversation(props: { readonly organizationId?: string | null
   const choice = useChoice(value, { model: null, reasoning: null })
   const start = useStartConversation(organizationId)
   return (
-    <Room title={guest ? 'New conversation' : 'New quick question'} crab={null} views={[]}>
+    <Room
+      title={guest ? 'New conversation' : 'New quick question'}
+      crab={null}
+      views={[]}
+      find={false}
+    >
       <View style={styles.body}>
         <MessageList label="Conversation">
           <Empty>

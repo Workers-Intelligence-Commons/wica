@@ -65,6 +65,8 @@ export function IconButton(
     readonly controls?: string | undefined
     /** Marks the button that opens a room's back room, which gets the focus back when it closes. */
     readonly backRoom?: boolean
+    /** Marks the button that opens a room's search, which gets the focus back when it closes. */
+    readonly find?: boolean
   },
 ) {
   return (
@@ -75,6 +77,7 @@ export function IconButton(
       {...(props.selected === undefined ? {} : { 'aria-selected': props.selected })}
       {...(props.controls === undefined ? {} : { 'aria-controls': props.controls })}
       {...(props.backRoom ? { dataSet: { backRoom: '' } } : {})}
+      {...(props.find ? { dataSet: { find: '' } } : {})}
       disabled={props.disabled === true}
       aria-disabled={props.disabled === true}
       onPress={props.onPress}

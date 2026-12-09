@@ -2,18 +2,20 @@
 // of the organization the person is in. Its Wicamarades first, each with its crab, the dot of its
 // presence, what it does now and its unread replies, its Wichilds folded under it (ADR 0014); then
 // its quick questions (ADR 0023); and at the end, quietly, the ways to a new Wicamarade and to a
-// quick question.
+// quick question. A tool dropped on a Wicamarade's row goes to it, as on its door. On a phone the
+// list is the hall itself, and each row also says the start of the newest reply.
 
 import type { AgentRow, ConversationRow } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { useAgents, useConversations } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Pressable } from 'react-native'
 import { navigate, pathOf, type Route } from '../navigation.ts'
-import { Avatar } from '../rooms/Avatar.tsx'
+import { Avatar, inkOf } from '../rooms/Avatar.tsx'
 import { PRESENCE_WORDS } from '../rooms/presence.ts'
-import { useRoomState } from '../rooms/watch.tsx'
+import { giftPlace, type Receiver } from '../rooms/Tools.tsx'
+import { type RoomState, useRoomState } from '../rooms/watch.tsx'
 import { NewAgent } from '../screens/NewAgent.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -30,10 +32,15 @@ export function RoomRow(props: {
   readonly label?: string
   readonly depth?: number
   readonly quiet?: boolean
+  /** The Wicamarade a tool dropped on the row goes to. */
+  readonly receiver?: Receiver
+  /** The ink of the row's Wicamarade, which the hall of a phone shows on the row's edge. */
+  readonly ink?: 'red' | 'ochre'
 }) {
   const look = [
     'wica-row',
     'wic-focus',
+    props.ink ? `wica-row-${props.ink}` : '',
     props.current ? 'wica-row-current' : '',
     props.depth ? 'wica-row-sub' : '',
     props.quiet ? 'wica-row-quiet' : '',
@@ -44,6 +51,7 @@ export function RoomRow(props: {
       href={pathOf(props.to)}
       {...(props.label ? { 'aria-label': props.label } : {})}
       {...(props.current ? { 'aria-current': 'page' as const } : {})}
+      {...(props.receiver ? giftPlace(props.receiver) : {})}
       style={classes(look.filter(Boolean).join(' '))}
       onPress={(event) => {
         const click = event as unknown as {
@@ -62,18 +70,32 @@ export function RoomRow(props: {
   )
 }
 
+/**
+ * The line under a Wicamarade's name: what it does now, else whether it waits or is stopped; with
+ * `preview`, else the start of its newest reply.
+ */
+export function rowLine(
+  state: RoomState | undefined,
+  presence: RoomState['presence'],
+  preview: boolean,
+): string {
+  if (state?.doing) return state.doing
+  if (presence === 'waiting' || presence === 'stopped') return PRESENCE_WORDS[presence]
+  return preview && state?.lastReply ? state.lastReply.text.replaceAll(/\s+/gu, ' ').trim() : ''
+}
+
 /** A Wicamarade's row: its crab and presence, its name, what it does now, its unread replies. */
 export function WicamaradeRow(props: {
   readonly agent: Pick<AgentRow, 'id' | 'name' | 'stopped'>
   readonly current: boolean
   readonly depth: number
+  /** Whether the row says the start of the newest reply when nothing else happens. */
+  readonly preview?: boolean
 }) {
   const { agent } = props
   const state = useRoomState(agent.id)
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
-  const sub =
-    state?.doing ??
-    (presence === 'waiting' || presence === 'stopped' ? PRESENCE_WORDS[presence] : '')
+  const sub = rowLine(state, presence, props.preview === true)
   const unread = state?.unread ?? 0
   const words = [agent.name, sub, unread > 0 ? `${unread} unread` : ''].filter(Boolean)
   return (
@@ -82,6 +104,8 @@ export function WicamaradeRow(props: {
       current={props.current}
       depth={props.depth}
       label={words.join(', ')}
+      receiver={{ id: agent.id, name: agent.name }}
+      ink={inkOf(agent.id)}
     >
       <Avatar
         id={agent.id}
@@ -106,7 +130,14 @@ export function RoomList(props: {
   readonly route: Route
   readonly organizationId: string | null
   readonly organizationName: string
+  /** `hall`: the list is the hall of a phone, with the start of each newest reply. */
+  readonly look?: 'side' | 'hall'
+  /** Beside the list's heading, such as the button of the tray of tools. */
+  readonly tools?: ReactNode
+  /** Under the list's heading, such as the tray of tools. */
+  readonly under?: ReactNode
 }) {
+  const hall = props.look === 'hall'
   const { agents, children, isLoading } = useAgents()
   const { conversations } = useConversations()
   const [creating, setCreating] = useState(false)
@@ -132,7 +163,12 @@ export function RoomList(props: {
       const open = unfolded.has(agent.id) || holdsCurrent(agent.id)
       return [
         <WebView key={agent.id} role="listitem" style={classes('wica-row-wrap')}>
-          <WicamaradeRow agent={agent} current={agent.id === current} depth={depth} />
+          <WicamaradeRow
+            agent={agent}
+            current={agent.id === current}
+            depth={depth}
+            preview={hall}
+          />
           {under.length === 0 ? null : (
             <IconButton
               icon={open ? 'caret-down' : 'caret-right'}
@@ -162,11 +198,15 @@ export function RoomList(props: {
     <WebView
       role="navigation"
       aria-label={`Rooms of ${props.organizationName}`}
-      style={classes('wica-side')}
+      style={classes(hall ? 'wica-side wica-side-hall' : 'wica-side')}
     >
-      <WebText role="heading" aria-level={2} style={classes('wica-side-head')}>
-        {props.organizationName}
-      </WebText>
+      <WebView style={classes('wica-side-top')}>
+        <WebText role="heading" aria-level={2} style={classes('wica-side-head')}>
+          {hall ? `Rooms of ${props.organizationName}` : props.organizationName}
+        </WebText>
+        {props.tools}
+      </WebView>
+      {props.under}
       <WebView style={classes('wica-side-lists')}>
         {isLoading ? (
           <Skeleton lines={4} label="Loading your Wicamarades" />
