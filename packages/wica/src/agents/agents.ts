@@ -331,7 +331,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       agent,
       parentId: null,
       title: request.name,
-      instructions: request.instructions ?? '',
+      // Wica writes the instructions of the conversations it makes now (ADR 0035).
+      instructions: '',
       model: request.model ?? null,
       toolMode: request.toolMode ?? 'fixed',
       stopped: false,

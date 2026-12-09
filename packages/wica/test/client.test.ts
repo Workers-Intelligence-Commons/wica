@@ -7,6 +7,7 @@ import {
   createWicaClient,
   type WicaClient,
   type ItemRow,
+  type NewAgentBody,
 } from '@workers-intelligence-commons/wica-client'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 
@@ -209,6 +210,17 @@ describe('the client against a single-person instance', () => {
       ok: false,
       failure: { _tag: 'HasAgent' },
     })
+  })
+
+  test('refuses instructions from the person, because Wica writes them (ADR 0035)', async () => {
+    const refused = { ok: false, failure: { _tag: 'InvalidRequest' } } as const
+    const told = { name: 'Told', instructions: 'Answer in verse.' } as NewAgentBody
+    expect(await client.createAgent(told)).toEqual(refused)
+    const started = value(await client.startConversation('Poems'))
+    expect(await client.giveAgent(started.id, told)).toEqual(refused)
+    expect(value(await client.listAgents()).agents.map((a) => a.name)).not.toContain('Told')
+    const made = value(await client.createAgent({ name: 'Told' }))
+    expect(made.instructions).toBe('')
   })
 
   test('a conversation started from its first message takes its title from it', async () => {

@@ -3,9 +3,17 @@
 
 import { plugin } from 'bun'
 import { describe, expect, test } from 'bun:test'
-import type { AgentRow, ModelsView } from '@workers-intelligence-commons/wica-client'
+import type { AgentRow, ModelsView, WicaClient } from '@workers-intelligence-commons/wica-client'
 import { ICONS } from '@workers-intelligence-commons/icons'
+import { dirname } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
+
+/** The React the design system's components find, and the app's, which they draw with in the build. */
+const components = dirname(
+  Bun.resolveSync('@workers-intelligence-commons/components', import.meta.dir),
+)
+const theirReact = dirname(Bun.resolveSync('react', components))
+const ourReact = dirname(Bun.resolveSync('react', import.meta.dir))
 
 plugin({
   name: 'react-native for the web',
@@ -13,6 +21,14 @@ plugin({
     const web = Bun.resolveSync('react-native-web', import.meta.dir)
     build.onLoad({ filter: /\/node_modules\/react-native\/index\.js$/u }, () => ({
       contents: `export * from ${JSON.stringify(web)}`,
+      loader: 'js',
+    }))
+    // React is a peer of the design system's components, so they use the app's React, and not the
+    // copy the design system installs for its own tests, whose hooks would find no renderer.
+    if (theirReact === ourReact) return
+    const escaped = theirReact.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&')
+    build.onLoad({ filter: new RegExp(`^${escaped}/.*\\.js$`, 'u') }, (args) => ({
+      contents: `export * from ${JSON.stringify(ourReact + args.path.slice(theirReact.length))}`,
       loader: 'js',
     }))
   },
@@ -29,6 +45,8 @@ const { LiveLine } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
 const { Text } = await import('react-native')
+const { NewAgent } = await import('../src/screens/NewAgent.tsx')
+const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
 
 const html = renderToStaticMarkup
 
@@ -267,5 +285,21 @@ describe('the hall', () => {
     expect(withRooms({ page: 'settings', place: { group: 'you', section: 'appearance' } })).toBe(
       false,
     )
+  })
+})
+
+describe('the New Wicamarade dialog', () => {
+  test('asks for a name and no instructions, because Wica writes them (ADR 0035)', () => {
+    // Nothing reads the client while the page is drawn on the server, so an empty one does.
+    const out = html(
+      <WicaProvider client={{} as WicaClient}>
+        <NewAgent open onClose={() => {}} onCreated={() => {}} />
+      </WicaProvider>,
+    )
+    expect(out).toContain('New Wicamarade')
+    expect(out).toContain('>Name<')
+    expect(out).toContain('You shape it by talking to it.')
+    expect(out).not.toMatch(/instructions/iu)
+    expect(out).not.toContain('<textarea')
   })
 })

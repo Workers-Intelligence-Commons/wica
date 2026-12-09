@@ -138,7 +138,7 @@ describe('the end of a turn', () => {
 })
 
 describe('what Wica puts in the conversation', () => {
-  test('the instructions of an agent given the conversation show, and wait for the next message', () => {
+  test('the note of an agent given the conversation shows, and waits for the next message', () => {
     const thread = item({
       kind: 'context',
       role: 'user',
@@ -147,13 +147,13 @@ describe('what Wica puts in the conversation', () => {
       parts: [
         {
           type: 'text',
-          text: 'This conversation is now the conversation of the agent Taxes. Its instructions:\n\nBe brief.',
+          text: 'This conversation goes on from the conversation "Taxes", which had no agent. What was said there follows.',
         },
       ],
     })
     const view = conversationView([thread], none)
     expect(view.entries).toMatchObject([
-      { type: 'wake', text: expect.stringContaining('the agent Taxes') },
+      { type: 'wake', text: expect.stringContaining('the conversation "Taxes"') },
     ])
     expect(view.working).toBe(false)
   })

@@ -55,7 +55,11 @@ export type Conversation = {
   readonly parentId: string | null
   /** The conversation's title, which is its agent's name when it has one. */
   readonly title: string
-  /** Written into the conversation when it opens, and kept from then on. */
+  /**
+   * The instructions the person wrote for an agent made before ADR 0035, or for a sub-agent its
+   * parent's; empty for the others. They follow Wica's own instructions in every journal of the
+   * conversation.
+   */
   readonly instructions: string
   /** The model the conversation calls, as Wica's model catalog names it; `null` for the default. */
   readonly model: string | null
@@ -547,7 +551,6 @@ export type SendOptions = {
 /** What a person asks of a new agent, or of the agent they give a conversation. */
 export type NewAgent = {
   readonly name: string
-  readonly instructions?: string
   readonly model?: string | null
   readonly organizationId?: string | null
   readonly toolMode?: ToolMode

@@ -46,6 +46,8 @@ export async function agentsFixture(options: {
   readonly authorization?: Authorization
   /** Wraps the store the agents use, for instance to make one operation fail. */
   readonly store?: (store: AgentStore) => AgentStore
+  /** Wica's own instructions, which open every conversation (ADR 0035). */
+  readonly instructions?: string
 }) {
   const { db, close } = await databases.sqlite()
   const store = sqliteAgentStore(db, sqliteSyncLog)
@@ -99,6 +101,7 @@ export async function agentsFixture(options: {
     newId: () => `id${++ids}`,
     newToken: () => `token${++ids}`,
     holder: 'test',
+    ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
       pending.add(tracked)

@@ -53,3 +53,4 @@ A new record starts from [template.md](template.md), whose sections show what ea
 | [0032](0032-every-service-behind-a-port.md)             | Everything outside the agent's logic sits behind a port, and the platform folder assembles the adapters               |
 | [0033](0033-cache-kept-unless-the-person-rewrites.md)   | Wica keeps what the model already received, unless the person rewrites the conversation in place                      |
 | [0034](0034-agent-names-unique-per-owner.md)            | Two agents of the same owner never share a name                                                                       |
+| [0035](0035-wica-writes-instructions-and-tools.md)      | Wica writes the instructions and tools of an agent, and the person shapes it by talking to it                         |

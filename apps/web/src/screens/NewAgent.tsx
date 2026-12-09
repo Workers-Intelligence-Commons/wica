@@ -1,5 +1,6 @@
 // Making an agent: from nothing, or from a conversation without agent, which its own conversation
-// goes on from (ADR 0023). The name is all an agent needs; its instructions can be written now or never.
+// goes on from (ADR 0023). The name is all the person writes, because Wica writes the agent's
+// instructions and the person shapes it by talking to it (ADR 0035).
 // Every Connector of the person comes ticked, and the person unticks those the agent does without
 // (ADR 0033).
 
@@ -9,13 +10,7 @@ import type {
   NewAgentBody,
 } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import {
-  Button,
-  Dialog,
-  Skeleton,
-  TextArea,
-  TextInput,
-} from '@workers-intelligence-commons/components'
+import { Button, Dialog, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 
 import { useState } from 'react'
 import { describe } from '../failures.ts'
@@ -37,7 +32,6 @@ export function NewAgent(props: {
 }) {
   const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
-  const [instructions, setInstructions] = useState('')
   const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -52,7 +46,6 @@ export function NewAgent(props: {
     const body: NewAgentBody = {
       name: name.trim(),
       connectors: [...chosen],
-      ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
       ...(organizationId === null ? {} : { organizationId }),
     }
     const made: ClientResult<AgentView> =
@@ -65,7 +58,6 @@ export function NewAgent(props: {
     setBusy(false)
     if (!result.ok) return setFailure(describe(result.failure))
     setName('')
-    setInstructions('')
     props.onCreated(result.value.id)
   }
 
@@ -87,18 +79,12 @@ export function NewAgent(props: {
         )}
         <TextInput
           label="Name"
-          hint="Who it is for you, such as Paperwork or Garden."
+          hint="Who it is for you, such as Paperwork or Garden. You shape it by talking to it."
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={200}
           required
           {...submitOnEnter(() => void create())}
-        />
-        <TextArea
-          label="Instructions"
-          hint="What it does and how. You can leave this empty."
-          value={instructions}
-          onChange={(e) => setInstructions(e.target.value)}
         />
         <WorksFor
           value={organizationId}

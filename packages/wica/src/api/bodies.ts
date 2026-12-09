@@ -58,8 +58,9 @@ const nullableText = (value: unknown) => value === null || isName(value)
 
 export function readNewAgent(body: unknown): NewAgentBody | null {
   if (!isRecord(body) || !isName(body.name)) return null
+  // Wica writes an agent's instructions, so a person no longer gives them (ADR 0035).
+  if ('instructions' in body) return null
   if (
-    !optional(body, 'instructions', (v) => isText(v)) ||
     !optional(body, 'model', nullableText) ||
     !optional(body, 'organizationId', nullableText) ||
     !optional(body, 'toolMode', isToolMode) ||
@@ -68,7 +69,6 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     return null
   return {
     name: body.name.trim(),
-    ...(body.instructions === undefined ? {} : { instructions: body.instructions as string }),
     ...(body.model === undefined ? {} : { model: body.model as string | null }),
     ...(body.organizationId === undefined
       ? {}

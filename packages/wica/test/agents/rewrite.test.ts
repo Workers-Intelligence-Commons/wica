@@ -41,10 +41,11 @@ const notes = (items: readonly Item[], note: string) =>
 
 /** A conversation of two exchanges with an agent that answers what it was told. */
 async function twoExchanges() {
-  const fx = await agentsFixture({ script: (request) => reply(`about: ${lastText(request)}`) })
-  const agent = value(
-    await fx.agents.create('ada', { name: 'Paperwork', instructions: 'Keep the papers.' }),
-  )
+  const fx = await agentsFixture({
+    script: (request) => reply(`about: ${lastText(request)}`),
+    instructions: 'Keep the papers.',
+  })
+  const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
   value(await fx.agents.send('ada', agent.id, say('first')))
   await fx.settle()
   value(await fx.agents.send('ada', agent.id, say('second')))
@@ -75,14 +76,14 @@ describe('editing an earlier message', () => {
       'person: second, edited',
       'assistant: about: second, edited',
     ])
-    // The new journal opens again with the agent's instructions and tools, and the earlier one
+    // The new journal opens again with Wica's instructions and the agent's tools, and the earlier one
     // stays stored as it was.
     expect(current[0]?.kind).toBe('opened')
     expect(notes(current, 'opening')).toHaveLength(1)
     expect(notes(current, 'ran')).toEqual([])
     expect(await fx.journalItems(agent.id)).toEqual(original)
     expect(await fx.journalItems(`${agent.id}~1`)).toEqual(current)
-    // The model still runs as the agent, with its instructions.
+    // The model still runs as the agent, with Wica's instructions.
     const last = fx.model.requests.at(-1)
     expect(last?.conversationId).toBe(agent.id)
     expect(last?.instructions).toContain('Keep the papers.')
@@ -92,6 +93,50 @@ describe('editing an earlier message', () => {
     expect(index.entries.map((e) => [e.key, (e.value as { journal: string }).journal])).toEqual([
       [`agent:${agent.id}`, `${agent.id}~1`],
     ])
+    await fx.close()
+  })
+
+  test('keeps the instructions a person wrote for an agent made before Wica wrote them all', async () => {
+    const fx = await agentsFixture({
+      script: (request) => reply(`about: ${lastText(request)}`),
+      instructions: 'You are a Wicamarade.',
+    })
+    // ADR 0035: an agent made before it holds the instructions its person wrote.
+    const agent = value(
+      await fx.store.createConversation({
+        id: 'older',
+        owner: 'ada',
+        organizationId: null,
+        agent: 'agent',
+        parentId: null,
+        title: 'Older',
+        instructions: 'Answer in verse.',
+        model: null,
+        toolMode: 'fixed',
+        stopped: false,
+        webhookToken: null,
+        rewrites: 0,
+        connectors: [],
+        toolsChanged: false,
+        createdAt: fx.clock.now,
+        deletedAt: null,
+      }),
+    )
+    value(await fx.agents.send('ada', agent.id, say('first')))
+    await fx.settle()
+    const first = (await fx.items(agent.id)).find((i) => i.kind === 'message')
+    value(
+      await fx.agents.rewrite('ada', agent.id, {
+        itemId: first?.id ?? '',
+        parts: say('first, edited'),
+        actionId: 'edit-0002',
+      }),
+    )
+    await fx.settle()
+    const opened = (await fx.items(agent.id))[0]
+    if (opened?.kind !== 'opened') throw new Error('not opened')
+    expect(opened.instructions).toBe('You are a Wicamarade.\n\nAnswer in verse.')
+    expect(fx.model.requests.at(-1)?.instructions).toContain('Answer in verse.')
     await fx.close()
   })
 

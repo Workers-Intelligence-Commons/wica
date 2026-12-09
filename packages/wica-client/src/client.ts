@@ -481,7 +481,8 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('PATCH', apiPaths.conversation(conversationId), body),
     /**
      * Gives a conversation without agent an agent: Wica creates the agent, whose conversation opens
-     * with its instructions and tools, then holds this conversation's. This conversation stays.
+     * with the instructions and tools Wica gives it (ADR 0035), then holds this conversation's. This
+     * conversation stays.
      */
     giveAgent: (conversationId: string, body: NewAgentBody) =>
       call<AgentView>('PUT', apiPaths.conversationAgent(conversationId), body),
