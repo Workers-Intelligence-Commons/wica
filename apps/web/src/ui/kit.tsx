@@ -282,10 +282,7 @@ export const styles = StyleSheet.create({
   disabled: { color: color.inkMuted },
 })
 
-/**
- * Wica's mark. Until Wica has a mark of its own, it shows the design system's `wic` mark, the
- * commons' own, instead of the `hub` mark from before Wica was the only name (ADR 0025).
- */
+/** Wica's mark, drawn by the design system's `Mark` component. */
 export function WicaMark(props: { readonly height: number }) {
-  return <Mark name="wic" height={props.height} label="Wica" />
+  return <Mark name="wica" height={props.height} label="Wica" />
 }
