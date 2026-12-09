@@ -15,7 +15,6 @@
     },
     "apps/cli": {
       "name": "@workers-intelligence-commons/wica-cli",
-      "version": "0.0.0",
       "bin": {
         "wica": "src/main.ts",
       },
@@ -80,7 +79,6 @@
         "@workers-intelligence-commons/tokens": "workspace:*",
         "@workers-intelligence-commons/wica-client": "workspace:*",
         "@workers-intelligence-commons/wica-crab": "workspace:*",
-        "@workers-intelligence-commons/wica-guest-chat": "workspace:*",
         "@workers-intelligence-commons/wica-react": "workspace:*",
         "expo": "58.1.1",
         "react": "19.3.0",
@@ -130,16 +128,6 @@
       },
       "peerDependencies": {
         "react": "^19",
-      },
-    },
-    "packages/guest-chat": {
-      "name": "@workers-intelligence-commons/wica-guest-chat",
-      "version": "0.0.0",
-      "dependencies": {
-        "@workers-intelligence-commons/wica-client": "workspace:*",
-      },
-      "devDependencies": {
-        "@types/bun": "1.4.5",
       },
     },
     "packages/json-files": {
@@ -1189,8 +1177,6 @@
     "@workers-intelligence-commons/wica-compose": ["@workers-intelligence-commons/wica-compose@workspace:apps/compose"],
 
     "@workers-intelligence-commons/wica-crab": ["@workers-intelligence-commons/wica-crab@workspace:packages/crab"],
-
-    "@workers-intelligence-commons/wica-guest-chat": ["@workers-intelligence-commons/wica-guest-chat@workspace:packages/guest-chat"],
 
     "@workers-intelligence-commons/wica-json-files": ["@workers-intelligence-commons/wica-json-files@workspace:packages/json-files"],
 

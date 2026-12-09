@@ -16,10 +16,7 @@ import {
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
-import {
-  decidePermission,
-  type PermissionRule,
-} from '@workers-intelligence-commons/harness/permissions'
+import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import {
   LINEAGE_META,
@@ -29,7 +26,15 @@ import {
 } from '@workers-intelligence-commons/lineage'
 import { ASK_USER_TOOL, askUserTools } from '@workers-intelligence-commons/question-tools'
 import { Effect } from 'effect'
-import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
+import {
+  type Action,
+  asAgent,
+  type Authorization,
+  cascade,
+  type Resource,
+  type RuleStore,
+} from '../authz/port.ts'
+import { ownerKey } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
 import type { Notifier } from './notifier.ts'
@@ -55,8 +60,13 @@ export type AssembleDeps = {
    */
   readonly skills?: (agent: Conversation) => Promise<AgentSkills>
   readonly lineage: LineagePort
-  /** Rules of Wica, applied before the person's own. */
+  /** Rules of Wica, the widest level of the cascade. */
   readonly wicaRules: readonly PermissionRule[]
+  /**
+   * The rules of the instance and of each organization (ADR 0040); absent, those levels have
+   * none.
+   */
+  readonly rules?: Pick<RuleStore, 'rules'>
   /** Instructions of Wica, before the agent's own. */
   readonly instructions?: string
   /** How long a call waits for a permission or an awaited outcome before it fails. */
@@ -123,30 +133,35 @@ const DEFAULT_RULES: readonly PermissionRule[] = [
   { name: 'load-skill', tool: LOAD_SKILL_TOOL, answer: 'allow' },
 ]
 
-/** Answers by Wica's rules, then the person's, then the defaults; otherwise the person decides. */
+/**
+ * Answers by the cascade of rules (ADR 0040): Wica's, the instance's, the organization the
+ * conversation spends for, the person's, then the agent's own. Each level can only be stricter;
+ * when none answers, the defaults do; otherwise the person decides.
+ */
 export function rulesOf(
-  deps: Pick<AssembleDeps, 'store' | 'wicaRules'>,
-  agent: Pick<Conversation, 'owner'>,
+  deps: Pick<AssembleDeps, 'store' | 'wicaRules' | 'rules'>,
+  agent: Pick<Conversation, 'owner' | 'organizationId' | 'rules'>,
 ): PermissionsPort {
+  const levels = async () => {
+    const none = { ok: true, value: [] } as const
+    const [instance, organization, personal] = await Promise.all([
+      deps.rules ? deps.rules.rules(ownerKey({ kind: 'instance' })) : none,
+      deps.rules && agent.organizationId !== null
+        ? deps.rules.rules(ownerKey({ kind: 'organization', organizationId: agent.organizationId }))
+        : none,
+      deps.store.permissionRules(agent.owner),
+    ])
+    if (!instance.ok || !organization.ok || !personal.ok) return null
+    return [deps.wicaRules, instance.value, organization.value, personal.value, agent.rules]
+  }
   return {
     check: (request) =>
-      Effect.flatMap(
-        Effect.promise(() => deps.store.permissionRules(agent.owner)),
-        (personal) =>
-          personal.ok
-            ? Effect.succeed(
-                decidePermission(
-                  {
-                    rules: [...deps.wicaRules, ...personal.value, ...DEFAULT_RULES],
-                    otherwise: { answer: 'pending' },
-                    decidedBy: 'wica',
-                  },
-                  request,
-                ),
-              )
-            : Effect.fail(
-                new PermissionsFailed({ message: "the person's rules could not be read" }),
-              ),
+      Effect.flatMap(Effect.promise(levels), (read) =>
+        read === null
+          ? Effect.fail(new PermissionsFailed({ message: 'the rules could not be read' }))
+          : Effect.succeed(
+              cascade(read, request, DEFAULT_RULES, { answer: 'pending', decidedBy: 'wica' }),
+            ),
       ),
   }
 }

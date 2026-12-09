@@ -7,7 +7,7 @@
   "main": "index.ts",
   "scripts": {
     "start": "expo start --web",
-    "build": "expo export --platform web && bun scripts/copy-fonts.ts && bun scripts/copy-logos.ts && bun scripts/build-embed.ts",
+    "build": "expo export --platform web && bun scripts/copy-fonts.ts && bun scripts/copy-logos.ts",
     "demo": "bun test/e2e/wica.ts",
     "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
@@ -23,7 +23,6 @@
     "@workers-intelligence-commons/tokens": "workspace:*",
     "@workers-intelligence-commons/wica-client": "workspace:*",
     "@workers-intelligence-commons/wica-crab": "workspace:*",
-    "@workers-intelligence-commons/wica-guest-chat": "workspace:*",
     "@workers-intelligence-commons/wica-react": "workspace:*",
     "expo": "58.1.1",
     "react": "19.3.0",

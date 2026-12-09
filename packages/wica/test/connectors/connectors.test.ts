@@ -508,8 +508,8 @@ test('a Connector with a key sends it to its server only, and the key never come
   // Signing out forgets the key; the Connector waits for a new one.
   const out = await ada('DELETE', `${account}/credential`)
   expect([out.status, accountsOf(out.body)[0]?.['status']]).toEqual([200, 'sign-in'])
-  expect((await t.ports.secrets.list({ kind: 'person', id: 'ada' })).ok).toBe(true)
-  const left = await t.ports.secrets.list({ kind: 'person', id: 'ada' })
+  expect((await t.ports.secrets.list({ kind: 'person', personId: 'ada' })).ok).toBe(true)
+  const left = await t.ports.secrets.list({ kind: 'person', personId: 'ada' })
   expect(left.ok && left.value).toEqual([])
   expect((await ada('DELETE', `/api/connectors/${id}`)).status).toBe(204)
   expect((await ada('GET', '/api/connectors')).body).toEqual({ connectors: [] })
@@ -606,7 +606,10 @@ test('a sign-in started before its Connector moved to another address does not f
     '/settings/connectors?error=UnknownSignIn',
   )
   // No token was kept for the Connector at its new address.
-  expect(await t.ports.secrets.list({ kind: 'person', id: 'ada' })).toEqual({ ok: true, value: [] })
+  expect(await t.ports.secrets.list({ kind: 'person', personId: 'ada' })).toEqual({
+    ok: true,
+    value: [],
+  })
   await t.close()
 })
 
@@ -648,7 +651,7 @@ test('each account of a Connector is its own set of tools, named from the Connec
 
   // Removing an account forgets its credential only; the last one stays.
   const secrets = async () => {
-    const listed = await t.ports.secrets.list({ kind: 'person', id: 'ada' })
+    const listed = await t.ports.secrets.list({ kind: 'person', personId: 'ada' })
     return listed.ok ? listed.value.map((secret) => secret.ref.name).toSorted() : null
   }
   expect(await secrets()).toEqual(

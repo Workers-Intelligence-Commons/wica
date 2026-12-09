@@ -1,6 +1,7 @@
 // The instance's admins list its accounts, and set a forgotten password when the instance sends no
 // email, which signs the account out everywhere.
 
+import { issueSetupToken } from '../src/orgs/port.ts'
 import { expect, test } from 'bun:test'
 import { accountsSignIn } from '../src/auth/adapters/accounts/method.ts'
 import { sqliteAccountsDatabase } from '../src/auth/adapters/sqlite/accounts.ts'
@@ -133,10 +134,21 @@ test('the last administrator of this Wica is not removed, so someone can still a
 })
 
 test('the administrator of a fresh Wica invites people, or opens the sign-up to anyone', async () => {
-  const { signUp } = await setUp(false, 'invitation')
-  // The first person of a fresh instance gets in and administers it (ADR 0036).
+  const { ports, signUp } = await setUp(false, 'invitation')
+  // A fresh instance lets its first person in, who becomes its administrator with the setup token
+  // the server printed (ADR 0040).
+  const issued = await issueSetupToken(ports.orgs, new Date())
+  const token = issued.ok ? issued.value : null
+  if (token === null) throw new Error('no setup token')
   const ada = await signUp('ada')
   const rule = () => ada.browser.fetch(new Request(`${WICA}/api/admin/sign-up`))
+  expect((await rule()).status).toBe(403)
+  const setup = (given: string) => ada.browser.fetch(post('/api/admin/setup', { token: given }))
+  expect(await (await setup('wica-setup-wrong')).json()).toMatchObject({
+    error: 'InvalidSetupToken',
+  })
+  expect((await setup(token)).status).toBe(204)
+  expect((await setup(token)).status).toBe(403)
   expect(await (await rule()).json()).toEqual({ mode: 'invitation', invitations: [] })
 
   expect((await signUp('bob')).status).toBe(403)

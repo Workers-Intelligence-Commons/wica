@@ -1,7 +1,9 @@
 // Authorization with the fixed roles of ADR 0020: owner, admin, member and viewer, each a set of
 // actions, given to a person within an organization. A resource's owner and visibility (ADR 0004)
-// say whose roles count on it. Custom roles or a relationship-based engine would be another
-// adapter of the same port.
+// say whose roles count on it, and the one placement rule of ADR 0040 says who may share at each
+// level. An agent acts with an agent's actions and the resources its person gave it, and a guest
+// with a guest's. Custom roles or a relationship-based engine would be another adapter of the same
+// port.
 
 import { AGENTS_RIGHT } from '@workers-intelligence-commons/wica-client/api'
 import { ALL_RIGHTS, type Right } from '../../../auth/port.ts'
@@ -12,7 +14,9 @@ import {
   type Action,
   type Authorization,
   type AuthorizationFailure,
-  guestOwnerId,
+  type GrantedKind,
+  grantsGive,
+  isGuest,
   type Principal,
   type Resource,
 } from '../../port.ts'
@@ -66,10 +70,13 @@ const OWN: ReadonlySet<Action> = new Set(ACTIONS.filter((a) => !ADMINISTRATION.h
 /** What an instance's admin may do with what the instance owns. */
 const EVERYTHING: ReadonlySet<Action> = new Set(ACTIONS)
 
+/** Messages a guest may send a day when the instance sets nothing else (ADR 0016). */
+export const GUEST_DAILY_MESSAGES = 20
+
 /**
  * What a credential's rights allow. `wica` allows everything; `agents`, the right of API keys and
  * OAuth tokens for the API, allows everything but pairing machines and administration; any other
- * right allows the action of the same name.
+ * right allows the action of the same name, as an agent's rights do.
  */
 function rightsAllow(rights: readonly Right[], action: Action): boolean {
   if (rights.includes(ALL_RIGHTS)) return true
@@ -81,9 +88,10 @@ function rightsAllow(rights: readonly Right[], action: Action): boolean {
 const usingRole = (role: Role): Role => (role === 'viewer' ? 'viewer' : 'member')
 
 /** The actions `viewer` has on a resource at `placement`. */
-function actionsOn(viewer: Viewer, admin: boolean, placement: Placement): Set<Action> {
+function actionsOn(viewer: Viewer, placement: Placement): Set<Action> {
   const granted = new Set<Action>()
   const add = (actions: ReadonlySet<Action>) => actions.forEach((a) => granted.add(a))
+  const admin = viewer.instanceAdmin
   const { owner, visibility } = placement
   switch (owner.kind) {
     case 'person':
@@ -111,31 +119,58 @@ function actionsOn(viewer: Viewer, admin: boolean, placement: Placement): Set<Ac
       add(ROLE_ACTIONS.member)
       break
   }
+  // Placing is decided by the placement rule alone.
+  granted.delete('resource.place')
   return granted
 }
 
-/** Whether a resource's answer can depend on the person being an admin of the instance. */
-const needsAdmin = (action: Action, resource: Resource) =>
-  action === 'instance.administer' ||
-  resource.kind === 'organization' ||
-  ('placement' in resource && resource.placement.owner.kind !== 'person')
+/** Whether `viewer` administers the organization: its admins and owners, and the instance's. */
+const administers = (viewer: Viewer, organizationId: string): boolean =>
+  viewer.instanceAdmin ||
+  (viewer.organizations.get(organizationId) !== undefined &&
+    ROLE_ACTIONS[viewer.organizations.get(organizationId) as Role].has('organization.administer'))
 
 /**
- * What a guest may do: start, see and talk to its own conversations, which never have an agent
- * since a guest creates none, on the instance's model.
+ * The one placement rule (ADR 0040), the same for every kind of resource: a person places what is
+ * theirs; what an organization owns, or what is shared with an organization, needs an admin or an
+ * owner of that organization; what the instance owns, or what is shared with everyone on it, needs
+ * an administrator of the instance.
  */
-function guestMay(guestId: string, action: Action, resource: Resource): boolean {
-  const own = guestOwnerId(guestId)
+function mayPlace(viewer: Viewer, placement: Placement): boolean {
+  const { owner, visibility } = placement
+  const ownerHeld =
+    owner.kind === 'person'
+      ? owner.personId === viewer.personId
+      : owner.kind === 'organization'
+        ? administers(viewer, owner.organizationId)
+        : viewer.instanceAdmin
+  if (!ownerHeld) return false
+  switch (visibility.level) {
+    case 'private':
+      return true
+    case 'organization':
+      return administers(viewer, visibility.organizationId)
+    case 'instance':
+      return viewer.instanceAdmin
+  }
+}
+
+/**
+ * What a guest may do, as the rules of a person without an account: start, see and talk to its own
+ * conversations, which never have an agent since a guest creates none, on the instance's model.
+ */
+function guestMay(personId: string, action: Action, resource: Resource): boolean {
   switch (resource.kind) {
     case 'person':
       return (
-        resource.id === own && (action === 'conversation.start' || action === 'conversation.see')
+        resource.id === personId &&
+        (action === 'conversation.start' || action === 'conversation.see')
       )
     case 'conversation': {
       const { owner } = resource.placement
       return (
         owner.kind === 'person' &&
-        owner.personId === own &&
+        owner.personId === personId &&
         (action === 'conversation.see' || action === 'conversation.talk')
       )
     }
@@ -146,8 +181,24 @@ function guestMay(guestId: string, action: Action, resource: Resource): boolean 
   }
 }
 
+/** The kind of grant an action on a resource of an agent needs, if any. */
+const grantOf = (action: Action, resource: Resource): GrantedKind | null => {
+  switch (resource.kind) {
+    case 'connector':
+      return action === 'connector.use' ? 'connector' : null
+    case 'machine':
+      return action === 'machine.use' ? 'machine' : null
+    case 'skill':
+      return action === 'skill.use' ? 'skill' : null
+    case 'model':
+      return action === 'model.use' ? 'model' : null
+    default:
+      return null
+  }
+}
+
 export type FixedRolesOptions = {
-  /** The roles of each person, and whether the API made them an admin of the instance. */
+  /** The roles of each person, and whether they administer the instance. */
   readonly orgs: Pick<OrgStore, 'viewer'>
   /**
    * Whether the directory deactivated the person. A deactivated person may do nothing, and
@@ -156,13 +207,8 @@ export type FixedRolesOptions = {
   readonly deactivated: (
     personId: string,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
-  /**
-   * Whether the instance's setting names the person among its first admins; absent, it names
-   * none.
-   */
-  readonly firstAdmin?: (
-    personId: string,
-  ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
+  /** Messages a guest may send a day; `GUEST_DAILY_MESSAGES` when absent. */
+  readonly guestDailyMessages?: number
 }
 
 const unavailable = (cause: unknown) =>
@@ -178,42 +224,48 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
     if (!found.ok)
       return unavailable('cause' in found.failure ? found.failure.cause : found.failure)
     const viewer = found.value
-    let admin = viewer.instanceAdmin
-    if (!admin && options.firstAdmin && needsAdmin(action, resource)) {
-      const first = await options.firstAdmin(personId)
-      if (!first.ok) return unavailable(first.failure.cause)
-      admin = first.value
-    }
     switch (resource.kind) {
       case 'instance':
-        return ok(action === 'instance.administer' && admin)
+        // The instance's administrators do everything at its level, such as creating what it owns.
+        return ok(viewer.instanceAdmin)
       case 'organization': {
-        if (admin) return ok(true)
+        if (viewer.instanceAdmin) return ok(true)
         const role = viewer.organizations.get(resource.id)
         return ok(role !== undefined && ROLE_ACTIONS[role].has(action))
       }
       case 'person':
         return ok(resource.id === personId && OWN.has(action))
       default:
-        return ok(actionsOn(viewer, admin, resource.placement).has(action))
+        if (action === 'resource.place')
+          return ok(resource.kind !== 'conversation' && mayPlace(viewer, resource.placement))
+        return ok(actionsOn(viewer, resource.placement).has(action))
     }
   }
 
   return {
     async may(principal: Principal, action, resource) {
-      switch (principal.kind) {
-        case 'guest':
-          return ok(guestMay(principal.guestId, action, resource))
-        case 'person':
-        case 'agent':
-          // An agent holds no more than its own rights and no more than its person.
-          if (!rightsAllow(principal.rights, action)) return ok(false)
-          {
-            const gone = await options.deactivated(principal.personId)
-            if (!gone.ok) return unavailable(gone.failure.cause)
-            if (gone.value) return ok(false)
-          }
-          return personMay(principal.personId, action, resource)
+      // A principal holds no more than its own rights: a credential's, or an agent's.
+      if (!rightsAllow(principal.rights, action)) return ok(false)
+      // An agent uses only the resources its person gave it.
+      if (principal.kind === 'agent') {
+        // Sharing is the person's choice, never an agent's.
+        if (action === 'resource.place') return ok(false)
+        const kind = grantOf(action, resource)
+        if (kind !== null && !grantsGive(principal.grants, kind, (resource as { id: string }).id))
+          return ok(false)
+      }
+      const { personId } = principal
+      const gone = await options.deactivated(personId)
+      if (!gone.ok) return unavailable(gone.failure.cause)
+      if (gone.value) return ok(false)
+      if (isGuest(personId)) return ok(guestMay(personId, action, resource))
+      return personMay(personId, action, resource)
+    },
+    limits(principal) {
+      return {
+        dailyMessages: isGuest(principal.personId)
+          ? (options.guestDailyMessages ?? GUEST_DAILY_MESSAGES)
+          : null,
       }
     },
   }

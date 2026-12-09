@@ -2,7 +2,7 @@ import type { Hono } from 'hono'
 import type { Result } from '../result.ts'
 
 // The contract of the authentication module (ADR 0016). The rest of Wica sees only a
-// `Principal`, from `Authenticator`, and narrows rights for agents with `delegate`. The stores
+// `Principal`, from `Authenticator`; the authorization narrows what agents may do. The stores
 // and `SignInMethod` are the ports the module's own adapters implement.
 
 // ---------------------------------------------------------------------------------------------
@@ -17,8 +17,20 @@ export type Right = string
 /** The right that covers every other right of a person. */
 export const ALL_RIGHTS: Right = 'wica'
 
-/** How a person's request proved who they are. */
-export type Credential = 'session' | 'api-key' | 'oauth' | 'local'
+/**
+ * How a person's request proved who they are. A guest, a person created without an account yet
+ * (ADR 0040), proves itself with its guest key.
+ */
+export type Credential = 'session' | 'api-key' | 'oauth' | 'local' | 'guest'
+
+/** The kinds of resource a person gives each of their agents one by one (ADR 0040). */
+export type GrantedKind = 'connector' | 'machine' | 'skill' | 'model'
+
+/**
+ * What an agent gets of each kind: the ids its person chose, or `null` for every one its person
+ * may use.
+ */
+export type Grants = { readonly [K in GrantedKind]: readonly string[] | null }
 
 /** Who a request acts as. */
 export type Principal =
@@ -31,47 +43,22 @@ export type Principal =
       readonly signedInAt?: Date
     }
   | {
-      /** An agent acting under its own identity, on behalf of its person. */
+      /**
+       * An agent acting under its own identity, on behalf of its person, with the rights of an
+       * agent and the resources its person gave it (ADR 0040).
+       */
       readonly kind: 'agent'
       readonly agentId: string
       readonly personId: string
       /** The agent that started this one, for a sub-agent. */
       readonly parentAgentId?: string
       readonly rights: readonly Right[]
+      readonly grants: Grants
     }
-  | { readonly kind: 'guest'; readonly guestId: string }
 
 /** `rights` asks for nothing that `held` does not give. */
 export function within(rights: readonly Right[], held: readonly Right[]): boolean {
   return held.includes(ALL_RIGHTS) || rights.every((right) => held.includes(right))
-}
-
-export type DelegationFailure =
-  | { readonly _tag: 'GuestCannotDelegate' }
-  | { readonly _tag: 'RightsTooWide'; readonly rights: readonly Right[] }
-
-/**
- * The principal of agent `agentId` started by `parent`, holding `rights`. An agent's rights are no
- * wider than its person's, and a sub-agent's no wider than its parent's.
- */
-export function delegate(
-  parent: Principal,
-  agentId: string,
-  rights: readonly Right[],
-): Result<Principal & { kind: 'agent' }, DelegationFailure> {
-  if (parent.kind === 'guest') return { ok: false, failure: { _tag: 'GuestCannotDelegate' } }
-  const wider = rights.filter((right) => !within([right], parent.rights))
-  if (wider.length > 0) return { ok: false, failure: { _tag: 'RightsTooWide', rights: wider } }
-  return {
-    ok: true,
-    value: {
-      kind: 'agent',
-      agentId,
-      personId: parent.personId,
-      ...(parent.kind === 'agent' ? { parentAgentId: parent.agentId } : {}),
-      rights: [...rights],
-    },
-  }
 }
 
 export type AuthenticationFailure = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }

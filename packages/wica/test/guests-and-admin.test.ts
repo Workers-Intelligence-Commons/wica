@@ -147,6 +147,12 @@ describe('a guest', () => {
 })
 
 describe('administration', () => {
+  // The one person of a local Wica administers it from their launch (ADR 0040); these tests act
+  // as a person who does not until they are named.
+  beforeAll(async () => {
+    await wica.ports.orgs.forgetInstanceAdmin('local')
+  })
+
   test("the instance's admins create organizations, whose creator becomes owner", async () => {
     expect((await asPerson('/api/admin/organizations')).status).toBe(403)
     await wica.ports.orgs.setInstanceAdmin('local', true)
@@ -165,7 +171,9 @@ describe('administration', () => {
     }
     expect(shown.members).toEqual([{ personId: 'local', name: 'Ada', role: 'owner' }])
     expect((await asPerson('/api/admin/instance/admins')).status).toBe(200)
-    await wica.ports.orgs.setInstanceAdmin('local', false)
+    // The last administrator cannot be taken away, so the test forgets it as an erasure does.
+    expect(await wica.ports.orgs.setInstanceAdmin('local', false)).toMatchObject({ ok: false })
+    await wica.ports.orgs.forgetInstanceAdmin('local')
   })
 
   test("an organization's admin manages members and caps, and only owners touch owners", async () => {
@@ -249,7 +257,7 @@ describe('administration', () => {
       method: 'POST',
       ...json({ id: 'solo', name: 'Solo' }),
     })
-    await orgs.setInstanceAdmin('local', false)
+    await orgs.forgetInstanceAdmin('local')
     expect([again.status, taken.status]).toEqual([201, 409])
     const members = await orgs.members('halfway')
     expect(members.ok && members.value).toEqual([{ personId: 'local', role: 'owner' }])

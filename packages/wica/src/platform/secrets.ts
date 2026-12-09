@@ -6,6 +6,7 @@ export { keychainMasterKey, type Keychain } from '../secrets/adapters/keychain/m
 export { awsKmsMasterKey } from '../secrets/adapters/aws-kms/master-key.ts'
 export { rawMasterKey } from '../secrets/adapters/raw-master-key.ts'
 
+import { ownerId } from '../orgs/port.ts'
 import type { Secrets } from '../secrets/port.ts'
 
 /**
@@ -26,7 +27,7 @@ export async function rewrapDataKeysAtStart(
   if (rewrapped > 0) report(`Encrypted ${rewrapped} data keys again with the current master key.`)
   if (unreadable.length > 0) {
     const names = unreadable.map(
-      (ref) => `${ref.owner.kind}:${'id' in ref.owner ? ref.owner.id : ''}/${ref.name}`,
+      (ref) => `${ref.owner.kind}:${ownerId(ref.owner) ?? ''}/${ref.name}`,
     )
     report(`No master key opens these secrets, which stay unreadable: ${names.join(', ')}.`)
   }

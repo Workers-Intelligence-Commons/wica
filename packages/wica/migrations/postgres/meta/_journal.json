@@ -190,6 +190,13 @@
       "when": 1796836942809,
       "tag": "0026_sign_up",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796842111340,
+      "tag": "0027_one_authorization",
+      "breakpoints": true
     }
   ]
 }

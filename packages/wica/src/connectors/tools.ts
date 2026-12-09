@@ -289,11 +289,9 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     const near = (connector: Connector) => nearness(connector, agent.owner)
     /** The account that holds each prefix, ready or not. */
     const chosen = new Map<string, Usable>()
-    // An agent uses the Connectors on its own list alone (ADR 0033); a conversation without agent
-    // uses every one its person may use.
-    const listed = agent.connectors === null ? null : new Set(agent.connectors)
+    // The authorization lets an agent use only the Connectors its person gave it (ADR 0033, 0040);
+    // a conversation without agent uses every one its person may use.
     for (const connector of visible.value.toSorted((a, b) => near(a) - near(b))) {
-      if (listed !== null && !listed.has(connector.id)) continue
       const may = await deps.authorization.may(
         principal,
         'connector.use',

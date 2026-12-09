@@ -8,6 +8,7 @@ import {
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ToolRun } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
+import type { Grants } from '../../authz/port.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
   currentJournal,
@@ -36,28 +37,63 @@ export type ConversationRow = {
   stopped: boolean
   webhookToken: string | null
   rewrites: number
-  /** A JSON list of Connector identifiers, or `null`. */
+  /** JSON lists of identifiers, or `null` (ADR 0040). */
   connectors: string | null
+  machines: string | null
+  skills: string | null
+  models: string | null
+  /** The agent's own rules as JSON text, or `null` for none. */
+  rules: string | null
   toolsChanged: boolean
   createdAt: Date
   deletedAt: Date | null
 }
 
-export const toConversation = (row: ConversationRow): Conversation => ({
+const listOf = (column: string | null): readonly string[] | null =>
+  column === null ? null : (JSON.parse(column) as string[])
+
+export const toConversation = ({
+  connectors,
+  machines,
+  skills,
+  models,
+  rules,
+  ...row
+}: ConversationRow): Conversation => ({
   ...row,
   agent: row.agent as Conversation['agent'],
   toolMode: row.toolMode as Conversation['toolMode'],
-  connectors: row.connectors === null ? null : (JSON.parse(row.connectors) as string[]),
+  grants: {
+    connector: listOf(connectors),
+    machine: listOf(machines),
+    skill: listOf(skills),
+    model: listOf(models),
+  },
+  rules: rules === null ? [] : (JSON.parse(rules) as PermissionRule[]),
 })
 
-/** The columns a list of Connectors is kept in. */
-const connectorsColumn = (connectors: readonly string[] | null) =>
-  connectors === null ? null : JSON.stringify(connectors)
+/** The column a list of identifiers is kept in. */
+const listColumn = (list: readonly string[] | null) => (list === null ? null : JSON.stringify(list))
+
+/** The columns of a conversation's grants and rules. */
+const grantColumns = (grants: Grants) => ({
+  connectors: listColumn(grants.connector),
+  machines: listColumn(grants.machine),
+  skills: listColumn(grants.skill),
+  models: listColumn(grants.model),
+})
+const rulesColumn = (rules: readonly PermissionRule[]) =>
+  rules.length === 0 ? null : JSON.stringify(rules)
 
 /** The columns of a conversation's row that hold the conversation itself. */
-export const conversationColumns = (conversation: Conversation): ConversationRow => ({
+export const conversationColumns = ({
+  grants,
+  rules,
+  ...conversation
+}: Conversation): ConversationRow => ({
   ...conversation,
-  connectors: connectorsColumn(conversation.connectors),
+  ...grantColumns(grants),
+  rules: rulesColumn(rules),
 })
 
 /**
@@ -80,13 +116,15 @@ export const newConversationRow = (conversation: Conversation) => ({
 
 /** The columns `change` sets; absent fields stay as they are. */
 export const changedColumns = ({
-  connectors,
+  grants,
+  rules,
   ...change
 }: ConversationChange): Partial<ConversationRow> =>
   Object.fromEntries(
     Object.entries({
       ...change,
-      ...(connectors === undefined ? {} : { connectors: connectorsColumn(connectors) }),
+      ...(grants === undefined ? {} : grantColumns(grants)),
+      ...(rules === undefined ? {} : { rules: rulesColumn(rules) }),
     }).filter(([, v]) => v !== undefined),
   ) as Partial<ConversationRow>
 

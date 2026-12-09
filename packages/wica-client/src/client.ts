@@ -38,7 +38,7 @@ import {
   GUEST_HEADER,
   INDEX_AGENT_PREFIX,
   INDEX_CONVERSATION_PREFIX,
-  type EmbedView,
+  type AgentResourcesView,
   type GuestKeyView,
   type IndexAgent,
   type InstanceLimitsView,
@@ -573,6 +573,24 @@ export function createWicaClient(options: WicaClientOptions) {
     setNotificationSettings: (settings: NotificationSettings) =>
       call('PUT', apiPaths.notifications(), settings, none),
     permissionRules: () => call<{ rules: PermissionRule[] }>('GET', apiPaths.permissions()),
+    /** What the agent's person may give it of each kind (ADR 0040). */
+    agentResources: (agentId: string) =>
+      call<AgentResourcesView>('GET', apiPaths.agentResources(agentId)),
+    /** The agent's own rules on its tool calls (ADR 0040). */
+    agentPermissionRules: (agentId: string) =>
+      call<{ rules: PermissionRule[] }>('GET', apiPaths.agentPermissions(agentId)),
+    setAgentPermissionRules: (agentId: string, rules: readonly PermissionRule[]) =>
+      call('PUT', apiPaths.agentPermissions(agentId), { rules }, none),
+    /** The instance's rules on tool calls, which its administrators set (ADR 0040). */
+    instancePermissionRules: () =>
+      call<{ rules: PermissionRule[] }>('GET', apiPaths.instancePermissions()),
+    setInstancePermissionRules: (rules: readonly PermissionRule[]) =>
+      call('PUT', apiPaths.instancePermissions(), { rules }, none),
+    /** An organization's rules on tool calls, which its admins set (ADR 0040). */
+    organizationPermissionRules: (organizationId: string) =>
+      call<{ rules: PermissionRule[] }>('GET', apiPaths.organizationPermissions(organizationId)),
+    setOrganizationPermissionRules: (organizationId: string, rules: readonly PermissionRule[]) =>
+      call('PUT', apiPaths.organizationPermissions(organizationId), { rules }, none),
     setPermissionRules: (rules: readonly PermissionRule[]) =>
       call('PUT', apiPaths.permissions(), { rules }, none),
 
@@ -715,12 +733,10 @@ export function createWicaClient(options: WicaClientOptions) {
      */
     deleteAccount: () => call('DELETE', apiPaths.me(), undefined, none),
     /**
-     * A new guest key. A guest's client sends it in `GUEST_HEADER` with each request, as a `fetch`
-     * that adds it does; a guest chat on another site works this way (ADR 0029).
+     * A new guest key, which signs in a person created without an account (ADR 0040). A guest's
+     * client sends it in `GUEST_HEADER` with each request, as a `fetch` that adds it does.
      */
     createGuest: () => call<GuestKeyView>('POST', apiPaths.guests(), {}),
-    /** What a guest chat on another site needs to know; `NotOffered` when no site may hold one. */
-    embed: () => call<EmbedView>('GET', apiPaths.embed()),
     /** Everything the account holds, as one JSON document. */
     exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
     /** The address of the same document, for a browser to download as a file. */
@@ -802,6 +818,14 @@ export function createWicaClient(options: WicaClientOptions) {
     setPersonCap: (personId: string, cap: Cap | null) =>
       call('PUT', apiPaths.personCap(personId), { cap }, none),
     instanceAdmins: () => call<{ admins: string[] }>('GET', apiPaths.instanceAdmins()),
+    /**
+     * Makes the signed-in person an administrator of the instance with its setup token, which
+     * works once (ADR 0040); `InvalidSetupToken` otherwise.
+     */
+    useSetupToken: (token: string) => call('POST', apiPaths.instanceSetup(), { token }, none),
+    /** Deletes an account and everything it holds, as an administrator (ADR 0027, 0040). */
+    deleteAccountOf: (personId: string) =>
+      call('DELETE', apiPaths.account(personId), undefined, none),
     setInstanceAdmin: (personId: string, admin: boolean) =>
       call(admin ? 'PUT' : 'DELETE', apiPaths.instanceAdmin(personId), undefined, none),
 

@@ -4,15 +4,14 @@
 // account row holds a label unique in its Connector.
 
 import {
-  type Owner,
+  ownerKey,
+  ownerOfKey,
   type Placement,
   visibilityKey,
   visibilityOfKey,
-  visibleKeys,
 } from '../../orgs/port.ts'
 import type {
   AccountPatch,
-  Audience,
   Connector,
   ConnectorAccount,
   ConnectorAuth,
@@ -20,33 +19,7 @@ import type {
   ConnectorStatus,
 } from '../port.ts'
 
-export const ownerKey = (owner: Owner): string =>
-  owner.kind === 'person'
-    ? `person:${owner.personId}`
-    : owner.kind === 'organization'
-      ? `organization:${owner.organizationId}`
-      : 'instance'
-
-const after = (key: string, prefix: string) => key.slice(prefix.length)
-
-function ownerOf(key: string): Owner {
-  if (key.startsWith('person:')) return { kind: 'person', personId: after(key, 'person:') }
-  if (key.startsWith('organization:'))
-    return { kind: 'organization', organizationId: after(key, 'organization:') }
-  return { kind: 'instance' }
-}
-
-/** The owner keys and visibility keys an audience reaches. */
-export function audienceKeys(audience: Audience): {
-  readonly owners: string[]
-  readonly visibilities: string[]
-} {
-  const organizations = audience.organizationIds.map((id) => `organization:${id}`)
-  return {
-    owners: [`person:${audience.personId}`, ...organizations],
-    visibilities: visibleKeys(audience.organizationIds),
-  }
-}
+export { audienceKeys, ownerKey } from '../../orgs/port.ts'
 
 export type ConnectorRow = {
   id: string
@@ -98,7 +71,7 @@ export const toConnector = (row: ConnectorRow, accounts: readonly AccountRow[]):
   name: row.name,
   url: row.url,
   catalogId: row.catalogId,
-  placement: { owner: ownerOf(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
+  placement: { owner: ownerOfKey(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
   accounts: accounts
     .filter((account) => account.connectorId === row.id)
     .toSorted(byCreation)

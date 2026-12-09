@@ -58,6 +58,8 @@ export const API_PREFIX = '/api'
  * - `LastIdentity` (409): the way to sign in is the person's only one, which they keep;
  * - `SignUpClosed` (403): this Wica creates accounts on invitation, and the address is not
  *   invited (ADR 0036);
+ * - `InvalidSetupToken` (403): the setup token is not the one this Wica issued, or it was used
+ *   already (ADR 0040);
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -101,6 +103,7 @@ export type ApiErrorTag =
   | 'AmbiguousEmail'
   | 'LastIdentity'
   | 'SignUpClosed'
+  | 'InvalidSetupToken'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -144,6 +147,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   AmbiguousEmail: 409,
   LastIdentity: 409,
   SignUpClosed: 403,
+  InvalidSetupToken: 403,
   StorageUnavailable: 503,
 }
 
@@ -159,13 +163,6 @@ export const GUEST_FINGERPRINT_HEADER = 'x-wica-fingerprint'
 
 /** The header of a guest's key: its identifier, a dot, its secret. */
 export const GUEST_HEADER = 'x-wica-guest'
-
-/**
- * What a guest chat on another site learns from Wica (ADR 0029): the messages a guest may send per
- * day. Only the sites in Wica's `WICA_EMBED_ORIGINS` may read it, and their requests act as
- * guests whatever cookie the browser holds.
- */
-export type EmbedView = { readonly dailyMessages: number }
 
 /** A guest key: its identifier and its secret, sent as `<id>.<secret>` in `GUEST_HEADER`. */
 export type GuestKeyView = { readonly id: string; readonly secret: string }
@@ -197,6 +194,13 @@ export type AgentView = {
    * change reaches the agent at the person's next message.
    */
   readonly connectors: readonly string[]
+  /**
+   * The machines, skills and model accesses the agent uses, by identifier, or `null` for every one
+   * its person may use (ADR 0040). It never uses one its person may not.
+   */
+  readonly machines: readonly string[] | null
+  readonly skills: readonly string[] | null
+  readonly models: readonly string[] | null
   /** The journal the interface shows and the agent continues, as `journalId` names it. */
   readonly journal: string
   /** An ISO 8601 date. */
@@ -826,6 +830,10 @@ export type NewAgentBody = {
   readonly toolMode?: ToolMode
   /** The Connectors the agent uses, by identifier; absent, it uses none. */
   readonly connectors?: readonly string[]
+  /** The machines, skills and model accesses it uses; absent or `null`, every one (ADR 0040). */
+  readonly machines?: readonly string[] | null
+  readonly skills?: readonly string[] | null
+  readonly models?: readonly string[] | null
 }
 
 /**
@@ -836,7 +844,30 @@ export type AgentPatchBody = {
   readonly name?: string
   readonly stopped?: boolean
   readonly connectors?: readonly string[]
+  /** `null` gives every one its person may use (ADR 0040). */
+  readonly machines?: readonly string[] | null
+  readonly skills?: readonly string[] | null
+  readonly models?: readonly string[] | null
 }
+
+/** One resource an agent may be given, as its person's picker shows it (ADR 0040). */
+export type GrantableView = { readonly id: string; readonly name: string }
+
+/**
+ * What the agent's person may use of each kind, which they choose from for the agent; the
+ * Connectors are listed by `connectors` (ADR 0033).
+ */
+export type AgentResourcesView = {
+  readonly machines: readonly GrantableView[]
+  readonly skills: readonly GrantableView[]
+  readonly models: readonly GrantableView[]
+}
+
+/**
+ * The rules on tool calls of one level (ADR 0040): the instance, an organization, the person, or
+ * an agent. A level below can only be stricter than the levels above it.
+ */
+export type PermissionRulesView = { readonly rules: readonly PermissionRule[] }
 
 /**
  * Takes a conversation out of the trash. `name` renames the agent as it comes back, which Wica
@@ -1164,6 +1195,10 @@ export const apiPaths = {
   notifications: () => `${API_PREFIX}/settings/notifications`,
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
+  /** What an agent's person may give it of each kind (ADR 0040). */
+  agentResources: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/resources`,
+  /** The agent's own rules on its tool calls, after its person's (ADR 0040). */
+  agentPermissions: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/permissions`,
   /** The secrets of the person, by default, or of an organization or the instance. */
   /** The models the person's access reaches, or the access of an organization they spend for. */
   models: (organizationId?: string) =>
@@ -1264,14 +1299,20 @@ export const apiPaths = {
   accountPassword: (personId: string) =>
     `${API_PREFIX}/admin/accounts/${segment(personId)}/password`,
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
+  /** Makes the signed-in person an administrator with the setup token (ADR 0040). */
+  instanceSetup: () => `${API_PREFIX}/admin/setup`,
+  /** The rules on tool calls of the instance and of an organization (ADR 0040). */
+  instancePermissions: () => `${API_PREFIX}/admin/instance/permissions`,
+  organizationPermissions: (organizationId: string) =>
+    `${API_PREFIX}/admin/organizations/${segment(organizationId)}/permissions`,
+  /** An account, which an administrator deletes (ADR 0027, 0040). */
+  account: (personId: string) => `${API_PREFIX}/admin/accounts/${segment(personId)}`,
   /** Who may create an account, and the invited addresses (ADR 0036). */
   signUp: () => `${API_PREFIX}/admin/sign-up`,
   invitations: () => `${API_PREFIX}/admin/sign-up/invitations`,
   invitation: (email: string) => `${API_PREFIX}/admin/sign-up/invitations/${segment(email)}`,
   /** A new guest key, which anyone may take (ADR 0016). */
   guests: () => '/auth/guests',
-  /** What a guest chat on another site needs to know (ADR 0029). */
-  embed: () => '/auth/embed',
   /** The authentication module's answer: who the request acts as. */
   session: () => '/auth/session',
   signInMethods: () => '/auth/methods',

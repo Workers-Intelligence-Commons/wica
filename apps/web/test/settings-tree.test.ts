@@ -58,8 +58,24 @@ test('each role sees its sections of the organization', () => {
     ['You', ...YOU],
     ['Org 0 (Viewer)', 'Members'],
     ['Org 1 (Member)', 'Members', 'Connectors', 'Skills'],
-    ['Org 2 (Admin)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
-    ['Org 3 (Owner)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
+    [
+      'Org 2 (Admin)',
+      'Members',
+      'Connectors',
+      'Skills',
+      'Models',
+      'Usage limits',
+      'Tool approvals',
+    ],
+    [
+      'Org 3 (Owner)',
+      'Members',
+      'Connectors',
+      'Skills',
+      'Models',
+      'Usage limits',
+      'Tool approvals',
+    ],
   ])
 })
 
@@ -70,9 +86,26 @@ test('an administrator sees This Wica, and manages every organization as an owne
   })
   expect(column(admin)).toEqual([
     ['You', ...YOU],
-    ['Org 0 (Viewer)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
-    ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
-    ['This Wica', 'Accounts', 'Organizations', 'Models', 'Connectors', 'Skills', 'Usage limits'],
+    [
+      'Org 0 (Viewer)',
+      'Members',
+      'Connectors',
+      'Skills',
+      'Models',
+      'Usage limits',
+      'Tool approvals',
+    ],
+    ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Tool approvals'],
+    [
+      'This Wica',
+      'Accounts',
+      'Organizations',
+      'Models',
+      'Connectors',
+      'Skills',
+      'Usage limits',
+      'Tool approvals',
+    ],
   ])
   expect(sees(admin, { group: 'organization', organizationId: 'acme', section: 'models' })).toBe(
     true,
@@ -116,6 +149,7 @@ test("the sections of each role follow what Wica's authorization lets that role 
       'Members',
       ...(may(role, 'connector.use', 'skill.use') ? ['Connectors', 'Skills'] : []),
       ...(may(role, 'model.manage', 'quota.set') ? ['Models', 'Usage limits'] : []),
+      ...(may(role, 'organization.administer') ? ['Tool approvals'] : []),
     ]
     expect(column(context({ account: account([role]) }))[1]?.slice(1)).toEqual(expected)
     expect(manages(role)).toBe(may(role, 'organization.administer'))

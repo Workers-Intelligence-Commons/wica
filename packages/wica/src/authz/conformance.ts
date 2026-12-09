@@ -2,17 +2,29 @@ import { describe, expect, test } from 'bun:test'
 import { AGENTS_RIGHT } from '@workers-intelligence-commons/wica-client/api'
 import type { OrgStore, Owner, Placement, Visibility } from '../orgs/port.ts'
 import { ok } from '../result.ts'
+import type { ConformanceDatabases } from '../storage.ts'
 import { fixedRolesAuthorization } from './adapters/fixed-roles/authorization.ts'
+import { postgresRuleStore } from './adapters/postgres/store.ts'
+import { sqliteRuleStore } from './adapters/sqlite/store.ts'
+import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import {
   type Action,
+  asPerson,
   type Authorization,
+  cascade,
+  delegate,
+  EVERY_GRANT,
+  type Grants,
   guestOwnerId,
+  modelAccessId,
+  narrower,
   type PlacedKind,
   type Principal,
   type Resource,
+  type RuleStore,
 } from './port.ts'
 
-/** The person the instance's setting names among its first admins in every adapter below. */
+/** A person the storage holds among the instance's administrators in every world below. */
 const FIRST_ADMIN = 'founder'
 /** A person the directory deactivated, an admin of `acme` before that. */
 const GONE = 'gone'
@@ -25,24 +37,41 @@ const person = (personId: string, rights: readonly string[] = ['wica']): Princip
   credential: 'session',
   rights,
 })
-const agentOf = (personId: string, rights: readonly string[] = ['wica']): Principal => ({
+const agentOf = (
+  personId: string,
+  rights: readonly string[] = ['wica'],
+  grants: Grants = EVERY_GRANT,
+): Principal => ({
   kind: 'agent',
   agentId: `agent-of-${personId}`,
   personId,
   rights,
+  grants,
 })
-const guest = (guestId: string): Principal => ({ kind: 'guest', guestId })
+/** A guest: a person created without an account yet, signed in by its key (ADR 0040). */
+const guest = (guestId: string): Principal => asPerson(guestOwnerId(guestId))
 
 const byPerson = (personId: string): Owner => ({ kind: 'person', personId })
 const byOrg = (organizationId: string): Owner => ({ kind: 'organization', organizationId })
 const privately: Visibility = { level: 'private' }
 const toOrg = (organizationId: string): Visibility => ({ level: 'organization', organizationId })
 const toAll: Visibility = { level: 'instance' }
-const placed = (kind: PlacedKind, owner: Owner, visibility: Visibility): Resource => ({
+const placed = (
+  kind: PlacedKind,
+  owner: Owner,
+  visibility: Visibility,
+  id = `${kind}-1`,
+): Resource => ({
   kind,
-  id: `${kind}-1`,
+  id,
   placement: { owner, visibility } satisfies Placement,
 })
+
+/** Every kind of resource that has an owner and a visibility, but conversations, never shared. */
+const SHARED_KINDS = ['connector', 'machine', 'skill', 'model', 'secret'] as const
+
+/** Grants that name only machines. */
+const only = (machine: readonly string[] | null): Grants => ({ ...EVERY_GRANT, machine })
 
 /** Opens an empty store of organizations, which an adapter decides on. */
 export type OpenOrgs = () => Promise<{
@@ -173,7 +202,7 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         await close()
       })
 
-      test("the instance's admins, stored or named by the setting, administer it and every organization", async () => {
+      test("the instance's admins, which the storage alone holds, administer it and every organization", async () => {
         const { answers, orgs, close } = await world(open)
         await orgs.setInstanceAdmin('bob', true)
         const who = [person('bob'), person(FIRST_ADMIN), person('ada'), person('eve')]
@@ -201,6 +230,79 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
           false,
           false,
         ])
+        await close()
+      })
+
+      test('one rule places every kind of resource: an owner one holds, shared as far as one administers', async () => {
+        const { may, close } = await world(open)
+        // bob is a member of acme, ada an admin of it, olga its owner, FIRST_ADMIN the instance's.
+        for (const kind of SHARED_KINDS) {
+          const place = (who: Principal, owner: Owner, visibility: Visibility) =>
+            may(who, 'resource.place', placed(kind, owner, visibility))
+          // A person keeps their own resource to themselves, and never places another's.
+          expect(await place(person('bob'), byPerson('bob'), privately)).toBe(true)
+          expect(await place(person('ada'), byPerson('bob'), privately)).toBe(false)
+          // Sharing with an organization takes an admin or owner of it, for every kind.
+          expect(await place(person('bob'), byPerson('bob'), toOrg('acme'))).toBe(false)
+          expect(await place(person('ada'), byPerson('ada'), toOrg('acme'))).toBe(true)
+          expect(await place(person('olga'), byPerson('olga'), toOrg('acme'))).toBe(true)
+          expect(await place(person('eve'), byPerson('eve'), toOrg('acme'))).toBe(false)
+          expect(await place(person('ada'), byOrg('acme'), toOrg('acme'))).toBe(true)
+          expect(await place(person('bob'), byOrg('acme'), toOrg('acme'))).toBe(false)
+          // Sharing with the whole instance takes an administrator of the instance, for every kind.
+          expect(await place(person('ada'), byPerson('ada'), toAll)).toBe(false)
+          expect(await place(person('ada'), byOrg('acme'), toAll)).toBe(false)
+          expect(await place(person(FIRST_ADMIN), byPerson(FIRST_ADMIN), toAll)).toBe(true)
+          expect(await place(person(FIRST_ADMIN), { kind: 'instance' }, toAll)).toBe(true)
+          expect(await place(person('olga'), { kind: 'instance' }, toAll)).toBe(false)
+          // An agent places nothing, and neither does a guest.
+          expect(await place(agentOf('ada'), byPerson('ada'), privately)).toBe(false)
+          expect(await place(guest('g1'), byPerson(guestOwnerId('g1')), privately)).toBe(false)
+        }
+        // A conversation is never placed: it stays its person's.
+        expect(
+          await may(
+            person('bob'),
+            'resource.place',
+            placed('conversation', byPerson('bob'), privately),
+          ),
+        ).toBe(false)
+        await close()
+      })
+
+      test('an agent uses only the resources its person gave it, and a sub-agent only what its parent has', async () => {
+        const { may, close } = await world(open)
+        const m1 = placed('machine', byPerson('bob'), privately, 'm1')
+        const m2 = placed('machine', byPerson('bob'), privately, 'm2')
+        const s1 = placed('skill', byPerson('bob'), privately, 's1')
+        const access = modelAccessId({ kind: 'instance' }, 'test')
+        const model = placed('model', { kind: 'instance' }, toAll, access)
+        const given: Grants = { connector: [], machine: ['m1'], skill: [], model: [access] }
+        const agent = agentOf('bob', ['wica'], given)
+        expect(await may(person('bob'), 'machine.use', m2)).toBe(true)
+        expect(await may(agent, 'machine.use', m1)).toBe(true)
+        expect(await may(agent, 'machine.use', m2)).toBe(false)
+        expect(await may(agent, 'skill.use', s1)).toBe(false)
+        expect(await may(agent, 'model.use', model)).toBe(true)
+        // A grant gives nothing the person may not use: ada's agent given bob's machine gets nothing.
+        expect(await may(agentOf('ada', ['wica'], given), 'machine.use', m1)).toBe(false)
+        // A sub-agent asks for more than its parent has, and gets their intersection.
+        const child = delegate({ grants: given }, { ...EVERY_GRANT, machine: ['m1', 'm2'] })
+        expect(child).toEqual({ connector: [], machine: ['m1'], skill: [], model: [access] })
+        expect(await may(agentOf('bob', ['wica'], child), 'machine.use', m2)).toBe(false)
+        // `null`, every resource of a kind, narrows to the other side's list.
+        expect(narrower(only(null), only(['a'])).machine).toEqual(['a'])
+        expect(narrower(only(['a', 'b']), only(null)).machine).toEqual(['a', 'b'])
+        expect(narrower(only(['a', 'b']), only(['b', 'c'])).machine).toEqual(['b'])
+        expect(narrower(EVERY_GRANT, EVERY_GRANT)).toEqual(EVERY_GRANT)
+        await close()
+      })
+
+      test('a guest counts its messages a day, and a person does not', async () => {
+        const { authorization, close } = await world(open)
+        expect(authorization.limits(guest('g1')).dailyMessages).toBe(20)
+        expect(authorization.limits(person('ada')).dailyMessages).toBeNull()
+        expect(authorization.limits(agentOf('ada')).dailyMessages).toBeNull()
         await close()
       })
 
@@ -303,6 +405,7 @@ async function world(open: () => Promise<Opened>) {
   await orgs.setMember('acme', { personId: 'vic', role: 'viewer' })
   await orgs.setMember('beta', { personId: 'eve', role: 'admin' })
   await orgs.setMember('acme', { personId: GONE, role: 'admin' })
+  await orgs.setInstanceAdmin(FIRST_ADMIN, true)
   const may = async (who: Principal, action: Action, resource: Resource) => {
     const answer = await opened.authorization.may(who, action, resource)
     if (!answer.ok) throw new Error(`the rights failed: ${answer.failure._tag}`)
@@ -317,7 +420,124 @@ async function world(open: () => Promise<Opened>) {
 function fixedRoles(orgs: OrgStore): Authorization {
   return fixedRolesAuthorization({
     orgs,
-    firstAdmin: async (personId) => ok(personId === FIRST_ADMIN),
     deactivated: async (personId) => ok(personId === GONE),
   })
+}
+
+const rule = (
+  answer: 'allow' | 'deny' | 'pending',
+  tool: string,
+  name: string = answer,
+): PermissionRule =>
+  answer === 'deny' ? { name, tool, answer, reason: `${name} denies` } : { name, tool, answer }
+const call = (tool: string) => ({ conversationId: 'c1', tool, input: {} }) as never
+
+/**
+ * The cascade of rules on tool calls (ADR 0040), a pure function every platform shares: instance,
+ * organization, person, agent, each one only stricter than the levels above it.
+ */
+export function ruleCascadeConformance(): void {
+  describe('the cascade of rules on tool calls', () => {
+    const otherwise = { answer: 'pending', decidedBy: 'wica' } as const
+    test('a level below can only make the answer stricter', () => {
+      const instance = [rule('allow', 'shell', 'instance')]
+      const own = [rule('deny', 'shell', 'person')]
+      expect(cascade([instance, [], own, []], call('shell'), [], otherwise).answer).toBe('deny')
+      // A person who allows what the instance denies is still denied.
+      expect(
+        cascade(
+          [[rule('deny', 'shell')], [], [rule('allow', 'shell')], []],
+          call('shell'),
+          [],
+          otherwise,
+        ).answer,
+      ).toBe('deny')
+      // An agent may ask where its person allows, never allow where its person asks.
+      expect(
+        cascade(
+          [[], [], [rule('allow', 'shell')], [rule('pending', 'shell')]],
+          call('shell'),
+          [],
+          otherwise,
+        ).answer,
+      ).toBe('pending')
+      expect(
+        cascade(
+          [[], [], [rule('pending', 'shell')], [rule('allow', 'shell')]],
+          call('shell'),
+          [],
+          otherwise,
+        ).answer,
+      ).toBe('pending')
+      // An organization's ask stands over its member's allow.
+      expect(
+        cascade(
+          [[], [rule('pending', 'shell')], [rule('allow', 'shell')], []],
+          call('shell'),
+          [],
+          otherwise,
+        ).answer,
+      ).toBe('pending')
+    })
+    test('at each level the first rule that matches answers, and the defaults answer last', () => {
+      const own = [rule('allow', 'shell'), rule('deny', 'shell')]
+      expect(cascade([own], call('shell'), [], otherwise).answer).toBe('allow')
+      expect(cascade([[]], call('read'), [rule('allow', 'read')], otherwise).answer).toBe('allow')
+      expect(
+        cascade([[rule('deny', 'read')]], call('read'), [rule('allow', 'read')], otherwise).answer,
+      ).toBe('deny')
+      expect(cascade([[], []], call('write'), [], otherwise)).toEqual(otherwise)
+    })
+  })
+}
+
+/** Runs the behavior `RuleStore` promises against every adapter of the port, D1 included. */
+export function ruleStoreConformance(databases: ConformanceDatabases): void {
+  const adapters: Record<string, () => Promise<{ store: RuleStore; close: () => Promise<void> }>> =
+    {
+      postgres: async () => {
+        const { db, close } = await databases.postgres()
+        return { store: postgresRuleStore(db), close }
+      },
+      sqlite: async () => {
+        const { db, close } = await databases.sqlite()
+        return { store: sqliteRuleStore(db), close }
+      },
+      d1: async () => {
+        const { db, close } = await databases.d1()
+        return { store: sqliteRuleStore(db), close }
+      },
+    }
+  const at = new Date('2026-12-09T10:00:00Z')
+  for (const [name, open] of Object.entries(adapters)) {
+    describe(`RuleStore: ${name}`, () => {
+      test("keeps each level's rules apart, in order, and replaces them whole", async () => {
+        const { store, close } = await open()
+        const read = async (level: string) => {
+          const found = await store.rules(level)
+          if (!found.ok) throw new Error('the rules could not be read')
+          return found.value
+        }
+        expect(await read('instance')).toEqual([])
+        const instance = [rule('deny', 'shell'), rule('pending', 'write')]
+        expect((await store.setRules('instance', instance, at)).ok).toBe(true)
+        expect((await store.setRules('organization:acme', [rule('allow', 'read')], at)).ok).toBe(
+          true,
+        )
+        expect(await read('instance')).toEqual(instance)
+        expect(await read('organization:acme')).toEqual([rule('allow', 'read')])
+        expect(await read('organization:beta')).toEqual([])
+        expect((await store.setRules('instance', [], at)).ok).toBe(true)
+        expect(await read('instance')).toEqual([])
+        await close()
+      })
+
+      test('fails with StorageUnavailable when the storage is gone', async () => {
+        const { store, close } = await open()
+        await close()
+        const found = await store.rules('instance')
+        expect(found.ok ? undefined : found.failure._tag).toBe('StorageUnavailable')
+      })
+    })
+  }
 }

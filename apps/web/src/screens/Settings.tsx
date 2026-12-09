@@ -23,7 +23,11 @@ import { Organizations } from '../settings/Organizations.tsx'
 import { Profile } from '../settings/Profile.tsx'
 import { SignInWays } from '../settings/SignInWays.tsx'
 import { Skills } from '../settings/Skills.tsx'
-import { ToolApprovals } from '../settings/ToolApprovals.tsx'
+import {
+  InstanceToolApprovals,
+  OrganizationToolApprovals,
+  ToolApprovals,
+} from '../settings/ToolApprovals.tsx'
 import { type SettingsContext, sees, settingsTree, titleOf } from '../settings/tree.ts'
 import { UsageLimits } from '../settings/UsageLimits.tsx'
 import { YourData } from '../settings/YourData.tsx'
@@ -147,6 +151,7 @@ export function Settings(props: {
                   await account.reload()
                   navigate({ page: 'settings', place: PROFILE })
                 }}
+                onBecameAdministrator={account.reload}
               />
             </>
           ) : organization.state === 'loading' ? (
@@ -201,6 +206,8 @@ function Section(props: {
   readonly context: SettingsContext
   readonly onSignOut: (() => void) | null
   readonly onLeftAdministration: () => Promise<void>
+  /** The person gave the setup token: this Wica's group joins the menu. */
+  readonly onBecameAdministrator: () => Promise<void>
 }) {
   const { place, context } = props
   const account: AccountView = context.account
@@ -214,6 +221,7 @@ function Section(props: {
               account={account}
               onSignOut={props.onSignOut}
               singlePerson={context.singlePerson}
+              onBecameAdministrator={props.onBecameAdministrator}
             />
           )
         case 'appearance':
@@ -261,6 +269,8 @@ function Section(props: {
           return <Models key={scope.id} scope={scope} />
         case 'usage-limits':
           return <UsageLimits key={scope.id} scope={scope} />
+        case 'tool-approvals':
+          return <OrganizationToolApprovals key={scope.id} organizationId={scope.id} />
       }
       break
     }
@@ -279,6 +289,8 @@ function Section(props: {
           return <Skills scope={instance} account={account} />
         case 'usage-limits':
           return <UsageLimits scope={instance} />
+        case 'tool-approvals':
+          return <InstanceToolApprovals />
       }
     }
   }

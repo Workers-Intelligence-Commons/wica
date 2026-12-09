@@ -1,6 +1,6 @@
 # 0029. Other sites can hold a guest chat, and guests are forgotten after 30 idle days
 
-Status: accepted, 2026-12-08
+Status: superseded by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), which removes the guest chat on other sites and keeps forgetting guests after 30 idle days.
 
 ## Context
 

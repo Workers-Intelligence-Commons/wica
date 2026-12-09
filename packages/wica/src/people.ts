@@ -5,7 +5,7 @@
 import type { ApiError } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { Authenticator, PeopleStore } from './auth/port.ts'
-import { ownerIdOf } from './authz/port.ts'
+import { isGuest, ownerIdOf } from './authz/port.ts'
 import { mcpChallenge } from './wica-mcp/routes.ts'
 
 export type PeopleOptions = {
@@ -63,7 +63,7 @@ export function peopleRoutes(
     const found = await authenticator.authenticate(c.req.raw)
     if (!found.ok) return c.json({ error: 'StorageUnavailable' } satisfies ApiError, 503)
     const principal = found.value
-    if (principal === null || (principal.kind === 'guest' && guests === 'refuse')) return refuse(c)
+    if (principal === null || (isGuest(principal.personId) && guests === 'refuse')) return refuse(c)
     return options.forward(ownerIdOf(principal), c.req.raw)
   }
   app.all('/api/*', (c) => toPerson(c, unauthenticated, 'forward'))

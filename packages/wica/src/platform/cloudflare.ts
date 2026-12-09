@@ -42,6 +42,7 @@ import { sqliteAgentsStorage, sqlitePorts } from './sqlite.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { AuthorizationSettings } from './authorization.ts'
+import { issueSetupToken, type OrgFailure, setupTokenMessage } from '../orgs/port.ts'
 
 export {
   durableObjectLinks,
@@ -132,10 +133,8 @@ export type PersonAgentsOptions = {
   readonly masterKey?: MasterKey
   /** Whether Wica is the official instance, with its texts. */
   readonly instance?: Instance
-  /** The instance's first admins, the same as the Worker's. */
+  /** The settings of the authorization, such as a guest's daily messages, the same as the Worker's. */
   readonly authorization?: AuthorizationSettings
-  /** Messages a guest may send per day; Wica's default when absent. */
-  readonly guestDailyMessages?: number
   readonly now: () => Date
   /** Keeps work going after a request answered: the object's `waitUntil`. */
   readonly background: (work: Promise<unknown>) => void
@@ -249,9 +248,6 @@ export function personAgents(options: PersonAgentsOptions): {
       : {}),
     // Cloudflare names the address a request came from.
     clientAddress: (request) => request.headers.get('cf-connecting-ip') ?? undefined,
-    ...(options.guestDailyMessages === undefined
-      ? {}
-      : { guestDailyMessages: options.guestDailyMessages }),
     // The agents reach the person's machines through each machine's object.
     ...(options.machines
       ? {
@@ -303,8 +299,10 @@ export function forgetIdleGuestsOnCloudflare(options: {
   readonly forward: (personId: string, request: Request) => Promise<Response>
   readonly now: () => Date
 }): Promise<Result<number, ErasureFailure>> {
+  const { auth } = sqlitePorts(options.db)
   return forgetIdleGuests({
-    guests: sqlitePorts(options.db).auth.guests,
+    guests: auth.guests,
+    people: auth.people,
     now: options.now,
     async eraseConversations(ownerId) {
       const answer = await ask(options.forward, ownerId, ERASE_OWNER_PATH)
@@ -313,6 +311,19 @@ export function forgetIdleGuestsOnCloudflare(options: {
     },
   })
 }
+
+/**
+ * Issues a new setup token while this Wica has no administrator (ADR 0040), from the Worker's
+ * cron trigger, which prints it: each one replaces the last, so the latest in the logs works.
+ */
+export function issueSetupTokenOnCloudflare(options: {
+  readonly db: SqliteDatabase
+  readonly now: () => Date
+}): Promise<Result<string | null, OrgFailure>> {
+  return issueSetupToken(sqlitePorts(options.db).orgs, options.now())
+}
+
+export { setupTokenMessage }
 
 /** The suites of machine keys a Worker runs: those of WebCrypto. */
 export const machineSuites: readonly Suite[] = webSuites
@@ -333,10 +344,10 @@ export const cloudflareMachineLinks = (db: SqliteDatabase, objects: MachineObjec
  * each machine's socket forwarded to the machine's object, which the address names.
  */
 export function cloudflareFront(
-  options: Pick<WicaOptions, 'auth' | 'now' | 'embedOrigins' | 'guestDailyMessages'> & {
+  options: Pick<WicaOptions, 'auth' | 'now'> & {
     readonly db: SqliteDatabase
     readonly forward: (personId: string, request: Request) => Promise<Response>
-    /** The instance's first admins, the same as the Durable Objects'. */
+    /** The settings of the authorization, the same as the Durable Objects'. */
     readonly authorization?: AuthorizationSettings
     readonly machines?: CloudflareMachines
   },
@@ -362,11 +373,6 @@ export function cloudflareFront(
         }
       : {}),
     people: { forward: options.forward },
-    // The Worker answers other sites; the objects behind it receive their requests as guests'.
-    ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
-    ...(options.guestDailyMessages === undefined
-      ? {}
-      : { guestDailyMessages: options.guestDailyMessages }),
   })
 }
 

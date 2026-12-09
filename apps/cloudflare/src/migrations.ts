@@ -29,6 +29,7 @@ import m0023 from '@workers-intelligence-commons/wica/migrations/sqlite/0023_age
 import m0024 from '@workers-intelligence-commons/wica/migrations/sqlite/0024_no_branches.sql'
 import m0025 from '@workers-intelligence-commons/wica/migrations/sqlite/0025_setup_ended.sql'
 import m0026 from '@workers-intelligence-commons/wica/migrations/sqlite/0026_sign_up.sql'
+import m0027 from '@workers-intelligence-commons/wica/migrations/sqlite/0027_one_authorization.sql'
 
 export const migrations = {
   journal,
@@ -60,5 +61,6 @@ export const migrations = {
     m0024,
     m0025,
     m0026,
+    m0027,
   },
 }

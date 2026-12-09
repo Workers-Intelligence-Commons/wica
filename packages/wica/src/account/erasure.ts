@@ -4,12 +4,12 @@
 
 import { type Agents, TRASH_DAYS } from '../agents/port.ts'
 import type { GuestStore, PeopleStore, SignInMethod } from '../auth/port.ts'
-import { guestOwnerId } from '../authz/port.ts'
+import { guestOwnerId, isGuest } from '../authz/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
 import type { ConsentStore } from '../consent/port.ts'
 import type { MachineStore } from '../machines/port.ts'
-import { type ModelAccessStore, ownerKey } from '../models/port.ts'
-import type { OrgStore } from '../orgs/port.ts'
+import type { ModelAccessStore } from '../models/port.ts'
+import { type OrgStore, ownerKey } from '../orgs/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SecretStore } from '../secrets/port.ts'
@@ -32,15 +32,24 @@ export type ErasureFailure =
   | { readonly _tag: 'StorageUnavailable'; readonly step: string; readonly cause: unknown }
   /** The person is the last owner of the organization, which needs another owner first. */
   | { readonly _tag: 'LastOwner'; readonly organizationId: string }
+  /** The person is the instance's last administrator, who names another first (ADR 0040). */
+  | { readonly _tag: 'LastAdministrator' }
 
 export type ErasureDeps = {
   readonly agents: Pick<Agents, 'eraseOwner'>
-  readonly people: Pick<PeopleStore, 'identities' | 'erase'>
+  readonly people: Pick<PeopleStore, 'identities' | 'erase' | 'list'>
   /** The sign-in methods, which forget the accounts they keep for the person's identities. */
   readonly methods: readonly Pick<SignInMethod, 'id' | 'forget'>[]
   readonly orgs: Pick<
     OrgStore,
-    'viewer' | 'members' | 'removeMember' | 'setInstanceAdmin' | 'groupsOf' | 'changeGroupMembers'
+    | 'viewer'
+    | 'members'
+    | 'removeMember'
+    | 'instanceAdmins'
+    | 'setInstanceAdmin'
+    | 'forgetInstanceAdmin'
+    | 'groupsOf'
+    | 'changeGroupMembers'
   >
   readonly skills: Pick<SkillStore, 'ownedBy' | 'remove'>
   readonly connectors: Pick<ConnectorStore, 'visibleTo' | 'remove'>
@@ -71,7 +80,8 @@ export type Erasure = {
    * Erases everything the person owns: their conversations and agents, in the trash or not,
    * their skills, Connectors, secrets, machines and settings, their memberships and answers, then
    * the ways they sign in and the person. What their organizations own stays. Fails with
-   * `LastOwner`, changing nothing, while an organization has them as its only owner.
+   * `LastOwner`, changing nothing, while an organization has them as its only owner, and with
+   * `LastAdministrator` while they are the instance's only administrator.
    */
   eraseAccount(personId: string): Promise<Result<void, ErasureFailure>>
 }
@@ -137,10 +147,19 @@ export function createErasure(deps: ErasureDeps): Erasure {
       const alone = await ownedAlone(personId)
       if (!alone.ok) return alone
       if (alone.value !== null) return fail({ _tag: 'LastOwner', organizationId: alone.value })
+      const admins = step('organizations', await deps.orgs.instanceAdmins())
+      if (!admins.ok) return admins
+      const everyone = step('person', await deps.people.list())
+      if (!everyone.ok) return everyone
+      // The last administrator leaves only with the last account, such as the one person of a
+      // local Wica: an empty Wica prints a new setup token when it starts (ADR 0040).
+      const others = everyone.value.some((p) => p.id !== personId && !isGuest(p.id))
+      const lastAdministrator = admins.value.length === 1 && admins.value[0] === personId
+      if (lastAdministrator && others) return fail({ _tag: 'LastAdministrator' })
       const viewer = step('organizations', await deps.orgs.viewer(personId))
       if (!viewer.ok) return viewer
       const organizationIds = [...viewer.value.organizations.keys()]
-      const person = { kind: 'person', id: personId } as const
+      const person = { kind: 'person', personId } as const
       // What signs the person in goes last, so that a failure before leaves them able to sign in
       // and delete their account again.
       return inOrder([
@@ -211,7 +230,15 @@ export function createErasure(deps: ErasureDeps): Erasure {
           async () => ok(organizationIds),
           (organizationId) => deps.orgs.removeMember(organizationId, personId),
         ),
-        async () => step('organizations', await deps.orgs.setInstanceAdmin(personId, false)),
+        async () => {
+          const removed = lastAdministrator
+            ? await deps.orgs.forgetInstanceAdmin(personId)
+            : await deps.orgs.setInstanceAdmin(personId, false)
+          // Another administrator left meanwhile: this one stays, and nothing more is erased.
+          if (!removed.ok && removed.failure._tag === 'LastAdministrator')
+            return fail({ _tag: 'LastAdministrator' } as const)
+          return step('organizations', removed)
+        },
         each(
           'identities',
           () => deps.people.identities(personId),
@@ -234,6 +261,8 @@ export function createErasure(deps: ErasureDeps): Erasure {
  */
 export async function forgetIdleGuests(deps: {
   readonly guests: Pick<GuestStore, 'idle' | 'delete' | 'forgetCountsBefore'>
+  /** The people, which forget the person a guest is (ADR 0040). */
+  readonly people: Pick<PeopleStore, 'erase'>
   readonly eraseConversations: (ownerId: string) => Promise<Result<void, Failed>>
   readonly now: () => Date
 }): Promise<Result<number, ErasureFailure>> {
@@ -247,6 +276,8 @@ export async function forgetIdleGuests(deps: {
     if (!erased.ok) return erased
     const removed = step('guests', await deps.guests.delete(guestId))
     if (!removed.ok) return removed
+    const forgotten = step('guests', await deps.people.erase(guestOwnerId(guestId)))
+    if (!forgotten.ok) return forgotten
   }
   const counts = step(
     'guests',

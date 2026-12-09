@@ -31,7 +31,6 @@ export {
   ALL_RIGHTS,
   type Authenticator,
   type AuthStores,
-  delegate,
   type Principal,
   type Right,
   type SignInMethod,

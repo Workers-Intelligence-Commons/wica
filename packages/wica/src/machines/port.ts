@@ -2,7 +2,7 @@ import type {
   LocalServerConfig,
   MachineDescription,
 } from '@workers-intelligence-commons/wica-machine/protocol'
-import type { Resource } from '../authz/port.ts'
+import { placed, type Resource } from '../authz/port.ts'
 import type { Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
@@ -37,14 +37,10 @@ export type Machine = {
 export function machineResource(
   machine: Pick<Machine, 'id' | 'owner'> & { readonly visibility?: Visibility },
 ): Resource {
-  return {
-    kind: 'machine',
-    id: machine.id,
-    placement: {
-      owner: { kind: 'person', personId: machine.owner },
-      visibility: machine.visibility ?? { level: 'private' },
-    },
-  }
+  return placed('machine', machine.id, {
+    owner: { kind: 'person', personId: machine.owner },
+    visibility: machine.visibility ?? { level: 'private' },
+  })
 }
 
 /** A request to pair, waiting for a person to approve its code. */

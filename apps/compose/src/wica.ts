@@ -41,8 +41,6 @@ import {
   providerSignIns,
   samlSetting,
   scimSetting,
-  firstAdminsSetting,
-  embedOriginsSetting,
   guestDailyMessagesSetting,
   type Settings,
   smtpSetting,
@@ -116,8 +114,8 @@ export async function composeWica(
   notifications: PostgresNotifications,
 ): Promise<ComposedWica> {
   const { settings } = config
-  const ports = postgresPorts(db, { firstAdmins: firstAdminsSetting(settings) })
   const guestDailyMessages = guestDailyMessagesSetting(settings)
+  const ports = postgresPorts(db, guestDailyMessages === null ? {} : { guestDailyMessages })
   const woken = await postgresWake(notifications)
   if (!woken.ok)
     throw new Error('could not listen to Postgres notifications', { cause: woken.failure })
@@ -189,8 +187,6 @@ export async function composeWica(
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
     consents: createConsents(ports.consent, instanceSetting(settings)),
-    ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
-    embedOrigins: embedOriginsSetting(settings),
     // Caddy writes the address each request came from, over anything the request said.
     clientAddress: (request) => request.headers.get('x-wica-client-address') ?? undefined,
   })

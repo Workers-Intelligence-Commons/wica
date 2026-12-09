@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { SESSION_TTL_MS } from '../../src/auth/authenticator.ts'
-import { ALL_RIGHTS, delegate, type Principal } from '../../src/auth/port.ts'
+import { ALL_RIGHTS, type Principal } from '../../src/auth/port.ts'
 import { SOLE_PERSON } from '../../src/auth/routes.ts'
 import { signInAs, trustingMethod } from './fake-method.ts'
 import { browserOf, WICA, type Site, testWica } from './harness.ts'
@@ -19,45 +19,6 @@ async function principal(fetch: Site, request: Request) {
   if (response.status !== 200) return response.status
   return ((await response.json()) as { principal: Principal }).principal
 }
-
-describe('delegate', () => {
-  const person: Principal = {
-    kind: 'person',
-    personId: 'p1',
-    credential: 'session',
-    rights: [ALL_RIGHTS],
-  }
-
-  test('gives an agent rights within its person’s, and a sub-agent within its parent’s', () => {
-    const agent = delegate(person, 'a1', ['agents:read', 'files'])
-    expect(agent).toEqual({
-      ok: true,
-      value: { kind: 'agent', agentId: 'a1', personId: 'p1', rights: ['agents:read', 'files'] },
-    })
-    if (!agent.ok) return
-    expect(delegate(agent.value, 'a2', ['files'])).toEqual({
-      ok: true,
-      value: {
-        kind: 'agent',
-        agentId: 'a2',
-        personId: 'p1',
-        parentAgentId: 'a1',
-        rights: ['files'],
-      },
-    })
-    expect(delegate(agent.value, 'a2', ['files', ALL_RIGHTS])).toEqual({
-      ok: false,
-      failure: { _tag: 'RightsTooWide', rights: [ALL_RIGHTS] },
-    })
-  })
-
-  test('refuses a guest', () => {
-    expect(delegate({ kind: 'guest', guestId: 'g' }, 'a1', [])).toEqual({
-      ok: false,
-      failure: { _tag: 'GuestCannotDelegate' },
-    })
-  })
-})
 
 describe('sessions', () => {
   test('a sign-in opens a session until the person signs out', async () => {
@@ -203,9 +164,12 @@ describe('guests', () => {
     const created = await fetch(send('POST', '/auth/guests'))
     expect(created.status).toBe(201)
     const { id, secret } = (await created.json()) as { id: string; secret: string }
-    expect(
-      await principal(fetch, get('/auth/session', { 'x-wica-guest': `${id}.${secret}` })),
-    ).toEqual({
+    // A guest is a person without an account yet (ADR 0040), which the session still names a guest.
+    const seen: unknown = await principal(
+      fetch,
+      get('/auth/session', { 'x-wica-guest': `${id}.${secret}` }),
+    )
+    expect(seen).toEqual({
       kind: 'guest',
       guestId: id,
     })

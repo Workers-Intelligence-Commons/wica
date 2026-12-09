@@ -27,6 +27,7 @@ export const ORGANIZATION_SECTIONS = [
   'skills',
   'models',
   'usage-limits',
+  'tool-approvals',
 ] as const
 /** The sections of this Wica's settings, for its administrators. */
 export const WICA_SECTIONS = [
@@ -36,6 +37,7 @@ export const WICA_SECTIONS = [
   'connectors',
   'skills',
   'usage-limits',
+  'tool-approvals',
 ] as const
 
 export type YourSection = (typeof YOUR_SECTIONS)[number]

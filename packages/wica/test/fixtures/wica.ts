@@ -38,8 +38,6 @@ export type WicaExtras = {
   readonly authorization?: (real: Authorization) => Authorization
   /** Messages a guest may send per day. */
   readonly guestDailyMessages?: number
-  /** The sites whose pages may hold the guest chat. */
-  readonly embedOrigins?: readonly string[]
   /** Wica serves the machine endpoints, with Wica's own check of who manages machines. */
   readonly machines?: boolean
   /**
@@ -78,7 +76,12 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
   const wake = inProcessWake()
   let ids = 0
   const pending = new Set<Promise<unknown>>()
-  const stored = sqlitePorts(db)
+  const stored = sqlitePorts(
+    db,
+    extras.guestDailyMessages === undefined
+      ? {}
+      : { guestDailyMessages: extras.guestDailyMessages },
+  )
   const ports = extras.authorization
     ? { ...stored, authorization: extras.authorization(stored.authorization) }
     : stored
@@ -143,10 +146,6 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
     ...(extras.instance ? { consents: createConsents(ports.consent, extras.instance) } : {}),
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
     ...(machines ? { machines } : {}),
-    ...(extras.guestDailyMessages === undefined
-      ? {}
-      : { guestDailyMessages: extras.guestDailyMessages }),
-    ...(extras.embedOrigins ? { embedOrigins: extras.embedOrigins } : {}),
     now,
     agents: {
       agents: runtime.agents,

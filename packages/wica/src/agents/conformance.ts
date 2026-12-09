@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { journalFromPromise, type PromiseJournal } from '@workers-intelligence-commons/harness'
 import { journalConformance, runSuite } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { EVERY_GRANT } from '../authz/port.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
 import { emailChannel } from './adapters/email/channel.ts'
@@ -63,7 +64,8 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   stopped: false,
   webhookToken: null,
   rewrites: 0,
-  connectors: [],
+  grants: { ...EVERY_GRANT, connector: [] },
+  rules: [],
   toolsChanged: false,
   createdAt: at(0),
   deletedAt: null,
@@ -138,19 +140,30 @@ export function agentStoreConformance(
         await close()
       })
 
-      test("keeps a conversation's rewrites, its agent's Connectors and whether its tools changed", async () => {
+      test("keeps a conversation's rewrites, its agent's grants and rules, and whether its tools changed", async () => {
         const { value: store, close } = await open()
-        value(await store.createConversation(agent({ connectors: ['n1', 'n2'] })))
-        value(await store.createConversation(agent({ id: 'c1', agent: null, connectors: null })))
-        expect(value(await store.conversation('a1'))?.connectors).toEqual(['n1', 'n2'])
-        expect(value(await store.conversation('c1'))?.connectors).toBeNull()
+        const given = {
+          connector: ['n1', 'n2'],
+          machine: ['m1'],
+          skill: null,
+          model: ['instance/test'],
+        }
+        const rules = [
+          { name: 'no-shell', tool: 'shell', answer: 'deny', reason: 'No shell.' },
+        ] as const
+        value(await store.createConversation(agent({ grants: given, rules })))
+        value(await store.createConversation(agent({ id: 'c1', agent: null, grants: EVERY_GRANT })))
+        expect(value(await store.conversation('a1'))?.grants).toEqual(given)
+        expect(value(await store.conversation('a1'))?.rules).toEqual(rules)
+        expect(value(await store.conversation('c1'))?.grants).toEqual(EVERY_GRANT)
+        const narrowed = { ...given, connector: ['n3'], skill: ['s1'] }
         const changed = value(
-          await store.updateConversation('a1', { connectors: ['n3'], toolsChanged: true }),
+          await store.updateConversation('a1', { grants: narrowed, rules: [], toolsChanged: true }),
         )
-        expect(changed).toEqual(agent({ connectors: ['n3'], toolsChanged: true }))
+        expect(changed).toEqual(agent({ grants: narrowed, toolsChanged: true }))
         value(await store.updateConversation('a1', { rewrites: 2, toolsChanged: false }))
         expect(value(await store.conversation('a1'))).toEqual(
-          agent({ connectors: ['n3'], rewrites: 2 }),
+          agent({ grants: narrowed, rewrites: 2 }),
         )
         await close()
       })

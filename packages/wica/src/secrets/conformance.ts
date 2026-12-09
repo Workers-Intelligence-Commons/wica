@@ -18,7 +18,7 @@ const sealed = (n: number, masterKeyId = 'master-a'): SealedSecret => ({
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 5, 10, minute, 0, 123))
 
-const alice: SecretRef = { owner: { kind: 'person', id: 'alice' }, name: 'model:anthropic' }
+const alice: SecretRef = { owner: { kind: 'person', personId: 'alice' }, name: 'model:anthropic' }
 
 /** Runs the behavior `SecretStore` promises against every adapter of the port. */
 export function secretStoreConformance(databases: ConformanceDatabases): void {
@@ -52,9 +52,9 @@ export function secretStoreConformance(databases: ConformanceDatabases): void {
       test('lists the secrets of one owner only, by name', async () => {
         const { subject: store, close } = await open()
         const refs: SecretRef[] = [
-          { owner: { kind: 'person', id: 'x' }, name: 'b' },
-          { owner: { kind: 'person', id: 'x' }, name: 'a' },
-          { owner: { kind: 'organization', id: 'x' }, name: 'a' },
+          { owner: { kind: 'person', personId: 'x' }, name: 'b' },
+          { owner: { kind: 'person', personId: 'x' }, name: 'a' },
+          { owner: { kind: 'organization', organizationId: 'x' }, name: 'a' },
           { owner: { kind: 'instance' }, name: 'a' },
         ]
         for (const [i, ref] of refs.entries()) await store.put(ref, sealed(i), at(i))
@@ -62,15 +62,15 @@ export function secretStoreConformance(databases: ConformanceDatabases): void {
           const listed = await store.list(owner)
           return listed.ok ? listed.value.map((s) => [s.ref.owner, s.ref.name]) : listed
         }
-        expect(await names({ kind: 'person', id: 'x' })).toEqual([
-          [{ kind: 'person', id: 'x' }, 'a'],
-          [{ kind: 'person', id: 'x' }, 'b'],
+        expect(await names({ kind: 'person', personId: 'x' })).toEqual([
+          [{ kind: 'person', personId: 'x' }, 'a'],
+          [{ kind: 'person', personId: 'x' }, 'b'],
         ])
-        expect(await names({ kind: 'organization', id: 'x' })).toEqual([
-          [{ kind: 'organization', id: 'x' }, 'a'],
+        expect(await names({ kind: 'organization', organizationId: 'x' })).toEqual([
+          [{ kind: 'organization', organizationId: 'x' }, 'a'],
         ])
         expect(await names({ kind: 'instance' })).toEqual([[{ kind: 'instance' }, 'a']])
-        expect(await names({ kind: 'person', id: 'y' })).toEqual([])
+        expect(await names({ kind: 'person', personId: 'y' })).toEqual([])
         await close()
       })
 
@@ -152,7 +152,7 @@ export function secretStoreConformance(databases: ConformanceDatabases): void {
 
       test('rewraps a data key at the version it saw, without a new version', async () => {
         const { subject: store, close } = await open()
-        const bob: SecretRef = { owner: { kind: 'person', id: 'bob' }, name: 'k' }
+        const bob: SecretRef = { owner: { kind: 'person', personId: 'bob' }, name: 'k' }
         await store.put(alice, sealed(1, 'master-a'), at(0))
         await store.put(bob, sealed(2, 'master-b'), at(0))
         const others = await store.wrappedByOthers('master-b')

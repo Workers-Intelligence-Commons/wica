@@ -13,7 +13,7 @@ import type { ModelPort } from '@workers-intelligence-commons/harness'
 import type { Conversation } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import type { Result } from '../result.ts'
-import type { Owner } from '../secrets/port.ts'
+import { type Owner, ownerKey } from '../orgs/port.ts'
 
 /** The secret that holds an owner's credential for a provider. */
 export const modelSecretName = (provider: string) => `model:${provider}`
@@ -48,8 +48,7 @@ export const SUBSCRIPTION_WARNING =
   'disconnect it at any time.'
 
 /** An owner as one key, for the rows of this module: `person:<id>`, `organization:<id>`, `instance`. */
-export const ownerKey = (owner: Owner): string =>
-  owner.kind === 'instance' ? 'instance' : `${owner.kind}:${owner.id}`
+export { ownerKey }
 
 /** A sign-in to a provider between its start and its end, which may wait for the person. */
 export type PendingModelSignIn = {

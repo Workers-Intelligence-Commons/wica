@@ -23,7 +23,16 @@ import type {
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import { Effect, Stream } from 'effect'
 import type { Conversation } from '../agents/port.ts'
-import { type Action, asAgent, type Authorization, type Resource } from '../authz/port.ts'
+import {
+  type Action,
+  asAgent,
+  type Authorization,
+  isGuest,
+  modelAccessId,
+  placed,
+  type Resource,
+} from '../authz/port.ts'
+import { ownVisibility } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type Owner,
@@ -104,26 +113,19 @@ function splitName(name: string): { provider: string; model: string } | null {
 /** Whose access an agent's model calls spend first: its organization's, otherwise its person's. */
 export function payerOf(agent: Pick<Conversation, 'owner' | 'organizationId'>): Owner {
   return agent.organizationId === null
-    ? { kind: 'person', id: agent.owner }
-    : { kind: 'organization', id: agent.organizationId }
+    ? { kind: 'person', personId: agent.owner }
+    : { kind: 'organization', organizationId: agent.organizationId }
 }
 
-/** A model reached through `owner`'s access, as the authorization sees it. */
-export function modelResource(owner: Owner, id: string): Resource {
-  const placement =
-    owner.kind === 'person'
-      ? ({
-          owner: { kind: 'person', personId: owner.id },
-          visibility: { level: 'private' },
-        } as const)
-      : owner.kind === 'organization'
-        ? ({
-            owner: { kind: 'organization', organizationId: owner.id },
-            visibility: { level: 'organization', organizationId: owner.id },
-          } as const)
-        : ({ owner: { kind: 'instance' }, visibility: { level: 'instance' } } as const)
-  return { kind: 'model', id, placement }
-}
+/**
+ * The access `owner` connected to `provider`, as the authorization sees it (ADR 0040): an agent
+ * calls a model of the provider only through an access its person may use and gave it.
+ */
+export const modelResource = (owner: Owner, provider: string): Resource =>
+  placed('model', modelAccessId(owner, provider), { owner, visibility: ownVisibility(owner) })
+
+/** The provider of a model's name `<provider>/<model>`. */
+const providerOf = (name: string): string => name.slice(0, Math.max(0, name.indexOf('/')))
 
 const INSTANCE: Owner = { kind: 'instance' }
 
@@ -146,7 +148,7 @@ export function refusingModel(reason: string): ModelPort {
 export function authorizedModel(
   model: ModelPort,
   authorization: Pick<Authorization, 'may'>,
-  agent: Pick<Conversation, 'id' | 'owner'>,
+  agent: Conversation,
   checks: readonly (readonly [Action, Resource])[],
 ): ModelPort {
   return {
@@ -166,7 +168,7 @@ export function authorizedModel(
 /** `null` when the agent may do every one of `checks`, or the failure of its call. */
 async function mayUse(
   authorization: Pick<Authorization, 'may'>,
-  agent: Pick<Conversation, 'id' | 'owner'>,
+  agent: Conversation,
   checks: readonly (readonly [Action, Resource])[],
 ): Promise<ModelFailed | null> {
   const principal = asAgent(agent)
@@ -349,12 +351,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
    * instance's. A payer whose access the agent may no longer use stops the call rather than fall
    * back on the instance's.
    */
-  async function fund(agent: Conversation, provider: Provider, name: string) {
+  async function fund(agent: Conversation, provider: Provider) {
     if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
     for (const owner of [payerOf(agent), INSTANCE]) {
       const ref: SecretRef = { owner, name: modelSecretName(provider.id) }
       const refused = await mayUse(authorization, agent, [
-        ['model.use', modelResource(owner, name)],
+        ['model.use', modelResource(owner, provider.id)],
         ['secret.use', secretResource(ref)],
       ])
       if (refused) return fail(refused)
@@ -406,7 +408,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       reasoningLevels: getSupportedThinkingLevels(model) as ReasoningLevel[],
       stream: (request) =>
         Stream.unwrap(
-          Effect.promise(() => fund(agent, provider, name)).pipe(
+          Effect.promise(() => fund(agent, provider)).pipe(
             Effect.map((funded) =>
               funded.ok
                 ? piModel({
@@ -446,12 +448,11 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   return {
     async models({ principal, organizationId }) {
       // A guest has no access of its own and uses none of the instance's secrets.
-      const payer: Owner | null =
-        principal.kind === 'guest'
-          ? null
-          : organizationId === undefined
-            ? { kind: 'person', id: principal.personId }
-            : { kind: 'organization', id: organizationId }
+      const payer: Owner | null = isGuest(principal.personId)
+        ? null
+        : organizationId === undefined
+          ? { kind: 'person', personId: principal.personId }
+          : { kind: 'organization', organizationId }
       const listed = await modelList(payer)
       if (!listed.ok) return listed
       // The caller sees only the models it may use, as its agents would be let call them.
@@ -464,7 +465,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         const decided = await authorization.may(
           principal,
           'model.use',
-          modelResource(owner, model.id),
+          modelResource(owner, providerOf(model.id)),
         )
         if (!decided.ok) return fail({ _tag: 'StorageUnavailable', cause: decided.failure })
         if (decided.value) usable.push(model)
@@ -473,7 +474,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     async reaches(agent, model) {
-      const payer = agent.owner.startsWith('guest:') ? null : payerOf(agent)
+      const payer = isGuest(agent.owner) ? null : payerOf(agent)
       const listed = await modelList(payer)
       return listed.ok ? ok(listed.value.some((m) => m.id === model)) : listed
     },
@@ -661,7 +662,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const name = agent.model ?? defaultName
       const split = splitName(name)
       const gate = (port: ModelPort) =>
-        authorizedModel(port, authorization, agent, [['model.use', modelResource(INSTANCE, name)]])
+        authorizedModel(port, authorization, agent, [
+          ['model.use', modelResource(INSTANCE, providerOf(name))],
+        ])
       if (split === null) return refusingModel(`Wica knows no model named ${name}.`)
       if (split.provider === INSTANCE_PROVIDER && instance && split.model === instance.id)
         return gate(instance.port)

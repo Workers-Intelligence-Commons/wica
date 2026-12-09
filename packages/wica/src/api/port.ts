@@ -3,7 +3,9 @@
 // (`@workers-intelligence-commons/wica-client/api`); this file names what the API needs from
 // the rest of Wica, which the composition root gives it.
 
+import type { AgentResourcesView } from '@workers-intelligence-commons/wica-client/api'
 import type { UpgradeWebSocket } from 'hono/ws'
+import type { OrgStore } from '../orgs/port.ts'
 import type { Agents } from '../agents/port.ts'
 import type { Authenticator, Principal } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
@@ -55,13 +57,20 @@ export type ApiOptions = {
   readonly consents?: Consents
   /** The path of the agents' webhook addresses, joined to Wica's origin with the token. */
   readonly webhookPath?: (token: string) => string
+  /** The roles of each person, for the route helpers of the authorization. */
+  readonly orgs: Pick<OrgStore, 'viewer'>
   /**
-   * Counts one message of a guest today, sent by `request`: `false` when the guest, or its
-   * browser, has reached its daily count.
-   * Absent, guests send nothing.
+   * Counts one message of the person today, sent by `request`, under a daily count of `limit` the
+   * rules give them, such as a guest's: `false` when the person, or their browser, reached it.
+   * Absent, nobody with such a limit sends anything.
    */
-  readonly guestMessage?: (
-    guestId: string,
+  readonly countMessage?: (
+    personId: string,
+    limit: number,
     request: Request,
   ) => Promise<Result<boolean, { readonly _tag: string }>>
+  /** What a person may give their agents of each kind beside Connectors (ADR 0040). */
+  readonly grantable: (
+    personId: string,
+  ) => Promise<Result<AgentResourcesView, { readonly _tag: string }>>
 }

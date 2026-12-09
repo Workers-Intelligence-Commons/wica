@@ -4,32 +4,30 @@
 // Every route asks the authorization first (ADR 0020); a key goes in and never comes back (ADR
 // 0013).
 
-import {
-  API_ERROR_STATUS,
-  type ApiError,
-  type ApiErrorTag,
-  type ModelKeyBody,
-} from '@workers-intelligence-commons/wica-client/api'
+import type { ModelKeyBody } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
-import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import type { Authenticator, Principal } from '../auth/port.ts'
-import { type Action, type Authorization, ownerIdOf, type Resource } from '../authz/port.ts'
-import type { Owner } from '../secrets/port.ts'
+import type { Authenticator } from '../auth/port.ts'
+import {
+  type Action,
+  authenticated,
+  type AuthorizedEnv,
+  type Authorization,
+  gate,
+  ownerResource,
+  refuse,
+  type Resource,
+} from '../authz/port.ts'
+import type { OrgStore, Owner } from '../orgs/port.ts'
 import type { ModelAccess, ModelAccessFailure } from './port.ts'
 
 export type ModelRoutesOptions = {
   readonly authenticator: Authenticator
   readonly authorization: Authorization
   readonly access: ModelAccess
+  readonly orgs: Pick<OrgStore, 'viewer'>
 }
 
-type Env = { Variables: { principal: Principal; person: string } }
-
-const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
-  c.json(
-    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
-    API_ERROR_STATUS[error] as ContentfulStatusCode,
-  )
+type Env = AuthorizedEnv
 
 const body = (c: Context): Promise<unknown> => c.req.json().catch(() => undefined)
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -76,25 +74,18 @@ const refusal = (c: Context, failure: ModelAccessFailure) => {
 /** Whose access a route of a level reaches, and what managing it asks. */
 type Level = { readonly owner: Owner; readonly action: Action; readonly resource: Resource }
 
+/** A level's access is managed by whoever manages the models of what the owner holds. */
+const managing = (owner: Owner): Level => ({
+  owner,
+  action: 'model.manage',
+  resource: ownerResource(owner),
+})
+
 export function modelRoutes(options: ModelRoutesOptions): Hono<Env> {
   const { authenticator, authorization, access } = options
   const app = new Hono<Env>()
-
-  app.use(async (c, next) => {
-    const found = await authenticator.authenticate(c.req.raw)
-    if (!found.ok) return refuse(c, 'StorageUnavailable')
-    if (found.value === null) return refuse(c, 'Unauthenticated')
-    c.set('principal', found.value)
-    c.set('person', ownerIdOf(found.value))
-    await next()
-  })
-
-  /** `null` when the principal may do `action` on `resource`, or the refusal to send. */
-  const deny = async (c: Context<Env>, action: Action, resource: Resource) => {
-    const decided = await authorization.may(c.var.principal, action, resource)
-    if (!decided.ok) return refuse(c, 'StorageUnavailable')
-    return decided.value ? null : refuse(c, 'Forbidden')
-  }
+  app.use(authenticated(authenticator))
+  const { deny } = gate(authorization, options.orgs)
 
   app.get('/', async (c) => {
     const organizationId = c.req.query('organization')
@@ -184,24 +175,11 @@ export function modelRoutes(options: ModelRoutesOptions): Hono<Env> {
     })
   }
 
-  level('/access/person', (c) => ({
-    owner: { kind: 'person', id: c.var.person },
-    action: 'model.manage',
-    resource: { kind: 'person', id: c.var.person },
-  }))
-  level('/access/organizations/:org', (c) => {
-    const id = c.req.param('org') ?? ''
-    return {
-      owner: { kind: 'organization', id },
-      action: 'model.manage',
-      resource: { kind: 'organization', id },
-    }
-  })
-  level('/access/instance', () => ({
-    owner: { kind: 'instance' },
-    action: 'instance.administer',
-    resource: { kind: 'instance' },
-  }))
+  level('/access/person', (c) => managing({ kind: 'person', personId: c.var.person }))
+  level('/access/organizations/:org', (c) =>
+    managing({ kind: 'organization', organizationId: c.req.param('org') ?? '' }),
+  )
+  level('/access/instance', () => managing({ kind: 'instance' }))
 
   return app
 }

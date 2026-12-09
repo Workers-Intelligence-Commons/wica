@@ -23,6 +23,17 @@ export const instanceAdmins = pgTable('instance_admins', {
   personId: text('person_id').primaryKey(),
 })
 
+/**
+ * The setup tokens of an instance without an administrator (ADR 0040), by the hash of their
+ * value: one unused at most, and each used once.
+ */
+export const setupTokens = pgTable('setup_tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true, mode: 'date' }),
+  usedBy: text('used_by'),
+})
+
 export const directoryGroups = pgTable('directory_groups', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),

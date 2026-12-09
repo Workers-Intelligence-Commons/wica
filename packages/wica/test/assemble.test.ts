@@ -111,7 +111,7 @@ test("an agent that names a model calls it with its person's key, read at the ca
   })
   const wica = await assembled('none', { secrets, providers: [provider.provider] })
   await secrets.write(
-    { owner: { kind: 'person', id: 'ada' }, name: provider.secretName },
+    { owner: { kind: 'person', personId: 'ada' }, name: provider.secretName },
     { kind: 'key', key: 'ada-key' },
   )
   const created = await wica.agents.create('ada', { name: 'Own model', model: provider.name })
@@ -138,7 +138,7 @@ test("an agent's limit counts each call at the price of the model that answered 
   // The deployment's prices cost a dollar per million tokens: they are the instance model's only.
   const wica = await assembled('caps', { secrets, providers: [dear.provider] })
   await secrets.write(
-    { owner: { kind: 'person', id: 'ada' }, name: dear.secretName },
+    { owner: { kind: 'person', personId: 'ada' }, name: dear.secretName },
     { kind: 'key', key: 'ada-key' },
   )
   const created = await wica.agents.create('ada', { name: 'Dear', model: dear.name })
@@ -167,7 +167,7 @@ test('an agent that spends for an organization stops calling its key once its pe
   await orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   await orgs.setMember('acme', { personId: 'bob', role: 'member' })
   await secrets.write(
-    { owner: { kind: 'organization', id: 'acme' }, name: provider.secretName },
+    { owner: { kind: 'organization', organizationId: 'acme' }, name: provider.secretName },
     { kind: 'key', key: 'acme-key' },
   )
   const created = await wica.agents.create('bob', {
@@ -263,6 +263,90 @@ test("a person's agent reaches their machines and Connectors, a guest's thread n
   )
   expect(names(thread.value.id)).toEqual([])
   await wica.close()
+})
+
+test('every source of tools asks the one authorization, and gives nothing it refuses', async () => {
+  // The walk of the tool sources (ADR 0040): Wica's own tools, lineage, the Machines MCP, the
+  // Connectors, the person's other sources, the skills and creating one. With every right to use
+  // a tool refused, the agent still talks to its model, which sees no tool at all.
+  const source = toolsFromPromise({
+    list: () => [
+      {
+        name: 'other__tool',
+        description: 'x',
+        inputSchema: { type: 'object' },
+        modes: ['awaited'],
+      },
+    ],
+    run: async () => ({ type: 'done', output: [] }),
+  })
+  const asked = new Set<string>()
+  const talking = new Set([
+    'conversation.see',
+    'conversation.talk',
+    'conversation.start',
+    'model.use',
+    'secret.use',
+  ])
+  const { db, close } = await databases.sqlite()
+  const ports = sqlitePorts(db)
+  const recording = {
+    ...ports,
+    authorization: {
+      ...ports.authorization,
+      may: async (...args: Parameters<typeof ports.authorization.may>) => {
+        asked.add(args[1])
+        return talking.has(args[1])
+          ? ports.authorization.may(...args)
+          : { ok: true as const, value: false }
+      },
+    },
+  }
+  const at = new Date()
+  await ports.skills.create({
+    id: 's1',
+    name: 'notes',
+    description: 'Take notes',
+    body: 'Write them down.',
+    placement: { owner: { kind: 'person', personId: 'ada' }, visibility: { level: 'private' } },
+    createdBy: 'ada',
+    createdAt: at,
+    updatedAt: at,
+  })
+  const model = scriptedModel(() => reply('Done.'))
+  const pending = new Set<Promise<unknown>>()
+  const assembledWica = assembleWica({
+    ports: recording,
+    agentsStorage: sqliteAgentsStorage(db),
+    wake: inProcessWake(),
+    upgradeWebSocket,
+    auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
+    now: () => new Date(),
+    defaultModel: { id: 'scripted', port: model },
+    quotas: { kind: 'none' },
+    machines: { links: inProcessLinks() },
+    toolSources: () => [source],
+    background: (work) => {
+      const tracked = work.finally(() => pending.delete(tracked))
+      pending.add(tracked)
+    },
+  })
+  const agent = await assembledWica.agents.create('ada', { name: 'Walker' })
+  if (!agent.ok) throw new Error('no agent')
+  await assembledWica.agents.send('ada', agent.value.id, say('Hello.'))
+  while (pending.size > 0) await Promise.all(pending)
+  const request = model.requests.find((r) => r.conversationId === agent.value.id)
+  expect(request?.tools.map((t) => t.name)).toEqual([])
+  for (const action of [
+    'agent.tools',
+    'agent.create',
+    'machine.use',
+    'connector.use',
+    'skill.use',
+    'skill.manage',
+  ])
+    expect([action, asked.has(action)]).toEqual([action, true])
+  await close()
 })
 
 test('a background call on an offline machine reaches it after Wica restarted, and its outcome wakes the agent', async () => {

@@ -64,15 +64,7 @@ const contribution = {
   body: 'Your conversations go to the commons under CC0. The association keeps only anonymized information from them.\n\nYou can turn this off at any time; what you gave stays given.',
 }
 
-/**
- * `embedOrigins`: the sites whose pages may hold the guest chat, served at
- * `/embed/wica-guest-chat.js`.
- */
-export async function startDemoWica(
-  mode: DemoMode,
-  port = 0,
-  options: { readonly embedOrigins?: readonly string[] } = {},
-) {
+export async function startDemoWica(mode: DemoMode, port = 0) {
   const client = new Database(':memory:')
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
@@ -174,7 +166,6 @@ export async function startDemoWica(
     },
     secrets,
     consents: createConsents(ports.consent, instance),
-    ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
   })
 
   const index = Bun.file(`${dist}/index.html`)
@@ -200,11 +191,6 @@ export async function startDemoWica(
 
 if (import.meta.main) {
   const mode = (process.argv[2] ?? 'single-person') as DemoMode
-  const embed = process.env.EMBED
-  const wica = await startDemoWica(
-    mode,
-    Number(process.env.PORT ?? 0),
-    embed ? { embedOrigins: embed.split(',') } : {},
-  )
+  const wica = await startDemoWica(mode, Number(process.env.PORT ?? 0))
   console.log(mode === 'accounts' ? `Open ${wica.url}` : `Open ${wica.launch}`)
 }

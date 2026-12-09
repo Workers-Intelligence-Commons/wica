@@ -8,7 +8,6 @@ import {
   dailyWakesSetting,
   defaultModelSetting,
   embeddingsSetting,
-  firstAdminsSetting,
   guestDailyMessagesSetting,
   machineSuiteSetting,
   instanceSetting,
@@ -117,13 +116,6 @@ describe('the settings of a hosted instance', () => {
     expect(() => scimSetting({ WICA_SCIM_GROUPS: '{}' })).toThrow(
       'WICA_SCIM_GROUPS needs WICA_SCIM_TOKEN and WICA_SCIM_METHOD',
     )
-
-    expect(firstAdminsSetting({})).toEqual([])
-    expect(firstAdminsSetting({ WICA_ADMINS: 'github:12345, oidc:ada@acme.example' })).toEqual([
-      { provider: 'github', subject: '12345' },
-      { provider: 'oidc', subject: 'ada@acme.example' },
-    ])
-    expect(() => firstAdminsSetting({ WICA_ADMINS: 'ada' })).toThrow('WICA_ADMINS must list')
 
     expect(guestDailyMessagesSetting({})).toBeNull()
     expect(guestDailyMessagesSetting({ WICA_GUEST_DAILY_MESSAGES: '5' })).toBe(5)

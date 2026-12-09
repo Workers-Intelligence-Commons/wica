@@ -24,7 +24,7 @@ masterKeyConformance({ kms: () => fakeAwsKms(), keychain: memoryKeychain })
 
 const rawKey = (byte: number) => btoa(String.fromCharCode(...new Uint8Array(32).fill(byte)))
 const masterA = () => environmentMasterKey({ current: rawKey(1) })
-const alice = { kind: 'person', id: 'alice' } as const
+const alice = { kind: 'person', personId: 'alice' } as const
 const anthropic: SecretRef = { owner: alice, name: 'model:anthropic' }
 const modelName = (provider: string) => `model:${provider}`
 const start = new Date('2026-12-05T10:00:00Z')
@@ -88,7 +88,7 @@ describe('secrets at rest', () => {
     await secrets.write(anthropic, { kind: 'key', key: 'sk-alice' })
     const stolen = await store.get(anthropic)
     if (!stolen.ok || stolen.value === null) throw new Error('the secret was not stored')
-    const mallory = { kind: 'person', id: 'mallory' } as const
+    const mallory = { kind: 'person', personId: 'mallory' } as const
     await store.put({ owner: mallory, name: 'model:anthropic' }, stolen.value, start)
     expect(
       await thrownTag(() => secrets.credential(mallory, { name: modelName })('anthropic')),

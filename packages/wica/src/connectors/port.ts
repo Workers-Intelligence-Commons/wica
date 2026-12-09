@@ -3,9 +3,9 @@
 // its server (ADR 0024), whose credentials the secrets module holds (ADR 0013), and whose tools
 // reach the agents the authorization allows (ADR 0020).
 
-import type { Resource } from '../authz/port.ts'
-import type { Owner as SecretOwner, SecretRef } from '../secrets/port.ts'
-import type { Placement, Visibility } from '../orgs/port.ts'
+import { placed, type Resource } from '../authz/port.ts'
+import type { SecretRef } from '../secrets/port.ts'
+import type { Audience, Placement, Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
 /**
@@ -71,9 +71,8 @@ export type Connector = {
 }
 
 /** A Connector as the authorization sees it: its owner and its visibility. */
-export function connectorResource(connector: Pick<Connector, 'id' | 'placement'>): Resource {
-  return { kind: 'connector', id: connector.id, placement: connector.placement }
-}
+export const connectorResource = (connector: Pick<Connector, 'id' | 'placement'>): Resource =>
+  placed('connector', connector.id, connector.placement)
 
 /**
  * Where an account's credential is kept: under the Connector's owner, in the secrets' terms. The
@@ -84,14 +83,7 @@ export function credentialRef(
   connector: Pick<Connector, 'placement'>,
   account: Pick<ConnectorAccount, 'id'>,
 ): SecretRef {
-  const { owner } = connector.placement
-  const secretOwner: SecretOwner =
-    owner.kind === 'person'
-      ? { kind: 'person', id: owner.personId }
-      : owner.kind === 'organization'
-        ? { kind: 'organization', id: owner.organizationId }
-        : { kind: 'instance' }
-  return { owner: secretOwner, name: `connector:${account.id}` }
+  return { owner: connector.placement.owner, name: `connector:${account.id}` }
 }
 
 /** What can change on a Connector; absent fields stay as they are. Its owner never changes. */
@@ -136,11 +128,7 @@ export type PendingSignIn = {
   readonly expiresAt: Date
 }
 
-/** Where to look for the Connectors a person may see: theirs, their organizations', the instance's. */
-export type Audience = {
-  readonly personId: string
-  readonly organizationIds: readonly string[]
-}
+export type { Audience }
 
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 /** Another Connector of the same owner has this name. */

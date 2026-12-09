@@ -55,3 +55,16 @@ export function giftWords(
       return `${wicamarade} does not use ${tool}.`
   }
 }
+
+/**
+ * The list a press on `id` leaves: `null` means every resource of the kind, so taking one back
+ * lists all the others.
+ */
+export function toggled(
+  granted: readonly string[] | null,
+  all: readonly { readonly id: string }[],
+  id: string,
+): readonly string[] {
+  const now = granted ?? all.map((r) => r.id)
+  return now.includes(id) ? now.filter((x) => x !== id) : [...now, id]
+}

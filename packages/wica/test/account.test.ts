@@ -45,10 +45,11 @@ afterAll(async () => {
 })
 
 test('the account shows its name, whether it administers the instance, and its roles', async () => {
+  // The one person of a local Wica administers it (ADR 0040).
   expect(value(await client.me())).toEqual({
     id: 'local',
     name: 'Ada',
-    administrator: false,
+    administrator: true,
     signedInAt: expect.any(String),
     setupEndedAt: null,
     organizations: [],

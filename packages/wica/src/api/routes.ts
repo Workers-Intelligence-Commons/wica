@@ -1,15 +1,21 @@
 import {
-  API_ERROR_STATUS,
-  type ApiError,
-  type ApiErrorTag,
+  type AgentResourcesView,
   interfacePages,
   type StreamRead,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
-import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { type AgentFailure, type Conversation, conversationResource } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
-import { type Action, ownerIdOf, type Resource } from '../authz/port.ts'
+import {
+  type Action,
+  authenticated,
+  type AuthorizedEnv,
+  gate,
+  type Grants,
+  ownerIdOf,
+  refuse,
+  type Resource,
+} from '../authz/port.ts'
 import type { Contribution } from '../consent/port.ts'
 import type { Result } from '../result.ts'
 import {
@@ -37,12 +43,6 @@ import { agentView, conversationView, notificationSettingsView, timerView } from
 
 /** Changes one HTTP read returns at most; a reader asks again from the last one. */
 const PAGE = 500
-
-const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
-  c.json(
-    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
-    API_ERROR_STATUS[error] as ContentfulStatusCode,
-  )
 
 /** The API's refusal for a failure of the agents module. Someone else's conversation looks unknown. */
 function refusal(c: Context, failure: AgentFailure) {
@@ -93,15 +93,7 @@ const contributionView = (mark: Contribution) => ({
   contributedAt: mark.contributedAt.toISOString(),
 })
 
-/** The owner of a person's secrets. */
-
-type Env = {
-  Variables: {
-    principal: Principal
-    /** Whose conversations and settings the request reaches: the person's, or a guest's. */
-    person: string
-  }
-}
+type Env = AuthorizedEnv
 
 /**
  * The public API, mounted under `/api`. Every route asks the authorization before it acts, as the
@@ -111,23 +103,8 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
   const { authenticator, authorization, agents, log, rights } = options
   const webhookPath = options.webhookPath ?? ((token) => `/agents/hooks/${token}`)
   const app = new Hono<Env>()
-
-  app.use(async (c, next) => {
-    const found = await authenticator.authenticate(c.req.raw)
-    if (!found.ok) return refuse(c, 'StorageUnavailable')
-    const principal = found.value
-    if (principal === null) return refuse(c, 'Unauthenticated')
-    c.set('principal', principal)
-    c.set('person', ownerIdOf(principal))
-    await next()
-  })
-
-  /** `null` when the principal may do `action` on `resource`, or the refusal to send. */
-  const deny = async (c: Context<Env>, action: Action, resource: Resource) => {
-    const decided = await authorization.may(c.var.principal, action, resource)
-    if (!decided.ok) return refuse(c, 'StorageUnavailable')
-    return decided.value ? null : refuse(c, 'Forbidden')
-  }
+  app.use(authenticated(authenticator))
+  const { deny, may } = gate(authorization, options.orgs)
   /** What the request's person owns as a whole: their settings, lists and new agents. */
   const self = (c: Context<Env>): Resource => ({ kind: 'person', id: c.var.person })
 
@@ -146,9 +123,9 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     const conversation = found.value
     if (conversation === null) return refuse(c, 'UnknownConversation')
     const resource = conversationResource(conversation)
-    const seen = await authorization.may(c.var.principal, 'conversation.see', resource)
-    if (!seen.ok) return refuse(c, 'StorageUnavailable')
-    if (!seen.value) return refuse(c, 'UnknownConversation')
+    const seen = await may(c, 'conversation.see', resource)
+    if (seen === null) return refuse(c, 'StorageUnavailable')
+    if (!seen) return refuse(c, 'UnknownConversation')
     if (agentOnly && conversation.agent === null) return refuse(c, 'NotAnAgent')
     if (action === 'conversation.see') return conversation
     return (await deny(c, action, resource)) ?? conversation
@@ -180,11 +157,41 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     if (patch === null) return refuse(c, 'InvalidRequest')
     const changed = await change(c, agent, { title: patch.name, stopped: patch.stopped })
     if (changed) return changed
-    if (patch.connectors !== undefined) {
-      const set = await agents.setConnectors(agent.owner, agent.id, patch.connectors)
+    const grants: Partial<Grants> = {
+      ...(patch.connectors === undefined ? {} : { connector: patch.connectors }),
+      ...(patch.machines === undefined ? {} : { machine: patch.machines }),
+      ...(patch.skills === undefined ? {} : { skill: patch.skills }),
+      ...(patch.models === undefined ? {} : { model: patch.models }),
+    }
+    if (Object.keys(grants).length > 0) {
+      // What an agent gets is chosen by whoever manages it (ADR 0040).
+      const refused = await deny(c, 'agent.manage', conversationResource(agent))
+      if (refused) return refused
+      const set = await agents.setGrants(agent.owner, agent.id, grants)
       if (!set.ok) return refusal(c, set.failure)
     }
     return answer(c, agents.get(agent.owner, agent.id), agentView)
+  })
+  // What the agent's person may give it of each kind, beside the Connectors (ADR 0040).
+  app.get('/agents/:id/resources', async (c) => {
+    const agent = await reachAgent(c, 'agent.manage')
+    if (agent instanceof Response) return agent
+    const found = await options.grantable(agent.owner)
+    if (!found.ok) return refuse(c, 'StorageUnavailable')
+    return c.json(found.value satisfies AgentResourcesView)
+  })
+  // The agent's own rules on its tool calls, which can only be stricter than its person's.
+  app.get('/agents/:id/permissions', async (c) => {
+    const agent = await reachAgent(c, 'conversation.see')
+    if (agent instanceof Response) return agent
+    return c.json({ rules: agent.rules })
+  })
+  app.put('/agents/:id/permissions', async (c) => {
+    const agent = await reachAgent(c, 'agent.manage')
+    if (agent instanceof Response) return agent
+    const rules = readRules(await body(c))
+    if (rules === null) return refuse(c, 'InvalidRequest')
+    return answer(c, agents.setRules(agent.owner, agent.id, rules), nothing)
   })
   app.get('/agents/:id/children', async (c) => {
     const agent = await reachAgent(c, 'conversation.see')
@@ -212,12 +219,15 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
     return null
   }
 
-  /** A guest's message counts toward its daily count; `null` when it may send it. */
+  /**
+   * A message counts toward the daily count the rules give its principal, such as a guest's
+   * (ADR 0040); `null` when it may send it.
+   */
   const counted = async (c: Context<Env>) => {
-    const { principal } = c.var
-    if (principal.kind !== 'guest') return null
-    if (!options.guestMessage) return refuse(c, 'DailyLimitReached')
-    const room = await options.guestMessage(principal.guestId, c.req.raw)
+    const { dailyMessages } = authorization.limits(c.var.principal)
+    if (dailyMessages === null) return null
+    if (!options.countMessage) return refuse(c, 'DailyLimitReached')
+    const room = await options.countMessage(c.var.person, dailyMessages, c.req.raw)
     if (!room.ok) return refuse(c, 'StorageUnavailable')
     return room.value ? null : refuse(c, 'DailyLimitReached', 'Come back tomorrow, or sign in.')
   }

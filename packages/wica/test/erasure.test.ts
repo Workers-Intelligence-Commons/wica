@@ -142,7 +142,7 @@ test('the account is deleted only within 5 minutes of a sign-in, with all it own
   expect(value(await ports.auth.people.get('local'))).toBeNull()
   expect(value(await ports.auth.apiKeys.list('local'))).toEqual([])
   expect(value(await ports.skills.ownedBy('local'))).toEqual([])
-  expect(value(await ports.secrets.list({ kind: 'person', id: 'local' }))).toEqual([])
+  expect(value(await ports.secrets.list({ kind: 'person', personId: 'local' }))).toEqual([])
   expect(value(await wica.runtime.agents.everything('local'))).toEqual([])
   expect(value(await ports.orgs.members('acme')).map((m) => m.personId)).toEqual(['bob'])
   // The session went with the person.
@@ -209,6 +209,7 @@ test('a guest is forgotten with its conversations after 30 days without a messag
   const forget = (days: number) =>
     forgetIdleGuests({
       guests: wica.ports.auth.guests,
+      people: wica.ports.auth.people,
       eraseConversations: (ownerId) => wica.runtime.agents.eraseOwner(ownerId),
       now: () => new Date(Date.UTC(2026, 11, 8, 10) + days * DAY),
     })

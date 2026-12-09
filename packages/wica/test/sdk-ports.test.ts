@@ -3,6 +3,7 @@
 // the person's permission rules; Wica's own tools, the tools behind the authorization, the
 // Connectors and the Machines MCP as an agent's tools.
 
+import { EVERY_GRANT } from '../src/authz/port.ts'
 import { describe, test } from 'bun:test'
 import { type ModelPort, modelFromPromise } from '@workers-intelligence-commons/harness'
 import {
@@ -127,13 +128,34 @@ runSuite(
   { describe, test },
 )
 
+/** An agent's conversation, as the store keeps it. */
+const conversation = (id: string): Conversation => ({
+  id,
+  owner: 'ada',
+  organizationId: null,
+  agent: 'agent',
+  parentId: null,
+  title: 'Helper',
+  instructions: '',
+  model: null,
+  toolMode: 'fixed',
+  stopped: false,
+  webhookToken: null,
+  rewrites: 0,
+  grants: { ...EVERY_GRANT, connector: [] },
+  rules: [],
+  toolsChanged: false,
+  deletedAt: null,
+  createdAt: new Date(),
+})
+
 /** An authorization that lets everyone do everything. */
 const allowAll = { may: async () => ok(true) } as unknown as Authorization
 
 runSuite(
   modelConformance('authorizedModel', (scenario) =>
-    authorizedModel(scenarioModel(scenario), allowAll, { id: 'c1', owner: 'ada' }, [
-      ['model.use', modelResource({ kind: 'instance' }, 'test/replies')],
+    authorizedModel(scenarioModel(scenario), allowAll, conversation('c1'), [
+      ['model.use', modelResource({ kind: 'instance' }, 'test')],
     ]),
   ),
   { describe, test },
@@ -163,7 +185,7 @@ runSuite(
           ),
           wicaRules: [],
         },
-        { owner: 'ada' },
+        { owner: 'ada', organizationId: null, rules: [] },
       ),
     { scenarios: ['allow', 'deny', 'pending', 'failure'] },
   ),
@@ -177,26 +199,6 @@ runSuite(
   })),
   { describe, test },
 )
-
-/** An agent's conversation, as the store keeps it. */
-const conversation = (id: string): Conversation => ({
-  id,
-  owner: 'ada',
-  organizationId: null,
-  agent: 'agent',
-  parentId: null,
-  title: 'Helper',
-  instructions: '',
-  model: null,
-  toolMode: 'fixed',
-  stopped: false,
-  webhookToken: null,
-  rewrites: 0,
-  connectors: [],
-  toolsChanged: false,
-  deletedAt: null,
-  createdAt: new Date(),
-})
 
 runSuite(
   toolsConformance('agentTools', async () => {
@@ -259,7 +261,10 @@ runSuite(
       fetch: server.fetch,
     } as never)
     return {
-      tools: connectors.forAgent({ ...conversation('c1'), connectors: ['notes'] }),
+      tools: connectors.forAgent({
+        ...conversation('c1'),
+        grants: { ...EVERY_GRANT, connector: ['notes'] },
+      }),
       call: { tool: 'notes__search', input: { query: 'tax' } },
     }
   }),

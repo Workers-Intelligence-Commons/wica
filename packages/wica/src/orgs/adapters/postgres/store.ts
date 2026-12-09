@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { fail, ok } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { DirectoryGroup, OrgFailure, OrgStore, Role } from '../../port.ts'
@@ -8,6 +8,7 @@ import {
   instanceAdmins,
   memberships,
   organizations,
+  setupTokens,
 } from './schema.ts'
 
 const unavailable = (cause: unknown) => fail<OrgFailure>({ _tag: 'StorageUnavailable', cause })
@@ -145,9 +146,61 @@ export function postgresOrgStore(db: PostgresDatabase): OrgStore {
     },
     async setInstanceAdmin(personId, admin) {
       try {
-        if (admin) await db.insert(instanceAdmins).values({ personId }).onConflictDoNothing()
-        else await db.delete(instanceAdmins).where(eq(instanceAdmins.personId, personId))
+        if (admin) {
+          await db.insert(instanceAdmins).values({ personId }).onConflictDoNothing()
+          return ok(undefined)
+        }
+        // Under a lock on every administrator's row, so two removals at once cannot both pass.
+        const last = await db.transaction(async (tx) => {
+          const admins = await tx
+            .select({ personId: instanceAdmins.personId })
+            .from(instanceAdmins)
+            .for('update')
+          if (!admins.some((a) => a.personId === personId)) return false
+          if (admins.length <= 1) return true
+          await tx.delete(instanceAdmins).where(eq(instanceAdmins.personId, personId))
+          return false
+        })
+        return last ? fail({ _tag: 'LastAdministrator' }) : ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async forgetInstanceAdmin(personId) {
+      try {
+        await db.delete(instanceAdmins).where(eq(instanceAdmins.personId, personId))
         return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async issueSetupToken(tokenHash, at) {
+      try {
+        if ((await db.select().from(instanceAdmins).limit(1)).length > 0) return ok(false)
+        await db.transaction(async (tx) => {
+          await tx.delete(setupTokens).where(isNull(setupTokens.usedAt))
+          await tx.insert(setupTokens).values({ tokenHash, createdAt: at })
+        })
+        return ok(true)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async useSetupToken(tokenHash, personId, at) {
+      try {
+        return ok(
+          await db.transaction(async (tx) => {
+            // One update takes the token: a second one, even at the same time, finds it used.
+            const taken = await tx
+              .update(setupTokens)
+              .set({ usedAt: at, usedBy: personId })
+              .where(and(eq(setupTokens.tokenHash, tokenHash), isNull(setupTokens.usedAt)))
+              .returning({ tokenHash: setupTokens.tokenHash })
+            if (taken.length === 0) return false
+            await tx.insert(instanceAdmins).values({ personId }).onConflictDoNothing()
+            return true
+          }),
+        )
       } catch (cause) {
         return unavailable(cause)
       }

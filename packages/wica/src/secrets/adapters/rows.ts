@@ -1,12 +1,12 @@
+import { ownerId, ownerOf } from '../../orgs/port.ts'
 import { fail, ok, type Result } from '../../result.ts'
 import type { Owner, SecretRef, StorageUnavailable, StoredSecret } from '../port.ts'
 
+export { ownerId }
+
 /** The primary key of a secret: its owner and name, encoded so that no two refs share one. */
 export const secretId = ({ owner, name }: SecretRef): string =>
-  JSON.stringify([owner.kind, owner.kind === 'instance' ? null : owner.id, name])
-
-export const ownerId = (owner: Owner): string | null =>
-  owner.kind === 'instance' ? null : owner.id
+  JSON.stringify([owner.kind, ownerId(owner), name])
 
 type Row = {
   ownerKind: string
@@ -23,8 +23,8 @@ type Row = {
 }
 
 const toOwner = (kind: string, id: string | null): Owner => {
-  if (kind === 'instance') return { kind }
-  if ((kind === 'organization' || kind === 'person') && id !== null) return { kind, id }
+  if (kind === 'instance' || ((kind === 'organization' || kind === 'person') && id !== null))
+    return ownerOf(kind, id)
   throw new Error(`a secret row has an unknown owner ${kind}`)
 }
 

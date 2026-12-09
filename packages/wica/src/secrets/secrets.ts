@@ -1,3 +1,4 @@
+import { ownerId } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { aesKey, decodeText, encodeText, randomKey, open, seal } from './envelope.ts'
 import { oauth2Refresh } from './oauth2.ts'
@@ -83,8 +84,7 @@ type InUse = {
 }
 
 // Authenticated with the ciphertext, so a ciphertext copied onto another secret does not open.
-const context = ({ owner, name }: SecretRef) =>
-  JSON.stringify([owner.kind, owner.kind === 'instance' ? null : owner.id, name])
+const context = ({ owner, name }: SecretRef) => JSON.stringify([owner.kind, ownerId(owner), name])
 
 const serialize = (material: SecretMaterial): string =>
   JSON.stringify(

@@ -14,7 +14,14 @@ import type { PermissionRule } from '@workers-intelligence-commons/harness/permi
 import { LineageFailed, lineageFromPromise } from '@workers-intelligence-commons/lineage'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
-import { asPerson, type Authorization } from '../authz/port.ts'
+import {
+  asPerson,
+  type Authorization,
+  delegate,
+  EVERY_GRANT,
+  type Grants,
+  type RuleStore,
+} from '../authz/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
@@ -50,6 +57,9 @@ import {
   webhookWake,
 } from './wakes.ts'
 
+/** A list of resources without repeats; `null` stays every resource of the kind. */
+const unique = (list: readonly string[] | null) => (list === null ? null : [...new Set(list)])
+
 export type AgentsDeps = {
   readonly store: AgentStore
   /**
@@ -71,6 +81,8 @@ export type AgentsDeps = {
    */
   readonly authorization: Authorization
   readonly wicaRules?: readonly PermissionRule[]
+  /** The rules of the instance and of each organization, in the cascade (ADR 0040). */
+  readonly rules?: Pick<RuleStore, 'rules'>
   readonly instructions?: string
   readonly embeddings?: Embeddings
   readonly live?: LiveText
@@ -213,6 +225,16 @@ function journalAt(
   }
 }
 
+/** Whether two grants give the same identifiers of each kind, in any order. */
+function sameGrants(a: Grants, b: Grants): boolean {
+  return (['connector', 'machine', 'skill', 'model'] as const).every((kind) => {
+    const x = a[kind]
+    const y = b[kind]
+    if (x === null || y === null) return x === y
+    return x.length === y.length && x.every((id) => y.includes(id))
+  })
+}
+
 export function createAgents(deps: AgentsDeps): Agents & {
   /** The runner, for the platform that drains queues itself, and for tests. */
   readonly drain: (agentId: string) => Promise<void>
@@ -252,6 +274,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.skills ? { skills: deps.skills } : {}),
     lineage,
     wicaRules: deps.wicaRules ?? [],
+    ...(deps.rules ? { rules: deps.rules } : {}),
     authorization: deps.authorization,
     ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
     ...(deps.instructions === undefined ? {} : { instructions: deps.instructions }),
@@ -338,7 +361,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
       stopped: false,
       webhookToken: null,
       rewrites: 0,
-      connectors: agent === null ? null : [...new Set(request.connectors ?? [])],
+      grants:
+        agent === null
+          ? EVERY_GRANT
+          : {
+              connector: [...new Set(request.connectors ?? [])],
+              machine: request.machines ? [...new Set(request.machines)] : null,
+              skill: request.skills ? [...new Set(request.skills)] : null,
+              model: request.models ? [...new Set(request.models)] : null,
+            },
+      rules: [],
       toolsChanged: false,
       createdAt: deps.now(),
       deletedAt: null,
@@ -361,6 +393,31 @@ export function createAgents(deps: AgentsDeps): Agents & {
       (a) => a.id !== except && a.deletedAt === null && nameKey(a.title) === key,
     )
     return taken ? fail({ _tag: 'NameTaken', name: name.trim() }) : ok(undefined)
+  }
+
+  /**
+   * Gives the conversation `grants`. In the fixed mode its tools were listed when its journal
+   * opened, so the change rewrites it at the person's next message (ADR 0033); in the open mode the
+   * tools are listed at each call, and the change needs no rewrite.
+   */
+  function regrant(conversation: Conversation, grants: Grants) {
+    const rewrite = conversation.toolMode === 'fixed' || conversation.toolsChanged
+    return store.updateConversation(conversation.id, { grants, toolsChanged: rewrite })
+  }
+
+  /** Narrows every sub-agent below `parent` to what its parent has (ADR 0040). */
+  async function narrowBelow(parent: Conversation): Promise<Result<void, AgentFailure>> {
+    const children = await store.childrenOf(parent.id)
+    if (!children.ok) return children
+    for (const child of children.value) {
+      const grants = delegate(parent, child.grants)
+      if (sameGrants(grants, child.grants)) continue
+      const changed = await regrant(child, grants)
+      if (!changed.ok) return changed
+      const below = await narrowBelow(changed.value)
+      if (!below.ok) return below
+    }
+    return ok(undefined)
   }
 
   /** Refuses an organization the person may not create agents for. */
@@ -653,17 +710,34 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!free.ok) return free
       return store.updateConversation(agentId, { title: title.trim() })
     },
-    async setConnectors(personId, agentId, connectors) {
+    async setGrants(personId, agentId, wanted) {
       const agent = await live(personId, agentId)
       if (!agent.ok) return agent
       if (agent.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId: agentId })
-      const list = [...new Set(connectors)]
-      const before = new Set(agent.value.connectors ?? [])
-      const same = list.length === before.size && list.every((id) => before.has(id))
-      if (same) return agent
-      // In the open mode the tools are listed at each call, so the change needs no rewrite.
-      const rewrite = agent.value.toolMode === 'fixed' || agent.value.toolsChanged
-      return store.updateConversation(agentId, { connectors: list, toolsChanged: rewrite })
+      const grants = {
+        ...agent.value.grants,
+        ...Object.fromEntries(
+          Object.entries(wanted).map(([kind, list]) => [kind, unique(list ?? null)]),
+        ),
+      } as Grants
+      // A sub-agent never gets more than its parent.
+      if (agent.value.parentId !== null) {
+        const parent = await store.conversation(agent.value.parentId)
+        if (!parent.ok) return parent
+        if (parent.value !== null) Object.assign(grants, delegate(parent.value, grants))
+      }
+      if (sameGrants(grants, agent.value.grants)) return agent
+      const changed = await regrant(agent.value, grants)
+      if (!changed.ok) return changed
+      // Each sub-agent below narrows to what its parent has now.
+      const narrowed = await narrowBelow(changed.value)
+      return narrowed.ok ? changed : narrowed
+    },
+    async setRules(personId, agentId, rules) {
+      const agent = await live(personId, agentId)
+      if (!agent.ok) return agent
+      if (agent.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId: agentId })
+      return store.updateConversation(agentId, { rules })
     },
     async setStopped(personId, agentId, stopped) {
       const agent = await live(personId, agentId)

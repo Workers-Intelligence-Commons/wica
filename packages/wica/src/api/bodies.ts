@@ -64,10 +64,12 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     !optional(body, 'model', nullableText) ||
     !optional(body, 'organizationId', nullableText) ||
     !optional(body, 'toolMode', isToolMode) ||
-    !optional(body, 'connectors', isConnectorList)
+    !optional(body, 'connectors', isConnectorList) ||
+    !GRANT_FIELDS.every((field) => optional(body, field, isGrantList))
   )
     return null
   return {
+    ...grantsOf(body),
     name: body.name.trim(),
     ...(body.model === undefined ? {} : { model: body.model as string | null }),
     ...(body.organizationId === undefined
@@ -82,17 +84,47 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
 const isConnectorList = (value: unknown) =>
   Array.isArray(value) && value.length <= 500 && value.every((v) => isName(v))
 
+/** The kinds of resource beside Connectors a person gives an agent one by one (ADR 0040). */
+const GRANT_FIELDS = ['machines', 'skills', 'models'] as const
+
+/** Identifiers of resources an agent gets, or `null` for every one its person may use. */
+const isGrantList = (value: unknown) =>
+  value === null ||
+  (Array.isArray(value) &&
+    value.length <= 500 &&
+    value.every((v) => typeof v === 'string' && v !== '' && v.length <= 300))
+
+/** The grants a body gives, beside its Connectors. */
+const grantsOf = (body: Record<string, unknown>) =>
+  Object.fromEntries(
+    GRANT_FIELDS.filter((field) => body[field] !== undefined).map((field) => [
+      field,
+      body[field] as readonly string[] | null,
+    ]),
+  ) as {
+    machines?: readonly string[] | null
+    skills?: readonly string[] | null
+    models?: readonly string[] | null
+  }
+
 export function readPatch(body: unknown): AgentPatchBody | null {
   if (!isRecord(body)) return null
   if (
     !optional(body, 'name', isName) ||
     !optional(body, 'stopped', (v) => typeof v === 'boolean') ||
-    !optional(body, 'connectors', isConnectorList)
+    !optional(body, 'connectors', isConnectorList) ||
+    !GRANT_FIELDS.every((field) => optional(body, field, isGrantList))
   )
     return null
-  if (body.name === undefined && body.stopped === undefined && body.connectors === undefined)
+  if (
+    body.name === undefined &&
+    body.stopped === undefined &&
+    body.connectors === undefined &&
+    GRANT_FIELDS.every((field) => body[field] === undefined)
+  )
     return null
   return {
+    ...grantsOf(body),
     ...(body.name === undefined ? {} : { name: (body.name as string).trim() }),
     ...(body.stopped === undefined ? {} : { stopped: body.stopped as boolean }),
     ...(body.connectors === undefined ? {} : { connectors: body.connectors as string[] }),
