@@ -172,6 +172,7 @@ export async function composeWica(
     now,
     ...(config.model ? { defaultModel: defaultModel(config.model) } : {}),
     modelFetch: outward,
+    ...(config.testMode ? { testModels: { namedCalls: true } } : {}),
     quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
     // The agents reach the machines through the Machines MCP, whichever process holds them.
     machines: {

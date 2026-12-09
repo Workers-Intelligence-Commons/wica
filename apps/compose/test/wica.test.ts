@@ -18,8 +18,12 @@ test('reads the settings, with their defaults', () => {
     model: { baseUrl: env.WICA_MODEL_URL, model: 'some-model' },
     dailyWakes: 100,
     migrations: '/app/migrations',
+    testMode: false,
     settings: env,
   })
+  // Only the test harness's exact setting turns the test mode on.
+  expect(readConfig({ ...env, WICA_TEST_MODE: '1' }).testMode).toBe(true)
+  expect(readConfig({ ...env, WICA_TEST_MODE: 'yes' }).testMode).toBe(false)
 })
 
 test('runs with no default model, but not with half of one', () => {

@@ -15,7 +15,7 @@ import type { SecretRef } from '../../src/secrets/port.ts'
 import { databases } from '../storage.ts'
 import { fakeSubscription, recordingProvider } from './fake-provider.ts'
 
-async function assembled(subscription = fakeSubscription()) {
+async function assembled(subscription = fakeSubscription(), namedCalls = true) {
   const { db, close } = await databases.sqlite()
   const faux = recordingProvider({ oauth: subscription.oauth })
   const ports = sqlitePorts(db)
@@ -36,7 +36,7 @@ async function assembled(subscription = fakeSubscription()) {
     quotas: { kind: 'none' },
     secrets,
     providers: [faux.provider],
-    testModels: { delayMs: 0 },
+    testModels: { delayMs: 0, namedCalls },
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
       pending.add(tracked)
@@ -119,6 +119,18 @@ test('the tool model calls the tool a message names, with its input', async () =
     expect.objectContaining({ tool: 'search_history', input: { query: 'tea' } }),
   ])
   expect(items.at(-1)).toMatchObject({ kind: 'text', text: 'There is no tool to call here.' })
+  await t.close()
+})
+
+test('outside a test mode, a message naming a tool is an ordinary message', async () => {
+  const t = await assembled(fakeSubscription(), false)
+  const thread = value(await t.agents.startConversation('ada', 'Named tool'))
+  const asked = JSON.stringify({ tool: 'search_history', input: { query: 'tea' } })
+  value(await t.agents.send('ada', thread.id, say(asked), { model: 'test/tools' }))
+  await t.settle()
+  const calls = (await t.items(thread.id)).filter((i) => i.kind === 'tool_call')
+  // The harmless call the model makes for any message, with no input of the message's.
+  expect(calls).toEqual([expect.objectContaining({ tool: 'search_history', input: {} })])
   await t.close()
 })
 

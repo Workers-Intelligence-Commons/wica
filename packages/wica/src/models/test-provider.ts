@@ -16,8 +16,8 @@ import type { ModelView } from '@workers-intelligence-commons/wica-client/api'
 import { TEST_PROVIDER } from './port.ts'
 
 /**
- * The Test models: `replies` writes text, `tools` calls a tool, the one a message names as
- * `{ "tool", "input" }` when it can, and `questions` asks the person.
+ * The Test models: `replies` writes text, `tools` calls a tool, and `questions` asks the person.
+ * In a test mode only, `tools` calls the tool a message names as `{ "tool", "input" }`.
  */
 export const TEST_MODELS = ['replies', 'tools', 'questions'] as const
 export type TestModel = (typeof TEST_MODELS)[number]
@@ -111,12 +111,15 @@ function askedCall(view: readonly ViewEntry[]): { tool: string; input: unknown }
 }
 
 /**
- * The call `tools` makes: the one the person's message asks for, otherwise a harmless tool when
- * there is one, through `call_tool` if needed.
+ * The call `tools` makes: in a test mode, the one the person's message asks for; otherwise a
+ * harmless tool when there is one, through `call_tool` if needed.
  */
-function toolCall(request: ModelRequest): { tool: string; input: unknown } | null {
+function toolCall(
+  request: ModelRequest,
+  namedCalls: boolean,
+): { tool: string; input: unknown } | null {
   const names = new Set(request.tools.map((t) => t.name))
-  const asked = askedCall(request.view)
+  const asked = namedCalls ? askedCall(request.view) : null
   if (asked !== null) {
     if (names.has(asked.tool)) return asked
     if (names.has(CALL_TOOL.name))
@@ -130,8 +133,15 @@ function toolCall(request: ModelRequest): { tool: string; input: unknown } | nul
   return other ? { tool: other.name, input: sampleInput(other) } : null
 }
 
-/** The parts of the response, decided by the model and the conversation so far. */
-export function testResponse(model: TestModel, request: ModelRequest): AssistantPart[] {
+/**
+ * The parts of the response, decided by the model and the conversation so far. `namedCalls`, set
+ * only in a test mode, lets a message name the tool `tools` calls.
+ */
+export function testResponse(
+  model: TestModel,
+  request: ModelRequest,
+  namedCalls = false,
+): AssistantPart[] {
   const { view } = request
   const last = view.at(-1)
   const reasoning: AssistantPart[] =
@@ -146,7 +156,7 @@ export function testResponse(model: TestModel, request: ModelRequest): Assistant
 
   if (model === 'tools') {
     if (answered) return reply(`The tool answered: ${textOf(last) || 'nothing'}`)
-    const call = toolCall(request)
+    const call = toolCall(request, namedCalls)
     if (call === null || callId === null) return reply('There is no tool to call here.')
     return [
       ...reasoning,
@@ -166,6 +176,12 @@ export function testResponse(model: TestModel, request: ModelRequest): Assistant
 export type TestModelOptions = {
   /** Pause before each word, so the reply streams as a model's does. Default 15. */
   readonly delayMs?: number
+  /**
+   * Lets a message that is exactly `{ "tool": <name>, "input": <object> }` make `tools` call that
+   * tool, so a test picks it. Only a test harness sets it, through a server's test mode: a person
+   * never meets it. Default false.
+   */
+  readonly namedCalls?: boolean
 }
 
 function sleep(ms: number, signal: AbortSignal) {
@@ -191,7 +207,7 @@ export function testModel(model: TestModel, options: TestModelOptions = {}): Mod
     contextSize: CONTEXT_SIZE,
     reasoningLevels: LEVELS,
     async *stream(request, signal) {
-      const parts = testResponse(model, request)
+      const parts = testResponse(model, request, options.namedCalls ?? false)
       for (const part of parts) {
         if (part.type !== 'text') continue
         for (const word of part.text.split(/(?<=\s)/u)) {

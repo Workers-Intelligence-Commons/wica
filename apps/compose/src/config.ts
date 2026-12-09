@@ -24,6 +24,11 @@ export type ComposeConfig = {
   /** The folder of Wica's Postgres migrations. */
   readonly migrations: string
   /**
+   * `WICA_TEST_MODE=1`, which only a test harness sets, such as the end-to-end suite: the Test
+   * provider then calls the tool a message names, so a test picks it. Never documented for people.
+   */
+  readonly testMode: boolean
+  /**
    * Every setting of the deployment, from which Wica turns on its sign-in methods, SCIM, its
    * notification channels, its secrets and the official instance (`platform/settings`).
    */
@@ -52,6 +57,7 @@ export function readConfig(env: Record<string, string | undefined>): ComposeConf
     model: defaultModelSetting(env),
     dailyWakes: dailyWakesSetting(env),
     migrations: env.WICA_MIGRATIONS || '/app/migrations',
+    testMode: env.WICA_TEST_MODE === '1',
     settings: env,
   }
 }

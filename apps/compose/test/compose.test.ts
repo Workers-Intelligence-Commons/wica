@@ -34,6 +34,7 @@ test('serves the health, the API and the Wica MCP over Postgres', async () => {
       accountsSecret: null,
       model: { baseUrl: 'https://serving.example.org/v1', model: 'some-model' },
       dailyWakes: 100,
+      testMode: false,
       settings: {},
     },
     db,
@@ -58,6 +59,7 @@ test('sends the sign-in links by SMTP and offers email notifications once SMTP i
       accountsSecret: 'a-test-secret-of-at-least-thirty-two-characters',
       model: { baseUrl: 'https://serving.example.org/v1', model: 'some-model' },
       dailyWakes: 100,
+      testMode: false,
       settings: {
         WICA_SMTP_HOST: smtp.host,
         WICA_SMTP_PORT: String(smtp.port),
