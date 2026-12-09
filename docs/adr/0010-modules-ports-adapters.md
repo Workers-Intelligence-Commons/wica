@@ -1,6 +1,6 @@
 # 0010. Wica is made of modules with ports and adapters
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. Its sentence on which code imports adapters is replaced by [ADR 0032](0032-every-service-behind-a-port.md).
 
 ## Context
 

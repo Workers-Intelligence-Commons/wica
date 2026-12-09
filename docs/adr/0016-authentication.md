@@ -1,6 +1,6 @@
 # 0016. Authentication is a module of adapters, and Wica is its clients' OAuth server
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. Its sentence on guests' loose threads is replaced by [ADR 0023](0023-conversations-with-or-without-agent.md), where a guest's conversations have no agent.
 
 ## Context
 

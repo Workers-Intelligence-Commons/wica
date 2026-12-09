@@ -597,7 +597,10 @@ function ConnectorWindow(props: {
           ...props.account.organizations
             .filter((o) => manages(o.role))
             .map((o) => ({ value: `organization:${o.id}`, label: `Members of ${o.name}` })),
-          { value: EVERYONE, label: 'Everyone on this Wica' },
+          // Only an administrator shares with everyone on this Wica (ADR 0024).
+          ...(props.account.administrator
+            ? [{ value: EVERYONE, label: 'Everyone on this Wica' }]
+            : []),
         ]}
         value={visibility}
         onChange={setVisibility}

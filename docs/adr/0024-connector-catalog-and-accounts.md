@@ -22,7 +22,7 @@ A Connector holds one account or more on its server. Each account has its own cr
 
 ### A person can share a Connector
 
-A person may share a Connector they own with an organization where they are an admin or an owner, or with this Wica, which means every person on it. The agents of those people then use its tools with the person's accounts, as they use a Connector their organization or this Wica owns.
+A person may share a Connector they own with an organization where they are an admin or an owner. Only an administrator of this Wica may share a Connector with this Wica, which means every person on it, because that choice reaches everyone. The agents of those people then use its tools with the person's accounts, as they use a Connector their organization or this Wica owns.
 
 ### Services that need a registered client wait for an administrator
 

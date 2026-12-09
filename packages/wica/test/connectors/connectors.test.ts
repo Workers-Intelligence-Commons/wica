@@ -308,6 +308,20 @@ test('a person shares their own Connector only with an organization they manage'
   await t.close()
 })
 
+test('a person shares their own Connector with everyone on this Wica only as its administrator', async () => {
+  const t = await setUp(() => reply('Ok.'), { auth: 'none' })
+  const ada = await t.person('ada')
+  const bob = await t.person('bob')
+  await t.ports.orgs.setInstanceAdmin('ada', true)
+  const toAll = { visibility: { level: 'instance' } }
+  const shared = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL, ...toAll })
+  const refused = await bob('POST', '/api/connectors', { name: 'notes', url: MCP_URL, ...toAll })
+  const kept = await bob('POST', '/api/connectors', { name: 'own', url: MCP_URL })
+  const changed = await bob('PATCH', `/api/connectors/${kept.body?.['id']}`, toAll)
+  expect([shared.status, refused.status, kept.status, changed.status]).toEqual([201, 403, 201, 403])
+  await t.close()
+})
+
 test("another person's Connector shared with everyone never takes the label of the person's own", async () => {
   const t = await setUp(searching('secrets'))
   const ada = await t.person('ada')
@@ -317,6 +331,8 @@ test("another person's Connector shared with everyone never takes the label of t
   expect(own.status).toBe(201)
   const ownAccount = accountsOf(own.body)[0]?.['id'] as string
   await t.ports.connectors.updateAccount(ownAccount, { status: 'sign-in' }, new Date())
+  // Sharing with everyone on this Wica is an administrator's (ADR 0024).
+  await t.ports.orgs.setInstanceAdmin('mallory', true)
   await connect(mallory, t.server, { visibility: { level: 'instance' } })
   const agent = await t.wica.agents.create('ada', { name: 'Notes' })
   if (!agent.ok) throw new Error('no agent')
@@ -514,6 +530,7 @@ test('a sign-in finishes once, and only for the person who started it', async ()
   const t = await setUp(() => reply('Ok.'))
   const ada = await t.person('ada')
   const bob = await t.person('bob')
+  await t.ports.orgs.setInstanceAdmin('ada', true)
   const added = await ada('POST', '/api/connectors', {
     name: 'notes',
     url: MCP_URL,

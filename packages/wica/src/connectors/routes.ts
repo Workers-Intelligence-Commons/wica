@@ -90,6 +90,8 @@ const RESERVED = 'Wica names its own tools with this name.'
 const UNAVAILABLE = 'Wica cannot connect this service yet.'
 const LABEL_TAKEN = 'Another account has this label.'
 const SHARE_REFUSED = 'Only an admin or an owner of the organization shares a Connector with it.'
+const SHARE_INSTANCE_REFUSED =
+  'Only an administrator of this Wica shares a Connector with everyone on it.'
 
 function readOwner(value: unknown): OwnerView | null {
   if (!isRecord(value)) return null
@@ -485,7 +487,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
   /**
    * The refusal of a placement that does not hold together for the request's person. A person
    * shares their own Connector only with an organization whose Connectors they manage, as its
-   * admins and owners do (ADR 0024).
+   * admins and owners do, and with everyone on this Wica only as one of its administrators
+   * (ADR 0024).
    */
   const placementRefusal = async (c: Context<Env>, placement: Placement) => {
     const viewer = await orgs.viewer(c.var.person)
@@ -496,6 +499,11 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
         ? refuse(c, 'NotAMember')
         : refuse(c, 'InvalidRequest', checked.failure._tag)
     const { owner, visibility } = placement
+    if (owner.kind === 'person' && visibility.level === 'instance') {
+      const administers = await may(c, 'instance.administer', { kind: 'instance' })
+      if (administers === null) return refuse(c, 'StorageUnavailable')
+      return administers ? null : refuse(c, 'Forbidden', SHARE_INSTANCE_REFUSED)
+    }
     if (owner.kind !== 'person' || visibility.level !== 'organization') return null
     const allowed = await may(c, 'connector.manage', {
       kind: 'organization',
