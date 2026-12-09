@@ -344,17 +344,33 @@ describe('talking in a room', () => {
 describe('a dialog that asks for words', () => {
   test('takes what the person types as it opens: the search, and the name of a new Wicamarade', async () => {
     const { context, page } = await open(1280)
-    await page.getByRole('button', { name: 'Search everywhere' }).click()
+    await page.getByRole('button', { name: 'Find a room' }).click()
     await page.waitForTimeout(200)
     await page.keyboard.type('Pap')
-    expect(await page.getByRole('searchbox', { name: 'Find a room' }).inputValue()).toBe('Pap')
-    // A search field's first Escape empties it, the second closes the dialog.
+    expect(await page.getByRole('textbox', { name: 'Name or title' }).inputValue()).toBe('Pap')
+    // One Escape closes the dialog, words and all.
     await page.keyboard.press('Escape')
-    await page.keyboard.press('Escape')
+    await page.getByRole('dialog', { name: 'Find a room' }).waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
     await page.waitForTimeout(200)
     await page.keyboard.type('Kitchen')
     expect(await page.getByRole('textbox', { name: 'Name' }).inputValue()).toBe('Kitchen')
+    await context.close()
+  })
+})
+
+describe('the hall on a tablet', () => {
+  test('keeps a door into the room of a Wicamarade that waits, under its request', async () => {
+    const { context, page } = await open(768, 1024)
+    const made = await api(page, 'POST', '/api/agents', { name: 'Notes' })
+    // The demonstration model asks before it uses a tool.
+    await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
+      parts: [{ type: 'text', text: 'Use the tool to note this' }],
+    })
+    await page.goto(wica.url)
+    await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
+    const door = page.locator('[role="main"] [role="link"][aria-label^="Notes"]')
+    expect(await door.isVisible()).toBe(true)
     await context.close()
   })
 })

@@ -32,6 +32,7 @@ import { space } from '../ui/theme.ts'
 import { NewAgent } from './NewAgent.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
+import { classes, WebView } from '../ui/web.ts'
 
 export function ConversationScreen(props: { readonly conversationId: string }) {
   const client = useWicaClient()
@@ -112,6 +113,14 @@ function WithAgent(props: { readonly info: ConversationView }) {
       })}
       actions={
         <>
+          <IconButton
+            icon="plug"
+            explain="give-tool"
+            tip="down"
+            label={tools ? 'Close your tools' : `Give ${name} a tool`}
+            expanded={tools}
+            onPress={() => setTools(!tools)}
+          />
           <Rename
             label="Name of the Wicamarade"
             icon={`Rename ${name}`}
@@ -121,23 +130,18 @@ function WithAgent(props: { readonly info: ConversationView }) {
               return renamed.ok ? null : describe(renamed.failure)
             }}
           />
-          <IconButton
-            icon="plug"
-            tip="down"
-            label={tools ? 'Close your tools' : `Give ${name} a tool`}
-            expanded={tools}
-            onPress={() => setTools(!tools)}
-          />
-          <DeleteButton id={info.id} name={name} />
           {stopped ? null : (
             <IconButton
               icon="hand-palm"
               tip="down"
-              label={`Stop ${name}: it takes no message and no timer wakes it`}
+              label={`Stop ${name} until you start it again`}
               disabled={update.pending > 0}
               onPress={() => void setStopped(true)}
             />
           )}
+          {/* The trash stands apart, so that a hand aiming at another icon does not reach it. */}
+          <WebView style={classes('wica-wall-apart')} aria-hidden />
+          <DeleteButton id={info.id} name={name} />
         </>
       }
     >
@@ -191,18 +195,25 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
                 return null
               }}
             />
-            <DeleteButton id={info.id} name={title} />
             <IconButton
               icon="plus"
               tip="down"
               label="Give it a Wicamarade"
               onPress={() => setGiving(true)}
             />
+            <WebView style={classes('wica-wall-apart')} aria-hidden />
+            <DeleteButton id={info.id} name={title} />
           </>
         )
       }
     >
-      <Conversation conversation={info} models={models} replier="Wica" crab={null} />
+      <Conversation
+        conversation={info}
+        models={models}
+        replier="Wica"
+        crab={null}
+        placeholder="Write a reply"
+      />
       <NewAgent
         open={giving}
         fromConversation={info.id}
@@ -262,11 +273,11 @@ export function NewConversation(props: { readonly organizationId?: string | null
       <View style={styles.body}>
         <MessageList label="Conversation">
           <HouseCrab>Ask anything below.</HouseCrab>
-          <Empty style={styles.below}>
-            {guest
-              ? 'This conversation stays with this browser until you sign in.'
-              : 'The quick question takes its title from your first message, and you can give it a Wicamarade later. You find it again with the search.'}
-          </Empty>
+          {guest ? (
+            <Empty style={styles.below}>
+              This conversation stays with this browser until you sign in.
+            </Empty>
+          ) : null}
         </MessageList>
         {guest ? null : (
           <View style={styles.worksFor}>

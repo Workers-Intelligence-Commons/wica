@@ -15,6 +15,7 @@ import { Button, Dialog, Skeleton, TextInput } from '@workers-intelligence-commo
 import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
+import { usable } from '../rooms/gift.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { WorksFor } from './WorksFor.tsx'
@@ -40,7 +41,8 @@ export function NewAgent(props: {
   const list = useConnectorList()
   /** The Connectors the person unticked; the others are the agent's. */
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set())
-  const all = list.state === 'ready' ? list.value.connectors : []
+  // Only a tool that works is offered: one still waiting for its sign-in is not.
+  const all = list.state === 'ready' ? list.value.connectors.filter(usable) : []
   const chosen = new Set(all.map((c) => c.id).filter((id) => !unticked.has(id)))
 
   const create = async () => {

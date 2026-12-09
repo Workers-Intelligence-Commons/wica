@@ -49,6 +49,9 @@ export function stepsOf(entries: readonly Entry[], toasts: readonly ToastStep[])
 export const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
+/** A text as a Markdown quote. */
+const quoted = (text: string) => `> ${text.replaceAll('\n', '\n> ')}`
+
 /**
  * The conversation as a Markdown document: its title, the instructions of its Wicamarade when it
  * has some, then every message under who wrote it.
@@ -62,13 +65,25 @@ export function conversationMarkdown(conversation: {
 }): string {
   const parts = [`# ${conversation.title}`]
   if (conversation.instructions) parts.push(`## Instructions\n\n${conversation.instructions}`)
+  /** Who wrote the last part: a reply cut by the tools it called is signed once. */
+  let author: string | null = null
+  const by = (who: string, text: string) => {
+    parts.push(author === who ? text : `## ${who}\n\n${text}`)
+    author = who
+  }
   for (const entry of conversation.entries) {
-    if (entry.type === 'person') parts.push(`## You\n\n${entry.text}`)
-    else if (entry.type === 'agent') parts.push(`## From ${entry.from}\n\n${entry.text}`)
-    else if (entry.type === 'assistant' && !entry.streaming)
-      parts.push(`## ${conversation.replier}\n\n${entry.text}`)
-    else if (entry.type === 'wake') parts.push(`> ${entry.text.replaceAll('\n', '\n> ')}`)
-    else if (entry.type === 'failure') parts.push(`> Failed: ${entry.text}`)
+    if (entry.type === 'person') by('You', entry.text)
+    else if (entry.type === 'agent') by(`From ${entry.from}`, entry.text)
+    else if (entry.type === 'assistant' && !entry.streaming) by(conversation.replier, entry.text)
+    else if (entry.type === 'answered')
+      by('You', entry.question === '' ? entry.text : `${quoted(entry.question)}\n\n${entry.text}`)
+    else if (entry.type === 'wake') {
+      parts.push(quoted(entry.text))
+      author = null
+    } else if (entry.type === 'failure') {
+      parts.push(`> Failed: ${entry.text}`)
+      author = null
+    }
   }
   return `${parts.join('\n\n')}\n`
 }

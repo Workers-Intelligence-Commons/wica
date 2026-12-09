@@ -11,7 +11,7 @@ export const EXPLANATIONS = {
   rail: 'Everything that is not one room: Home, your organizations, search, costs and Settings.',
   home: 'Home, the hall: what waits for you, and a door to each of your Wicamarades.',
   organizations: 'Your organizations. Pick one to see its Wicamarades. Me is you alone.',
-  search: 'Search every conversation, with a Wicamarade or without one.',
+  search: 'Find a room: a Wicamarade by its name, a quick question by its title.',
   cost: 'What Wica cost this month. Click it to see each day.',
   settings: 'Settings: your models, the services you connect, your machines, how Wica looks.',
   person: 'You: your profile, the trash, and signing out.',
@@ -26,6 +26,8 @@ export const EXPLANATIONS = {
   composer: 'Write here, then send. The icon beside it picks the model that answers.',
   'settings-room': 'Settings, grouped by who they act for: you, your organizations, this Wica.',
   'trash-room': 'The trash: what you deleted, kept 30 days so that you can restore it.',
+  'give-tool': 'Give a tool to a Wicamarade: click a tool, or drag it onto its door.',
+  find: 'Find a word in this conversation.',
 } as const
 
 export type ExplanationKey = keyof typeof EXPLANATIONS

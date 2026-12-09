@@ -18,6 +18,7 @@ import { navigate, type Route } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
+import { space } from '../ui/theme.ts'
 import {
   Aside,
   Empty,
@@ -171,13 +172,14 @@ function Trashed(props: {
     act: (
       id: string,
     ) => Promise<{ readonly ok: true } | { readonly ok: false; failure: ClientFailure }>,
+    rows: readonly ConversationView[] = chosen,
   ) => {
     setBusy(true)
     setConfirming(false)
     setFailure(null)
     const failed: string[] = []
     const taken: ConversationView[] = []
-    for (const row of chosen) {
+    for (const row of rows) {
       const done = await act(row.id)
       if (done.ok) continue
       if (done.failure._tag === 'NameTaken') taken.push(row)
@@ -202,22 +204,23 @@ function Trashed(props: {
           checked={all}
           onChange={() => setSelected(all ? new Set() : new Set(conversations.map((c) => c.id)))}
         />
-        <Aside>{chosen.length > 0 ? `${chosen.length} selected` : ''}</Aside>
         <Spacer />
-        <Button
-          variant="ink"
-          disabled={busy || chosen.length === 0}
-          onClick={() => void each((id) => client.restore(id))}
-        >
-          Restore
-        </Button>
-        <Button
-          variant="quiet"
-          disabled={busy || chosen.length === 0}
-          onClick={() => setConfirming(true)}
-        >
-          Erase now
-        </Button>
+        {/* What acts on the selection shows once something is selected. */}
+        {chosen.length === 0 ? null : (
+          <Row gap={space[2]}>
+            <Aside>{`${chosen.length} selected`}</Aside>
+            <Button
+              variant="ink"
+              disabled={busy}
+              onClick={() => void each((id) => client.restore(id))}
+            >
+              Restore
+            </Button>
+            <Button variant="quiet" disabled={busy} onClick={() => setConfirming(true)}>
+              Erase now
+            </Button>
+          </Row>
+        )}
       </Row>
       <Failure>{failure}</Failure>
       <Rows>
@@ -234,6 +237,14 @@ function Trashed(props: {
             </Aside>
             <Spacer />
             <Aside>{c.deletedAt ? `erased on ${erasedOn(c.deletedAt)}` : ''}</Aside>
+            <Button
+              variant="quiet"
+              disabled={busy}
+              aria-label={`Restore “${c.title || 'Untitled'}”`}
+              onClick={() => void each((id) => client.restore(id), [c])}
+            >
+              Restore
+            </Button>
           </RowItem>
         ))}
       </Rows>

@@ -4,7 +4,13 @@
 
 import { describe, expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/wica-client'
-import { toolAsk, toolDoing, toolKind, toolLabel } from '../src/conversation/tool-label.ts'
+import {
+  inputLines,
+  toolAsk,
+  toolDoing,
+  toolKind,
+  toolLabel,
+} from '../src/conversation/tool-label.ts'
 import { groupTip, runningReasoning, shownEntries } from '../src/conversation/turns.ts'
 import { conversationView, type Entry } from '../src/conversation/view.ts'
 import { conversationMarkdown, markdownFileName, stepsOf } from '../src/rooms/backroom.ts'
@@ -48,17 +54,26 @@ describe('the live line', () => {
   })
 
   test('names a Connector by its name while one of its tools runs', () => {
-    expect(toolDoing('notion_work__search')).toBe('Using notion_work')
-    expect(toolLabel('notion_work__search')).toBe('notion_work › search')
+    expect(toolDoing('notion_work__search')).toBe('Using Notion work')
+    expect(toolLabel('notion_work__search')).toBe('Notion work › search')
   })
 
   test('says the name of a tool as words, never as the name the model calls', () => {
-    expect(toolDoing('write_note')).toBe('Using “write note”')
+    expect(toolDoing('write_note')).toBe('Using “Write note”')
     expect(toolLabel('write_note')).toBe('Used “write note”')
-    expect(toolLabel('notion_work__searchPages')).toBe('notion_work › search pages')
-    expect(toolAsk('write_note')).toBe('Using “write note”: allow it?')
-    expect(toolAsk('notion_work__create_page')).toBe('Using notion_work to create page: allow it?')
+    expect(toolLabel('notion_work__searchPages')).toBe('Notion work › search pages')
+    expect(toolAsk('write_note')).toBe('May it use the tool “Write note”?')
+    expect(toolAsk('notion_work__create_page')).toBe('May it use Notion work to create page?')
     expect(toolAsk('read_memory')).toBe('Reading its memory: allow it?')
+  })
+
+  test('shows what a call would send as named lines, never as JSON', () => {
+    expect(inputLines({ text: 'Buy tomatoes', due_date: '2026-12-10', urgent: true })).toEqual([
+      { name: 'Text', value: 'Buy tomatoes' },
+      { name: 'Due date', value: '2026-12-10' },
+      { name: 'Urgent', value: 'yes' },
+    ])
+    expect(inputLines(undefined)).toEqual([])
   })
 })
 
@@ -89,7 +104,7 @@ describe('a finished reply', () => {
       ['plug', 2, 1],
     ])
     expect(groupTip(footer!.tools[1]!)).toBe(
-      'notion_work › search. notion_work › fetch. One failed',
+      'Notion work › search. Notion work › fetch. One failed',
     )
   })
 
@@ -233,6 +248,21 @@ describe('the dock', () => {
         entries,
       }),
     ).toBe('# Papers\n\n## Instructions\n\nBe brief.\n\n## You\n\nFind it\n\n## Papers\n\nFound.\n')
+    expect(
+      conversationMarkdown({
+        title: 'Papers',
+        replier: 'Papers',
+        instructions: null,
+        entries: [
+          { type: 'assistant', key: 'a', text: 'I will look.', streaming: false },
+          { type: 'answered', key: 'q', question: 'Which day?', text: 'Monday' },
+          { type: 'assistant', key: 'b', text: 'Booked.', streaming: false },
+          { type: 'assistant', key: 'c', text: 'Anything else?', streaming: false },
+        ],
+      }),
+    ).toBe(
+      '# Papers\n\n## Papers\n\nI will look.\n\n## You\n\n> Which day?\n\nMonday\n\n## Papers\n\nBooked.\n\nAnything else?\n',
+    )
     expect(markdownFileName('Tax notice 2025!')).toBe('tax-notice-2025.md')
     expect(markdownFileName('…')).toBe('conversation.md')
   })
@@ -317,5 +347,13 @@ describe('the time a toast stays', () => {
     expect(gone).toBe(false)
     time.pass(1)
     expect(gone).toBe(true)
+  })
+})
+
+describe('a tool to give', () => {
+  test('is one that works: a Connector still waiting for its sign-in is not offered', async () => {
+    const { usable } = await import('../src/rooms/gift.ts')
+    expect(usable({ accounts: [{ status: 'sign-in' }] } as never)).toBe(false)
+    expect(usable({ accounts: [{ status: 'sign-in' }, { status: 'ready' }] } as never)).toBe(true)
   })
 })

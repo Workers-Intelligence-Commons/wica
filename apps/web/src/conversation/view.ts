@@ -63,6 +63,13 @@ export type Entry =
       readonly callId: string
       readonly question: ServerQuestion
     }
+  /** The person's answer to a question of the agent, as the agent read it. */
+  | {
+      readonly type: 'answered'
+      readonly key: string
+      readonly question: string
+      readonly text: string
+    }
   | { readonly type: 'failure'; readonly key: string; readonly text: string }
   | { readonly type: 'interrupted'; readonly key: string }
   | { readonly type: 'compacted'; readonly key: string }
@@ -167,6 +174,18 @@ export function conversationView(
   for (const item of items) {
     const entry = entryOf(item, results, permissions, asking)
     if (entry) entries.push(entry)
+    // An answered question stays in the conversation, with what the person chose.
+    if (entry?.type === 'tool' && entry.tool === ASK_USER_TOOL && entry.state === 'done') {
+      const text = textOf(entry.output ?? []).trim()
+      const question = (entry.input as { question?: unknown } | null)?.question
+      if (text !== '')
+        entries.push({
+          type: 'answered',
+          key: `${entry.key}:answered`,
+          question: typeof question === 'string' ? question : '',
+          text,
+        })
+    }
     placeLive(item.id)
   }
 

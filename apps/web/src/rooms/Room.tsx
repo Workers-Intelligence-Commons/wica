@@ -12,6 +12,7 @@ import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { ToastSlot } from '../notices.tsx'
+import type { Route } from '../navigation.ts'
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -64,6 +65,8 @@ export function Room(props: {
   readonly under?: ReactNode
   /** Whether the room has a conversation to search; a new one has none yet. */
   readonly find?: boolean
+  /** Where the way back leads when it is not the hall, such as the list of Settings. */
+  readonly back?: { readonly to: Route; readonly label: string; readonly word: string }
   readonly children: ReactNode
 }) {
   const layout = useLayout()
@@ -123,19 +126,30 @@ export function Room(props: {
           }}
         >
           <WebView style={classes('wica-back')}>
-            <IconLink
-              icon="arrow-left"
-              size={phone ? 24 : 16}
-              {...(phone ? {} : { word: 'Home' })}
-              label={
-                elsewhere === 0
-                  ? 'Back to Home'
-                  : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
-              }
-              tip="down"
-              to={{ page: 'home' }}
-            />
-            {phone && elsewhere > 0 ? (
+            {props.back ? (
+              <IconLink
+                icon="arrow-left"
+                size={16}
+                word={props.back.word}
+                label={props.back.label}
+                tip="down"
+                to={props.back.to}
+              />
+            ) : (
+              <IconLink
+                icon="arrow-left"
+                size={phone ? 24 : 16}
+                {...(phone ? {} : { word: 'Home' })}
+                label={
+                  elsewhere === 0
+                    ? 'Back to Home'
+                    : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
+                }
+                tip="down"
+                to={{ page: 'home' }}
+              />
+            )}
+            {phone && elsewhere > 0 && !props.back ? (
               <WebText style={classes('wica-count')} aria-hidden>
                 {elsewhere}
               </WebText>
@@ -153,7 +167,13 @@ export function Room(props: {
             )}
           </WebView>
           <WebView style={classes('wica-wall-text')}>
-            <WebText role="heading" aria-level={1} style={classes('wica-wall-name')}>
+            <WebText
+              role="heading"
+              aria-level={1}
+              style={classes(
+                props.title.length > 22 ? 'wica-wall-name wica-wall-name-long' : 'wica-wall-name',
+              )}
+            >
               {props.title}
             </WebText>
             {props.about ? (
@@ -168,6 +188,7 @@ export function Room(props: {
               {searchable ? (
                 <IconButton
                   find
+                  explain="find"
                   icon="magnifying-glass"
                   label="Find in this conversation (Ctrl+F)"
                   tip="down"

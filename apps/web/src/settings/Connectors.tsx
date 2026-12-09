@@ -39,10 +39,11 @@ import {
   submitOnEnter,
 } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
-import { WebText, WebView } from '../ui/web.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
 import {
   Confirm,
   Description,
+  Fold,
   Loaded,
   ownedBy,
   ownerOf,
@@ -154,12 +155,12 @@ export function Connectors(props: {
 
   const description =
     scope.kind === 'person'
-      ? "Connect the services your agents can work with. Each account you add gives your agents its own set of tools, named after the service and the account's label."
+      ? 'Connect the services your Wicamarades can work in, such as your notes or your tasks.'
       : scope.kind === 'instance'
-        ? 'Services every agent on this Wica can use.'
+        ? 'Services every Wicamarade on this Wica can work in.'
         : canManage
-          ? `Services the agents of ${scope.name}'s members can use. The accounts you add here belong to ${scope.name}, not to you.`
-          : `Services ${scope.name} connected for its members' agents. Ask an admin to add one.`
+          ? `Services the Wicamarades of ${scope.name}'s members can work in. The accounts you add here belong to ${scope.name}, not to you.`
+          : `Services ${scope.name} connected for its members' Wicamarades. Ask an admin to add one.`
 
   return (
     <Stack>
@@ -208,7 +209,7 @@ export function Connectors(props: {
                       </Button>
                     ) : null}
                     <Button variant="quiet" onClick={() => removeConnector.ask(connector)}>
-                      Remove
+                      Remove {entryOf(connector)?.name ?? connector.name}
                     </Button>
                   </>
                 ) : null
@@ -246,46 +247,59 @@ export function Connectors(props: {
         <>
           <Heading level={3}>Add a service</Heading>
           <Loaded resource={catalog} label="Loading the services">
-            {({ entries: list }) => (
-              <View style={styles.catalog}>
-                {list.map((entry) => (
-                  <View key={entry.id} style={styles.entry}>
-                    <Row gap={space[2]}>
-                      <ServiceLogo name={entry.name} logo={entry.logo} />
-                      <WebText style={text.cue}>{entry.name}</WebText>
-                    </Row>
-                    <Aside>{entry.description}</Aside>
-                    <Row>
-                      {entry.available ? (
-                        <Button disabled={changes.busy} onClick={() => void connect(entry)}>
-                          Connect
-                        </Button>
-                      ) : (
-                        <Badge status="pending">Coming soon</Badge>
-                      )}
-                    </Row>
-                  </View>
-                ))}
-              </View>
-            )}
+            {({ entries: list }) => {
+              const soon = list.filter((entry) => !entry.available)
+              return (
+                <>
+                  <WebView role="list" style={classes('wica-services')}>
+                    {list
+                      .filter((entry) => entry.available)
+                      .map((entry) => (
+                        <WebView key={entry.id} role="listitem" style={classes('wica-service')}>
+                          <ServiceLogo name={entry.name} logo={entry.logo} />
+                          <WebView style={classes('wica-service-words')}>
+                            <WebText style={text.cue}>{entry.name}</WebText>
+                            <Aside>{entry.description}</Aside>
+                          </WebView>
+                          <Button disabled={changes.busy} onClick={() => void connect(entry)}>
+                            Connect
+                          </Button>
+                        </WebView>
+                      ))}
+                  </WebView>
+                  {soon.length === 0 ? null : (
+                    <Aside>
+                      {`Coming soon: ${soon.map((e) => e.name).join(', ')}.`}
+                      {scope.kind === 'instance'
+                        ? ' Give their clients under Advanced to offer them.'
+                        : ''}
+                    </Aside>
+                  )}
+                </>
+              )
+            }}
           </Loaded>
-          <ByAddress scope={scope} reload={reload} organization={organization} />
         </>
       ) : null}
-      {scope.kind === 'instance' &&
-      clients.state === 'ready' &&
-      clients.value.clients.length > 0 ? (
-        <ServiceClients clients={clients.value.clients} reload={reload} />
+      {canManage ? (
+        <Fold title="Advanced">
+          <ByAddress scope={scope} reload={reload} organization={organization} />
+          {scope.kind === 'instance' &&
+          clients.state === 'ready' &&
+          clients.value.clients.length > 0 ? (
+            <ServiceClients clients={clients.value.clients} reload={reload} />
+          ) : null}
+        </Fold>
       ) : null}
       <Confirm
         {...removeConnector.props}
         title="Remove a Connector"
-        question={`Remove ${removeConnector.asked ? serviceName(removeConnector.asked) : ''}? Your agents lose its tools for every account on it.`}
+        question={`Remove ${removeConnector.asked ? serviceName(removeConnector.asked) : ''}? Your Wicamarades lose its tools for every account on it.`}
       />
       <Confirm
         {...removeAccount.props}
         title="Remove an account"
-        question={`Remove the account “${removeAccount.asked?.account.label ?? ''}”? Your agents lose its tools.`}
+        question={`Remove the account “${removeAccount.asked?.account.label ?? ''}”? Your Wicamarades lose its tools.`}
       />
       {window ? (
         <ConnectorWindow
@@ -324,12 +338,18 @@ export function useServiceSignIn(given: {
     entries.find((entry) => entry.id === connector.catalogId)
   const serviceName = (connector: ConnectorView) => entryOf(connector)?.name ?? connector.name
 
-  /** Signs an account in: a key to paste, or the service's own page. */
-  const signIn = async (connector: ConnectorView, connectorAccount: ConnectorAccountView) => {
+  /**
+   * Signs an account in: a key to paste, or the service's own page. Answers whether the sign-in
+   * started.
+   */
+  const signIn = async (
+    connector: ConnectorView,
+    connectorAccount: ConnectorAccountView,
+  ): Promise<boolean> => {
     const entry = entryOf(connector)
     if (entry?.signIn[0] === 'key') {
       onWindow({ kind: 'key', connector, account: connectorAccount })
-      return
+      return true
     }
     const started = await changes.run(
       () => client.signInConnector(connector.id, connectorAccount.id),
@@ -338,7 +358,9 @@ export function useServiceSignIn(given: {
           ? `${serviceName(connector)} refused the sign-in. Try again, or check the account on ${serviceName(connector)}'s side.`
           : null,
     )
-    if (started !== null) location.assign(started.url)
+    if (started === null) return false
+    location.assign(started.url)
+    return true
   }
 
   /**
@@ -367,7 +389,12 @@ export function useServiceSignIn(given: {
       (failure) => (failure._tag === 'NameTaken' ? taken(entry.id) : null),
     )
     const first = added?.accounts[0]
-    if (added && first && first.status === 'sign-in') await signIn(added, first)
+    if (added && first && first.status === 'sign-in' && !(await signIn(added, first))) {
+      // A service whose first sign-in could not start is taken back, so that no half-made tool
+      // is offered as one that works.
+      await client.removeConnector(added.id)
+      await connectors.reload()
+    }
   }
 
   return { entryOf, serviceName, signIn, connect }
@@ -460,9 +487,12 @@ function ConnectorCard(props: {
               <Button variant="quiet" onClick={() => props.onRename(account)}>
                 Rename
               </Button>
-              <Button variant="quiet" onClick={() => props.onRemove(account)}>
-                Remove
-              </Button>
+              {/* The last account goes with its service, which the button above removes. */}
+              {connector.accounts.length > 1 ? (
+                <Button variant="quiet" onClick={() => props.onRemove(account)}>
+                  Remove this account
+                </Button>
+              ) : null}
             </Row>
           ) : null}
         </View>
@@ -694,7 +724,7 @@ function ByAddress(props: {
       <Heading level={3}>Add a server by its address</Heading>
       <TextInput
         label="Name"
-        hint="Lowercase letters, digits and dashes, such as notes. Your agents see its tools under this name."
+        hint="Lowercase letters, digits and dashes, such as notes. Your Wicamarades see its tools under this name."
         value={name}
         maxLength={32}
         onChange={(e) => setName(e.target.value)}
@@ -834,15 +864,6 @@ const styles = StyleSheet.create({
     gap: space[2],
     paddingVertical: space[2],
     borderTopWidth: 1,
-    borderColor: color.line,
-  },
-  catalog: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3] },
-  entry: {
-    flexGrow: 1,
-    flexBasis: 220,
-    gap: space[2],
-    padding: space[4],
-    borderWidth: 1,
     borderColor: color.line,
   },
   logo: {

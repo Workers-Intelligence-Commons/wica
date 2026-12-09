@@ -40,7 +40,7 @@ function allowed(role: RoleName, organization: string): string[] {
   const lines: string[] = []
   if (role === 'viewer') return [`You can read what ${organization} shares with its members.`]
   lines.push(
-    `You can talk to ${organization}'s agents and use its models, machines, Connectors and skills.`,
+    `You can talk to ${organization}'s Wicamarades and use its models, machines, Connectors and skills.`,
   )
   if (role === 'admin' || role === 'owner')
     lines.push('You can also manage them, the members and the usage limits.')

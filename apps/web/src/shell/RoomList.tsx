@@ -213,7 +213,11 @@ export function RoomList(props: {
     >
       <WebView style={classes('wica-side-top')}>
         <WebText role="heading" aria-level={2} style={classes('wica-side-head')}>
-          {hall ? `Rooms of ${props.organizationName}` : props.organizationName}
+          {hall
+            ? props.organizationId === null
+              ? 'Your Wicamarades'
+              : `Wicamarades of ${props.organizationName}`
+            : props.organizationName}
         </WebText>
         {props.tools}
       </WebView>

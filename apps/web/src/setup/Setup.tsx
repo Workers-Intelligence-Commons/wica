@@ -171,11 +171,6 @@ export function Setup(props: {
 
   return (
     <WebView role="main" style={classes(`wica-setup wica-setup-${step}`)}>
-      <WebView style={classes('wica-setup-bars')} aria-hidden>
-        <WebView style={classes('wica-setup-bar wica-setup-bar-ochre')} />
-        <WebView style={classes('wica-setup-bar wica-setup-bar-ink')} />
-        <WebView style={classes('wica-setup-bar wica-setup-bar-red')} />
-      </WebView>
       <WebView style={classes('wica-setup-head')}>
         <WicaMark height={36} />
       </WebView>
@@ -361,11 +356,19 @@ function ModelChoices() {
             ) : provider.connection !== null ? (
               <Badge status="admitted">Connected</Badge>
             ) : (
-              <Button
-                onClick={() => (provider.signIn ? setSignInTo(provider) : setKeyFor(provider))}
-              >
-                Connect
-              </Button>
+              <>
+                <Button
+                  onClick={() => (provider.signIn ? setSignInTo(provider) : setKeyFor(provider))}
+                >
+                  {provider.signIn && provider.apiKey ? 'Sign in' : 'Connect'}
+                </Button>
+                {/* The card offers both ways it names: a sign-in, or a key. */}
+                {provider.signIn && provider.apiKey ? (
+                  <Button variant="quiet" onClick={() => setKeyFor(provider)}>
+                    Use a key
+                  </Button>
+                ) : null}
+              </>
             )}
           </WebView>
         </Paper>
@@ -451,6 +454,8 @@ function ToolChoices(props: {
   }
   const changes = useChanges(reload)
   const [window, setWindow] = useState<ConnectorWindowState | null>(null)
+  /** The service the person last tried to connect, whose card says what went wrong. */
+  const [trying, setTrying] = useState<string | null>(null)
   const entries = catalog.state === 'ready' ? catalog.value.entries : []
   const service = useServiceSignIn({
     scope: { kind: 'person' },
@@ -485,11 +490,20 @@ function ToolChoices(props: {
               {readyFor(entry, own) ? (
                 <Badge status="admitted">Connected</Badge>
               ) : (
-                <Button disabled={changes.busy} onClick={() => void service.connect(entry)}>
-                  Connect
+                <Button
+                  disabled={changes.busy}
+                  onClick={() => {
+                    setTrying(entry.id)
+                    void service.connect(entry)
+                  }}
+                >
+                  {trying === entry.id && changes.failure !== null ? 'Try again' : 'Connect'}
                 </Button>
               )}
             </WebView>
+            {trying === entry.id && changes.failure !== null ? (
+              <Failure>{changes.failure}</Failure>
+            ) : null}
           </Paper>
         ))}
       {soon.length === 0 ? null : (
@@ -500,7 +514,7 @@ function ToolChoices(props: {
           <WebText style={classes('wica-paper-text')}>{soonText(soon)}</WebText>
         </Paper>
       )}
-      {changes.failure === null ? null : <Failure>{changes.failure}</Failure>}
+      {changes.failure === null || trying !== null ? null : <Failure>{changes.failure}</Failure>}
       {window ? (
         <ConnectorWindow
           window={window}

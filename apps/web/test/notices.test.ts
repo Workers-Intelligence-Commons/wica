@@ -47,8 +47,8 @@ describe('the toasts of a page', () => {
     ])
   })
 
-  test('wait for the person when they offer an action, such as the Undo of a deletion', () => {
-    expect(staysOpen({ text: 'Gone.', action: { label: 'Undo', run: () => {} } })).toBe(true)
+  test('leave after their time even with an Undo, which the trash still offers; only an offer found nowhere else waits', () => {
+    expect(staysOpen({ text: 'Gone.', action: { label: 'Undo', run: () => {} } })).toBe(false)
     expect(staysOpen({ text: 'Moved.', stays: true })).toBe(true)
     expect(staysOpen({ text: 'Saved.' })).toBe(false)
   })

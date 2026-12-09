@@ -4,58 +4,102 @@
 // sentence what happened and what the person can do; the provider's own words stay one click
 // away, for whoever wants them.
 
+/**
+ * The one action that fixes a failure: fixing the key in Settings, resuming once the provider is
+ * back, or nothing Wica can offer, such as a conversation too long for its model.
+ */
+export type FailureFix = 'settings' | 'resume' | 'none'
+
 export type FailureWords = {
-  /** One sentence in daily words: what happened, and what to do. */
+  /** One sentence in daily words: what happened. */
   readonly text: string
+  /** One sentence in daily words: what the person can do now. */
+  readonly todo: string
+  readonly fix: FailureFix
   /** The error as the provider or the harness wrote it, `null` when it says nothing more. */
   readonly detail: string | null
 }
 
+type Kind = {
+  readonly match: RegExp
+  readonly text: (provider: string) => string
+  readonly todo: string
+  readonly fix: FailureFix
+}
+
 /** Each kind of failure: how to recognise it in the error, and what to say. */
-const KINDS: readonly { readonly match: RegExp; readonly text: string }[] = [
+const KINDS: readonly Kind[] = [
   {
     match:
       /\b40[13]\b|authentication|unauthori[sz]ed|invalid[ _-]?(?:x-)?api[ _-]?key|incorrect api key|api key not valid|permission[ _-]denied/iu,
-    text: 'The provider refused the key. Check it in Settings, under Models.',
+    text: (provider) => `${provider} refused the key.`,
+    todo: 'Fix the key in Settings, then resume.',
+    fix: 'settings',
   },
   {
     match:
       /context[ _-]?length|context window|maximum context|prompt is too long|too many tokens/iu,
-    text: 'The conversation is now too long for this model. Start a new conversation, or pick a model that reads more.',
+    text: () => 'The conversation is now too long for this model.',
+    todo: 'Start a new conversation, or pick a model that reads more.',
+    fix: 'none',
   },
   {
     match:
       /\b429\b|rate[ _-]?limit|too many requests|quota|insufficient[ _-]credit|credit balance/iu,
-    text: 'The provider asks to slow down, or the credit ran out. Wait a moment, then resume.',
+    text: (provider) => `${provider} asks to slow down, or the credit ran out.`,
+    todo: 'Wait a moment, then resume.',
+    fix: 'resume',
   },
   {
     match:
       /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|connection error|network error|timed? ?out|socket hang up/iu,
-    text: 'Wica could not reach the provider. Check the connection, then resume.',
+    text: (provider) =>
+      `Wica could not reach ${provider === THE_PROVIDER ? 'the provider' : provider}.`,
+    todo: 'Check the connection, then resume.',
+    fix: 'resume',
   },
   {
     match: /\b5\d\d\b|overloaded|unavailable|internal server error|bad gateway/iu,
-    text: 'The provider is busy or down for now. Resume in a moment.',
+    text: (provider) => `${provider} is busy or down for now.`,
+    todo: 'Resume in a moment.',
+    fix: 'resume',
   },
   {
     match: /\b404\b|model[ _-]not[ _-]found|does not exist|unknown model/iu,
-    text: 'The provider does not offer this model any more. Pick another one in the composer.',
+    text: (provider) => `${provider} does not offer this model any more.`,
+    todo: 'Pick another model in the composer.',
+    fix: 'none',
   },
   {
     match: /content[ _-]?filter|safety|blocked|refus/iu,
-    text: 'The provider refused to answer this message.',
+    text: (provider) => `${provider} refused to answer this message.`,
+    todo: 'Write it another way.',
+    fix: 'none',
   },
   {
     match: /adapter crashed/iu,
-    text: 'Something went wrong inside Wica. Resume to try again.',
+    text: () => 'Something went wrong inside Wica.',
+    todo: 'Resume to try again.',
+    fix: 'resume',
   },
 ]
 
-const FALLBACK = 'The model could not answer. Resume to try again.'
+const THE_PROVIDER = 'The provider'
 
-/** What the conversation says about the model failure `error`, as the journal keeps it. */
-export function failureWords(error: string): FailureWords {
+/**
+ * What the conversation says about the model failure `error`, as the journal keeps it.
+ * `provider` is the name of the model's provider, such as "Anthropic", when the page knows it.
+ */
+export function failureWords(error: string, provider?: string): FailureWords {
   const raw = error.trim()
   const kind = KINDS.find((k) => k.match.test(raw))
-  return { text: kind?.text ?? FALLBACK, detail: raw === '' ? null : raw }
+  const detail = raw === '' ? null : raw
+  if (kind === undefined)
+    return {
+      text: 'The model could not answer.',
+      todo: 'Resume to try again.',
+      fix: 'resume',
+      detail,
+    }
+  return { text: kind.text(provider ?? THE_PROVIDER), todo: kind.todo, fix: kind.fix, detail }
 }

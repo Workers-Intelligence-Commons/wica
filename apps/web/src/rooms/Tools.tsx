@@ -18,7 +18,7 @@ import { useNotice } from '../notices.tsx'
 import { Popover } from '../ui/Popover.tsx'
 import { Failure } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { drags, GIFT_TO, giftTargetOf, giftWords, withTool, withoutTool } from './gift.ts'
+import { drags, GIFT_TO, giftTargetOf, giftWords, usable, withTool, withoutTool } from './gift.ts'
 
 /** A Wicamarade a tool can go to. */
 export type Receiver = { readonly id: string; readonly name: string }
@@ -199,13 +199,15 @@ function Tray(props: {
   readonly children: (connectors: readonly ConnectorView[]) => ReactNode
 }) {
   const list = useResource((client) => client.connectors())
+  // Only a tool that works is offered: one still waiting for its sign-in is not.
+  const tools = list.state === 'ready' ? list.value.connectors.filter(usable) : []
   return (
     <WebView role="region" aria-label="Your tools" style={classes('wica-tray')}>
       {list.state === 'loading' ? (
         <Skeleton lines={1} label="Loading your tools" />
       ) : list.state === 'failed' ? (
         <Failure>{describe(list.failure)}</Failure>
-      ) : list.value.connectors.length === 0 ? (
+      ) : tools.length === 0 ? (
         <WebText style={classes('wica-tray-hint')}>
           You have no tools yet. Add one in{' '}
           <Link to={{ page: 'settings', place: { group: 'you', section: 'connectors' } }}>
@@ -217,7 +219,7 @@ function Tray(props: {
         <>
           <WebText style={classes('wica-tray-hint')}>{props.hint}</WebText>
           <WebView role="list" style={classes('wica-tray-tags')}>
-            {props.children(list.value.connectors)}
+            {props.children(tools)}
           </WebView>
         </>
       )}

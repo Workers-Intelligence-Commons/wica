@@ -22,10 +22,11 @@
 #root .wica-setup {
   position: relative;
   display: grid;
-  /* The stage grows with its papers, and the page scrolls down, never across. */
+  /* The stage is the height of the screen and scrolls down inside it, never across, so that its
+     way on stays stuck to the bottom of the screen. */
   grid-template-rows: auto 1fr auto;
   width: 100%;
-  min-height: 100dvh;
+  height: 100dvh;
   overflow-x: hidden;
   background: var(--paper);
   isolation: isolate;
@@ -35,48 +36,12 @@
   flex-direction: row;
   padding: var(--space-6) var(--space-8) 0;
 }
-/* Cut bars swing around the silence of the stage; they never touch text, and leave a phone. */
-#root .wica-setup-bars {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-}
-#root .wica-setup-bar {
-  position: absolute;
-  clip-path: polygon(0 18%, 100% 0, 99% 82%, 1% 100%);
-}
-#root .wica-setup-bar-ochre {
-  width: 260px;
-  height: 22px;
-  right: -30px;
-  top: 9%;
-  background: var(--ochre);
-  transform: rotate(var(--tilt-3));
-}
-#root .wica-setup-bar-ink {
-  width: 120px;
-  height: 14px;
-  left: 40%;
-  top: 5%;
-  background: var(--ink);
-  transform: rotate(var(--tilt-2));
-}
-#root .wica-setup-bar-red {
-  width: 100px;
-  height: 24px;
-  left: 24%;
-  top: 2%;
-  background: var(--red);
-  transform: rotate(var(--tilt-2));
-}
 #root .wica-setup-floor {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-8);
+  justify-content: center;
+  gap: var(--space-12);
   /* As tall as its papers, so the stage scrolls rather than cutting them off. */
   min-height: min-content;
   padding: 0 var(--space-8);
@@ -84,9 +49,6 @@
 /* The crab walks to the other side for the second step: its papers take the side it left. */
 #root .wica-setup-tools .wica-setup-floor {
   flex-direction: row-reverse;
-}
-#root .wica-setup-wicamarade .wica-setup-floor {
-  justify-content: center;
 }
 /* The crab and its card stay in sight while a long row of papers scrolls past them. */
 #root .wica-setup-carrier {
@@ -149,8 +111,7 @@
   align-content: center;
   align-items: flex-start;
   gap: var(--space-6) var(--space-4);
-  flex: 1;
-  max-width: 640px;
+  flex: 0 1 640px;
   padding: var(--space-6) 0;
 }
 #root .wica-setup-wicamarade .wica-setup-choices {
@@ -247,7 +208,9 @@
 #root .wica-paper-act {
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--space-2) var(--space-3);
   margin-top: var(--space-1);
 }
 #root .wica-paper .wic-field {
@@ -367,9 +330,6 @@
   #root .wica-setup-head {
     padding: var(--space-4) var(--space-4) 0;
   }
-  #root .wica-setup-bars {
-    display: none;
-  }
   #root .wica-setup-floor,
   #root .wica-setup-tools .wica-setup-floor {
     flex-direction: column;
@@ -384,6 +344,14 @@
   }
   #root .wica-setup-crab svg {
     height: min(62vh, calc((100vw - 32px) * 216 / 132), 560px);
+  }
+  /* The step's papers are laid over the crab's legs, so that its card stays big enough to read
+     and the choices start in the first screen. */
+  #root .wica-setup-choices,
+  #root .wica-setup-wicamarade .wica-setup-choices {
+    position: relative;
+    z-index: 1;
+    margin-top: calc(-0.3 * min(62vh, calc((100vw - 32px) * 216 / 132), 560px));
   }
   #root .wica-setup-choices,
   #root .wica-setup-wicamarade .wica-setup-choices {

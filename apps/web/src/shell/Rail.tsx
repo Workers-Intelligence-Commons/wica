@@ -157,7 +157,7 @@ export function Rail(props: {
       <IconButton
         icon="magnifying-glass"
         tip={phone ? 'down' : 'right'}
-        label="Search everywhere"
+        label="Find a room"
         explain="search"
         onPress={() => setSearching(true)}
       />
@@ -237,7 +237,7 @@ function PersonMenu(props: {
       trigger={(open, toggle) => (
         <Pressable
           role="button"
-          aria-label={`${props.name}: profile, trash and sign out`}
+          aria-label={`${props.name}: ${props.onSignOut === null ? 'profile and trash' : 'profile, trash and sign out'}`}
           aria-expanded={open}
           {...explains('person')}
           onPress={toggle}

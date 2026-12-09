@@ -37,6 +37,7 @@ import {
   useChoice,
 } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
+import { navigate } from '../navigation.ts'
 import { OutLink } from '../Link.tsx'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
@@ -60,6 +61,10 @@ export const emptyCard = (wicamarade: string | null) =>
   wicamarade === null
     ? 'Nothing yet. Write the first message below.'
     : `Say hello below, and ask ${wicamarade} what it can do.`
+
+/** The name of the provider of `model`, or of the default model when it is `null`. */
+export const providerOf = (models: ModelsView | null, model: string | null): string | undefined =>
+  models?.models.find((m) => m.id === (model ?? models.default))?.provider.name
 
 /** What the person reads while the conversation is not current. */
 const STREAM_STATUS = {
@@ -127,6 +132,11 @@ export function Conversation(props: {
   }, [failure, notice])
 
   if (conversation.isLoading) return <Skeleton lines={8} label="Loading the conversation" />
+
+  const providerName = providerOf(models, props.conversation.model)
+  const failed = view.entries.findLast((e) => e.type === 'failure')
+  const lastFailure =
+    failed?.type === 'failure' ? failureWords(failed.text, providerName) : undefined
 
   const answerAgain = (itemId: string) =>
     regenerate.run(itemId, choice.model ?? undefined, choice.reasoning ?? undefined)
@@ -206,6 +216,7 @@ export function Conversation(props: {
               <EntryView
                 entry={item.entry}
                 replier={props.replier}
+                provider={providerName}
                 entering={entering(item.entry)}
                 actions={
                   item.entry.type === 'assistant' ? (
@@ -247,7 +258,7 @@ export function Conversation(props: {
       {props.stopped ? (
         <WebView role="status" style={classes('wica-room-bar')}>
           <Row>
-            <P>This Wicamarade is stopped: it takes no message and no timer wakes it.</P>
+            <P>{props.replier} is stopped: it does nothing until you start it again.</P>
             {props.onRestart ? (
               <Button variant="primary" onClick={() => void props.onRestart?.()}>
                 Start it again
@@ -260,9 +271,20 @@ export function Conversation(props: {
           {view.resumable ? (
             <WebView role="status" style={classes('wica-room-bar')}>
               <Row>
-                <P>{props.replier} stopped on this failure, and goes on when you resume.</P>
+                <P>{lastFailure?.todo ?? `${props.replier} goes on when you resume.`}</P>
+                {/* Resuming alone cannot fix what only the person can change, such as a key. */}
+                {lastFailure?.fix === 'settings' ? (
+                  <Button
+                    variant="primary"
+                    onClick={() =>
+                      navigate({ page: 'settings', place: { group: 'you', section: 'models' } })
+                    }
+                  >
+                    Open Settings
+                  </Button>
+                ) : null}
                 <Button
-                  variant="primary"
+                  variant={lastFailure?.fix === 'settings' ? 'ink' : 'primary'}
                   disabled={resume.pending > 0}
                   onClick={() => void resume.run(id)}
                 >
@@ -497,6 +519,8 @@ export function EntryView(props: {
   readonly entry: Entry
   /** Who the replies are from, as their label reads. */
   readonly replier: string
+  /** The name of the model's provider, such as "Anthropic", for a failure. */
+  readonly provider?: string | undefined
   readonly entering: boolean
   readonly actions: ReactNode
   readonly onDecide: (
@@ -556,6 +580,7 @@ export function EntryView(props: {
     case 'server-question':
       return (
         <ServerQuestionSheet
+          from={asks}
           question={entry.question}
           onAnswer={(given) => props.onAnswerTool(entry.callId, given)}
         />
@@ -563,14 +588,17 @@ export function EntryView(props: {
     // What the provider wrote stays behind an icon: the reply says it in daily words.
     case 'failure':
       return (
-        <Message
-          from="assistant"
-          label={props.replier}
-          end="failed"
-          entering={entering}
-          actions={actions}
-        >
-          <P>{failureWords(entry.text).text}</P>
+        <Message from="assistant" label={props.replier} entering={entering} actions={actions}>
+          <P>{failureWords(entry.text, props.provider).text}</P>
+        </Message>
+      )
+    case 'answered':
+      return (
+        <Message from="user" label="you answered" entering={entering}>
+          {entry.question === '' ? null : (
+            <WebText style={classes('wica-answered-question')}>{entry.question}</WebText>
+          )}
+          <Paragraphs text={entry.text} />
         </Message>
       )
     case 'interrupted':

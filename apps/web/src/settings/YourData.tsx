@@ -161,19 +161,17 @@ function DeleteAccount(props: {
     <>
       <Heading level={3}>Delete your account</Heading>
       <P>
-        Deleting your account erases your conversations, agents, skills, Connectors and keys.
+        Deleting your account erases your conversations, Wicamarades, skills, Connectors and keys.
         Conversations you gave to the commons stay in the commons. This cannot be undone.
       </P>
       {signInFirst && props.singlePerson ? (
         <P>
-          Open Wica again first: run <Ledger>wica start</Ledger> in a terminal on this computer. You
-          can then delete your account during 5 minutes.
+          To keep anyone else at this computer from doing it, Wica asks to be opened again first:
+          run <Ledger>wica start</Ledger> in a terminal, then delete your account within 5 minutes.
         </P>
       ) : signInFirst ? (
         <>
-          <P>
-            Sign in again first: you can delete your account during 5 minutes after you sign in.
-          </P>
+          <P>Sign in again first, then delete your account within 5 minutes.</P>
           <Row>
             <Button onClick={signInAgain}>Sign in again</Button>
           </Row>

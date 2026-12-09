@@ -13,10 +13,11 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { OutLink } from '../Link.tsx'
-import { Choice, Ledger, OptionButton, P, Stack } from '../ui/kit.tsx'
+import { Choice, OptionButton, P, Stack } from '../ui/kit.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { space } from '../ui/theme.ts'
-import { toolAsk } from './tool-label.ts'
+import { inputLines, toolAsk } from './tool-label.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
 import type { ServerQuestion } from './view.ts'
 
 /** Runs an answer while its buttons wait. */
@@ -93,7 +94,7 @@ export function Approval(props: {
         expanded={showing}
         onPress={() => setShowing(!showing)}
       />
-      {showing ? <Ledger>{JSON.stringify(props.input, null, 2)}</Ledger> : null}
+      {showing ? <Sent input={props.input} /> : null}
       {refusing ? (
         <TextArea
           label="Why, for the Wicamarade"
@@ -102,6 +103,25 @@ export function Approval(props: {
         />
       ) : null}
     </Sheet>
+  )
+}
+
+/** What a call would send, one named line per field, set apart from the buttons under it. */
+function Sent(props: { readonly input: unknown }) {
+  const lines = inputLines(props.input)
+  return (
+    <WebView role="list" aria-label="What it would send" style={classes('wica-sent')}>
+      {lines.length === 0 ? (
+        <WebText style={classes('wica-sent-value')}>Nothing: it sends no details.</WebText>
+      ) : (
+        lines.map((line) => (
+          <WebView key={line.name} role="listitem" style={classes('wica-sent-line')}>
+            <WebText style={classes('wica-sent-name')}>{line.name}</WebText>
+            <WebText style={classes('wica-sent-value')}>{line.value}</WebText>
+          </WebView>
+        ))
+      )}
+    </WebView>
   )
 }
 
@@ -215,38 +235,40 @@ export function AskUser(props: {
             </Button>
           }
         >
-          {input.fields.map((f) =>
-            f.type === 'boolean' ? (
-              <Checkbox
-                key={f.name}
-                label={f.label}
-                checked={values[f.name] === true}
-                onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.checked }))}
-              />
-            ) : f.type === 'choice' ? (
-              <Choice
-                key={f.name}
-                label={f.label}
-                options={(f.options ?? []).map((o) => ({ value: o, label: o }))}
-                value={typeof values[f.name] === 'string' ? (values[f.name] as string) : null}
-                onChange={(value) => setValues((v) => ({ ...v, [f.name]: value }))}
-              />
-            ) : (
-              <TextInput
-                key={f.name}
-                label={f.label}
-                type={f.type === 'number' ? 'number' : 'text'}
-                required={f.required}
-                value={String(values[f.name] ?? '')}
-                onChange={(e) =>
-                  setValues((v) => ({
-                    ...v,
-                    [f.name]: f.type === 'number' ? Number(e.target.value) : e.target.value,
-                  }))
-                }
-              />
-            ),
-          )}
+          <Stack gap={space[4]}>
+            {input.fields.map((f) =>
+              f.type === 'boolean' ? (
+                <Checkbox
+                  key={f.name}
+                  label={f.label}
+                  checked={values[f.name] === true}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.checked }))}
+                />
+              ) : f.type === 'choice' ? (
+                <Choice
+                  key={f.name}
+                  label={f.label}
+                  options={(f.options ?? []).map((o) => ({ value: o, label: o }))}
+                  value={typeof values[f.name] === 'string' ? (values[f.name] as string) : null}
+                  onChange={(value) => setValues((v) => ({ ...v, [f.name]: value }))}
+                />
+              ) : (
+                <TextInput
+                  key={f.name}
+                  label={f.label}
+                  type={f.type === 'number' ? 'number' : 'text'}
+                  required={f.required}
+                  value={String(values[f.name] ?? '')}
+                  onChange={(e) =>
+                    setValues((v) => ({
+                      ...v,
+                      [f.name]: f.type === 'number' ? Number(e.target.value) : e.target.value,
+                    }))
+                  }
+                />
+              ),
+            )}
+          </Stack>
         </Sheet>
       )
   }
@@ -313,61 +335,70 @@ export function ServerQuestionSheet(props: {
             Send
           </Button>
           <Button disabled={busy} onClick={() => void run(() => props.onAnswer(all('decline')))}>
-            Decline
+            Refuse
           </Button>
-          <Button disabled={busy} onClick={() => void run(() => props.onAnswer(all('cancel')))}>
-            Dismiss
+          {/* Not now leaves the question unanswered, where Refuse says no. */}
+          <Button
+            variant="quiet"
+            disabled={busy}
+            onClick={() => void run(() => props.onAnswer(all('cancel')))}
+          >
+            Not now
           </Button>
         </>
       }
     >
-      {requests.map(([key, request]) =>
-        request.mode === 'url' ? (
-          <P key={key}>
-            <OutLink href={request.url} newTab>
-              Open {new URL(request.url).host}
-            </OutLink>
-            , then send once done there.
-          </P>
-        ) : (
-          fieldsOf(request.schema).map(([name, field]) => {
-            const label = field.title ?? name
-            const value = values[key]?.[name]
-            if (field.type === 'boolean')
+      <Stack gap={space[4]}>
+        {requests.map(([key, request]) =>
+          request.mode === 'url' ? (
+            <P key={key}>
+              <OutLink href={request.url} newTab>
+                Open {new URL(request.url).host}
+              </OutLink>
+              , then send once done there.
+            </P>
+          ) : (
+            fieldsOf(request.schema).map(([name, field]) => {
+              const label = field.title ?? name
+              const value = values[key]?.[name]
+              if (field.type === 'boolean')
+                return (
+                  <Checkbox
+                    key={`${key}.${name}`}
+                    label={label}
+                    hint={field.description}
+                    checked={value === true}
+                    onChange={(e) => set(key, name, e.target.checked)}
+                  />
+                )
+              if (field.enum)
+                return (
+                  <Choice
+                    key={`${key}.${name}`}
+                    label={label}
+                    hint={field.description}
+                    options={field.enum.map((o) => ({ value: o, label: o }))}
+                    value={typeof value === 'string' ? value : null}
+                    onChange={(chosen) => set(key, name, chosen)}
+                  />
+                )
+              const numeric = field.type === 'number' || field.type === 'integer'
               return (
-                <Checkbox
+                <TextInput
                   key={`${key}.${name}`}
                   label={label}
                   hint={field.description}
-                  checked={value === true}
-                  onChange={(e) => set(key, name, e.target.checked)}
+                  type={numeric ? 'number' : 'text'}
+                  value={String(value ?? '')}
+                  onChange={(e) =>
+                    set(key, name, numeric ? Number(e.target.value) : e.target.value)
+                  }
                 />
               )
-            if (field.enum)
-              return (
-                <Choice
-                  key={`${key}.${name}`}
-                  label={label}
-                  hint={field.description}
-                  options={field.enum.map((o) => ({ value: o, label: o }))}
-                  value={typeof value === 'string' ? value : null}
-                  onChange={(chosen) => set(key, name, chosen)}
-                />
-              )
-            const numeric = field.type === 'number' || field.type === 'integer'
-            return (
-              <TextInput
-                key={`${key}.${name}`}
-                label={label}
-                hint={field.description}
-                type={numeric ? 'number' : 'text'}
-                value={String(value ?? '')}
-                onChange={(e) => set(key, name, numeric ? Number(e.target.value) : e.target.value)}
-              />
-            )
-          })
-        ),
-      )}
+            })
+          ),
+        )}
+      </Stack>
     </Sheet>
   )
 }

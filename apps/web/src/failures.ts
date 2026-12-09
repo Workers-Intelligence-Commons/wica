@@ -96,3 +96,27 @@ export function describe(failure: ClientFailure): string {
       return `Wica answered in a way this page does not understand (status ${failure.status}).`
   }
 }
+
+/**
+ * Why a sign-in to a model provider did not finish, in daily words. The provider's library writes
+ * its reasons for programmers ("OAuth state mismatch", a status and a body of JSON), so only a
+ * reason that already reads as a plain sentence is shown as it is.
+ */
+export function signInReason(reason: string): string {
+  if (
+    /state mismatch|invalid[ _]grant|invalid[ _]code|code[ _]verifier|authorization code/iu.test(
+      reason,
+    )
+  )
+    return 'The code did not match this sign-in. Copy the whole code again, or start again.'
+  if (/denied|cancel/iu.test(reason))
+    return 'The sign-in was refused on the provider’s page. Start again to retry.'
+  if (/fetch failed|ENOTFOUND|ECONN|timed? ?out|network/iu.test(reason))
+    return 'Wica could not reach the provider. Check the connection, then start again.'
+  const technical = /oauth|[{}[\]<>_]|\b[1-5]\d\d\b|https?:|token|pkce|undefined|null/iu.test(
+    reason,
+  )
+  return technical || reason.trim() === ''
+    ? 'The provider did not accept the sign-in. Start again.'
+    : reason
+}

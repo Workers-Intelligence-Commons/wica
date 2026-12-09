@@ -106,6 +106,19 @@ export const toolWords = (name: string): string =>
     .trim()
     .toLowerCase()
 
+/**
+ * A Connector or a server as the person reads it: the name the model calls it by, which is
+ * lowercase and joins its words with `_`, as words starting with a capital: `notion_work` reads
+ * “Notion work”.
+ */
+export const sourceWords = (source: string): string => {
+  const words = source.replaceAll(/[_\-.]+/gu, ' ').trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** `words` with a capital first letter, as the start of a sentence or a name. */
+const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
+
 /** What a call of the tool `name` shows once it ran. */
 export function toolLabel(name: string): string {
   const own = OWN[name]
@@ -113,7 +126,7 @@ export function toolLabel(name: string): string {
   const outside = sourceOf(name)
   return outside === null
     ? `Used “${toolWords(name)}”`
-    : `${outside.source} › ${toolWords(outside.tool)}`
+    : `${sourceWords(outside.source)} › ${toolWords(outside.tool)}`
 }
 
 /** What the live line says while the tool `name` runs, without the closing ellipsis. */
@@ -121,15 +134,47 @@ export function toolDoing(name: string): string {
   const own = OWN[name]
   if (own !== undefined) return own.doing
   const outside = sourceOf(name)
-  return outside === null ? `Using “${toolWords(name)}”` : `Using ${outside.source}`
+  return outside === null
+    ? `Using “${capital(toolWords(name))}”`
+    : `Using ${sourceWords(outside.source)}`
 }
 
 /** What a Wicamarade asks before it calls the tool `name`, which waits for the person. */
 export function toolAsk(name: string): string {
   const outside = sourceOf(name)
-  return outside === null || OWN[name] !== undefined
-    ? `${toolDoing(name)}: allow it?`
-    : `Using ${outside.source} to ${toolWords(outside.tool)}: allow it?`
+  if (OWN[name] !== undefined) return `${toolDoing(name)}: allow it?`
+  return outside === null
+    ? `May it use the tool “${capital(toolWords(name))}”?`
+    : `May it use ${sourceWords(outside.source)} to ${toolWords(outside.tool)}?`
+}
+
+/** A value of a call's input as text. */
+const valueText = (v: unknown): string =>
+  typeof v === 'string'
+    ? v
+    : typeof v === 'boolean'
+      ? v
+        ? 'yes'
+        : 'no'
+      : typeof v === 'number'
+        ? String(v)
+        : Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number')
+          ? v.join(', ')
+          : JSON.stringify(v)
+
+/**
+ * What a call would send, as lines a person reads: each field of its input by its name in words,
+ * with its value as text. A value that is not text, a number or a yes or no is written compactly.
+ */
+export function inputLines(
+  input: unknown,
+): readonly { readonly name: string; readonly value: string }[] {
+  if (input === null || typeof input !== 'object' || Array.isArray(input))
+    return input === undefined || input === null ? [] : [{ name: 'Sends', value: valueText(input) }]
+  return Object.entries(input).map(([key, v]) => ({
+    name: capital(toolWords(key)),
+    value: valueText(v),
+  }))
 }
 
 /**

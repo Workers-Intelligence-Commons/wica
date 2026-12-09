@@ -134,6 +134,20 @@ function Session(props: { readonly page: ReactNode }) {
           <SignIn error={route.error} onSignedIn={signedIn(route)} />
         </>
       )
+    // A Wica that runs for one person has no guests: whoever comes without its session learns how
+    // its person opens it, rather than being offered to try it.
+    if (singlePerson || methods.state === 'loading')
+      return methods.state === 'loading' ? (
+        <View style={styles.fill}>
+          <PageTitle route={null} />
+          <Skeleton lines={6} label="Loading" />
+        </View>
+      ) : (
+        <>
+          <PageTitle route={{ page: 'sign-in', error: null }} />
+          <SignIn error={null} onSignedIn={signedIn(route)} />
+        </>
+      )
     // The approvals a link opens need an account: signing in comes back to them.
     if (route.page === 'pair' || route.page === 'consent' || route.page === 'settings')
       return (

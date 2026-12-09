@@ -72,7 +72,7 @@ test('an administrator sees This Wica, and manages every organization as an owne
     ['You', ...YOU],
     ['Org 0 (Viewer)', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
     ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits'],
-    ['This Wica', 'Accounts', 'Organizations', 'Models', 'Connectors', 'Skills', 'Usage limits'],
+    ['For everyone', 'Accounts', 'Organizations', 'Models', 'Connectors', 'Skills', 'Usage limits'],
   ])
   expect(sees(admin, { group: 'organization', organizationId: 'acme', section: 'models' })).toBe(
     true,

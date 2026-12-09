@@ -57,9 +57,9 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
   )
   const description =
     scope.kind === 'person'
-      ? 'A skill holds instructions your agents load when a task matches its description. Agents see the name and the description of every skill you can use, and read the instructions only when they need them.'
+      ? 'A skill teaches your Wicamarades how to do one kind of task. They read it when a task matches its description.'
       : scope.kind === 'organization'
-        ? "Skills every member's agents can load."
+        ? "Skills every member's Wicamarades can use."
         : 'Skills every agent on this Wica can load.'
   return (
     <Stack>
@@ -82,7 +82,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
             return (
               <Empty>
                 {canManage
-                  ? 'No skill yet. Write one, or ask an agent to write one for you: it asks you before saving it.'
+                  ? 'No skill yet. Write one, or ask a Wicamarade to write one for you: it asks you before saving it.'
                   : `${organization} shares no skill yet.`}
               </Empty>
             )
@@ -141,7 +141,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
       <Confirm
         {...remove.props}
         title="Remove a skill"
-        question={`Remove the skill “${remove.asked?.name ?? ''}”? Your agents can no longer load it.`}
+        question={`Remove the skill “${remove.asked?.name ?? ''}”? Your Wicamarades can no longer use it.`}
       />
     </Stack>
   )
@@ -210,7 +210,7 @@ function SkillForm(props: {
       />
       <TextArea
         label="When to use it"
-        hint="Your agents read this to decide when to load the skill. 1024 characters at most."
+        hint="Your Wicamarades read this to decide when to use the skill. 1024 characters at most."
         value={when}
         maxLength={1024}
         rows={3}

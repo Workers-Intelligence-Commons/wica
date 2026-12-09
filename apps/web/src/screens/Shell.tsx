@@ -20,7 +20,8 @@ export const isRoom = (route: Route) =>
   route.page === 'agent' ||
   route.page === 'conversation' ||
   route.page === 'home' ||
-  route.page === 'settings'
+  route.page === 'settings' ||
+  route.page === 'trash'
 
 /**
  * Whether the list of rooms shows beside the page on a tablet or a desktop: in the hall and in

@@ -33,15 +33,17 @@ import {
 } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
+import { Confirm, Description, Fold, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
 import { dateText } from './tree.ts'
 
 export function Machines(props: { readonly account: AccountView }) {
   return (
     <Stack>
       <Paired account={props.account} />
-      <AtAnAddress />
-      <Programs />
+      <Fold title="Advanced">
+        <AtAnAddress />
+        <Programs />
+      </Fold>
     </Stack>
   )
 }
@@ -76,24 +78,8 @@ function Paired(props: { readonly account: AccountView }) {
   return (
     <>
       <Description>
-        Your computers run tools for your agents, such as files, a terminal and programs. To pair a
-        computer, run{' '}
-        <Ledger>wica pair {typeof location === 'undefined' ? '' : location.origin}</Ledger> on it,
-        then approve the code it shows.
+        Your computers can work for your Wicamarades: open files, run a terminal, start programs.
       </Description>
-      <TextInput
-        label="Code shown by the computer"
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        {...submitOnEnter(() => void approve())}
-      />
-      <Failure>{changes.failure}</Failure>
-      <WebView role="status">{approved ? <Aside>{approved}</Aside> : null}</WebView>
-      <Row>
-        <Button variant="primary" disabled={changes.busy} onClick={() => void approve()}>
-          Approve
-        </Button>
-      </Row>
       <Loaded resource={machines} label="Loading your machines">
         {({ machines: list }) =>
           list.length === 0 ? (
@@ -129,6 +115,26 @@ function Paired(props: { readonly account: AccountView }) {
           )
         }
       </Loaded>
+      <Fold title="Pair a computer">
+        <P>
+          On the computer, run{' '}
+          <Ledger>wica pair {typeof location === 'undefined' ? '' : location.origin}</Ledger>, then
+          type here the code it shows.
+        </P>
+        <TextInput
+          label="Code shown by the computer"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          {...submitOnEnter(() => void approve())}
+        />
+        <Failure>{changes.failure}</Failure>
+        <WebView role="status">{approved ? <Aside>{approved}</Aside> : null}</WebView>
+        <Row>
+          <Button variant="primary" disabled={changes.busy} onClick={() => void approve()}>
+            Approve
+          </Button>
+        </Row>
+      </Fold>
       <Confirm
         {...remove.props}
         title="Remove a computer"
@@ -165,7 +171,7 @@ function Sharing(props: {
   const [chosen, setChosen] = useState(visibilityKey(props.machine.visibility))
   const changes = useChanges()
   const options = [
-    { value: 'private', label: 'Only your agents' },
+    { value: 'private', label: 'Only your Wicamarades' },
     ...props.account.organizations.map((o) => ({
       value: `organization:${o.id}`,
       label: `Agents of the members of ${o.name}`,
@@ -275,7 +281,7 @@ function AtAnAddress() {
       <Confirm
         {...remove.props}
         title="Remove a machine"
-        question={`Remove ${remove.asked?.name ?? ''}? Your agents can no longer use it.`}
+        question={`Remove ${remove.asked?.name ?? ''}? Your Wicamarades can no longer use it.`}
       />
     </>
   )
@@ -310,8 +316,8 @@ function Programs() {
     <>
       <Heading level={3}>Programs your machines start</Heading>
       <P>
-        Programs your computers start to give your agents more tools, such as a local server for a
-        database.
+        Programs your computers start to give your Wicamarades more tools, such as a local server
+        for a database.
       </P>
       <Loaded resource={programs} label="Loading your programs">
         {({ localServers }) =>

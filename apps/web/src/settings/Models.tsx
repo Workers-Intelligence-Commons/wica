@@ -22,7 +22,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { describe } from '../failures.ts'
+import { describe, signInReason } from '../failures.ts'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { OutLink } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
@@ -50,9 +50,8 @@ const accessOwner = (scope: Scope): ModelAccessOwner =>
 function description(scope: Scope, singlePerson: boolean): string {
   switch (scope.kind) {
     case 'person':
-      if (singlePerson)
-        return 'Connect the providers whose models you want to use. Your conversations and agents use this access.'
-      return "Connect the providers whose models you want to use. Your own conversations and agents use your access first, then the access this Wica gives everyone. An agent that works for an organization uses that organization's access."
+      if (singlePerson) return 'Connect the providers whose models write your replies.'
+      return 'Connect the providers whose models write your replies. Yours come first, then those this Wica gives everyone.'
     case 'organization':
       return `Access to models that ${scope.name} pays for. Agents that work for ${scope.name} use it, and so do its members when they start a conversation for ${scope.name}.`
     case 'instance':
@@ -141,7 +140,7 @@ export function Models(props: {
                 {...disconnect.props}
                 title="Disconnect"
                 action="Disconnect"
-                question={`Disconnect ${disconnect.asked?.name ?? ''}? Your conversations and agents stop using it, unless this Wica or an organization gives access to it.`}
+                question={`Disconnect ${disconnect.asked?.name ?? ''}? Your conversations and Wicamarades stop using it, unless this Wica or an organization gives access to it.`}
               />
               {keyFor ? (
                 <KeyWindow
@@ -270,7 +269,6 @@ export function KeyWindow(props: {
   return (
     <Dialog open onClose={props.onClose} title={`Add an API key for ${provider.name}`}>
       <View style={styles.window}>
-        <Notice title="Before you connect">{props.notice}</Notice>
         <SecretField
           label="API key"
           hint={`Create a key on ${provider.name}'s site, then paste it here. Wica never shows it again.`}
@@ -352,9 +350,7 @@ export function SignInWindow(props: {
   return (
     <Dialog open onClose={close} title={title} closeLabel="Close">
       <View style={styles.window}>
-        {signIn.status === 'done' ? null : (
-          <Notice title="Before you connect">{props.notice}</Notice>
-        )}
+        {signIn.status === 'done' ? null : <Aside>{props.notice}</Aside>}
         {signIn.status === 'running' ? (
           <>
             {step?.type === 'open' ? (
@@ -485,14 +481,14 @@ export function SignInWindow(props: {
               {failed?.code === 'expired' || signIn.failure?._tag === 'UnknownSignIn'
                 ? 'This sign-in expired or was already used. Start it again.'
                 : failed
-                  ? `The sign-in did not finish: ${failed.reason}`
+                  ? signInReason(failed.reason)
                   : signIn.failure
-                    ? `The sign-in did not finish: ${describe(signIn.failure)}`
+                    ? describe(signIn.failure)
                     : null}
             </Failure>
             <Row>
               <Button variant="primary" onClick={() => signIn.start(provider.id)}>
-                Try again
+                Start again
               </Button>
             </Row>
           </>

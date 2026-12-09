@@ -64,7 +64,12 @@ describe('a call that needs the person', () => {
       ...asked,
       item({ kind: 'tool_result', callId: 'q1', output: [{ type: 'text', text: 'yes' }] }),
     ]
-    expect(types(answered)).toEqual(['person', 'tool'])
+    // The answer stays in the conversation, under the question it answers.
+    expect(types(answered)).toEqual(['person', 'tool', 'answered'])
+    expect(conversationView(answered, none).entries.at(-1)).toMatchObject({
+      question: 'Now?',
+      text: 'yes',
+    })
   })
 
   test("asks an MCP server's question until the person answers, then runs the call again", () => {

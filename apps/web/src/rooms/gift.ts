@@ -55,3 +55,7 @@ export function giftWords(
       return `${wicamarade} does not use ${tool}.`
   }
 }
+
+/** Whether a tool can work, and so be given: one of its accounts at least is signed in. */
+export const usable = (connector: { readonly accounts: readonly { readonly status: string }[] }) =>
+  connector.accounts.some((a) => a.status === 'ready')

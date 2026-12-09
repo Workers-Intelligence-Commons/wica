@@ -10,7 +10,6 @@ import {
   Choice,
   Empty,
   Failure,
-  Heading,
   Ledger,
   Row,
   RowItem,
@@ -20,7 +19,7 @@ import {
   submitOnEnter,
 } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
-import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
+import { Confirm, Description, Fold, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
 
 type Answer = PermissionRule['answer']
 
@@ -47,8 +46,8 @@ export function ToolApprovals() {
   return (
     <Stack>
       <Description>
-        When an agent wants to use a tool that can change something, Wica asks you first. A rule
-        answers in your place. The first rule that matches answers, so put the precise rules first.
+        Before a Wicamarade uses a tool that can change something, Wica asks you. A rule answers in
+        your place.
       </Description>
       <Loaded resource={rules} label="Loading your tool approvals">
         {({ rules: list }) => {
@@ -99,7 +98,12 @@ export function ToolApprovals() {
                 </Rows>
               )}
               <Failure>{changes.failure}</Failure>
-              <AddRule onAdd={(rule) => save([...list, rule])} busy={changes.busy} />
+              {list.length > 1 ? (
+                <Aside>The first rule that matches answers, so put the precise rules first.</Aside>
+              ) : null}
+              <Fold title="Add a rule">
+                <AddRule onAdd={(rule) => save([...list, rule])} busy={changes.busy} />
+              </Fold>
             </>
           )
         }}
@@ -138,10 +142,9 @@ function AddRule(props: {
   }
   return (
     <Panel label="Add a rule">
-      <Heading level={3}>Add a rule</Heading>
       <TextInput
         label="Tool"
-        hint="The tool's name, such as notion__create_page, or notion_work__create_page for the account labelled work. A star stands for any text, so notion* matches every tool of every Notion account."
+        hint="The tool's name. A star stands for any text: notion* covers every tool of Notion."
         value={tool}
         onChange={(e) => setTool(e.target.value)}
         {...submitOnEnter(() => void add())}
@@ -158,7 +161,7 @@ function AddRule(props: {
       {answer === 'deny' ? (
         <TextInput
           label="Reason"
-          hint="Your agent reads this reason."
+          hint="Your Wicamarade reads this reason."
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />

@@ -8,7 +8,7 @@ import { Skeleton } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
-import { navigate, type SettingsPlace } from '../navigation.ts'
+import { navigate, type Route, type SettingsPlace } from '../navigation.ts'
 import { Accounts } from '../settings/Accounts.tsx'
 import { ApiKeys } from '../settings/ApiKeys.tsx'
 import { Appearance } from '../settings/Appearance.tsx'
@@ -89,13 +89,22 @@ export function Settings(props: {
   }
   const groups = settingsTree(context)
   const shown = sees(context, props.place)
+  // A section alone on a narrow screen names itself on the wall, whose way back leads to the list.
+  const alone = narrow && !props.menu && shown
   return (
-    <Frame onWidth={setWidth}>
-      {narrow && !props.menu ? (
-        <Link to={{ page: 'settings', place: PROFILE, menu: true }} style={styles.back}>
-          ‹ All settings
-        </Link>
-      ) : null}
+    <Frame
+      onWidth={setWidth}
+      {...(alone
+        ? {
+            title: titleOf(props.place),
+            back: {
+              to: { page: 'settings', place: PROFILE, menu: true },
+              label: 'Back to all settings',
+              word: 'Settings',
+            },
+          }
+        : {})}
+    >
       {narrow && !props.menu ? null : (
         <WebView
           role="navigation"
@@ -137,7 +146,7 @@ export function Settings(props: {
         <View style={styles.content}>
           {shown ? (
             <>
-              <Heading level={2}>{titleOf(props.place)}</Heading>
+              {alone ? null : <Heading level={2}>{titleOf(props.place)}</Heading>}
               <Section
                 place={props.place}
                 context={context}
@@ -170,10 +179,20 @@ const PROFILE: SettingsPlace = { group: 'you', section: 'profile' }
 
 function Frame(props: {
   readonly onWidth: (width: number) => void
+  readonly title?: string
+  readonly back?: { readonly to: Route; readonly label: string; readonly word: string }
   readonly children?: React.ReactNode
 }) {
   return (
-    <Room title="Settings" crab={null} icon="gear" views={[]} explain="settings-room">
+    <Room
+      title={props.title ?? 'Settings'}
+      crab={null}
+      icon="gear"
+      views={[]}
+      explain="settings-room"
+      find={false}
+      {...(props.back ? { back: props.back } : {})}
+    >
       <ScrollView
         style={styles.fill}
         contentContainerStyle={styles.body}

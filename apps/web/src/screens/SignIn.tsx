@@ -62,7 +62,7 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
   return (
     <Standalone>
       <WicaMark height={56} />
-      <Heading>Sign in</Heading>
+      <Heading>{methods?.mode === 'single-person' ? 'Open Wica' : 'Sign in'}</Heading>
       {props.error ? (
         <Notice title={props.error === 'SessionEnded' ? 'Sign in again' : 'The sign-in failed'}>
           {SIGN_IN_ERRORS[props.error] ?? props.error}
@@ -74,9 +74,9 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           <Skeleton lines={4} label="Loading the ways to sign in" />
         )
       ) : methods.mode === 'single-person' ? (
-        <Notice title="This Wica opens from the command line">
-          It has one person and no sign-in. Run <Ledger>wica</Ledger> on this computer: it opens
-          this page signed in.
+        <Notice title="This Wica is for one person">
+          It has no sign-in: it opens signed in on the computer it runs on. On that computer, run{' '}
+          <Ledger>wica</Ledger> and it opens this page for you.
         </Notice>
       ) : methods.methods.length === 0 ? (
         <Notice title="No way to sign in">

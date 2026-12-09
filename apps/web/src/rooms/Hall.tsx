@@ -22,6 +22,7 @@ import { Pressable } from 'react-native'
 import { useEffect, useState } from 'react'
 import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { failureWords } from '../conversation/failure-words.ts'
+import { providerOf } from '../conversation/Conversation.tsx'
 import { AskUser, Approval, ServerQuestionSheet } from '../conversation/Question.tsx'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
@@ -97,6 +98,8 @@ function ToolsButton(props: { readonly open: boolean; readonly onPress: () => vo
   return (
     <IconButton
       icon="plug"
+      word={props.open ? 'Close' : 'Give a tool'}
+      explain="give-tool"
       tip="left"
       label={props.open ? 'Close your tools' : 'Give a tool to a Wicamarade'}
       expanded={props.open}
@@ -200,6 +203,10 @@ export function Hall(props: {
             </HouseCrab>
           </WebView>
         ) : null}
+        {/* A hall too narrow for the waiting door beside its request shows that door here. */}
+        {focal !== undefined && here.some((a) => a.id === focal.agent.id) ? (
+          <Door agent={focal.agent} state={states.get(focal.agent.id)} twin />
+        ) : null}
         {doorsOf(here, focal).map((agent) => (
           <Door key={agent.id} agent={agent} state={states.get(agent.id)} />
         ))}
@@ -250,7 +257,12 @@ export function Hall(props: {
 }
 
 /** A Wicamarade's door: its crab in its ink, its name on a plate, what it does, its unread replies. */
-function Door(props: { readonly agent: AgentRow; readonly state: RoomState | undefined }) {
+function Door(props: {
+  readonly agent: AgentRow
+  readonly state: RoomState | undefined
+  /** The waiting door again, shown only where the hall hides it beside its request. */
+  readonly twin?: boolean
+}) {
   const { agent, state } = props
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
   const doing =
@@ -258,7 +270,7 @@ function Door(props: { readonly agent: AgentRow; readonly state: RoomState | und
   const unread = state?.unread ?? 0
   const to: Route = { page: 'agent', agentId: agent.id }
   return (
-    <WebView role="listitem">
+    <WebView role="listitem" style={classes(props.twin ? 'wica-door-twin' : '')}>
       <WebText
         role="link"
         href={pathOf(to)}
@@ -362,7 +374,11 @@ function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomSt
           <Crab seed={agent.id} size={96} />
         </WebView>
         <WebText style={classes('wica-door-doing')} aria-hidden>
-          waits at the door
+          {waiting.kind === 'failure'
+            ? 'stopped'
+            : waiting.kind === 'request'
+              ? 'waits for you'
+              : 'answered'}
         </WebText>
       </Link>
       <WebView style={classes('wica-focal')}>
@@ -378,26 +394,47 @@ function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomSt
   )
 }
 
-/** A Wicamarade stopped on a failure: what happened in daily words, and the way on. */
+/**
+ * A Wicamarade stopped on a failure: what happened in daily words, and the one action that fixes
+ * it, such as fixing a refused key in Settings, which resuming alone cannot.
+ */
 function FailureSheet(props: { readonly agent: AgentRow; readonly failure: string }) {
   const client = useWicaClient()
   const resume = useAction(client.resume)
   const notice = useNotice()
+  const models = useModels(props.agent.organizationId ?? undefined)
   useEffect(() => {
     if (resume.failure) notice({ text: describe(resume.failure), warn: true })
   }, [resume.failure, notice])
+  const words = failureWords(
+    props.failure,
+    providerOf(models.state === 'ready' ? models.value : null, props.agent.model),
+  )
+  const settings = words.fix === 'settings'
   return (
     <WebView style={classes('wica-result')}>
       <WebText style={classes('wica-tape')}>{`${props.agent.name} stopped`}</WebText>
-      <WebText style={classes('wica-result-text')}>{failureWords(props.failure).text}</WebText>
+      <WebText style={classes('wica-result-text')}>{`${words.text} ${words.todo}`}</WebText>
       <WebView style={classes('wica-result-actions')}>
-        <Button
-          variant="primary"
-          disabled={resume.pending > 0}
-          onClick={() => void resume.run(props.agent.id)}
-        >
-          Resume
-        </Button>
+        {settings ? (
+          <Button
+            variant="primary"
+            onClick={() =>
+              navigate({ page: 'settings', place: { group: 'you', section: 'models' } })
+            }
+          >
+            Open Settings
+          </Button>
+        ) : null}
+        {words.fix === 'none' ? null : (
+          <Button
+            variant={settings ? 'ink' : 'primary'}
+            disabled={resume.pending > 0}
+            onClick={() => void resume.run(props.agent.id)}
+          >
+            Resume
+          </Button>
+        )}
         <Link to={{ page: 'agent', agentId: props.agent.id }}>Go into its room</Link>
       </WebView>
     </WebView>

@@ -65,7 +65,7 @@ export function Notifications() {
   const outcome = confirmation(typeof location === 'undefined' ? '' : location.search)
   return (
     <Stack>
-      <Description>Where Wica tells you that an agent needs you or has news.</Description>
+      <Description>Where Wica tells you that a Wicamarade needs you or has news.</Description>
       {outcome ? (
         <WebView role="status">
           <P>{outcome}</P>

@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import './web-build.ts'
 
 const { Room } = await import('../src/rooms/Room.tsx')
-const { fullScreen, Shell } = await import('../src/screens/Shell.tsx')
+const { fullScreen, isRoom, Shell } = await import('../src/screens/Shell.tsx')
 const { waitingElsewhere } = await import('../src/rooms/watch.tsx')
 const { rowLine, WicamaradeRow } = await import('../src/shell/RoomList.tsx')
 const { Text } = await import('react-native')
@@ -68,6 +68,37 @@ describe("a room's wall", () => {
     )
     expect(out.indexOf('the tray')).toBeGreaterThan(out.indexOf('role="banner"'))
     expect(out.indexOf('the tray')).toBeLessThan(out.indexOf('the talk'))
+  })
+})
+
+describe("a room's name and way back", () => {
+  test('sets a long name smaller, and leads back where it is told, such as to all the settings', () => {
+    const out = html(
+      <Room
+        title="What should I plant in December in a small garden?"
+        crab={null}
+        views={[]}
+        find={false}
+        back={{
+          to: { page: 'settings', place: { group: 'you', section: 'profile' }, menu: true },
+          label: 'Back to all settings',
+          word: 'Settings',
+        }}
+      >
+        <Text>the talk</Text>
+      </Room>,
+    )
+    expect(out).toContain('wica-wall-name-long')
+    expect(out).toContain('aria-label="Back to all settings"')
+    expect(out).not.toContain('aria-label="Back to Home"')
+  })
+})
+
+describe('the toast slot', () => {
+  test("is the wall's alone in a room, the trash included, so a toast never shows twice", () => {
+    expect(isRoom({ page: 'trash' })).toBe(true)
+    expect(isRoom({ page: 'home' })).toBe(true)
+    expect(isRoom({ page: 'not-found' })).toBe(false)
   })
 })
 

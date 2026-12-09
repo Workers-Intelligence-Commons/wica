@@ -32,7 +32,7 @@ export type Notice = {
   readonly warn?: boolean
   /**
    * Stays until the person closes it or acts, for an offer that is found nowhere else. A toast with
-   * an action always stays, so that a slow hand never loses its Undo.
+   * an Undo leaves like the others, because the trash keeps what it would bring back.
    */
   readonly stays?: boolean
 }
@@ -128,7 +128,7 @@ export function ToastSlot() {
 }
 
 /** Whether a toast waits for the person rather than leaving after `TOAST_MS`. */
-export const staysOpen = (notice: Notice) => notice.stays === true || notice.action !== undefined
+export const staysOpen = (notice: Notice) => notice.stays === true
 
 export function Toast(props: {
   readonly notice: ShownNotice

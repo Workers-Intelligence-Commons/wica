@@ -7,11 +7,13 @@ import type {
   ReasoningLevel,
 } from '@workers-intelligence-commons/wica-client'
 import type { Resource } from '@workers-intelligence-commons/wica-react'
-import { Composer, Picker } from '@workers-intelligence-commons/components'
+import { Composer } from '@workers-intelligence-commons/components'
+import { Pressable } from 'react-native'
+import { Choice } from '../ui/kit.tsx'
 import { useEffect, useRef, useState } from 'react'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Popover } from '../ui/Popover.tsx'
-import { classes, WebView } from '../ui/web.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
 import {
   keptLevel,
   LEVEL_NAMES,
@@ -104,7 +106,7 @@ export function choiceWords(models: ModelsView | null, choice: Choice): string {
 
 /**
  * The model and the reasoning level of the next message, behind one icon whose tooltip names the
- * current choice (the wica-interface skill, "Shown or hidden"); a click opens both menus.
+ * current choice (the wica-interface skill, "Shown or hidden"); a click opens the list.
  */
 function ModelChoice(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
   const words = choiceWords(props.models, props.choice)
@@ -122,7 +124,7 @@ function ModelChoice(props: { readonly models: ModelsView | null; readonly choic
         />
       )}
     >
-      {() => <ModelMenus models={props.models} choice={props.choice} />}
+      {(close) => <ModelMenus models={props.models} choice={props.choice} onPicked={close} />}
     </Popover>
   )
 }
@@ -145,79 +147,89 @@ export function listRoom(
     : { placement: 'below', height: Math.max(0, below) }
 }
 
-function ModelMenus(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
+/**
+ * The models, grouped by provider, as one list where a click picks the model and closes the menu,
+ * then the reasoning levels of the chosen model, when it reasons, as chips.
+ */
+function ModelMenus(props: {
+  readonly models: ModelsView | null
+  readonly choice: ChoiceState
+  readonly onPicked: () => void
+}) {
+  const { models, choice } = props
   const box = useRef<unknown>(null)
-  const [room, setRoom] = useState<ReturnType<typeof listRoom>>({
-    placement: 'above',
-    height: 420,
-  })
   // Once the sheet is in its place on the screen, which its own layout sets first.
   useEffect(() => {
     const element = box.current as HTMLElement | null
     if (!element) return
-    const measured = listRoom(element.getBoundingClientRect(), innerHeight)
-    setRoom(measured)
+    // The room is measured from the button that opened the sheet, which stays where it is,
+    // rather than from the sheet, which its first layout may have placed anywhere.
+    const anchor = element.closest('.wica-pop-anchor')?.firstElementChild ?? element
+    const measured = listRoom(anchor.getBoundingClientRect(), innerHeight)
     element.style.setProperty('--wica-list-room', `${measured.height}px`)
   }, [])
+  if (models === null) return null
+  const shown = choice.model ?? modelOf(models, null)?.id ?? models.default
+  const options = modelOptions(models, shown)
+  const providers = new Map<string, ModelProviderView>(
+    models.models.map((m) => [m.provider.name, m.provider]),
+  )
+  const groups = [...new Set(options.map((o) => o.group))]
+  const levels = levelsOf(models, choice.model)
   return (
     <WebView ref={box as never} style={classes('wica-model-choice')}>
-      <ModelPicker models={props.models} choice={props.choice} placement={room.placement} />
-      <ReasoningPicker models={props.models} choice={props.choice} placement={room.placement} />
+      <WebView role="radiogroup" aria-label="Model" style={classes('wica-model-list')}>
+        {groups.map((group) => {
+          const provider = providers.get(group)
+          return (
+            <WebView key={group} style={classes('wica-model-group')}>
+              <WebView style={classes('wica-model-provider')}>
+                {group === UNAVAILABLE ? null : (
+                  <ProviderLogo provider={provider ?? { id: group, name: group, logo: null }} />
+                )}
+                <WebText style={classes('wica-model-provider-name')}>{group}</WebText>
+              </WebView>
+              {options
+                .filter((o) => o.group === group)
+                .map((option) => {
+                  const on = option.value === shown
+                  return (
+                    <Pressable
+                      key={option.value}
+                      role="radio"
+                      aria-checked={on}
+                      onPress={() => {
+                        choice.setModel(option.value)
+                        if (levelsOf(models, option.value).length === 0) props.onPicked()
+                      }}
+                      style={classes(
+                        on ? 'wica-model wica-model-on wic-focus' : 'wica-model wic-focus',
+                      )}
+                    >
+                      <WebText style={classes('wica-model-mark')} aria-hidden>
+                        {on ? '■' : ''}
+                      </WebText>
+                      <WebText style={classes('wica-model-name')}>{option.label}</WebText>
+                    </Pressable>
+                  )
+                })}
+            </WebView>
+          )
+        })}
+      </WebView>
+      {levels.length === 0 ? null : (
+        <Choice
+          label="Reasoning"
+          options={[
+            { value: 'default', label: 'Default' },
+            ...levels.map((level) => ({ value: level, label: LEVEL_NAMES[level] })),
+          ]}
+          value={choice.reasoning ?? 'default'}
+          onChange={(value) =>
+            choice.setReasoning(value === 'default' ? null : (value as ReasoningLevel))
+          }
+        />
+      )}
     </WebView>
-  )
-}
-
-function ModelPicker(props: {
-  readonly models: ModelsView | null
-  readonly choice: ChoiceState
-  readonly placement: 'above' | 'below'
-}) {
-  const { models, choice } = props
-  const shown = models ? (choice.model ?? modelOf(models, null)?.id ?? models.default) : null
-  const options = models ? modelOptions(models, shown) : []
-  const providers = new Map<string, ModelProviderView>(
-    (models?.models ?? []).map((m) => [m.provider.name, m.provider]),
-  )
-  return (
-    <Picker
-      label="Model"
-      placement={props.placement}
-      placeholder="Loading the models"
-      options={options}
-      value={shown}
-      onChange={choice.setModel}
-      disabled={models === null}
-      groupIcon={(group) => {
-        const provider = providers.get(group)
-        if (provider) return <ProviderLogo provider={provider} />
-        return group === UNAVAILABLE ? null : (
-          <ProviderLogo provider={{ id: group, name: group, logo: null }} />
-        )
-      }}
-    />
-  )
-}
-
-/** The level of the next message, among those its model takes; absent for a model that does not reason. */
-function ReasoningPicker(props: {
-  readonly models: ModelsView | null
-  readonly choice: ChoiceState
-  readonly placement: 'above' | 'below'
-}) {
-  const { choice } = props
-  const levels = levelsOf(props.models, choice.model)
-  if (levels.length === 0) return null
-  const options = [
-    { value: '', label: 'Default reasoning' },
-    ...levels.map((level) => ({ value: level, label: LEVEL_NAMES[level] })),
-  ]
-  return (
-    <Picker
-      label="Reasoning"
-      placement={props.placement}
-      options={options}
-      value={choice.reasoning ?? ''}
-      onChange={(value) => choice.setReasoning(value === '' ? null : (value as ReasoningLevel))}
-    />
   )
 }

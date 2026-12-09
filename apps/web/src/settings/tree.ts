@@ -126,7 +126,7 @@ export function settingsTree(context: SettingsContext): SettingsGroup[] {
   ]
   if (account.administrator)
     groups.push({
-      heading: 'This Wica',
+      heading: 'For everyone',
       role: null,
       sections: (Object.keys(WICA_TITLES) as WicaSection[]).map((section) => ({
         place: { group: 'wica', section },

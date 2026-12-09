@@ -36,12 +36,13 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
   const questions = conversations.filter((c) => matchesTitle(c.title, search))
   const found = wicamarades.length + questions.length
   return (
-    <Dialog title="Search everywhere" open={props.open} onClose={props.onClose}>
+    <Dialog title="Find a room" open={props.open} onClose={props.onClose}>
       <WebView style={classes('wica-search')}>
+        {/* A plain field: a search field of the browser takes the first Escape to empty itself,
+            and the person would press it twice to close. */}
         <TextInput
-          type="search"
-          label="Find a room"
-          hint="Your Wicamarades by their names, your quick questions by the words of their titles."
+          label="Name or title"
+          hint="A Wicamarade by its name, a quick question by the words of its title."
           value={search}
           ref={field}
           onChange={(e) => setSearch(e.target.value)}

@@ -2,6 +2,7 @@
 // headings and paragraphs, the failure of an action, rows of a list, and the frame of a page.
 
 import { Mark } from '@workers-intelligence-commons/components'
+import { Icon } from '@workers-intelligence-commons/icons'
 import type { ReactNode } from 'react'
 import {
   Pressable,
@@ -12,7 +13,7 @@ import {
   View,
 } from 'react-native'
 import { color, space, text } from './theme.ts'
-import { WebText, WebView } from './web.ts'
+import { classes, WebText, WebView } from './web.ts'
 
 type TextChildren = { readonly children?: ReactNode; readonly style?: StyleProp<TextStyle> }
 
@@ -172,9 +173,9 @@ export function Choice<V extends string>(props: {
               aria-checked={chosen}
               disabled={props.disabled === true}
               onPress={() => props.onChange(option.value)}
-              style={[styles.option, chosen ? styles.optionChosen : null]}
+              style={classes(chosen ? 'wica-chip wica-chip-on wic-focus' : 'wica-chip wic-focus')}
             >
-              <WebText style={[text.cue, chosen ? styles.optionChosenText : null]}>
+              <WebText style={classes('wica-chip-text')}>
                 {chosen ? <WebText aria-hidden>■ </WebText> : null}
                 {option.label}
               </WebText>
@@ -198,10 +199,15 @@ export function OptionButton(props: {
       role="button"
       disabled={props.disabled === true}
       onPress={props.onPress}
-      style={styles.answer}
+      style={classes('wica-option wic-focus')}
     >
-      <WebText style={[text.cue, props.disabled ? styles.disabled : null]}>{props.label}</WebText>
-      {props.description ? <WebText style={text.body}>{props.description}</WebText> : null}
+      <WebView style={classes('wica-option-words')}>
+        <WebText style={classes('wica-option-label')}>{props.label}</WebText>
+        {props.description ? (
+          <WebText style={classes('wica-option-text')}>{props.description}</WebText>
+        ) : null}
+      </WebView>
+      <Icon name="caret-right" size={20} />
     </Pressable>
   )
 }
@@ -260,28 +266,6 @@ export const styles = StyleSheet.create({
   standalone: { paddingVertical: space[12], paddingHorizontal: space[4], alignItems: 'center' },
   standaloneColumn: { width: '100%', maxWidth: 480, gap: space[4] },
   choice: { gap: space[2], flexShrink: 1, minWidth: 0, maxWidth: '100%' },
-  option: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingVertical: space[2],
-    paddingHorizontal: space[3],
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    borderRadius: 3,
-    backgroundColor: color.paper,
-  },
-  optionChosen: { backgroundColor: color.ochre, borderColor: color.ochre },
-  optionChosenText: { color: color.onOchre },
-  answer: {
-    gap: space[1],
-    paddingVertical: space[3],
-    paddingHorizontal: space[4],
-    borderWidth: 1,
-    borderColor: color.lineStrong,
-    borderRadius: 3,
-    backgroundColor: color.paper,
-  },
-  disabled: { color: color.inkMuted },
 })
 
 /** Wica's mark, drawn by the design system's `Mark` component. */

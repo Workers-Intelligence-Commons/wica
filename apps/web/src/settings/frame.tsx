@@ -10,7 +10,9 @@ import type {
 import type { Resource } from '@workers-intelligence-commons/wica-react'
 import { Button, Dialog, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useCallback, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Icon } from '@workers-intelligence-commons/icons'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { classes, WebText } from '../ui/web.ts'
 import { describe } from '../failures.ts'
 import { Failure, P, Row } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
@@ -102,6 +104,32 @@ export function useChanges(reload?: () => Promise<void>, organization?: string) 
     [reload, organization],
   )
   return { busy, failure, setFailure, run }
+}
+
+/**
+ * A part of a section that only some people need, folded under its title until the person opens
+ * it (the wica-interface skill, "Technical settings"), such as "Advanced" at the end of a section.
+ */
+export function Fold(props: {
+  readonly title: string
+  readonly children: ReactNode
+  readonly open?: boolean
+}) {
+  const [open, setOpen] = useState(props.open === true)
+  return (
+    <View style={styles.fold}>
+      <Pressable
+        role="button"
+        aria-expanded={open}
+        onPress={() => setOpen(!open)}
+        style={classes('wica-fold wic-focus')}
+      >
+        <Icon name={open ? 'caret-down' : 'caret-right'} size={16} />
+        <WebText style={classes('wica-fold-title')}>{props.title}</WebText>
+      </Pressable>
+      {open ? <View style={styles.foldBody}>{props.children}</View> : null}
+    </View>
+  )
 }
 
 /** The description that opens a section. */
@@ -206,6 +234,8 @@ export function Panel(props: { readonly children?: ReactNode; readonly label?: s
 }
 
 const styles = StyleSheet.create({
+  fold: { gap: space[3], borderTopWidth: 1, borderColor: 'var(--line)', paddingTop: space[2] },
+  foldBody: { gap: space[4] },
   dialog: { gap: space[4], minWidth: 280 },
   panel: {
     gap: space[3],
