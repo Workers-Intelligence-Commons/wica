@@ -1,0 +1,166 @@
+import { drawBody } from './body.ts'
+import { cut, move, place, rotatePoint, type Point, type Scrap } from './geometry.ts'
+import {
+  BASE_PARTS,
+  DECORATION_SHAPES,
+  HATS,
+  HOUSE_PARTS,
+  PALETTES,
+  partsFor,
+  type Parts,
+} from './parts.ts'
+import { type Token } from './tokens.ts'
+
+export interface CrabOptions {
+  // Height in pixels. At 40 and under the crab is drawn in its avatar cut.
+  size?: number
+  // `still` is the crab at rest; `card` raises the claws to hold up a blank
+  // card above the head, for the house crab's words.
+  pose?: 'still' | 'card'
+  // The house crab, Wica itself: fixed, the seed is ignored.
+  house?: boolean
+  // The bare base crab, without parts: for documentation only.
+  base?: boolean
+  // Accessible name. Without one the drawing is hidden from screen readers,
+  // for when the name is written beside it, as with the Mark.
+  label?: string
+}
+
+export interface CrabDrawing {
+  viewBox: string
+  width: number
+  height: number
+  scraps: Scrap[]
+  // The card's box in viewBox units, for the text set on it; card pose only.
+  card?: { x: number; y: number; w: number; h: number }
+}
+
+const AVATAR_MAX = 40
+const FRAME_STILL = { x: -4, y: -8, w: 136, h: 136 }
+const FRAME_AVATAR = { x: 2, y: 6, w: 124, h: 118 }
+const FRAME_CARD = { x: -2, y: -92, w: 132, h: 216 }
+// The card the house crab holds up, in the frame of the card pose.
+export const CARD = { x: 6, y: -84, w: 116, h: 70 }
+// The house crab rests tilted by tilt-3; its card stays at tilt-1, so the
+// text on it is never turned further.
+const LEAN = -4
+const CARD_TILT = -1
+
+// Draws a crab as scraps of tokens. Pure: the same arguments always give the
+// same drawing. crab() and the Crab component both draw from it.
+export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
+  const size = options.size ?? 128
+  const card = options.pose === 'card'
+  const small = size <= AVATAR_MAX && !card
+  const house = options.house ?? false
+  const parts: Parts = house ? HOUSE_PARTS : options.base ? BASE_PARTS : partsFor(seed)
+  const palette = PALETTES[parts.palette]!
+  const body = drawBody({ palette, small, house, gaze: parts.gaze, card })
+  let scraps = body.scraps
+  const a = body.anchors
+
+  // decoration
+  if (parts.decoration !== 'none') {
+    const shape = DECORATION_SHAPES[parts.decoration]
+    // marks on the shell follow the rules for marks on a fill; on paper
+    // any of the inks goes.
+    const onShell: Token =
+      palette.shell === 'red'
+        ? parts.palette % 2
+          ? 'on-red'
+          : 'ochre'
+        : parts.palette % 2
+          ? 'on-ochre'
+          : 'red'
+    const onPaper: Token = parts.hatInk === 'ink' ? 'red' : parts.hatInk
+    const second: Token = onPaper === 'ochre' ? 'red' : 'ochre'
+    for (const s of shape.draw(a, small ? 1.35 : 1)) {
+      scraps.push({
+        token: shape.on === 'shell' ? onShell : s.second ? second : onPaper,
+        points: s.points,
+      })
+    }
+  }
+
+  // hat
+  if (parts.hat !== 'none') {
+    const band: Token = house
+      ? 'red'
+      : parts.hatInk === 'ochre'
+        ? 'red'
+        : parts.hatInk === 'red'
+          ? 'ochre'
+          : 'red-soft'
+    for (const s of HATS[parts.hat]) {
+      scraps.push({
+        token: s.role === 'main' ? parts.hatInk : band,
+        points: place(s.points, a.hat.x, a.hat.y, a.hat.w / 40, parts.hatTilt),
+      })
+    }
+  }
+
+  if (house)
+    scraps = scraps.map((s) => ({
+      ...s,
+      points: s.points.map((p) => rotatePoint(p, LEAN, 64, 80)),
+    }))
+
+  if (card) {
+    const k = CARD
+    const sheet = cut(
+      [
+        [k.x, k.y + 1],
+        [k.x + k.w, k.y],
+        [k.x + k.w - 0.5, k.y + k.h],
+        [k.x + 0.5, k.y + k.h - 0.5],
+      ],
+      'card',
+      0.8,
+    )
+    const turn = (pts: readonly Point[]) =>
+      pts.map((p) => rotatePoint(p, CARD_TILT, k.x + k.w / 2, k.y + k.h / 2))
+    // paper-raised like every card of the design system, lifted off the
+    // paper by a misprint in ochre
+    scraps = [
+      { token: 'ochre', points: turn(move(sheet, 4, 4)) },
+      { token: 'paper-raised', points: turn(sheet), part: 'card' },
+      ...scraps,
+    ]
+  }
+
+  const f = card ? FRAME_CARD : small ? FRAME_AVATAR : FRAME_STILL
+  return {
+    viewBox: `${f.x} ${f.y} ${f.w} ${f.h}`,
+    width: Math.round((size * f.w) / f.h),
+    height: size,
+    scraps,
+    ...(card ? { card: { ...CARD } } : {}),
+  }
+}
+
+export function pointsAttr(points: readonly Point[]): string {
+  return points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
+}
+
+// The crab as an SVG string. Each scrap is filled with its token's CSS
+// variable, so the crab follows the theme of the page it is put in. Give
+// `resolve` to fill with fixed colours instead, for a file that stands alone.
+export function crab(
+  seed: string,
+  options: CrabOptions = {},
+  resolve: (token: Token) => string = (t) => `var(--${t})`,
+): string {
+  const d = drawCrab(seed, options)
+  const access = options.label
+    ? ` role="img" aria-label="${escapeAttr(options.label)}"`
+    : ` aria-hidden="true"`
+  const data = d.card ? ` data-card="${d.card.x} ${d.card.y} ${d.card.w} ${d.card.h}"` : ''
+  const body = d.scraps
+    .map((s) => `<polygon fill="${resolve(s.token)}" points="${pointsAttr(s.points)}"/>`)
+    .join('')
+  return `<svg class="wica-crab" xmlns="http://www.w3.org/2000/svg" viewBox="${d.viewBox}" width="${d.width}" height="${d.height}"${access}${data}>${body}</svg>`
+}
+
+function escapeAttr(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+}

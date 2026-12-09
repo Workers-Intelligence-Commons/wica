@@ -11,6 +11,7 @@ import {
   Skeleton,
   TextInput,
 } from '@workers-intelligence-commons/components'
+import { Crab } from '@workers-intelligence-commons/wica-crab'
 import { type ReactNode, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
@@ -30,12 +31,17 @@ export function matchesTitle(title: string, search: string): boolean {
   return words.length > 0 && words.every((word) => text.includes(word))
 }
 
+/** The height of an agent's crab in the list, the smallest the crab is drawn at. */
+const CRAB_HEIGHT = 24
+
 /** An item of the list that changes the page without loading it again. */
 function Item(props: {
   readonly to: Route
   readonly title: string
   readonly current: boolean
   readonly depth?: number
+  /** Draws the crab of this agent's id before the title. */
+  readonly crab?: string
 }) {
   return (
     <ConversationItem
@@ -47,11 +53,34 @@ function Item(props: {
           to={props.to}
           classNames={p.className ?? ''}
           current={p['aria-current'] === 'page'}
-          style={{ paddingLeft: space[3] + Math.min(props.depth ?? 0, 2) * space[6] }}
+          style={{
+            paddingLeft: space[3] + Math.min(props.depth ?? 0, 2) * space[6],
+            // Inline, so that it wins over the design system's class, which spreads the line.
+            ...(props.crab === undefined ? {} : { justifyContent: 'flex-start' }),
+          }}
         >
+          {props.crab === undefined ? null : <Crab seed={props.crab} size={CRAB_HEIGHT} />}
           {p.children}
         </Link>
       )}
+    />
+  )
+}
+
+/** An agent in the list, its crab before its name, a step further in for each parent agent. */
+export function AgentItem(props: {
+  readonly agent: Pick<AgentRow, 'id' | 'name' | 'stopped'>
+  readonly current: boolean
+  readonly depth: number
+}) {
+  const { agent } = props
+  return (
+    <Item
+      to={{ page: 'agent', agentId: agent.id }}
+      title={agent.stopped ? `${agent.name} (stopped)` : agent.name}
+      current={props.current}
+      depth={props.depth}
+      crab={agent.id}
     />
   )
 }
@@ -129,13 +158,7 @@ export function Sidebar(props: {
       ) : (
         <ConversationList label="Your agents">
           {rows(agents, 0).map(([agent, depth]) => (
-            <Item
-              key={agent.id}
-              to={{ page: 'agent', agentId: agent.id }}
-              title={agent.stopped ? `${agent.name} (stopped)` : agent.name}
-              current={agent.id === current}
-              depth={depth}
-            />
+            <AgentItem key={agent.id} agent={agent} current={agent.id === current} depth={depth} />
           ))}
         </ConversationList>
       )}

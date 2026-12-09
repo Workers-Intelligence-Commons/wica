@@ -18,6 +18,7 @@
     "@workers-intelligence-commons/question-tools": "workspace:*",
     "@workers-intelligence-commons/tokens": "workspace:*",
     "@workers-intelligence-commons/wica-client": "workspace:*",
+    "@workers-intelligence-commons/wica-crab": "workspace:*",
     "@workers-intelligence-commons/wica-guest-chat": "workspace:*",
     "@workers-intelligence-commons/wica-react": "workspace:*",
     "expo": "58.1.1",
@@ -29,6 +30,7 @@
   "devDependencies": {
     "@types/bun": "1.4.5",
     "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@workers-intelligence-commons/harness": "workspace:*",
     "@workers-intelligence-commons/wica": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
