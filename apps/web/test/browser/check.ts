@@ -8,7 +8,8 @@
 // - every element a person can click is at least 44 by 44 pixels, and can be scrolled to;
 // - the person's menu and every other popover lie inside the window, and nothing covers what they
 //   hold;
-// - a toast covers nothing a person can click.
+// - a toast covers nothing a person can click;
+// - the page names the icons of Wica, and the local server serves each of them.
 //
 // It runs the Chromium or Google Chrome installed on the computer, found on the PATH, or the one
 // `WICA_CHROMIUM` names. It prints every problem it finds, and fails when it finds one.
@@ -191,7 +192,27 @@ async function streamReply(page: Page, message: string, width: number) {
   report(await rule(page, 'horizontal'))
 }
 
+/** The icons the page names for a browser tab and a home screen, with the type each must have. */
+const ICONS = {
+  '/favicon.svg': 'image/svg+xml',
+  '/favicon-32.png': 'image/png',
+  '/apple-touch-icon.png': 'image/png',
+} as const
+
+/** Checks that the page names each icon of Wica, and that the server serves it. */
+async function checkIcons(url: string) {
+  const page = await (await fetch(url)).text()
+  for (const [path, type] of Object.entries(ICONS)) {
+    if (!page.includes(`href="${path}"`)) problems.push(`the page names no icon ${path}`)
+    const served = await fetch(new URL(path, url))
+    const got = served.headers.get('content-type') ?? ''
+    if (!served.ok || !got.startsWith(type))
+      problems.push(`the icon ${path} is served with ${served.status} ${got}, not as ${type}`)
+  }
+}
+
 async function run(browser: Browser, url: string, launch: string) {
+  await checkIcons(url)
   const context = await browser.newContext({
     viewport: { width: 1280, height: heightAt(1280) },
     reducedMotion: 'reduce',
