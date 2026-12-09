@@ -2,7 +2,9 @@
   "expo": {
     "name": "Wica",
     "slug": "wica",
+    "scheme": "wica",
     "platforms": ["web"],
+    "plugins": [["expo-router", { "asyncRoutes": false, "sitemap": false }]],
     "web": {
       "bundler": "metro",
       "output": "single"

@@ -14,6 +14,7 @@ import { StyleSheet, View } from 'react-native'
 import { describe } from '../failures.ts'
 import { Failure, P, Row } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
+import { basePath } from '../navigation.ts'
 
 /** Who a section of Models, Connectors or Skills acts for. */
 export type Scope =
@@ -47,7 +48,7 @@ export const SESSION_ENDED = 'SessionEnded'
 export function failureText(failure: ClientFailure, organization?: string): string {
   switch (failure._tag) {
     case 'Unauthenticated':
-      if (typeof location !== 'undefined') location.assign(`/sign-in?error=${SESSION_ENDED}`)
+      if (typeof location !== 'undefined') location.assign(`${basePath()}/sign-in?error=${SESSION_ENDED}`)
       return 'Your session ended. Sign in again to continue.'
     case 'StorageUnavailable':
       return 'Wica could not do this right now. Try again in a moment.'

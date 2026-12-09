@@ -16,6 +16,7 @@ import {
   type ApiError,
   type EmbedView,
   GUEST_FINGERPRINT_HEADER,
+  interfacePagesAt,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { Authenticator, AuthStores, Identity } from './auth/port.ts'
 import { adminRoutes } from './admin/routes.ts'
@@ -136,6 +137,12 @@ export type WicaOptions = {
   /** Messages a guest may send per day, counted in UTC days; 20 when absent (ADR 0016). */
   readonly guestDailyMessages?: number
   /**
+   * The interface's public address, its origin and base path, such as `https://wica.app/space`,
+   * where Wica sends a browser to the interface's pages (ADR 0041); absent, the interface is at
+   * the root of Wica's own origin.
+   */
+  readonly interfaceAddress?: string
+  /**
    * The network address a request came from, as the platform's proxy tells it. A guest's messages
    * count under its key and under its browser's fingerprint and this address, so new guest keys
    * do not give a browser more messages; absent, the fingerprint alone counts.
@@ -169,13 +176,16 @@ export function createWica({
   clientAddress,
   guestsApart,
   embedOrigins = [],
+  interfaceAddress = '',
 }: WicaOptions): Hono {
+  const pages = interfacePagesAt(interfaceAddress)
   const { routes, authenticator } = authentication({
     stores: ports.auth,
     orgs: ports.orgs,
     ...(ports.firstAdmins ? { firstAdmins: ports.firstAdmins } : {}),
     now,
     ...auth,
+    pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
   })
   const { authorization } = ports
   // Wica's own accounts, when they send no email: their admins set forgotten passwords.
@@ -198,6 +208,7 @@ export function createWica({
     app.route(
       '/machines',
       machinesRoutes({
+        approvalPage: (code) => `${pages.pair}?code=${encodeURIComponent(code)}`,
         ...machines,
         person,
         store: ports.machines,
@@ -270,6 +281,7 @@ export function createWica({
         now,
         newId: agents.newId,
         reservedNames: [MACHINES_SERVER],
+        settingsPage: pages.connectors,
         ...(connectors?.allow ? { allow: connectors.allow } : {}),
         ...(secrets
           ? {
@@ -320,6 +332,7 @@ export function createWica({
     app.route(
       '/api',
       apiRoutes({
+        notificationsPage: pages.notifications,
         models: agents.models,
         authenticator,
         authorization,

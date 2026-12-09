@@ -1,9 +1,23 @@
-// The interface's addresses. Wica serves its own routes under /api, /auth, /oauth, /machines,
-// /agents and /mcp, and sends the interface the pages it names: `/`, `/sign-in`, `/sign-in/code`,
-// `/pair`, `/oauth/consent` and `/reset-password`. The interface's other pages take paths Wica does not
-// use.
+// The interface's addresses (ADR 0041). The files of `src/app` are its pages, which Expo Router
+// matches against the address; `routeOf` reads the page they matched as a `Route`, and `pathOf`
+// writes a `Route` back as its address. A room's address starts with the id of its owner, the
+// person or the organization: `/<owner>/<agent>` for a Wicamarade or a Wichild, and
+// `/<owner>/c/<conversation>` for a quick question. Wica serves its own routes under the first
+// segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
+// `/sign-in`, `/sign-in/code`, `/pair`, `/oauth/consent` and `/reset-password`.
 
-import { useEffect, useState } from 'react'
+import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
+import { createContext, useContext } from 'react'
+
+declare const process: { readonly env: Readonly<Record<string, string | undefined>> }
+
+/**
+ * The path the interface is served under, such as `/space` on the official instance, or `''` at
+ * the root (ADR 0041). Expo writes it into the build from `experiments.baseUrl`, which
+ * `app.config.ts` takes from `WICA_BASE_PATH`; Expo Router adds it to the addresses it moves to and
+ * takes it off the addresses it reads.
+ */
+export const basePath = (): string => process.env.EXPO_BASE_URL ?? ''
 
 /** The sections of the person's own settings, under "You" (ADR 0026). */
 export const YOUR_SECTIONS = [
@@ -90,9 +104,20 @@ export type Route =
   | { readonly page: 'sign-in'; readonly error: string | null }
   /** The choice of a new password, with the token of the link Wica emailed. */
   | { readonly page: 'reset-password'; readonly token: string }
-  | { readonly page: 'agent'; readonly agentId: string }
-  /** A conversation, with an agent or none: a new one, or the one named (ADR 0023). */
-  | { readonly page: 'conversation'; readonly conversationId: string | null }
+  /**
+   * The room of a Wicamarade or a Wichild. `ownerId`: the owner its address named, absent when the
+   * address named none, as the earlier `/a/<agent>` did.
+   */
+  | { readonly page: 'agent'; readonly agentId: string; readonly ownerId?: string }
+  /**
+   * A conversation, with an agent or none: a new one, or the one named (ADR 0023). `ownerId` as for
+   * an agent; for a new one, the space it starts in.
+   */
+  | {
+      readonly page: 'conversation'
+      readonly conversationId: string | null
+      readonly ownerId?: string
+    }
   /**
    * `menu`: the address named no section, so a narrow screen shows the list of sections, and a
    * wide one shows `place` beside it.
@@ -111,44 +136,126 @@ export type Route =
   | { readonly page: 'sign-in-code'; readonly code: string | null; readonly error: string | null }
   | { readonly page: 'not-found' }
 
-/** The page an address names. */
-export function parseRoute(pathname: string, search: string): Route {
-  const query = new URLSearchParams(search)
-  const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent)
-  const [first, second, ...rest] = parts
-  if (first === 'settings') {
-    const place = placeOf(parts.slice(1))
-    if (place === null) return { page: 'not-found' }
-    return parts.length === 1
-      ? { page: 'settings', place, menu: true }
-      : { page: 'settings', place }
+/** Whether `id` can be the owner an address starts with, rather than a fixed page of Wica. */
+export const isOwnerId = (id: string) => !(fixedFirstSegments as readonly string[]).includes(id)
+
+/** The parameters Expo Router gives a page: those of its path, then those of the query. */
+export type RouteParams = Readonly<Record<string, string | readonly string[] | undefined>>
+
+/**
+ * The page that Expo Router matched: `segments` are its file's path under `src/app`, as
+ * `useSegments` gives them, and `params` the parameters of the address.
+ */
+export function routeOf(segments: readonly string[], params: RouteParams): Route {
+  const one = (name: string) => {
+    const value = params[name]
+    return typeof value === 'string' ? value : null
   }
-  if (rest.length > 0) return { page: 'not-found' }
-  if (first === undefined) return { page: 'home' }
-  if (first === 'sign-in' && second === undefined)
-    return { page: 'sign-in', error: query.get('error') }
-  if (first === 'sign-in' && second === 'code')
-    return { page: 'sign-in-code', code: query.get('code'), error: query.get('error') }
-  if (first === 'reset-password' && second === undefined) {
-    // A link that no longer works comes back with an error instead of a token.
-    const token = query.get('token')
-    return token === null
-      ? { page: 'sign-in', error: query.get('error') }
-      : { page: 'reset-password', token }
+  const owner = one('owner')
+  const owned = owner !== null && isOwnerId(owner) ? { ownerId: owner } : null
+  switch (segments.join('/')) {
+    case '':
+      return { page: 'home' }
+    case 'sign-in':
+      return { page: 'sign-in', error: one('error') }
+    case 'sign-in/code':
+      return { page: 'sign-in-code', code: one('code'), error: one('error') }
+    case 'reset-password': {
+      // A link that no longer works comes back with an error instead of a token.
+      const token = one('token')
+      return token === null
+        ? { page: 'sign-in', error: one('error') }
+        : { page: 'reset-password', token }
+    }
+    case '[owner]/[agent]': {
+      const agentId = one('agent')
+      // `c` starts the address of a quick question, and is no agent's id.
+      return owned && agentId !== null && agentId !== 'c'
+        ? { page: 'agent', agentId, ...owned }
+        : { page: 'not-found' }
+    }
+    case '[owner]/c/[conversation]': {
+      const conversationId = one('conversation')
+      return owned && conversationId !== null
+        ? { page: 'conversation', conversationId, ...owned }
+        : { page: 'not-found' }
+    }
+    case '[owner]/new':
+      return owned ? { page: 'conversation', conversationId: null, ...owned } : { page: 'not-found' }
+    // The earlier addresses, which name no owner: the page shows, and its address becomes the new
+    // one once the owner is known (see `useCanonicalAddress`).
+    case 'a/[agent]': {
+      const agentId = one('agent')
+      return agentId === null ? { page: 'not-found' } : { page: 'agent', agentId }
+    }
+    case 'c/[conversation]': {
+      const conversationId = one('conversation')
+      return conversationId === null ? { page: 'not-found' } : { page: 'conversation', conversationId }
+    }
+    case 'new':
+      return { page: 'conversation', conversationId: null }
+    case 'settings':
+      return { page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }
+    case 'settings/[...place]': {
+      const parts = params['place']
+      const place = placeOf(typeof parts === 'string' ? [parts] : (parts ?? []))
+      return place === null ? { page: 'not-found' } : { page: 'settings', place }
+    }
+    case 'trash':
+      return { page: 'trash' }
+    case 'pair':
+      return { page: 'pair', code: one('code') ?? '' }
+    case 'oauth/consent':
+      return { page: 'consent', requestId: one('request') ?? '' }
+    default:
+      return { page: 'not-found' }
   }
-  if (first === 'a' && second !== undefined) return { page: 'agent', agentId: second }
-  if (first === 'new' && second === undefined) return { page: 'conversation', conversationId: null }
-  if (first === 'c' && second !== undefined) return { page: 'conversation', conversationId: second }
-  if (first === 'trash' && second === undefined) return { page: 'trash' }
-  if (first === 'pair' && second === undefined)
-    return { page: 'pair', code: query.get('code') ?? '' }
-  if (first === 'oauth' && second === 'consent')
-    return { page: 'consent', requestId: query.get('request') ?? '' }
-  return { page: 'not-found' }
 }
 
-/** The address of a page; `parseRoute` reads it back as the same page. */
+/**
+ * What an address needs that a `Route` may not carry: the owner of each room the person sees, and
+ * the space they are in, the owner of a room they start now. The frame fills it as the lists of
+ * rooms load (see `useAddressBook`).
+ */
+const book = { owners: new Map<string, string>(), space: null as string | null }
+
+/** Keeps the owner of each room of `rooms`: its organization, or `self` for the person's own. */
+export function learnOwners(
+  rooms: Iterable<{ readonly id: string; readonly organizationId: string | null }>,
+  self: string,
+) {
+  for (const room of rooms) book.owners.set(room.id, room.organizationId ?? self)
+}
+
+/** Keeps the space the person is in, whose id a room started now takes in its address. */
+export function enterSpace(owner: string | null) {
+  book.space = owner
+}
+
+/** Forgets every owner and the space, as a test that starts afresh needs. */
+export function forgetOwners() {
+  book.owners.clear()
+  book.space = null
+}
+
+/**
+ * The owner of the room `id` for its address: the one its list names, else the one `named`, else the
+ * space the person is in. `null` when none is known.
+ */
+const ownerFor = (id: string | null, named: string | undefined) =>
+  (id === null ? undefined : book.owners.get(id)) ?? named ?? book.space
+
+/**
+ * The address of a page, under the interface's base path; `routeOf` reads it back as the same
+ * page. A room whose owner nothing names yet takes its earlier address, which leads to the new one
+ * once the owner is known.
+ */
 export function pathOf(route: Route): string {
+  const path = pathAtRoot(route)
+  return basePath() === '' ? path : path === '/' ? basePath() : `${basePath()}${path}`
+}
+
+function pathAtRoot(route: Route): string {
   const segment = encodeURIComponent
   switch (route.page) {
     case 'home':
@@ -158,10 +265,19 @@ export function pathOf(route: Route): string {
       return route.error === null ? '/sign-in' : `/sign-in?error=${segment(route.error)}`
     case 'reset-password':
       return `/reset-password?token=${segment(route.token)}`
-    case 'agent':
-      return `/a/${segment(route.agentId)}`
-    case 'conversation':
-      return route.conversationId === null ? '/new' : `/c/${segment(route.conversationId)}`
+    case 'agent': {
+      const owner = ownerFor(route.agentId, route.ownerId)
+      return owner === null
+        ? `/a/${segment(route.agentId)}`
+        : `/${segment(owner)}/${segment(route.agentId)}`
+    }
+    case 'conversation': {
+      const owner = ownerFor(route.conversationId, route.ownerId)
+      if (route.conversationId === null) return owner === null ? '/new' : `/${segment(owner)}/new`
+      return owner === null
+        ? `/c/${segment(route.conversationId)}`
+        : `/${segment(owner)}/c/${segment(route.conversationId)}`
+    }
     case 'settings':
       return route.menu ? '/settings' : settingsPath(route.place)
     case 'trash':
@@ -180,28 +296,32 @@ export function pathOf(route: Route): string {
   }
 }
 
-const listeners = new Set<() => void>()
-const current = () => parseRoute(location.pathname, location.search)
+/** Moves the browser to `path`, in its history or in place of the page shown. */
+export type Go = (path: string, replace: boolean) => void
+
+/** Expo Router's moves, once its root layout gave them (see `src/app/_layout.tsx`). */
+let go: Go = (path, replace) => {
+  if (replace) history.replaceState(null, '', path)
+  else history.pushState(null, '', path)
+}
+
+/** Makes `navigate` move through `moves`: the root layout gives Expo Router's. */
+export function moveWith(moves: Go) {
+  go = moves
+}
+
+/** Goes to `path`, an address of the interface, in the browser's history. */
+export function goTo(path: string, options: { readonly replace?: boolean } = {}) {
+  go(path, options.replace === true)
+}
 
 /** Goes to a page of the interface, in the browser's history. */
 export function navigate(route: Route, options: { readonly replace?: boolean } = {}) {
-  const path = pathOf(route)
-  if (options.replace) history.replaceState(null, '', path)
-  else history.pushState(null, '', path)
-  for (const listener of listeners) listener()
+  goTo(pathOf(route), options)
 }
 
+/** The page shown, as the root layout read it from Expo Router. */
+export const RouteContext = createContext<Route>({ page: 'home' })
+
 /** The page the browser shows now, kept current as the person moves through the history. */
-export function useRoute(): Route {
-  const [route, setRoute] = useState(current)
-  useEffect(() => {
-    const update = () => setRoute(current())
-    listeners.add(update)
-    addEventListener('popstate', update)
-    return () => {
-      listeners.delete(update)
-      removeEventListener('popstate', update)
-    }
-  }, [])
-  return route
-}
+export const useRoute = (): Route => useContext(RouteContext)

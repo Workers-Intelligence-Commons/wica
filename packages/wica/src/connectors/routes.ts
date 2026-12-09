@@ -68,6 +68,8 @@ export type ConnectorRoutesOptions = {
    * Connector's first account would pass for, permission rules included.
    */
   readonly reservedNames?: readonly string[]
+  /** The interface's page of the Connectors, where a sign-in ends; `CONNECTORS_SETTINGS_PATH` when absent. */
+  readonly settingsPage?: string
 }
 
 type Env = { Variables: { principal: Principal; person: string } }
@@ -515,7 +517,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
 
   // Before `/:id`, which would read `callback` as an id.
   app.get('/callback', async (c) => {
-    const back = (query: string) => c.redirect(`${CONNECTORS_SETTINGS_PATH}?${query}`, 303)
+    const back = (query: string) =>
+      c.redirect(`${options.settingsPage ?? CONNECTORS_SETTINGS_PATH}?${query}`, 303)
     const state = c.req.query('state')
     const code = c.req.query('code')
     const refused = await denyOwn(c, 'connector.manage')

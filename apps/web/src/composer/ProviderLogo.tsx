@@ -6,6 +6,7 @@ import type { ModelProviderView } from '@workers-intelligence-commons/wica-clien
 import { StyleSheet, View, type ViewStyle } from 'react-native'
 import { color, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
+import { basePath } from '../navigation.ts'
 
 const SIZE = 16
 
@@ -31,7 +32,7 @@ export function ProviderLogo(props: { readonly provider: ModelProviderView }) {
       </View>
     )
   return (
-    <View aria-hidden style={[styles.logo, masked(`/logos/${encodeURIComponent(logo)}.svg`)]} />
+    <View aria-hidden style={[styles.logo, masked(`${basePath()}/logos/${encodeURIComponent(logo)}.svg`)]} />
   )
 }
 

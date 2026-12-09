@@ -34,6 +34,7 @@ import {
   scimSetting,
   firstAdminsSetting,
   embedOriginsSetting,
+  interfaceAddressSetting,
   guestDailyMessagesSetting,
   type Settings,
 } from '@workers-intelligence-commons/wica/platform/settings'
@@ -138,6 +139,7 @@ export default {
       db: d1(env.DB),
       auth: { mode: authMode(env) },
       embedOrigins: embedOriginsSetting(settingsOf(env)),
+      interfaceAddress: interfaceAddressSetting(settingsOf(env)),
       ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
       authorization: { firstAdmins: firstAdminsSetting(settingsOf(env)) },
       now: () => new Date(),

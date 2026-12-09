@@ -135,6 +135,8 @@ export type AssembleWicaOptions = {
   readonly guestDailyMessages?: number
   /** The sites whose pages may hold Wica's guest chat (ADR 0029). */
   readonly embedOrigins?: readonly string[]
+  /** The interface's public address, its origin and base path (ADR 0041). */
+  readonly interfaceAddress?: string
   /** The network address a request came from, as the platform's proxy tells it. */
   readonly clientAddress?: (request: Request) => string | undefined
   /**
@@ -398,6 +400,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
     ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
+    ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
   })
   return {
     app,
