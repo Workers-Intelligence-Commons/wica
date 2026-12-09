@@ -41,7 +41,11 @@ const isKeyRef = (value: unknown): value is KeyRef => {
   )
 }
 
-/** The state at `path`, or `null` for a machine that never paired. */
+/**
+ * The state at `path`, or `null` for a machine that never paired. A state written before Wica was
+ * its only name (ADR 0025) names its server `hub`; that one field moves to `wica` once, when it is
+ * read, so a person who updates keeps their pairing.
+ */
 export async function readState(path: string): Promise<Result<MachineState | null, StateFailure>> {
   let text: string
   try {
@@ -58,7 +62,29 @@ export async function readState(path: string): Promise<Result<MachineState | nul
       isKeyRef(v.key) &&
       (v.nextKey === undefined || isKeyRef(v.nextKey))
     ) {
-      return ok(v as MachineState)
+      // A stray old field beside a valid new one is dropped, not trusted and not kept.
+      if (v.hub === undefined) return ok(v as MachineState)
+      const clean = {
+        wica: v.wica,
+        machineId: v.machineId,
+        key: v.key,
+        ...(v.nextKey === undefined ? {} : { nextKey: v.nextKey }),
+      } as MachineState
+      const rewritten = await writeState(path, clean)
+      if (!rewritten.ok) return rewritten
+      return ok(clean)
+    }
+    if (
+      v.wica === undefined &&
+      typeof v.hub === 'string' &&
+      typeof v.machineId === 'string' &&
+      isKeyRef(v.key)
+    ) {
+      const { hub: address, ...rest } = v
+      const moved: MachineState = { wica: address, ...rest } as MachineState
+      const written = await writeState(path, moved)
+      if (!written.ok) return written
+      return ok(moved)
     }
   } catch {
     // Falls through to the invalid state below.

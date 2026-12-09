@@ -18,6 +18,8 @@ The models the commons serves appear in the interface as models among the others
 
 The local server stored its database in a file named `hub.sqlite` and its master key in a keychain entry named `wica-hub-master-key`. They are now named `wica.sqlite` and `wica-master-key`. At its start, the local server moves the old file and the old entry to their new names once, when it finds them, so a person who updates keeps their data and their secrets.
 
+A machine's state file stored the address of its server under `hub`, and now stores it under `wica`. The file moves that one field once, when it is read, so a machine that already paired keeps its pairing.
+
 ## Consequences
 
 Every package, folder, identifier, setting and record that says hub is renamed, and the earlier records are rewritten with the new words, because the change is a renaming and no decision of theirs changes. Where an earlier record cited a file of the branch main by its path, it describes that file instead, such as "the server's routes on the branch main", so no record names a path that says hub.
