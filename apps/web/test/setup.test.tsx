@@ -235,7 +235,11 @@ describe('the choices of setup', () => {
         provider('k', { signIn: { name: 'Kimi Code (subscription)', subscription: true } }),
       ),
     ).toBe('Your subscription.')
-    expect(providerLine(provider('t', { connection: { kind: 'always' } }))).toContain('for free')
+    expect(providerLine(provider('test', { connection: { kind: 'always' } }))).toContain('for free')
+    // A model this Wica gives everyone is no Test model, and says so.
+    expect(providerLine(provider('wica', { connection: { kind: 'always' } }))).toBe(
+      'Ready on this Wica: nothing to connect.',
+    )
     expect(providerLine(provider('o', { apiKey: { name: 'KEY', settings: [] } }))).toBe(
       'An API key.',
     )
@@ -313,5 +317,21 @@ describe('what is this?', () => {
       top: 496,
     })
     expect(placeBeside({ left: 10, top: 700, width: 44, height: 44 }, small, phone).top).toBe(12)
+  })
+})
+
+describe('setup under reduced motion', () => {
+  test('stops the papers moving and hides none of them', async () => {
+    const css = await Bun.file(new URL('../src/house.css', import.meta.url)).text()
+    const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
+    const block = reduced.slice(0, reduced.indexOf('\n}\n'))
+    expect(block).toContain('#root .wica-paper')
+    expect(block).toContain('animation: none')
+    expect(block).not.toMatch(/display:\s*none|visibility:\s*hidden|opacity:\s*0/u)
+  })
+
+  test('lets the stage grow with its papers, so the page scrolls instead of cutting them', async () => {
+    const css = await Bun.file(new URL('../src/house.css', import.meta.url)).text()
+    expect(css).toMatch(/#root \.wica-setup-floor \{[^}]*min-height: min-content/u)
   })
 })

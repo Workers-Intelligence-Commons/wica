@@ -162,6 +162,10 @@ describe('giving a tool to a Wicamarade', () => {
     await noTools(page)
     await page.getByRole('button', { name: 'Give a tool to a Wicamarade' }).click()
     await page.getByRole('button', { name: /^notion:/ }).click()
+    // The choice opens under the tool, not wherever a box around the tray would put it.
+    const tool = (await page.getByRole('button', { name: /^notion:/ }).boundingBox())!
+    const choice = (await page.getByRole('dialog', { name: 'Give notion to' }).boundingBox())!
+    expect(Math.abs(choice.y - (tool.y + tool.height))).toBeLessThan(24)
     await page
       .getByRole('dialog', { name: 'Give notion to' })
       .getByRole('button', { name: 'Garden' })
@@ -278,6 +282,8 @@ describe('Wica on a phone', () => {
     const list = page.locator('[role="main"] [role="navigation"][aria-label^="Rooms of"]')
     await list.getByRole('link', { name: /^Papers/ }).waitFor()
     expect(await page.locator('[role="navigation"][aria-label="Everywhere"]').count()).toBe(1)
+    // With one organization nothing follows Home in the top bar, so no line sets it apart.
+    expect(await page.locator('.wica-rail-sep').count()).toBe(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await context.close()
   })

@@ -78,6 +78,9 @@ export const bornCard = (name: string) => ({
   text: 'Go into its room and ask it what it can do.',
 })
 
+/** The Test provider's id (ADR 0022), whose replies are written in advance. */
+const TEST_PROVIDER = 'test'
+
 /** How many providers setup lays out as cards; every other one is in the list of all providers. */
 const PROVIDERS_SHOWN = 4
 
@@ -315,7 +318,9 @@ function PaperHead(props: { readonly logo: ReactNode; readonly name: string }) {
 /** What a provider's card says it is: a subscription, a key, or the free Test provider. */
 export function providerLine(provider: ProviderAccessView): string {
   if (provider.connection?.kind === 'always')
-    return 'Replies written in advance, to try Wica for free.'
+    return provider.id === TEST_PROVIDER
+      ? 'Replies written in advance, to try Wica for free.'
+      : 'Ready on this Wica: nothing to connect.'
   const key = provider.apiKey ? ', or an API key' : ''
   if (provider.signIn?.subscription) {
     const offer = subscriptionOf(provider.signIn.name)

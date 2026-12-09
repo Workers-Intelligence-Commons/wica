@@ -101,7 +101,10 @@ export function Rail(props: {
           </WebText>
         ) : null}
       </WebView>
-      <WebView style={classes('wica-rail-sep')} />
+      {/* On a phone with one organization, no button follows Home for a line to set apart. */}
+      {phone && props.organizations.length <= 1 ? null : (
+        <WebView style={classes('wica-rail-sep')} />
+      )}
       {phone ? (
         props.organizations.length > 1 ? (
           <Popover

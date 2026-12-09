@@ -5,7 +5,7 @@
 // in Markdown streams, and every page of Settings:
 //
 // - scrolling is vertical only, and nothing in a reply reaches past its edges;
-// - every element a person can click is at least 44 by 44 pixels;
+// - every element a person can click is at least 44 by 44 pixels, and can be scrolled to;
 // - the person's menu and every other popover lie inside the window, and nothing covers what they
 //   hold;
 // - a toast covers nothing a person can click.
@@ -99,6 +99,7 @@ async function checkPlace(page: Page, name: string, width: number, rail = true) 
   await shoot(page, `${name.replaceAll(/\W+/gu, '-')}-${width}`)
   report(await rule(page, 'horizontal'))
   report(await rule(page, 'targets'))
+  report(await rule(page, 'reachable'))
   await checkPopovers(page, name, width, rail)
 }
 

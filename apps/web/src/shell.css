@@ -131,6 +131,12 @@
   left: 50%;
   transform: translateX(-50%);
 }
+/* The composer's icon sits at the column's left edge, which clips what sticks out of it: its
+   tooltip starts at the icon and runs into the composer. */
+#root .wic-composer-box .wica-tip-up > .wica-tip {
+  left: 0;
+  transform: none;
+}
 #root .wica-tip-down > .wica-tip {
   top: calc(100% + 6px);
   left: 50%;
@@ -169,6 +175,12 @@
   align-items: center;
 }
 /* Placed on the screen from its button's place (ui/Popover.tsx), so nothing around it clips it. */
+/* React Native for Web makes every view a stacking context of its own, so an open sheet would
+   lie under whatever comes after its button, such as the hall's doors after the tray of tools:
+   every box around an open sheet steps forward while it is open. */
+#root :has(.wica-pop) {
+  z-index: 50;
+}
 #root .wica-pop {
   position: fixed;
   top: 0;
@@ -1581,7 +1593,9 @@
   padding: var(--space-3) var(--space-6) var(--space-4);
   background: var(--paper-raised);
   border-bottom: 1px solid var(--line);
-  animation: wic-paste var(--motion-paste) var(--ease-paste) both;
+  /* Only before it starts: a transform kept after it would make the tray the box its tools'
+     menus are placed in, rather than the window. */
+  animation: wic-paste var(--motion-paste) var(--ease-paste) backwards;
 }
 #root .wica-hall .wica-tray {
   margin: var(--space-2) 0;

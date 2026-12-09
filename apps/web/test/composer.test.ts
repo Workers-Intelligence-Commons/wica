@@ -106,3 +106,12 @@ describe('the line under a reply', () => {
     ])
   })
 })
+
+describe("the composer's model icon", () => {
+  test('opens its tooltip from the icon into the composer, never past the column on its left', async () => {
+    const css = await Bun.file(new URL('../src/shell.css', import.meta.url)).text()
+    expect(css).toMatch(
+      /#root \.wic-composer-box \.wica-tip-up > \.wica-tip \{\s*left: 0;\s*transform: none;/u,
+    )
+  })
+})

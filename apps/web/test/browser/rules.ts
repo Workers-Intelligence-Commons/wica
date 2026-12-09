@@ -11,6 +11,8 @@ export type Rules = {
   readonly popover: () => string[]
   /** The toast shown covers nothing a person can click. */
   readonly toast: () => string[]
+  /** Nothing a person can click or read lies above where scrolling up can bring it. */
+  readonly reachable: () => string[]
 }
 
 declare global {
@@ -224,5 +226,31 @@ export function installRules(): void {
     return problems
   }
 
-  globalThis.wicaRules = { horizontal, targets, popover, toast }
+  /**
+   * Every element a person can click, and every heading and group of the page, can be scrolled
+   * into view: a box scrolls only down from its
+   * top, so an element whose top lies above its box's top, once that box is scrolled back up,
+   * cannot be reached, as when a column centred in a screen too short for it is cut at the top.
+   */
+  const reachable = (): string[] => {
+    const problems: string[] = []
+    const parts = '[role="heading"], [role="group"], [role="region"], h1, h2, h3'
+    for (const element of [
+      ...interactive(),
+      ...[...document.querySelectorAll(parts)].filter(shown),
+    ]) {
+      let top = element.getBoundingClientRect().top
+      let fixed = false
+      for (let around = element.parentElement; around; around = around.parentElement) {
+        if (getComputedStyle(around).position === 'fixed') fixed = true
+        top += around.scrollTop
+      }
+      top += scrollY
+      if (!fixed && top < -1)
+        problems.push(`${describe(element)} lies ${Math.round(-top)}px above the top of the page`)
+    }
+    return problems
+  }
+
+  globalThis.wicaRules = { horizontal, targets, popover, toast, reachable }
 }

@@ -22,7 +22,8 @@
 #root .wica-setup {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  /* The stage grows with its papers, and the page scrolls down, never across. */
+  grid-template-rows: auto 1fr auto;
   width: 100%;
   min-height: 100dvh;
   overflow-x: hidden;
@@ -76,7 +77,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-8);
-  min-height: 0;
+  /* As tall as its papers, so the stage scrolls rather than cutting them off. */
+  min-height: min-content;
   padding: 0 var(--space-8);
 }
 /* The crab walks to the other side for the second step: its papers take the side it left. */
@@ -86,9 +88,12 @@
 #root .wica-setup-wicamarade .wica-setup-floor {
   justify-content: center;
 }
+/* The crab and its card stay in sight while a long row of papers scrolls past them. */
 #root .wica-setup-carrier {
   flex: none;
-  align-self: flex-end;
+  align-self: flex-start;
+  position: sticky;
+  top: 0;
 }
 #root .wica-setup-crab {
   display: flex;
@@ -268,7 +273,11 @@
 }
 
 /* The progress, the note on where to find this again, Skip and Next. */
+/* The way on stays in sight while the stage scrolls under it. */
 #root .wica-setup-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
@@ -276,6 +285,7 @@
   justify-content: flex-end;
   gap: var(--space-3) var(--space-6);
   padding: var(--space-4) var(--space-8) var(--space-6);
+  background: var(--paper);
 }
 #root .wica-stones {
   display: flex;
@@ -375,6 +385,7 @@
   }
   #root .wica-setup-carrier {
     align-self: center;
+    position: static;
   }
   #root .wica-setup-crab svg {
     height: min(62vh, calc((100vw - 32px) * 216 / 132), 560px);
@@ -514,10 +525,6 @@
 @media (prefers-reduced-motion: reduce) {
   #root .wica-paper,
   #root .wica-born-crab,
-  /* The crab's card says what the part is: tooltips step back while the person asks. */
-.wica-asking #root :is(.wica-ib, .wica-org, .wica-me, .wica-cost, .wica-dot) > .wica-tip {
-    display: none;
-  }
   #root .wica-explainer {
     animation: none;
   }
