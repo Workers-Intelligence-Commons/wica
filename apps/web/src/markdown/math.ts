@@ -1,5 +1,32 @@
 // Math written in TeX, set by KaTeX as MathML, which browsers draw with their own math fonts: no
 // stylesheet or font file of KaTeX loads. KaTeX loads the first time a reply holds math.
+//
+// Streamdown reads math with the plugin below, which takes `$$` and never a single `$`, so two
+// prices in one sentence stay text. A formula reaches the page as code in the language `math`,
+// as GitHub writes it: inside the text for `$$x$$`, on its own line for a `$$` fence or a
+// ```math fence.
+
+import { mathFromMarkdown } from 'mdast-util-math'
+import { math as mathSyntax } from 'micromark-extension-math'
+
+/** What a remark plugin reaches of the processor it extends. */
+type RemarkProcessor = { data(): Record<string, unknown> }
+
+/**
+ * A remark plugin that reads math in `$$`, inline or on its own lines, and not in a single `$`.
+ * Unified calls it with the processor as `this`.
+ */
+function remarkMathPlugin(this: RemarkProcessor): void {
+  const data = this.data()
+  const add = (field: string, extension: unknown) => {
+    const list = (data[field] ??= []) as unknown[]
+    list.push(extension)
+  }
+  add('micromarkExtensions', mathSyntax({ singleDollarTextMath: false }))
+  add('fromMarkdownExtensions', mathFromMarkdown())
+}
+
+export const remarkMath = remarkMathPlugin
 
 type Katex = typeof import('katex').default
 
@@ -12,16 +39,22 @@ export function loadKatex(): Promise<Katex> {
 
 /**
  * The MathML of a formula. Commands that reach outside the formula, such as `\href` or
- * `\htmlClass`, stay off, and a formula KaTeX cannot read shows its source in red ink.
+ * `\htmlClass`, stay off, and a formula KaTeX cannot read shows its source in red ink, or in
+ * muted ink while the reply still streams, since the formula may be only half written.
  */
-export function mathMarkup(engine: Katex, tex: string, display: boolean): string {
+export function mathMarkup(
+  engine: Katex,
+  tex: string,
+  display: boolean,
+  streaming = false,
+): string {
   return engine.renderToString(tex, {
     displayMode: display,
     output: 'mathml',
     throwOnError: false,
     trust: false,
     strict: 'ignore',
-    errorColor: 'var(--red-ink)',
+    errorColor: streaming ? 'var(--ink-muted)' : 'var(--red-ink)',
   })
 }
 

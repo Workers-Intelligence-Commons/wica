@@ -1,215 +1,177 @@
-// A Wicamarade's reply drawn from its Markdown: the blocks it is cut into while it streams, the
-// page elements each piece of Markdown becomes, the links it may open, its code and its math.
+// A Wicamarade's reply drawn from its Markdown by Streamdown: the page elements each piece of
+// Markdown becomes, the rules Wica keeps (prices stay text, links open only web pages and email,
+// raw HTML never runs, nothing widens the reply), a reply still streaming, its code and its math.
 
+import { plugin } from 'bun'
 import { describe, expect, mock, test } from 'bun:test'
 import katex from 'katex'
-import { splitBlocks } from '../src/markdown/blocks.ts'
-import { highlight } from '../src/markdown/highlight.ts'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { codeInInks, highlight, toHighlightResult } from '../src/markdown/highlight.ts'
 import { safeHref } from '../src/markdown/links.ts'
 import { fittingScale, mathMarkup } from '../src/markdown/math.ts'
-import { BlockCache, type OpenCode, parseMarkdown, type Root } from '../src/markdown/parse.ts'
 
-// React Native for Web draws the interface on the web, and on Bun.
-mock.module('react-native', () => require('react-native-web'))
+// React Native for Web stands in for React Native, as Expo's web export does.
+plugin({
+  name: 'react-native for the web',
+  setup(build) {
+    const web = Bun.resolveSync('react-native-web', import.meta.dir)
+    build.onLoad({ filter: /\/node_modules\/react-native\/index\.js$/u }, () => ({
+      contents: `export * from ${JSON.stringify(web)}`,
+      loader: 'js',
+    }))
+  },
+})
 
-/** The page the reply becomes, as React Native for Web writes it, without its style classes. */
-async function page(text: string, streaming = false): Promise<string> {
-  const { renderToStaticMarkup } = await import('react-dom/server')
-  const { Markdown } = await import('../src/markdown/Markdown.tsx')
-  return renderToStaticMarkup(<Markdown text={text} streaming={streaming} />)
-    .replaceAll(/ class="[^"]*"/gu, '')
+const { Markdown } = await import('../src/markdown/Markdown.tsx')
+
+/**
+ * The page a reply becomes, without the classes and inline styles of Streamdown and React Native
+ * for Web.
+ */
+const page = (text: string, streaming = false): string =>
+  renderToStaticMarkup(<Markdown text={text} streaming={streaming} />)
+    .replaceAll(/ (?:class|style)="[^"]*"/gu, '')
     .replaceAll(/ dir="auto"/gu, '')
-}
+    .replace(/^<div>/u, '')
+    .replace(/<\/div>$/u, '')
 
-/** The tree of a text without the positions of its nodes. */
-const shape = (root: Root): unknown =>
-  JSON.parse(JSON.stringify(root.children, (k, v: unknown) => (k === 'position' ? undefined : v)))
-
-describe('the blocks of a reply', () => {
-  test('are cut at blank lines, and put back together give the text', () => {
-    const text = '# Title\n\nA paragraph\non two lines.\n\n> A quote.\n\nThe end.'
-    const blocks = splitBlocks(text)
-    expect(blocks).toEqual([
-      '# Title\n\n',
-      'A paragraph\non two lines.\n\n',
-      '> A quote.\n\n',
-      'The end.',
-    ])
-    expect(blocks!.join('')).toBe(text)
-  })
-
-  test('each read alone as inside the whole text', () => {
-    const text =
-      '# Title\n\nSome **bold** and $$x^2$$.\n\n$$\na\n\nb\n$$\n\n$$x$$ inline\n\n1. one\n\n2. two\n\n   still two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```js\nconst a = 1\n\n\nconst b = 2\n```\n\n> quoted\n\nEnd.'
-    const blocks = splitBlocks(text)!
-    expect(blocks.length).toBeGreaterThan(4)
-    expect(blocks.flatMap((b) => shape(parseMarkdown(b)) as unknown[])).toEqual(
-      shape(parseMarkdown(text)) as unknown[],
+describe('the page a reply becomes', () => {
+  test('has the class the stylesheet sets its type and inks under', () => {
+    expect(renderToStaticMarkup(<Markdown text="a" />)).toMatch(
+      /^<div class="[^"]*\bwica-markdown\b/u,
     )
   })
 
-  test('keep a list whose items are apart, and the blank lines of a code block or a formula', () => {
-    expect(splitBlocks('- one\n\n- two\n\n  more of two')).toEqual([
-      '- one\n\n- two\n\n  more of two',
-    ])
-    expect(splitBlocks('```\na\n\nb\n```\n\nafter')).toEqual(['```\na\n\nb\n```\n\n', 'after'])
-    expect(splitBlocks('~~~~\na\n~~~\n\nb\n~~~~\n\nafter')).toEqual([
-      '~~~~\na\n~~~\n\nb\n~~~~\n\n',
-      'after',
-    ])
-    expect(splitBlocks('Before\n\n$$\nx\n\ny\n$$\n\nafter')).toEqual([
-      'Before\n\n',
-      '$$\nx\n\ny\n$$\n\n',
-      'after',
-    ])
+  test('headings sit under the page title', () => {
+    expect(page('# One\n\n## Two\n\n###### Six')).toBe(
+      '<h2 aria-level="2" role="heading">One</h2><h3 aria-level="3" role="heading">Two</h3><h6 aria-level="6" role="heading">Six</h6>',
+    )
   })
 
-  test('are one block when the text ties blocks together', () => {
-    expect(splitBlocks('See this[^1].\n\n[^1]: The note.')).toBeNull()
-    expect(splitBlocks('See [the site][s].\n\n[s]: https://example.org')).toBeNull()
-    expect(splitBlocks('<div>\n\nraw\n\n</div>')).toBeNull()
-    expect(splitBlocks('A heading\n---\n\nText')).toBeNull()
-    expect(splitBlocks('a\r\n\r\nb')).toBeNull()
+  test('emphasis, strikethrough and code', () => {
+    expect(page('*it* **bold** ~~gone~~ `code`')).toBe(
+      '<p><em>it</em> <span data-streamdown="strong">bold</span> <del>gone</del> <code role="code">code</code></p>',
+    )
   })
 
-  test('ignore what looks like such syntax inside a code block', () => {
-    expect(splitBlocks('```html\n<div>\n$$\n```\n\nafter')).toEqual([
-      '```html\n<div>\n$$\n```\n\n',
-      'after',
+  test('lists, ordered or not, and tasks', () => {
+    const html = page('- a\n- b\n\n3. c\n\n- [x] done\n- [ ] to do')
+    expect(html).toContain('<ul data-streamdown="unordered-list">')
+    expect(html).toContain('<li data-streamdown="list-item">a</li>')
+    expect(html).toContain('<ol data-streamdown="ordered-list" start="3">')
+    expect(html).toContain('<input type="checkbox" disabled="" checked=""/> done')
+    expect(html).toContain('<input type="checkbox" disabled=""/> to do')
+  })
+
+  test('a quote, a rule and a line break', () => {
+    const html = page('> said\n\n---\n\nline  \nnext')
+    expect(html).toContain('<blockquote data-streamdown="blockquote">\n<p>said</p>\n</blockquote>')
+    expect(html).toContain('<hr data-streamdown="horizontal-rule"/>')
+    expect(html).toContain('<p>line<br/>\nnext</p>')
+  })
+
+  test('a table, carrying its columns and their names for the card each row may become', () => {
+    const html = page('| Name | Count |\n| :- | -: |\n| apples | 3 |')
+    expect(html).toContain('<table data-streamdown="table" data-columns="2">')
+    expect(html.match(/data-streamdown="table-header-cell"/gu)).toHaveLength(2)
+    expect(html).toContain('data-label="Name">apples</td>')
+    expect(html).toContain('data-label="Count">3</td>')
+  })
+
+  test('a table of many columns counts as nine, the most the stylesheet tells apart', () => {
+    const [head, rule, cells] = ['h', '-', '1'].map((cell) => `|${` ${cell} |`.repeat(12)}`)
+    const html = page(`${head}\n${rule}\n${cells}`)
+    expect(html).toContain('data-columns="9"')
+  })
+
+  test('a code block names its language and keeps its lines', () => {
+    const html = page('```ts\nconst a = 1\nconst b = 2\n```')
+    expect(html).toContain('data-language="ts" data-streamdown="code-block"')
+    expect(html).toContain('data-streamdown="code-block-header"><span>ts</span>')
+    expect(html).toContain('>const a = 1</span></span><span><span>const b = 2</span>')
+  })
+
+  test('shows no button and no line number of Streamdown', () => {
+    const html = page('```ts\nconst a = 1\n```\n\n| a |\n| - |\n| 1 |')
+    expect(html).not.toContain('<button')
+    expect(html).not.toContain('code-block-actions')
+    expect(html).not.toContain('counter')
+  })
+
+  test('math shows its source until KaTeX has set it', () => {
+    const html = page('Inline $$x^2$$.\n\n$$\n\\frac{1}{2}\n$$\n\n```math\ny\n```')
+    expect(html).toContain('Inline <code role="code">x^2</code>.')
+    expect(html).toContain('<div><code role="code">\\frac{1}{2}</code></div>')
+    expect(html).toContain('<div><code role="code">y</code></div>')
+  })
+
+  test('prices in dollars stay text, and inline math takes two dollar signs', () => {
+    expect(page('The plan costs $5 a month, or $50 a year.')).toBe(
+      '<p>The plan costs $5 a month, or $50 a year.</p>',
+    )
+    expect(page('Pay $5 now, $10 later', true)).toBe('<p>Pay $5 now, $10 later</p>')
+  })
+
+  test('links open in a new tab, and an address it may not open stays text', () => {
+    expect(page('[site](https://example.org/a) and https://example.com')).toBe(
+      '<p><a href="https://example.org/a" rel="noreferrer noopener" target="_blank">site</a> and <a href="https://example.com/" rel="noreferrer noopener" target="_blank">https://example.com</a></p>',
+    )
+    for (const url of [
+      'javascript:alert(1)',
+      'data:text/html,x',
+      'file:///etc/passwd',
+      '/settings',
     ])
+      expect(page(`[run](${url})`)).toBe('<p>run</p>')
+    expect(page('[write](mailto:a@example.org)')).toContain('href="mailto:a@example.org"')
+  })
+
+  test('an image is a link to it, never loaded', () => {
+    const html = page('![a cat](https://example.org/cat.png)')
+    expect(html).not.toContain('<img')
+    expect(html).toContain('href="https://example.org/cat.png"')
+    expect(html).toContain('>Image: a cat</a>')
+  })
+
+  test('raw HTML stays text', () => {
+    expect(page('a <b onclick="x">b</b> <script>alert(1)</script>')).toBe(
+      '<p>a &lt;b onclick=&quot;x&quot;&gt;b&lt;/b&gt; &lt;script&gt;alert(1)&lt;/script&gt;</p>',
+    )
+    expect(page('<div>\n<img src=x onerror=alert(1)>\n</div>')).not.toContain('<img')
   })
 })
 
 describe('a reply as it streams', () => {
-  test('parses a finished block once, and only the last block again', () => {
-    const parsed: string[] = []
-    const cache = new BlockCache((text) => {
-      parsed.push(text)
-      return parseMarkdown(text)
-    })
-    const first = cache.blocks('# Title\n\nSome', true)
-    const second = cache.blocks('# Title\n\nSome words', true)
-    const third = cache.blocks('# Title\n\nSome words.\n\nMore', true)
-    expect(second[0]!.root).toBe(first[0]!.root)
-    expect(third[0]!.root).toBe(first[0]!.root)
-    expect(parsed.filter((t) => t.startsWith('# Title'))).toEqual(['# Title\n\n'])
-    // The second block is parsed once more when it is finished, without completion.
-    expect(parsed).toEqual(['# Title\n\n', 'Some', 'Some words', 'Some words.\n\n', 'More'])
+  test('does not show the marker of a bold or a code span still open', () => {
+    expect(page('Some **bol', true)).toBe('<p>Some <span data-streamdown="strong">bol</span></p>')
+    expect(page('Run `npm i', true)).toBe('<p>Run <code role="code">npm i</code></p>')
   })
 
-  test('falls back to parsing the whole text when blocks are tied together', () => {
-    const cache = new BlockCache()
-    const blocks = cache.blocks('See this[^1].\n\n[^1]: The note.', true)
-    expect(blocks).toHaveLength(1)
-    expect(blocks[0]!.root.children.map((n) => n.type)).toEqual(['paragraph', 'footnoteDefinition'])
-  })
-
-  test('does not show the marker of a bold or a code span still open', async () => {
-    expect(await page('Some **bold and `co', true)).toBe(
-      '<div><p role="paragraph">Some <strong role="strong">bold and <code role="code">co</code></strong></p></div>',
-    )
-  })
-
-  test('shows a link whose address is still arriving as its text', async () => {
-    expect(await page('See [the site](https://exa', true)).toBe(
-      '<div><p role="paragraph">See the site</p></div>',
-    )
+  test('shows a link whose address is still arriving as its text', () => {
+    expect(page('See [the docs](https://exa', true)).toBe('<p>See the docs</p>')
   })
 
   test('marks a code block whose fence is still open', () => {
-    const open = parseMarkdown('```js\nconst a').children[0] as OpenCode
-    const closed = parseMarkdown('```js\nconst a\n```').children[0] as OpenCode
-    expect(open.data?.open).toBe(true)
-    expect(closed.data?.open).toBeUndefined()
-  })
-})
-
-describe('the page a reply becomes', () => {
-  test('headings sit under the page title', async () => {
-    expect(await page('# One\n\n## Two\n\n### Three')).toBe(
-      '<div><h2 aria-level="2" role="heading">One</h2><h3 aria-level="3" role="heading">Two</h3><h4 aria-level="4" role="heading">Three</h4></div>',
-    )
+    expect(page('```js\nconst a', true)).toContain('data-incomplete="true"')
+    expect(page('```js\nconst a\n```', true)).not.toContain('data-incomplete')
   })
 
-  test('emphasis, strikethrough and code', async () => {
-    expect(await page('*it* **bold** ~~gone~~ `code`')).toBe(
-      '<div><p role="paragraph"><em role="emphasis">it</em> <strong role="strong">bold</strong> <del role="deletion">gone</del> <code role="code">code</code></p></div>',
-    )
+  test('is read as written once finished', () => {
+    expect(page('Some **bol')).toBe('<p>Some **bol</p>')
   })
 
-  test('lists, ordered or not, and tasks', async () => {
-    const html = await page('- a\n- b\n\n3. c\n\n- [x] done\n- [ ] to do')
-    expect(html).toContain('<ul role="list"><li role="listitem"><div aria-hidden="true">•</div>')
-    expect(html).toContain('>3.</div>')
-    expect(html).toContain('<div aria-label="Done" role="img">■</div>')
-    expect(html).toContain('<div aria-label="Not done" role="img">□</div>')
-    expect(html).toContain('<p role="paragraph">done</p>')
-  })
-
-  test('a quote, a rule and a line break', async () => {
-    const html = await page('> said\n\n---\n\nline  \nnext')
-    expect(html).toContain(
-      '<blockquote role="blockquote"><p role="paragraph">said</p></blockquote>',
-    )
-    expect(html).toContain('role="separator"')
-    expect(html).toContain('<p role="paragraph">line\nnext</p>')
-  })
-
-  test('a table as a grid of rows and cells', async () => {
-    const html = await page('| Name | Count |\n| :- | -: |\n| apples | 3 |')
-    expect(html).toContain('role="table"')
-    expect(html.match(/role="row"/gu)).toHaveLength(2)
-    expect(html.match(/role="columnheader"/gu)).toHaveLength(2)
-    expect(html.match(/role="cell"/gu)).toHaveLength(2)
-    expect(html).toContain('>apples<')
-  })
-
-  test('a table too narrow for its columns shows each row as a card', async () => {
-    const { tableStacks } = await import('../src/markdown/Markdown.tsx')
-    expect(tableStacks(null, 3)).toBe(false)
-    expect(tableStacks(600, 3)).toBe(false)
-    expect(tableStacks(300, 3)).toBe(true)
-  })
-
-  test('a code block, in the ledger face', async () => {
-    expect(await page('```\nline one\nline two\n```')).toBe(
-      '<div><div><code role="code">line one\nline two</code></div></div>',
-    )
-  })
-
-  test('math shows its source until KaTeX has set it', async () => {
-    const html = await page('Inline $$x^2$$.\n\n$$\n\\frac{1}{2}\n$$')
-    expect(html).toContain('<code role="code">x^2</code>')
-    expect(html).toContain('<code role="code">\\frac{1}{2}</code>')
-  })
-
-  test('prices in dollars stay text, and inline math takes two dollar signs', async () => {
-    expect(await page('The plan costs $5 a month, or $50 a year.')).toBe(
-      '<div><p role="paragraph">The plan costs $5 a month, or $50 a year.</p></div>',
-    )
-    expect(await page('Inline $$x^2$$ here.')).toBe(
-      '<div><p role="paragraph">Inline <code role="code">x^2</code> here.</p></div>',
-    )
-  })
-
-  test('links open in a new tab, and an address it may not open stays text', async () => {
-    expect(await page('[site](https://example.org/a) and https://example.com')).toBe(
-      '<div><p role="paragraph"><a href="https://example.org/a" rel="noreferrer noopener" target="_blank" role="link">site</a> and <a href="https://example.com/" rel="noreferrer noopener" target="_blank" role="link">https://example.com</a></p></div>',
-    )
-    expect(await page('[run](javascript:alert(1))')).toBe('<div><p role="paragraph">run</p></div>')
-  })
-
-  test('an image is a link to it, never loaded', async () => {
-    const html = await page('![a cat](https://example.org/cat.png)')
-    expect(html).not.toContain('<img')
-    expect(html).toContain('href="https://example.org/cat.png"')
-    expect(html).toContain('Image: a cat')
-  })
-
-  test('raw HTML stays text', async () => {
-    expect(await page('a <b onclick="x">b</b>')).toBe(
-      '<div><p role="paragraph">a &lt;b onclick=&quot;x&quot;&gt;b&lt;/b&gt;</p></div>',
-    )
+  test('draws every piece of a reply as it arrives, token by token', () => {
+    const reply =
+      '# Plan\n\nThe **first** step costs $5, the second $10.\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n```ts\nconst a = 1\n```\n\nInline $$x^2$$ and\n\n$$\n\\frac{1}{2}\n$$\n\nDone.'
+    const tokens = reply.match(/\s+|[^\s]{1,3}/gu)!
+    let text = ''
+    for (const token of tokens) {
+      text += token
+      const html = page(text, true)
+      // A bold still open never shows its stars.
+      expect(html).not.toContain('**')
+    }
+    expect(page(reply, true)).toBe(page(reply))
   })
 })
 
@@ -240,12 +202,47 @@ describe('code', () => {
   test('in a language Shiki does not know stays plain', async () => {
     expect(await highlight('anything', 'no-such-language')).toBeNull()
   })
+
+  test('reaches Streamdown as tokens in the inks’ own colours', () => {
+    expect(
+      toHighlightResult([
+        [
+          { content: 'if', ink: 'red-ink', italic: false },
+          { content: '// x', ink: 'ink-muted', italic: true },
+        ],
+      ]),
+    ).toEqual({
+      tokens: [
+        [
+          { content: 'if', color: 'var(--red-ink)' },
+          { content: '// x', color: 'var(--ink-muted)', htmlStyle: { fontStyle: 'italic' } },
+        ],
+      ],
+    })
+  })
+
+  test('stays plain while its fence is open, then is coloured and remembered', async () => {
+    const options = { code: 'let b = 2', language: 'ts', themes: codeInInks.getThemes() } as const
+    expect(codeInInks.highlight({ ...options, isIncomplete: true }, () => {})).toBeNull()
+    const callback = mock()
+    expect(codeInInks.highlight(options, callback)).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    while (callback.mock.calls.length === 0) await new Promise((resolve) => setTimeout(resolve, 10))
+    const result = callback.mock.calls[0]![0] as { tokens: { content: string; color: string }[][] }
+    expect(result.tokens[0]!.find((t) => t.content === 'let')?.color).toBe('var(--red-ink)')
+    expect(codeInInks.highlight(options)).toEqual(result)
+  })
 })
 
 describe('math', () => {
   test('is set as MathML', () => {
     expect(mathMarkup(katex, 'x^2', false)).toContain('<math')
     expect(mathMarkup(katex, 'x^2', true)).toContain('display="block"')
+  })
+
+  test('KaTeX cannot read shows in red ink, or in muted ink while the reply streams', () => {
+    expect(mathMarkup(katex, 'a^', false)).toContain('color:var(--red-ink)')
+    expect(mathMarkup(katex, 'a^', false, true)).toContain('color:var(--ink-muted)')
   })
 
   test('reaches nothing outside the formula', () => {
@@ -263,9 +260,26 @@ describe('math', () => {
 })
 
 describe('the width of a reply', () => {
-  test('a long word, link or line of code wraps instead of widening the reply', async () => {
+  test('a long word, link, line of code or table wraps instead of widening the reply', async () => {
     const css = await Bun.file(new URL('../src/styles.css', import.meta.url)).text()
     expect(css).toMatch(/\.wica-markdown \*\s*\{[^}]*overflow-wrap: anywhere/u)
     expect(css).toMatch(/\.wica-markdown \{[^}]*min-width: 0/u)
+    expect(css).toMatch(/\[data-streamdown='code-block-body'\] pre \{[^}]*white-space: pre-wrap/u)
+    expect(css).toMatch(/\[data-streamdown='table'\] \{[^}]*table-layout: fixed/u)
+    // Three columns become cards below 360 pixels, 120 per column, and so on up to nine.
+    expect(css).toMatch(
+      /@container \(width < 360px\) \{\s*\.wica-markdown \[data-columns='3'\] thead/u,
+    )
+    expect(css).toContain(
+      "@container (width < 1080px) {\n  .wica-markdown [data-columns='9'] thead",
+    )
+  })
+})
+
+describe('a reply on iOS and Android', () => {
+  test('shows its Markdown as written', async () => {
+    const { Markdown: Native } = await import('../src/markdown/Markdown.native.tsx')
+    const html = renderToStaticMarkup(<Native text="**bold** $5" />)
+    expect(html).toContain('>**bold** $5</div>')
   })
 })

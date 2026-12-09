@@ -24,29 +24,256 @@ body {
   min-height: 0;
 }
 
-/* A reply in Markdown stays a column of blocks while it streams: the design system sets the piece
-   before the cursor inline, for a reply of plain text. The cursor then sits under the reply. */
+/* A reply in Markdown, drawn by Streamdown (src/markdown/Markdown.tsx). Streamdown styles its
+   elements with Tailwind classes, which Wica does not load: these rules give them the design
+   system's type and inks instead, through the `data-streamdown` name of each element. */
+
+/* The reply stays a column of blocks while it streams: the design system sets the piece before
+   the cursor inline, for a reply of plain text. The cursor then sits under the reply. */
 .wic-message-body > .wica-markdown.wica-markdown {
-  display: flex;
+  display: block;
 }
 
-/* A long word, link, path or line of code wraps anywhere rather than widening the reply, so the
-   conversation scrolls only down. React Native for Web sets its own wrapping on every text, which
-   would keep a long word whole. */
-.wica-markdown {
-  min-width: 0;
-  max-width: 100%;
-}
-/* A reply in Markdown takes the column's width rather than its content's, so a formula, which
-   cannot wrap, is measured against the column and set smaller to fit it. A reply has no ground,
-   so the wider box does not show. */
+/* A reply takes the column's width rather than its content's, so a formula, which cannot wrap, is
+   measured against the column and set smaller to fit it. A reply has no ground, so the wider box
+   does not show. */
 .wic-message-assistant:has(.wica-markdown) {
   box-sizing: border-box;
   width: 100%;
 }
+
+/* A long word, link, path or line of code wraps anywhere rather than widening the reply, so the
+   conversation scrolls only down. */
+.wica-markdown {
+  min-width: 0;
+  max-width: 100%;
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 30px;
+  color: var(--ink);
+}
 .wica-markdown,
 .wica-markdown * {
   overflow-wrap: anywhere;
+  min-width: 0;
+}
+/* A heading is a block of its own, which React Native for Web would set inline as any text. */
+.wica-markdown.wica-markdown > [role='heading'] {
+  display: block;
+}
+/* A link of the reply takes the type of its text. */
+.wica-markdown.wica-markdown a {
+  font: inherit;
+}
+/* The blocks of a reply stand apart by the same space, and nothing else adds its own. `:where`
+   keeps the reset weaker than the spacing that follows, which is doubled to win over the margins
+   React Native for Web resets on its own elements, such as a heading. */
+.wica-markdown :where(p, ul, ol, blockquote, pre, hr, h2, h3, h4, h5, h6) {
+  margin: 0;
+}
+.wica-markdown.wica-markdown > * + *,
+.wica-markdown.wica-markdown blockquote > * + * {
+  margin-top: var(--space-3);
+}
+
+.wica-markdown [data-streamdown='strong'] {
+  font-weight: 700;
+}
+
+.wica-markdown ul,
+.wica-markdown ol {
+  padding-left: 28px;
+}
+.wica-markdown li + li {
+  margin-top: var(--space-1);
+}
+.wica-markdown li > ul,
+.wica-markdown li > ol {
+  margin-top: var(--space-1);
+}
+.wica-markdown li > p + p {
+  margin-top: var(--space-3);
+}
+.wica-markdown input[type='checkbox'] {
+  accent-color: var(--ink);
+  margin: 0 var(--space-2) 0 0;
+}
+
+.wica-markdown [data-streamdown='blockquote'] {
+  border-left: 3px solid var(--ink);
+  padding-left: var(--space-4);
+}
+.wica-markdown [data-streamdown='horizontal-rule'] {
+  height: 1px;
+  border: 0;
+  background: var(--line-strong);
+}
+
+/* A block of code: its language above it, then its lines, which wrap. Each token takes the ink
+   the highlighter gives it. */
+.wica-markdown [data-streamdown='code-block'] {
+  background: var(--paper-raised);
+  border: 1px solid var(--line);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.wica-markdown [data-streamdown='code-block-header'] {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-muted);
+}
+.wica-markdown [data-streamdown='code-block-body'] pre {
+  font-family: var(--font-typewriter);
+  font-size: 15px;
+  line-height: 23px;
+  white-space: pre-wrap;
+}
+.wica-markdown [data-streamdown='code-block-body'] code > span {
+  display: block;
+}
+.wica-markdown [data-streamdown='code-block-body'] code > span > span {
+  color: var(--sdm-c, inherit);
+}
+
+/* A formula on its own line, centred; KaTeX sets it as MathML, set smaller when too wide. */
+.wica-markdown [data-streamdown='math-block'] {
+  text-align: center;
+  padding: var(--space-2) 0;
+}
+.wica-markdown [data-streamdown='math-block'] > code {
+  font-family: var(--font-typewriter);
+  font-size: 15px;
+  line-height: 23px;
+}
+
+/* A table fits its column: fixed columns whose cells wrap. Streamdown's wrapper is the box the
+   queries below measure. */
+.wica-markdown [data-streamdown='table-wrapper'] {
+  container-type: inline-size;
+}
+.wica-markdown [data-streamdown='table'] {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border-top: 1px solid var(--line-strong);
+}
+.wica-markdown [data-streamdown='table-row'] {
+  border-bottom: 1px solid var(--line);
+}
+.wica-markdown [data-streamdown='table-header'] [data-streamdown='table-row'] {
+  border-bottom-color: var(--line-strong);
+}
+.wica-markdown [data-streamdown='table-header-cell'],
+.wica-markdown [data-streamdown='table-cell'] {
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  vertical-align: top;
+  text-align: left;
+  font-size: 16px;
+  line-height: 24px;
+}
+.wica-markdown [data-streamdown='table-header-cell'],
+.wica-markdown [data-streamdown='table-cell']::before {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  line-height: 22px;
+}
+/* Below 120 pixels per column, a table shows each row as a card, each value under its column's
+   name (src/markdown/tables.ts writes both on the table). */
+.wica-markdown [data-streamdown='table-cell']::before {
+  content: attr(data-label);
+  display: none;
+}
+@container (width < 240px) {
+  .wica-markdown [data-columns='2'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='2'],
+  .wica-markdown [data-columns='2'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='2'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
+}
+@container (width < 360px) {
+  .wica-markdown [data-columns='3'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='3'],
+  .wica-markdown [data-columns='3'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='3'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
+}
+@container (width < 480px) {
+  .wica-markdown [data-columns='4'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='4'],
+  .wica-markdown [data-columns='4'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='4'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
+}
+@container (width < 600px) {
+  .wica-markdown [data-columns='5'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='5'],
+  .wica-markdown [data-columns='5'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='5'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
+}
+@container (width < 720px) {
+  .wica-markdown [data-columns='6'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='6'],
+  .wica-markdown [data-columns='6'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='6'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
+}
+@container (width < 840px) {
+  .wica-markdown [data-columns='7'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='7'],
+  .wica-markdown [data-columns='7'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='7'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
+}
+@container (width < 960px) {
+  .wica-markdown [data-columns='8'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='8'],
+  .wica-markdown [data-columns='8'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='8'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
+}
+@container (width < 1080px) {
+  .wica-markdown [data-columns='9'] thead {
+    display: none;
+  }
+  .wica-markdown [data-columns='9'],
+  .wica-markdown [data-columns='9'] :is(tbody, tr, td),
+  .wica-markdown [data-columns='9'] td[data-label]::before {
+    display: block;
+    text-align: start !important;
+  }
 }
 
 /* The button that removes something, in red, which the design system draws no variant of. */
