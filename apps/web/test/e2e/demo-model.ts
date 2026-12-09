@@ -88,6 +88,7 @@ export const MARKDOWN_REPLY = [
   '```ts\n// Adds two numbers.\nexport function add(a: number, b: number): number {\n  return a + b\n}\n```',
   '> A quote, with a formula: $$e^{i\\pi} + 1 = 0$$.',
   'The plan costs $5 a month, or $50 a year.',
+  `A very long word: ${'Donaudampfschifffahrtsgesellschaftskapitän'.repeat(3)}.`,
   '$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$',
   'That is all.',
 ].join('\n\n')

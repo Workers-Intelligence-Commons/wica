@@ -37,7 +37,8 @@ import {
 } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
 import { OutLink } from '../Link.tsx'
-import { Markdown } from '../markdown/Markdown.tsx'
+// Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
+import { Markdown } from '../markdown/Markdown'
 import { Aside, Empty, Failure, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
