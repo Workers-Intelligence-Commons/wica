@@ -15,8 +15,7 @@ import {
   microsoftSignIn,
   oidcSignIn,
 } from '../auth/adapters/oauth-client/presets.ts'
-import { isOrigin } from '../auth/embed.ts'
-import type { Identity, SignInMethod } from '../auth/port.ts'
+import type { SignInMethod } from '../auth/port.ts'
 import type { GroupRole, ScimOptions } from '../auth/scim.ts'
 import { ROLES, type Role } from '../orgs/port.ts'
 import type { ConsentText, Instance } from '../consent/port.ts'
@@ -200,26 +199,6 @@ function groupRoles(raw: string): Record<string, GroupRole> {
   return roles
 }
 
-/**
- * The instance's first admins: `WICA_ADMINS`, identities separated by commas, each the sign-in
- * method's id, a colon, and the subject it proves, such as `github:12345` or `oidc:ada@acme.example`.
- * The people they sign in are admins of the instance whatever the API stores.
- */
-export function firstAdminsSetting(settings: Settings): Identity[] {
-  const raw = value(settings, 'WICA_ADMINS')
-  if (raw === null) return []
-  return raw
-    .split(',')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== '')
-    .map((entry) => {
-      const colon = entry.indexOf(':')
-      if (colon <= 0 || colon === entry.length - 1)
-        throw new Error(`WICA_ADMINS must list <method>:<subject>, not ${entry}`)
-      return { provider: entry.slice(0, colon), subject: entry.slice(colon + 1) }
-    })
-}
-
 /** Messages a guest may send per day: `WICA_GUEST_DAILY_MESSAGES`, Wica's default when unset. */
 export function guestDailyMessagesSetting(settings: Settings): number | null {
   const raw = value(settings, 'WICA_GUEST_DAILY_MESSAGES')
@@ -248,23 +227,6 @@ export function interfaceAddressSetting(settings: Settings): string {
       `WICA_INTERFACE_URL is the interface's address, such as https://wica.app/space, not ${raw}`,
     )
   return `${url.origin}${url.pathname.replace(/\/+$/u, '')}`
-}
-
-/**
- * The sites whose pages may hold Wica's guest chat (ADR 0029): `WICA_EMBED_ORIGINS`, origins such
- * as `https://example.org` separated by commas; none when unset.
- */
-export function embedOriginsSetting(settings: Settings): string[] {
-  const origins = (value(settings, 'WICA_EMBED_ORIGINS') ?? '')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter((origin) => origin !== '')
-  for (const origin of origins)
-    if (!isOrigin(origin))
-      throw new Error(
-        `WICA_EMBED_ORIGINS holds origins such as https://example.org, separated by commas, not ${origin}`,
-      )
-  return origins
 }
 
 const isText = (text: unknown): text is ConsentText => {

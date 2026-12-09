@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresOrgStore } from './adapters/postgres/store.ts'
 import { sqliteOrgStore } from './adapters/sqlite/store.ts'
-import type { OrgStore } from './port.ts'
+import { issueSetupToken, type OrgStore, setupTokenHash } from './port.ts'
 
 type OpenStore = () => Promise<{ store: OrgStore; close: () => Promise<void> }>
 
@@ -127,9 +127,82 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
             ]),
           },
         })
+        await store.setInstanceAdmin('bob', true)
         await store.setInstanceAdmin('ada', false)
         const viewer = await store.viewer('ada')
         expect(viewer.ok && viewer.value.instanceAdmin).toBe(false)
+        await close()
+      })
+
+      test('keeps one administrator at least, even when two leave at once', async () => {
+        const { store, close } = await open()
+        await store.setInstanceAdmin('ada', true)
+        expect(await store.setInstanceAdmin('ada', false)).toEqual({
+          ok: false,
+          failure: { _tag: 'LastAdministrator' },
+        })
+        await store.setInstanceAdmin('bob', true)
+        const both = await Promise.all([
+          store.setInstanceAdmin('ada', false),
+          store.setInstanceAdmin('bob', false),
+        ])
+        expect(both.filter((result) => result.ok)).toHaveLength(1)
+        expect(await store.instanceAdmins()).toMatchObject({
+          ok: true,
+          value: [expect.any(String)],
+        })
+        // Removing someone who is not an administrator changes nothing and succeeds.
+        expect((await store.setInstanceAdmin('zed', false)).ok).toBe(true)
+        // Erasing an account forgets its administration whatever the rule, for the erasure alone.
+        const remaining = await store.instanceAdmins()
+        const left = remaining.ok ? (remaining.value[0] ?? '') : ''
+        expect((await store.forgetInstanceAdmin(left)).ok).toBe(true)
+        expect(await store.instanceAdmins()).toEqual({ ok: true, value: [] })
+        await close()
+      })
+
+      test('a setup token makes one person administrator, once, and only while none exists', async () => {
+        const { store, close } = await open()
+        // The store receives only the token's hash.
+        const kept: string[] = []
+        const issuing = {
+          issueSetupToken: (hash: string, at: Date) => {
+            kept.push(hash)
+            return store.issueSetupToken(hash, at)
+          },
+        }
+        const first = await issueSetupToken(issuing, createdAt)
+        if (!first.ok || first.value === null) throw new Error('no setup token was issued')
+        const token = first.value
+        expect(kept).toEqual([await setupTokenHash(token)])
+        expect(kept[0]).not.toContain(token)
+        // A new token replaces the one before it.
+        const second = await issueSetupToken(store, createdAt)
+        if (!second.ok || second.value === null) throw new Error('no second token was issued')
+        expect(await store.useSetupToken(await setupTokenHash(token), 'eve', createdAt)).toEqual({
+          ok: true,
+          value: false,
+        })
+        // The token itself, not its hash, opens nothing.
+        expect(await store.useSetupToken(second.value, 'eve', createdAt)).toEqual({
+          ok: true,
+          value: false,
+        })
+        // Two people who send the token at the same time: one of them becomes administrator.
+        const hash = await setupTokenHash(second.value)
+        const used = await Promise.all([
+          store.useSetupToken(hash, 'ada', createdAt),
+          store.useSetupToken(hash, 'bob', createdAt),
+        ])
+        expect(used.filter((result) => result.ok && result.value)).toHaveLength(1)
+        const admins = await store.instanceAdmins()
+        expect(admins.ok && admins.value.length).toBe(1)
+        expect(await store.useSetupToken(hash, 'zed', createdAt)).toEqual({
+          ok: true,
+          value: false,
+        })
+        // Once the instance has an administrator, no token is issued any more.
+        expect(await issueSetupToken(store, createdAt)).toEqual({ ok: true, value: null })
         await close()
       })
 

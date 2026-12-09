@@ -364,6 +364,43 @@ async function suite() {
     const personId = String(session.body.principal?.personId)
     detail(`the person Ada exists and has a browser session (${personId})`)
 
+    // A fresh Wica prints a setup token in its log, which makes whoever gives it its administrator
+    // (ADR 0040).
+    const before = expectStatus(await browser('GET', '/api/me'), 200, 'the account')
+    if (before.body.administrator !== false)
+      throw new Failure('the first person administers this Wica before giving the setup token')
+    const setupToken = await eventually('the setup token in the log of Wica', async () => {
+      const out = await run(compose('logs', '--no-color', 'wica'))
+      const tokens = [...out.stdout.matchAll(/give this setup token to become one: (\S+)/g)]
+      return tokens.at(-1)?.[1] ?? null
+    })
+    detail('the log of Wica holds a setup token')
+    expectStatus(
+      await browser('POST', '/api/admin/setup', { token: 'wica-setup-wrong' }),
+      403,
+      'a wrong setup token',
+    )
+    expectStatus(
+      await browser('POST', '/api/admin/setup', { token: setupToken }),
+      204,
+      'the setup token',
+    )
+    expectStatus(
+      await browser('POST', '/api/admin/setup', { token: setupToken }),
+      403,
+      'the setup token given a second time',
+    )
+    const after = expectStatus(await browser('GET', '/api/me'), 200, 'the account')
+    if (after.body.administrator !== true)
+      throw new Failure('the setup token did not make Ada an administrator')
+    detail('the setup token made Ada the administrator once, and works no more')
+    const granted = await must(
+      compose('exec', '-T', 'wica', 'node', 'main.js', 'admin', 'grant', personId),
+    )
+    if (!granted.includes('now administers this Wica'))
+      throw new Failure(`the recovery command answered: ${granted}`)
+    detail(`the recovery command on the server answers: ${granted.trim()}`)
+
     // A display, so that the command line takes the browser of this computer.
     const login = started(['env', 'DISPLAY=:0', 'wica', 'login', WICA])
     const [, authorize] = await login.waitFor(/If none does, open: (\S+)/, 'the sign-in address')

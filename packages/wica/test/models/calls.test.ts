@@ -160,8 +160,8 @@ test("an agent's calls use its payer's access, otherwise the instance's", async 
   await key({ kind: 'instance' }, 'instance-key')
   await call(own.id)
   await call(forAcme.id)
-  await key({ kind: 'person', id: 'bob' }, 'bob-key')
-  await key({ kind: 'organization', id: 'acme' }, 'acme-key')
+  await key({ kind: 'person', personId: 'bob' }, 'bob-key')
+  await key({ kind: 'organization', organizationId: 'acme' }, 'acme-key')
   await call(own.id)
   await call(forAcme.id)
   expect(t.faux.keys).toEqual(['instance-key', 'instance-key', 'bob-key', 'acme-key'])
@@ -171,7 +171,7 @@ test("an agent's calls use its payer's access, otherwise the instance's", async 
 test("a subscription's expired token is refreshed once for many calls, which all get the new one", async () => {
   const t = await assembled(fakeSubscription())
   await t.secrets.write(
-    { owner: { kind: 'person', id: 'ada' }, name: t.faux.secretName },
+    { owner: { kind: 'person', personId: 'ada' }, name: t.faux.secretName },
     {
       kind: 'oauth',
       accessToken: 'access-1',

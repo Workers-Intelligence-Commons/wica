@@ -25,7 +25,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
-import { forgetEarlierKey, forgetGuestKey, guestKey, handedKey, keysAtSignIn } from './guest.ts'
+import { forgetGuestKey, guestKey, keysAtSignIn } from './guest.ts'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
 import { FrameContext } from './pages.tsx'
 import { useAddressBook } from './shell/addresses.ts'
@@ -331,8 +331,7 @@ function useFollowRoom(route: Route, personId: string) {
 
 /**
  * Moves to the person's account, once after the sign-in, the conversations this browser held as a
- * guest. A key a guest chat on another site handed over in a link, now or earlier, moves only once
- * the person agrees, since anyone can send a link that holds a key.
+ * guest: the guest becomes the person, and keeps what they made (ADR 0040).
  */
 function TakeGuestConversations(props: { readonly client: WicaClient }) {
   const { client } = props
@@ -342,34 +341,17 @@ function TakeGuestConversations(props: { readonly client: WicaClient }) {
     if (done.current) return
     done.current = true
     const own = guestKey()
-    const { take: keys, ask } = keysAtSignIn(handedKey())
     const take = async (key: GuestKeyView) => {
       const taken = await client.takeGuestConversations(key)
       // A key Wica no longer knows has nothing left to move.
       const gone = taken.ok || taken.failure._tag === 'Forbidden'
-      if (gone) {
-        if (key.id === own?.id) forgetGuestKey()
-        else forgetEarlierKey(key)
-      }
-      return { moved: taken.ok ? taken.value.conversations : 0, taken }
+      if (gone && key.id === own?.id) forgetGuestKey()
+      return taken.ok ? taken.value.conversations : 0
     }
     void (async () => {
       let moved = 0
-      for (const key of keys) moved += (await take(key)).moved
-      if (ask !== null)
-        notice({
-          text: 'A guest chat on another site sent conversations with a link. Anyone who has the link can read them. Add them to your account?',
-          stays: true,
-          action: {
-            label: 'Add them',
-            run: async () => {
-              const result = await take(ask)
-              if (result.moved > 0) notice(guestNotice(result.moved))
-              else if (!result.taken.ok) notice({ text: describe(result.taken.failure) })
-            },
-          },
-        })
-      else if (moved > 0) notice(guestNotice(moved))
+      for (const key of keysAtSignIn()) moved += await take(key)
+      if (moved > 0) notice(guestNotice(moved))
     })()
   }, [client, notice])
   return null

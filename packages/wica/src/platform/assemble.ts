@@ -131,10 +131,6 @@ export type AssembleWicaOptions = {
   /** Keeps work going after a request answered, such as `waitUntil` on Cloudflare. */
   readonly background?: (work: Promise<unknown>) => void
   readonly newId?: () => string
-  /** Messages a guest may send per day; Wica's default when absent. */
-  readonly guestDailyMessages?: number
-  /** The sites whose pages may hold Wica's guest chat (ADR 0029). */
-  readonly embedOrigins?: readonly string[]
   /** The interface's public address, its origin and base path (ADR 0041). */
   readonly interfaceAddress?: string
   /** The network address a request came from, as the platform's proxy tells it. */
@@ -341,6 +337,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     channels: options.channels ?? [],
     quotas,
     authorization,
+    rules: ports.rules,
     now,
     newId,
     newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
@@ -394,12 +391,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),
     ...(options.connectors ? { connectors: options.connectors } : {}),
-    ...(options.guestDailyMessages === undefined
-      ? {}
-      : { guestDailyMessages: options.guestDailyMessages }),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
-    ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
   })
   return {
@@ -408,6 +401,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     forgetIdleGuests: () =>
       forgetIdleGuests({
         guests: ports.auth.guests,
+        people: ports.auth.people,
         eraseConversations: (ownerId) => runtime.agents.eraseOwner(ownerId),
         now,
       }),

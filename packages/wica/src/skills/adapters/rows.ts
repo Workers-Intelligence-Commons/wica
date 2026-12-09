@@ -3,41 +3,15 @@
 // comparison finds what an audience may see.
 
 import {
-  type Owner,
+  ownerKey,
+  ownerOfKey,
   type Placement,
   visibilityKey,
   visibilityOfKey,
-  visibleKeys,
 } from '../../orgs/port.ts'
-import type { Audience, Skill, SkillPatch } from '../port.ts'
+import type { Skill, SkillPatch } from '../port.ts'
 
-export const ownerKey = (owner: Owner): string =>
-  owner.kind === 'person'
-    ? `person:${owner.personId}`
-    : owner.kind === 'organization'
-      ? `organization:${owner.organizationId}`
-      : 'instance'
-
-const after = (key: string, prefix: string) => key.slice(prefix.length)
-
-function ownerOf(key: string): Owner {
-  if (key.startsWith('person:')) return { kind: 'person', personId: after(key, 'person:') }
-  if (key.startsWith('organization:'))
-    return { kind: 'organization', organizationId: after(key, 'organization:') }
-  return { kind: 'instance' }
-}
-
-/** The owner keys and visibility keys an audience reaches. */
-export function audienceKeys(audience: Audience): {
-  readonly owners: string[]
-  readonly visibilities: string[]
-} {
-  const organizations = audience.organizationIds.map((id) => `organization:${id}`)
-  return {
-    owners: [`person:${audience.personId}`, ...organizations],
-    visibilities: visibleKeys(audience.organizationIds),
-  }
-}
+export { audienceKeys, ownerKey } from '../../orgs/port.ts'
 
 export type SkillRow = {
   id: string
@@ -56,7 +30,7 @@ export const toSkill = (row: SkillRow): Skill => ({
   name: row.name,
   description: row.description,
   body: row.body,
-  placement: { owner: ownerOf(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
+  placement: { owner: ownerOfKey(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
   createdBy: row.createdBy,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,

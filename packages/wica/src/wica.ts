@@ -9,16 +9,15 @@ import { apiRoutes } from './api/routes.ts'
 import { wicaMcpRoutes } from './wica-mcp/routes.ts'
 import { type PeopleOptions, peopleRoutes } from './people.ts'
 import type { SyncLog } from './sync/port.ts'
-import { embedding } from './auth/embed.ts'
 import { sameOriginGuard } from './auth/origin.ts'
 import { hashToken } from './auth/tokens.ts'
 import {
-  type ApiError,
-  type EmbedView,
   GUEST_FINGERPRINT_HEADER,
   interfacePagesAt,
 } from '@workers-intelligence-commons/wica-client/api'
-import type { Authenticator, AuthStores, Identity } from './auth/port.ts'
+import type { Authenticator, AuthStores } from './auth/port.ts'
+import { readRules } from './api/bodies.ts'
+import { grantable } from './api/grantable.ts'
 import { adminRoutes } from './admin/routes.ts'
 import { spendingRoutes } from './admin/spending.ts'
 import type { AuthPages } from './auth/pages.ts'
@@ -28,7 +27,7 @@ import type { HealthStore } from './health/port.ts'
 import { healthRoutes } from './health/routes.ts'
 import type { Consents } from './consent/port.ts'
 import type { OrgStore } from './orgs/port.ts'
-import type { Authorization } from './authz/port.ts'
+import { type Authorization, guestIdOf, isGuest, placed, type RuleStore } from './authz/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
@@ -58,13 +57,10 @@ export type WicaPorts = {
   readonly health: HealthStore
   readonly auth: AuthStores
   readonly orgs: OrgStore
-  /** Decides every action of Wica, on the roles `orgs` stores. */
+  /** Decides every action of Wica, on the roles and administrators `orgs` stores. */
   readonly authorization: Authorization
-  /**
-   * The identities the configuration names as the instance's first admins, which `authorization`
-   * also knows; when there are none, the first person to sign up becomes an admin (ADR 0036).
-   */
-  readonly firstAdmins?: readonly Identity[]
+  /** The rules on tool calls of the instance and of each organization (ADR 0040). */
+  readonly rules: RuleStore
   readonly quotas: QuotaStore
   readonly consent: ConsentStore
   readonly secrets: SecretStore
@@ -130,13 +126,6 @@ export type WicaOptions = {
    */
   readonly origins?: readonly string[]
   /**
-   * The sites whose pages may hold Wica's guest chat (ADR 0029), as origins such as
-   * `https://example.org`; absent or empty, no other site may.
-   */
-  readonly embedOrigins?: readonly string[]
-  /** Messages a guest may send per day, counted in UTC days; 20 when absent (ADR 0016). */
-  readonly guestDailyMessages?: number
-  /**
    * The interface's public address, its origin and base path, such as `https://wica.app/space`,
    * where Wica sends a browser to the interface's pages (ADR 0041); absent, the interface is at
    * the root of Wica's own origin.
@@ -157,9 +146,6 @@ export type WicaOptions = {
   readonly guestsApart?: GuestsApart
 }
 
-/** Messages a guest may send per day when the operator sets nothing else. */
-export const GUEST_DAILY_MESSAGES = 20
-
 /** Builds Wica's HTTP server from the adapters a platform chose. */
 export function createWica({
   ports,
@@ -171,18 +157,15 @@ export function createWica({
   secrets,
   consents,
   origins,
-  guestDailyMessages,
   connectors,
   clientAddress,
   guestsApart,
-  embedOrigins = [],
   interfaceAddress = '',
 }: WicaOptions): Hono {
   const pages = interfacePagesAt(interfaceAddress)
   const { routes, authenticator } = authentication({
     stores: ports.auth,
     orgs: ports.orgs,
-    ...(ports.firstAdmins ? { firstAdmins: ports.firstAdmins } : {}),
     now,
     ...auth,
     pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
@@ -197,8 +180,6 @@ export function createWica({
         )
       : undefined
   const app = new Hono()
-  // Before the guard: a request it lets through from another site carries no cookie any more.
-  if (embedOrigins.length > 0) app.use(embedding(embedOrigins))
   app
     .use(sameOriginGuard(origins ? { origins } : {}))
     .route('/health', healthRoutes(ports.health, now))
@@ -215,9 +196,37 @@ export function createWica({
         store: ports.machines,
         now,
         viewer: (personId) => ports.orgs.viewer(personId),
+        mayPlace: async (c, machineId, placement) => {
+          const found = await authenticator.authenticate(c.req.raw)
+          if (!found.ok || found.value === null) return null
+          const decided = await authorization.may(
+            found.value,
+            'resource.place',
+            placed('machine', machineId, placement),
+          )
+          return decided.ok ? decided.value : null
+        },
       }),
     )
   }
+  // Erasing an account reaches each person's conversations, so only where they live here.
+  const erasure = agents
+    ? createErasure({
+        agents: agents.agents,
+        people: ports.auth.people,
+        methods: auth.mode.kind === 'sign-in' ? auth.mode.methods : [],
+        orgs: ports.orgs,
+        skills: ports.skills,
+        connectors: ports.connectors,
+        secrets: ports.secrets,
+        machines: ports.machines,
+        ...(machines ? { disconnect: (id: string) => machines.links.disconnect(id) } : {}),
+        models: ports.models,
+        // Forgetting nodes needs neither the period nor the wake-ups' default.
+        quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
+        consents: ports.consent,
+      })
+    : undefined
   // Administration reaches Wica's own storage, so it is served here even where each person's
   // agents live apart.
   app.route(
@@ -232,7 +241,10 @@ export function createWica({
       people: ports.auth.people,
       sessions: ports.auth.sessions,
       signUp: ports.auth.signUp,
+      rules: ports.rules,
+      readRules,
       ...(passwords ? { passwords } : {}),
+      ...(erasure ? { erasure } : {}),
     }),
   )
   // Before `/api/me`, whose routes would answer first.
@@ -246,30 +258,8 @@ export function createWica({
       now,
     }),
   )
-  const limit = guestDailyMessages ?? GUEST_DAILY_MESSAGES
-  // What a guest chat on another site learns before its first message (ADR 0029).
-  app.get('/auth/embed', (c) =>
-    embedOrigins.length === 0
-      ? c.json({ error: 'NotOffered' } satisfies ApiError, 404)
-      : c.json({ dailyMessages: limit } satisfies EmbedView),
-  )
   if (agents) {
     app.route('/agents', agentsRoutes(agents.agents, agents.newId))
-    const erasure = createErasure({
-      agents: agents.agents,
-      people: ports.auth.people,
-      methods: auth.mode.kind === 'sign-in' ? auth.mode.methods : [],
-      orgs: ports.orgs,
-      skills: ports.skills,
-      connectors: ports.connectors,
-      secrets: ports.secrets,
-      machines: ports.machines,
-      ...(machines ? { disconnect: (id: string) => machines.links.disconnect(id) } : {}),
-      models: ports.models,
-      // Forgetting nodes needs neither the period nor the wake-ups' default.
-      quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
-      consents: ports.consent,
-    })
     const { log, sockets } = agents
     // Before `/api`, whose routes would answer first.
     app.route(
@@ -297,7 +287,10 @@ export function createWica({
           : {}),
       }),
     )
-    app.route('/api/models', modelRoutes({ authenticator, authorization, access: agents.models }))
+    app.route(
+      '/api/models',
+      modelRoutes({ authenticator, authorization, access: agents.models, orgs: ports.orgs }),
+    )
     app.route(
       '/api/me',
       accountRoutes({
@@ -314,7 +307,7 @@ export function createWica({
         connectors: ports.connectors,
         conversationStream,
         now,
-        erasure,
+        ...(erasure ? { erasure } : {}),
         ...(secrets ? { secrets } : {}),
         ...(consents ? { consents } : {}),
       }),
@@ -341,19 +334,27 @@ export function createWica({
         now,
         log,
         rights: agentStreamRights(agents.agents, authorization),
-        async guestMessage(guestId, request) {
+        orgs: ports.orgs,
+        grantable: grantable({
+          authorization,
+          orgs: ports.orgs,
+          machines: ports.machines,
+          skills: ports.skills,
+          models: agents.models,
+        }),
+        async countMessage(personId, limit, request) {
           const day = now().toISOString().slice(0, 10)
           // The counts of earlier days are of no use any more. Forgetting them can fail and be done
           // at the next message: the count of today does not depend on it.
           await ports.auth.guests.forgetCountsBefore(day)
           const counted = await ports.auth.guests.count(
-            await guestKeys(guestId, request, clientAddress),
+            await messageKeys(personId, request, clientAddress),
             day,
             limit,
           )
-          if (!counted.ok || !counted.value) return counted
-          // The guest is active today, so Wica keeps it for 30 more days (ADR 0029).
-          const marked = await ports.auth.guests.markActive(guestId, now())
+          if (!counted.ok || !counted.value || !isGuest(personId)) return counted
+          // The guest is active today, so Wica keeps it for 30 more days (ADR 0029, 0040).
+          const marked = await ports.auth.guests.markActive(guestIdOf(personId), now())
           return marked.ok ? counted : marked
         },
         ...(secrets ? { secrets } : {}),
@@ -372,18 +373,20 @@ export function createWica({
 }
 
 /**
- * The keys a guest's message counts under: its guest key, and its browser, named by the hash of
- * the fingerprint the page sends and the request's network address, when either is known.
+ * The keys a limited person's message counts under: the person, such as a guest by its key, and
+ * its browser, named by the hash of the fingerprint the page sends and the request's network
+ * address, when either is known.
  */
-async function guestKeys(
-  guestId: string,
+async function messageKeys(
+  personId: string,
   request: Request,
   clientAddress: ((request: Request) => string | undefined) | undefined,
 ): Promise<string[]> {
+  const own = isGuest(personId) ? `guest:${guestIdOf(personId)}` : `person:${personId}`
   const fingerprint = request.headers.get(GUEST_FINGERPRINT_HEADER)?.trim().slice(0, 512) ?? ''
   const address = clientAddress?.(request)?.trim() ?? ''
-  if (fingerprint === '' && address === '') return [`guest:${guestId}`]
-  return [`guest:${guestId}`, `browser:${await hashToken(`${fingerprint}|${address}`)}`]
+  if (fingerprint === '' && address === '') return [own]
+  return [own, `browser:${await hashToken(`${fingerprint}|${address}`)}`]
 }
 
 /**
@@ -400,7 +403,8 @@ async function machineManager(
   const found = await authenticator.authenticate(request)
   if (!found.ok) return { refused: 'unavailable' }
   if (found.value === null) return null
-  if (found.value.kind !== 'person') return { refused: 'forbidden' }
+  if (found.value.kind !== 'person' || isGuest(found.value.personId))
+    return { refused: 'forbidden' }
   const { personId } = found.value
   const allowed = await authorization.may(found.value, 'machine.manage', {
     kind: 'person',

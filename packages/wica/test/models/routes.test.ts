@@ -34,6 +34,8 @@ beforeAll(async () => {
     providers: [faux.provider],
   })
   const cookie = await wica.launch()
+  // The one person of a local Wica administers it (ADR 0040); these tests name them when needed.
+  await wica.ports.orgs.forgetInstanceAdmin('local')
   client = createWicaClient({
     url: wica.url,
     fetch: (request) => {
@@ -211,7 +213,7 @@ describe('access to models through the client', () => {
     expect(tagOf(await client.connectModelKey(fauxId, { key: 'x' }, instance))).toBe('Forbidden')
     value(await wica.ports.orgs.setInstanceAdmin(ada, true))
     value(await client.connectModelKey(fauxId, { key: 'instance-key' }, instance))
-    value(await wica.ports.orgs.setInstanceAdmin(ada, false))
+    value(await wica.ports.orgs.forgetInstanceAdmin(ada))
     expect(
       value(await client.modelAccess()).providers.find((p) => p.id === fauxId)?.connection,
     ).toBeNull()
@@ -219,7 +221,7 @@ describe('access to models through the client', () => {
     expect(offered?.access).toBe('instance')
     value(await wica.ports.orgs.setInstanceAdmin(ada, true))
     value(await client.disconnectModel(fauxId, instance))
-    value(await wica.ports.orgs.setInstanceAdmin(ada, false))
+    value(await wica.ports.orgs.forgetInstanceAdmin(ada))
   })
 
   test('a message names its model among those the access reaches, and the agent keeps it', async () => {

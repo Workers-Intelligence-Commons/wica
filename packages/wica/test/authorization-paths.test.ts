@@ -19,6 +19,7 @@ const recording = (real: Authorization): Authorization => ({
     if (gate.unavailable) return fail({ _tag: 'RightsUnavailable', cause: 'down' })
     return gate.refuseAll ? ok(false) : real.may(principal, action, resource)
   },
+  limits: (principal) => real.limits(principal),
 })
 
 let wica: RunningWica
@@ -215,5 +216,34 @@ describe('the same server with its real authorization', () => {
       (await asPerson(`/api/streams/${encodeURIComponent(indexStream('local'))}`)).status,
     ).toBe(200)
     expect((await asPerson('/api/admin/organizations/acme')).status).toBe(200)
+  })
+})
+
+describe('the administration of a Wica', () => {
+  test("has no route that returns another person's conversations (ADR 0027, 0040)", async () => {
+    // Bob has a conversation and an agent whose words only he may read.
+    await wica.ports.auth.people.create({ id: 'bob', name: 'Bob', at: new Date() })
+    await wica.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
+    const secret = 'the-words-of-bob-nobody-else-reads'
+    const thread = await wica.runtime.agents.startConversation('bob', `title ${secret}`)
+    const agent = await wica.runtime.agents.create('bob', { name: `agent-${secret}` })
+    if (!thread.ok || !agent.ok) throw new Error('nothing created')
+    await wica.runtime.agents.send('bob', thread.value.id, [{ type: 'text', text: secret }])
+    await wica.settle()
+    // The person who asks administers this Wica and owns Bob's organization.
+    const routes = wica.app.routes.filter(
+      (r) => r.path.startsWith('/api/admin/') && r.method === 'GET',
+    )
+    expect(routes.length).toBeGreaterThan(8)
+    for (const route of routes)
+      for (const person of ['local', 'bob']) {
+        const response = await asPerson(filled(route.path.replace(':person', person)))
+        const body = await response.text()
+        expect([route.path, response.status < 500, body.includes(secret)]).toEqual([
+          route.path,
+          true,
+          false,
+        ])
+      }
   })
 })

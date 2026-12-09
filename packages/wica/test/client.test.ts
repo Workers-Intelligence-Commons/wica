@@ -37,7 +37,7 @@ async function rewrittenJournal(conversationId: string): Promise<string> {
 
 /** The names of the person's secrets, as Wica stores them. */
 const secretNames = async () => {
-  const listed = await wica.ports.secrets.list({ kind: 'person', id: 'local' })
+  const listed = await wica.ports.secrets.list({ kind: 'person', personId: 'local' })
   return listed.ok ? listed.value.map((s) => s.ref.name) : null
 }
 
@@ -396,6 +396,8 @@ describe('the client against a single-person instance', () => {
   })
 
   test('administers organizations, their members and the instance admins', async () => {
+    // The one person of a local Wica administers it (ADR 0040); here they start as one who does not.
+    await wica.ports.orgs.forgetInstanceAdmin('local')
     expect(await client.organizations()).toMatchObject({
       ok: false,
       failure: { _tag: 'Forbidden' },
@@ -459,7 +461,11 @@ describe('the client against a single-person instance', () => {
     expect(value(await client.instanceAdmins()).admins).toContain('olga')
     value(await client.setInstanceAdmin('olga', false))
     expect(value(await client.instanceAdmins()).admins).not.toContain('olga')
-    await wica.ports.orgs.setInstanceAdmin('local', false)
+    // The last administrator stays: the instance keeps one.
+    expect(await client.setInstanceAdmin('local', false)).toMatchObject({
+      ok: false,
+      failure: { _tag: 'LastAdministrator' },
+    })
   })
 
   test('shows no contributor setting on a self-hosted instance', async () => {

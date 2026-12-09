@@ -15,6 +15,8 @@ import { defaultModel } from '@workers-intelligence-commons/wica/platform/models
 import {
   cloudflareFront,
   forgetIdleGuestsOnCloudflare,
+  issueSetupTokenOnCloudflare,
+  setupTokenMessage,
   type MachineObjects,
   machineObject,
   machineSuites,
@@ -32,8 +34,6 @@ import {
   pricesSetting,
   providerSignIns,
   scimSetting,
-  firstAdminsSetting,
-  embedOriginsSetting,
   interfaceAddressSetting,
   guestDailyMessagesSetting,
   type Settings,
@@ -138,10 +138,8 @@ export default {
     const wica = cloudflareFront({
       db: d1(env.DB),
       auth: { mode: authMode(env) },
-      embedOrigins: embedOriginsSetting(settingsOf(env)),
       interfaceAddress: interfaceAddressSetting(settingsOf(env)),
-      ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
-      authorization: { firstAdmins: firstAdminsSetting(settingsOf(env)) },
+      authorization: guestDailyMessages === null ? {} : { guestDailyMessages },
       now: () => new Date(),
       machines: {
         objects: machineObjects(env),
@@ -152,8 +150,18 @@ export default {
     return wica.fetch(request, env, context)
   },
 
-  /** The cron trigger of `wrangler.jsonc`: forgets the guests idle for 30 days (ADR 0029). */
+  /**
+   * The cron trigger of `wrangler.jsonc`, each hour: forgets the guests idle for 30 days, and
+   * while this Wica has no administrator, prints a new setup token in the Worker's logs, which
+   * `wrangler tail` and the dashboard's Workers Logs show (ADR 0040).
+   */
   scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext): void {
+    context.waitUntil(
+      issueSetupTokenOnCloudflare({ db: d1(env.DB), now }).then((issued) => {
+        if (!issued.ok) console.error('could not issue a setup token', issued.failure)
+        else if (issued.value !== null) console.log(setupTokenMessage(issued.value))
+      }),
+    )
     context.waitUntil(
       forgetIdleGuestsOnCloudflare({
         db: d1(env.DB),
@@ -216,8 +224,7 @@ export class PersonObject {
       ...(masterKey ? { masterKey } : {}),
       ...(embeddings ? { embeddings } : {}),
       instance: instanceSetting(settings),
-      authorization: { firstAdmins: firstAdminsSetting(settings) },
-      ...(guestDailyMessages === null ? {} : { guestDailyMessages }),
+      authorization: guestDailyMessages === null ? {} : { guestDailyMessages },
       now,
       background: (work) => this.#state.waitUntil(work),
       setAlarm: async (at) => {

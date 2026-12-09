@@ -17,42 +17,36 @@ import type {
  */
 export type ClaimedMemberships = { readonly orgs: OrgStore }
 
-/** Who may create an account through a sign-in method (ADR 0036). */
+/** Who may create an account through a sign-in method (ADR 0036, 0040). */
 export type Admission = {
-  /** Where the first person of a fresh instance becomes an administrator; absent, nobody does. */
-  readonly orgs?: OrgStore
-  /** The identities `WICA_ADMINS` names, who always get an account. */
-  readonly firstAdmins: readonly Identity[]
+  /**
+   * The instance's administrators: while it has none, nobody can invite, so anyone creates an
+   * account, and the setup token then makes one of them its administrator (ADR 0040). Absent, the
+   * instance is taken to have administrators.
+   */
+  readonly orgs?: Pick<OrgStore, 'instanceAdmins'>
   /** The method signs people in from a company's directory, which decides who has an account. */
   readonly directory: boolean
 }
 
 /** Why a new account may be created, or `null` when it may not. */
-type Admitted = { readonly firstAdmin: boolean; readonly invitation: string | null } | null
+type Admitted = { readonly invitation: string | null } | null
 
 /**
- * Whether the sign-up rule admits a new account with `address` and, when known, `identity`: a
- * company's directory, a first admin the configuration names, the first person of an instance
- * whose configuration names none, an open instance, or an invited address.
+ * Whether the sign-up rule admits a new account with `address`: a company's directory, an instance
+ * that has no administrator yet, an open instance, or an invited address.
  */
 async function admit(
   stores: AuthStores,
   admission: Admission,
-  identity: Identity | null,
   address: string | null,
 ): Promise<Result<Admitted, StorageFailure>> {
-  const plain = { firstAdmin: false, invitation: null }
+  const plain = { invitation: null }
   if (admission.directory) return ok(plain)
-  const { firstAdmins } = admission
-  if (
-    identity !== null &&
-    firstAdmins.some((a) => a.provider === identity.provider && a.subject === identity.subject)
-  )
-    return ok(plain)
-  if (firstAdmins.length === 0) {
-    const everyone = await stores.people.list()
-    if (!everyone.ok) return everyone
-    if (everyone.value.length === 0) return ok({ firstAdmin: true, invitation: null })
+  if (admission.orgs) {
+    const admins = await admission.orgs.instanceAdmins()
+    if (!admins.ok) return fail({ _tag: 'StorageUnavailable', cause: admins.failure })
+    if (admins.value.length === 0) return ok(plain)
   }
   const mode = await stores.signUp.mode()
   if (!mode.ok) return mode
@@ -60,7 +54,7 @@ async function admit(
   if (address === null) return ok(null)
   const invited = await stores.signUp.invited(address)
   if (!invited.ok) return invited
-  return ok(invited.value ? { firstAdmin: false, invitation: address } : null)
+  return ok(invited.value ? { invitation: address } : null)
 }
 
 /**
@@ -76,7 +70,7 @@ export function signInContext(
   methodId: string,
   pages: { returnTo: string; failedTo: string },
   memberships?: ClaimedMemberships,
-  admission: Admission = { firstAdmins: [], directory: false },
+  admission: Admission = { directory: false },
 ): SignInContext {
   /** Keeps what the proof says besides who the person is. */
   const record = async (
@@ -121,7 +115,6 @@ export function signInContext(
         const admitted = await admit(
           stores,
           admission,
-          identity,
           proved.signUpAddress ?? proved.email ?? null,
         )
         if (!admitted.ok) return admitted
@@ -132,10 +125,6 @@ export function signInContext(
         )
         if (!created.ok) return created
         personId = created.value.id
-        if (admitted.value.firstAdmin && admission.orgs) {
-          const named = await admission.orgs.setInstanceAdmin(personId, true)
-          if (!named.ok) return fail({ _tag: 'StorageUnavailable', cause: named.failure })
-        }
         // An invitation serves once: the account it let in exists now.
         if (admitted.value.invitation !== null) {
           const used = await stores.signUp.withdraw(admitted.value.invitation)
@@ -157,7 +146,7 @@ export function signInContext(
       return ok({ personId, setCookies: [cookie.value, clearLink] })
     },
     async admits(address) {
-      const admitted = await admit(stores, admission, null, address)
+      const admitted = await admit(stores, admission, address)
       return admitted.ok ? ok(admitted.value !== null) : admitted
     },
     async endSessions(subject) {

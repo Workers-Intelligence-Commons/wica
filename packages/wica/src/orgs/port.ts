@@ -38,6 +38,64 @@ export const visibleKeys = (organizationIds: readonly string[]): string[] => [
 export type Placement = { readonly owner: Owner; readonly visibility: Visibility }
 
 /**
+ * An owner as one text, as storage keeps it: `person:<id>`, `organization:<id>` or `instance`.
+ */
+export const ownerKey = (owner: Owner): string =>
+  owner.kind === 'person'
+    ? `person:${owner.personId}`
+    : owner.kind === 'organization'
+      ? `organization:${owner.organizationId}`
+      : 'instance'
+
+/** The id of an owner within its kind: a person's or an organization's; `null` for the instance. */
+export const ownerId = (owner: Owner): string | null =>
+  owner.kind === 'person'
+    ? owner.personId
+    : owner.kind === 'organization'
+      ? owner.organizationId
+      : null
+
+/** The owner of `kind` and `id`, as storage and the API name it. */
+export function ownerOf(kind: Owner['kind'], id: string | null): Owner {
+  if (kind === 'person' && id !== null) return { kind, personId: id }
+  if (kind === 'organization' && id !== null) return { kind, organizationId: id }
+  return { kind: 'instance' }
+}
+
+/** The owner a key of `ownerKey` names. */
+export function ownerOfKey(key: string): Owner {
+  if (key.startsWith('person:')) return { kind: 'person', personId: key.slice('person:'.length) }
+  if (key.startsWith('organization:'))
+    return { kind: 'organization', organizationId: key.slice('organization:'.length) }
+  return { kind: 'instance' }
+}
+
+/** The visibility an owner gives what it creates when nothing else is asked: its own level. */
+export const ownVisibility = (owner: Owner): Visibility =>
+  owner.kind === 'organization'
+    ? { level: 'organization', organizationId: owner.organizationId }
+    : owner.kind === 'instance'
+      ? { level: 'instance' }
+      : { level: 'private' }
+
+/** A person and their organizations: who may see what is shared with them. */
+export type Audience = { readonly personId: string; readonly organizationIds: readonly string[] }
+
+/** The owner keys and visibility keys an audience reaches. */
+export function audienceKeys(audience: Audience): {
+  readonly owners: string[]
+  readonly visibilities: string[]
+} {
+  return {
+    owners: [
+      `person:${audience.personId}`,
+      ...audience.organizationIds.map((id) => `organization:${id}`),
+    ],
+    visibilities: visibleKeys(audience.organizationIds),
+  }
+}
+
+/**
  * The fixed roles of a person within an organization (ADR 0020), from the widest to the narrowest:
  * what each role may do is the authorization module's decision; this module only stores them.
  */
@@ -73,6 +131,8 @@ export type OrgFailure =
   | { readonly _tag: 'UnknownOrganization'; readonly organizationId: string }
   /** The change would leave the organization without an owner; nothing changed. */
   | { readonly _tag: 'LastOwner'; readonly organizationId: string }
+  /** The change would leave the instance without an administrator; nothing changed. */
+  | { readonly _tag: 'LastAdministrator' }
 
 /**
  * Storage of organizations, their members, the instance's admins and the directory's groups.
@@ -98,9 +158,29 @@ export interface OrgStore {
   removeMember(organizationId: string, personId: string): Promise<Result<void, OrgFailure>>
   /** The members of the organization, ordered by person id; fails for an unknown organization. */
   members(organizationId: string): Promise<Result<readonly Member[], OrgFailure>>
+  /**
+   * Makes the person an administrator of the instance, or no longer one. Taking it away fails with
+   * `LastAdministrator` when they are its only administrator, even when several such changes run
+   * at once (ADR 0040).
+   */
   setInstanceAdmin(personId: string, admin: boolean): Promise<Result<void, OrgFailure>>
-  /** The instance's admins stored by the API, ordered; the setting's first admins are not here. */
+  /**
+   * Forgets the person as an administrator, even the last one, as when their account is erased: the
+   * next start of the instance then issues a setup token again.
+   */
+  forgetInstanceAdmin(personId: string): Promise<Result<void, OrgFailure>>
+  /** The instance's administrators, ordered: the storage is their only source (ADR 0040). */
   instanceAdmins(): Promise<Result<readonly string[], OrgFailure>>
+  /**
+   * Keeps the hash of a new setup token, in place of any unused one, while the instance has no
+   * administrator; `false`, keeping nothing, once it has one (ADR 0040).
+   */
+  issueSetupToken(tokenHash: string, at: Date): Promise<Result<boolean, OrgFailure>>
+  /**
+   * Uses the setup token of `tokenHash` once: the first call makes the person an administrator of
+   * the instance and returns `true`; any other call, even at the same time, returns `false`.
+   */
+  useSetupToken(tokenHash: string, personId: string, at: Date): Promise<Result<boolean, OrgFailure>>
   /** The person as the rights see them; a person the store does not know has no rights. */
   viewer(personId: string): Promise<Result<Viewer, OrgFailure>>
   /** Every organization, ordered by id. */
@@ -164,3 +244,28 @@ export function checkPlacement(
       return ok(placement)
   }
 }
+
+/** The hash the store keeps of a setup token: SHA-256, in hexadecimal. */
+export async function setupTokenHash(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/**
+ * Issues a new setup token while the instance has no administrator, and returns it for the
+ * server to print in its log; `null` once the instance has one (ADR 0040). Only its hash is kept.
+ */
+export async function issueSetupToken(
+  orgs: Pick<OrgStore, 'issueSetupToken'>,
+  at: Date,
+): Promise<Result<string | null, OrgFailure>> {
+  const bytes = crypto.getRandomValues(new Uint8Array(24))
+  const token = `wica-setup-${[...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')}`
+  const issued = await orgs.issueSetupToken(await setupTokenHash(token), at)
+  if (!issued.ok) return issued
+  return ok(issued.value ? token : null)
+}
+
+/** How a server prints a setup token in its log, so that whoever runs it finds it. */
+export const setupTokenMessage = (token: string): string =>
+  `This Wica has no administrator yet. Sign in, open Settings, then Profile, and give this setup token to become one: ${token}`

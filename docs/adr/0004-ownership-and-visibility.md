@@ -1,6 +1,6 @@
 # 0004. Every resource has an owner and a visibility
 
-Status: accepted, 2026-12-05
+Status: superseded by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), which keeps the owner and the visibility and gives every kind of resource one placement rule.
 
 ## Context
 

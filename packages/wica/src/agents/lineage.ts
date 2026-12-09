@@ -3,6 +3,7 @@
 
 import type { Input, InputBody } from '@workers-intelligence-commons/harness'
 import { LineageFailed, type PromiseLineage } from '@workers-intelligence-commons/lineage'
+import { delegate } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import type { Conversation, AgentStore, Wake } from './port.ts'
 
@@ -72,7 +73,9 @@ export function agentLineage(deps: LineageDeps): PromiseLineage {
           stopped: false,
           webhookToken: null,
           rewrites: 0,
-          connectors: parentAgent.connectors,
+          // A sub-agent gets what its parent has, never more (ADR 0040).
+          grants: delegate(parentAgent, parentAgent.grants),
+          rules: parentAgent.rules,
           toolsChanged: false,
           createdAt: new Date(at),
           deletedAt: null,

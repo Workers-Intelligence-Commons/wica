@@ -42,6 +42,8 @@ export function describe(failure: ClientFailure): string {
       return SIGN_UP_CLOSED
     case 'LastAdministrator':
       return 'This Wica needs another administrator first. Make someone else an administrator, then try again.'
+    case 'InvalidSetupToken':
+      return failure.reason ?? 'This code is not valid, or it was used already.'
     case 'DailyLimitReached':
       return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
     case 'UnknownConnector':

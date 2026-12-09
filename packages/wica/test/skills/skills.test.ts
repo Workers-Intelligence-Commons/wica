@@ -118,14 +118,18 @@ test('a person creates, edits and removes their skills; others see only what is 
     error: 'InvalidRequest',
   })
 
-  // A member shares their own skill with the organization; only an admin gives it one of its own.
-  const shared = await bob('POST', '/api/skills', {
+  // A member keeps their skills to themselves: sharing one with the organization, or giving it
+  // one of its own, takes an admin of it (ADR 0040).
+  const sharing = {
     ...skill('notes'),
     visibility: { level: 'organization', organizationId: 'acme' },
-  })
-  expect(shared.status).toBe(201)
+  }
   const team = { ...skill('triage'), owner: { kind: 'organization', id: 'acme' } }
+  expect((await bob('POST', '/api/skills', sharing)).status).toBe(403)
   expect((await bob('POST', '/api/skills', team)).status).toBe(403)
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
+  const shared = await bob('POST', '/api/skills', sharing)
+  expect(shared.status).toBe(201)
   expect((await ada('POST', '/api/skills', team)).status).toBe(201)
   expect(
     (
@@ -194,7 +198,8 @@ test("an agent sees the skills its person may use, and loads one's instructions"
     n === 0 ? callTool('c1', 'load_skill', { name: 'review' }) : reply('Reviewed.'),
   )
   await t.ports.orgs.setMember('acme', { personId: 'ada', role: 'member' })
-  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
+  // Sharing a skill with the organization takes an admin of it (ADR 0040).
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   const ada = await t.person('ada')
   const bob = await t.person('bob')
   await ada('POST', '/api/skills', { ...skill('review'), body: 'Read every line twice.' })
@@ -228,7 +233,8 @@ test('a skill the agent may no longer use does not load, though its conversation
     return callTool('c1', 'load_skill', { name: 'notes' })
   })
   await t.ports.orgs.setMember('acme', { personId: 'ada', role: 'member' })
-  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
+  // Sharing a skill with the organization takes an admin of it (ADR 0040).
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   await t.person('ada')
   const bob = await t.person('bob')
   await bob('POST', '/api/skills', {

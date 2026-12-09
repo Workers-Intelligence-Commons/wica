@@ -1,9 +1,0 @@
-{
-  // Sources run in browsers: the guest chat on Wica's own pages and on other sites.
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": []
-  },
-  "include": ["src"]
-}

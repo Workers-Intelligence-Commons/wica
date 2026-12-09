@@ -5,7 +5,6 @@
 //   bun test/e2e/wica.ts               # one person, opened through the launch address it prints
 //   bun test/e2e/wica.ts accounts      # Wica's own accounts, with the sign-in page
 //   bun test/e2e/wica.ts official      # one person, on the official instance
-//   EMBED=http://127.0.0.1:8080 bun test/e2e/wica.ts accounts   # and a site that holds the guest chat
 //
 // It serves Wica's routes, then the files of the build, then the build's page for any other
 // page load, so the interface's own addresses load it.
@@ -64,15 +63,10 @@ const contribution = {
   body: 'Your conversations go to the commons under CC0. The association keeps only anonymized information from them.\n\nYou can turn this off at any time; what you gave stays given.',
 }
 
-/**
- * `embedOrigins`: the sites whose pages may hold the guest chat, served at
- * `/embed/wica-guest-chat.js`.
- */
 export async function startDemoWica(
   mode: DemoMode,
   port = 0,
   options: {
-    readonly embedOrigins?: readonly string[]
     /**
      * The web build served, and the base path it was built for (ADR 0041); `dist/` at the root
      * when absent.
@@ -182,7 +176,6 @@ export async function startDemoWica(
     },
     secrets,
     consents: createConsents(ports.consent, instance),
-    ...(options.embedOrigins ? { embedOrigins: options.embedOrigins } : {}),
     ...(web.base === '' ? {} : { interfaceAddress: `${origin}${web.base}` }),
   })
 
@@ -213,11 +206,6 @@ export async function startDemoWica(
 
 if (import.meta.main) {
   const mode = (process.argv[2] ?? 'single-person') as DemoMode
-  const embed = process.env.EMBED
-  const wica = await startDemoWica(
-    mode,
-    Number(process.env.PORT ?? 0),
-    embed ? { embedOrigins: embed.split(',') } : {},
-  )
+  const wica = await startDemoWica(mode, Number(process.env.PORT ?? 0))
   console.log(mode === 'accounts' ? `Open ${wica.url}` : `Open ${wica.launch}`)
 }

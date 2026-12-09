@@ -24,8 +24,16 @@ export const conversations = sqliteTable(
     webhookToken: text('webhook_token'),
     /** How many times the person rewrote the conversation (ADR 0033), which names its journal. */
     rewrites: integer('rewrites').notNull().default(0),
-    /** The Connectors the agent uses, as a JSON list of identifiers; `null` without agent. */
+    /**
+     * What the agent gets of each kind (ADR 0033, 0040), as JSON lists of identifiers; `null`
+     * for every one its person may use.
+     */
     connectors: text('connectors'),
+    machines: text('machines'),
+    skills: text('skills'),
+    models: text('models'),
+    /** The agent's own rules on its tool calls (ADR 0040), as JSON text; `null` for none. */
+    rules: text('rules'),
     /** The conversation's tools changed since its journal opened (ADR 0033). */
     toolsChanged: boolean('tools_changed').notNull().default(false),
     createdAt: at('created_at').notNull(),

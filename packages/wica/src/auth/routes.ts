@@ -3,6 +3,7 @@ import {
   type Clock,
   clearSession,
   createAuthenticator,
+  guestPersonId,
   openSession,
   sessionOf,
 } from './authenticator.ts'
@@ -13,7 +14,6 @@ import {
   ALL_RIGHTS,
   type Authenticator,
   type AuthStores,
-  type Identity,
   type Principal,
   type SignInMethod,
   within,
@@ -40,11 +40,6 @@ export type AuthOptions = {
   readonly stores: AuthStores
   /** Where SCIM keeps the directory's groups and the roles they give; absent, SCIM has no groups. */
   readonly orgs?: OrgStore
-  /**
-   * The identities the configuration names as the first admins (`WICA_ADMINS`), who always get an
-   * account; when it names none, the first person of the instance becomes its admin (ADR 0036).
-   */
-  readonly firstAdmins?: readonly Identity[]
   readonly mode: AuthMode
   readonly now: Clock
   readonly pages?: Partial<AuthPages>
@@ -115,7 +110,6 @@ export function authentication(options: AuthOptions): {
       options.orgs && !scimManaged ? { orgs: options.orgs } : undefined,
       {
         ...(options.orgs ? { orgs: options.orgs } : {}),
-        firstAdmins: options.firstAdmins ?? [],
         // People SCIM provisions come from the company's directory too.
         directory: method.directory === true || scimManaged,
       },
@@ -136,7 +130,10 @@ export function authentication(options: AuthOptions): {
   app.get('/auth/session', async (c) => {
     const principal = await principalOf(c)
     if (principal instanceof Response) return principal
-    if (principal.kind === 'guest') return c.json({ principal })
+    if (principal.kind === 'person' && principal.credential === 'guest')
+      return c.json({
+        principal: { kind: 'guest', guestId: principal.personId.slice('guest:'.length) },
+      })
     const person = await stores.people.get(principal.personId)
     if (!person.ok) return failed(c)
     return c.json({ principal, person: { id: principal.personId, name: person.value?.name ?? '' } })
@@ -233,15 +230,15 @@ export function authentication(options: AuthOptions): {
     return revoked.value ? c.body(null, 204) : c.json({ error: 'NotFound' }, 404)
   })
 
-  // Guests are part of every server (ADR 0016): anyone may take a guest key.
+  // Guests are part of every server (ADR 0016): anyone may take a guest key, which signs in a
+  // person created without an account (ADR 0040).
   app.post('/auth/guests', async (c) => {
     const secret = randomToken(PREFIX.guest)
     const id = crypto.randomUUID()
-    const created = await stores.guests.create({
-      id,
-      secretHash: await hashToken(secret),
-      at: now(),
-    })
+    const at = now()
+    const person = await stores.people.create({ id: guestPersonId(id), name: 'Guest', at })
+    if (!person.ok) return failed(c)
+    const created = await stores.guests.create({ id, secretHash: await hashToken(secret), at })
     return created.ok ? c.json({ id, secret }, 201) : failed(c)
   })
 
@@ -262,6 +259,11 @@ export function authentication(options: AuthOptions): {
           at,
         })
         if (!created.ok) return failed(c)
+      }
+      // The one person of a local Wica administers it (ADR 0040).
+      if (options.orgs) {
+        const named = await options.orgs.setInstanceAdmin(SOLE_PERSON, true)
+        if (!named.ok) return failed(c)
       }
       const cookie = await openSession(stores, c.req.raw, SOLE_PERSON, at)
       if (!cookie.ok) return failed(c)

@@ -24,6 +24,7 @@ import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { Room } from '../rooms/Room.tsx'
+import { AgentResources } from '../rooms/Grants.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Empty, Page, PageBody } from '../ui/kit.tsx'
@@ -96,7 +97,14 @@ function WithAgent(props: { readonly info: ConversationView }) {
       crab={info.id}
       roomId={info.id}
       receiver={{ id: info.id, name }}
-      under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
+      under={
+        tools ? (
+          <>
+            <RoomTray receiver={{ id: info.id, name }} />
+            <AgentResources receiver={{ id: info.id, name }} />
+          </>
+        ) : null
+      }
       about={
         parent ? (
           <>

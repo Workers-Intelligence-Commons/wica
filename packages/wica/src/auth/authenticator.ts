@@ -16,6 +16,12 @@ export const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
 /** Header of a guest's key: its identifier, a dot, its secret. */
 export const GUEST_HEADER = 'x-wica-guest'
 
+/**
+ * The person id of the guest of key `guestId`: a person created without an account (ADR 0040),
+ * whose conversations their account takes once they create it.
+ */
+export const guestPersonId = (guestId: string): string => `guest:${guestId}`
+
 export type Clock = () => Date
 
 /** The browser session of `request`, when its cookie names one that is open. */
@@ -103,11 +109,12 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
         const found = await person(personId, local ? 'local' : 'session', [ALL_RIGHTS], signedInAt)
         if (!found.ok || found.value !== null) return found
       }
+      // A guest is a person created without an account (ADR 0040), signed in by its guest key.
       const [id, secret] = (request.headers.get(GUEST_HEADER) ?? '').split('.')
       if (!id || !secret) return ok(null)
       const verified = await stores.guests.verify(id, await hashToken(secret))
       if (!verified.ok) return fail(verified.failure)
-      return ok(verified.value ? { kind: 'guest', guestId: id } : null)
+      return verified.value ? person(guestPersonId(id), 'guest', [ALL_RIGHTS]) : ok(null)
     },
   }
 }

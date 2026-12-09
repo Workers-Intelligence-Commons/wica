@@ -23,6 +23,17 @@ export const instanceAdmins = sqliteTable('instance_admins', {
   personId: text('person_id').primaryKey(),
 })
 
+/**
+ * The setup tokens of an instance without an administrator (ADR 0040), by the hash of their
+ * value: one unused at most, and each used once.
+ */
+export const setupTokens = sqliteTable('setup_tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
+  usedAt: integer('used_at', { mode: 'timestamp_ms' }),
+  usedBy: text('used_by'),
+})
+
 export const directoryGroups = sqliteTable('directory_groups', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),

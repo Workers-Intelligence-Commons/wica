@@ -1,12 +1,13 @@
-// Who may create an account on an instance (ADR 0036): the administrators' sign-up rule, the
-// invitations it keeps, and the first person of a fresh instance, who becomes its administrator.
+// Who may create an account on an instance (ADR 0036, 0040): the administrators' sign-up rule and
+// the invitations it keeps. A fresh instance, which has no administrator yet, lets anyone create an
+// account, so that someone can give the setup token; nobody becomes an administrator by signing up.
 
 import { describe, expect, test } from 'bun:test'
 import { accountsSignIn } from '../../src/auth/adapters/accounts/method.ts'
 import { oidcSignIn } from '../../src/auth/adapters/oauth-client/presets.ts'
 import { sqliteAccountsDatabase } from '../../src/auth/adapters/sqlite/accounts.ts'
 import { authUsers } from '../../src/auth/adapters/sqlite/schema.ts'
-import type { Identity, SignUpMode } from '../../src/auth/port.ts'
+import type { SignUpMode } from '../../src/auth/port.ts'
 import { fakeProvider, fetchFrom, type Who } from './fake-provider.ts'
 import { databases } from '../storage.ts'
 import { browserOf, type Site, testWica, WICA } from './harness.ts'
@@ -21,12 +22,12 @@ const signUpRequest = (email: string) =>
   })
 
 /** A fresh server with Wica's own accounts, no email, and the sign-up rule `mode`. */
-async function fresh(mode: SignUpMode, firstAdmins?: readonly Identity[]) {
+async function fresh(mode: SignUpMode) {
   const accounts = (await databases.sqlite()).db
   const t = await testWica(
     [accountsSignIn({ database: sqliteAccountsDatabase(accounts), secret, wicaUrl: WICA })],
     () => new Date(),
-    { mode, ...(firstAdmins ? { firstAdmins } : {}) },
+    { mode },
   )
   return { ...t, accounts }
 }
@@ -44,12 +45,14 @@ const isAdmin = async (t: Awaited<ReturnType<typeof fresh>>, personId: string | 
 }
 
 describe("Wica's own accounts", () => {
-  test('the first person of a fresh instance gets in and becomes its administrator; a stranger does not', async () => {
+  test('a fresh instance lets anyone in and makes nobody administrator; once it has one, a stranger is refused', async () => {
     const t = await fresh('invitation')
     const first = await signUp(t, 'founder@example.com')
     expect(first.answer.status).toBe(200)
     expect(first.person).not.toBeNull()
-    expect(await isAdmin(t, first.person)).toBe(true)
+    expect(await isAdmin(t, first.person)).toBe(false)
+    // The founder gives the setup token, or the server's command names them.
+    await t.orgs.setInstanceAdmin(first.person ?? '', true)
 
     const stranger = await signUp(t, 'stranger@example.com')
     expect(stranger.answer.status).toBe(403)
@@ -65,6 +68,7 @@ describe("Wica's own accounts", () => {
   test('an invited address gets in once, in any case, and does not become an administrator', async () => {
     const t = await fresh('invitation')
     const founder = await signUp(t, 'founder@example.com')
+    await t.orgs.setInstanceAdmin(founder.person ?? '', true)
     await t.stores.signUp.invite({
       email: 'Guest@Example.com',
       invitedBy: founder.person ?? '',
@@ -78,30 +82,18 @@ describe("Wica's own accounts", () => {
     expect(await t.stores.signUp.invited('guest@example.com')).toEqual({ ok: true, value: false })
   })
 
-  test('an open instance lets anyone in, and only its first person administers it', async () => {
+  test('an open instance lets anyone in, and nobody administers it by signing up', async () => {
     const t = await fresh('open')
     const founder = await signUp(t, 'founder@example.com')
     const anyone = await signUp(t, 'anyone@example.com')
     expect(anyone.answer.status).toBe(200)
-    expect(await isAdmin(t, founder.person)).toBe(true)
+    expect(await isAdmin(t, founder.person)).toBe(false)
     expect(await isAdmin(t, anyone.person)).toBe(false)
-  })
-
-  test('when the configuration names first admins, the first person is not let in nor made one', async () => {
-    const t = await fresh('invitation', [{ provider: 'github', subject: '12345' }])
-    const first = await signUp(t, 'first@example.com')
-    expect(first.answer.status).toBe(403)
-    expect(await t.wica.countPeople()).toBe(0)
-
-    const open = await fresh('open', [{ provider: 'github', subject: '12345' }])
-    const someone = await signUp(open, 'someone@example.com')
-    expect(someone.answer.status).toBe(200)
-    expect(await isAdmin(open, someone.person)).toBe(false)
   })
 })
 
 /** A server with an OIDC provider whose people come with a confirmed address. */
-async function providerWica(mode: SignUpMode, firstAdmins?: readonly Identity[]) {
+async function providerWica(mode: SignUpMode) {
   const provider = await fakeProvider({
     issuer: 'https://idp.test',
     clientId: 'client-1',
@@ -115,12 +107,10 @@ async function providerWica(mode: SignUpMode, firstAdmins?: readonly Identity[])
     clientSecret: 'secret',
     fetch: fetchFrom({ 'idp.test': provider }),
   })
-  const t = await testWica([method], () => new Date(), {
-    mode,
-    ...(firstAdmins ? { firstAdmins } : {}),
-  })
-  // Someone is already in, so that nobody here is the instance's first person.
+  const t = await testWica([method], () => new Date(), { mode })
+  // Someone is already in and administers the instance, so its sign-up rule applies.
   await t.stores.people.create({ id: 'earlier', name: 'Earlier', at: new Date() })
+  await t.orgs.setInstanceAdmin('earlier', true)
   const sites: Record<string, Site> = { 'idp.test': provider, 'wica.test': t.fetch }
   const signIn = async (who: Who) => {
     const browser = browserOf(sites)
@@ -154,11 +144,5 @@ describe('a first sign-in through a provider', () => {
     const { person } = await signIn('ada')
     expect(person).not.toBeNull()
     expect(await t.wica.countPeople()).toBe(2)
-  })
-
-  test('is let in for an identity the configuration names as a first admin', async () => {
-    const { signIn } = await providerWica('invitation', [{ provider: 'corp', subject: 'sub-bob' }])
-    expect((await signIn('bob')).person).not.toBeNull()
-    expect((await signIn('ada')).person).toBeNull()
   })
 })

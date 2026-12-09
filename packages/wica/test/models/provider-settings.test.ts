@@ -18,7 +18,7 @@ import { databases } from '../storage.ts'
 const pick = (id: string) => builtinProviders().find((p) => p.id === id) as Provider
 const azure = pick('azure')
 const azureModel = `azure/${azure.getModels()[0]?.id}`
-const ada = { kind: 'person', id: 'ada' } as const
+const ada = { kind: 'person', personId: 'ada' } as const
 
 async function setUp(modelFetch?: typeof fetch) {
   const { db, close } = await databases.sqlite()

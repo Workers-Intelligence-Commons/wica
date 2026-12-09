@@ -8,6 +8,7 @@ import { sqliteConnectorStore } from '../connectors/adapters/sqlite/store.ts'
 import { sqliteModelAccessStore } from '../models/adapters/sqlite/store.ts'
 import { sqliteSkillStore } from '../skills/adapters/sqlite/store.ts'
 import { type AuthorizationSettings, wicaAuthorization } from './authorization.ts'
+import { sqliteRuleStore } from '../authz/adapters/sqlite/store.ts'
 import { sqliteOrgStore } from '../orgs/adapters/sqlite/store.ts'
 import { sqliteQuotaStore } from '../quotas/adapters/sqlite/store.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
@@ -25,7 +26,7 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
     auth,
     orgs,
     authorization: wicaAuthorization(orgs, auth.people, settings),
-    firstAdmins: settings.firstAdmins ?? [],
+    rules: sqliteRuleStore(db),
     quotas: sqliteQuotaStore(db),
     consent: sqliteConsentStore(db),
     secrets: sqliteSecretStore(db),

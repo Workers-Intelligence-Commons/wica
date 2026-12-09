@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { postgresOrgStore } from '../../src/orgs/adapters/postgres/store.ts'
 import { accountsSignIn } from '../../src/auth/adapters/accounts/method.ts'
 import { postgresAccountsDatabase } from '../../src/auth/adapters/postgres/accounts.ts'
 import { postgresAuthStores } from '../../src/auth/adapters/postgres/store.ts'
@@ -80,6 +81,8 @@ describe('accounts', () => {
     const stores = postgresAuthStores(db)
     const { routes } = authentication({
       stores,
+      // A fresh instance without an administrator lets its first person create an account.
+      orgs: postgresOrgStore(db),
       mode: { kind: 'sign-in', methods: [method] },
       now: () => new Date(),
     })

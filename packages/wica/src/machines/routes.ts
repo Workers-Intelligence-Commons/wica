@@ -9,7 +9,7 @@ import { interfacePages } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { UpgradeWebSocket } from 'hono/ws'
-import { checkPlacement, type Viewer, type Visibility } from '../orgs/port.ts'
+import { checkPlacement, type Placement, type Viewer, type Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import { pairings } from './pairing.ts'
 import type {
@@ -84,6 +84,17 @@ export type MachinesRoutesOptions = {
   readonly viewer?: (
     personId: string,
   ) => Promise<Result<Viewer, { readonly _tag: string; readonly cause?: unknown }>>
+  /**
+   * Whether the request may place the machine so, as the one rule of placement decides (ADR
+   * 0040): sharing it with an organization takes an admin of it, with the instance an
+   * administrator of the instance. `null` when the rights could not be read; absent, the
+   * placement holds when it holds together.
+   */
+  readonly mayPlace?: (
+    c: Context,
+    machineId: string,
+    placement: Placement,
+  ) => Promise<boolean | null>
 }
 
 /** A visibility of a request's body, or `null`. */
@@ -301,14 +312,24 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono {
           value: { personId: owner, instanceAdmin: false, organizations: new Map() },
         } as const)
     if (!viewer.ok) return refuse(c, 'StorageUnavailable')
-    const placed = checkPlacement(viewer.value, {
-      owner: { kind: 'person', personId: owner },
-      visibility,
-    })
+    const placement: Placement = { owner: { kind: 'person', personId: owner }, visibility }
+    const placed = checkPlacement(viewer.value, placement)
     if (!placed.ok)
       return placed.failure._tag === 'NotAMember'
         ? refuse(c, 'NotAMember')
         : refuse(c, 'InvalidRequest', placed.failure._tag)
+    if (options.mayPlace) {
+      const may = await options.mayPlace(c, c.req.param('id'), placement)
+      if (may === null) return refuse(c, 'StorageUnavailable')
+      if (!may)
+        return refuse(
+          c,
+          'Forbidden',
+          visibility.level === 'instance'
+            ? 'Only an administrator of this Wica shares with everyone on it.'
+            : 'Only an admin of the organization shares with all its members.',
+        )
+    }
     const set = await store.setMachineVisibility(owner, c.req.param('id'), visibility)
     if (!set.ok) return missing(c, set.failure)
     return c.json({ id: set.value.id, visibility: set.value.visibility })

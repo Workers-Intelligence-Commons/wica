@@ -13,7 +13,7 @@ import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { databases } from '../storage.ts'
 
 const deepseek = builtinProviders().find((p) => p.id === 'deepseek') as Provider
-const ada = { kind: 'person', id: 'ada' } as const
+const ada = { kind: 'person', personId: 'ada' } as const
 
 /** A chat completion of one word, streamed as OpenAI's API streams it. */
 const completion = () =>

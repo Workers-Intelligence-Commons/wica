@@ -2,6 +2,7 @@
 // place, in a new journal that lists the tools again; nothing Wica does alone changes what the
 // model already received.
 
+import { EVERY_GRANT } from '../../src/authz/port.ts'
 import { describe, expect, test } from 'bun:test'
 import {
   type Item,
@@ -116,7 +117,8 @@ describe('editing an earlier message', () => {
         stopped: false,
         webhookToken: null,
         rewrites: 0,
-        connectors: [],
+        grants: { ...EVERY_GRANT, connector: [] },
+        rules: [],
         toolsChanged: false,
         createdAt: fx.clock.now,
         deletedAt: null,
@@ -291,7 +293,7 @@ describe("an agent's Connectors", () => {
       ],
     })
     const agent = value(await fx.agents.create('ada', { name: 'Planner', connectors: ['c1'] }))
-    expect(agent.connectors).toEqual(['c1'])
+    expect(agent.grants.connector).toEqual(['c1'])
     value(await fx.agents.send('ada', agent.id, say('one')))
     await fx.settle()
     expect(toolsOf(fx.model.requests.at(-1))).toContain('calendar')
@@ -301,9 +303,12 @@ describe("an agent's Connectors", () => {
     await fx.settle()
     expect(toolsOf(fx.model.requests.at(-1))).not.toContain('notion')
     // The same list changes nothing; another one rewrites at the person's next message.
-    expect(value(await fx.agents.setConnectors('ada', agent.id, ['c1'])).toolsChanged).toBe(false)
-    const changed = value(await fx.agents.setConnectors('ada', agent.id, ['c1', 'c2']))
-    expect(changed).toMatchObject({ connectors: ['c1', 'c2'], toolsChanged: true, rewrites: 0 })
+    expect(
+      value(await fx.agents.setGrants('ada', agent.id, { connector: ['c1'] })).toolsChanged,
+    ).toBe(false)
+    const changed = value(await fx.agents.setGrants('ada', agent.id, { connector: ['c1', 'c2'] }))
+    expect(changed).toMatchObject({ toolsChanged: true, rewrites: 0 })
+    expect(changed.grants.connector).toEqual(['c1', 'c2'])
     value(await fx.agents.send('ada', agent.id, say('three')))
     await fx.settle()
     expect(toolsOf(fx.model.requests.at(-1))).toContain('notion')
@@ -325,16 +330,15 @@ describe("an agent's Connectors", () => {
   test('change no journal of an agent whose tools are listed at each call', async () => {
     const fx = await agentsFixture({ script: () => reply('ok') })
     const agent = value(await fx.agents.create('ada', { name: 'Open', toolMode: 'open' }))
-    expect(value(await fx.agents.setConnectors('ada', agent.id, ['c1']))).toMatchObject({
-      connectors: ['c1'],
-      toolsChanged: false,
-    })
+    const set = value(await fx.agents.setGrants('ada', agent.id, { connector: ['c1'] }))
+    expect(set.toolsChanged).toBe(false)
+    expect(set.grants.connector).toEqual(['c1'])
     const conversation = value(await fx.agents.startConversation('ada', 'Hi'))
-    expect(await fx.agents.setConnectors('ada', conversation.id, ['c1'])).toEqual({
+    expect(await fx.agents.setGrants('ada', conversation.id, { connector: ['c1'] })).toEqual({
       ok: false,
       failure: { _tag: 'NotAnAgent', conversationId: conversation.id },
     })
-    expect(conversation.connectors).toBeNull()
+    expect(conversation.grants).toEqual(EVERY_GRANT)
     await fx.close()
   })
 })

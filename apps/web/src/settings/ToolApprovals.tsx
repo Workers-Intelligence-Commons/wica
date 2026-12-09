@@ -1,7 +1,8 @@
-// The person's rules for tools: the first rule that matches a tool answers for them, and a tool
-// no rule matches waits for them in the conversation.
+// The rules for tools of each level (ADR 0040): this Wica's, an organization's, the person's and a
+// Wicamarade's. At each level the first rule that matches a tool answers; a level can only be
+// stricter than the levels above it, and a tool no rule matches waits for the person.
 
-import type { PermissionRule } from '@workers-intelligence-commons/wica-client'
+import type { PermissionRule, WicaClient } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
@@ -32,24 +33,94 @@ const ANSWERS: Record<Answer, string> = {
 const toolText = (rule: PermissionRule) =>
   rule.tool === undefined ? '*' : [rule.tool].flat().join(', ')
 
+/** Where a list of rules lives: how to read it and how to replace it. */
+export type RulesLevel = {
+  readonly read: (client: WicaClient) => ReturnType<WicaClient['permissionRules']>
+  readonly write: (
+    client: WicaClient,
+    rules: readonly PermissionRule[],
+  ) => ReturnType<WicaClient['setPermissionRules']>
+  /** A key that changes when the level does, such as an organization's id. */
+  readonly key?: string
+}
+
+const PERSON: RulesLevel = {
+  read: (client) => client.permissionRules(),
+  write: (client, rules) => client.setPermissionRules(rules),
+}
+
+/** The person's own rules. */
 export function ToolApprovals() {
+  return (
+    <RulesEditor
+      level={PERSON}
+      description="Before a Wicamarade uses a tool that can change something, Wica asks you. A rule answers in your place."
+    />
+  )
+}
+
+/** This Wica's rules, which its administrators set for everyone. */
+export function InstanceToolApprovals() {
+  return (
+    <RulesEditor
+      level={{
+        read: (client) => client.instancePermissionRules(),
+        write: (client, rules) => client.setInstancePermissionRules(rules),
+      }}
+      description="Rules for every tool call on this Wica. They come before the rules of organizations, people and Wicamarades, which can only be stricter."
+    />
+  )
+}
+
+/** An organization's rules, which its admins set for the work done for it. */
+export function OrganizationToolApprovals(props: { readonly organizationId: string }) {
+  const { organizationId } = props
+  return (
+    <RulesEditor
+      level={{
+        read: (client) => client.organizationPermissionRules(organizationId),
+        write: (client, rules) => client.setOrganizationPermissionRules(organizationId, rules),
+        key: organizationId,
+      }}
+      description="Rules for the tool calls of conversations that work for this organization. They come after this Wica's rules and before each member's, which can only be stricter."
+    />
+  )
+}
+
+/** A Wicamarade's own rules, after its person's. */
+export function AgentToolApprovals(props: { readonly agentId: string }) {
+  const { agentId } = props
+  return (
+    <RulesEditor
+      level={{
+        read: (client) => client.agentPermissionRules(agentId),
+        write: (client, rules) => client.setAgentPermissionRules(agentId, rules),
+        key: agentId,
+      }}
+      description="Rules for this Wicamarade alone. They come after yours, and can only be stricter."
+    />
+  )
+}
+
+/** The rules of one level, which the person orders, adds and removes. */
+export function RulesEditor(props: { readonly level: RulesLevel; readonly description: string }) {
+  const { level } = props
   const client = useWicaClient()
-  const rules = useResource((c) => c.permissionRules())
+  const rules = useResource((c) => level.read(c), level.key)
   const changes = useChanges(rules.reload)
-  const save = (next: readonly PermissionRule[]) =>
-    changes.run(() => client.setPermissionRules(next))
+  const save = (next: readonly PermissionRule[]) => changes.run(() => level.write(client, next))
   const remove = useConfirm(
     (target: { rules: readonly PermissionRule[]; index: number }) =>
-      client.setPermissionRules(target.rules.filter((_, i) => i !== target.index)),
+      level.write(
+        client,
+        target.rules.filter((_, i) => i !== target.index),
+      ),
     rules.reload,
   )
   return (
     <Stack>
-      <Description>
-        Before a Wicamarade uses a tool that can change something, Wica asks you. A rule answers in
-        your place.
-      </Description>
-      <Loaded resource={rules} label="Loading your tool approvals">
+      <Description>{props.description}</Description>
+      <Loaded resource={rules} label="Loading the tool approvals">
         {({ rules: list }) => {
           const move = (index: number, by: -1 | 1) => {
             const next = [...list]

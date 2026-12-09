@@ -1,8 +1,5 @@
 import {
   type AdminAccountView,
-  API_ERROR_STATUS,
-  type ApiError,
-  type ApiErrorTag,
   type CandidateView,
   fixedFirstSegments,
   type MemberView,
@@ -10,10 +7,24 @@ import {
   type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
-import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import { type Person, type Principal, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
-import { type Action, asPerson, type Resource } from '../authz/port.ts'
-import { type Member, type Organization, type OrgFailure, ROLES, type Role } from '../orgs/port.ts'
+import { type Person, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
+import {
+  authenticated,
+  type AuthorizedEnv,
+  gate,
+  isGuest,
+  refuse,
+  type Resource,
+} from '../authz/port.ts'
+import {
+  type Member,
+  type Organization,
+  type OrgFailure,
+  ROLES,
+  type Role,
+  ownerKey,
+  setupTokenHash,
+} from '../orgs/port.ts'
 import {
   type Cap,
   parseCap,
@@ -24,13 +35,7 @@ import {
 import { ok, type Result } from '../result.ts'
 import type { AdminOptions } from './port.ts'
 
-type Env = { Variables: { principal: Principal } }
-
-const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
-  c.json(
-    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
-    API_ERROR_STATUS[error] as ContentfulStatusCode,
-  )
+type Env = AuthorizedEnv
 
 const body = (c: Context): Promise<unknown> => c.req.json().catch(() => undefined)
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -83,6 +88,8 @@ const failed = (c: Context, failure: OrgFailure) => {
       return refuse(c, 'OrganizationExists')
     case 'LastOwner':
       return refuse(c, 'LastOwner', 'Make someone else an owner first.')
+    case 'LastAdministrator':
+      return refuse(c, 'LastAdministrator', 'Make someone else an administrator first.')
     case 'StorageUnavailable':
       return refuse(c, 'StorageUnavailable')
   }
@@ -97,29 +104,28 @@ const done = (c: Context, result: Result<unknown, OrgFailure>) =>
  * and owners manage its members, and only its owners make or remove owners.
  */
 export function adminRoutes(options: AdminOptions): Hono<Env> {
-  const { authenticator, authorization, orgs, quotas, now, people, sessions, passwords, signUp } =
-    options
+  const { authenticator, authorization, orgs, quotas, now, sessions, passwords, signUp } = options
+  /**
+   * The accounts: a guest is a person without an account yet (ADR 0040), so the lists of the
+   * administration leave guests out.
+   */
+  const people = {
+    ...options.people,
+    list: async () => {
+      const listed = await options.people.list()
+      return listed.ok
+        ? ({ ok: true, value: listed.value.filter((person) => !isGuest(person.id)) } as const)
+        : listed
+    },
+  }
   /** Every account, by id, for the names of members and limits. */
   const everyone = async (): Promise<ReadonlyMap<string, Person> | null> => {
     const listed = await people.list()
     return listed.ok ? new Map(listed.value.map((person) => [person.id, person])) : null
   }
   const app = new Hono<Env>()
-
-  app.use(async (c, next) => {
-    const found = await authenticator.authenticate(c.req.raw)
-    if (!found.ok) return refuse(c, 'StorageUnavailable')
-    if (found.value === null) return refuse(c, 'Unauthenticated')
-    c.set('principal', found.value)
-    await next()
-  })
-
-  /** `null` when the principal may do `action` on `resource`, or the refusal to send. */
-  const deny = async (c: Context<Env>, action: Action, resource: Resource) => {
-    const answer = await authorization.may(c.var.principal, action, resource)
-    if (!answer.ok) return refuse(c, 'StorageUnavailable')
-    return answer.value ? null : refuse(c, 'Forbidden')
-  }
+  app.use(authenticated(authenticator))
+  const { deny, denyOwn } = gate(authorization, orgs)
   /** Sets the cap at `path`, answering with the quotas' refusal of an invalid one. */
   const setCap = async (c: Context, path: QuotaPath) => {
     const cap = readCapBody(await body(c))
@@ -154,9 +160,7 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
       return refuse(c, 'InvalidRequest')
     // An organization starts with an owner, by default the admin who created it.
     const { principal } = c.var
-    const owner =
-      (given.owner as string | undefined) ??
-      (principal.kind === 'guest' ? null : principal.personId)
+    const owner: string | null = (given.owner as string | undefined) ?? principal.personId
     let created = await orgs.createOrganization({ id: given.id, name, createdAt: now() })
     if (!created.ok && created.failure._tag === 'OrganizationExists' && owner !== null) {
       // The same request sent again after its owner could not be written finishes it: an
@@ -352,7 +356,7 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     })
   })
 
-  // The instance's admins named through the API; the setting's first admins stay admins.
+  // The instance's administrators, which the storage alone holds (ADR 0040).
   app.get('/instance/admins', async (c) => {
     const refused = await deny(c, 'instance.administer', INSTANCE)
     if (refused) return refused
@@ -362,32 +366,77 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
   app.put('/instance/admins/:person', async (c) => {
     const refused = await deny(c, 'instance.administer', INSTANCE)
     if (refused) return refused
-    return done(c, await orgs.setInstanceAdmin(c.req.param('person'), true))
+    const person = c.req.param('person')
+    if (isGuest(person)) return refuse(c, 'InvalidRequest', 'A guest has no account yet.')
+    return done(c, await orgs.setInstanceAdmin(person, true))
   })
+  // The store refuses, at once, to take away the last administrator: `LastAdministrator`.
   app.delete('/instance/admins/:person', async (c) => {
     const refused = await deny(c, 'instance.administer', INSTANCE)
     if (refused) return refused
-    const person = c.req.param('person')
-    // This Wica keeps one administrator at least, named here or in the configuration.
-    const listed = await people.list()
-    if (!listed.ok) return refuse(c, 'StorageUnavailable')
-    let others = false
-    for (const other of listed.value) {
-      if (other.id === person) continue
-      const administers = await authorization.may(
-        asPerson(other.id),
-        'instance.administer',
-        INSTANCE,
-      )
-      if (!administers.ok) return refuse(c, 'StorageUnavailable')
-      if (administers.value) {
-        others = true
-        break
-      }
-    }
-    if (!others) return refuse(c, 'LastAdministrator')
-    return done(c, await orgs.setInstanceAdmin(person, false))
+    return done(c, await orgs.setInstanceAdmin(c.req.param('person'), false))
   })
+
+  // The setup token, which the server printed in its log while the instance had no administrator,
+  // makes the signed-in person its first administrator, once (ADR 0040).
+  app.post('/setup', async (c) => {
+    const refused = await denyOwn(c, 'settings.manage')
+    if (refused) return refused
+    if (c.var.principal.kind !== 'person' || isGuest(c.var.person))
+      return refuse(c, 'Forbidden', 'Create your account first.')
+    const given = await body(c)
+    const token = isRecord(given) && typeof given.token === 'string' ? given.token.trim() : ''
+    if (token === '' || token.length > 200) return refuse(c, 'InvalidRequest')
+    const used = await orgs.useSetupToken(await setupTokenHash(token), c.var.person, now())
+    if (!used.ok) return failed(c, used.failure)
+    return used.value
+      ? c.body(null, 204)
+      : refuse(c, 'InvalidSetupToken', 'This setup token is not valid, or it was used already.')
+  })
+
+  // The rules on tool calls of the instance and of each organization (ADR 0040): each level is set
+  // by whoever administers it, and can only make the levels below stricter.
+  const levelRules = (
+    path: string,
+    level: (c: Context<Env>) => { readonly level: string; readonly resource: Resource },
+    see: 'instance.administer' | 'organization.see',
+    set: 'instance.administer' | 'organization.administer',
+  ) => {
+    app.get(path, async (c) => {
+      const at = level(c)
+      const refused = await deny(c, see, at.resource)
+      if (refused) return refused
+      const found = await options.rules.rules(at.level)
+      return found.ok ? c.json({ rules: found.value }) : refuse(c, 'StorageUnavailable')
+    })
+    app.put(path, async (c) => {
+      const at = level(c)
+      const refused = await deny(c, set, at.resource)
+      if (refused) return refused
+      const rules = options.readRules(await body(c))
+      if (rules === null) return refuse(c, 'InvalidRequest')
+      const saved = await options.rules.setRules(at.level, rules, now())
+      return saved.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
+    })
+  }
+  levelRules(
+    '/instance/permissions',
+    () => ({ level: ownerKey({ kind: 'instance' }), resource: INSTANCE }),
+    'instance.administer',
+    'instance.administer',
+  )
+  levelRules(
+    '/organizations/:org/permissions',
+    (c) => {
+      const id = c.req.param('org') ?? ''
+      return {
+        level: ownerKey({ kind: 'organization', organizationId: id }),
+        resource: organization(id),
+      }
+    },
+    'organization.see',
+    'organization.administer',
+  )
 
   // Who may create an account, and the invited addresses (ADR 0036).
   app.get('/sign-up', async (c) => {
@@ -443,18 +492,17 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     const listed = await people.list()
     if (!listed.ok) return refuse(c, 'StorageUnavailable')
     const accounts: AdminAccountView[] = []
+    const admins = await orgs.instanceAdmins()
+    if (!admins.ok) return failed(c, admins.failure)
     for (const person of listed.value) {
-      const [administrator, identities] = await Promise.all([
-        authorization.may(asPerson(person.id), 'instance.administer', INSTANCE),
-        people.identities(person.id),
-      ])
-      if (!administrator.ok || !identities.ok) return refuse(c, 'StorageUnavailable')
+      const identities = await people.identities(person.id)
+      if (!identities.ok) return refuse(c, 'StorageUnavailable')
       accounts.push({
         id: person.id,
         name: person.name,
         createdAt: person.createdAt.toISOString(),
         deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
-        administrator: administrator.value,
+        administrator: admins.value.includes(person.id),
         signIn: [...new Set(identities.value.map((identity) => identity.provider))],
         passwordReset:
           passwords !== undefined &&
@@ -462,6 +510,22 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
       })
     }
     return c.json({ accounts })
+  })
+  // An administrator deletes an account and everything it holds (ADR 0027), and sees none of it.
+  app.delete('/accounts/:person', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    if (!options.erasure) return refuse(c, 'NotOffered')
+    const erased = await options.erasure.eraseAccount(c.req.param('person'))
+    if (erased.ok) return c.body(null, 204)
+    switch (erased.failure._tag) {
+      case 'LastOwner':
+        return refuse(c, 'LastOwner', 'This account is the only owner of an organization.')
+      case 'LastAdministrator':
+        return refuse(c, 'LastAdministrator', 'This account is the only administrator.')
+      default:
+        return refuse(c, 'StorageUnavailable')
+    }
   })
   // An instance that sends no email has no link to choose a new password: an admin sets one.
   app.post('/accounts/:person/password', async (c) => {

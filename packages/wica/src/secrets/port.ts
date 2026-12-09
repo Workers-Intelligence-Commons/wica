@@ -1,11 +1,9 @@
-import type { Resource } from '../authz/port.ts'
+import { placed, type Resource } from '../authz/port.ts'
+import { type Owner, ownVisibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
 /** Who a secret belongs to ([ADR 0004](../../../../docs/adr/0004-ownership-and-visibility.md)). */
-export type Owner =
-  | { readonly kind: 'instance' }
-  | { readonly kind: 'organization'; readonly id: string }
-  | { readonly kind: 'person'; readonly id: string }
+export type { Owner }
 
 /** A secret is named within its owner, for example `model:anthropic` or `connector:<id>`. */
 export type SecretRef = { readonly owner: Owner; readonly name: string }
@@ -14,22 +12,8 @@ export type SecretRef = { readonly owner: Owner; readonly name: string }
  * A secret as the authorization sees it: a person's is theirs alone, an organization's is its
  * members' (ADR 0013), the instance's is everyone's to use.
  */
-export function secretResource(ref: SecretRef): Resource {
-  const { owner } = ref
-  const placement =
-    owner.kind === 'person'
-      ? ({
-          owner: { kind: 'person', personId: owner.id },
-          visibility: { level: 'private' },
-        } as const)
-      : owner.kind === 'organization'
-        ? ({
-            owner: { kind: 'organization', organizationId: owner.id },
-            visibility: { level: 'organization', organizationId: owner.id },
-          } as const)
-        : ({ owner: { kind: 'instance' }, visibility: { level: 'instance' } } as const)
-  return { kind: 'secret', id: ref.name, placement }
-}
+export const secretResource = (ref: SecretRef): Resource =>
+  placed('secret', ref.name, { owner: ref.owner, visibility: ownVisibility(ref.owner) })
 
 export type KeyMaterial = {
   readonly kind: 'key'

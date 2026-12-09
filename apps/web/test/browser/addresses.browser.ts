@@ -151,6 +151,25 @@ for (const shape of shapes)
       }
     })
 
+    test('the rules of each level and what a Wicamarade may use show under the base path (ADR 0040)', async () => {
+      // The one person of a local Wica administers it, so they set the rules of this Wica too.
+      for (const [path, says] of [
+        ['/settings/tool-approvals', 'A rule answers in your place.'],
+        ['/settings/wica/tool-approvals', 'Rules for every tool call on this Wica.'],
+      ] as const) {
+        await page.goto(at(path))
+        await page.getByText(says).waitFor()
+        expect(new URL(page.url()).pathname).toBe(`${shape.base}${path}`)
+      }
+      await page.goto(at(`/${OWNER}/${ids.Papers}`))
+      const name = (await api(page, 'GET', `/api/agents/${ids.Papers}`)).body.name as string
+      await page.getByRole('button', { name: `Give ${name} a tool` }).click()
+      await page.getByRole('region', { name: 'What it may use' }).waitFor()
+      await page.getByRole('button', { name: `Rules of ${name}` }).click()
+      await page.getByText(`Rules for this Wicamarade alone.`).waitFor()
+      expect(new URL(page.url()).pathname).toBe(`${shape.base}/${OWNER}/${ids.Papers}`)
+    })
+
     test('the tab follows a rename, and counts what waits', async () => {
       await page.goto(at(`/${OWNER}/${ids.Papers}`))
       await titled(page, 'Papers · Wica')

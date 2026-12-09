@@ -2,7 +2,7 @@ import { count } from 'drizzle-orm'
 import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 import { people } from '../../src/auth/adapters/sqlite/schema.ts'
 import type { Browser, WicaRoutes } from '../../src/auth/conformance.ts'
-import type { AuthStores, Identity, SignInMethod, SignUpMode } from '../../src/auth/port.ts'
+import type { AuthStores, SignInMethod, SignUpMode } from '../../src/auth/port.ts'
 import { type AuthMode, authentication } from '../../src/auth/routes.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
 import { sqliteOrgStore } from '../../src/orgs/adapters/sqlite/store.ts'
@@ -80,7 +80,6 @@ export async function testWica(
   now: () => Date = () => new Date(),
   signUp: {
     mode?: SignUpMode
-    firstAdmins?: readonly Identity[]
     /** The interface's public address, when it is not at Wica's root (ADR 0041). */
     interfaceAddress?: string
   } = {},
@@ -95,7 +94,6 @@ export async function testWica(
     orgs,
     mode: resolved,
     now,
-    ...(signUp.firstAdmins ? { firstAdmins: signUp.firstAdmins } : {}),
     ...(signUp.interfaceAddress ? { interfaceAddress: signUp.interfaceAddress } : {}),
   })
   const fetch: Site = (request) => routes.fetch(request)

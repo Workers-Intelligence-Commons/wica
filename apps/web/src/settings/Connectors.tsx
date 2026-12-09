@@ -822,7 +822,7 @@ function ServiceClient(props: {
         ) : null}
       </Row>
       <Aside>Return address: {service.redirectUrl}</Aside>
-      <OutLink href={service.registration} newTab>
+      <OutLink href={service.registration} newTab button="quiet">
         Register this Wica with {service.name}
       </OutLink>
       <TextInput label="Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} />

@@ -59,3 +59,16 @@ export function giftWords(
 /** Whether a tool can work, and so be given: one of its accounts at least is signed in. */
 export const usable = (connector: { readonly accounts: readonly { readonly status: string }[] }) =>
   connector.accounts.some((a) => a.status === 'ready')
+
+/**
+ * The list a press on `id` leaves: `null` means every resource of the kind, so taking one back
+ * lists all the others.
+ */
+export function toggled(
+  granted: readonly string[] | null,
+  all: readonly { readonly id: string }[],
+  id: string,
+): readonly string[] {
+  const now = granted ?? all.map((r) => r.id)
+  return now.includes(id) ? now.filter((x) => x !== id) : [...now, id]
+}

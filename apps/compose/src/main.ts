@@ -1,8 +1,16 @@
 // The process of Wica on Compose: migrates Postgres, serves Wica behind the reverse proxy,
-// fires the agents' timers, and forgets the guests idle for 30 days.
+// fires the agents' timers, and forgets the guests idle for 30 days. While Wica has no
+// administrator, it prints a setup token in its log (ADR 0040). Run as
+// `node main.js admin grant <email or account id>`, it makes that account an administrator
+// instead, and stops.
 
 import { serve } from '@hono/node-server'
 import { repeatForever, tickForever } from '@workers-intelligence-commons/wica'
+import {
+  announceSetupToken,
+  grantAdministrator,
+} from '@workers-intelligence-commons/wica/platform/administrators'
+import { postgresPorts } from '@workers-intelligence-commons/wica/platform/postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
@@ -14,6 +22,18 @@ const config = readConfig(process.env)
 const sql = postgres(config.databaseUrl)
 const db = drizzle(sql)
 await migrate(db, { migrationsFolder: config.migrations })
+const [command, action, who] = process.argv.slice(2)
+if (command !== undefined) {
+  const { auth, orgs } = postgresPorts(db)
+  const granted =
+    command === 'admin' && action === 'grant' && who
+      ? await grantAdministrator({ people: auth.people, orgs }, who)
+      : { ok: false, line: 'Usage: node main.js admin grant <email or account id>' }
+  console.log(granted.line)
+  await sql.end()
+  process.exit(granted.ok ? 0 : 1)
+}
+await announceSetupToken(postgresPorts(db).orgs, new Date(), (line) => console.log(line))
 const wica = await composeWica(config, db, postgresJsNotifications(sql))
 const server = serve({
   fetch: wica.app.fetch,

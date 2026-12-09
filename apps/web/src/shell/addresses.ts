@@ -32,7 +32,7 @@ export function useAddressBook(route: Route, self: string | null, organizationId
   const own = route.page === 'agent' || route.page === 'conversation' ? pathOf(route) : null
   useEffect(() => {
     if (own === null || pathPart(own) === pathPart(location.pathname)) return
-    // The query and the fragment stay, such as a guest chat's key.
+    // The query and the fragment stay, such as a guest key handed in a link.
     goTo(`${own.split('?')[0]}${location.search}${location.hash}`, { replace: true })
   }, [own])
 }

@@ -6,6 +6,7 @@ import {
   DRAG_FROM,
   drags,
   GIFT_NAME,
+  toggled,
   GIFT_TO,
   giftTargetOf,
   giftWords,
@@ -70,4 +71,12 @@ describe('the toast', () => {
     for (const change of ['given', 'taken', 'had', 'lacked'] as const)
       expect(giftWords(change, 'Papers', 'notion').match(/\.\s|\.$/gu)).toHaveLength(1)
   })
+})
+
+test('a press on a machine, a skill or a model takes back one of all, or gives one more (ADR 0040)', () => {
+  const all = [{ id: 'a' }, { id: 'b' }]
+  // Nothing chosen means everything of the kind, so taking one back keeps the others.
+  expect(toggled(null, all, 'a')).toEqual(['b'])
+  expect(toggled(['b'], all, 'a')).toEqual(['b', 'a'])
+  expect(toggled(['a', 'b'], all, 'b')).toEqual(['a'])
 })

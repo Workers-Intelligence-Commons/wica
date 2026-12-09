@@ -1,26 +1,38 @@
-// A visitor without an account (ADR 0016, 0029). Their key and their answer to the consent stay in
-// this browser's storage. The key exists only once they agree to the fingerprint, and every
-// request of theirs carries it with the fingerprint, which counts their messages each day. Signing
-// in moves their conversations to the account. The guest chat of another site hands its key over
-// in the address (`#guest=`), since this page cannot read that site's storage. Anyone can send
-// such a link, and whoever made it can read what is written with its key, so a handed key becomes
-// the visitor's only once they agree, never brings their consent with it, and is marked: signing
-// in asks before moving its conversations. A visitor who had a key of their own already keeps it
-// aside, and signing in moves its conversations too.
+// A visitor without an account: a person Wica created without an account yet (ADR 0016, 0040).
+// Their key and their answer to the consent stay in this browser's storage. The key exists only
+// once they agree to the fingerprint, and every request of theirs carries it with the fingerprint,
+// which counts their messages each day. Signing in moves their conversations to the account.
 
 import {
   createWicaClient,
+  GUEST_FINGERPRINT_HEADER,
+  GUEST_HEADER,
   type GuestKeyView,
   type WicaClient,
 } from '@workers-intelligence-commons/wica-client'
-import { browserFingerprint, guestClient } from '@workers-intelligence-commons/wica-guest-chat'
 import { createContext, useContext } from 'react'
 
 const KEY = 'wica-guest'
-const EARLIER = 'wica-guest-earlier'
 const CONSENT = 'wica-guest-consent'
-/** The id of the key the visitor took from a link, whose conversations move only once asked. */
+/**
+ * What a browser kept when a guest chat on another site still handed keys over (ADR 0029, which
+ * ADR 0040 replaces): the keys put aside, and the id of a key taken from a link.
+ */
+const EARLIER = 'wica-guest-earlier'
 const HANDED = 'wica-guest-handed'
+
+/** What the visitor accepts before talking to Wica without an account. */
+export const GUEST_CONSENT = {
+  title: 'Counting your messages',
+  text:
+    'To let you try Wica without an account, this page computes a fingerprint of your browser ' +
+    '(its screen, language, time zone and graphics), and Wica adds your network address, to count ' +
+    'your messages each day. Wica keeps only a code that cannot be turned back into these ' +
+    'details, and uses it for nothing else.',
+} as const
+
+/** How often a guest's page reads its conversations, since a guest's key cannot open a socket. */
+const GUEST_POLL_MS = 1500
 
 function read<T>(name: string): T | null {
   try {
@@ -33,19 +45,9 @@ function read<T>(name: string): T | null {
 
 export const guestKey = (): GuestKeyView | null => read<GuestKeyView>(KEY)
 
-/** The keys this browser held before a guest chat handed over another one. */
-export const earlierGuestKeys = (): GuestKeyView[] => read<GuestKeyView[]>(EARLIER) ?? []
-
 export function forgetGuestKey() {
   localStorage.removeItem(KEY)
   localStorage.removeItem(HANDED)
-}
-
-/** Forgets one of the earlier keys, once its conversations moved. */
-export function forgetEarlierKey(key: GuestKeyView) {
-  const left = earlierGuestKeys().filter((k) => k.id !== key.id)
-  if (left.length === 0) localStorage.removeItem(EARLIER)
-  else localStorage.setItem(EARLIER, JSON.stringify(left))
 }
 
 /** The visitor's answer: `true` agreed, `false` declined, `null` not asked yet. */
@@ -54,6 +56,74 @@ export const guestConsent = (): boolean | null =>
 
 export function answerGuestConsent(granted: boolean) {
   localStorage.setItem(CONSENT, JSON.stringify({ granted, at: new Date().toISOString() }))
+}
+
+/**
+ * The keys whose conversations move to the person's account when they sign in: their own key, and
+ * those an older guest chat put aside. A key that came from a link stays out, since whoever sent
+ * the link holds it too; it is forgotten here, and Wica forgets its conversations after 30 days.
+ */
+export function keysAtSignIn(): readonly GuestKeyView[] {
+  const own = guestKey()
+  const fromLink = own !== null && read<string>(HANDED) === own.id
+  if (fromLink) forgetGuestKey()
+  const earlier = read<GuestKeyView[]>(EARLIER) ?? []
+  localStorage.removeItem(EARLIER)
+  return [...(own === null || fromLink ? [] : [own]), ...earlier]
+}
+
+let fingerprint: Promise<string> | null = null
+
+/**
+ * A code for this browser: the hash of what it shows of itself, the same on every visit. Compute
+ * it only once the visitor agreed; it goes to Wica only, which hashes it again with the address.
+ */
+function browserFingerprint(): Promise<string> {
+  fingerprint ??= (async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 200
+    canvas.height = 40
+    const context = canvas.getContext('2d')
+    if (context) {
+      context.textBaseline = 'top'
+      context.font = '16px serif'
+      context.fillStyle = '#c00'
+      context.fillRect(10, 5, 60, 20)
+      context.fillStyle = '#123'
+      context.fillText('Wica, 0123 ☂', 4, 12)
+    }
+    const traits = [
+      navigator.userAgent,
+      navigator.language,
+      [...navigator.languages].join(','),
+      `${screen.width}x${screen.height}x${screen.colorDepth}`,
+      String(devicePixelRatio),
+      Intl.DateTimeFormat().resolvedOptions().timeZone,
+      String(navigator.hardwareConcurrency),
+      canvas.toDataURL(),
+    ].join('|')
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(traits))
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  })()
+  return fingerprint
+}
+
+/**
+ * The client of a guest: each request carries the key and the fingerprint and never a cookie, so
+ * an account never answers it, and the streams are read over HTTP.
+ */
+function guestClient(url: string, key: GuestKeyView, print: string): WicaClient {
+  const header = `${key.id}.${key.secret}`
+  return createWicaClient({
+    url,
+    pollMs: GUEST_POLL_MS,
+    fetch: (request) => {
+      const headers = new Headers(request.headers)
+      headers.set(GUEST_HEADER, header)
+      headers.set(GUEST_FINGERPRINT_HEADER, print)
+      return fetch(new Request(request, { headers, credentials: 'omit' }))
+    },
+  })
 }
 
 /**
@@ -71,55 +141,6 @@ export async function startGuest(url: string): Promise<WicaClient | null> {
     localStorage.setItem(KEY, JSON.stringify(key))
   }
   return guestClient(url, key, print)
-}
-
-/**
- * The key the guest chat of another site handed over in the address, removed from the address at
- * once; `null` when there is none. It is only a proposal: nothing is kept until the visitor agrees.
- */
-export function handedKey(): GuestKeyView | null {
-  const params = new URLSearchParams(location.hash.slice(1))
-  const handed = params.get('guest')
-  if (handed === null) return null
-  params.delete('guest')
-  const rest = params.toString()
-  history.replaceState(
-    history.state,
-    '',
-    `${location.pathname}${location.search}${rest ? `#${rest}` : ''}`,
-  )
-  const [id, secret] = handed.split('.')
-  if (!id || !secret) return null
-  return { id, secret }
-}
-
-/**
- * Makes a handed key the visitor's own, once they agreed, so they find the conversation they came
- * for. A key they had already goes aside; returns whether one did.
- */
-export function adoptKey(key: GuestKeyView): boolean {
-  const own = guestKey()
-  if (own?.id === key.id) return false
-  if (own !== null) localStorage.setItem(EARLIER, JSON.stringify([...earlierGuestKeys(), own]))
-  localStorage.setItem(KEY, JSON.stringify(key))
-  localStorage.setItem(HANDED, JSON.stringify(key.id))
-  return own !== null
-}
-
-/**
- * What signing in does with this browser's keys: the conversations of `take` move at once, those
- * of `ask` only once the person agrees. A key from a link, handed now or taken earlier as a guest,
- * is asked about, since whoever sent the link holds it too.
- */
-export function keysAtSignIn(handed: GuestKeyView | null): {
-  readonly take: readonly GuestKeyView[]
-  readonly ask: GuestKeyView | null
-} {
-  const own = guestKey()
-  const fromLink = own !== null && read<string>(HANDED) === own.id
-  const take = [...(own === null || fromLink ? [] : [own]), ...earlierGuestKeys()]
-  if (handed !== null && handed.id !== own?.id) return { take, ask: handed }
-  return { take, ask: fromLink ? own : null }
 }
 
 /** Whether the pages show to a guest, who may only start, read and continue conversations. */

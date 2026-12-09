@@ -25,6 +25,8 @@ test('a member starts a conversation for their organization, and a viewer or a s
     },
   })
   const { orgs } = wica.ports
+  // The one person of a local Wica administers it (ADR 0040); here they act as a person who does not.
+  await orgs.forgetInstanceAdmin('local')
   for (const id of ['acme', 'globex', 'initech'])
     await orgs.createOrganization({ id, name: id, createdAt: new Date() })
   await orgs.setMember('acme', { personId: 'local', role: 'member' })

@@ -44,9 +44,8 @@ export function agentSkills(deps: {
 }): (agent: Conversation) => Promise<AgentSkills> {
   const { store, authorization } = deps
   return async (agent) => {
+    // A guest's conversation has no skills: the authorization lets it use none.
     const principal = asAgent(agent)
-    // A guest's conversation has no skills.
-    if (principal.kind === 'guest') return { instructions: '', tools: combineTools() }
     const unavailable = {
       instructions: '',
       tools: failingTools("Wica's skills could not be read"),

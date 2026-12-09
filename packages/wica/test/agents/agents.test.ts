@@ -355,6 +355,51 @@ describe('an agent', () => {
   })
 })
 
+describe('the resources an agent gets (ADR 0040)', () => {
+  test('a sub-agent gets at most what its parent has, and narrows when its parent does', async () => {
+    const fx = await agentsFixture({
+      script: (request, n) => {
+        if (request.conversationId.includes('/')) return reply('child at work')
+        return n === 0
+          ? callTool('c1', 'create_child', { name: 'helper', task: 'look around' })
+          : reply('waiting')
+      },
+    })
+    const agent = value(
+      await fx.agents.create('ada', { name: 'Lead', connectors: ['n1', 'n2'], machines: ['m1'] }),
+    )
+    expect(agent.grants).toEqual({
+      connector: ['n1', 'n2'],
+      machine: ['m1'],
+      skill: null,
+      model: null,
+    })
+    value(await fx.agents.send('ada', agent.id, say('delegate')))
+    await fx.settle()
+    const childId = `${agent.id}/c1`
+    const child = async () => value(await fx.agents.get('ada', childId))
+    // The sub-agent starts with its parent's resources.
+    expect((await child()).grants).toEqual(agent.grants)
+    // Asked for more than its parent has, it gets only what both hold.
+    value(await fx.agents.setGrants('ada', childId, { machine: ['m1', 'm2'], skill: ['s1'] }))
+    expect((await child()).grants).toEqual({
+      connector: ['n1', 'n2'],
+      machine: ['m1'],
+      skill: ['s1'],
+      model: null,
+    })
+    // The parent loses a Connector and a machine: its sub-agent loses them too.
+    value(await fx.agents.setGrants('ada', agent.id, { connector: ['n2'], machine: [] }))
+    expect((await child()).grants).toEqual({
+      connector: ['n2'],
+      machine: [],
+      skill: ['s1'],
+      model: null,
+    })
+    await fx.close()
+  })
+})
+
 describe('the webhook address', () => {
   test('queues a request once per idempotency key, and refuses an unknown address', async () => {
     const fx = await agentsFixture({ script: () => reply('noted') })
@@ -491,6 +536,7 @@ describe("an agent's tools", () => {
       ],
       authorization: {
         may: async (_principal, action) => ({ ok: true, value: action.endsWith('.see') }),
+        limits: () => ({ dailyMessages: null }),
       },
     })
     const agent = value(await fx.agents.create('ada', { name: 'Bare' }))

@@ -24,7 +24,6 @@
     "@workers-intelligence-commons/tokens": "workspace:*",
     "@workers-intelligence-commons/wica-client": "workspace:*",
     "@workers-intelligence-commons/wica-crab": "workspace:*",
-    "@workers-intelligence-commons/wica-guest-chat": "workspace:*",
     "@workers-intelligence-commons/wica-react": "workspace:*",
     "expo": "58.1.1",
     "expo-constants": "58.0.16",

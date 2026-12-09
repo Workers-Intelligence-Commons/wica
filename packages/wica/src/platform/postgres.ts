@@ -8,6 +8,7 @@ import { postgresConnectorStore } from '../connectors/adapters/postgres/store.ts
 import { postgresModelAccessStore } from '../models/adapters/postgres/store.ts'
 import { postgresSkillStore } from '../skills/adapters/postgres/store.ts'
 import { type AuthorizationSettings, wicaAuthorization } from './authorization.ts'
+import { postgresRuleStore } from '../authz/adapters/postgres/store.ts'
 import { postgresOrgStore } from '../orgs/adapters/postgres/store.ts'
 import { postgresQuotaStore } from '../quotas/adapters/postgres/store.ts'
 import type { PostgresDatabase } from '../storage.ts'
@@ -28,7 +29,7 @@ export function postgresPorts(
     auth,
     orgs,
     authorization: wicaAuthorization(orgs, auth.people, settings),
-    firstAdmins: settings.firstAdmins ?? [],
+    rules: postgresRuleStore(db),
     quotas: postgresQuotaStore(db),
     consent: postgresConsentStore(db),
     secrets: postgresSecretStore(db),

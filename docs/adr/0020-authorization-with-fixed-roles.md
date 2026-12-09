@@ -1,6 +1,6 @@
 # 0020. One authorization port decides every action, with fixed roles
 
-Status: accepted, 2026-12-06
+Status: superseded by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), which keeps its fixed roles, owner, admin, member and viewer.
 
 ## Context
 

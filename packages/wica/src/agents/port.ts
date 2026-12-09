@@ -13,7 +13,7 @@ import type {
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
-import type { Resource } from '../authz/port.ts'
+import { type Grants, placed, type Resource } from '../authz/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
 
@@ -70,10 +70,17 @@ export type Conversation = {
   /** How many times the person rewrote the conversation; its current journal follows from it. */
   readonly rewrites: number
   /**
-   * The Connectors the agent uses, by identifier (ADR 0033): no other Connector reaches it. `null`
-   * for a conversation without agent, which uses every Connector its person may use.
+   * What the agent gets of each kind (ADR 0033, 0040): its Connectors, machines, skills and model
+   * accesses, by identifier, or `null` for every one its person may use. A conversation without
+   * agent gets every one; nothing reaches an agent beyond its grants, nor beyond its person's
+   * rights.
    */
-  readonly connectors: readonly string[] | null
+  readonly grants: Grants
+  /**
+   * The agent's own rules on its tool calls, after its person's (ADR 0040): they can only be
+   * stricter.
+   */
+  readonly rules: readonly PermissionRule[]
   /**
    * The person changed the conversation's tools since its journal opened, such as its
    * Connectors: the person's next message rewrites it, so that the tools are listed again.
@@ -108,22 +115,24 @@ export type HandedConversation = {
  * A conversation as the authorization sees it (ADR 0004): owned by its person and visible to them
  * alone, whether it has an agent or not. A guest's conversation is owned by the guest's owner id.
  */
-export function conversationResource(conversation: Pick<Conversation, 'id' | 'owner'>): Resource {
-  return {
-    kind: 'conversation',
-    id: conversation.id,
-    placement: {
-      owner: { kind: 'person', personId: conversation.owner },
-      visibility: { level: 'private' },
-    },
-  }
-}
+export const conversationResource = (conversation: Pick<Conversation, 'id' | 'owner'>): Resource =>
+  placed('conversation', conversation.id, {
+    owner: { kind: 'person', personId: conversation.owner },
+    visibility: { level: 'private' },
+  })
 
 /** What can change on a conversation after it was created. */
 export type ConversationChange = Partial<
   Pick<
     Conversation,
-    'title' | 'model' | 'stopped' | 'webhookToken' | 'rewrites' | 'connectors' | 'toolsChanged'
+    | 'title'
+    | 'model'
+    | 'stopped'
+    | 'webhookToken'
+    | 'rewrites'
+    | 'grants'
+    | 'rules'
+    | 'toolsChanged'
   >
 >
 
@@ -554,8 +563,15 @@ export type NewAgent = {
   readonly model?: string | null
   readonly organizationId?: string | null
   readonly toolMode?: ToolMode
-  /** The Connectors the agent uses, by identifier; absent, it uses none. */
+  /** The Connectors the agent uses, by identifier; absent, it uses none (ADR 0033). */
   readonly connectors?: readonly string[]
+  /**
+   * The machines, skills and model accesses the agent uses, by identifier; absent, every one its
+   * person may use (ADR 0040).
+   */
+  readonly machines?: readonly string[] | null
+  readonly skills?: readonly string[] | null
+  readonly models?: readonly string[] | null
 }
 
 /** A timer the person sets: at a date, after a delay, or repeatedly. */
@@ -665,13 +681,20 @@ export interface Agents {
     title: string,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
-   * Sets the Connectors the agent uses (ADR 0033). A different list rewrites the agent's
-   * conversation at the person's next message, so that its tools are listed again.
+   * Sets what the agent gets of each kind given (ADR 0033, 0040); the kinds not given stay. A
+   * change rewrites the agent's conversation at the person's next message, so that its tools are
+   * listed again, and narrows its sub-agents, which never get more than their parent.
    */
-  setConnectors(
+  setGrants(
     personId: string,
     agentId: string,
-    connectors: readonly string[],
+    grants: Partial<Grants>,
+  ): Promise<Result<Conversation, AgentFailure>>
+  /** Sets the agent's own rules on its tool calls (ADR 0040). */
+  setRules(
+    personId: string,
+    agentId: string,
+    rules: readonly PermissionRule[],
   ): Promise<Result<Conversation, AgentFailure>>
   /** A stopped conversation takes no input until it is started again; its queue waits. */
 

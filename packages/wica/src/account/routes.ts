@@ -5,30 +5,28 @@
 import {
   type AccountView,
   GUEST_HEADER,
-  API_ERROR_STATUS,
-  type ApiError,
-  type ApiErrorTag,
   type ConsentAnswerView,
   type ContributionView,
   type ConversationEntry,
   type RoleName,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
-import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { ChannelTarget, Conversation } from '../agents/port.ts'
-import type { Principal } from '../auth/port.ts'
-import { type Action, guestOwnerId, ownerIdOf, type Resource } from '../authz/port.ts'
+import {
+  type Action,
+  authenticated,
+  type AuthorizedEnv,
+  gate,
+  guestIdOf,
+  isGuest,
+  ownerResource,
+  refuse,
+} from '../authz/port.ts'
 import { FRESH_SIGN_IN_MINUTES } from './erasure.ts'
 import type { AccountOptions } from './port.ts'
 
-type Env = { Variables: { principal: Principal; person: string } }
-
-const refuse = (c: Context, error: ApiErrorTag, reason?: string) =>
-  c.json(
-    { error, ...(reason === undefined ? {} : { reason }) } satisfies ApiError,
-    API_ERROR_STATUS[error] as ContentfulStatusCode,
-  )
+type Env = AuthorizedEnv
 
 const conversationOf = (
   agent: Conversation,
@@ -40,7 +38,8 @@ const conversationOf = (
   parentId: agent.parentId,
   title: agent.title,
   instructions: agent.instructions,
-  connectors: agent.connectors,
+  grants: agent.grants,
+  rules: agent.rules,
   model: agent.model,
   organizationId: agent.organizationId,
   toolMode: agent.toolMode,
@@ -70,25 +69,13 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
   const { authenticator, authorization, people, orgs, agents, now } = options
   const app = new Hono<Env>()
 
-  app.use(async (c, next) => {
-    const found = await authenticator.authenticate(c.req.raw)
-    if (!found.ok) return refuse(c, 'StorageUnavailable')
-    if (found.value === null) return refuse(c, 'Unauthenticated')
-    c.set('principal', found.value)
-    c.set('person', ownerIdOf(found.value))
-    await next()
-  })
-
-  const may = async (c: Context<Env>, action: Action, resource: Resource) => {
-    const decided = await authorization.may(c.var.principal, action, resource)
-    return decided.ok ? decided.value : null
-  }
+  app.use(authenticated(authenticator))
+  const { may, denyOwn } = gate(authorization, orgs)
   /** `null` when the principal may do every action of `actions` on its own person. */
   const deny = async (c: Context<Env>, ...actions: Action[]) => {
     for (const action of actions) {
-      const allowed = await may(c, action, { kind: 'person', id: c.var.person })
-      if (allowed === null) return refuse(c, 'StorageUnavailable')
-      if (!allowed) return refuse(c, 'Forbidden')
+      const refused = await denyOwn(c, action)
+      if (refused) return refused
     }
     return null
   }
@@ -99,7 +86,7 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     const [person, viewer, administrator] = await Promise.all([
       people.get(personId),
       orgs.viewer(personId),
-      may(c, 'instance.administer', { kind: 'instance' }),
+      may(c, 'instance.administer', ownerResource({ kind: 'instance' })),
     ])
     if (!person.ok || !viewer.ok || administrator === null) return null
     const organizations: { id: string; name: string; role: RoleName }[] = []
@@ -155,7 +142,7 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
   app.post('/guest-conversations', async (c) => {
     const refused = await deny(c, 'conversation.start')
     if (refused) return refused
-    if (c.var.principal.kind !== 'person') return refuse(c, 'Forbidden')
+    if (c.var.principal.kind !== 'person' || isGuest(c.var.person)) return refuse(c, 'Forbidden')
     const key = c.req.header(GUEST_HEADER)
     if (!key) return refuse(c, 'InvalidRequest', 'Send the guest key.')
     // The key alone, as the authentication reads it, names the guest.
@@ -163,16 +150,20 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
       new Request(c.req.url, { headers: { [GUEST_HEADER]: key } }),
     )
     if (!guest.ok) return refuse(c, 'StorageUnavailable')
-    if (guest.value?.kind !== 'guest') return refuse(c, 'Forbidden', 'This guest key is not valid.')
-    const { guestId } = guest.value
+    if (guest.value === null || !isGuest(guest.value.personId))
+      return refuse(c, 'Forbidden', 'This guest key is not valid.')
+    // The guest is a person without an account (ADR 0040): what they made becomes the person's.
+    const guestPerson = guest.value.personId
     const taken = options.guestsApart
-      ? await options.guestsApart.take(c.var.person, guestOwnerId(guestId))
-      : await agents.takeGuestConversations(c.var.person, guestOwnerId(guestId))
+      ? await options.guestsApart.take(c.var.person, guestPerson)
+      : await agents.takeGuestConversations(c.var.person, guestPerson)
     if (!taken.ok) return refuse(c, 'StorageUnavailable')
     // A key whose conversations did not move stays, so nothing of the guest is lost with it.
     if (taken.value === 0) return c.json({ conversations: 0 })
-    const removed = await options.guests.delete(guestId)
+    const removed = await options.guests.delete(guestIdOf(guestPerson))
     if (!removed.ok) return refuse(c, 'StorageUnavailable')
+    const forgotten = await people.erase(guestPerson)
+    if (!forgotten.ok) return refuse(c, 'StorageUnavailable')
     return c.json({ conversations: taken.value })
   })
 
@@ -182,7 +173,7 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     const refused = await deny(c, 'settings.manage')
     if (refused) return refused
     const { principal } = c.var
-    if (principal.kind !== 'person') return refuse(c, 'Forbidden')
+    if (principal.kind !== 'person' || isGuest(principal.personId)) return refuse(c, 'Forbidden')
     if (!options.erasure) return refuse(c, 'NotOffered')
     const signedInAt = principal.signedInAt?.getTime()
     if (signedInAt === undefined || now().getTime() - signedInAt > FRESH_SIGN_IN_MINUTES * 60_000)
@@ -198,6 +189,12 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
         c,
         'LastOwner',
         'You are the only owner of an organization: give it another owner first.',
+      )
+    if (erased.failure._tag === 'LastAdministrator')
+      return refuse(
+        c,
+        'LastAdministrator',
+        'You are the only administrator of this Wica: name another administrator first.',
       )
     return refuse(c, 'StorageUnavailable')
   })
@@ -252,7 +249,7 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
           organizationIds: [...viewer.value.organizations.keys()],
         }),
         options.secrets
-          ? options.secrets.list({ kind: 'person', id: personId })
+          ? options.secrets.list({ kind: 'person', personId })
           : ({ ok: true, value: [] } as const),
         contributions(personId),
         answers(personId),

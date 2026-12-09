@@ -5,6 +5,7 @@
 
 import type { AgentFailure, Agents } from '../agents/port.ts'
 import type { Erasure } from './erasure.ts'
+export type { Erasure }
 import type { ApiKeyStore, Authenticator, GuestStore, PeopleStore } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
 import type { ConnectorStore } from '../connectors/port.ts'
@@ -25,7 +26,7 @@ export type AccountOptions = {
   readonly authenticator: Authenticator
   /** Decides every route before it acts. */
   readonly authorization: Authorization
-  readonly people: Pick<PeopleStore, 'get' | 'endSetup'>
+  readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'erase'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
   readonly agents: Pick<
     Agents,
