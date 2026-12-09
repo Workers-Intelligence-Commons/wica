@@ -18,6 +18,7 @@ import { NewAgent } from '../screens/NewAgent.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inOrganization } from './organization.tsx'
+import { type ExplanationKey, explains } from '../explain/explanations.ts'
 
 /** How many quick questions the sidebar lists; the search of the rail finds the others. */
 export const QUICK_QUESTIONS_SHOWN = 8
@@ -30,6 +31,7 @@ export function RoomRow(props: {
   readonly label?: string
   readonly depth?: number
   readonly quiet?: boolean
+  readonly explain?: ExplanationKey
 }) {
   const look = [
     'wica-row',
@@ -44,6 +46,7 @@ export function RoomRow(props: {
       href={pathOf(props.to)}
       {...(props.label ? { 'aria-label': props.label } : {})}
       {...(props.current ? { 'aria-current': 'page' as const } : {})}
+      {...(props.explain ? { dataSet: { explain: props.explain } } : {})}
       style={classes(look.filter(Boolean).join(' '))}
       onPress={(event) => {
         const click = event as unknown as {
@@ -82,6 +85,7 @@ export function WicamaradeRow(props: {
       current={props.current}
       depth={props.depth}
       label={words.join(', ')}
+      explain="wicamarade"
     >
       <Avatar
         id={agent.id}
@@ -162,6 +166,7 @@ export function RoomList(props: {
     <WebView
       role="navigation"
       aria-label={`Rooms of ${props.organizationName}`}
+      {...explains('rooms')}
       style={classes('wica-side')}
     >
       <WebText role="heading" aria-level={2} style={classes('wica-side-head')}>
@@ -184,6 +189,7 @@ export function RoomList(props: {
                   <RoomRow
                     to={{ page: 'conversation', conversationId: c.id }}
                     current={c.id === current}
+                    explain="quick-question"
                   >
                     <Icon name="chat-circle-dots" size={20} />
                     <WebView style={classes('wica-row-text')}>
@@ -198,6 +204,7 @@ export function RoomList(props: {
         <WebView style={classes('wica-side-end')}>
           <Pressable
             role="button"
+            {...explains('new-wicamarade')}
             style={classes('wica-row wica-row-quiet wic-focus')}
             onPress={() => setCreating(true)}
           >
@@ -208,6 +215,7 @@ export function RoomList(props: {
             to={{ page: 'conversation', conversationId: null }}
             current={props.route.page === 'conversation' && props.route.conversationId === null}
             quiet
+            explain="quick-question"
           >
             <Icon name="chat-circle-dots" size={20} />
             <WebText style={classes('wica-row-title')}>Quick question</WebText>

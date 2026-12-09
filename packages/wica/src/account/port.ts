@@ -25,7 +25,7 @@ export type AccountOptions = {
   readonly authenticator: Authenticator
   /** Decides every route before it acts. */
   readonly authorization: Authorization
-  readonly people: Pick<PeopleStore, 'get'>
+  readonly people: Pick<PeopleStore, 'get' | 'endSetup'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
   readonly agents: Pick<
     Agents,

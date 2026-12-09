@@ -50,6 +50,7 @@ test('the account shows its name, whether it administers the instance, and its r
     name: 'Ada',
     administrator: false,
     signedInAt: expect.any(String),
+    setupEndedAt: null,
     organizations: [],
   })
   await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
@@ -61,8 +62,17 @@ test('the account shows its name, whether it administers the instance, and its r
     name: 'Ada Lovelace',
     administrator: true,
     signedInAt: expect.any(String),
+    setupEndedAt: null,
     organizations: [{ id: 'acme', name: 'Acme', role: 'member' }],
   })
+})
+
+test('setup ends once, finished or skipped, and stays ended', async () => {
+  const ended = value(await client.endSetup())
+  expect(ended.setupEndedAt).toEqual(expect.any(String))
+  const again = value(await client.endSetup())
+  expect(again.setupEndedAt).toBe(ended.setupEndedAt)
+  expect(value(await client.me()).setupEndedAt).toBe(ended.setupEndedAt)
 })
 
 test('API keys are listed, created with their token shown once, renamed and revoked', async () => {
@@ -150,6 +160,11 @@ test('a guest has no account to read', async () => {
     headers: { 'x-wica-guest': `${guest.id}.${guest.secret}` },
   })
   expect(response.status).toBe(403)
+  const setup = await fetch(`${wica.url}/api/me/setup`, {
+    method: 'POST',
+    headers: { 'x-wica-guest': `${guest.id}.${guest.secret}` },
+  })
+  expect(setup.status).toBe(403)
 })
 
 test('a guest who signs in keeps their conversations, and the guest key is gone', async () => {

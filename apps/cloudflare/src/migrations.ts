@@ -27,6 +27,7 @@ import m0021 from '@workers-intelligence-commons/wica/migrations/sqlite/0021_ide
 import m0022 from '@workers-intelligence-commons/wica/migrations/sqlite/0022_connector_labels.sql'
 import m0023 from '@workers-intelligence-commons/wica/migrations/sqlite/0023_agent_connectors_and_rewrites.sql'
 import m0024 from '@workers-intelligence-commons/wica/migrations/sqlite/0024_no_branches.sql'
+import m0025 from '@workers-intelligence-commons/wica/migrations/sqlite/0025_setup_ended.sql'
 
 export const migrations = {
   journal,
@@ -56,5 +57,6 @@ export const migrations = {
     m0022,
     m0023,
     m0024,
+    m0025,
   },
 }

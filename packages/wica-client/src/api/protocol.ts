@@ -551,6 +551,11 @@ export type AccountView = {
    * or a token. Deleting the account takes a sign-in of the last 5 minutes.
    */
   readonly signedInAt: string | null
+  /**
+   * When the person finished or skipped the setup of their first visit, as an ISO 8601 date;
+   * `null` until then. The interface shows setup only while it is `null`.
+   */
+  readonly setupEndedAt: string | null
   readonly organizations: readonly {
     readonly id: string
     readonly name: string
@@ -1170,6 +1175,8 @@ export const apiPaths = {
   myConsents: () => `${API_PREFIX}/me/consents`,
   /** The conversations the person gave to the commons. */
   myContributions: () => `${API_PREFIX}/me/contributions`,
+  /** Ends the setup of the person's first visit, finished or skipped. */
+  setup: () => `${API_PREFIX}/me/setup`,
   /** Takes over the conversations of the guest key sent with the person's credential. */
   guestConversations: () => `${API_PREFIX}/me/guest-conversations`,
   /** Everything the account holds, as one JSON file. */

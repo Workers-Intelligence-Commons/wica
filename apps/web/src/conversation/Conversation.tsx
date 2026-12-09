@@ -51,6 +51,15 @@ import { callDetails, replyCalls } from './stats.ts'
 import { type Footer, groupTip, runningReasoning, shownEntries } from './turns.ts'
 import { conversationView, type Entry } from './view.ts'
 
+/**
+ * What the house crab holds up in an empty conversation: in a Wicamarade's room, the way to learn
+ * what it does, which it explains itself.
+ */
+export const emptyCard = (wicamarade: string | null) =>
+  wicamarade === null
+    ? 'Nothing yet. Write the first message below.'
+    : `Say hello below, and ask ${wicamarade} what it can do.`
+
 /** What the person reads while the conversation is not current. */
 const STREAM_STATUS = {
   connecting: 'connecting',
@@ -152,7 +161,7 @@ export function Conversation(props: {
       )}
       <MessageList label="Conversation">
         {view.entries.length === 0 ? (
-          <HouseCrab>Nothing yet. Write the first message below.</HouseCrab>
+          <HouseCrab>{emptyCard(props.crab === null ? null : props.replier)}</HouseCrab>
         ) : null}
         {shown.map((item) =>
           item.kind === 'footer' ? (

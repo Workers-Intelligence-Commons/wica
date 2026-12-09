@@ -1,0 +1,1 @@
+ALTER TABLE `people` ADD `setup_ended_at` integer;

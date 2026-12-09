@@ -54,7 +54,7 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
     create: ({ id, name, at }) =>
       attempt(async () => {
         await db.insert(people).values({ id, name, createdAt: at })
-        return ok({ id, name, createdAt: at, deactivatedAt: null })
+        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null })
       }),
     createWithIdentity: ({ id, name, at }, identity) =>
       attempt(async () => {
@@ -71,7 +71,7 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
           await db.delete(people).where(eq(people.id, id))
           return fail({ _tag: 'IdentityTaken', personId: (await owner(identity)) ?? '' })
         }
-        return ok({ id, name, createdAt: at, deactivatedAt: null })
+        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null })
       }),
     get: (personId) =>
       attempt(async () => {
@@ -90,6 +90,15 @@ function peopleStore(db: SqliteDatabase): PeopleStore {
           .where(eq(people.id, personId))
           .returning({ id: people.id })
         return ok(updated.length > 0)
+      }),
+    endSetup: (personId, at) =>
+      attempt(async () => {
+        await db
+          .update(people)
+          .set({ setupEndedAt: at })
+          .where(and(eq(people.id, personId), isNull(people.setupEndedAt)))
+        const [row] = await db.select({ id: people.id }).from(people).where(eq(people.id, personId))
+        return ok(row !== undefined)
       }),
     setDeactivated: (personId, at) =>
       attempt(async () => {

@@ -168,7 +168,7 @@ function Frame(props: {
   readonly children?: React.ReactNode
 }) {
   return (
-    <Room title="Settings" crab={null} icon="gear" views={[]}>
+    <Room title="Settings" crab={null} icon="gear" views={[]} explain="settings-room">
       <ScrollView
         style={styles.fill}
         contentContainerStyle={styles.body}

@@ -22,9 +22,10 @@ import { useIsGuest } from '../guest.ts'
 import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
+import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
-import { Empty, Failure, Page, PageBody, TopBar } from '../ui/kit.tsx'
+import { Empty, Page, PageBody } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { space } from '../ui/theme.ts'
 import { NewAgent } from './NewAgent.tsx'
@@ -51,10 +52,17 @@ export function ConversationScreen(props: { readonly conversationId: string }) {
   if (failure)
     return (
       <Page>
-        <TopBar title="No such conversation" />
         <PageBody>
-          <Failure>{failure}</Failure>
-          <Link to={{ page: 'home' }}>Back to Home</Link>
+          <Blocking
+            title="No such conversation"
+            action={
+              <Link button="primary" to={{ page: 'home' }}>
+                Back to Home
+              </Link>
+            }
+          >
+            {failure}
+          </Blocking>
         </PageBody>
       </Page>
     )
@@ -237,10 +245,11 @@ export function NewConversation(props: { readonly organizationId?: string | null
     <Room title={guest ? 'New conversation' : 'New quick question'} crab={null} views={[]}>
       <View style={styles.body}>
         <MessageList label="Conversation">
-          <Empty>
+          <HouseCrab>Ask anything below.</HouseCrab>
+          <Empty style={styles.below}>
             {guest
-              ? 'Ask Wica anything. This conversation stays with this browser until you sign in.'
-              : 'Write your first message below. The quick question takes its title from it, and you can give it a Wicamarade later. You find it again with the search.'}
+              ? 'This conversation stays with this browser until you sign in.'
+              : 'The quick question takes its title from your first message, and you can give it a Wicamarade later. You find it again with the search.'}
           </Empty>
         </MessageList>
         {guest ? null : (
@@ -266,4 +275,5 @@ export function NewConversation(props: { readonly organizationId?: string | null
 const styles = StyleSheet.create({
   body: { flex: 1, minHeight: 0 },
   worksFor: { paddingHorizontal: space[4] },
+  below: { textAlign: 'center' },
 })

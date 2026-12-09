@@ -176,6 +176,13 @@
       "when": 1796814097131,
       "tag": "0024_no_branches",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796831725514,
+      "tag": "0025_setup_ended",
+      "breakpoints": true
     }
   ]
 }

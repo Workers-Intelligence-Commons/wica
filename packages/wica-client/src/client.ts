@@ -671,6 +671,11 @@ export function createWicaClient(options: WicaClientOptions) {
     // The account
     /** The person's account: their name, whether they administer the instance, their roles. */
     me: () => call<AccountView>('GET', apiPaths.me()),
+    /**
+     * Records that the person finished or skipped setup, so it does not show again; the date of
+     * the first end stays.
+     */
+    endSetup: () => call<AccountView>('POST', apiPaths.setup(), {}),
     /** Renames the person; only from a browser session. */
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */

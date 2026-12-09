@@ -96,6 +96,8 @@ export type Person = {
   readonly createdAt: Date
   /** Set when the directory removed the person: nothing signs them in any more. */
   readonly deactivatedAt: Date | null
+  /** When the person finished or skipped the setup of their first visit; `null` until then. */
+  readonly setupEndedAt: Date | null
 }
 
 /** A way to sign in, at a provider: Wica's own accounts, an OIDC issuer, a SAML directory. */
@@ -120,6 +122,11 @@ export interface PeopleStore {
   /** Every person, oldest first. */
   list(): Promise<Result<readonly Person[], StorageFailure>>
   rename(personId: string, name: string): Promise<Result<boolean, StorageFailure>>
+  /**
+   * Records that the person finished or skipped setup, at `at`; a second call keeps the first
+   * date. False when the person does not exist.
+   */
+  endSetup(personId: string, at: Date): Promise<Result<boolean, StorageFailure>>
   /** Sets or clears `deactivatedAt`; false when the person does not exist. */
   setDeactivated(personId: string, at: Date | null): Promise<Result<boolean, StorageFailure>>
   /** The person `identity` signs in, or `null`. */
