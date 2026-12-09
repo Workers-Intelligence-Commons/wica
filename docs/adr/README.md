@@ -4,6 +4,19 @@ Each record in this folder holds one decision about the Wica applications, which
 
 When a decision changes, a new record replaces it, and the old record is marked as replaced instead of being edited.
 
+## A record's status says how far the code follows it
+
+The status line of a record says how far the code follows its decision. It holds one of these values:
+
+- **Not yet followed**: the decision is taken, but the code does not follow it yet.
+- **Followed**: the code does what the decision says.
+- **Enforced**: a check of `bun run ready`, such as a test or a dependency rule, fails when the code stops following the decision. The status names that check.
+- **Superseded**: a later record replaces the decision, and the status names that record. When a later record replaces only a section, the status keeps its value and names the replaced section with the record that replaces it.
+
+The records before 0033 still say "accepted" until each one is checked against the code.
+
+A new record starts from [template.md](template.md), whose sections show what each part holds.
+
 | Record                                                  | Decision                                                                                                              |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | [0001](0001-agent-sdk-in-its-own-repository.md)         | The agent harness lives in its own repository                                                                         |
@@ -28,7 +41,7 @@ When a decision changes, a new record replaces it, and the old record is marked 
 | [0020](0020-authorization-with-fixed-roles.md)          | One authorization port decides every action, with fixed roles                                                         |
 | [0021](0021-email-port.md)                              | Email is sent through a port                                                                                          |
 | [0022](0022-bring-your-own-model-access.md)             | Each person, organization and instance brings its own model access                                                    |
-| [0023](0023-conversations-with-or-without-agent.md)     | A conversation has an agent or none, and editing or regenerating a message branches it                                |
+| [0023](0023-conversations-with-or-without-agent.md)     | A conversation has an agent or none; its section on branches is replaced by 0033                                      |
 | [0024](0024-connector-catalog-and-accounts.md)          | Known Connectors come from a catalog in the code, and each holds several accounts                                     |
 | [0025](0025-one-name-wica.md)                           | Wica is the only name, and the word hub is gone                                                                       |
 | [0026](0026-interface-structure.md)                     | The interface speaks to the person, groups settings by who acts, has one composer                                     |
@@ -38,3 +51,5 @@ When a decision changes, a new record replaces it, and the old record is marked 
 | [0030](0030-administration-and-directory-roles.md)      | Administrators come from the configuration, and a company's directory gives roles in organizations                    |
 | [0031](0031-cloudflare-adapters-tested-in-miniflare.md) | The Cloudflare adapters pass their conformance suites in Miniflare before Wica deploys there                          |
 | [0032](0032-every-service-behind-a-port.md)             | Everything outside the agent's logic sits behind a port, and the platform folder assembles the adapters               |
+| [0033](0033-cache-kept-unless-the-person-rewrites.md)   | Wica keeps what the model already received, unless the person rewrites the conversation in place                      |
+| [0034](0034-agent-names-unique-per-owner.md)            | Two agents of the same owner never share a name                                                                       |
