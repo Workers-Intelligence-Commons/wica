@@ -34,10 +34,12 @@ import {
   channelsSetting,
   embeddingsSetting,
   instanceSetting,
+  ldapSetting,
   machineSuiteSetting,
   masterKeySetting,
   pricesSetting,
   providerSignIns,
+  samlSetting,
   scimSetting,
   firstAdminsSetting,
   embedOriginsSetting,
@@ -88,41 +90,22 @@ const SUITES: readonly Suite[] = [...webSuites, slhDsaSuite]
  */
 function directorySignIns(settings: Settings, publicUrl: string): SignInMethod[] {
   const methods: SignInMethod[] = []
-  const set = (name: string) => {
-    const found = settings[name]
-    return found === undefined || found === '' ? null : found
+  const ldap = ldapSetting(settings)
+  if (ldap !== null) {
+    const { label, ...connection } = ldap
+    const directory: Directory = ldaptsDirectory(connection)
+    methods.push(ldapSignIn({ id: 'ldap', label, directory }))
   }
-  const ldapUrl = set('WICA_LDAP_URL')
-  if (ldapUrl !== null) {
-    const needed = (name: string) => {
-      const found = set(name)
-      if (found === null) throw new Error(`${name} must be set with WICA_LDAP_URL`)
-      return found
-    }
-    const directory: Directory = ldaptsDirectory({
-      url: ldapUrl,
-      bindDn: needed('WICA_LDAP_BIND_DN'),
-      bindPassword: needed('WICA_LDAP_BIND_PASSWORD'),
-      baseDn: needed('WICA_LDAP_BASE_DN'),
-      ...(set('WICA_LDAP_USER_ATTRIBUTE')
-        ? { userAttribute: set('WICA_LDAP_USER_ATTRIBUTE')! }
-        : {}),
-    })
-    methods.push(
-      ldapSignIn({ id: 'ldap', label: set('WICA_LDAP_LABEL') ?? 'Directory', directory }),
-    )
-  }
-  const samlMetadata = set('WICA_SAML_METADATA')
-  if (samlMetadata !== null) {
+  const saml = samlSetting(settings)
+  if (saml !== null)
     methods.push(
       samlSignIn({
         id: 'saml',
-        label: set('WICA_SAML_LABEL') ?? 'Single sign-on',
-        identityProviderMetadata: samlMetadata,
+        label: saml.label,
+        identityProviderMetadata: saml.metadata,
         wicaUrl: publicUrl,
       }),
     )
-  }
   return methods
 }
 

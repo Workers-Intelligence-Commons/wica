@@ -56,6 +56,11 @@ export type ErasureDeps = {
     | 'backgroundCalls'
     | 'removeBackgroundCall'
   >
+  /**
+   * Ends the open connection of a removed machine, as removing it from the settings does. Absent,
+   * Wica serves no machine, so none is connected.
+   */
+  readonly disconnect?: (machineId: string) => Promise<unknown>
   readonly models: Pick<ModelAccessStore, 'forget'>
   readonly quotas: Pick<Quotas, 'forget'>
   readonly consents: Pick<ConsentStore, 'forget'>
@@ -167,7 +172,13 @@ export function createErasure(deps: ErasureDeps): Erasure {
         each(
           'machines',
           () => deps.machines.machines(personId),
-          (machine) => deps.machines.removeMachine(personId, machine.id),
+          async (machine) => {
+            const removed = await deps.machines.removeMachine(personId, machine.id)
+            // The machine's connection ends now; a failure leaves it to drop on its own, since
+            // the machine no longer exists for Wica.
+            if (removed.ok) await deps.disconnect?.(machine.id).catch(() => undefined)
+            return removed
+          },
         ),
         each(
           'machines',

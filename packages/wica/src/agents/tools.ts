@@ -312,7 +312,13 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         const id = str(input, 'id') ?? ''
         const found = await deps.store.conversation(id)
         if (!found.ok) return failed('read the conversation')
-        if (found.value === null || found.value.agent !== null || found.value.owner !== agent.owner)
+        // A conversation in the trash is out of reach until the person restores it (ADR 0027).
+        if (
+          found.value === null ||
+          found.value.agent !== null ||
+          found.value.owner !== agent.owner ||
+          found.value.deletedAt !== null
+        )
           return done('The person has no conversation without agent with this identifier.', true)
         return done(transcript(await deps.readJournal(id)) || 'The conversation is empty.')
       }

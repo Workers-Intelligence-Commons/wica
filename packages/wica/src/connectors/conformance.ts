@@ -150,31 +150,43 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
         await close()
       })
 
-      test('holds one label per owner across Connectors, and creates nothing on a taken one', async () => {
+      test('holds one label per Connector, and creates nothing on a taken one', async () => {
         const { store, close } = await open()
         value(await store.create(connector({ id: 'c1', name: 'notion' })))
-        // The label `notion` is the first Connector's; the second Connector is not kept.
+        value(await store.addAccount(account({ id: 'a1w', connectorId: 'c1', label: 'work' })))
+        // Another Connector of the same owner may hold the same labels (ADR 0024).
         const linear = connector({
           id: 'c2',
           name: 'linear',
           accounts: [
-            account({ id: 'a2', connectorId: 'c2', label: 'linear' }),
-            account({ id: 'a3', connectorId: 'c2', label: 'notion' }),
+            account({ id: 'a2', connectorId: 'c2', label: 'notion' }),
+            account({ id: 'a3', connectorId: 'c2', label: 'work' }),
           ],
         })
-        expect(await store.create(linear)).toEqual({
-          ok: false,
-          failure: { _tag: 'LabelTaken', label: 'notion' },
+        expect(await store.create(linear)).toEqual({ ok: true, value: linear })
+        // Two accounts of one Connector never share a label; that Connector is not kept.
+        const twice = connector({
+          id: 'c3',
+          name: 'github',
+          accounts: [
+            account({ id: 'a4', connectorId: 'c3', label: 'work' }),
+            account({ id: 'a5', connectorId: 'c3', label: 'work' }),
+          ],
         })
-        expect(await store.get('c2')).toEqual({ ok: true, value: null })
+        expect(await store.create(twice)).toEqual({
+          ok: false,
+          failure: { _tag: 'LabelTaken', label: 'work' },
+        })
+        expect(await store.get('c3')).toEqual({ ok: true, value: null })
         // Nothing of it holds a label either.
-        expect(value(await store.create(connector({ id: 'c4', name: 'linear' }))).id).toBe('c4')
+        expect(value(await store.create(connector({ id: 'c4', name: 'github' }))).id).toBe('c4')
         expect(
-          await store.addAccount(account({ id: 'a5', connectorId: 'c4', label: 'notion' })),
-        ).toEqual({ ok: false, failure: { _tag: 'LabelTaken', label: 'notion' } })
-        // Another owner may hold the same label.
-        const bobs = placed('c5', 'notion', 'bob', 'private')
-        expect(await store.create(bobs)).toEqual({ ok: true, value: bobs })
+          value(await store.addAccount(account({ id: 'a6', connectorId: 'c4', label: 'work' })))
+            .label,
+        ).toBe('work')
+        expect(
+          await store.addAccount(account({ id: 'a7', connectorId: 'c4', label: 'work' })),
+        ).toEqual({ ok: false, failure: { _tag: 'LabelTaken', label: 'work' } })
         await close()
       })
 
@@ -341,8 +353,8 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
         expect(await store.get('c1')).toEqual({ ok: true, value: null })
         expect(await store.takeSignIn('s1', t0)).toEqual({ ok: true, value: null })
         expect(await store.takeSignIn('s2', t0)).toEqual({ ok: true, value: null })
-        // Its labels are free again.
-        value(await store.create(connector({ id: 'c2', name: 'work' })))
+        // Its name is free again.
+        value(await store.create(connector({ id: 'c2', name: 'notion' })))
         await close()
       })
 

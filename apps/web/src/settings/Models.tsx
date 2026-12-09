@@ -47,9 +47,11 @@ import { dateText } from './tree.ts'
 const accessOwner = (scope: Scope): ModelAccessOwner =>
   scope.kind === 'organization' ? { kind: 'organization', id: scope.id } : scope
 
-function description(scope: Scope): string {
+function description(scope: Scope, singlePerson: boolean): string {
   switch (scope.kind) {
     case 'person':
+      if (singlePerson)
+        return 'Connect the providers whose models you want to use. Your conversations and agents use this access.'
       return "Connect the providers whose models you want to use. Your own conversations and agents use your access first, then the access this Wica gives everyone. An agent that works for an organization uses that organization's access."
     case 'organization':
       return `Access to models that ${scope.name} pays for. Agents that work for ${scope.name} use it, and so do its members when they start a conversation for ${scope.name}.`
@@ -71,7 +73,11 @@ function stateText(provider: ProviderAccessView): string | null {
     : `Signed in on ${dateText(connection.since)}.`
 }
 
-export function Models(props: { readonly scope: Scope }) {
+export function Models(props: {
+  readonly scope: Scope
+  /** On a Wica for one person, there is no other access than the person's. */
+  readonly singlePerson?: boolean
+}) {
   const client = useWicaClient()
   const owner = accessOwner(props.scope)
   const access = useModelAccess(owner)
@@ -86,7 +92,7 @@ export function Models(props: { readonly scope: Scope }) {
   )
   return (
     <Stack>
-      <Description>{description(props.scope)}</Description>
+      <Description>{description(props.scope, props.singlePerson === true)}</Description>
       <Loaded
         resource={access}
         label={loading(props.scope)}

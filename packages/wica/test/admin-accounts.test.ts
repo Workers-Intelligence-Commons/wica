@@ -105,3 +105,25 @@ test('an instance that sends email lets people reset their password themselves',
   })
   expect(await response.json()).toMatchObject({ error: 'NotOffered' })
 })
+
+test('the last administrator of this Wica is not removed, so someone can still administer it', async () => {
+  const { ports, signUp } = await setUp(false)
+  const ada = await signUp('ada')
+  const bob = await signUp('bob')
+  await ports.orgs.setInstanceAdmin(ada.id, true)
+  const remove = (who: string) =>
+    ada.browser.fetch(new Request(`${WICA}/api/admin/instance/admins/${who}`, { method: 'DELETE' }))
+  const alone = await remove(ada.id)
+  expect([alone.status, ((await alone.json()) as { error: string }).error]).toEqual([
+    409,
+    'LastAdministrator',
+  ])
+  expect((await ada.browser.fetch(new Request(`${WICA}/api/admin/accounts`))).status).toBe(200)
+  // With Bob as another administrator, Ada may step down.
+  const named = await ada.browser.fetch(
+    new Request(`${WICA}/api/admin/instance/admins/${bob.id}`, { method: 'PUT' }),
+  )
+  expect(named.status).toBe(204)
+  expect((await remove(ada.id)).status).toBe(204)
+  expect((await ada.browser.fetch(new Request(`${WICA}/api/admin/accounts`))).status).toBe(403)
+})

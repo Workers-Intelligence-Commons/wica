@@ -8,7 +8,7 @@ import { Skeleton } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
-import type { SettingsPlace } from '../navigation.ts'
+import { navigate, type SettingsPlace } from '../navigation.ts'
 import { Accounts } from '../settings/Accounts.tsx'
 import { ApiKeys } from '../settings/ApiKeys.tsx'
 import { Commons } from '../settings/Commons.tsx'
@@ -131,7 +131,16 @@ export function Settings(props: {
           {shown ? (
             <>
               <Heading level={2}>{titleOf(props.place)}</Heading>
-              <Section place={props.place} context={context} onSignOut={props.onSignOut} />
+              <Section
+                place={props.place}
+                context={context}
+                onSignOut={props.onSignOut}
+                onLeftAdministration={async () => {
+                  // The person no longer administers this Wica: its group leaves the menu.
+                  await account.reload()
+                  navigate({ page: 'settings', place: PROFILE })
+                }}
+              />
             </>
           ) : organization.state === 'loading' ? (
             <Skeleton lines={3} label="Loading the organization" />
@@ -185,6 +194,7 @@ function Section(props: {
   readonly place: SettingsPlace
   readonly context: SettingsContext
   readonly onSignOut: (() => void) | null
+  readonly onLeftAdministration: () => Promise<void>
 }) {
   const { place, context } = props
   const account: AccountView = context.account
@@ -193,13 +203,19 @@ function Section(props: {
       const you: Scope = { kind: 'person' }
       switch (place.section) {
         case 'profile':
-          return <Profile account={account} onSignOut={props.onSignOut} />
+          return (
+            <Profile
+              account={account}
+              onSignOut={props.onSignOut}
+              singlePerson={context.singlePerson}
+            />
+          )
         case 'sign-in':
           return <SignInWays name={account.name} />
         case 'models':
-          return <Models scope={you} />
+          return <Models scope={you} singlePerson={context.singlePerson} />
         case 'connectors':
-          return <Connectors scope={you} account={account} />
+          return <Connectors scope={you} account={account} singlePerson={context.singlePerson} />
         case 'skills':
           return <Skills scope={you} account={account} />
         case 'machines':
@@ -244,7 +260,7 @@ function Section(props: {
       const instance: Scope = { kind: 'instance' }
       switch (place.section) {
         case 'accounts':
-          return <Accounts />
+          return <Accounts self={account.id} onLeft={props.onLeftAdministration} />
         case 'organizations':
           return <Organizations />
         case 'models':

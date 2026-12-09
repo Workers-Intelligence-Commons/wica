@@ -221,7 +221,16 @@ export const submitOnEnter = (submit: () => void) => ({
 export const styles = StyleSheet.create({
   fill: { flex: 1 },
   paragraphs: { gap: space[3] },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  // A row inside another row shrinks to the room left and wraps its pieces: React Native's views
+  // do not shrink unless told, so a long one would run past the screen's edge.
+  row: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: '100%',
+  },
   rowItem: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -250,7 +259,7 @@ export const styles = StyleSheet.create({
   column: { width: '100%', maxWidth: 760, gap: space[4] },
   standalone: { paddingVertical: space[12], paddingHorizontal: space[4], alignItems: 'center' },
   standaloneColumn: { width: '100%', maxWidth: 480, gap: space[4] },
-  choice: { gap: space[2] },
+  choice: { gap: space[2], flexShrink: 1, minWidth: 0, maxWidth: '100%' },
   option: {
     paddingVertical: space[2],
     paddingHorizontal: space[3],

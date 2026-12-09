@@ -159,6 +159,7 @@ export function postgresMachineStore(db: PostgresDatabase): MachineStore {
           .returning({ id: machines.id })
         if (removed.length === 0) return fail({ _tag: 'NotFound' })
         await db.delete(machineTasks).where(eq(machineTasks.machineId, id))
+        await db.delete(machinePairings).where(eq(machinePairings.machineId, id))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)

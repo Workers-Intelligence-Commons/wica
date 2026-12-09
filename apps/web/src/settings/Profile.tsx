@@ -15,6 +15,8 @@ export function Profile(props: {
   readonly account: AccountView
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
+  /** On a Wica for one person, nobody else sees the name. */
+  readonly singlePerson: boolean
 }) {
   const client = useWicaClient()
   const { account } = props
@@ -43,7 +45,7 @@ export function Profile(props: {
     <Stack>
       <TextInput
         label="Name"
-        hint="How other people on this Wica see you."
+        hint={props.singlePerson ? 'Your name in Wica.' : 'How other people on this Wica see you.'}
         value={name}
         onChange={(e) => {
           setName(e.target.value)

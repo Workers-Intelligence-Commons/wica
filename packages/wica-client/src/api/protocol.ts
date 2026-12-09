@@ -29,6 +29,7 @@ export const API_PREFIX = '/api'
  * - `UnknownOrganization` (404) and `OrganizationExists` (409): an administration route named an
  *   organization that does not exist, or created one whose id is taken;
  * - `LastOwner` (409): the change would leave an organization without an owner;
+ * - `LastAdministrator` (409): the change would leave this Wica without an administrator;
  * - `DailyLimitReached` (429): a guest sent its messages of the day;
  * - `UnknownConnector` (404): no such Connector, or not one the person may see;
  * - `UnknownAccount` (404): the Connector has no account with this identifier;
@@ -74,6 +75,7 @@ export type ApiErrorTag =
   | 'UnknownOrganization'
   | 'OrganizationExists'
   | 'LastOwner'
+  | 'LastAdministrator'
   | 'DailyLimitReached'
   | 'UnknownConnector'
   | 'UnknownAccount'
@@ -115,6 +117,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownOrganization: 404,
   OrganizationExists: 409,
   LastOwner: 409,
+  LastAdministrator: 409,
   DailyLimitReached: 429,
   UnknownConnector: 404,
   UnknownAccount: 404,
@@ -654,7 +657,10 @@ export type VisibilityView =
  */
 export type ConnectorAccountView = {
   readonly id: string
-  /** Prefixes the account's tools: `<label>__<tool>`. Unique among its owner's accounts. */
+  /**
+   * Names the account, unique among its Connector's accounts. Its tools are
+   * `<name>_<label>__<tool>`, or `<name>__<tool>` when the label is the Connector's name.
+   */
   readonly label: string
   readonly auth: 'none' | 'key' | 'oauth'
   readonly status: 'ready' | 'sign-in'

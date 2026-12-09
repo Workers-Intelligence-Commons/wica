@@ -31,8 +31,6 @@ export const connectorAccounts = pgTable(
     connectorId: text('connector_id')
       .notNull()
       .references(() => connectors.id, { onDelete: 'cascade' }),
-    /** The owner key of the Connector, which never changes, so one index holds a label per owner. */
-    ownerKey: text('owner_key').notNull(),
     label: text('label').notNull(),
     auth: text('auth', { enum: ['none', 'key', 'oauth'] }).notNull(),
     status: text('status', { enum: ['ready', 'sign-in'] }).notNull(),
@@ -42,10 +40,7 @@ export const connectorAccounts = pgTable(
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
   },
-  (t) => [
-    uniqueIndex('connector_accounts_owner_label').on(t.ownerKey, t.label),
-    index('connector_accounts_connector').on(t.connectorId),
-  ],
+  (t) => [uniqueIndex('connector_accounts_connector_label').on(t.connectorId, t.label)],
 )
 
 export const connectorSignIns = pgTable('connector_sign_ins', {

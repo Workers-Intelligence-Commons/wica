@@ -19,7 +19,7 @@ import { Button, Notice, Skeleton } from '@workers-intelligence-commons/componen
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
-import { earlierGuestKeys, forgetEarlierKey, forgetGuestKey, guestKey, handedKey } from './guest.ts'
+import { forgetEarlierKey, forgetGuestKey, guestKey, handedKey, keysAtSignIn } from './guest.ts'
 import { Link } from './Link.tsx'
 import { navigate, type Route, useRoute } from './navigation.ts'
 import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
@@ -119,8 +119,8 @@ function Session() {
 
 /**
  * Moves to the person's account, once after the sign-in, the conversations this browser held as a
- * guest. A key a guest chat on another site handed over in the address moves only once the person
- * agrees, since anyone can send a link that holds a key.
+ * guest. A key a guest chat on another site handed over in a link, now or earlier, moves only once
+ * the person agrees, since anyone can send a link that holds a key.
  */
 function TakeGuestConversations(props: { readonly client: WicaClient }) {
   const { client } = props
@@ -130,31 +130,27 @@ function TakeGuestConversations(props: { readonly client: WicaClient }) {
     if (done.current) return
     done.current = true
     const own = guestKey()
-    const handed = handedKey()
+    const { take: keys, ask } = keysAtSignIn(handedKey())
     const take = async (key: GuestKeyView) => {
       const taken = await client.takeGuestConversations(key)
       // A key Wica no longer knows has nothing left to move.
       const gone = taken.ok || taken.failure._tag === 'Forbidden'
-      return { moved: taken.ok ? taken.value.conversations : 0, gone, taken }
+      if (gone) {
+        if (key.id === own?.id) forgetGuestKey()
+        else forgetEarlierKey(key)
+      }
+      return { moved: taken.ok ? taken.value.conversations : 0, taken }
     }
     void (async () => {
       let moved = 0
-      for (const key of [own, ...earlierGuestKeys()]) {
-        if (key === null) continue
-        const result = await take(key)
-        moved += result.moved
-        if (result.gone) {
-          if (key === own) forgetGuestKey()
-          else forgetEarlierKey(key)
-        }
-      }
-      if (handed !== null && handed.id !== own?.id)
+      for (const key of keys) moved += (await take(key)).moved
+      if (ask !== null)
         notice({
-          text: 'A guest chat on another site sent conversations with this link. Add them to your account?',
+          text: 'A guest chat on another site sent conversations with a link. Anyone who has the link can read them. Add them to your account?',
           action: {
             label: 'Add them',
             run: async () => {
-              const result = await take(handed)
+              const result = await take(ask)
               if (result.moved > 0) notice(guestNotice(result.moved))
               else if (!result.taken.ok) notice({ text: describe(result.taken.failure) })
             },

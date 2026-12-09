@@ -207,6 +207,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok(found.value)
   }
 
+  /**
+   * The person's conversation out of the trash (ADR 0027): one in the trash waits to be restored
+   * or erased, and nothing else changes it or copies it out.
+   */
+  async function live(
+    personId: string,
+    conversationId: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const found = await owned(personId, conversationId)
+    if (found.ok && found.value.deletedAt !== null) return fail({ _tag: 'InTrash', conversationId })
+    return found
+  }
+
   /** The person's conversation that has an agent. */
   async function ownAgent(
     personId: string,
@@ -471,12 +484,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return store.childrenOf(agentId)
     },
     async rename(personId, agentId, title) {
-      const agent = await owned(personId, agentId)
+      const agent = await live(personId, agentId)
       if (!agent.ok) return agent
       return store.updateConversation(agentId, { title })
     },
     async setStopped(personId, agentId, stopped) {
-      const agent = await owned(personId, agentId)
+      const agent = await live(personId, agentId)
       if (!agent.ok) return agent
       const changed = await store.updateConversation(agentId, { stopped })
       if (changed.ok) {
@@ -606,7 +619,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     searchConversations: (personId, query) => store.searchConversations(personId, query, 50),
     async giveAgent(personId, conversationId, request) {
-      const source = await owned(personId, conversationId)
+      const source = await live(personId, conversationId)
       if (!source.ok) return source
       if (source.value.agent !== null) return fail({ _tag: 'HasAgent', conversationId })
       const id = await givenId(personId, conversationId)
@@ -642,7 +655,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return found.ok && found.value !== null ? ok(found.value) : created
     },
     async branch(personId, conversationId, edit) {
-      const source = await owned(personId, conversationId)
+      const source = await live(personId, conversationId)
       if (!source.ok) return source
       const items = await journalOf(conversationId)
       if (!items.ok) return items

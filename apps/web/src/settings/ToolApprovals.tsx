@@ -118,7 +118,8 @@ function AddRule(props: {
   readonly onAdd: (rule: PermissionRule) => Promise<unknown>
 }) {
   const [tool, setTool] = useState('')
-  const [answer, setAnswer] = useState<Answer>('allow')
+  // Allowing a tool without asking is a choice the person makes, never one already made for them.
+  const [answer, setAnswer] = useState<Answer>('pending')
   const [reason, setReason] = useState('')
   const add = async () => {
     if (props.busy || !tool.trim()) return
@@ -140,7 +141,7 @@ function AddRule(props: {
       <Heading level={3}>Add a rule</Heading>
       <TextInput
         label="Tool"
-        hint="The tool's name, such as notion__create_page. A star stands for any text, so notion__* matches every tool of Notion."
+        hint="The tool's name, such as notion__create_page, or notion_work__create_page for the account labelled work. A star stands for any text, so notion* matches every tool of every Notion account."
         value={tool}
         onChange={(e) => setTool(e.target.value)}
         {...submitOnEnter(() => void add())}

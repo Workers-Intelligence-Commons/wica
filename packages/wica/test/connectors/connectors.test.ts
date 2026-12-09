@@ -267,6 +267,47 @@ test("an organization's Connector reaches its members' agents, and only its admi
   await t.close()
 })
 
+test('a person shares their own Connector only with an organization they manage', async () => {
+  const t = await setUp(() => reply('Ok.'), { auth: 'none' })
+  await t.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
+  const roles = ['owner', 'admin', 'member', 'viewer'] as const
+  for (const role of roles) await t.ports.orgs.setMember('acme', { personId: role, role })
+  const toAcme = { level: 'organization', organizationId: 'acme' }
+  const apis = new Map<string, Awaited<ReturnType<typeof t.person>>>()
+  for (const role of roles) {
+    const api = await t.person(role)
+    apis.set(role, api)
+    const shared = await api('POST', '/api/connectors', {
+      name: `shared-${role}`,
+      url: MCP_URL,
+      visibility: toAcme,
+    })
+    const kept = await api('POST', '/api/connectors', { name: `own-${role}`, url: MCP_URL })
+    expect(kept.status).toBe(201)
+    const changed = await api('PATCH', `/api/connectors/${kept.body?.['id']}`, {
+      visibility: toAcme,
+    })
+    const manages = role === 'owner' || role === 'admin'
+    expect([role, shared.status, changed.status]).toEqual([
+      role,
+      manages ? 201 : 403,
+      manages ? 200 : 403,
+    ])
+  }
+  // Nothing was shared by those refused: the members see only what the managers shared.
+  const listed = await (apis.get('member') as Api)('GET', '/api/connectors')
+  const listedConnectors = (listed.body?.['connectors'] ?? []) as {
+    name: string
+    owner: { id: string }
+  }[]
+  const sharedNames = listedConnectors
+    .filter((connector) => connector.owner.id !== 'member')
+    .map((connector) => connector.name)
+    .toSorted()
+  expect(sharedNames).toEqual(['own-admin', 'own-owner', 'shared-admin', 'shared-owner'])
+  await t.close()
+})
+
 test("another person's Connector shared with everyone never takes the label of the person's own", async () => {
   const t = await setUp(searching('secrets'))
   const ada = await t.person('ada')
@@ -434,23 +475,29 @@ test('Wica refuses an address it does not connect, a taken name, and a sign-in i
   expect(added.status).toBe(201)
   const again = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
   expect([again.status, again.body?.['error']]).toEqual([409, 'NameTaken'])
-  // The Machines MCP names its tools `machines__<tool>`: an account of that label would pass for
-  // it, and a person's rule that allows machine tools would allow the account's.
+  // The Machines MCP names its tools `machines__<tool>`: a Connector of that name would pass for
+  // it, and a person's rule that allows machine tools would allow the Connector's.
   const machines = await ada('POST', '/api/connectors', { name: 'machines', url: MCP_URL })
   expect([machines.status, machines.body?.['error']]).toEqual([409, 'NameTaken'])
+  const renamed = await ada('PATCH', `/api/connectors/${added.body?.['id']}`, { name: 'machines' })
+  expect([renamed.status, renamed.body?.['error']]).toEqual([409, 'NameTaken'])
+  // A label of that name is harmless: its tools are named `other_machines__<tool>`.
   const labelled = await ada('POST', '/api/connectors', {
     name: 'other',
     label: 'machines',
     url: MCP_URL,
   })
-  expect([labelled.status, labelled.body?.['error']]).toEqual([409, 'NameTaken'])
-  const account = firstAccount(added.body)
-  const relabelled = await ada('PATCH', account, { label: 'machines' })
-  expect([relabelled.status, relabelled.body?.['error']]).toEqual([409, 'NameTaken'])
+  expect(labelled.status).toBe(201)
+  // Another Connector of the same person may reuse a label; one Connector may not.
   const second = await ada('POST', `/api/connectors/${added.body?.['id']}/accounts`, {
     label: 'machines',
   })
-  expect([second.status, second.body?.['error']]).toEqual([409, 'NameTaken'])
+  expect(second.status).toBe(201)
+  const twice = await ada('POST', `/api/connectors/${added.body?.['id']}/accounts`, {
+    label: 'machines',
+  })
+  expect([twice.status, twice.body?.['error']]).toEqual([409, 'NameTaken'])
+  const account = firstAccount(added.body)
 
   // An authorization server that registers Wica with a secret: Wica would keep it in clear.
   t.server.settings.confidential = true
@@ -507,12 +554,12 @@ test('a sign-in started before its Connector moved to another address does not f
   await t.close()
 })
 
-test('each account of a Connector is its own set of tools, called with its own credential', async () => {
+test('each account of a Connector is its own set of tools, named from the Connector and the label', async () => {
   const t = await setUp((request, n) =>
     n === 0
       ? callTool('c1', 'notes__search', { query: 'home' })
       : n === 1
-        ? callTool('c2', 'work__search', { query: 'office' })
+        ? callTool('c2', 'notes_work__search', { query: 'office' })
         : reply('Both.'),
   )
   const ada = await t.person('ada')
@@ -534,8 +581,10 @@ test('each account of a Connector is its own set of tools, called with its own c
   await t.wica.agents.send('ada', agent.value.id, [{ type: 'text', text: 'Search both.' }])
   await t.settle()
   expect(toolNames(t.model.requests[0])).toEqual(
-    expect.arrayContaining(['notes__search', 'work__search']),
+    expect.arrayContaining(['notes__search', 'notes_work__search']),
   )
+  // Its name says which service the account is on (ADR 0024): no tool goes by the label alone.
+  expect(toolNames(t.model.requests[0])).not.toContain('work__search')
   expect(said(t.model.requests[1])).toContain('found home')
   expect(said(t.model.requests[2])).toContain('found office')
   // The first sign-in got the first token and the second the second.
@@ -562,7 +611,7 @@ test('each account of a Connector is its own set of tools, called with its own c
   await t.close()
 })
 
-test('an account is renamed by its label, which no other account of the owner holds', async () => {
+test('an account is renamed by its label, which no other account of its Connector holds', async () => {
   const t = await setUp(() => reply('Ok.'), { auth: 'none' })
   const ada = await t.person('ada')
   const notes = await ada('POST', '/api/connectors', { name: 'notes', url: MCP_URL })
@@ -572,7 +621,14 @@ test('an account is renamed by its label, which no other account of the owner ho
     url: MCP_URL,
   })
   expect(accountsOf(other.body)[0]?.['label']).toBe('other-home')
-  const taken = await ada('PATCH', firstAccount(other.body), { label: 'notes' })
+  // A label of another Connector is free: the tools of the two accounts carry their own names.
+  const reused = await ada('PATCH', firstAccount(other.body), { label: 'notes' })
+  expect(reused.status).toBe(200)
+  const second = await ada('POST', `/api/connectors/${other.body?.['id']}/accounts`, {
+    label: 'second',
+  })
+  const secondPath = `/api/connectors/${other.body?.['id']}/accounts/${accountsOf(second.body)[1]?.['id']}`
+  const taken = await ada('PATCH', secondPath, { label: 'notes' })
   expect([taken.status, taken.body?.['error']]).toEqual([409, 'NameTaken'])
   const renamed = await ada('PATCH', firstAccount(notes.body), { label: 'notes-home' })
   expect(accountsOf(renamed.body)[0]?.['label']).toBe('notes-home')

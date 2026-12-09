@@ -12,6 +12,7 @@ import {
   answerGuestConsent,
   GuestContext,
   guestConsent,
+  guestKey,
   handedKey,
   startGuest,
 } from '../guest.ts'
@@ -36,17 +37,12 @@ import { ConversationScreen, NewConversation } from './ConversationScreen.tsx'
 
 export function Guest(props: { readonly route: Route }) {
   const notice = useNotice()
-  const [keptAside] = useState(() => {
-    const handed = handedKey()
-    return handed !== null && adoptKey(handed)
+  // A key handed over in a link waits for the visitor's answer: whoever sent the link holds it too.
+  const [handed, setHanded] = useState(() => {
+    const key = handedKey()
+    return key !== null && key.id !== guestKey()?.id ? key : null
   })
   const [consent, setConsent] = useState<boolean | null>(guestConsent)
-  useEffect(() => {
-    if (keptAside)
-      notice({
-        text: 'You see the conversations of the guest chat you came from. Your earlier conversations as a guest come back when you sign in.',
-      })
-  }, [keptAside, notice])
   const [client, setClient] = useState<WicaClient | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
 
@@ -64,6 +60,18 @@ export function Guest(props: { readonly route: Route }) {
     }
   }, [consent])
 
+  if (handed !== null)
+    return (
+      <HandedGate
+        onAnswer={(adopted) => {
+          if (adopted && adoptKey(handed))
+            notice({
+              text: 'You see the conversations of the guest chat you came from. Your earlier conversations as a guest come back when you sign in.',
+            })
+          setHanded(null)
+        }}
+      />
+    )
   if (consent !== true || failure !== null)
     return (
       <GuestGate
@@ -109,6 +117,30 @@ function GuestContent(props: { readonly route: Route }) {
         </Row>
       </PageBody>
     </Page>
+  )
+}
+
+/** The question a link that holds a guest chat's key asks before its conversations show. */
+function HandedGate(props: { readonly onAnswer: (adopted: boolean) => void }) {
+  return (
+    <Standalone>
+      <Sheet>
+        <WicaMark height={56} />
+        <Heading>Continue a guest chat?</Heading>
+        <P>
+          This link holds the conversations of a guest chat on another site. Continue them only if
+          you opened that chat yourself: anyone who has this link can read what you write in them.
+        </P>
+        <Row>
+          <Button variant="primary" onClick={() => props.onAnswer(true)}>
+            Continue them
+          </Button>
+          <Button variant="quiet" onClick={() => props.onAnswer(false)}>
+            Start my own
+          </Button>
+        </Row>
+      </Sheet>
+    </Standalone>
   )
 }
 

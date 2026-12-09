@@ -9,10 +9,18 @@ import { StyleSheet, View } from 'react-native'
 import { Aside, Failure, P, Row, RowItem, Rows, Spacer, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Description, Loaded, useChanges } from './frame.tsx'
+import { Confirm, Description, Loaded, useChanges, useConfirm } from './frame.tsx'
 import { dateText } from './tree.ts'
 
-export function Accounts() {
+/** A change of someone's administration of this Wica, which asks first. */
+type AdminChange = { readonly account: AdminAccountView; readonly make: boolean }
+
+export function Accounts(props: {
+  /** The person who reads the list. */
+  readonly self: string
+  /** Called once the person removed their own administration. */
+  readonly onLeft: () => Promise<void>
+}) {
   const client = useWicaClient()
   const accounts = useResource((c) => c.accounts())
   // The administrators named here; those the configuration names stay administrators.
@@ -22,6 +30,12 @@ export function Accounts() {
     await Promise.all([accounts.reload(), admins.reload()])
   }
   const changes = useChanges(reload)
+  const adminChange = useConfirm(async ({ account, make }: AdminChange) => {
+    const changed = await client.setInstanceAdmin(account.id, make)
+    if (changed.ok && !make && account.id === props.self) await props.onLeft()
+    return changed
+  }, reload)
+  const asked = adminChange.asked
   const [password, setPassword] = useState<AdminAccountView | null>(null)
   const labelOf = (method: string) =>
     methods.state === 'ready'
@@ -62,11 +76,7 @@ export function Accounts() {
                       <Button
                         variant="quiet"
                         disabled={changes.busy}
-                        onClick={() =>
-                          void changes.run(() =>
-                            client.setInstanceAdmin(account.id, !account.administrator),
-                          )
-                        }
+                        onClick={() => adminChange.ask({ account, make: !account.administrator })}
                       >
                         {account.administrator ? 'Remove administrator' : 'Make administrator'}
                       </Button>
@@ -84,6 +94,20 @@ export function Accounts() {
         )}
       </Loaded>
       <Failure>{changes.failure}</Failure>
+      <Confirm
+        {...adminChange.props}
+        title={asked?.make === false ? 'Remove an administrator' : 'Make an administrator'}
+        action={asked?.make === false ? 'Remove' : 'Make administrator'}
+        question={
+          asked === null
+            ? ''
+            : asked.make
+              ? `Make ${asked.account.name} an administrator? They can then manage every account, organization and setting of this Wica.`
+              : asked.account.id === props.self
+                ? 'Stop being an administrator of this Wica? You lose access to these settings.'
+                : `Remove ${asked.account.name} as an administrator? They lose access to the settings of this Wica.`
+        }
+      />
       {password ? <NewPassword account={password} onClose={() => setPassword(null)} /> : null}
     </Stack>
   )

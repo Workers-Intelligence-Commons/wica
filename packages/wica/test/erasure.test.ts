@@ -30,7 +30,7 @@ afterEach(async () => {
 })
 
 /** A single-person Wica on a clock the test moves, and a client signed in as Ada. */
-async function start(extras: { outbox?: Email[] } = {}) {
+async function start(extras: { outbox?: Email[]; machines?: boolean } = {}) {
   let time = Date.UTC(2026, 11, 8, 10)
   const wica = await startSinglePersonWica(() => reply('Noted.'), {
     secrets: true,
@@ -147,6 +147,44 @@ test('the account is deleted only within 5 minutes of a sign-in, with all it own
   expect(value(await ports.orgs.members('acme')).map((m) => m.personId)).toEqual(['bob'])
   // The session went with the person.
   expect(tag(await client.me())).toBe('Unauthenticated')
+})
+
+test("deleting the account ends its machines' connections and forgets their pairings", async () => {
+  const { wica, client } = await start({ machines: true })
+  const { machines } = wica.ports
+  const at = new Date()
+  const pairing = {
+    id: 'p1',
+    code: 'CODE-0001',
+    secretHash: 'hash',
+    name: 'laptop',
+    suite: 'suite',
+    publicKey: 'key',
+    description: null,
+    callback: null,
+    createdAt: at,
+    expiresAt: new Date(at.getTime() + 10 * MINUTE),
+    machineId: null,
+  }
+  value(await machines.createPairing(pairing))
+  value(
+    await machines.approvePairing({ code: 'CODE-0001', owner: 'local', machineId: 'm1', now: at }),
+  )
+  // The laptop's open connection, as its socket would hand it over.
+  let closed = false
+  wica.machineLinks?.attach({
+    machineId: 'm1',
+    owner: 'local',
+    call: () => Promise.reject(new Error('not called')),
+    pushLocalServers: () => undefined,
+    close: () => {
+      closed = true
+    },
+  })
+  value(await client.deleteAccount())
+  expect(value(await machines.machine('m1'))).toBeNull()
+  expect(value(await machines.pairing('p1'))).toBeNull()
+  expect(closed).toBe(true)
 })
 
 test('a guest is forgotten with its conversations after 30 days without a message', async () => {

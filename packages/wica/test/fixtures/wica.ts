@@ -136,12 +136,13 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
     sleep: (ms) => Bun.sleep(Math.min(ms, 5)),
     ...(secrets ? { secrets } : {}),
   })
+  const machines = extras.machines ? machinesOptions() : null
   const wica = createWica({
     ports,
     ...(secrets ? { secrets } : {}),
     ...(extras.instance ? { consents: createConsents(ports.consent, extras.instance) } : {}),
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
-    ...(extras.machines ? { machines: machinesOptions() } : {}),
+    ...(machines ? { machines } : {}),
     ...(extras.guestDailyMessages === undefined
       ? {}
       : { guestDailyMessages: extras.guestDailyMessages }),
@@ -175,6 +176,8 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
     /** Wica's HTTP server, whose routes a test walks. */
     app: wica,
     ports,
+    /** The machines connected to this Wica, when it serves them. */
+    machineLinks: machines?.links ?? null,
     /** Waits until no background work of the agents is left. */
     async settle() {
       while (pending.size > 0) await Promise.all(pending)

@@ -27,6 +27,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { Image, StyleSheet, View } from 'react-native'
+import { toolLabel } from './tool-label.ts'
 import {
   type Choice,
   MessageComposer,
@@ -294,7 +295,7 @@ function EntryView(props: {
       return <Empty>{entry.text}</Empty>
     case 'tool':
       return (
-        <ToolCall name={entry.tool} state={entry.state}>
+        <ToolCall name={toolLabel(entry.tool)} state={entry.state}>
           <Ledger>{JSON.stringify(entry.input, null, 2)}</Ledger>
           {entry.output ? <Parts parts={entry.output} /> : null}
         </ToolCall>

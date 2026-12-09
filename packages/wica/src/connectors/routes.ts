@@ -64,8 +64,8 @@ export type ConnectorRoutesOptions = {
   /** Which server addresses people may connect; only `https:` ones when absent. */
   readonly allow?: (url: URL) => boolean
   /**
-   * Labels no account may take: the prefixes of Wica's own tool sources, whose tools an account
-   * of that label would pass for, permission rules included.
+   * Names no Connector may take: the prefixes of Wica's own tool sources, whose tools the
+   * Connector's first account would pass for, permission rules included.
    */
   readonly reservedNames?: readonly string[]
 }
@@ -89,6 +89,7 @@ const RESERVED = 'Wica names its own tools with this name.'
 /** Why Wica refuses a catalog entry none of whose sign-ins it offers yet. */
 const UNAVAILABLE = 'Wica cannot connect this service yet.'
 const LABEL_TAKEN = 'Another account has this label.'
+const SHARE_REFUSED = 'Only an admin or an owner of the organization shares a Connector with it.'
 
 function readOwner(value: unknown): OwnerView | null {
   if (!isRecord(value)) return null
@@ -429,7 +430,7 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
       if (!connectable(given.server.entry, registered.value))
         return refuse(c, 'NotOffered', UNAVAILABLE)
     }
-    if (reserved.has(given.label)) return refuse(c, 'NameTaken', RESERVED)
+    if (reserved.has(given.name)) return refuse(c, 'NameTaken', RESERVED)
     const owner = ownerOf(given.owner ?? { kind: 'person', id: c.var.person })
     const allowed = await may(c, creating(owner), ownerResource(owner))
     if (allowed === null) return refuse(c, 'StorageUnavailable')
@@ -481,15 +482,27 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
       : storeRefusal(c, created.failure)
   })
 
-  /** The refusal of a placement that does not hold together for the request's person. */
+  /**
+   * The refusal of a placement that does not hold together for the request's person. A person
+   * shares their own Connector only with an organization whose Connectors they manage, as its
+   * admins and owners do (ADR 0024).
+   */
   const placementRefusal = async (c: Context<Env>, placement: Placement) => {
     const viewer = await orgs.viewer(c.var.person)
     if (!viewer.ok) return refuse(c, 'StorageUnavailable')
     const checked = checkPlacement(viewer.value, placement)
-    if (checked.ok) return null
-    return checked.failure._tag === 'NotAMember'
-      ? refuse(c, 'NotAMember')
-      : refuse(c, 'InvalidRequest', checked.failure._tag)
+    if (!checked.ok)
+      return checked.failure._tag === 'NotAMember'
+        ? refuse(c, 'NotAMember')
+        : refuse(c, 'InvalidRequest', checked.failure._tag)
+    const { owner, visibility } = placement
+    if (owner.kind !== 'person' || visibility.level !== 'organization') return null
+    const allowed = await may(c, 'connector.manage', {
+      kind: 'organization',
+      id: visibility.organizationId,
+    })
+    if (allowed === null) return refuse(c, 'StorageUnavailable')
+    return allowed ? null : refuse(c, 'Forbidden', SHARE_REFUSED)
   }
 
   // Before `/:id`, which would read `callback` as an id.
@@ -514,6 +527,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (connector instanceof Response) return connector
     const patch = readPatch(await body(c))
     if (patch === null) return refuse(c, 'InvalidRequest')
+    if (patch.name !== undefined && reserved.has(patch.name))
+      return refuse(c, 'NameTaken', RESERVED)
     const url = patch.url === undefined ? undefined : address(patch.url)
     if (url === null)
       return refuse(c, 'InvalidRequest', 'This server does not connect this address.')
@@ -569,7 +584,6 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (connector instanceof Response) return connector
     const label = readLabel(await body(c))
     if (label === null) return refuse(c, 'InvalidRequest')
-    if (reserved.has(label)) return refuse(c, 'NameTaken', RESERVED)
     const at = now()
     const added = await store.addAccount({
       id: options.newId(),
@@ -590,7 +604,6 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (found instanceof Response) return found
     const label = readLabel(await body(c))
     if (label === null) return refuse(c, 'InvalidRequest')
-    if (reserved.has(label)) return refuse(c, 'NameTaken', RESERVED)
     const changed = await store.updateAccount(found.account.id, { label }, now())
     return changed.ok ? current(c, found.connector.id) : storeRefusal(c, changed.failure)
   })

@@ -10,8 +10,16 @@ import {
   type OAuthAuth,
 } from '@earendil-works/pi-ai'
 
-export function recordingProvider(options: { readonly oauth?: OAuthAuth } = {}) {
-  const handle = fauxProvider()
+export function recordingProvider(
+  options: {
+    readonly oauth?: OAuthAuth
+    /** What a million tokens of each kind of its model cost, in US dollars; nothing when absent. */
+    readonly cost?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  } = {},
+) {
+  const handle = fauxProvider(
+    options.cost ? { models: [{ id: 'faux-priced', cost: options.cost }] } : {},
+  )
   handle.setResponses(
     Array.from({ length: 10 }, () => fauxAssistantMessage([fauxText('From the provider.')])),
   )

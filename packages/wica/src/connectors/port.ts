@@ -10,7 +10,8 @@ import type { Result } from '../result.ts'
 
 /**
  * The name of a Connector, unique among its owner's Connectors, and the label of an account,
- * unique among its owner's accounts, which prefixes the account's tools as `<label>__<tool>`.
+ * unique among its Connector's accounts. Neither holds an underscore, so the prefix of an
+ * account's tools, `<name>_<label>`, or `<name>` when the label is the name, names one account.
  */
 export const CONNECTOR_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
 
@@ -145,7 +146,7 @@ export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly
 /** Another Connector of the same owner has this name. */
 export type NameTaken = { readonly _tag: 'NameTaken'; readonly name: string }
 export type UnknownConnector = { readonly _tag: 'UnknownConnector'; readonly connectorId: string }
-/** Another account of a Connector of the same owner has this label. */
+/** Another account of the same Connector has this label. */
 export type LabelTaken = { readonly _tag: 'LabelTaken'; readonly label: string }
 export type UnknownAccount = { readonly _tag: 'UnknownAccount'; readonly accountId: string }
 /** The account is the only one of its Connector. */
@@ -162,7 +163,7 @@ export interface ConnectorStore {
   /**
    * Keeps the Connector with its accounts, of which it has one at least. Fails with `NameTaken`
    * when the owner already has a Connector of this name, and with `LabelTaken` when one of its
-   * accounts has a label another account of the owner holds.
+   * accounts has a label another of its accounts holds.
    */
   create(
     connector: Connector,
@@ -189,14 +190,14 @@ export interface ConnectorStore {
 
   /**
    * Adds an account to its Connector. Fails with `UnknownConnector` when the Connector does not
-   * exist, and with `LabelTaken` when another account of the Connector's owner has the label.
+   * exist, and with `LabelTaken` when another account of the Connector has the label.
    */
   addAccount(
     account: ConnectorAccount,
   ): Promise<Result<ConnectorAccount, StorageUnavailable | LabelTaken | UnknownConnector>>
   /**
    * Changes the account and sets its `updatedAt` to `at`. Fails with `UnknownAccount` when it does
-   * not exist, and with `LabelTaken` when another account of the owner has the new label.
+   * not exist, and with `LabelTaken` when another account of its Connector has the new label.
    */
   updateAccount(
     id: string,

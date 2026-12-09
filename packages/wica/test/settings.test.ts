@@ -12,14 +12,50 @@ import {
   guestDailyMessagesSetting,
   machineSuiteSetting,
   instanceSetting,
+  ldapSetting,
   masterKeySetting,
   pricesSetting,
   providerSignIns,
+  samlSetting,
   scimSetting,
   smtpSetting,
 } from '../src/platform/settings.ts'
 
 const now = () => new Date()
+
+describe('the sign-in through a company directory', () => {
+  test('turns LDAP on with its whole connection, and stops the start on a part missing', () => {
+    expect(ldapSetting({})).toBeNull()
+    const ldap = {
+      WICA_LDAP_URL: 'ldaps://ldap.acme.example',
+      WICA_LDAP_BIND_DN: 'cn=wica,dc=acme',
+      WICA_LDAP_BIND_PASSWORD: 'secret',
+      WICA_LDAP_BASE_DN: 'ou=people,dc=acme',
+    }
+    expect(ldapSetting(ldap)).toEqual({
+      url: 'ldaps://ldap.acme.example',
+      bindDn: 'cn=wica,dc=acme',
+      bindPassword: 'secret',
+      baseDn: 'ou=people,dc=acme',
+      label: 'Directory',
+    })
+    expect(
+      ldapSetting({ ...ldap, WICA_LDAP_USER_ATTRIBUTE: 'sAMAccountName', WICA_LDAP_LABEL: 'Acme' }),
+    ).toMatchObject({ userAttribute: 'sAMAccountName', label: 'Acme' })
+    const { WICA_LDAP_BASE_DN: _, ...withoutBase } = ldap
+    expect(() => ldapSetting(withoutBase)).toThrow('WICA_LDAP_BASE_DN')
+  })
+
+  test('turns SAML on with the identity provider metadata', () => {
+    expect(samlSetting({})).toBeNull()
+    expect(samlSetting({ WICA_SAML_METADATA: '<EntityDescriptor/>' })).toEqual({
+      metadata: '<EntityDescriptor/>',
+      label: 'Single sign-on',
+    })
+    expect(samlSetting({ WICA_SAML_METADATA: '<x/>', WICA_SAML_LABEL: 'Acme' })?.label).toBe('Acme')
+    expect(() => samlSetting({ WICA_SAML_LABEL: 'Acme' })).toThrow('WICA_SAML_METADATA')
+  })
+})
 
 describe('the settings of a hosted instance', () => {
   test('read the daily wake-ups, the optional default model and the machine suite, or stop the start', () => {

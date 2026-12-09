@@ -209,4 +209,21 @@ export interface ModelAccess {
    * instance's, checked and read at each call; the instance's own model when it names none.
    */
   modelOf(agent: Conversation): ModelPort
+  /**
+   * What the model `modelOf` gives the agent costs, in US dollars per million tokens of each
+   * kind (ADR 0028): a provider's model at the price pi-ai's catalog gives it, the instance's own
+   * model at the prices its deployment sets, and the Test provider at nothing.
+   */
+  pricesOf(agent: Conversation): ModelPrices
 }
+
+/** What a million tokens of each kind cost, in US dollars. */
+export type ModelPrices = {
+  readonly input: number
+  readonly output: number
+  readonly cacheRead: number
+  readonly cacheWrite: number
+}
+
+/** The prices of a model that costs nothing, such as the Test provider's. */
+export const FREE: ModelPrices = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }

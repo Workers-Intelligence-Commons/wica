@@ -1,8 +1,7 @@
 // Conversions between rows and the port's records, which both dialects share: their columns have
 // the same names and kinds of values. An owner and a visibility are kept as one key each, so one
 // unique index holds a name per owner and one comparison finds what an audience may see. An
-// account row repeats its Connector's owner key, which never changes, so one unique index holds a
-// label per owner.
+// account row holds a label unique in its Connector.
 
 import {
   type Owner,
@@ -64,7 +63,6 @@ export type ConnectorRow = {
 export type AccountRow = {
   id: string
   connectorId: string
-  ownerKey: string
   label: string
   auth: ConnectorAuth
   status: ConnectorStatus
@@ -126,10 +124,9 @@ export const connectorRow = (connector: Connector): ConnectorRow => ({
   updatedAt: connector.updatedAt,
 })
 
-export const accountRow = (account: ConnectorAccount, owner: string): AccountRow => ({
+export const accountRow = (account: ConnectorAccount): AccountRow => ({
   id: account.id,
   connectorId: account.connectorId,
-  ownerKey: owner,
   label: account.label,
   auth: account.auth,
   status: account.status,

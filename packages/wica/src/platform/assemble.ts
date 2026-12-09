@@ -60,7 +60,10 @@ export type QuotaSettings =
       readonly kind: 'caps'
       /** Wake-ups an agent may take per day when it has no limit of its own. */
       readonly dailyWakes: number
-      /** What tokens cost, in the unit the caps count. */
+      /**
+       * What the instance's own model costs, in US dollars per million tokens of each kind. The
+       * providers' models cost what pi-ai's catalog says, and the Test provider nothing.
+       */
       readonly prices: TokenPrices
       readonly period?: QuotaPeriod
       /** Told of a cost that went through but could not be recorded. */
@@ -197,6 +200,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     now,
     newId,
     ...(options.defaultModel ? { instanceModel: options.defaultModel } : {}),
+    ...(settings.kind === 'caps' ? { instancePrices: settings.prices } : {}),
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.testModels ? { testModels: options.testModels } : {}),
     ...(options.modelFetch ? { fetch: options.modelFetch } : {}),
@@ -210,7 +214,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         if (!late.store) throw new Error('the agents are not built yet')
         return budgetPath(late.store, agent)
       },
-      cost: tokenCost(settings.prices),
+      // Read at each response, as the model is: the agent may have changed it since.
+      cost: (usage, request) => tokenCost(models.pricesOf(agent))(usage, request),
       now,
       unrecorded: settings.unrecorded ?? (() => undefined),
     })

@@ -23,7 +23,7 @@ import {
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { type ReactNode, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Image, StyleSheet, View } from 'react-native'
 import { OutLink } from '../Link.tsx'
 import {
   Aside,
@@ -76,7 +76,38 @@ export function fromText(owner: ConnectorView['owner'], account: AccountView): s
   return `From ${name}`
 }
 
-export function Connectors(props: { readonly scope: Scope; readonly account: AccountView }) {
+/** Whom the person shares their own Connector with, or `null` while it stays theirs alone. */
+export function sharedText(connector: ConnectorView, account: AccountView): string | null {
+  if (connector.owner.kind !== 'person') return null
+  const { visibility } = connector
+  if (visibility.level === 'instance') return 'Shared with everyone on this Wica'
+  if (visibility.level === 'private') return null
+  const name =
+    account.organizations.find((o) => o.id === visibility.organizationId)?.name ??
+    visibility.organizationId
+  return `Shared with the members of ${name}`
+}
+
+/** A choice of the window "Who can use it", one value for each visibility it offers. */
+const ONLY_YOU = 'private'
+const EVERYONE = 'instance'
+const visibilityValue = (visibility: VisibilityView) =>
+  visibility.level === 'organization'
+    ? `organization:${visibility.organizationId}`
+    : visibility.level
+const visibilityOf = (value: string): VisibilityView =>
+  value === EVERYONE
+    ? { level: 'instance' }
+    : value.startsWith('organization:')
+      ? { level: 'organization', organizationId: value.slice('organization:'.length) }
+      : { level: 'private' }
+
+export function Connectors(props: {
+  readonly scope: Scope
+  readonly account: AccountView
+  /** On a Wica for one person, there is nobody to share a Connector with. */
+  readonly singlePerson?: boolean
+}) {
   const { scope, account } = props
   const client = useWicaClient()
   const connectors = useResource((c) => c.connectors())
@@ -164,7 +195,7 @@ export function Connectors(props: { readonly scope: Scope; readonly account: Acc
 
   const description =
     scope.kind === 'person'
-      ? "Connect the services your agents can work with. Each account you add gives your agents its own set of tools, named after the account's label."
+      ? "Connect the services your agents can work with. Each account you add gives your agents its own set of tools, named after the service and the account's label."
       : scope.kind === 'instance'
         ? 'Services every agent on this Wica can use.'
         : canManage
@@ -193,7 +224,7 @@ export function Connectors(props: { readonly scope: Scope; readonly account: Acc
               key={connector.id}
               connector={connector}
               entry={entryOf(connector)}
-              from={mine ? null : fromText(connector.owner, account)}
+              from={mine ? sharedText(connector, account) : fromText(connector.owner, account)}
               manage={mine && connector.manage && canManage}
               busy={changes.busy}
               menu={
@@ -201,7 +232,7 @@ export function Connectors(props: { readonly scope: Scope; readonly account: Acc
                   <>
                     {scope.kind === 'person' &&
                     connector.owner.kind === 'person' &&
-                    account.organizations.length > 0 ? (
+                    props.singlePerson !== true ? (
                       <Button
                         variant="quiet"
                         onClick={() => setWindow({ kind: 'share', connector })}
@@ -261,7 +292,7 @@ export function Connectors(props: { readonly scope: Scope; readonly account: Acc
                 {list.map((entry) => (
                   <View key={entry.id} style={styles.entry}>
                     <Row gap={space[2]}>
-                      <ServiceLogo name={entry.name} color={entry.logo.color} />
+                      <ServiceLogo name={entry.name} logo={entry.logo} />
                       <WebText style={text.cue}>{entry.name}</WebText>
                     </Row>
                     <Aside>{entry.description}</Aside>
@@ -323,19 +354,31 @@ const loading = (scope: Scope) =>
       ? `Loading the Connectors of ${scope.name}`
       : 'Loading the Connectors of this Wica'
 
-/** A service's mark: its initial on its colour. */
-function ServiceLogo(props: { readonly name: string; readonly color?: string | undefined }) {
+/** A Simple Icons path, 24 units wide, as an image drawn in white. */
+const logoImage = (path: string) =>
+  `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#ffffff" d="${path}"/></svg>`,
+  )}`
+
+/**
+ * A service's mark: the logo Wica's catalog gives, on its colour, or the initial of a server
+ * added by its address.
+ */
+function ServiceLogo(props: {
+  readonly name: string
+  readonly logo?: { readonly path: string; readonly color: string } | undefined
+}) {
+  const { logo } = props
   return (
     <View
       aria-hidden
-      style={[
-        styles.logo,
-        props.color ? { backgroundColor: props.color, borderColor: props.color } : null,
-      ]}
+      style={[styles.logo, logo ? { backgroundColor: logo.color, borderColor: logo.color } : null]}
     >
-      <WebText style={[styles.initial, props.color ? styles.initialOnColor : null]}>
-        {props.name.slice(0, 1).toUpperCase()}
-      </WebText>
+      {logo ? (
+        <Image source={{ uri: logoImage(logo.path) }} style={styles.mark} />
+      ) : (
+        <WebText style={styles.initial}>{props.name.slice(0, 1).toUpperCase()}</WebText>
+      )}
     </View>
   )
 }
@@ -358,7 +401,7 @@ function ConnectorCard(props: {
   return (
     <WebView role="group" aria-label={name} style={styles.card}>
       <Row gap={space[2]}>
-        <ServiceLogo name={name} color={entry?.logo.color} />
+        <ServiceLogo name={name} logo={entry?.logo} />
         <WebText style={text.cue}>{name}</WebText>
         {props.from ? <Aside>{props.from}</Aside> : null}
         <Spacer />
@@ -440,9 +483,7 @@ function ConnectorWindow(props: {
         ? connector.url
         : '',
   )
-  const [visibility, setVisibility] = useState(
-    connector.visibility.level === 'organization' ? connector.visibility.organizationId : '',
-  )
+  const [visibility, setVisibility] = useState(visibilityValue(connector.visibility))
   const nameFailure = (failure: { _tag: string }) =>
     failure._tag === 'NameTaken'
       ? taken(value.trim())
@@ -495,12 +536,8 @@ function ConnectorWindow(props: {
         return
       }
       case 'share': {
-        const next: VisibilityView =
-          visibility === ''
-            ? { level: 'private' }
-            : { level: 'organization', organizationId: visibility }
         const shared = await changes.run(() =>
-          client.updateConnector(connector.id, { visibility: next }),
+          client.updateConnector(connector.id, { visibility: visibilityOf(visibility) }),
         )
         if (shared !== null) await props.onDone(null)
       }
@@ -556,10 +593,11 @@ function ConnectorWindow(props: {
         label="Who can use it"
         labelHidden
         options={[
-          { value: '', label: 'Only you' },
+          { value: ONLY_YOU, label: 'Only you' },
           ...props.account.organizations
             .filter((o) => manages(o.role))
-            .map((o) => ({ value: o.id, label: `Members of ${o.name}` })),
+            .map((o) => ({ value: `organization:${o.id}`, label: `Members of ${o.name}` })),
+          { value: EVERYONE, label: 'Everyone on this Wica' },
         ]}
         value={visibility}
         onChange={setVisibility}
@@ -788,6 +826,6 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   initial: { ...text.cue, fontSize: 14 },
-  initialOnColor: { color: '#ffffff' },
+  mark: { width: 18, height: 18 },
   window: { gap: space[4], minWidth: 280, maxWidth: 560 },
 })

@@ -10,7 +10,7 @@ import {
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { OutLink } from '../Link.tsx'
-import { Aside, Empty, Heading, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
+import { Aside, Empty, Heading, Ledger, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, DangerButton, Loaded, useChanges } from './frame.tsx'
@@ -163,16 +163,19 @@ function DeleteAccount(props: {
         Deleting your account erases your conversations, agents, skills, Connectors and keys.
         Conversations you gave to the commons stay in the commons. This cannot be undone.
       </P>
-      {signInFirst ? (
+      {signInFirst && props.singlePerson ? (
+        <P>
+          Open Wica again first: run <Ledger>wica start</Ledger> in a terminal on this computer. You
+          can then delete your account during 5 minutes.
+        </P>
+      ) : signInFirst ? (
         <>
           <P>
             Sign in again first: you can delete your account during 5 minutes after you sign in.
           </P>
-          {props.singlePerson ? null : (
-            <Row>
-              <Button onClick={signInAgain}>Sign in again</Button>
-            </Row>
-          )}
+          <Row>
+            <Button onClick={signInAgain}>Sign in again</Button>
+          </Row>
         </>
       ) : null}
       {signInFirst ? null : (

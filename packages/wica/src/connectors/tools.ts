@@ -1,5 +1,5 @@
 // The Connectors as the tools of one agent (ADR 0017). Each account of a Connector the agent's
-// person may use (ADR 0020) is a set of tools named `<label>__<tool>` (ADR 0024), with its own MCP
+// person may use (ADR 0020) is a set of tools named `<name>_<label>__<tool>` (ADR 0024), with its own MCP
 // client for that agent, opened at the first listing and kept while the process lives, so the
 // server's notifications reach the agent as wake-ups (ADR 0007), and a
 // server's question to the person waits as the SDK's waiting call. The credential is added at each
@@ -141,8 +141,8 @@ const lostCredential = (error: unknown) =>
 
 /**
  * The person's own Connectors first, then their organizations', then the instance's and other
- * people's shared ones: when two accounts share a label, the nearer one names its tools with the
- * label, and the farther one with the label and a part of its id (`farPrefix`).
+ * people's shared ones: when two accounts share a prefix, the nearer one names its tools with the
+ * prefix, and the farther one with the prefix and a part of its id (`farPrefix`).
  */
 const nearness = (connector: Connector, personId: string) => {
   const { owner } = connector.placement
@@ -159,7 +159,7 @@ const listOf = async (tools: McpTools, conversationId: string): Promise<readonly
 
 /**
  * One account of a Connector, which gives its own set of tools, each named `<prefix>__<tool>`:
- * the account's label, unless a nearer account took it.
+ * the account's own prefix (`prefixOf`), unless a nearer account took it.
  */
 type Usable = {
   readonly connector: Connector
@@ -168,13 +168,24 @@ type Usable = {
 }
 
 /**
- * The prefix of an account whose label a nearer account holds: the label, an underscore, which
- * no label holds, and the first letters and digits of the account's id, or all of them when
- * `whole`. Only the label's own account gets the person's rules on that label.
+ * The prefix of an account's tools: the Connector's name and the account's label, joined by an
+ * underscore, which neither holds, or the name alone when the label is the name, as it is for the
+ * first account of a Connector (ADR 0024).
  */
-const farPrefix = (account: ConnectorAccount, whole: boolean) => {
+export const prefixOf = (
+  connector: Pick<Connector, 'name'>,
+  account: Pick<ConnectorAccount, 'label'>,
+) => (account.label === connector.name ? connector.name : `${connector.name}_${account.label}`)
+
+/**
+ * The prefix of an account whose prefix a nearer account holds, such as another owner's Connector
+ * of the same name: its own prefix, an underscore, and the first letters and digits of the
+ * account's id, or all of them when `whole`. Only the nearer account gets the person's rules on
+ * that prefix.
+ */
+const farPrefix = (own: string, account: ConnectorAccount, whole: boolean) => {
   const id = account.id.toLowerCase().replaceAll(/[^a-z0-9]/g, '')
-  return `${account.label}_${whole ? id : id.slice(0, 8)}`
+  return `${own}_${whole ? id : id.slice(0, 8)}`
 }
 
 type Entry = {
@@ -263,8 +274,8 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   }
 
   /**
-   * The ready accounts `agent` may use, each with its own prefix. The nearest account of a label
-   * holds it even while it waits for a sign-in, so the person's rules on that label never reach a
+   * The ready accounts `agent` may use, each with its own prefix. The nearest account of a prefix
+   * holds it even while it waits for a sign-in, so the person's rules on that prefix never reach a
    * farther server, which gets a prefix of its own (`farPrefix`).
    */
   async function usable(agent: Conversation): Promise<readonly Usable[]> {
@@ -286,7 +297,8 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
       if (!may.ok) throw new Error("Wica's rights could not be read")
       if (!may.value) continue
       for (const account of connector.accounts) {
-        const prefix = [account.label, farPrefix(account, false), farPrefix(account, true)].find(
+        const own = prefixOf(connector, account)
+        const prefix = [own, farPrefix(own, account, false), farPrefix(own, account, true)].find(
           (candidate) => !chosen.has(candidate),
         )
         if (prefix !== undefined) chosen.set(prefix, { connector, account, prefix })

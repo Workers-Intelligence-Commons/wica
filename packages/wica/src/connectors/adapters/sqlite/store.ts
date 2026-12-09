@@ -29,15 +29,15 @@ export function sqliteConnectorStore(db: SqliteDatabase): ConnectorStore {
           and(eq(connectors.ownerKey, owner), eq(connectors.name, name), ne(connectors.id, id)),
         )
     ).length > 0
-  /** Whether another account than `id` of the owner holds `label`. */
-  const labelHeld = async (owner: string, label: string, id: string) =>
+  /** Whether another account than `id` of the Connector holds `label`. */
+  const labelHeld = async (connectorId: string, label: string, id: string) =>
     (
       await db
         .select({ id: connectorAccounts.id })
         .from(connectorAccounts)
         .where(
           and(
-            eq(connectorAccounts.ownerKey, owner),
+            eq(connectorAccounts.connectorId, connectorId),
             eq(connectorAccounts.label, label),
             ne(connectorAccounts.id, id),
           ),
@@ -91,14 +91,14 @@ export function sqliteConnectorStore(db: SqliteDatabase): ConnectorStore {
         for (const account of connector.accounts) {
           const added = await db
             .insert(connectorAccounts)
-            .values(accountRow(account, row.ownerKey))
+            .values(accountRow(account))
             .onConflictDoNothing()
             .returning({ id: connectorAccounts.id })
           if (added.length > 0) continue
+          const taken = await labelHeld(row.id, account.label, account.id)
           // The Connector goes with the accounts already added, so nothing is left.
           await removeAll(row.id)
-          if (await labelHeld(row.ownerKey, account.label, account.id))
-            return fail({ _tag: 'LabelTaken', label: account.label })
+          if (taken) return fail({ _tag: 'LabelTaken', label: account.label })
           return unavailable(new Error(`an account already has the id ${account.id}`))
         }
         return ok(connector)
@@ -167,11 +167,11 @@ export function sqliteConnectorStore(db: SqliteDatabase): ConnectorStore {
           return fail({ _tag: 'UnknownConnector', connectorId: account.connectorId })
         const added = await db
           .insert(connectorAccounts)
-          .values(accountRow(account, connector.ownerKey))
+          .values(accountRow(account))
           .onConflictDoNothing()
           .returning({ id: connectorAccounts.id })
         if (added.length > 0) return ok(account)
-        if (await labelHeld(connector.ownerKey, account.label, account.id))
+        if (await labelHeld(connector.id, account.label, account.id))
           return fail({ _tag: 'LabelTaken', label: account.label })
         return unavailable(new Error(`an account already has the id ${account.id}`))
       } catch (cause) {
@@ -183,7 +183,7 @@ export function sqliteConnectorStore(db: SqliteDatabase): ConnectorStore {
         const row = await accountRowOf(id)
         if (row === null) return fail({ _tag: 'UnknownAccount', accountId: id })
         const label = patch.label ?? row.label
-        if (await labelHeld(row.ownerKey, label, id)) return fail({ _tag: 'LabelTaken', label })
+        if (await labelHeld(row.connectorId, label, id)) return fail({ _tag: 'LabelTaken', label })
         const [changed] = await db
           .update(connectorAccounts)
           .set(accountPatchColumns(patch, at))

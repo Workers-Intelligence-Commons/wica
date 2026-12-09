@@ -173,6 +173,10 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
         expect(tag(await store.removeMachine('bob', 'm1'))).toBe('NotFound')
         expect(tag(await store.removeMachine('ada', 'm1'))).toBe('ok')
         expect(await store.machine('m1')).toEqual({ ok: true, value: null })
+        // The pairing that created it goes too, with the name and key it held; the others stay.
+        expect(await store.pairing('p1')).toEqual({ ok: true, value: null })
+        const other = await store.pairing('p2')
+        expect(other.ok && other.value?.machineId).toBe('m2')
         await close()
       })
 

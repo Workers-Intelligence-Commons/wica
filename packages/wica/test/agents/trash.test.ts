@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { reply } from '@workers-intelligence-commons/testing'
+import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import type { Conversation } from '../../src/agents/port.ts'
 import { agentsFixture, texts } from './fixture.ts'
@@ -128,6 +128,43 @@ describe('the trash', () => {
     fx.clock.advance(DAY)
     expect(value(await fx.agents.tick())).toBeNull()
     expect(value(await fx.agents.everything('ada'))).toEqual([])
+    await fx.close()
+  })
+})
+
+describe('a conversation in the trash', () => {
+  test('is neither renamed, stopped, branched nor given an agent, and no agent reads it', async () => {
+    let secretId = ''
+    const fx = await agentsFixture({
+      script: (request, n) =>
+        request.conversationId === secretId
+          ? reply('The code is 1234.')
+          : n === 1
+            ? callTool('c1', 'read_conversation', { id: secretId })
+            : reply('Done.'),
+    })
+    const secret = value(await fx.agents.startConversation('ada', 'Secret'))
+    secretId = secret.id
+    value(await fx.agents.send('ada', secret.id, say('Keep the code.')))
+    await fx.settle()
+    const message = (await fx.items(secret.id)).find((i) => i.kind === 'message')
+    value(await fx.agents.trash('ada', secret.id))
+    const inTrash = { ok: false, failure: { _tag: 'InTrash', conversationId: secret.id } } as const
+    const edit = { itemId: message?.id ?? '', parts: say('Changed.') }
+    expect(await fx.agents.branch('ada', secret.id, edit)).toEqual(inTrash)
+    expect(await fx.agents.branch('ada', secret.id, { itemId: message?.id ?? '' })).toEqual(inTrash)
+    expect(await fx.agents.rename('ada', secret.id, 'Other')).toEqual(inTrash)
+    expect(await fx.agents.setStopped('ada', secret.id, true)).toEqual(inTrash)
+    expect(await fx.agents.giveAgent('ada', secret.id, { name: 'Keeper' })).toEqual(inTrash)
+    // Nothing was copied out of the trash.
+    expect(value(await fx.agents.everything('ada')).map((c) => c.id)).toEqual([secret.id])
+
+    const reader = value(await fx.agents.create('ada', { name: 'Reader' }))
+    value(await fx.agents.send('ada', reader.id, say('Read it.')))
+    await fx.settle()
+    const result = (await fx.items(reader.id)).find((i) => i.kind === 'tool_result')
+    expect(result?.kind === 'tool_result' && result.isError).toBe(true)
+    expect(JSON.stringify(await fx.items(reader.id))).not.toContain('1234')
     await fx.close()
   })
 })

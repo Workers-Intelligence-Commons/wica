@@ -124,6 +124,36 @@ test("an agent that names a model calls it with its person's key, read at the ca
   close()
 })
 
+test("an agent's limit counts each call at the price of the model that answered it", async () => {
+  // A dollar per token of input or output: one call of a few tokens spends the limit of a dollar.
+  const dear = recordingProvider({
+    cost: { input: MILLION, output: MILLION, cacheRead: MILLION, cacheWrite: MILLION },
+  })
+  const { db, close } = await databases.sqlite()
+  const secrets = createSecrets({
+    store: sqlitePorts(db).secrets,
+    masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+    now: () => new Date(),
+  })
+  // The deployment's prices cost a dollar per million tokens: they are the instance model's only.
+  const wica = await assembled('caps', { secrets, providers: [dear.provider] })
+  await secrets.write(
+    { owner: { kind: 'person', id: 'ada' }, name: dear.secretName },
+    { kind: 'key', key: 'ada-key' },
+  )
+  const created = await wica.agents.create('ada', { name: 'Dear', model: dear.name })
+  if (!created.ok) throw new Error('no agent')
+  await wica.agents.setBudget('ada', created.value.id, { kind: 'amount', amount: 1 })
+  await wica.agents.send('ada', created.value.id, say('First.'))
+  await wica.settle()
+  await wica.agents.send('ada', created.value.id, say('Second.'))
+  await wica.settle()
+  expect(dear.keys).toEqual(['ada-key'])
+
+  await wica.close()
+  close()
+})
+
 test('an agent that spends for an organization stops calling its key once its person leaves', async () => {
   const provider = recordingProvider()
   const { db, close } = await databases.sqlite()

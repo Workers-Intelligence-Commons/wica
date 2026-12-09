@@ -129,6 +129,52 @@ export function scimSetting(settings: Settings): ScimOptions | null {
   return raw === null ? found : { ...found, groups: groupRoles(raw) }
 }
 
+/** A company's LDAP directory, through which people sign in (ADR 0030). */
+export type LdapSettings = {
+  readonly url: string
+  readonly bindDn: string
+  readonly bindPassword: string
+  readonly baseDn: string
+  /** The attribute a person's username is in; the directory adapter's default when absent. */
+  readonly userAttribute?: string
+  /** What the sign-in page calls it. */
+  readonly label: string
+}
+
+/**
+ * The LDAP sign-in, on when `WICA_LDAP_URL` is set with the account Wica binds as and the base
+ * of the search. A part missing among the others stops the start.
+ */
+export function ldapSetting(settings: Settings): LdapSettings | null {
+  const found = group(
+    settings,
+    {
+      url: 'WICA_LDAP_URL',
+      bindDn: 'WICA_LDAP_BIND_DN',
+      bindPassword: 'WICA_LDAP_BIND_PASSWORD',
+      baseDn: 'WICA_LDAP_BASE_DN',
+    },
+    { userAttribute: 'WICA_LDAP_USER_ATTRIBUTE', label: 'WICA_LDAP_LABEL' },
+  )
+  return found === null ? null : { ...found, label: found.label ?? 'Directory' }
+}
+
+/** A company's SAML identity provider, through which people sign in (ADR 0030). */
+export type SamlSettings = {
+  /** The identity provider's metadata, as XML. */
+  readonly metadata: string
+  /** What the sign-in page calls it. */
+  readonly label: string
+}
+
+/** The SAML sign-in, on when `WICA_SAML_METADATA` holds the identity provider's metadata. */
+export function samlSetting(settings: Settings): SamlSettings | null {
+  const found = group(settings, { metadata: 'WICA_SAML_METADATA' }, { label: 'WICA_SAML_LABEL' })
+  return found === null
+    ? null
+    : { metadata: found.metadata, label: found.label ?? 'Single sign-on' }
+}
+
 const ORGANIZATION_ID = /^[a-z0-9][a-z0-9-]{0,62}$/
 
 const invalid = () =>
@@ -339,8 +385,9 @@ const price = (settings: Settings, name: string, fallback: number): number => {
 }
 
 /**
- * What a million tokens of each kind cost, in the unit the caps count. Unset, each kind costs 1,
- * so the caps count millions of tokens.
+ * What a million tokens of each kind of the instance's own model (`WICA_MODEL`) cost, in US
+ * dollars, as the usage limits count them (ADR 0028). Unset, each kind costs one dollar. The
+ * providers' models cost what pi-ai's catalog says, whatever these are.
  */
 export function pricesSetting(settings: Settings): TokenPrices {
   return {

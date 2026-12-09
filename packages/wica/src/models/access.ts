@@ -36,11 +36,13 @@ import {
   type UseFailure,
 } from '../secrets/port.ts'
 import {
+  FREE,
   INSTANCE_PROVIDER,
   type InstanceModel,
   type ModelAccess,
   type ModelAccessFailure,
   type ModelAccessStore,
+  type ModelPrices,
   modelSecretName,
   ownerKey,
   SUBSCRIPTION_WARNING,
@@ -70,6 +72,8 @@ export type ModelAccessOptions = {
   readonly providers: readonly Provider[]
   /** Absent, an agent that names no model calls the Test provider. */
   readonly instanceModel?: InstanceModel
+  /** What the instance's own model costs; nothing when absent. */
+  readonly instancePrices?: ModelPrices
   readonly now: () => Date
   readonly newId: () => string
   readonly testModels?: TestModelOptions
@@ -667,6 +671,21 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (provider === undefined) return refusingModel(`Wica knows no model named ${name}.`)
       if (!secrets) return refusingModel(`This server keeps no secrets, so it cannot call ${name}.`)
       return paidModel(agent, provider, name, split.model)
+    },
+
+    pricesOf(agent) {
+      const split = splitName(agent.model ?? defaultName)
+      if (split === null) return FREE
+      if (split.provider === INSTANCE_PROVIDER && instance && split.model === instance.id)
+        return options.instancePrices ?? FREE
+      const model = providers
+        .get(split.provider)
+        ?.getModels()
+        .find((m) => m.id === split.model)
+      // pi-ai gives its prices in US dollars per million tokens, as Wica counts them.
+      if (model === undefined) return FREE
+      const { input, output, cacheRead, cacheWrite } = model.cost
+      return { input, output, cacheRead, cacheWrite }
     },
   }
 }

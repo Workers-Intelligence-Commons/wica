@@ -34,6 +34,8 @@ export function describe(failure: ClientFailure): string {
       return 'An organization with this identifier exists already.'
     case 'LastOwner':
       return failure.reason ?? 'The organization needs another owner first.'
+    case 'LastAdministrator':
+      return 'This Wica needs another administrator first. Make someone else an administrator, then try again.'
     case 'DailyLimitReached':
       return failure.reason ?? 'You sent your messages of the day. Come back tomorrow, or sign in.'
     case 'UnknownConnector':

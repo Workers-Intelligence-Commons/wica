@@ -354,7 +354,26 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
   app.delete('/instance/admins/:person', async (c) => {
     const refused = await deny(c, 'instance.administer', INSTANCE)
     if (refused) return refused
-    return done(c, await orgs.setInstanceAdmin(c.req.param('person'), false))
+    const person = c.req.param('person')
+    // This Wica keeps one administrator at least, named here or in the configuration.
+    const listed = await people.list()
+    if (!listed.ok) return refuse(c, 'StorageUnavailable')
+    let others = false
+    for (const other of listed.value) {
+      if (other.id === person) continue
+      const administers = await authorization.may(
+        asPerson(other.id),
+        'instance.administer',
+        INSTANCE,
+      )
+      if (!administers.ok) return refuse(c, 'StorageUnavailable')
+      if (administers.value) {
+        others = true
+        break
+      }
+    }
+    if (!others) return refuse(c, 'LastAdministrator')
+    return done(c, await orgs.setInstanceAdmin(person, false))
   })
 
   // The accounts of the instance, for its admins.

@@ -233,6 +233,7 @@ export function createWica({
       connectors: ports.connectors,
       secrets: ports.secrets,
       machines: ports.machines,
+      ...(machines ? { disconnect: (id: string) => machines.links.disconnect(id) } : {}),
       models: ports.models,
       // Forgetting nodes needs neither the period nor the wake-ups' default.
       quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
