@@ -18,7 +18,14 @@ import {
   type SharedStream,
   type WicaClient,
 } from '@workers-intelligence-commons/wica-client'
-import { browserFingerprint, chatLines, GUEST_CONSENT, guestClient, writing } from './index.ts'
+import {
+  browserFingerprint,
+  chatLines,
+  continueAddress,
+  GUEST_CONSENT,
+  guestClient,
+  writing,
+} from './index.ts'
 
 /** Wica's address: the one this script came from. */
 const WICA = new URL(
@@ -215,8 +222,7 @@ class WicaGuestChat extends HTMLElement {
     const { key, conversation } = saved()
     this.#continue.hidden = !on || key === undefined
     this.#restart.hidden = !on
-    if (key)
-      this.#continue.href = `${WICA}${conversation ? `/t/${encodeURIComponent(conversation)}` : '/'}#guest=${key.id}.${key.secret}`
+    if (key) this.#continue.href = continueAddress(WICA, key, conversation)
   }
 
   #follow(conversationId: string) {

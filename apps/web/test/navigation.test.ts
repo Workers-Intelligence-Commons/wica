@@ -3,6 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { interfacePages as pages } from '@workers-intelligence-commons/wica-client/api'
+import { continueAddress } from '@workers-intelligence-commons/wica-guest-chat'
 import {
   ORGANIZATION_SECTIONS,
   parseRoute,
@@ -107,6 +108,7 @@ test("the settings open on a group's first section when the address names none",
   expect(read('/settings')).toEqual({
     page: 'settings',
     place: { group: 'you', section: 'profile' },
+    menu: true,
   })
   expect(read('/settings/wica')).toEqual({
     page: 'settings',
@@ -116,4 +118,18 @@ test("the settings open on a group's first section when the address names none",
     page: 'settings',
     place: { group: 'organization', organizationId: 'acme', section: 'members' },
   })
+})
+
+test("the guest chat of another site sends the visitor to their conversation's page", () => {
+  const key = { id: 'g1', secret: 's3cret' }
+  for (const id of ['abc', 'a b/c?é']) {
+    const address = new URL(continueAddress('https://wica.test', key, id))
+    expect(parseRoute(address.pathname, address.search)).toEqual({
+      page: 'conversation',
+      conversationId: id,
+    })
+    expect(address.hash).toBe('#guest=g1.s3cret')
+  }
+  const fresh = new URL(continueAddress('https://wica.test', key, undefined))
+  expect(parseRoute(fresh.pathname, fresh.search)).toEqual({ page: 'home' })
 })

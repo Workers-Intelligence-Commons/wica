@@ -236,7 +236,7 @@ function QuietHours(props: {
   const [on, setOn] = useState(quiet !== null)
   const [from, setFrom] = useState(clock(quiet?.from ?? 22 * 60))
   const [to, setTo] = useState(clock(quiet?.to ?? 7 * 60))
-  const [passes, setPasses] = useState<Urgency>(quiet?.passes ?? 'high')
+  const [passes, setPasses] = useState<Urgency | 'nothing'>(quiet?.passes ?? 'high')
   const [saved, setSaved] = useState(false)
   const changes = useChanges(props.reload)
   const save = async () => {
@@ -278,6 +278,7 @@ function QuietHours(props: {
           <Choice
             label="Still let through"
             options={[
+              { value: 'nothing' as const, label: 'Nothing' },
               { value: 'high' as const, label: 'Urgent only' },
               { value: 'normal' as const, label: 'Normal and urgent' },
             ]}

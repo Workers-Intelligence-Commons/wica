@@ -273,7 +273,7 @@ export function readNotificationSettings(body: unknown): NotificationSettings | 
       minute(quiet.from) &&
       minute(quiet.to) &&
       typeof quiet.timeZone === 'string' &&
-      isUrgency(quiet.passes)
+      (isUrgency(quiet.passes) || quiet.passes === 'nothing')
     )
   )
     return null
@@ -296,11 +296,15 @@ export function readRules(body: unknown): readonly PermissionRule[] | null {
 }
 
 /** A new conversation's title: empty when the body names none, so the first message gives it. */
-export function readNewConversation(body: unknown): string | null {
-  if (body === undefined || body === null) return ''
-  if (!isRecord(body)) return null
-  if (body.title === undefined) return ''
-  return isName(body.title) ? body.title.trim() : null
+/** A new conversation's title, empty when it takes one from its first message, and its payer. */
+export function readNewConversation(
+  body: unknown,
+): { readonly title: string; readonly organizationId: string | null } | null {
+  if (body === undefined || body === null) return { title: '', organizationId: null }
+  if (!isRecord(body) || !optional(body, 'organizationId', nullableText)) return null
+  const organizationId = (body.organizationId as string | null | undefined) ?? null
+  if (body.title === undefined) return { title: '', organizationId }
+  return isName(body.title) ? { title: body.title.trim(), organizationId } : null
 }
 
 export function readMemory(body: unknown): string | null {

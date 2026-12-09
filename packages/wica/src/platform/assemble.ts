@@ -10,6 +10,7 @@ import type { Conversation, Agents, Embeddings, NotificationChannel } from '../a
 import type { Provider } from '@earendil-works/pi-ai'
 import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import { createModelAccess } from '../models/access.ts'
+import { remoteSignInsOnly } from '../models/pi.ts'
 import type { InstanceModel } from '../models/port.ts'
 import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
@@ -38,6 +39,7 @@ import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
 import type { Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
+import type { GuestsApart } from '../account/port.ts'
 import type { Result } from '../result.ts'
 
 export type { TokenPrices }
@@ -81,7 +83,8 @@ export type AssembleWicaOptions = {
   readonly defaultModel?: InstanceModel
   /**
    * The providers whose models an agent can name as `<provider>/<model>`, called with the access
-   * its payer, otherwise the instance, connected. pi-ai's built-in providers when absent.
+   * its payer, otherwise the instance, connected. pi-ai's built-in providers when absent, offering
+   * only the sign-ins that work from a server.
    */
   readonly providers?: readonly Provider[]
   /**
@@ -133,9 +136,9 @@ export type AssembleWicaOptions = {
   readonly clientAddress?: (request: Request) => string | undefined
   /**
    * Each guest's conversations live apart from the people's, as in their own Durable Object on
-   * Cloudflare, so a person who signs in cannot take them over yet; absent, they live together.
+   * Cloudflare, and this moves them to a person who signs in; absent, they live together.
    */
-  readonly guestsApart?: boolean
+  readonly guestsApart?: GuestsApart
 }
 
 export type AssembledWica = {
@@ -190,7 +193,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const models = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
-    providers: options.providers ?? builtinProviders(),
+    providers: options.providers ?? remoteSignInsOnly(builtinProviders()),
     now,
     newId,
     ...(options.defaultModel ? { instanceModel: options.defaultModel } : {}),

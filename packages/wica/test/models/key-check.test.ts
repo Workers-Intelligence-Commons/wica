@@ -126,3 +126,46 @@ test('a provider out of reach, or failing on its side, keeps nothing', async () 
     await t.close()
   }
 })
+
+test("a key the provider takes is kept with a warning when only the checked model is out of the account's reach", async () => {
+  // Bedrock answers 403 for a model the account has not turned on, Azure 404 for a deployment it
+  // does not have: the key itself was accepted.
+  for (const [status, message] of [
+    [403, "You don't have access to the model with the specified model ID."],
+    [404, 'The API deployment for this resource does not exist.'],
+    [400, 'deepseek-chat is not a valid model ID'],
+  ] as const) {
+    const t = await setUp(
+      () =>
+        new Response(JSON.stringify({ error: { message } }), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+    const connected = await t.access.connectKey(ada, 'deepseek', 'sk-limited')
+    if (!connected.ok) throw new Error(JSON.stringify(connected.failure))
+    expect(connected.value.warning).toContain(message)
+    expect(await t.connection()).toMatchObject({ kind: 'key' })
+    await t.close()
+  }
+})
+
+test('a refusal that names the credential refuses the key, whatever its status', async () => {
+  for (const [status, message] of [
+    [403, 'The security token included in the request is invalid.'],
+    [400, 'API key not valid. Please pass a valid API key.'],
+    [404, 'Invalid credentials'],
+  ] as const) {
+    const t = await setUp(
+      () =>
+        new Response(JSON.stringify({ error: { message } }), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+    const connected = await t.access.connectKey(ada, 'deepseek', 'sk-wrong')
+    expect(connected.ok ? 'ok' : connected.failure._tag).toBe('KeyRefused')
+    expect(await t.connection()).toBeNull()
+    await t.close()
+  }
+})

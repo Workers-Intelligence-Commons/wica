@@ -36,7 +36,7 @@ import { WebView } from '../ui/web.ts'
 /** What Wica's `?error=` after a failed sign-in through another site means. */
 const SIGN_IN_ERRORS: Record<string, string> = {
   AccessDenied: 'The sign-in was refused.',
-  NotLinked: 'No account of this server uses this identity.',
+  NotLinked: 'No account on this Wica uses this identity.',
   // A link Wica emailed that no longer works.
   INVALID_TOKEN:
     'This link no longer works: it was used already, or it expired. Ask for a new one.',
@@ -72,13 +72,13 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           <Skeleton lines={4} label="Loading the ways to sign in" />
         )
       ) : methods.mode === 'single-person' ? (
-        <Notice title="This server opens from the command line">
+        <Notice title="This Wica opens from the command line">
           It has one person and no sign-in. Run <Ledger>wica</Ledger> on this computer: it opens
           this page signed in.
         </Notice>
       ) : methods.methods.length === 0 ? (
         <Notice title="No way to sign in">
-          The operator of this server turned on no sign-in method yet.
+          The administrators of this Wica turned on no way to sign in yet.
         </Notice>
       ) : (
         methods.methods.map((method) => (
@@ -296,7 +296,10 @@ export function ResetPassword(props: { readonly token: string }) {
       if (!found.ok) return setFailure(describe(found.failure))
       const accounts = found.value.methods.find((m) => m.flow === 'accounts' && m.emailLinks)
       if (accounts) setMethodId(accounts.id)
-      else setFailure('This server resets no password.')
+      else
+        setFailure(
+          'This Wica sends no email, so it cannot reset a password. Ask an administrator of this Wica.',
+        )
     })
   }, [client])
   const submit = () => {

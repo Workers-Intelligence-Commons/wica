@@ -55,7 +55,7 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
 
   return {
     id,
-    label: options.label ?? 'Email',
+    label: options.label ?? 'Email and password',
     async setPassword(subject, password) {
       if (password.length < PASSWORD_LENGTH.min || password.length > PASSWORD_LENGTH.max)
         return fail({ _tag: 'InvalidPassword', ...PASSWORD_LENGTH })

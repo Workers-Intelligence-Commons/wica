@@ -11,7 +11,11 @@ import { WebText, WebView } from '../ui/web.ts'
 import { useChanges } from './frame.tsx'
 import { ROLE_TITLES } from './tree.ts'
 
-export function Profile(props: { readonly account: AccountView; readonly onSignOut: () => void }) {
+export function Profile(props: {
+  readonly account: AccountView
+  /** `null` where no one signs out, on a Wica that runs for one person. */
+  readonly onSignOut: (() => void) | null
+}) {
   const client = useWicaClient()
   const { account } = props
   const [name, setName] = useState(account.name)
@@ -81,9 +85,11 @@ export function Profile(props: { readonly account: AccountView; readonly onSignO
           </Rows>
         </>
       )}
-      <Row>
-        <Button onClick={props.onSignOut}>Sign out</Button>
-      </Row>
+      {props.onSignOut === null ? null : (
+        <Row>
+          <Button onClick={props.onSignOut}>Sign out</Button>
+        </Row>
+      )}
     </Stack>
   )
 }

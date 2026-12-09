@@ -251,7 +251,8 @@ export type NotificationSettings = {
     readonly from: number
     readonly to: number
     readonly timeZone: string
-    readonly passes: Urgency
+    /** The least urgent notification that still goes out; `nothing` holds every one. */
+    readonly passes: Urgency | 'nothing'
   } | null
 }
 
@@ -357,10 +358,15 @@ export type ModelAccessView = {
   readonly providers: readonly ProviderAccessView[]
 }
 
-/** A provider just connected, with the notice about its terms. */
+/**
+ * A provider just connected, with the notice about its terms. `warning` holds the provider's
+ * words when it took the key but the model Wica checked it with could not answer, for example a
+ * model the account has not turned on.
+ */
 export type ModelConnectedView = {
   readonly provider: ProviderAccessView
   readonly notice: string
+  readonly warning?: string
 }
 
 /** What a provider's sign-in asks the person, who answers through `answerModelSignIn`. */
@@ -519,6 +525,11 @@ export type AccountView = {
   readonly name: string
   /** Whether the person administers the instance. */
   readonly administrator: boolean
+  /**
+   * When the person signed in to the session that asks, as an ISO 8601 date; `null` for a key
+   * or a token. Deleting the account takes a sign-in of the last 5 minutes.
+   */
+  readonly signedInAt: string | null
   readonly organizations: readonly {
     readonly id: string
     readonly name: string
@@ -797,7 +808,11 @@ export type TimerBody = {
 
 /** A new conversation without agent. */
 /** A new conversation without agent; with no title, it takes one from its first message. */
-export type NewConversationBody = { readonly title?: string }
+/** A new conversation: its title, and the organization it spends for, when not the person. */
+export type NewConversationBody = {
+  readonly title?: string
+  readonly organizationId?: string | null
+}
 
 /** What can change on a conversation. */
 export type ConversationPatchBody = { readonly title?: string; readonly stopped?: boolean }

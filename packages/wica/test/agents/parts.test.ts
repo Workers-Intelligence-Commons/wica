@@ -102,6 +102,19 @@ describe('notification routing', () => {
     expect(quietUntil(settings.quietHours!, at('2026-12-05T12:00:00Z'))).toBeNull()
   })
 
+  test('quiet hours that let nothing through hold even an urgent notification', () => {
+    const quiet = settings.quietHours!
+    const silent: NotificationSettings = {
+      ...settings,
+      quietHours: { ...quiet, passes: 'nothing' },
+    }
+    expect(route(silent, 'high', at('2026-12-05T22:30:00Z'))).toEqual({
+      kind: 'hold',
+      until: at('2026-12-06T06:00:00Z'),
+    })
+    expect(route(silent, 'high', at('2026-12-05T11:00:00Z')).kind).toBe('send')
+  })
+
   test('the notifier holds a notification, then sends it once the quiet hours end', async () => {
     const held: HeldNotification[] = []
     const sent: string[] = []

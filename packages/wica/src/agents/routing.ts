@@ -43,7 +43,7 @@ export type Route =
  */
 export function route(settings: NotificationSettings, urgency: Urgency, now: Date): Route {
   const quiet = settings.quietHours
-  if (quiet !== null && !atLeast(urgency, quiet.passes)) {
+  if (quiet !== null && (quiet.passes === 'nothing' || !atLeast(urgency, quiet.passes))) {
     const until = quietUntil(quiet, now)
     if (until !== null) return { kind: 'hold', until }
   }

@@ -25,7 +25,7 @@ export function describe(failure: ClientFailure): string {
     case 'NotAMember':
       return 'You are not a member of this organization.'
     case 'NotOffered':
-      return failure.reason ?? 'This server does not offer this.'
+      return failure.reason ?? 'This Wica does not offer this.'
     case 'OutdatedVersion':
       return failure.reason ?? 'The text changed since you read it.'
     case 'UnknownOrganization':
@@ -43,7 +43,7 @@ export function describe(failure: ClientFailure): string {
     case 'LastAccount':
       return 'A Connector keeps one account at least. Remove the Connector instead.'
     case 'UnknownCatalogEntry':
-      return 'This service is not in the list of known servers.'
+      return 'Wica does not know this service.'
     case 'NameTaken':
       return failure.reason === undefined
         ? 'A Connector with this name exists already. Choose another name.'
@@ -59,7 +59,7 @@ export function describe(failure: ClientFailure): string {
     case 'PairingClosed':
       return 'This pairing code expired or was used. Start the pairing again from the machine.'
     case 'SignInFailed':
-      return "The server's sign-in refused Wica, or answered in a way Wica cannot follow."
+      return "The service refused the sign-in. Try again, or check the account on the service's side."
     case 'UnknownProvider':
       return 'This provider does not exist, or cannot be connected this way.'
     case 'KeyRefused':
@@ -81,7 +81,7 @@ export function describe(failure: ClientFailure): string {
     case 'LastIdentity':
       return 'This is your only way to sign in. Add another one before you remove it.'
     case 'StorageUnavailable':
-      return 'Wica cannot reach its storage now. Try again in a moment.'
+      return 'Wica could not do this right now. Try again in a moment.'
     case 'NetworkFailed':
       return 'Wica did not answer. Check your connection.'
     case 'UnexpectedResponse':

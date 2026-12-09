@@ -2,7 +2,8 @@
 // this browser's storage. The key exists only once they agree to the fingerprint, and every
 // request of theirs carries it with the fingerprint, which counts their messages each day. Signing
 // in moves their conversations to the account. The guest chat of another site hands its key over
-// in the address (`#guest=`), since this page cannot read that site's storage.
+// in the address (`#guest=`), since this page cannot read that site's storage. A visitor who had
+// a key of their own already keeps it aside, and signing in moves its conversations too.
 
 import {
   createWicaClient,
@@ -13,6 +14,7 @@ import { browserFingerprint, guestClient } from '@workers-intelligence-commons/w
 import { createContext, useContext } from 'react'
 
 const KEY = 'wica-guest'
+const EARLIER = 'wica-guest-earlier'
 const CONSENT = 'wica-guest-consent'
 
 function read<T>(name: string): T | null {
@@ -26,7 +28,17 @@ function read<T>(name: string): T | null {
 
 export const guestKey = (): GuestKeyView | null => read<GuestKeyView>(KEY)
 
+/** The keys this browser held before a guest chat handed over another one. */
+export const earlierGuestKeys = (): GuestKeyView[] => read<GuestKeyView[]>(EARLIER) ?? []
+
 export const forgetGuestKey = () => localStorage.removeItem(KEY)
+
+/** Forgets one of the earlier keys, once its conversations moved. */
+export function forgetEarlierKey(key: GuestKeyView) {
+  const left = earlierGuestKeys().filter((k) => k.id !== key.id)
+  if (left.length === 0) localStorage.removeItem(EARLIER)
+  else localStorage.setItem(EARLIER, JSON.stringify(left))
+}
 
 /** The visitor's answer: `true` agreed, `false` declined, `null` not asked yet. */
 export const guestConsent = (): boolean | null =>
@@ -74,9 +86,16 @@ export function handedKey(): GuestKeyView | null {
   return { id, secret }
 }
 
-/** Keeps a handed key as the visitor's own, unless they have one already. */
-export function adoptKey(key: GuestKeyView) {
-  if (guestKey() === null) localStorage.setItem(KEY, JSON.stringify(key))
+/**
+ * Makes a handed key the visitor's own, so they find the conversation they came for. A key they
+ * had already goes aside; returns whether one did.
+ */
+export function adoptKey(key: GuestKeyView): boolean {
+  const own = guestKey()
+  if (own?.id === key.id) return false
+  if (own !== null) localStorage.setItem(EARLIER, JSON.stringify([...earlierGuestKeys(), own]))
+  localStorage.setItem(KEY, JSON.stringify(key))
+  return own !== null
 }
 
 /** Whether the pages show to a guest, who may only start, read and continue conversations. */

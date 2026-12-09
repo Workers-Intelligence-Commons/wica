@@ -164,23 +164,27 @@ function AddMember(props: {
   const client = useWicaClient()
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<RoleName>('member')
-  // Several accounts use the address: the admin picks the person by name instead.
-  const [ambiguous, setAmbiguous] = useState(false)
+  // No account, or several, use the address as one confirmed it: the admin picks the person by
+  // name instead. A Wica that sends no email confirms no address.
+  const [picking, setPicking] = useState(false)
   const candidates = useResource(
     (c) =>
-      ambiguous
+      picking
         ? c.organizationCandidates(scope.id)
         : Promise.resolve({ ok: true as const, value: { candidates: [] } }),
-    `${scope.id}|${ambiguous}`,
+    `${scope.id}|${picking}`,
   )
   const changes = useChanges(props.reload, scope.name)
   const failure = (f: { _tag: string }) => {
-    if (f._tag === 'AmbiguousEmail') setAmbiguous(true)
-    return f._tag === 'UnknownPerson'
-      ? 'No account on this Wica uses this address.'
-      : f._tag === 'Forbidden'
-        ? 'Only an owner can make or remove an owner.'
-        : null
+    if (f._tag === 'UnknownPerson') {
+      setPicking(true)
+      return 'No account on this Wica has confirmed this address. Pick the person below.'
+    }
+    if (f._tag === 'AmbiguousEmail') {
+      setPicking(true)
+      return 'Several accounts use this address. Pick the person below.'
+    }
+    return f._tag === 'Forbidden' ? 'Only an owner can make or remove an owner.' : null
   }
   const add = async () => {
     if (changes.busy || !email.trim()) return
@@ -212,10 +216,13 @@ function AddMember(props: {
           Add
         </Button>
       </Row>
-      {ambiguous ? (
+      {picking ? (
         <Loaded resource={candidates} label="Loading the accounts">
           {({ candidates: list }) => (
             <Rows>
+              {list.length === 0 ? (
+                <WebText style={text.body}>Everyone on this Wica is a member already.</WebText>
+              ) : null}
               {list.map((candidate) => (
                 <RowItem key={candidate.id}>
                   <WebText style={text.body}>{candidate.name}</WebText>
@@ -228,7 +235,7 @@ function AddMember(props: {
                         .run(() => client.setMember(scope.id, candidate.id, role), failure)
                         .then((done) => {
                           if (done === null) return
-                          setAmbiguous(false)
+                          setPicking(false)
                           setEmail('')
                         })
                     }

@@ -3,7 +3,7 @@
 // the account holds as one file. This file names what its routes need from the rest of Wica,
 // which the composition gives them.
 
-import type { Agents } from '../agents/port.ts'
+import type { AgentFailure, Agents } from '../agents/port.ts'
 import type { Erasure } from './erasure.ts'
 import type { ApiKeyStore, Authenticator, GuestStore, PeopleStore } from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
@@ -13,6 +13,13 @@ import type { OrgStore } from '../orgs/port.ts'
 import type { Secrets } from '../secrets/port.ts'
 import type { SkillStore } from '../skills/port.ts'
 import type { SyncLog } from '../sync/port.ts'
+import type { Result } from '../result.ts'
+
+/** Where each guest's conversations live when they live apart from the people's. */
+export type GuestsApart = {
+  /** Moves the conversations of `guestOwner` to the person; returns how many moved. */
+  readonly take: (personId: string, guestOwner: string) => Promise<Result<number, AgentFailure>>
+}
 
 export type AccountOptions = {
   readonly authenticator: Authenticator
@@ -26,8 +33,12 @@ export type AccountOptions = {
   >
   /** The guest keys, whose conversations a person takes over once signed in. */
   readonly guests: Pick<GuestStore, 'delete'>
-  /** The guests' conversations live apart, where a person cannot take them over yet. */
-  readonly guestsApart?: boolean
+  /**
+   * Moves a guest's conversations to the person when they live apart from the person's, as in the
+   * guest's own Durable Object on Cloudflare; absent, they live together and
+   * `agents.takeGuestConversations` moves them.
+   */
+  readonly guestsApart?: GuestsApart
   /** The streams' log, from which the export reads each conversation. */
   readonly log: Pick<SyncLog, 'snapshot'>
   readonly skills: Pick<SkillStore, 'ownedBy'>

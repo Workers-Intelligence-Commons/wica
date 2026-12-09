@@ -33,6 +33,7 @@ import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorStore } from './connectors/port.ts'
 import type { SkillStore } from './skills/port.ts'
 import { skillRoutes } from './skills/routes.ts'
+import type { GuestsApart } from './account/port.ts'
 import { accountRoutes } from './account/routes.ts'
 import { createErasure } from './account/erasure.ts'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
@@ -138,9 +139,9 @@ export type WicaOptions = {
   readonly connectors?: ConnectorsOptions
   /**
    * Each guest's conversations live apart from the people's, as in their own Durable Object on
-   * Cloudflare, so a person who signs in cannot take them over yet; absent, they live together.
+   * Cloudflare, and this moves them to a person who signs in; absent, they live together.
    */
-  readonly guestsApart?: boolean
+  readonly guestsApart?: GuestsApart
 }
 
 /** Messages a guest may send per day when the operator sets nothing else. */

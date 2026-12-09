@@ -4,16 +4,22 @@
 
 import {
   createWicaClient,
+  type GuestKeyView,
   storageReplicaStore,
   type WicaClient,
 } from '@workers-intelligence-commons/wica-client'
 import { indexedDbStorage } from '@workers-intelligence-commons/wica-client/indexeddb'
-import { WicaProvider, useWicaClient, useSession } from '@workers-intelligence-commons/wica-react'
+import {
+  WicaProvider,
+  useResource,
+  useSession,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import { Button, Notice, Skeleton } from '@workers-intelligence-commons/components'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
-import { forgetGuestKey, guestKey, handedKey } from './guest.ts'
+import { earlierGuestKeys, forgetEarlierKey, forgetGuestKey, guestKey, handedKey } from './guest.ts'
 import { Link } from './Link.tsx'
 import { navigate, type Route, useRoute } from './navigation.ts'
 import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
@@ -60,6 +66,9 @@ const signedIn = (route: Route) => () =>
 function Session() {
   const session = useSession()
   const client = useWicaClient()
+  // A Wica that runs for one person opens signed in from the command line, with no way back in.
+  const methods = useResource((c) => c.signInMethods())
+  const singlePerson = methods.state === 'ready' && methods.value.mode === 'single-person'
   const route = useRoute()
   if (session.state === 'loading')
     return (
@@ -98,37 +107,62 @@ function Session() {
   return (
     <Consents onSignOut={signOut}>
       <TakeGuestConversations client={client} />
-      <Shell route={route} sidebar={<Sidebar route={route} name={name} onSignOut={signOut} />}>
-        <Content route={route} name={name} onSignOut={signOut} />
+      <Shell
+        route={route}
+        sidebar={<Sidebar route={route} name={name} onSignOut={singlePerson ? null : signOut} />}
+      >
+        <Content route={route} name={name} onSignOut={singlePerson ? null : signOut} />
       </Shell>
     </Consents>
   )
 }
 
 /**
- * Moves to the person's account the conversations this browser held as a guest, and the ones a
- * guest chat on another site handed over, once, after the sign-in.
+ * Moves to the person's account, once after the sign-in, the conversations this browser held as a
+ * guest. A key a guest chat on another site handed over in the address moves only once the person
+ * agrees, since anyone can send a link that holds a key.
  */
 function TakeGuestConversations(props: { readonly client: WicaClient }) {
+  const { client } = props
   const notice = useNotice()
   const done = useRef(false)
   useEffect(() => {
     if (done.current) return
     done.current = true
     const own = guestKey()
-    const keys = [handedKey(), own].filter((key) => key !== null)
-    if (keys.length === 0) return
+    const handed = handedKey()
+    const take = async (key: GuestKeyView) => {
+      const taken = await client.takeGuestConversations(key)
+      // A key Wica no longer knows has nothing left to move.
+      const gone = taken.ok || taken.failure._tag === 'Forbidden'
+      return { moved: taken.ok ? taken.value.conversations : 0, gone, taken }
+    }
     void (async () => {
       let moved = 0
-      for (const key of keys) {
-        const taken = await props.client.takeGuestConversations(key)
-        if (taken.ok) moved += taken.value.conversations
-        // A key Wica no longer knows has nothing left to move.
-        if (key === own && (taken.ok || taken.failure._tag === 'Forbidden')) forgetGuestKey()
+      for (const key of [own, ...earlierGuestKeys()]) {
+        if (key === null) continue
+        const result = await take(key)
+        moved += result.moved
+        if (result.gone) {
+          if (key === own) forgetGuestKey()
+          else forgetEarlierKey(key)
+        }
       }
-      if (moved > 0) notice(guestNotice(moved))
+      if (handed !== null && handed.id !== own?.id)
+        notice({
+          text: 'A guest chat on another site sent conversations with this link. Add them to your account?',
+          action: {
+            label: 'Add them',
+            run: async () => {
+              const result = await take(handed)
+              if (result.moved > 0) notice(guestNotice(result.moved))
+              else if (!result.taken.ok) notice({ text: describe(result.taken.failure) })
+            },
+          },
+        })
+      else if (moved > 0) notice(guestNotice(moved))
     })()
-  }, [props.client, notice])
+  }, [client, notice])
   return null
 }
 
@@ -142,7 +176,8 @@ const guestNotice = (moved: number): NoticeValue => ({
 function Content(props: {
   readonly route: Route
   readonly name: string
-  readonly onSignOut: () => void
+  /** `null` where no one signs out, on a Wica that runs for one person. */
+  readonly onSignOut: (() => void) | null
 }) {
   const { route } = props
   switch (route.page) {
@@ -159,7 +194,7 @@ function Content(props: {
         <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
       )
     case 'settings':
-      return <Settings place={route.place} onSignOut={props.onSignOut} />
+      return <Settings place={route.place} menu={route.menu === true} onSignOut={props.onSignOut} />
     case 'trash':
       return <Trash />
     case 'pair':

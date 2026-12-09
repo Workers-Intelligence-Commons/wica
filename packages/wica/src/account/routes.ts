@@ -105,6 +105,10 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
       id: personId,
       name: person.value?.name ?? '',
       administrator,
+      signedInAt:
+        c.var.principal.kind === 'person'
+          ? (c.var.principal.signedInAt?.toISOString() ?? null)
+          : null,
       organizations: organizations.toSorted((a, b) => a.name.localeCompare(b.name)),
     }
   }
@@ -133,8 +137,6 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     const refused = await deny(c, 'conversation.start')
     if (refused) return refused
     if (c.var.principal.kind !== 'person') return refuse(c, 'Forbidden')
-    if (options.guestsApart)
-      return refuse(c, 'NotOffered', 'Your conversations as a guest cannot be kept here yet.')
     const key = c.req.header(GUEST_HEADER)
     if (!key) return refuse(c, 'InvalidRequest', 'Send the guest key.')
     // The key alone, as the authentication reads it, names the guest.
@@ -144,7 +146,9 @@ export function accountRoutes(options: AccountOptions): Hono<Env> {
     if (!guest.ok) return refuse(c, 'StorageUnavailable')
     if (guest.value?.kind !== 'guest') return refuse(c, 'Forbidden', 'This guest key is not valid.')
     const { guestId } = guest.value
-    const taken = await agents.takeGuestConversations(c.var.person, guestOwnerId(guestId))
+    const taken = options.guestsApart
+      ? await options.guestsApart.take(c.var.person, guestOwnerId(guestId))
+      : await agents.takeGuestConversations(c.var.person, guestOwnerId(guestId))
     if (!taken.ok) return refuse(c, 'StorageUnavailable')
     // A key whose conversations did not move stays, so nothing of the guest is lost with it.
     if (taken.value === 0) return c.json({ conversations: 0 })

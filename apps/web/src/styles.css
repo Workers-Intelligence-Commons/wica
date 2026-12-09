@@ -31,3 +31,24 @@ body {
   border-color: var(--red-ink);
   color: var(--paper);
 }
+
+/* On a narrow screen, the composer's menus open across the composer instead of from their
+   button, which may sit far enough right for a menu to run past the screen's edge. */
+@media (max-width: 640px) {
+  .wic-composer-box {
+    position: relative;
+  }
+  .wic-composer-box .wic-picker {
+    position: static;
+  }
+  .wic-composer-box .wic-picker-panel,
+  .wic-composer-box .wic-picker-split {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+  .wic-composer-box .wic-picker-rail {
+    width: 40%;
+  }
+}

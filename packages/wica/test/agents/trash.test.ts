@@ -64,6 +64,26 @@ describe('the trash', () => {
     await fx.close()
   })
 
+  test('brings a sub-agent back with the agent above it, so that emptying the trash keeps both', async () => {
+    const fx = await agentsFixture({ script: () => reply('x') })
+    const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
+    const childId = `${agent.id}/c1`
+    value(await fx.store.createConversation(subAgent(agent, childId)))
+    // Deleted on its own first, the sub-agent shows in the trash beside its agent.
+    value(await fx.agents.trash('ada', childId))
+    fx.clock.advance(60_000)
+    value(await fx.agents.trash('ada', agent.id))
+    expect(value(await fx.agents.trashed('ada')).map((c) => c.id)).toEqual([agent.id, childId])
+    value(await fx.agents.restore('ada', childId))
+    expect(value(await fx.agents.trashed('ada'))).toEqual([])
+    expect(value(await fx.store.conversation(agent.id))?.deletedAt).toBeNull()
+    fx.clock.advance(31 * DAY)
+    value(await fx.agents.tick())
+    expect(value(await fx.store.conversation(childId))?.deletedAt).toBeNull()
+    expect(value(await fx.store.conversation(agent.id))).not.toBeNull()
+    await fx.close()
+  })
+
   test('erases at once only what is in it, with its sub-agents, its journal and the titles of the index', async () => {
     const fx = await agentsFixture({ script: () => reply('The papers are in order.') })
     const agent = value(await fx.agents.create('ada', { name: 'Secret plans' }))

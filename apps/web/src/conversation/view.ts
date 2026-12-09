@@ -101,7 +101,7 @@ function wakeText(item: Item, parts: readonly Part[]): string {
     case 'timer':
       return `Woken by a timer. ${textOf(parts)}`
     case 'webhook':
-      return 'Woken by a request to its webhook address.'
+      return 'Woken by another service, through its address.'
     case 'mcp':
       return `Woken by a notification from ${source.server ?? 'a server'}.`
     case 'background':

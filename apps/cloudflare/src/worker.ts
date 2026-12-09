@@ -223,6 +223,8 @@ export class PersonObject {
         else await this.#state.storage.setAlarm(at)
       },
       machines: machineObjects(env),
+      // A guest who signs in brings their conversations from the guest's own object.
+      forward: (otherId, request) => toPerson(env, otherId, request),
     })
   }
 

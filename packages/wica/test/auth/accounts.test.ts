@@ -212,13 +212,17 @@ for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
       const database = await accountsDatabase()
       expect(await views(accountsSignIn({ database, secret, wicaUrl: WICA }))).toEqual({
         mode: 'sign-in',
-        methods: [{ id: 'accounts', label: 'Email', flow: 'accounts', emailLinks: false }],
+        methods: [
+          { id: 'accounts', label: 'Email and password', flow: 'accounts', emailLinks: false },
+        ],
       })
       expect(
         await views(accountsSignIn({ database, secret, wicaUrl: WICA, email: outbox() })),
       ).toEqual({
         mode: 'sign-in',
-        methods: [{ id: 'accounts', label: 'Email', flow: 'accounts', emailLinks: true }],
+        methods: [
+          { id: 'accounts', label: 'Email and password', flow: 'accounts', emailLinks: true },
+        ],
       })
       // Without a sender, there is no sign-in link and no reset.
       const { fetch } = await testWica([accountsSignIn({ database, secret, wicaUrl: WICA })])

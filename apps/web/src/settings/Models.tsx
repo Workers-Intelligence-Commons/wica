@@ -23,7 +23,9 @@ import {
 import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from '../failures.ts'
+import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { OutLink } from '../Link.tsx'
+import { useNotice } from '../notices.tsx'
 import {
   Aside,
   Empty,
@@ -110,18 +112,22 @@ export function Models(props: { readonly scope: Scope }) {
                 <Rows>
                   {shown.map((provider) => (
                     <RowItem key={provider.id}>
-                      <ProviderLogo name={provider.name} />
+                      <View style={styles.logo} aria-hidden>
+                        <ProviderLogo provider={provider} />
+                      </View>
                       <View style={styles.provider}>
                         <WebText style={text.cue}>{provider.name}</WebText>
                         {stateText(provider) ? <Aside>{stateText(provider)}</Aside> : null}
                       </View>
                       <Spacer />
-                      <ProviderButtons
-                        provider={provider}
-                        onKey={() => setKeyFor(provider)}
-                        onSignIn={() => setSignInTo(provider)}
-                        onDisconnect={() => disconnect.ask(provider)}
-                      />
+                      <View style={styles.buttons}>
+                        <ProviderButtons
+                          provider={provider}
+                          onKey={() => setKeyFor(provider)}
+                          onSignIn={() => setSignInTo(provider)}
+                          onDisconnect={() => disconnect.ask(provider)}
+                        />
+                      </View>
                     </RowItem>
                   ))}
                 </Rows>
@@ -169,15 +175,6 @@ const loading = (scope: Scope) =>
     : scope.kind === 'organization'
       ? `Loading the models of ${scope.name}`
       : 'Loading the models of this Wica'
-
-/** A provider's mark: its initial, in a square. */
-function ProviderLogo(props: { readonly name: string }) {
-  return (
-    <View style={styles.logo} aria-hidden>
-      <WebText style={styles.initial}>{props.name.slice(0, 1).toUpperCase()}</WebText>
-    </View>
-  )
-}
 
 function ProviderButtons(props: {
   readonly provider: ProviderAccessView
@@ -231,6 +228,7 @@ function KeyWindow(props: {
   const [key, setKey] = useState('')
   const [env, setEnv] = useState<Record<string, string>>({})
   const changes = useChanges()
+  const notice = useNotice()
   const refused = `${provider.name} could not be connected. Check the key and try again.`
   const connect = async () => {
     if (changes.busy) return
@@ -253,7 +251,12 @@ function KeyWindow(props: {
       (failure) =>
         failure._tag === 'KeyRefused' || failure._tag === 'InvalidRequest' ? refused : null,
     )
-    if (done !== null) props.onConnected()
+    if (done === null) return
+    if (done.warning !== undefined)
+      notice({
+        text: `${provider.name} took the key, but the model Wica tried could not answer: ${done.warning} Turn on the models you want on ${provider.name}'s side.`,
+      })
+    props.onConnected()
   }
   return (
     <Dialog open onClose={props.onClose} title={`Add an API key for ${provider.name}`}>
@@ -492,6 +495,8 @@ function SignInWindow(props: {
 
 const styles = StyleSheet.create({
   provider: { flexShrink: 1, flexBasis: 240, flexGrow: 1, gap: space[1] },
+  // On a narrow screen the buttons go one under the other rather than past the edge.
+  buttons: { flexShrink: 1, maxWidth: '100%' },
   logo: {
     width: 32,
     height: 32,
@@ -501,7 +506,6 @@ const styles = StyleSheet.create({
     borderColor: color.lineStrong,
     borderRadius: 3,
   },
-  initial: { ...text.cue, fontSize: 15 },
   window: { gap: space[4], minWidth: 280, maxWidth: 560 },
   info: { gap: space[2] },
   code: { ...text.heading, letterSpacing: 4 },

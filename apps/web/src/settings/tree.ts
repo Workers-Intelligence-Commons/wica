@@ -53,6 +53,9 @@ const ROLE_SECTIONS: Record<RoleName, readonly OrganizationSection[]> = {
 /** Whether a role manages the organization: changes its members, Connectors, skills and limits. */
 export const manages = (role: RoleName) => role === 'owner' || role === 'admin'
 
+/** Whether a role may make agents and start conversations that work for the organization. */
+export const startsWorkFor = (role: RoleName) => role !== 'viewer'
+
 export type SettingsGroup = {
   /** `null` for the person's own group when it is the only one. */
   readonly heading: string | null

@@ -24,6 +24,7 @@ import { Aside, Empty, Failure, Page, PageBody, Spacer, TopBar } from '../ui/kit
 import { Rename } from '../ui/Rename.tsx'
 import { space } from '../ui/theme.ts'
 import { NewAgent } from './NewAgent.tsx'
+import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
 
 export function ConversationScreen(props: { readonly conversationId: string }) {
@@ -170,7 +171,8 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
 export function NewConversation() {
   const client = useWicaClient()
   const guest = useIsGuest()
-  const models = useModels()
+  const [organizationId, setOrganizationId] = useState<string | null>(null)
+  const models = useModels(organizationId ?? undefined)
   const value = models.state === 'ready' ? models.value : null
   const choice = useChoice(value, { model: null, reasoning: null })
   /** The conversation already started, so that a message sent again goes to it. */
@@ -186,13 +188,20 @@ export function NewConversation() {
               : 'Write your first message below. The conversation takes its title from it, and you can give it an agent later. You find it again with the search in the list.'}
           </Empty>
         </MessageList>
+        {guest ? null : (
+          <WorksFor
+            value={organizationId}
+            onChange={setOrganizationId}
+            hint="A conversation for an organization uses its models and counts against its limits."
+          />
+        )}
         <MessageComposer
           models={models}
           choice={choice}
           placeholder="Ask anything"
           onSend={async (text) => {
             if (started.current === null) {
-              const made = await client.startConversation()
+              const made = await client.startConversation(undefined, organizationId)
               if (!made.ok) throw new Error(describe(made.failure))
               started.current = made.value.id
             }

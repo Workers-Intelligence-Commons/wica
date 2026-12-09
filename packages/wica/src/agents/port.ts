@@ -4,6 +4,7 @@
 
 import type {
   InputBody,
+  Item,
   Part,
   ReasoningLevel,
   ToolMode,
@@ -68,6 +69,12 @@ export type Conversation = {
    * conversation in the trash takes no input, and its timers wait.
    */
   readonly deletedAt: Date | null
+}
+
+/** A conversation that moves from one place to another, with its journal. */
+export type HandedConversation = {
+  readonly conversation: Conversation
+  readonly items: readonly Item[]
 }
 
 /**
@@ -207,14 +214,15 @@ export const usable = (target: ChannelTarget): boolean =>
 
 /**
  * Hours, in the person's time zone, during which notifications below `passes` wait for the end of
- * the quiet hours. `from` and `to` are minutes after midnight; `from > to` spans midnight.
+ * the quiet hours; with `nothing`, every notification waits. `from` and `to` are minutes after
+ * midnight; `from > to` spans midnight.
  */
 export type QuietHours = {
   readonly from: number
   readonly to: number
   /** An IANA time zone, such as `Europe/Paris`. */
   readonly timeZone: string
-  readonly passes: Urgency
+  readonly passes: Urgency | 'nothing'
 }
 
 export type NotificationSettings = {
@@ -611,7 +619,12 @@ export interface Agents {
    * Starts a conversation without agent; the person's first message follows through `send`. With
    * an empty title, the conversation takes its title from its first message.
    */
-  startConversation(personId: string, title: string): Promise<Result<Conversation, AgentFailure>>
+  startConversation(
+    personId: string,
+    title: string,
+    /** The organization the conversation spends for, when the person may start one for it. */
+    organizationId?: string | null,
+  ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Gives every conversation without agent of a guest to the person, once the guest signed in;
    * returns how many changed hands.
@@ -619,6 +632,22 @@ export interface Agents {
   takeGuestConversations(
     personId: string,
     guestOwner: string,
+  ): Promise<Result<number, AgentFailure>>
+  /**
+   * A guest's conversations without agent with their journals, for the place that holds the
+   * person who takes them over, when the guest's conversations live apart (on Cloudflare, in the
+   * guest's own Durable Object).
+   */
+  handOverGuestConversations(
+    guestOwner: string,
+  ): Promise<Result<readonly HandedConversation[], AgentFailure>>
+  /**
+   * Keeps for the person the conversations `handOverGuestConversations` gave, under the same
+   * identifiers; returns how many. Done again, it keeps what is there.
+   */
+  receiveGuestConversations(
+    personId: string,
+    handed: readonly HandedConversation[],
   ): Promise<Result<number, AgentFailure>>
   /** The person's conversations without agent whose title holds every word of `query`. */
   searchConversations(

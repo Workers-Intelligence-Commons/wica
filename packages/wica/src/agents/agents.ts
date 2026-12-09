@@ -28,6 +28,7 @@ import {
   type AgentStore,
   type Embeddings,
   type EditedMessage,
+  type HandedConversation,
   type NewAgent,
   type NotificationChannel,
   type Wake,
@@ -392,6 +393,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return trashed
   }
 
+  /** Takes the conversation out of the trash, with what went in with it, and runs what waited. */
+  async function restoreTree(id: string): Promise<Result<Conversation, AgentFailure>> {
+    const restored = await store.trash(id, null)
+    if (!restored.ok) return restored
+    // What waited in their queues while they were in the trash runs now.
+    const tree = await treeOf(restored.value)
+    if (tree.ok) for (const c of tree.value) background(runner.drain(c.id))
+    return restored
+  }
+
   /** Erases what has been in the trash for `TRASH_MS`; returns when the next one is due. */
   async function emptyTrash(): Promise<Result<Date | null, AgentFailure>> {
     const due = await store.trashedBefore(new Date(deps.now().getTime() - TRASH_MS), PURGE_BATCH)
@@ -502,12 +513,32 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const conversation = await owned(personId, conversationId)
       if (!conversation.ok) return conversation
       if (conversation.value.deletedAt === null) return conversation
-      const restored = await store.trash(conversationId, null)
-      if (!restored.ok) return restored
-      // What waited in their queues while they were in the trash runs now.
-      const tree = await treeOf(restored.value)
-      if (tree.ok) for (const c of tree.value) background(runner.drain(c.id))
-      return restored
+      // A sub-agent comes back with the agents above it that are in the trash, so that erasing
+      // them later cannot take it away with them.
+      const chain = [conversation.value]
+      for (let c = conversation.value; c.parentId !== null;) {
+        const parent = await store.conversation(c.parentId)
+        if (!parent.ok) return parent
+        if (parent.value === null || parent.value.deletedAt === null) break
+        c = parent.value
+        chain.unshift(c)
+      }
+      // From the top down: each one may bring back the ones below it that went in with it.
+      let restored: Conversation | null = null
+      for (const c of chain) {
+        const current = await store.conversation(c.id)
+        if (!current.ok) return current
+        if (current.value === null || current.value.deletedAt === null) {
+          restored = current.value
+          continue
+        }
+        const back = await restoreTree(c.id)
+        if (!back.ok) return back
+        restored = back.value
+      }
+      return restored === null
+        ? fail({ _tag: 'UnknownConversation', conversationId })
+        : ok(restored)
     },
     async erase(personId, conversationId) {
       const conversation = await owned(personId, conversationId)
@@ -539,9 +570,40 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
 
     takeGuestConversations: (personId, guestOwner) => store.giveConversations(guestOwner, personId),
+    async handOverGuestConversations(guestOwner) {
+      const found = await store.agentsOf(guestOwner, null)
+      if (!found.ok) return found
+      const handed: HandedConversation[] = []
+      for (const conversation of found.value) {
+        const items = await journalOf(conversation.id)
+        if (!items.ok) return items
+        handed.push({ conversation, items: items.value })
+      }
+      return ok(handed)
+    },
+    async receiveGuestConversations(personId, handed) {
+      for (const { conversation, items } of handed) {
+        const present = await store.conversation(conversation.id)
+        if (!present.ok) return present
+        if (present.value === null) {
+          const created = await store.createConversation({ ...conversation, owner: personId })
+          if (!created.ok) return created
+        } else if (present.value.owner !== personId)
+          return fail({ _tag: 'Forbidden', conversationId: conversation.id })
+        // A journal received before, from a hand-over that stopped half-way, stays.
+        const copied = await copyJournal(conversation.id, items)
+        if (!copied.ok) return copied
+      }
+      return ok(handed.length)
+    },
 
-    startConversation: (personId, title) =>
-      store.createConversation(newConversation(personId, { name: title }, null)),
+    async startConversation(personId, title, organizationId = null) {
+      const placed = await mayPlace(personId, organizationId)
+      if (!placed.ok) return placed
+      return store.createConversation(
+        newConversation(personId, { name: title, organizationId }, null),
+      )
+    },
     searchConversations: (personId, query) => store.searchConversations(personId, query, 50),
     async giveAgent(personId, conversationId, request) {
       const source = await owned(personId, conversationId)

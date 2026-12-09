@@ -217,7 +217,7 @@ function Trashed(props: {
             {chosen.length === 1 ? 'It is' : 'They are'} erased now, with every message. You cannot
             get {chosen.length === 1 ? 'it' : 'them'} back.
             {agents > 0
-              ? ` An agent erased also ends its sub-agents, its timers and its webhook addresses.`
+              ? ` An agent erased also ends its sub-agents, its timers and the addresses other services wake it through.`
               : ''}
             {givenChosen > 0
               ? ' What you gave to the commons stays there: the association erases it on request, as its texts say.'

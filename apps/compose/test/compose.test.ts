@@ -67,7 +67,7 @@ test('sends the sign-in links by SMTP and offers email notifications once SMTP i
   const methods = await (await wica.app.request('/auth/methods')).json()
   expect(methods).toEqual({
     mode: 'sign-in',
-    methods: [{ id: 'accounts', label: 'Email', flow: 'accounts', emailLinks: true }],
+    methods: [{ id: 'accounts', label: 'Email and password', flow: 'accounts', emailLinks: true }],
   })
   const asked = await wica.app.request('/auth/methods/accounts/sign-in/magic-link', {
     method: 'POST',

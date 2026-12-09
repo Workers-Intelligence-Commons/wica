@@ -12,6 +12,7 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { createModelAccess } from '../../src/models/access.ts'
+import { remoteSignInsOnly } from '../../src/models/pi.ts'
 import { databases } from '../storage.ts'
 
 const pick = (id: string) => builtinProviders().find((p) => p.id === id) as Provider
@@ -180,4 +181,43 @@ test("a provider's calls, and the check of a key, go through the fetch the platf
   expect(sent.length).toBeGreaterThan(0)
   expect(sent.every((url) => url.startsWith('https://deployment.example/openai/v1'))).toBe(true)
   await t.close()
+})
+
+test("only the sign-ins that work from Wica's server are offered, and every provider keeps its key", async () => {
+  const { db, close } = await databases.sqlite()
+  const ports = sqlitePorts(db)
+  const access = createModelAccess({
+    store: ports.models,
+    authorization: ports.authorization,
+    providers: remoteSignInsOnly(builtinProviders()),
+    now: () => new Date(),
+    newId: () => 'sign-in',
+  })
+  const listed = await access.access(ada)
+  if (!listed.ok) throw new Error(listed.failure._tag)
+  const signIns = listed.value.providers.filter((p) => p.signIn !== null).map((p) => p.id)
+  // Read from pi-ai 1.8: Anthropic's sign-in offers a code to paste, the others a device code.
+  // ChatGPT's sign-in of `openai`, and OpenRouter's, wait for the browser on a port of the server.
+  expect(signIns.toSorted()).toEqual(
+    [
+      'anthropic',
+      'github-copilot',
+      'kimi-coding',
+      'meta',
+      'openai-codex',
+      'radius',
+      'xai',
+    ].toSorted(),
+  )
+  const openai = listed.value.providers.find((p) => p.id === 'openai')
+  expect(openai?.apiKey).not.toBeNull()
+  const refused = await access.signIn(
+    ada,
+    'openai',
+    'ada',
+    new AbortController().signal,
+    async () => true,
+  )
+  expect(refused.ok ? 'ok' : refused.failure._tag).toBe('UnknownProvider')
+  await close()
 })

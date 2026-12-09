@@ -148,6 +148,8 @@ export function Conversation(props: {
             <EntryView
               key={entry.key}
               entry={entry}
+              // A reply is from the agent, by its name, or from Wica when there is none.
+              replier={props.conversation.agent === null ? 'Wica' : props.conversation.title}
               entering={entering(entry)}
               details={details(entry)}
               actions={
@@ -248,6 +250,8 @@ function EditMessage(props: {
 
 function EntryView(props: {
   readonly entry: Entry
+  /** Who the replies are from, as their label reads. */
+  readonly replier: string
   readonly entering: boolean
   readonly details: string | undefined
   readonly actions: ReactNode
@@ -277,6 +281,7 @@ function EntryView(props: {
       return (
         <Message
           from="assistant"
+          label={props.replier}
           streaming={entry.streaming}
           entering={entering}
           actions={actions}

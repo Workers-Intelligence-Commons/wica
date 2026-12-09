@@ -11,17 +11,29 @@ import { WebView } from './ui/web.ts'
 
 export type Notice = {
   readonly text: string
-  /** The way to take it back, such as Undo; the notice closes once it ran. */
+  /** The way to take it back, such as Undo, or to agree; the notice closes once it ran. */
   readonly action?: { readonly label: string; readonly run: () => Promise<unknown> | void }
 }
 
-type Notices = { readonly show: (notice: Notice | null) => void; readonly current: Notice | null }
+type Notices = {
+  readonly show: (notice: Notice | null) => void
+  /** Closes `notice` unless another one replaced it, as its action may show. */
+  readonly close: (notice: Notice) => void
+  readonly current: Notice | null
+}
 
-const NoticesContext = createContext<Notices>({ show: () => {}, current: null })
+const NoticesContext = createContext<Notices>({ show: () => {}, close: () => {}, current: null })
 
 export function NoticesProvider(props: { readonly children: ReactNode }) {
   const [current, show] = useState<Notice | null>(null)
-  const value = useMemo(() => ({ show, current }), [current])
+  const value = useMemo(
+    () => ({
+      show,
+      close: (notice: Notice) => show((now) => (now === notice ? null : now)),
+      current,
+    }),
+    [current],
+  )
   return <NoticesContext value={value}>{props.children}</NoticesContext>
 }
 
@@ -30,7 +42,7 @@ export const useNotice = () => useContext(NoticesContext).show
 
 /** The notice shown now, as a bar with its action and Close. */
 export function NoticeBar() {
-  const { current, show } = useContext(NoticesContext)
+  const { current, show, close } = useContext(NoticesContext)
   const [busy, setBusy] = useState(false)
   if (current === null) return null
   const { action } = current
@@ -46,7 +58,7 @@ export function NoticeBar() {
             setBusy(true)
             void Promise.resolve(action.run()).finally(() => {
               setBusy(false)
-              show(null)
+              close(current)
             })
           }}
         >

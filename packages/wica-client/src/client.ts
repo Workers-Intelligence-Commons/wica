@@ -462,12 +462,11 @@ export function createWicaClient(options: WicaClientOptions) {
      * Starts a conversation without agent; the first message follows through `send`. Without a
      * title, the conversation takes one from its first message.
      */
-    startConversation: (title?: string) =>
-      call<ConversationView>(
-        'POST',
-        apiPaths.conversations(),
-        title === undefined ? {} : { title },
-      ),
+    startConversation: (title?: string, organizationId?: string | null) =>
+      call<ConversationView>('POST', apiPaths.conversations(), {
+        ...(title === undefined ? {} : { title }),
+        ...(organizationId == null ? {} : { organizationId }),
+      }),
     /** The person's conversations without agent whose title holds every word of `query`. */
     searchConversations: (query: string) =>
       call<{ conversations: ConversationView[] }>(

@@ -3,12 +3,21 @@
 
 import { expect, test } from 'bun:test'
 import type { AccountView, RoleName } from '@workers-intelligence-commons/wica-client'
-import { type SettingsContext, sees, settingsTree } from '../src/settings/tree.ts'
+import { ROLE_ACTIONS } from '../../../packages/wica/src/authz/adapters/fixed-roles/authorization.ts'
+import type { Action } from '../../../packages/wica/src/authz/port.ts'
+import {
+  manages,
+  type SettingsContext,
+  sees,
+  settingsTree,
+  startsWorkFor,
+} from '../src/settings/tree.ts'
 
 const account = (roles: readonly RoleName[] = [], administrator = false): AccountView => ({
   id: 'p1',
   name: 'Ada',
   administrator,
+  signedInAt: null,
   organizations: roles.map((role, i) => ({ id: `o${i}`, name: `Org ${i}`, role })),
 })
 
@@ -92,4 +101,22 @@ test('sign-in hides for one person without sign-in, and the commons shows on the
   expect(single?.sections.map((s) => s.title)).not.toContain('Sign-in')
   const official = settingsTree(context({ account: account(), official: true }))[0]
   expect(official?.sections.map((s) => s.title)).toContain('Give to the commons')
+})
+
+/** Whether Wica's authorization lets `role` do every one of `actions` in its organization. */
+const may = (role: RoleName, ...actions: Action[]) =>
+  actions.every((action) => ROLE_ACTIONS[role].has(action))
+
+test("the sections of each role follow what Wica's authorization lets that role do", () => {
+  const ROLES: readonly RoleName[] = ['viewer', 'member', 'admin', 'owner']
+  for (const role of ROLES) {
+    const expected = [
+      'Members',
+      ...(may(role, 'connector.use', 'skill.use') ? ['Connectors', 'Skills'] : []),
+      ...(may(role, 'model.manage', 'quota.set') ? ['Models', 'Usage limits'] : []),
+    ]
+    expect(column(context({ account: account([role]) }))[1]?.slice(1)).toEqual(expected)
+    expect(manages(role)).toBe(may(role, 'organization.administer'))
+    expect(startsWorkFor(role)).toBe(may(role, 'agent.create', 'conversation.start'))
+  }
 })

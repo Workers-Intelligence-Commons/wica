@@ -49,6 +49,7 @@ test('the account shows its name, whether it administers the instance, and its r
     id: 'local',
     name: 'Ada',
     administrator: false,
+    signedInAt: expect.any(String),
     organizations: [],
   })
   await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
@@ -59,6 +60,7 @@ test('the account shows its name, whether it administers the instance, and its r
     id: 'local',
     name: 'Ada Lovelace',
     administrator: true,
+    signedInAt: expect.any(String),
     organizations: [{ id: 'acme', name: 'Acme', role: 'member' }],
   })
 })

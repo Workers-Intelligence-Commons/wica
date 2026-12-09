@@ -92,7 +92,11 @@ export type Route =
   | { readonly page: 'agent'; readonly agentId: string }
   /** A conversation, with an agent or none: a new one, or the one named (ADR 0023). */
   | { readonly page: 'conversation'; readonly conversationId: string | null }
-  | { readonly page: 'settings'; readonly place: SettingsPlace }
+  /**
+   * `menu`: the address named no section, so a narrow screen shows the list of sections, and a
+   * wide one shows `place` beside it.
+   */
+  | { readonly page: 'settings'; readonly place: SettingsPlace; readonly menu?: true }
   /** What the person deleted, for 30 days (ADR 0027). */
   | { readonly page: 'trash' }
   /** The approval of a machine's pairing, with the code the machine shows. */
@@ -108,7 +112,10 @@ export function parseRoute(pathname: string, search: string): Route {
   const [first, second, ...rest] = parts
   if (first === 'settings') {
     const place = placeOf(parts.slice(1))
-    return place === null ? { page: 'not-found' } : { page: 'settings', place }
+    if (place === null) return { page: 'not-found' }
+    return parts.length === 1
+      ? { page: 'settings', place, menu: true }
+      : { page: 'settings', place }
   }
   if (rest.length > 0) return { page: 'not-found' }
   if (first === undefined) return { page: 'home' }
@@ -148,7 +155,7 @@ export function pathOf(route: Route): string {
     case 'conversation':
       return route.conversationId === null ? '/new' : `/c/${segment(route.conversationId)}`
     case 'settings':
-      return settingsPath(route.place)
+      return route.menu ? '/settings' : settingsPath(route.place)
     case 'trash':
       return '/trash'
     case 'pair':

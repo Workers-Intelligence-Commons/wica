@@ -5,6 +5,7 @@
 import type { AccountView } from '@workers-intelligence-commons/wica-client'
 import { useAccount, useResource } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
+import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
 import type { SettingsPlace } from '../navigation.ts'
@@ -31,7 +32,20 @@ import { WebText, WebView } from '../ui/web.ts'
 
 const samePlace = (a: SettingsPlace, b: SettingsPlace) => JSON.stringify(a) === JSON.stringify(b)
 
-export function Settings(props: { readonly place: SettingsPlace; readonly onSignOut: () => void }) {
+/**
+ * Below this width the list of sections and a section do not fit side by side: the page shows
+ * the list alone at `/settings`, and a section alone, with a way back to the list, elsewhere.
+ */
+const SIDE_BY_SIDE = 640
+
+export function Settings(props: {
+  readonly place: SettingsPlace
+  /** The address named no section. */
+  readonly menu: boolean
+  readonly onSignOut: (() => void) | null
+}) {
+  const [width, setWidth] = useState<number | null>(null)
+  const narrow = width !== null && width < SIDE_BY_SIDE
   const account = useAccount()
   // Whether Wica runs for one person without sign-in, and whether it is the official one.
   const methods = useResource((client) => client.signInMethods())
@@ -48,13 +62,13 @@ export function Settings(props: { readonly place: SettingsPlace; readonly onSign
 
   if (account.state === 'loading' || methods.state === 'loading')
     return (
-      <Frame>
+      <Frame onWidth={setWidth}>
         <Skeleton lines={6} label="Loading your settings" />
       </Frame>
     )
   if (account.state === 'failed')
     return (
-      <Frame>
+      <Frame onWidth={setWidth}>
         <Failure>{failureText(account.failure)}</Failure>
       </Frame>
     )
@@ -70,64 +84,86 @@ export function Settings(props: { readonly place: SettingsPlace; readonly onSign
   const groups = settingsTree(context)
   const shown = sees(context, props.place)
   return (
-    <Frame>
-      <WebView role="navigation" aria-label="Settings" style={styles.nav}>
-        {groups.map((group) => (
-          <View key={group.heading ?? 'you'} style={styles.group}>
-            {group.heading === null ? null : (
-              <WebText role="heading" aria-level={2} style={styles.groupHeading}>
-                {group.heading}
-                {group.role === null ? null : <WebText style={styles.role}> {group.role}</WebText>}
-              </WebText>
-            )}
-            <WebView role="list">
-              {group.sections.map(({ place, title }) => {
-                const current = samePlace(place, props.place)
-                return (
-                  <WebView role="listitem" key={JSON.stringify(place)}>
-                    <Link
-                      to={{ page: 'settings', place }}
-                      current={current}
-                      style={[styles.navLink, current ? styles.navCurrent : null]}
-                    >
-                      {title}
-                    </Link>
-                  </WebView>
-                )
-              })}
-            </WebView>
-          </View>
-        ))}
-      </WebView>
-      <View style={styles.content}>
-        {shown ? (
-          <>
-            <Heading level={2}>{titleOf(props.place)}</Heading>
-            <Section place={props.place} context={context} onSignOut={props.onSignOut} />
-          </>
-        ) : organization.state === 'loading' ? (
-          <Skeleton lines={3} label="Loading the organization" />
-        ) : (
-          <>
-            <Heading level={2}>No such section</Heading>
-            <P>
-              This section is not one of yours.{' '}
-              <Link to={{ page: 'settings', place: PROFILE }}>Go to your profile</Link>.
-            </P>
-          </>
-        )}
-      </View>
+    <Frame onWidth={setWidth}>
+      {narrow && !props.menu ? (
+        <Link to={{ page: 'settings', place: PROFILE, menu: true }} style={styles.back}>
+          ‹ All settings
+        </Link>
+      ) : null}
+      {narrow && !props.menu ? null : (
+        <WebView
+          role="navigation"
+          aria-label="Settings"
+          style={[styles.nav, narrow ? styles.navAlone : null]}
+        >
+          {groups.map((group) => (
+            <View key={group.heading ?? 'you'} style={styles.group}>
+              {group.heading === null ? null : (
+                <WebText role="heading" aria-level={2} style={styles.groupHeading}>
+                  {group.heading}
+                  {group.role === null ? null : (
+                    <WebText style={styles.role}> {group.role}</WebText>
+                  )}
+                </WebText>
+              )}
+              <WebView role="list">
+                {group.sections.map(({ place, title }) => {
+                  const current = samePlace(place, props.place)
+                  return (
+                    <WebView role="listitem" key={JSON.stringify(place)}>
+                      <Link
+                        to={{ page: 'settings', place }}
+                        current={current}
+                        style={[styles.navLink, current ? styles.navCurrent : null]}
+                      >
+                        {title}
+                      </Link>
+                    </WebView>
+                  )
+                })}
+              </WebView>
+            </View>
+          ))}
+        </WebView>
+      )}
+      {narrow && props.menu ? null : (
+        <View style={styles.content}>
+          {shown ? (
+            <>
+              <Heading level={2}>{titleOf(props.place)}</Heading>
+              <Section place={props.place} context={context} onSignOut={props.onSignOut} />
+            </>
+          ) : organization.state === 'loading' ? (
+            <Skeleton lines={3} label="Loading the organization" />
+          ) : (
+            <>
+              <Heading level={2}>No such section</Heading>
+              <P>
+                This section is not one of yours.{' '}
+                <Link to={{ page: 'settings', place: PROFILE }}>Go to your profile</Link>.
+              </P>
+            </>
+          )}
+        </View>
+      )}
     </Frame>
   )
 }
 
 const PROFILE: SettingsPlace = { group: 'you', section: 'profile' }
 
-function Frame(props: { readonly children?: React.ReactNode }) {
+function Frame(props: {
+  readonly onWidth: (width: number) => void
+  readonly children?: React.ReactNode
+}) {
   return (
     <Page>
       <TopBar title="Settings" />
-      <ScrollView style={styles.fill} contentContainerStyle={styles.body}>
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={styles.body}
+        onLayout={(event) => props.onWidth(event.nativeEvent.layout.width)}
+      >
         {props.children}
       </ScrollView>
     </Page>
@@ -148,7 +184,7 @@ function organizationScope(context: SettingsContext, id: string): Scope & { kind
 function Section(props: {
   readonly place: SettingsPlace
   readonly context: SettingsContext
-  readonly onSignOut: () => void
+  readonly onSignOut: (() => void) | null
 }) {
   const { place, context } = props
   const account: AccountView = context.account
@@ -175,7 +211,13 @@ function Section(props: {
         case 'api-keys':
           return <ApiKeys />
         case 'data':
-          return <YourData official={context.official} singlePerson={context.singlePerson} />
+          return (
+            <YourData
+              official={context.official}
+              singlePerson={context.singlePerson}
+              signedInAt={account.signedInAt}
+            />
+          )
         case 'commons':
           return <Commons />
       }
@@ -237,6 +279,9 @@ const styles = StyleSheet.create({
     borderRightWidth: 1,
     borderColor: color.line,
   },
+  // Alone on a narrow screen, the list takes the width and needs no line beside it.
+  navAlone: { flexBasis: '100%', paddingRight: 0, borderRightWidth: 0 },
+  back: { ...text.cue, flexBasis: '100%', textDecorationLine: 'none' },
   group: { gap: space[1] },
   groupHeading: { ...text.cue, paddingHorizontal: space[3] },
   role: { ...text.aside, fontSize: 15 },

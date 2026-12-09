@@ -16,6 +16,7 @@ import {
   startGuest,
 } from '../guest.ts'
 import { Link } from '../Link.tsx'
+import { useNotice } from '../notices.tsx'
 import type { Route } from '../navigation.ts'
 import {
   Failure,
@@ -34,11 +35,18 @@ import { GuestSidebar } from './Sidebar.tsx'
 import { ConversationScreen, NewConversation } from './ConversationScreen.tsx'
 
 export function Guest(props: { readonly route: Route }) {
-  const [consent, setConsent] = useState<boolean | null>(() => {
+  const notice = useNotice()
+  const [keptAside] = useState(() => {
     const handed = handedKey()
-    if (handed !== null) adoptKey(handed)
-    return guestConsent()
+    return handed !== null && adoptKey(handed)
   })
+  const [consent, setConsent] = useState<boolean | null>(guestConsent)
+  useEffect(() => {
+    if (keptAside)
+      notice({
+        text: 'You see the conversations of the guest chat you came from. Your earlier conversations as a guest come back when you sign in.',
+      })
+  }, [keptAside, notice])
   const [client, setClient] = useState<WicaClient | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
 

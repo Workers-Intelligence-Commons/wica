@@ -72,6 +72,31 @@ const LOGOS: Readonly<Record<string, string>> = {
   'zai-coding-cn': 'zai',
 }
 
+/**
+ * The pi-ai providers whose sign-in offers a method that works from a server that is not on the
+ * person's computer: a code the person pastes back (Anthropic), or a device code (the others).
+ * Read from pi-ai 1.8's sign-ins; ChatGPT's sign-in of `openai` and OpenRouter's wait for the
+ * browser on a port of the machine that runs them, which Wica's server cannot offer (ADR 0022).
+ */
+const REMOTE_SIGN_INS: ReadonlySet<string> = new Set([
+  'anthropic',
+  'github-copilot',
+  'kimi-coding',
+  'meta',
+  'openai-codex',
+  'radius',
+  'xai',
+])
+
+/** `providers` without the sign-ins that only work on the person's own computer (ADR 0022). */
+export function remoteSignInsOnly(providers: readonly Provider[]): Provider[] {
+  return providers.map((provider) => {
+    if (!provider.auth.oauth || REMOTE_SIGN_INS.has(provider.id)) return provider
+    const { oauth: _local, ...auth } = provider.auth
+    return { ...provider, auth }
+  })
+}
+
 export const providerView = (provider: Pick<Provider, 'id' | 'name'>): ModelProviderView => ({
   id: provider.id,
   name: provider.name,
@@ -280,7 +305,11 @@ export const takesFetch = (model: Model<Api>): boolean => model.api !== 'bedrock
 
 /** What the provider said of a key Wica checked with one call. */
 export type KeyCheck =
-  | { readonly kind: 'accepted' }
+  /**
+   * The provider took the key. `warning` says, in the provider's words, why the model the check
+   * called could not answer, as on a provider where an account reaches only the models it enabled.
+   */
+  | { readonly kind: 'accepted'; readonly warning?: string }
   /** The provider refused the key or a setting it carries: its own words, for the person. */
   | { readonly kind: 'refused'; readonly reason: string }
   /** The provider could not be reached, or failed on its side: the key is neither good nor bad. */
@@ -303,11 +332,30 @@ const CHECK_TOKENS = 16
 /** How long the check waits for the provider. */
 const CHECK_TIMEOUT_MS = 30_000
 
+/** Words with which a provider's refusal names the model the check called, not the key. */
+const ABOUT_THE_MODEL = /\b(model|deployment)s?\b/i
+/** Words with which a provider's refusal names the credential. */
+const ABOUT_THE_KEY = /key|token|credential|signature|auth|unauthori[sz]ed|permission/i
+
+/**
+ * Whether a refusal of the check's call refuses the key. A 401 always does. A 400 or 403 does
+ * unless it names the model, since on some providers an account reaches only the models it
+ * enabled or deployed (Bedrock answers 403 for a model not turned on); a 404 or another refusal
+ * does only when it names the credential and not the model (Azure answers 404 for a deployment
+ * it does not have).
+ */
+function refusesKey(status: number, message: string): boolean {
+  if (status === 401) return true
+  if (ABOUT_THE_MODEL.test(message)) return false
+  if (status === 400 || status === 403) return true
+  return ABOUT_THE_KEY.test(message)
+}
+
 /**
  * Checks `credential` with one short call to the provider's cheapest model, through `fetch` when
  * the provider's API takes one. A refusal of the request (an HTTP status from 400 to 499, except
- * 429, which a provider sends to a key it knows) refuses the key; a provider out of reach, or
- * failing on its side, checks nothing.
+ * 429, which a provider sends to a key it knows) refuses the key, unless it is about the model
+ * (`refusesKey`); a provider out of reach, or failing on its side, checks nothing.
  */
 export async function checkKey(
   provider: Provider,
@@ -348,7 +396,9 @@ export async function checkKey(
   if (failure._tag === 'ModelFailed' && failure.status !== undefined) {
     if (failure.status === 429) return { kind: 'accepted' }
     if (failure.status >= 400 && failure.status < 500)
-      return { kind: 'refused', reason: failure.message }
+      return refusesKey(failure.status, failure.message)
+        ? { kind: 'refused', reason: failure.message }
+        : { kind: 'accepted', warning: failure.message }
   }
   return {
     kind: 'unreachable',

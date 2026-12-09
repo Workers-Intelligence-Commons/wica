@@ -11,6 +11,7 @@ import { Button, Dialog, TextArea, TextInput } from '@workers-intelligence-commo
 import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
+import { WorksFor } from './WorksFor.tsx'
 
 export function NewAgent(props: {
   readonly open: boolean
@@ -23,6 +24,7 @@ export function NewAgent(props: {
   const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
   const [instructions, setInstructions] = useState('')
+  const [organizationId, setOrganizationId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
 
@@ -31,6 +33,7 @@ export function NewAgent(props: {
     const body: NewAgentBody = {
       name: name.trim(),
       ...(instructions.trim() ? { instructions: instructions.trim() } : {}),
+      ...(organizationId === null ? {} : { organizationId }),
     }
     const made: ClientResult<AgentView> =
       props.fromConversation === undefined
@@ -70,6 +73,11 @@ export function NewAgent(props: {
           hint="What it does and how. You can leave this empty."
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
+        />
+        <WorksFor
+          value={organizationId}
+          onChange={setOrganizationId}
+          hint="An agent that works for an organization uses its models and counts against its limits."
         />
         <Failure>{failure}</Failure>
         <Row>

@@ -229,9 +229,14 @@ export function apiRoutes(options: ApiOptions): Hono<Env> {
   app.post('/conversations', async (c) => {
     const refused = await deny(c, 'conversation.start', self(c))
     if (refused) return refused
-    const title = readNewConversation(await body(c))
-    if (title === null) return refuse(c, 'InvalidRequest')
-    return answer(c, agents.startConversation(c.var.person, title), conversationView, 201)
+    const started = readNewConversation(await body(c))
+    if (started === null) return refuse(c, 'InvalidRequest')
+    return answer(
+      c,
+      agents.startConversation(c.var.person, started.title, started.organizationId),
+      conversationView,
+      201,
+    )
   })
   app.get('/conversations', async (c) => {
     const refused = await deny(c, 'conversation.see', self(c))

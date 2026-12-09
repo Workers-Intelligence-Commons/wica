@@ -1,10 +1,5 @@
 import { describe, expect, test } from 'bun:test'
 import type { ConformanceDatabases } from '../storage.ts'
-import {
-  durableObjectWake,
-  receiveWake,
-  type StreamObjects,
-} from './adapters/durable-object/wake.ts'
 import { inProcessWake } from './adapters/in-process/wake.ts'
 import { postgresSyncLog } from './adapters/postgres/log.ts'
 import { type PostgresNotifications, postgresWake } from './adapters/postgres-notify/wake.ts'
@@ -276,22 +271,6 @@ export function syncLogConformance(
 /** Two ends of a platform's wake: listeners of `stream` on `near`, a notifier anywhere on `far`. */
 type OpenWakes = (stream: string) => Promise<{ near: Wake; far: Wake; close: () => Promise<void> }>
 
-/** The objects of a Cloudflare namespace, one per stream, each with its own process. */
-function fakeStreamObjects(): StreamObjects & { local(stream: string): Wake } {
-  const locals = new Map<string, Wake>()
-  const local = (stream: string) => {
-    const existing = locals.get(stream)
-    if (existing !== undefined) return existing
-    const created = inProcessWake()
-    locals.set(stream, created)
-    return created
-  }
-  return {
-    local,
-    get: (stream) => ({ fetch: (request) => receiveWake(request, local(stream)) }),
-  }
-}
-
 async function waitFor(done: () => boolean) {
   const until = Date.now() + 2000
   while (!done()) {
@@ -322,14 +301,6 @@ export function wakeConformance(
           await far.value.close()
           await close()
         },
-      }
-    },
-    'Durable Object': async (stream) => {
-      const objects = fakeStreamObjects()
-      return {
-        near: durableObjectWake(objects, objects.local(stream)),
-        far: durableObjectWake(objects, inProcessWake()),
-        close: async () => {},
       }
     },
   }

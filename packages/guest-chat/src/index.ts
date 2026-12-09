@@ -112,3 +112,16 @@ export function chatLines(items: readonly Item[]): ChatLine[] {
 
 /** Whether Wica still writes after these items: the last one is the visitor's message. */
 export const writing = (items: readonly Item[]): boolean => items.at(-1)?.kind === 'message'
+
+/**
+ * The address on Wica where the visitor goes on with their conversation, or starts one, holding
+ * their key, which the page takes from the address (ADR 0029).
+ */
+export function continueAddress(
+  wica: string,
+  key: GuestKeyView,
+  conversationId: string | undefined,
+): string {
+  const path = conversationId === undefined ? '/' : `/c/${encodeURIComponent(conversationId)}`
+  return `${new URL(path, wica).href}#guest=${key.id}.${key.secret}`
+}

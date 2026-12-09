@@ -81,7 +81,8 @@ export function SidebarFrame(props: {
 export function Sidebar(props: {
   readonly route: Route
   readonly name: string
-  readonly onSignOut: () => void
+  /** `null` where no one signs out, on a Wica that runs for one person. */
+  readonly onSignOut: (() => void) | null
 }) {
   const { agents, children, isLoading } = useAgents()
   const [creating, setCreating] = useState(false)
@@ -106,16 +107,18 @@ export function Sidebar(props: {
           <Aside style={styles.who}>{props.name}</Aside>
           <Link
             button="quiet"
-            to={{ page: 'settings', place: { group: 'you', section: 'profile' } }}
+            to={{ page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }}
           >
             Settings
           </Link>
           <Link button="quiet" to={{ page: 'trash' }} current={props.route.page === 'trash'}>
             Trash
           </Link>
-          <Button variant="quiet" onClick={props.onSignOut}>
-            Sign out
-          </Button>
+          {props.onSignOut === null ? null : (
+            <Button variant="quiet" onClick={props.onSignOut}>
+              Sign out
+            </Button>
+          )}
         </>
       }
     >

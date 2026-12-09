@@ -514,7 +514,11 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         return fail({ _tag: 'ProviderUnreachable', provider: providerId, reason: checked.reason })
       const written = await secrets.write({ owner, name: modelSecretName(providerId) }, material)
       if (!written.ok) return fail({ _tag: 'SecretsUnavailable', cause: written.failure })
-      return ok({ provider: accessView(provider, written.value), notice: TERMS_NOTICE })
+      return ok({
+        provider: accessView(provider, written.value),
+        notice: TERMS_NOTICE,
+        ...(checked.warning === undefined ? {} : { warning: checked.warning }),
+      })
     },
 
     async disconnect(owner, providerId) {

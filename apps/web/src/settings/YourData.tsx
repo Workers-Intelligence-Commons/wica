@@ -16,7 +16,12 @@ import { WebText } from '../ui/web.ts'
 import { Confirm, DangerButton, Loaded, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
 
-export function YourData(props: { readonly official: boolean; readonly singlePerson: boolean }) {
+export function YourData(props: {
+  readonly official: boolean
+  readonly singlePerson: boolean
+  /** When the person signed in to this session, from their account. */
+  readonly signedInAt: string | null
+}) {
   const client = useWicaClient()
   return (
     <Stack>
@@ -36,7 +41,7 @@ export function YourData(props: { readonly official: boolean; readonly singlePer
           <Accepted />
         </>
       ) : null}
-      <DeleteAccount singlePerson={props.singlePerson} />
+      <DeleteAccount singlePerson={props.singlePerson} signedInAt={props.signedInAt} />
     </Stack>
   )
 }
@@ -112,13 +117,22 @@ function Accepted() {
   )
 }
 
-function DeleteAccount(props: { readonly singlePerson: boolean }) {
+/** How long after a sign-in the person may delete their account, as Wica checks it. */
+const FRESH_SIGN_IN_MS = 5 * 60_000
+
+function DeleteAccount(props: {
+  readonly singlePerson: boolean
+  readonly signedInAt: string | null
+}) {
   const client = useWicaClient()
+  const { signedInAt } = props
+  const fresh = () => signedInAt !== null && Date.now() - Date.parse(signedInAt) < FRESH_SIGN_IN_MS
   const { agents, children } = useAgents()
   const { conversations } = useConversations()
   const count = agents.length + [...children.values()].flat().length + conversations.length
   const [asking, setAsking] = useState(false)
-  const [signInFirst, setSignInFirst] = useState(false)
+  // A sign-in older than 5 minutes asks for a new one before the deletion is offered.
+  const [signInFirst, setSignInFirst] = useState(() => !fresh())
   const changes = useChanges()
   const run = async () => {
     const done = await changes.run(
@@ -161,9 +175,13 @@ function DeleteAccount(props: { readonly singlePerson: boolean }) {
           )}
         </>
       ) : null}
-      <Row>
-        <DangerButton onClick={() => setAsking(true)}>Delete my account</DangerButton>
-      </Row>
+      {signInFirst ? null : (
+        <Row>
+          <DangerButton onClick={() => (fresh() ? setAsking(true) : setSignInFirst(true))}>
+            Delete my account
+          </DangerButton>
+        </Row>
+      )}
       <Confirm
         open={asking}
         title="Delete your account"

@@ -133,8 +133,23 @@ export function Connectors(props: { readonly scope: Scope; readonly account: Acc
     if (started !== null) location.assign(started.url)
   }
 
-  /** Connects a service of the catalog, then signs its first account in. */
+  /**
+   * Connects a service of the catalog, then signs its first account in. A service connected
+   * already signs in its account that waits for it, or takes another account.
+   */
   const connect = async (entry: CatalogEntryView) => {
+    const present =
+      connectors.state === 'ready'
+        ? connectors.value.connectors.find(
+            (c) => c.catalogId === entry.id && ownedBy(c.owner, scope),
+          )
+        : undefined
+    if (present) {
+      const waiting = present.accounts.find((a) => a.status === 'sign-in')
+      if (waiting) await signIn(present, waiting)
+      else setWindow({ kind: 'account', connector: present })
+      return
+    }
     const added = await changes.run(
       () =>
         client.addConnector({
@@ -172,58 +187,66 @@ export function Connectors(props: { readonly scope: Scope; readonly account: Acc
         {({ connectors: all }) => {
           const own = all.filter((c) => ownedBy(c.owner, scope))
           const shared = scope.kind === 'person' ? all.filter((c) => !ownedBy(c.owner, scope)) : []
+          // A Connector shared with the person is managed in its owner's own section.
+          const card = (connector: ConnectorView, mine: boolean) => (
+            <ConnectorCard
+              key={connector.id}
+              connector={connector}
+              entry={entryOf(connector)}
+              from={mine ? null : fromText(connector.owner, account)}
+              manage={mine && connector.manage && canManage}
+              busy={changes.busy}
+              menu={
+                mine && connector.manage && canManage ? (
+                  <>
+                    {scope.kind === 'person' &&
+                    connector.owner.kind === 'person' &&
+                    account.organizations.length > 0 ? (
+                      <Button
+                        variant="quiet"
+                        onClick={() => setWindow({ kind: 'share', connector })}
+                      >
+                        Who can use it
+                      </Button>
+                    ) : null}
+                    {connector.catalogId === null ? (
+                      <Button
+                        variant="quiet"
+                        onClick={() => setWindow({ kind: 'address', connector })}
+                      >
+                        Change the address
+                      </Button>
+                    ) : null}
+                    <Button variant="quiet" onClick={() => removeConnector.ask(connector)}>
+                      Remove
+                    </Button>
+                  </>
+                ) : null
+              }
+              onSignIn={(a) => void signIn(connector, a)}
+              onKey={(a) => setWindow({ kind: 'key', connector, account: a })}
+              onRename={(a) => setWindow({ kind: 'rename', connector, account: a })}
+              onRemove={(a) => removeAccount.ask({ connector, account: a })}
+              onAddAccount={() => setWindow({ kind: 'account', connector })}
+            />
+          )
           return (
             <>
               {scope.kind === 'person' ? <Heading level={3}>Your Connectors</Heading> : null}
-              {own.length === 0 && shared.length === 0 ? (
+              {own.length === 0 ? (
                 <Empty>
                   {canManage
                     ? 'No Connector yet. Pick a service below to start.'
                     : `${organization} shares no Connector yet.`}
                 </Empty>
               ) : null}
-              {[...own, ...shared].map((connector) => (
-                <ConnectorCard
-                  key={connector.id}
-                  connector={connector}
-                  entry={entryOf(connector)}
-                  from={fromText(connector.owner, account)}
-                  manage={connector.manage && canManage}
-                  busy={changes.busy}
-                  menu={
-                    connector.manage && canManage ? (
-                      <>
-                        {scope.kind === 'person' &&
-                        connector.owner.kind === 'person' &&
-                        account.organizations.length > 0 ? (
-                          <Button
-                            variant="quiet"
-                            onClick={() => setWindow({ kind: 'share', connector })}
-                          >
-                            Who can use it
-                          </Button>
-                        ) : null}
-                        {connector.catalogId === null ? (
-                          <Button
-                            variant="quiet"
-                            onClick={() => setWindow({ kind: 'address', connector })}
-                          >
-                            Change the address
-                          </Button>
-                        ) : null}
-                        <Button variant="quiet" onClick={() => removeConnector.ask(connector)}>
-                          Remove
-                        </Button>
-                      </>
-                    ) : null
-                  }
-                  onSignIn={(a) => void signIn(connector, a)}
-                  onKey={(a) => setWindow({ kind: 'key', connector, account: a })}
-                  onRename={(a) => setWindow({ kind: 'rename', connector, account: a })}
-                  onRemove={(a) => removeAccount.ask({ connector, account: a })}
-                  onAddAccount={() => setWindow({ kind: 'account', connector })}
-                />
-              ))}
+              {own.map((connector) => card(connector, true))}
+              {shared.length > 0 ? (
+                <>
+                  <Heading level={3}>Shared with you</Heading>
+                  {shared.map((connector) => card(connector, false))}
+                </>
+              ) : null}
             </>
           )
         }}
