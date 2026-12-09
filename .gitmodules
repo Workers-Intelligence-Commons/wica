@@ -5,3 +5,6 @@
 [submodule "vendor/wic-agent-sdk"]
 	path = vendor/wic-agent-sdk
 	url = https://github.com/Workers-Intelligence-Commons/wic-agent-sdk.git
+[submodule "vendor/wic-icons"]
+	path = vendor/wic-icons
+	url = https://github.com/Workers-Intelligence-Commons/wic-icons.git
