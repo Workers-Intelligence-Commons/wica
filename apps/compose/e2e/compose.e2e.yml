@@ -1,7 +1,9 @@
 # What the end-to-end suite changes in docker-compose.yml, which it runs with this file on top:
-# fixed image names, so each run reuses the last build; the settings `.env` would hold; no port
+# fixed image names, so each run reuses the last build; the settings `.env` would hold, and the
+# test mode; no port
 # published on the host; a network without a way out, so nothing reaches an outside service; and
-# the person's computer, `cli`, which reaches Wica at https://wica.internal through Caddy.
+# the person's computer, `cli`, and a headless server of theirs, `server`, which both reach Wica at
+# https://wica.internal through Caddy.
 
 services:
   db:
@@ -12,6 +14,8 @@ services:
     env_file: !reset []
     environment:
       WICA_ACCOUNTS_SECRET: ${WICA_ACCOUNTS_SECRET:?}
+      # The test mode, in which the Test provider calls the tool a message names.
+      WICA_TEST_MODE: '1'
     networks: [wica]
 
   proxy:
@@ -30,6 +34,15 @@ services:
     environment:
       # Caddy's local authority, which the suite copies here once Caddy made it.
       NODE_EXTRA_CA_CERTS: /home/bun/caddy-root.crt
+    networks: [wica]
+
+  # A second computer from the same image: a server without a browser, as reached over SSH.
+  server:
+    image: wica-e2e/cli:latest
+    init: true
+    environment:
+      NODE_EXTRA_CA_CERTS: /home/bun/caddy-root.crt
+      SSH_CONNECTION: 10.0.0.2 50000 10.0.0.3 22
     networks: [wica]
 
 networks:

@@ -1,9 +1,11 @@
 // The end-to-end suite of Wica on Compose, run by `bun run e2e:docker`. It builds the images of
 // apps/compose and of a computer with the `wica` command line, starts them as one Compose project,
 // and plays what a person does: the person signs up, signs the command line in and approves it
-// as the browser would, pairs the computer's machine and connects it, then an agent driven by the
-// Test provider lists a folder of that computer. Last, Wica restarts and the machine stops. The
-// project, its containers, network and volumes are removed at the end, even after a failure.
+// on the interface's page as the browser would, signs in a headless server of theirs by pasting a
+// code, pairs the computer's machine and connects it, then an agent driven by the Test provider
+// lists a folder of that computer. Then Wica restarts and the machine stops, a pairing stopped
+// with Ctrl-C can no longer be approved, and with Wica down behind Caddy every command says so.
+// The project, its containers, network and volumes are removed at the end, even after a failure.
 
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
@@ -70,14 +72,18 @@ const compose = (...args: string[]) => [
   ...args,
 ]
 const inCli = (...argv: string[]) => compose('exec', '-T', 'cli', ...argv)
+const inServer = (...argv: string[]) => compose('exec', '-T', 'server', ...argv)
 const shell = (script: string, input?: string) => must(inCli('sh', '-c', script), input)
 
-/** A command of the computer that runs on while the suite reads what it says. */
-function started(...argv: string[]) {
-  const child = Bun.spawn(inCli(...argv), {
+/**
+ * A command of a computer that runs on while the suite reads what it says, and may type into it.
+ * `on` gives the full command to run, `inCli` by default.
+ */
+function started(argv: string[], on: (...argv: string[]) => string[] = inCli) {
+  const child = Bun.spawn(on(...argv), {
     cwd: ROOT,
     env,
-    stdin: 'ignore',
+    stdin: 'pipe',
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -90,11 +96,17 @@ function started(...argv: string[]) {
   const reading = Promise.all([read(child.stdout), read(child.stderr)])
   return {
     said: () => said,
+    /** Types `line` and Enter into the command. */
+    type: (line: string) => {
+      child.stdin.write(`${line}\n`)
+      child.stdin.flush()
+    },
     /** The first match of `pattern` in what the command said. */
     waitFor: (pattern: RegExp, what: string) =>
       eventually(what, async () => pattern.exec(said), 60_000),
     /** The command's exit code, once it ended. */
     ended: async () => {
+      child.stdin.end()
       const code = await child.exited
       await reading
       children.delete(child)
@@ -283,7 +295,7 @@ async function suite() {
 
   await scenario('1. The server starts from its image with Postgres and Caddy', async () => {
     const up = await run(
-      compose('up', '--detach', '--no-build', '--wait', 'db', 'wica', 'proxy', 'cli'),
+      compose('up', '--detach', '--no-build', '--wait', 'db', 'wica', 'proxy', 'cli', 'server'),
     )
     if (up.code !== 0) {
       const hint = /operation not supported|host <=> sandbox/.test(up.stderr)
@@ -298,7 +310,10 @@ async function suite() {
       return out.code === 0 && out.stdout.includes('BEGIN CERTIFICATE') ? out.stdout : null
     })
     await shell(`cat > ${HOME}/caddy-root.crt`, root)
-    detail('the computer trusts the local authority of Caddy')
+    await must(inServer('sh', '-c', `cat > ${HOME}/caddy-root.crt`), root)
+    detail('both computers trust the local authority of Caddy')
+    const version = (await must(inCli('wica', '--version'))).trim()
+    detail(`the computers run the compiled program: ${version}`)
     const health = await eventually('the health route', async () => {
       const answer = await browser('GET', '/health').catch(() => null)
       return answer?.status === 200 ? answer : null
@@ -330,21 +345,37 @@ async function suite() {
     const personId = String(session.body.principal?.personId)
     detail(`the person Ada exists and has a browser session (${personId})`)
 
-    const login = started('wica', 'login', WICA)
-    const [, authorize] = await login.waitFor(
-      /Approve the command line at: (\S+)/,
-      'the sign-in address',
-    )
-    detail('wica login printed the address to approve')
+    // A display, so that the command line takes the browser of this computer.
+    const login = started(['env', 'DISPLAY=:0', 'wica', 'login', WICA])
+    const [, authorize] = await login.waitFor(/If none does, open: (\S+)/, 'the sign-in address')
+    detail('wica login printed the address to open')
     const toConsent = await browser('GET', authorize as string)
     expectStatus(toConsent, 302, 'the authorization request')
-    const request = new URL(String(toConsent.location), WICA).searchParams.get('request')
+    const consentPage = new URL(String(toConsent.location), WICA)
+    const request = consentPage.searchParams.get('request')
     if (request === null)
       throw new Failure(`the consent page names no request: ${toConsent.location}`)
+    // The page Wica sends the browser to is the interface's, served by Caddy, not a 404 of Wica.
+    const page = expectStatus(await browser('GET', consentPage.href), 200, 'the consent page')
+    const home = expectStatus(await browser('GET', '/'), 200, "the interface's home")
+    if (
+      typeof page.body !== 'string' ||
+      !page.body.includes('<title>Wica</title>') ||
+      page.body !== home.body
+    )
+      throw new Failure(
+        `${consentPage.pathname} is not the interface: ${JSON.stringify(page.body).slice(0, 200)}`,
+      )
+    detail(`${consentPage.pathname} is the interface's page, as Caddy serves it`)
+    const icon = expectStatus(await browser('GET', '/favicon.svg'), 200, "the interface's icon")
+    if (typeof icon.body !== 'string' || !icon.body.startsWith('<svg'))
+      throw new Failure(`/favicon.svg is not the icon: ${JSON.stringify(icon.body).slice(0, 120)}`)
+    if (!page.body.includes('href="/favicon.svg"')) throw new Failure('the interface names no icon')
+    detail('the page names the icon of Wica, and Caddy serves it')
     const asked = expectStatus(
       await browser('GET', `/oauth/requests/${request}`),
       200,
-      'the consent page',
+      'the request the consent page reads',
     )
     detail(`the consent page asks for "${asked.body.client?.name}"`)
     const approved = expectStatus(
@@ -371,6 +402,41 @@ async function suite() {
     detail("the command line's token acts for Ada")
   })
 
+  await scenario(
+    '2b. On a headless server over SSH, `wica login` shows an address and takes the code back',
+    async () => {
+      const login = started(['wica', 'login', WICA], inServer)
+      await login.waitFor(/this is an SSH session/, 'the switch to pasting a code')
+      const [, authorize] = await login.waitFor(/^ {2}(https:\S+)$/m, 'the address to open')
+      detail('wica login on the server printed an address to open in any browser')
+      // The person opens it in the browser of their own computer, signed in to Wica.
+      const toConsent = expectStatus(await browser('GET', authorize as string), 302, 'the request')
+      const request = new URL(String(toConsent.location), WICA).searchParams.get('request')
+      const approved = expectStatus(
+        await browser('POST', `/oauth/requests/${request}`, { approve: true }),
+        200,
+        'the approval',
+      )
+      const shown = new URL(String(approved.body.redirect))
+      if (shown.origin !== WICA || shown.pathname !== '/sign-in/code')
+        throw new Failure(`the browser was sent to ${shown.href}, not to Wica's page of the code`)
+      const page = expectStatus(await browser('GET', shown.href), 200, 'the page of the code')
+      if (typeof page.body !== 'string' || !page.body.includes('<title>Wica</title>'))
+        throw new Failure('the page of the code is not the interface')
+      detail("the browser landed on Wica's own page that shows the code")
+      await login.waitFor(/paste here the code/, 'the question for the code')
+      login.type(shown.searchParams.get('code') ?? '')
+      const code = await login.ended()
+      if (code !== 0) throw new Failure(`wica login exited with ${code}:\n${login.said()}`)
+      detail(login.said().trim().split('\n').at(-1) ?? '')
+      const saved = await must(
+        inServer('sh', '-c', `cat ${HOME}/.local/state/wica/credentials.json`),
+      )
+      if (!JSON.parse(saved)[WICA]?.accessToken)
+        throw new Failure('the server holds no token after the sign-in')
+    },
+  )
+
   const markers = [`first-${token(6)}.txt`, `second-${token(6)}.txt`]
   await scenario(
     '3. `wica pair` pairs the machine, and `wica machine` connects and stays connected',
@@ -381,9 +447,10 @@ async function suite() {
         settings,
       )
       detail(`the machine's policy exposes ${HOME}/work, which holds ${markers[0]}`)
-      const pairing = started('wica', 'pair', WICA, '--name', MACHINE, '--no-browser')
+      const pairing = started(['wica', 'pair', WICA, '--name', MACHINE, '--no-browser'])
       const [, code] = await pairing.waitFor(/Approve the code (\S+) at:/, 'the pairing code')
-      detail(`wica pair printed the code ${code}`)
+      const [expiry] = await pairing.waitFor(/The code expires in .*/, 'when the code expires')
+      detail(`wica pair printed the code ${code}. ${expiry}`)
       const approved = expectStatus(
         await browser('POST', '/machines/pairings/approve', { code }),
         200,
@@ -412,13 +479,13 @@ async function suite() {
         ),
       )
       await eventually('the machine to connect', async () =>
-        (await shell('cat /tmp/machine.log')).includes('Connected to Wica.'),
+        (await shell('cat /tmp/machine.log')).includes(`Connected to ${WICA}.`),
       )
       await eventually(
         'Wica to list the machine online',
         async () => (await machineOnline()) === true,
       )
-      detail('wica machine says "Connected to Wica.", and Wica lists it online')
+      detail(`wica machine says "Connected to ${WICA}.", and Wica lists it online`)
       // Wica checks a machine's socket every 15 seconds.
       await sleep(20_000)
       const log = await shell('cat /tmp/machine.log')
@@ -454,7 +521,7 @@ async function suite() {
     '5. Wica restarts and the machine comes back; the machine stops and the agent sees it offline',
     async () => {
       const connections = async () =>
-        (await shell('cat /tmp/machine.log')).split('Connected to Wica.').length - 1
+        (await shell('cat /tmp/machine.log')).split(`Connected to ${WICA}.`).length - 1
       const before = await connections()
       await must(compose('restart', 'wica'))
       detail('the wica container restarted')
@@ -505,6 +572,46 @@ async function suite() {
         throw new Failure('the agent was not told that the machine is offline')
     },
   )
+
+  await scenario('6. A pairing stopped with Ctrl-C can no longer be approved', async () => {
+    const pairing = started(
+      ['sh', '-c', `echo $$ > /tmp/pair.pid; exec wica pair ${WICA} --name stopped --no-browser`],
+      inServer,
+    )
+    const [, code] = await pairing.waitFor(/Approve the code (\S+) at:/, 'the pairing code')
+    await must(inServer('sh', '-c', 'kill -INT "$(cat /tmp/pair.pid)"'))
+    const exit = await pairing.ended()
+    const last = pairing.said().trim().split('\n').at(-1) ?? ''
+    if (exit !== 1 || last !== `The pairing stopped, and ${WICA} no longer accepts its code.`)
+      throw new Failure(`wica pair did not stop as expected (${exit}):\n${pairing.said()}`)
+    detail(`Ctrl-C: ${last}`)
+    const late = await browser('POST', '/machines/pairings/approve', { code })
+    expectStatus(late, 410, 'approving the stopped code')
+    detail(`approving ${code} afterwards: ${late.status} ${JSON.stringify(late.body)}`)
+  })
+
+  await scenario('7. With Wica down behind Caddy, each command says so in a sentence', async () => {
+    await must(compose('stop', 'wica'))
+    const down = expectStatus(await browser('GET', '/health'), 502, 'Caddy without Wica')
+    detail(`Caddy answers ${down.status} while Wica is stopped`)
+    const said = async (argv: string[]) => {
+      const out = await run(inCli(...argv))
+      if (out.code !== 1) throw new Failure(`${argv.join(' ')} exited with ${out.code}`)
+      if (/TypeError|\n\s+at /.test(out.stderr))
+        throw new Failure(`${argv.join(' ')} printed a stack:\n${out.stderr}`)
+      return out.stderr.trim().split('\n').at(-1) ?? ''
+    }
+    const notWica = (what: string) =>
+      `${WICA} answered ${what} with status 502, which is not an answer of Wica: the server may be down, a proxy in front of it may not reach it, or the address may be wrong.`
+    const loggedIn = await said(['wica', 'login', WICA, '--no-browser'])
+    if (loggedIn !== notWica('the registration of the command line'))
+      throw new Failure(`wica login said: ${loggedIn}`)
+    detail(`wica login: ${loggedIn}`)
+    const paired = await said(['wica', 'pair', WICA, '--no-browser'])
+    if (paired !== notWica('the pairing request to /machines/suites'))
+      throw new Failure(`wica pair said: ${paired}`)
+    detail(`wica pair: ${paired}`)
+  })
 }
 
 const started_at = performance.now()
