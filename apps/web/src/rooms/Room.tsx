@@ -1,6 +1,8 @@
 // A room (the wica-interface skill, "Wica is rooms you move through"): a wall at the top with the
-// way back to the hall, the crab and the name of the room, its toast slot and its actions; under
-// it the conversation. The room opens like a door every time the person enters it, in under
+// way back to the hall, the crab and the name of the room, its toast slot, its search and its
+// actions; under it the conversation. A Wicamarade's wall takes a tool dropped on it, which gives
+// the tool to the Wicamarade. On a phone the room takes the whole screen, and the way back to the
+// hall says how many things wait elsewhere. The room opens like a door every time the person enters it, in under
 // 500 ms, unless motion is reduced. Its dock is the back room: a column of icon tabs on the right
 // edge, one view open at a time, closed whenever the person enters the room; the dock opens on the
 // view they used last.
@@ -8,13 +10,16 @@
 import { Crab } from '@workers-intelligence-commons/wica-crab'
 import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { ToastSlot } from '../notices.tsx'
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { type ExplanationKey, explains } from '../explain/explanations.ts'
 import { inkOf } from './Avatar.tsx'
+import { FindBar, useFindShortcut } from './Find.tsx'
+import { giftPlace, type Receiver } from './Tools.tsx'
+import { useRoomStates, waitingElsewhere } from './watch.tsx'
 
 /** A view of the dock: its tab's icon and words, and what it shows once open. */
 export type DockView = {
@@ -51,13 +56,39 @@ export function Room(props: {
   readonly views: readonly DockView[]
   /** What the house crab says the room's body is, when the person asks; a conversation by default. */
   readonly explain?: ExplanationKey
+  /** The conversation of the room, whose own requests the way back to the hall does not count. */
+  readonly roomId?: string
+  /** The Wicamarade a tool dropped on the wall goes to; none for a quick question. */
+  readonly receiver?: Receiver
+  /** Under the wall, above the conversation, such as the tray of tools. */
+  readonly under?: ReactNode
+  /** Whether the room has a conversation to search; a new one has none yet. */
+  readonly find?: boolean
   readonly children: ReactNode
 }) {
   const layout = useLayout()
   const phone = layout === 'phone'
   // Every room opens with its dock closed.
   const [open, setOpen] = useState<string | null>(null)
+  const [finding, setFinding] = useState(false)
   const room = useRef<unknown>(null)
+  const elsewhere = waitingElsewhere(useRoomStates(), props.roomId ?? null)
+  const searchable = props.find !== false
+  const roomElement = () => room.current as HTMLElement | null
+  const scope = useCallback(() => {
+    const body = (room.current as HTMLElement | null)?.querySelector<HTMLElement>('.wica-room-body')
+    return body?.querySelector<HTMLElement>('.wic-messages') ?? body ?? null
+  }, [])
+  const startFinding = () => {
+    setFinding(true)
+    // Already open, the search takes the focus back.
+    roomElement()?.querySelector<HTMLElement>('.wica-find input')?.focus()
+  }
+  const stopFinding = () => {
+    setFinding(false)
+    roomElement()?.querySelector<HTMLElement>('[data-find]')?.focus()
+  }
+  useFindShortcut(startFinding, searchable)
   const choose = (id: string | null) => {
     if (id !== null) keepView(id)
     setOpen(id)
@@ -83,16 +114,33 @@ export function Room(props: {
       style={classes(`wica-room wica-room-${layout}${view ? ' wica-room-docked' : ''}`)}
     >
       <WebView style={classes('wica-room-main wica-opening')}>
-        <WebView role="banner" {...explains('wall')} style={classes(`wica-wall wica-wall-${ink}`)}>
-          <IconLink
-            icon="arrow-left"
-            size={16}
-            word="Home"
-            label="Back to Home"
-            tip="down"
-            to={{ page: 'home' }}
-            look="wica-back"
-          />
+        <WebView
+          role="banner"
+          style={classes(`wica-wall wica-wall-${ink}${finding ? ' wica-wall-finding' : ''}`)}
+          dataSet={{
+            explain: 'wall',
+            ...(props.receiver ? giftPlace(props.receiver).dataSet : {}),
+          }}
+        >
+          <WebView style={classes('wica-back')}>
+            <IconLink
+              icon="arrow-left"
+              size={phone ? 24 : 16}
+              {...(phone ? {} : { word: 'Home' })}
+              label={
+                elsewhere === 0
+                  ? 'Back to Home'
+                  : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
+              }
+              tip="down"
+              to={{ page: 'home' }}
+            />
+            {phone && elsewhere > 0 ? (
+              <WebText style={classes('wica-count')} aria-hidden>
+                {elsewhere}
+              </WebText>
+            ) : null}
+          </WebView>
           <WebView style={classes('wica-wall-crab')}>
             {props.crab === null ? (
               <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
@@ -113,6 +161,16 @@ export function Room(props: {
               <ToastSlot />
             </WebView>
             <WebView style={classes('wica-wall-actions')}>
+              {searchable ? (
+                <IconButton
+                  find
+                  icon="magnifying-glass"
+                  label="Find in this conversation (Ctrl+F)"
+                  tip="down"
+                  expanded={finding}
+                  onPress={() => (finding ? stopFinding() : startFinding())}
+                />
+              ) : null}
               {props.actions}
               {/* From a tablet up, the dock's tabs stay on the edge and open it themselves. */}
               {props.views.length === 0 || !phone ? null : (
@@ -127,7 +185,9 @@ export function Room(props: {
               )}
             </WebView>
           </WebView>
+          {finding ? <FindBar scope={scope} onClose={stopFinding} /> : null}
         </WebView>
+        {props.under}
         <WebView {...explains(props.explain ?? 'conversation')} style={classes('wica-room-body')}>
           {props.children}
         </WebView>

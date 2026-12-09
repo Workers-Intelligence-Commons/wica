@@ -9,7 +9,7 @@
     "start": "expo start --web",
     "build": "expo export --platform web && bun scripts/copy-fonts.ts && bun scripts/copy-logos.ts && bun scripts/build-embed.ts",
     "demo": "bun test/e2e/wica.ts",
-    "browser": "bun test/browser/check.ts",
+    "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "dependencies": {
@@ -40,6 +40,7 @@
     "@workers-intelligence-commons/wica": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.23"
+    "hono": "4.13.23",
+    "playwright-core": "1.65.2"
   }
 }

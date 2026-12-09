@@ -1,7 +1,7 @@
 // The browser checks of the interface, which `bun run ready` runs: the rules of the wica-interface
 // skill that only a drawn page can show. It builds the web export, starts the local server from
 // code with its files in a temporary folder, opens the interface in Chromium at 360, 768, 1280 and
-// 1920 pixels, and checks, on the hall, a room with its dock closed and open, a room while a reply
+// 1920 pixels, and checks, on each step of setup, the hall, a room with its dock closed and open, a room while a reply
 // in Markdown streams, and every page of Settings:
 //
 // - scrolling is vertical only, and nothing in a reply reaches past its edges;
@@ -93,13 +93,13 @@ async function shoot(page: Page, name: string) {
 }
 
 /** The width-bound checks of the place shown: scrolling, the size of targets, the popovers. */
-async function checkPlace(page: Page, name: string, width: number) {
+async function checkPlace(page: Page, name: string, width: number, rail = true) {
   place = `${name} at ${width}px`
   await settled(page)
   await shoot(page, `${name.replaceAll(/\W+/gu, '-')}-${width}`)
   report(await rule(page, 'horizontal'))
   report(await rule(page, 'targets'))
-  await checkPopovers(page, name, width)
+  await checkPopovers(page, name, width, rail)
 }
 
 /** The toast shown covers nothing, and its own buttons keep the size and the column's width. */
@@ -110,7 +110,7 @@ async function checkToast(page: Page) {
 }
 
 /** Opens each popover of the place in turn, checks it, and closes it. */
-async function checkPopovers(page: Page, name: string, width: number) {
+async function checkPopovers(page: Page, name: string, width: number, rail: boolean) {
   const triggers = page.locator('.wica-pop-anchor > :first-child')
   const count = await triggers.count()
   let menu = false
@@ -137,7 +137,8 @@ async function checkPopovers(page: Page, name: string, width: number) {
     await page.locator('.wica-pop').waitFor({ state: 'detached' })
   }
   place = `${name} at ${width}px`
-  if (!menu) report(["the person's menu is not on the screen"])
+  // Setup is full screen, without the rail that holds the person's menu.
+  if (rail && !menu) report(["the person's menu is not on the screen"])
 }
 
 /**
@@ -198,6 +199,18 @@ async function run(browser: Browser, url: string, launch: string) {
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`the page failed: ${error.message}`))
   await page.goto(launch)
+  // A new person meets setup first: each of its three steps is checked at every width, then
+  // skipped.
+  for (const [i, name] of ['a model', 'tools', 'a first Wicamarade'].entries())
+    await step(`setup, ${name}`, async () => {
+      await page.getByText(`Step ${i + 1} of 3`).waitFor()
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: heightAt(width) })
+        await checkPlace(page, `setup, ${name}`, width, false)
+      }
+      await page.getByRole('button', { name: 'Skip' }).click()
+    })
+  await page.setViewportSize({ width: 1280, height: heightAt(1280) })
   await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
   const garden = await makeWicamarade(page, 'Garden')
   await page.goto(url)
@@ -219,9 +232,11 @@ async function run(browser: Browser, url: string, launch: string) {
     })
     await step(`a room at ${width}px`, async () => {
       await page.goto(new URL(garden, url).href)
-      await checkPlace(page, 'a room, dock closed', width)
+      // On a phone a room takes the whole screen, like a messaging app's, without the top bar.
+      const rail = width >= 768
+      await checkPlace(page, 'a room, dock closed', width, rail)
       await openDock(page)
-      await checkPlace(page, 'a room, dock open', width)
+      await checkPlace(page, 'a room, dock open', width, rail)
     })
     let sections: string[] = []
     await step(`Settings at ${width}px`, async () => {

@@ -136,3 +136,7 @@ export const waitingCount = (states: ReadonlyMap<string, RoomState>) =>
     (sum, state) => sum + state.requests.length + (state.unread > 0 ? 1 : 0),
     0,
   )
+
+/** What waits for the person in every room but `roomId`, the one they are in. */
+export const waitingElsewhere = (states: ReadonlyMap<string, RoomState>, roomId: string | null) =>
+  waitingCount(new Map([...states].filter(([id]) => id !== roomId)))

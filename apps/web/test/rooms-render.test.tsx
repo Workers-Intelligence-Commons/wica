@@ -1,38 +1,13 @@
 // The pieces of the rooms as the web build draws them: React Native for Web stands in for React
 // Native, as Expo's web export does.
 
-import { plugin } from 'bun'
 import { describe, expect, test } from 'bun:test'
 import type { AgentRow, ModelsView, WicaClient } from '@workers-intelligence-commons/wica-client'
 import { ICONS } from '@workers-intelligence-commons/icons'
-import { dirname } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-/** The React the design system's components find, and the app's, which they draw with in the build. */
-const components = dirname(
-  Bun.resolveSync('@workers-intelligence-commons/components', import.meta.dir),
-)
-const theirReact = dirname(Bun.resolveSync('react', components))
-const ourReact = dirname(Bun.resolveSync('react', import.meta.dir))
-
-plugin({
-  name: 'react-native for the web',
-  setup(build) {
-    const web = Bun.resolveSync('react-native-web', import.meta.dir)
-    build.onLoad({ filter: /\/node_modules\/react-native\/index\.js$/u }, () => ({
-      contents: `export * from ${JSON.stringify(web)}`,
-      loader: 'js',
-    }))
-    // React is a peer of the design system's components, so they use the app's React, and not the
-    // copy the design system installs for its own tests, whose hooks would find no renderer.
-    if (theirReact === ourReact) return
-    const escaped = theirReact.replace(/[.*+?^${}()|[\]\\/]/gu, '\\$&')
-    build.onLoad({ filter: new RegExp(`^${escaped}/.*\\.js$`, 'u') }, (args) => ({
-      contents: `export * from ${JSON.stringify(ourReact + args.path.slice(theirReact.length))}`,
-      loader: 'js',
-    }))
-  },
-})
+// oxlint-disable-next-line import/no-unassigned-import
+import './web-build.ts'
 
 const { IconButton, IconLink } = await import('../src/ui/IconButton.tsx')
 const { PresenceDot } = await import('../src/rooms/Avatar.tsx')

@@ -2,7 +2,10 @@
 // arrives. Its one focal point is what waits for them, first a request of a Wicamarade, answered
 // right here, then the newest reply they did not read, and when nothing waits, the composer of a
 // quick question. Under it, one door per Wicamarade of the organization, each in its crab's ink,
-// and a door for a new one; then the quick questions; and the month's cost, small.
+// and a door for a new one; then the quick questions; and the month's cost, small. The tray of the
+// person's tools opens beside the doors: a tool dropped on a door goes to its Wicamarade. On a
+// phone the hall is the list of rooms, like a messaging app's list of conversations, under what
+// waits.
 
 import type { AgentRow } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
@@ -20,6 +23,8 @@ import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { AskUser, Approval, ServerQuestionSheet } from '../conversation/Question.tsx'
 import { Link } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
+import { RoomList } from '../shell/RoomList.tsx'
+import { useLayout } from '../ui/useLayout.ts'
 import { ToastSlot, useNotice } from '../notices.tsx'
 import { describe } from '../failures.ts'
 import { useStartConversation } from '../screens/ConversationScreen.tsx'
@@ -31,6 +36,7 @@ import { CostMeter, useMonthCost } from './Cost.tsx'
 import { HouseCrab } from './HouseCrab.tsx'
 import { inkOf } from './Avatar.tsx'
 import { PRESENCE_WORDS } from './presence.ts'
+import { giftPlace, HallTray } from './Tools.tsx'
 import { type Request, type RoomState, useRoomStates } from './watch.tsx'
 import { explains } from '../explain/explanations.ts'
 
@@ -77,7 +83,26 @@ export const doorsOf = (agents: readonly AgentRow[], focal: Waiting | undefined)
 const excerpt = (text: string) =>
   text.length <= EXCERPT ? text : `${text.slice(0, EXCERPT).trimEnd()}…`
 
-export function Hall(props: { readonly organizationId: string | null }) {
+/** The button that opens the tray of tools in the hall, and closes it. */
+function ToolsButton(props: { readonly open: boolean; readonly onPress: () => void }) {
+  return (
+    <IconButton
+      icon="plug"
+      tip="left"
+      label={props.open ? 'Close your tools' : 'Give a tool to a Wicamarade'}
+      expanded={props.open}
+      onPress={props.onPress}
+    />
+  )
+}
+
+export function Hall(props: {
+  readonly route: Route
+  readonly organizationId: string | null
+  readonly organizationName: string
+}) {
+  const phone = useLayout() === 'phone'
+  const [tools, setTools] = useState(false)
   const { agents, children, isLoading } = useAgents()
   const { conversations } = useConversations()
   const states = useRoomStates()
@@ -91,6 +116,48 @@ export function Hall(props: { readonly organizationId: string | null }) {
   const questions = conversations
     .filter((c) => inOrganization(c, props.organizationId))
     .slice(0, QUESTIONS_SHOWN)
+  const toolsButton = <ToolsButton open={tools} onPress={() => setTools(!tools)} />
+  const tray = tools ? <HallTray receivers={here} /> : null
+  const othersWaiting =
+    others.length === 0 ? null : (
+      <WebView style={classes('wica-hall-others')}>
+        <WebText style={classes('wica-side-label')}>Also waiting for you</WebText>
+        {others.map((w) => (
+          <OtherWaiting
+            key={w.kind === 'request' ? w.request.key : `result:${w.agent.id}`}
+            waiting={w}
+          />
+        ))}
+      </WebView>
+    )
+  if (phone)
+    return (
+      <WebView {...explains('hall')} style={classes('wica-hall wica-hall-phone')}>
+        <WebText role="heading" aria-level={1} style={classes('wica-hidden')}>
+          Home
+        </WebText>
+        <WebView style={classes('wica-hall-slot')}>
+          <ToastSlot />
+        </WebView>
+        {focal === undefined ? null : (
+          <FocalWaiting waiting={focal} state={states.get(focal.agent.id)} />
+        )}
+        {othersWaiting}
+        {here.length === 0 && !isLoading ? (
+          <HouseCrab size={220} look="wica-hall-crab">
+            {EMPTY_HALL}
+          </HouseCrab>
+        ) : null}
+        <RoomList
+          route={props.route}
+          organizationId={props.organizationId}
+          organizationName={props.organizationName}
+          look="hall"
+          tools={toolsButton}
+          under={tray}
+        />
+      </WebView>
+    )
   return (
     <WebView {...explains('hall')} style={classes('wica-hall')}>
       <WebView style={classes('wica-hall-head')}>
@@ -107,20 +174,14 @@ export function Hall(props: { readonly organizationId: string | null }) {
       ) : (
         <FocalWaiting waiting={focal} state={states.get(focal.agent.id)} />
       )}
-      {others.length === 0 ? null : (
-        <WebView style={classes('wica-hall-others')}>
-          <WebText style={classes('wica-side-label')}>Also waiting for you</WebText>
-          {others.map((w) => (
-            <OtherWaiting
-              key={w.kind === 'request' ? w.request.key : `result:${w.agent.id}`}
-              waiting={w}
-            />
-          ))}
-        </WebView>
-      )}
-      <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
-        Your Wicamarades
-      </WebText>
+      {othersWaiting}
+      <WebView style={classes('wica-hall-doors-head')}>
+        <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
+          Your Wicamarades
+        </WebText>
+        {toolsButton}
+      </WebView>
+      {tray}
       <WebView role="list" style={classes('wica-doors')}>
         {/* An empty hall: the house crab stands where the doors would be. */}
         {here.length === 0 && !isLoading ? (
@@ -195,7 +256,7 @@ function Door(props: { readonly agent: AgentRow; readonly state: RoomState | und
         aria-label={[agent.name, doing, unread > 0 ? `${unread} unread` : '']
           .filter(Boolean)
           .join(', ')}
-        {...explains('wicamarade')}
+        {...{ dataSet: { explain: 'wicamarade', ...giftPlace(agent).dataSet } }}
         style={classes(`wica-door wica-door-${inkOf(agent.id)} wic-focus`)}
         onPress={(event) => {
           const click = event as unknown as {
@@ -279,7 +340,7 @@ function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomSt
   // The crab moves only to say something true: here, that its Wicamarade works.
   const working = props.state?.presence === 'working'
   return (
-    <WebView style={classes('wica-focal-door')}>
+    <WebView style={classes('wica-focal-door')} {...giftPlace(agent)}>
       <Link
         to={{ page: 'agent', agentId: agent.id }}
         classNames={`wica-door wica-door-big wica-door-${inkOf(agent.id)} wic-focus`}

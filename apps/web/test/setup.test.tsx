@@ -2,7 +2,6 @@
 // what its stage holds, the empty rooms, the errors that block, and "what is this?". React Native
 // for Web stands in for React Native, as Expo's web export does.
 
-import { plugin } from 'bun'
 import { afterEach, describe, expect, test } from 'bun:test'
 import type {
   AccountView,
@@ -14,16 +13,8 @@ import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import { WicaProvider } from '@workers-intelligence-commons/wica-react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-plugin({
-  name: 'react-native for the web',
-  setup(build) {
-    const web = Bun.resolveSync('react-native-web', import.meta.dir)
-    build.onLoad({ filter: /\/node_modules\/react-native\/index\.js$/u }, () => ({
-      contents: `export * from ${JSON.stringify(web)}`,
-      loader: 'js',
-    }))
-  },
-})
+// oxlint-disable-next-line import/no-unassigned-import
+import './web-build.ts'
 
 const setup = await import('../src/setup/setup.ts')
 const { Setup, CARDS, bornCard, shownProviders, providerLine, subscriptionOf, soonText } =

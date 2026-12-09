@@ -72,11 +72,14 @@ export function IconButton(
     readonly pressed?: boolean
     /** Attributes `data-*` of the button. */
     readonly dataSet?: Readonly<Record<string, string>>
+    /** Marks the button that opens a room's search, which gets the focus back when it closes. */
+    readonly find?: boolean
   },
 ) {
   const dataSet = {
     ...props.dataSet,
     ...(props.backRoom ? { backRoom: '' } : {}),
+    ...(props.find ? { find: '' } : {}),
     ...(props.explain ? { explain: props.explain } : {}),
   }
   return (

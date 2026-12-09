@@ -224,10 +224,9 @@ function SignedIn(props: {
   return (
     <Shell
       route={route}
-      rail={(openRooms) => (
+      rail={
         <Rail
           route={route}
-          onRooms={openRooms}
           layout={layout}
           name={props.name}
           organizations={organizations}
@@ -235,7 +234,7 @@ function SignedIn(props: {
           onOrganization={place.set}
           onSignOut={props.onSignOut}
         />
-      )}
+      }
       sidebar={
         <RoomList
           route={route}
@@ -250,6 +249,7 @@ function SignedIn(props: {
         name={props.name}
         onSignOut={props.onSignOut}
         organizationId={organizationId}
+        organizationName={organization.name}
       />
     </Shell>
   )
@@ -328,13 +328,20 @@ function Content(props: {
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
   readonly organizationId: string | null
+  readonly organizationName: string
 }) {
   const { route } = props
   switch (route.page) {
     case 'home':
     case 'sign-in':
     case 'reset-password':
-      return <Hall organizationId={props.organizationId} />
+      return (
+        <Hall
+          route={route}
+          organizationId={props.organizationId}
+          organizationName={props.organizationName}
+        />
+      )
     case 'agent':
       return <ConversationScreen key={route.agentId} conversationId={route.agentId} />
     case 'conversation':

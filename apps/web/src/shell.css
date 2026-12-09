@@ -767,6 +767,7 @@
   position: absolute;
   left: var(--space-2);
   top: var(--space-1);
+  z-index: 1;
   color: var(--ink-muted);
 }
 #root .wica-wall-crab {
@@ -843,39 +844,58 @@
   flex: 1;
   min-height: 0;
 }
-#root .wica-room-phone .wica-wall {
-  min-height: 0;
-  padding: 52px var(--space-3) 0;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+/* A narrow room, on a phone, a tablet or beside an open dock: the way back and the actions in a
+   row at the top, the crab and the name under them, then the toast, under the name. */
+#root .wica-room-main {
+  container: room / inline-size;
 }
-#root .wica-room-phone .wica-wall-name {
-  font-size: 40px;
-}
-#root .wica-room-phone .wica-wall-crab {
-  margin-bottom: 12px;
-}
-#root .wica-room-phone .wica-wall-right {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-2);
-  max-width: calc(100% - 100px);
-  padding: 0;
-  flex-direction: row-reverse;
-  align-items: center;
-}
-#root .wica-room-phone .wica-wall:has(.wica-toast) {
-  padding-top: 100px;
-}
-#root .wica-room-phone .wica-wall-slot {
-  position: absolute;
-  top: 48px;
-  right: 0;
-  width: calc(100vw - 16px);
-}
-#root .wica-room-phone .wica-wall-slot .wica-toast {
-  max-width: none;
-  width: 100%;
+@container room (max-width: 720px) {
+  #root .wica-wall {
+    min-height: 0;
+    padding: 52px var(--space-3) 0;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  #root .wica-wall-name {
+    font-size: 40px;
+  }
+  #root .wica-wall-crab {
+    margin-bottom: 12px;
+  }
+  #root .wica-wall-crab > svg {
+    width: auto;
+    height: 48px;
+  }
+  #root .wica-wall-right {
+    display: contents;
+  }
+  #root .wica-wall-actions {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-2);
+    max-width: calc(100% - 60px);
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  #root .wica-wall-slot {
+    order: 5;
+    flex-basis: 100%;
+    min-height: 0;
+    justify-content: stretch;
+  }
+  #root .wica-wall-slot:has(.wica-toast) {
+    margin-bottom: var(--space-3);
+  }
+  #root .wica-wall-slot .wica-toast {
+    max-width: none;
+    width: 100%;
+  }
+  #root .wica-find {
+    padding-bottom: var(--space-3);
+  }
+  #root .wica-room-main > .wica-tray {
+    padding: var(--space-3);
+  }
 }
 
 /* ---------- The dock: tabs on the right edge, one view beside them, or over the room. */
@@ -1481,4 +1501,301 @@
 #root .wica-footer .wica-tip-up > .wica-tip {
   left: 0;
   transform: none;
+}
+
+/* ---------- Visually hidden: read by screen readers, not drawn. */
+#root .wica-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#root .wica-back > .wica-ib {
+  color: var(--ink-muted);
+}
+
+/* ---------- The room's search, on its wall: a row under the name, the whole width of the wall. */
+#root .wica-wall-finding {
+  flex-wrap: wrap;
+}
+#root .wica-find {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  flex-basis: 100%;
+  order: 10;
+  min-width: 0;
+  padding-bottom: var(--space-4);
+}
+#root .wica-find-field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+#root .wica-find-field .wic-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#root .wica-find-field .wic-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+#root .wica-find-count {
+  flex-shrink: 0;
+  min-width: 64px;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--ink-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+/* wic-icons has a caret down only: the previous match's caret is the same, turned. */
+#root .wica-find-up > svg {
+  transform: rotate(180deg);
+}
+::highlight(wica-find) {
+  background-color: var(--ochre);
+  color: var(--on-ochre);
+}
+::highlight(wica-find-now) {
+  background-color: var(--ink);
+  color: var(--paper);
+}
+
+/* ---------- The tray of tools, and a tool dragged onto a Wicamarade. */
+#root .wica-tray {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  background: var(--paper-raised);
+  border-bottom: 1px solid var(--line);
+  animation: wic-paste var(--motion-paste) var(--ease-paste) both;
+}
+#root .wica-hall .wica-tray {
+  margin: var(--space-2) 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+#root .wica-tray-hint {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink-muted);
+}
+#root .wica-tray-hint [role='link'],
+#root .wica-tray-hint a {
+  color: var(--ink);
+}
+#root .wica-tray-tags {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+#root .wica-tool {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 var(--space-3);
+  box-sizing: border-box;
+  color: var(--ink);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  /* A finger on a tool drags it instead of scrolling the page. */
+  touch-action: none;
+  transition: transform var(--motion-quick) var(--ease-paste);
+}
+/* The scrap behind a tool tilts, one way then the other along the tray; its words stay level. */
+#root .wica-tool::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  clip-path: polygon(0 4%, 100% 0, 98% 100%, 2% 96%);
+  transform: rotate(var(--tilt-1));
+}
+#root [role='listitem']:nth-child(2n) > .wica-tool::before,
+#root [role='listitem']:nth-child(2n) .wica-pop-anchor > .wica-tool::before {
+  transform: rotate(calc(-1 * var(--tilt-1)));
+}
+#root .wica-tool:hover {
+  transform: translateY(-2px);
+}
+#root .wica-tool-on {
+  color: var(--paper);
+}
+#root .wica-tool-on::before {
+  background: var(--ink);
+}
+#root .wica-tool-name {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: inherit;
+}
+/* The tool that follows the pointer, lifted off the tray. */
+#root .wica-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  color: var(--ink);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  pointer-events: none;
+  white-space: nowrap;
+  filter: var(--shadow-misprint-filter);
+  rotate: var(--tilt-1);
+}
+#root.wica-dragging,
+#root.wica-dragging * {
+  cursor: grabbing;
+}
+/* While a tool is dragged, the places that take it are marked, and the one under it lights up. */
+#root.wica-dragging [data-gift-to] {
+  outline: 3px dashed var(--line-strong);
+  outline-offset: -3px;
+}
+#root.wica-dragging [data-gift-over] {
+  outline: 3px solid var(--red);
+  outline-offset: -3px;
+}
+#root .wica-menu-crab {
+  gap: var(--space-2);
+}
+#root .wica-hall-doors-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+#root .wica-hall-doors-head > .wica-side-label {
+  margin-right: 0;
+}
+
+/* ---------- The phone: one place at a time. A room takes the whole screen, without the rail. */
+#root .wica-app-full {
+  grid-template-rows: minmax(0, 1fr);
+}
+#root .wica-room-phone .wica-back {
+  left: var(--space-1);
+}
+#root .wica-room-phone .wica-back .wica-count {
+  top: 2px;
+  right: 0;
+}
+#root .wica-side-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-right: var(--space-2);
+}
+/* On a phone, the hall is the list of rooms, as wide as the screen. */
+#root .wica-hall-phone {
+  padding: 0 0 var(--space-8);
+}
+#root .wica-hall-phone > * {
+  max-width: none;
+}
+#root .wica-hall-phone > .wica-hall-slot {
+  min-height: 0;
+  padding: 0 var(--space-3);
+}
+#root .wica-hall-phone > .wica-hall-slot:has(.wica-toast) {
+  padding: var(--space-2) var(--space-3);
+}
+#root .wica-hall-phone > .wica-focal-door,
+#root .wica-hall-phone > .wica-hall-others {
+  padding: var(--space-3) var(--space-3) 0;
+}
+#root .wica-side-hall {
+  border-right: 0;
+}
+#root .wica-side-hall .wica-side-head {
+  min-height: 56px;
+  padding: 0 var(--space-3);
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 16px;
+  color: var(--ink-muted);
+}
+/* The list scrolls with the hall, never in a box of its own. */
+#root .wica-side-hall .wica-side-lists {
+  flex: none;
+  overflow: visible;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+}
+#root .wica-side-hall .wica-side-lists > [role='list'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+#root .wica-side-hall .wica-tray {
+  margin: 0 var(--space-3) var(--space-3);
+  padding: var(--space-3);
+}
+#root .wica-side-hall .wica-row {
+  min-height: 64px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--paper-raised);
+}
+#root .wica-side-hall .wica-row-red,
+#root .wica-side-hall .wica-row-ochre {
+  border-left: 6px solid var(--ink);
+}
+#root .wica-side-hall .wica-row-red {
+  border-left-color: var(--red);
+}
+#root .wica-side-hall .wica-row-ochre {
+  border-left-color: var(--ochre);
+}
+#root .wica-side-hall .wica-row-quiet {
+  background: transparent;
+}
+#root .wica-side-hall .wica-row-title {
+  font-size: 16px;
+  line-height: 22px;
+}
+#root .wica-side-hall .wica-row-line {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-tray {
+    animation: none;
+  }
+  #root .wica-tool {
+    transition: none;
+  }
 }
