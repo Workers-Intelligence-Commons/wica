@@ -12,9 +12,9 @@ export function describe(failure: ClientFailure): string {
     case 'UnknownConversation':
       return 'This conversation does not exist, or is not yours.'
     case 'NotAnAgent':
-      return 'This conversation has no agent: give it one first.'
+      return 'This conversation has no Wicamarade: give it one first.'
     case 'HasAgent':
-      return 'This conversation already has an agent.'
+      return 'This conversation already has a Wicamarade.'
     case 'UnknownMessage':
       return 'This message is no longer in the conversation.'
     case 'AgentStopped':

@@ -1,0 +1,249 @@
+// The rail (the wica-interface skill, "Global things on the outermost layer"): everything that
+// acts on everything, or on the person. Home with the count of what waits, the organizations, the
+// search across every room, the month's cost, Settings, and the person's menu. On a phone it is
+// the top bar, where the organizations fold into one button.
+
+import { Choice } from '../ui/kit.tsx'
+import { IconButton, IconLink } from '../ui/IconButton.tsx'
+import { Popover } from '../ui/Popover.tsx'
+import { classes, WebText, WebView } from '../ui/web.ts'
+import type { Layout } from '../ui/layout.ts'
+import { navigate, type Route } from '../navigation.ts'
+import { CostMeter, useMonthCost } from '../rooms/Cost.tsx'
+import { useRoomStates, waitingCount } from '../rooms/watch.tsx'
+import { Pressable } from 'react-native'
+import { useState } from 'react'
+import { initialsOf } from './organization.tsx'
+import { SearchDialog } from './Search.tsx'
+import { type ThemeChoice, useTheme } from './theme.ts'
+
+export type Organization = { readonly id: string | null; readonly name: string }
+
+/** The person alone, as the first organization of the rail. */
+export const JUST_ME: Organization = { id: null, name: 'Just me' }
+
+const shortName = (organization: Organization) =>
+  organization.id === null ? 'Me' : initialsOf(organization.name)
+
+function OrganizationButton(props: {
+  readonly organization: Organization
+  readonly current: boolean
+  readonly onPress: () => void
+}) {
+  const { organization } = props
+  return (
+    <Pressable
+      role="button"
+      aria-label={organization.name}
+      aria-pressed={props.current}
+      onPress={props.onPress}
+      style={classes(
+        `wica-org wic-focus wica-tip-right${props.current ? ' wica-org-current' : ''}`,
+      )}
+    >
+      <WebText aria-hidden>{shortName(organization)}</WebText>
+      <WebText style={classes('wica-tip')} aria-hidden>
+        {organization.name}
+      </WebText>
+    </Pressable>
+  )
+}
+
+export function Rail(props: {
+  readonly route: Route
+  readonly layout: Layout
+  readonly personId: string
+  readonly name: string
+  readonly organizations: readonly Organization[]
+  readonly organizationId: string | null
+  readonly onOrganization: (id: string | null) => void
+  /** `null` where no one signs out, on a Wica that runs for one person. */
+  readonly onSignOut: (() => void) | null
+}) {
+  const waiting = waitingCount(useRoomStates())
+  const cost = useMonthCost(props.personId, props.organizationId)
+  const [searching, setSearching] = useState(false)
+  const phone = props.layout === 'phone'
+  const current = props.organizations.find((o) => o.id === props.organizationId) ?? JUST_ME
+  const choose = (id: string | null) => {
+    props.onOrganization(id)
+    navigate({ page: 'home' })
+  }
+  const home = props.route.page === 'home'
+  return (
+    <WebView role="navigation" aria-label="Everywhere" style={classes('wica-rail')}>
+      <WebView style={classes('wica-rail-home')}>
+        <IconLink
+          icon="house"
+          size={24}
+          tip={phone ? 'down' : 'right'}
+          to={{ page: 'home' }}
+          current={home}
+          label={
+            waiting === 0
+              ? 'Home'
+              : `Home: ${waiting === 1 ? 'one thing waits' : `${waiting} things wait`} for you`
+          }
+        />
+        {waiting > 0 ? (
+          <WebText style={classes('wica-count')} aria-hidden>
+            {waiting}
+          </WebText>
+        ) : null}
+      </WebView>
+      <WebView style={classes('wica-rail-sep')} />
+      {phone ? (
+        props.organizations.length > 1 ? (
+          <Popover
+            label="Organizations"
+            side="below"
+            trigger={(open, toggle) => (
+              <Pressable
+                role="button"
+                aria-label={`${current.name}: change the organization`}
+                aria-expanded={open}
+                onPress={toggle}
+                style={classes('wica-org wica-org-current wic-focus')}
+              >
+                <WebText aria-hidden>{shortName(current)}</WebText>
+              </Pressable>
+            )}
+          >
+            {(close) => (
+              <WebView style={classes('wica-menu')}>
+                {props.organizations.map((o) => (
+                  <Pressable
+                    key={o.id ?? ''}
+                    role="button"
+                    aria-pressed={o.id === props.organizationId}
+                    onPress={() => {
+                      close()
+                      choose(o.id)
+                    }}
+                    style={classes('wica-menu-item wic-focus')}
+                  >
+                    <WebText>{o.name}</WebText>
+                  </Pressable>
+                ))}
+              </WebView>
+            )}
+          </Popover>
+        ) : null
+      ) : (
+        props.organizations.map((o) => (
+          <OrganizationButton
+            key={o.id ?? ''}
+            organization={o}
+            current={o.id === props.organizationId}
+            onPress={() => choose(o.id)}
+          />
+        ))
+      )}
+      <WebView style={classes('wica-rail-grow')} />
+      <IconButton
+        icon="magnifying-glass"
+        tip={phone ? 'down' : 'right'}
+        label="Search everywhere"
+        onPress={() => setSearching(true)}
+      />
+      {cost === null ? null : (
+        <CostMeter cost={cost} look="rail" side={phone ? 'below-end' : 'right'} />
+      )}
+      <IconLink
+        icon="gear"
+        size={24}
+        tip={phone ? 'down' : 'right'}
+        label="Settings"
+        to={{ page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }}
+        current={props.route.page === 'settings'}
+      />
+      <PersonMenu name={props.name} phone={phone} onSignOut={props.onSignOut} />
+      <SearchDialog open={searching} onClose={() => setSearching(false)} />
+    </WebView>
+  )
+}
+
+const THEMES: readonly { readonly value: ThemeChoice; readonly label: string }[] = [
+  { value: 'system', label: 'As the system' },
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+]
+
+/** The person's menu: their profile, the theme, the trash, and signing out. */
+function PersonMenu(props: {
+  readonly name: string
+  readonly phone: boolean
+  readonly onSignOut: (() => void) | null
+}) {
+  const [theme, setTheme] = useTheme()
+  const initial = [...props.name.trim()][0]?.toLocaleUpperCase() ?? '?'
+  return (
+    <Popover
+      label={props.name}
+      side={props.phone ? 'below-end' : 'right'}
+      trigger={(open, toggle) => (
+        <Pressable
+          role="button"
+          aria-label={`${props.name}: profile, theme, trash and sign out`}
+          aria-expanded={open}
+          onPress={toggle}
+          style={classes(`wica-me wic-focus wica-tip-${props.phone ? 'down' : 'right'}`)}
+        >
+          <WebText aria-hidden>{initial}</WebText>
+          <WebText style={classes('wica-tip')} aria-hidden>
+            {props.name}
+          </WebText>
+        </Pressable>
+      )}
+    >
+      {(close) => (
+        <WebView style={classes('wica-menu')}>
+          <WebText style={classes('wica-menu-head')}>{props.name}</WebText>
+          <MenuLink
+            to={{ page: 'settings', place: { group: 'you', section: 'profile' } }}
+            onGo={close}
+          >
+            Profile
+          </MenuLink>
+          <MenuLink to={{ page: 'trash' }} onGo={close}>
+            Trash
+          </MenuLink>
+          <Choice
+            label="Theme"
+            options={THEMES}
+            value={theme}
+            onChange={(value) => setTheme(value)}
+          />
+          {props.onSignOut === null ? null : (
+            <Pressable
+              role="button"
+              onPress={props.onSignOut}
+              style={classes('wica-menu-item wic-focus')}
+            >
+              <WebText>Sign out</WebText>
+            </Pressable>
+          )}
+        </WebView>
+      )}
+    </Popover>
+  )
+}
+
+function MenuLink(props: {
+  readonly to: Route
+  readonly onGo: () => void
+  readonly children: string
+}) {
+  return (
+    <Pressable
+      role="link"
+      onPress={() => {
+        props.onGo()
+        navigate(props.to)
+      }}
+      style={classes('wica-menu-item wic-focus')}
+    >
+      <WebText>{props.children}</WebText>
+    </Pressable>
+  )
+}

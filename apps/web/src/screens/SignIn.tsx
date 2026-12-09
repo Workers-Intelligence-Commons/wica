@@ -43,7 +43,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   TOKEN_EXPIRED: 'This link expired. Ask for a new one.',
   EXPIRED_TOKEN: 'This link expired. Ask for a new one.',
   // The session ended while the person was on a page of the settings.
-  SessionEnded: 'Your session ended. Sign in again to continue.',
+  SessionEnded: 'You were signed out. Sign in again to continue.',
 }
 
 export function SignIn(props: { readonly error: string | null; readonly onSignedIn: () => void }) {
@@ -324,7 +324,7 @@ export function ResetPassword(props: { readonly token: string }) {
       {done ? (
         <>
           <Notice title="Your password changed">
-            Every session of your account ended. Sign in with your new password.
+            You were signed out everywhere. Sign in with your new password.
           </Notice>
           <Link button="ink" to={{ page: 'sign-in', error: null }}>
             Sign in

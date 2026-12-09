@@ -51,7 +51,8 @@ export function Pair(props: { readonly code: string }) {
       <Page>
         <PageBody>
           <Notice title="Paired">
-            {outcome.paired} is now one of your machines. Your agents can use it while it is online.
+            {outcome.paired} is now one of your machines. Your Wicamarades can use it while it is
+            online.
           </Notice>
           <Link to={{ page: 'settings', place: { group: 'you', section: 'machines' } }}>
             See your machines
@@ -64,8 +65,8 @@ export function Pair(props: { readonly code: string }) {
       <TopBar title="Pair a machine" />
       <PageBody>
         <P>
-          A machine asks to run tools for your agents. Approve it only if you started the pairing
-          and the code below is the one the machine shows.
+          A machine asks to run tools for your Wicamarades. Approve it only if you started the
+          pairing and the code below is the one the machine shows.
         </P>
         <TextInput
           label="Code"
@@ -122,8 +123,9 @@ export function Consent(props: { readonly requestId: string }) {
       <PageBody>
         <Heading>{request.client.name || 'An application'} asks to act for you</Heading>
         <P>
-          It will reach your agents with these rights: <Ledger>{request.rights.join(', ')}</Ledger>.
-          It returns to <Ledger>{new URL(request.redirectUri).origin}</Ledger>.
+          It will reach your Wicamarades with these rights:{' '}
+          <Ledger>{request.rights.join(', ')}</Ledger>. It returns to{' '}
+          <Ledger>{new URL(request.redirectUri).origin}</Ledger>.
         </P>
         <Row>
           <Button variant="primary" disabled={busy} onClick={() => void decide(true)}>

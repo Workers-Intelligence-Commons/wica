@@ -87,7 +87,7 @@ describe('the line under a reply', () => {
       'Name of anthropic/claude',
       'high reasoning',
       '500 ms to first words',
-      '100 tokens/s',
+      '100 out a second',
       '3.5 s in all',
       '2,000 in, 800 cached',
       '300 out',

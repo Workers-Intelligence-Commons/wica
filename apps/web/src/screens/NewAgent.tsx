@@ -30,11 +30,13 @@ export function NewAgent(props: {
   /** The conversation without agent the agent goes on from; absent, the agent starts empty. */
   readonly fromConversation?: string
   readonly defaultName?: string
+  /** Who it works for at first: the organization the person is in, `null` for the person. */
+  readonly organizationId?: string | null
 }) {
   const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
   const [instructions, setInstructions] = useState('')
-  const [organizationId, setOrganizationId] = useState<string | null>(null)
+  const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const list = useConnectorList()
@@ -67,13 +69,19 @@ export function NewAgent(props: {
 
   return (
     <Dialog
-      title={props.fromConversation === undefined ? 'New agent' : 'Give this conversation an agent'}
+      title={
+        props.fromConversation === undefined
+          ? 'New Wicamarade'
+          : 'Give this conversation a Wicamarade'
+      }
       open={props.open}
       onClose={props.onClose}
     >
       <Stack>
         {props.fromConversation === undefined ? null : (
-          <P>The agent starts with what was said here, and this conversation stays as it is.</P>
+          <P>
+            The Wicamarade starts with what was said here, and this conversation stays as it is.
+          </P>
         )}
         <TextInput
           label="Name"
@@ -93,7 +101,7 @@ export function NewAgent(props: {
         <WorksFor
           value={organizationId}
           onChange={setOrganizationId}
-          hint="An agent that works for an organization uses its models and counts against its limits."
+          hint="A Wicamarade that works for an organization uses its models and counts against its limits."
         />
         <Stack gap={0}>
           <P>Connectors it uses</P>
@@ -118,7 +126,7 @@ export function NewAgent(props: {
             disabled={busy || !name.trim() || list.state === 'loading'}
             onClick={() => void create()}
           >
-            {props.fromConversation === undefined ? 'Make the agent' : 'Give it an agent'}
+            {props.fromConversation === undefined ? 'Make the Wicamarade' : 'Give it a Wicamarade'}
           </Button>
         </Row>
       </Stack>

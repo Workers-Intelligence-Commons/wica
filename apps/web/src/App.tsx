@@ -11,32 +11,42 @@ import {
 import { indexedDbStorage } from '@workers-intelligence-commons/wica-client/indexeddb'
 import {
   WicaProvider,
+  useAccount,
+  useAgents,
+  useConversations,
   useResource,
   useSession,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
-import { Button, Notice, Skeleton } from '@workers-intelligence-commons/components'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Notice, Skeleton } from '@workers-intelligence-commons/components'
+import { useEffect, useMemo, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
 import { forgetEarlierKey, forgetGuestKey, guestKey, handedKey, keysAtSignIn } from './guest.ts'
 import { Link } from './Link.tsx'
-import { navigate, type Route, useRoute } from './navigation.ts'
+import { type Route, useRoute } from './navigation.ts'
 import { type Notice as NoticeValue, NoticesProvider, useNotice } from './notices.tsx'
 import { Consent, Pair } from './screens/Approvals.tsx'
 import { Consents } from './screens/Consents.tsx'
 import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Guest } from './screens/Guest.tsx'
-import { NewAgent } from './screens/NewAgent.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { Shell } from './screens/Shell.tsx'
-import { Sidebar } from './screens/Sidebar.tsx'
 import { ResetPassword, SignIn } from './screens/SignIn.tsx'
 import { Trash } from './screens/Trash.tsx'
-import { Heading, P, Page, PageBody, Row, Standalone, WicaMark } from './ui/kit.tsx'
+import { Hall } from './rooms/Hall.tsx'
+import { RoomsProvider } from './rooms/watch.tsx'
+import { JUST_ME, Rail } from './shell/Rail.tsx'
+import { RoomList } from './shell/RoomList.tsx'
+import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
+import { applyTheme } from './shell/theme.ts'
+import { Heading, P, Page, PageBody, Standalone, WicaMark } from './ui/kit.tsx'
+import { useLayout } from './ui/useLayout.ts'
 // Metro puts the stylesheet in the build; the import has no value.
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import './shell.css'
 
 /**
  * The device's copy of the streams, from which a reloaded page resumes and which stays readable
@@ -44,6 +54,9 @@ import './styles.css'
  */
 const replicas =
   typeof indexedDB === 'undefined' ? null : storageReplicaStore(indexedDbStorage('wica'))
+
+// The theme the person chose in this browser applies before the first page is drawn.
+applyTheme()
 
 export function App() {
   const client = useMemo(
@@ -97,7 +110,7 @@ function Session() {
     return <Guest route={route} />
   }
 
-  const { name } = session.session
+  const { name, personId } = session.session
   const signOut = () =>
     void client
       .signOut()
@@ -106,15 +119,96 @@ function Session() {
       .then(() => location.assign('/sign-in'))
   return (
     <Consents onSignOut={signOut}>
-      <TakeGuestConversations client={client} />
-      <Shell
-        route={route}
-        sidebar={<Sidebar route={route} name={name} onSignOut={singlePerson ? null : signOut} />}
-      >
-        <Content route={route} name={name} onSignOut={singlePerson ? null : signOut} />
-      </Shell>
+      <OrganizationProvider>
+        <RoomsProvider currentRoom={roomOf(route)}>
+          <TakeGuestConversations client={client} />
+          <SignedIn
+            route={route}
+            name={name}
+            personId={personId}
+            onSignOut={singlePerson ? null : signOut}
+          />
+        </RoomsProvider>
+      </OrganizationProvider>
     </Consents>
   )
+}
+
+/** The conversation of the room the page is, `null` for a page that is not a room. */
+const roomOf = (route: Route): string | null =>
+  route.page === 'agent'
+    ? route.agentId
+    : route.page === 'conversation'
+      ? route.conversationId
+      : null
+
+/** The frame of a person's pages: the rail, the rooms of their organization, and the page. */
+function SignedIn(props: {
+  readonly route: Route
+  readonly name: string
+  readonly personId: string
+  readonly onSignOut: (() => void) | null
+}) {
+  const { route } = props
+  const layout = useLayout()
+  const account = useAccount()
+  const place = useOrganizationPlace()
+  const organizations = [JUST_ME, ...(account.state === 'ready' ? account.value.organizations : [])]
+  // An organization the person left, or one this browser kept from another account, gives way.
+  const organizationId =
+    account.state === 'ready' && !organizations.some((o) => o.id === place.current)
+      ? null
+      : place.current
+  useFollowRoom(route)
+  const organization = organizations.find((o) => o.id === organizationId) ?? JUST_ME
+  return (
+    <Shell
+      route={route}
+      rail={
+        <Rail
+          route={route}
+          layout={layout}
+          personId={props.personId}
+          name={props.name}
+          organizations={organizations}
+          organizationId={organizationId}
+          onOrganization={place.set}
+          onSignOut={props.onSignOut}
+        />
+      }
+      sidebar={
+        roomOf(route) !== null ||
+        (route.page === 'conversation' && route.conversationId === null) ? (
+          <RoomList
+            route={route}
+            organizationId={organizationId}
+            organizationName={organization.name}
+          />
+        ) : null
+      }
+    >
+      <Content
+        route={route}
+        name={props.name}
+        onSignOut={props.onSignOut}
+        organizationId={organizationId}
+      />
+    </Shell>
+  )
+}
+
+/** Entering a room of another organization moves the person to that organization. */
+function useFollowRoom(route: Route) {
+  const { agents, children } = useAgents()
+  const { conversations } = useConversations()
+  const place = useOrganizationPlace()
+  const id = roomOf(route)
+  const rows = [...agents, ...[...children.values()].flat(), ...conversations]
+  const organizationId = rows.find((row) => row.id === id)?.organizationId
+  const { current, set } = place
+  useEffect(() => {
+    if (organizationId !== undefined && organizationId !== current) set(organizationId)
+  }, [organizationId, current, set])
 }
 
 /**
@@ -147,6 +241,7 @@ function TakeGuestConversations(props: { readonly client: WicaClient }) {
       if (ask !== null)
         notice({
           text: 'A guest chat on another site sent conversations with a link. Anyone who has the link can read them. Add them to your account?',
+          stays: true,
           action: {
             label: 'Add them',
             run: async () => {
@@ -165,8 +260,8 @@ function TakeGuestConversations(props: { readonly client: WicaClient }) {
 const guestNotice = (moved: number): NoticeValue => ({
   text:
     moved === 1
-      ? 'Your conversation as a guest is now in your account. Find it with the search on the left.'
-      : `Your ${moved} conversations as a guest are now in your account. Find them with the search on the left.`,
+      ? 'Your conversation as a guest is now in your account. Find it with the search.'
+      : `Your ${moved} conversations as a guest are now in your account. Find them with the search.`,
 })
 
 function Content(props: {
@@ -174,18 +269,19 @@ function Content(props: {
   readonly name: string
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
+  readonly organizationId: string | null
 }) {
   const { route } = props
   switch (route.page) {
     case 'home':
     case 'sign-in':
     case 'reset-password':
-      return <Home />
+      return <Hall organizationId={props.organizationId} />
     case 'agent':
       return <ConversationScreen key={route.agentId} conversationId={route.agentId} />
     case 'conversation':
       return route.conversationId === null ? (
-        <NewConversation key="new" />
+        <NewConversation key="new" organizationId={props.organizationId} />
       ) : (
         <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
       )
@@ -203,48 +299,11 @@ function Content(props: {
           <PageBody>
             <Heading>No such page</Heading>
             <P>This address leads to no page of Wica. It may have changed, or been mistyped.</P>
-            <Link to={{ page: 'home' }}>Back to your agents</Link>
+            <Link to={{ page: 'home' }}>Back to Home</Link>
           </PageBody>
         </Page>
       )
   }
-}
-
-/** The first page: what agents are, and the ways to start. */
-function Home() {
-  const [creating, setCreating] = useState(false)
-  return (
-    <Page>
-      <PageBody>
-        <Heading>Your agents</Heading>
-        <P>
-          Each agent keeps one long conversation with you, and works on its own between your
-          messages: it can wake up at a time you set, or when a service calls it. Choose one in the
-          list, or make a new one.
-        </P>
-        <P>
-          For a small question that belongs to no agent, ask a quick question. You find it later
-          with the search in the list.
-        </P>
-        <Row>
-          <Button variant="primary" onClick={() => setCreating(true)}>
-            Make an agent
-          </Button>
-          <Link button="quiet" to={{ page: 'conversation', conversationId: null }}>
-            Ask a quick question
-          </Link>
-        </Row>
-      </PageBody>
-      <NewAgent
-        open={creating}
-        onClose={() => setCreating(false)}
-        onCreated={(agentId) => {
-          setCreating(false)
-          navigate({ page: 'agent', agentId })
-        }}
-      />
-    </Page>
-  )
 }
 
 const styles = StyleSheet.create({

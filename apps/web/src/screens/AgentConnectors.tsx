@@ -1,11 +1,13 @@
-// Which Connectors an agent uses (ADR 0033): a list of boxes to tick, when the agent is made and
-// later from its page. A change reaches the agent at the person's next message.
+// Which Connectors a Wicamarade uses (ADR 0033): a list of boxes to tick, when the Wicamarade is
+// made and later from its room, where they are its tools. A change reaches it at the person's next
+// message.
 
 import type { ConnectorView } from '@workers-intelligence-commons/wica-client'
 import { useAction, useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Checkbox, Dialog, Skeleton } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { describe } from '../failures.ts'
+import { IconButton } from '../ui/IconButton.tsx'
 import { Failure, P, Row, Stack } from '../ui/kit.tsx'
 
 /** The Connectors the person can give an agent, or the problem that kept them from loading. */
@@ -20,9 +22,7 @@ export function ConnectorBoxes(props: {
   readonly onChange: (chosen: ReadonlySet<string>) => void
 }) {
   if (props.connectors.length === 0)
-    return (
-      <P>You have no Connectors yet. Add one in the settings, then give it to the agent here.</P>
-    )
+    return <P>You have no tools yet. Add one in Settings, under Connectors, then give it here.</P>
   return (
     <Stack gap={0}>
       {props.connectors.map((connector) => (
@@ -42,14 +42,12 @@ export function ConnectorBoxes(props: {
   )
 }
 
-/** A button on an agent's page that opens the choice of its Connectors. */
+/** A button in a Wicamarade's room that opens the choice of its tools. */
 export function AgentConnectorsButton(props: { readonly agentId: string }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="quiet" onClick={() => setOpen(true)}>
-        Connectors
-      </Button>
+      <IconButton icon="plug" tip="down" label="Tools it uses" onPress={() => setOpen(true)} />
       {open ? <AgentConnectors agentId={props.agentId} onClose={() => setOpen(false)} /> : null}
     </>
   )
@@ -58,9 +56,9 @@ export function AgentConnectorsButton(props: { readonly agentId: string }) {
 function AgentConnectors(props: { readonly agentId: string; readonly onClose: () => void }) {
   const agent = useResource((client) => client.agent(props.agentId), props.agentId)
   return (
-    <Dialog title="Connectors of this agent" open onClose={props.onClose}>
+    <Dialog title="Tools it uses" open onClose={props.onClose}>
       {agent.state === 'loading' ? (
-        <Skeleton lines={3} label="Loading the agent" />
+        <Skeleton lines={3} label="Loading its tools" />
       ) : agent.state === 'failed' ? (
         <Failure>{describe(agent.failure)}</Failure>
       ) : (
@@ -89,12 +87,9 @@ function ChooseConnectors(props: {
   }
   return (
     <Stack>
-      <P>
-        The agent uses the Connectors ticked here, and no other. A change reaches it at your next
-        message.
-      </P>
+      <P>It uses the tools ticked here, and no other. A change reaches it at your next message.</P>
       {list.state === 'loading' ? (
-        <Skeleton lines={3} label="Loading your Connectors" />
+        <Skeleton lines={3} label="Loading your tools" />
       ) : list.state === 'failed' ? (
         <Failure>{describe(list.failure)}</Failure>
       ) : (

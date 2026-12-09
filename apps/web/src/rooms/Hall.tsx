@@ -1,0 +1,351 @@
+// The hall, Home (the wica-interface skill, "Wica is rooms you move through"): where the person
+// arrives. Its one focal point is what waits for them, first a request of a Wicamarade, answered
+// right here, then the newest reply they did not read, and when nothing waits, the composer of a
+// quick question. Under it, one door per Wicamarade of the organization, each in its crab's ink,
+// and a door for a new one; then the quick questions; and the month's cost, small.
+
+import type { AgentRow } from '@workers-intelligence-commons/wica-client'
+import { Icon } from '@workers-intelligence-commons/icons'
+import {
+  useAction,
+  useAgents,
+  useConversations,
+  useModels,
+  useSession,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
+import { Crab } from '@workers-intelligence-commons/wica-crab'
+import { Pressable } from 'react-native'
+import { useState } from 'react'
+import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
+import { AskUser, Approval, ServerQuestionSheet } from '../conversation/Question.tsx'
+import { Link } from '../Link.tsx'
+import { navigate, pathOf, type Route } from '../navigation.ts'
+import { ToastSlot } from '../notices.tsx'
+import { useStartConversation } from '../screens/ConversationScreen.tsx'
+import { NewAgent } from '../screens/NewAgent.tsx'
+import { inOrganization } from '../shell/organization.tsx'
+import { IconButton } from '../ui/IconButton.tsx'
+import { classes, WebText, WebView } from '../ui/web.ts'
+import { CostMeter, useMonthCost } from './Cost.tsx'
+import { inkOf } from './Avatar.tsx'
+import { PRESENCE_WORDS } from './presence.ts'
+import { type Request, type RoomState, useRoomStates } from './watch.tsx'
+
+/** How many quick questions the hall lists; the search finds the others. */
+const QUESTIONS_SHOWN = 6
+
+/** How much of an unread reply the hall shows. */
+const EXCERPT = 280
+
+/** Something that waits for the person, in the order the hall shows it. */
+export type Waiting =
+  | { readonly kind: 'request'; readonly agent: AgentRow; readonly request: Request }
+  | {
+      readonly kind: 'result'
+      readonly agent: AgentRow
+      readonly unread: number
+      readonly text: string
+    }
+
+/** What waits for the person: every request first, then every room with replies unread. */
+export function waitingOf(
+  agents: readonly AgentRow[],
+  states: ReadonlyMap<string, RoomState>,
+): Waiting[] {
+  const requests: Waiting[] = []
+  const results: Waiting[] = []
+  for (const agent of agents) {
+    const state = states.get(agent.id)
+    if (state === undefined) continue
+    for (const request of state.requests) requests.push({ kind: 'request', agent, request })
+    if (state.unread > 0 && state.lastReply)
+      results.push({ kind: 'result', agent, unread: state.unread, text: state.lastReply.text })
+  }
+  return [...requests, ...results]
+}
+
+const excerpt = (text: string) =>
+  text.length <= EXCERPT ? text : `${text.slice(0, EXCERPT).trimEnd()}…`
+
+export function Hall(props: { readonly organizationId: string | null }) {
+  const { agents, children } = useAgents()
+  const { conversations } = useConversations()
+  const states = useRoomStates()
+  const session = useSession()
+  const personId =
+    session.state === 'ready' && session.session.kind === 'person' ? session.session.personId : ''
+  const cost = useMonthCost(personId, props.organizationId)
+  const [creating, setCreating] = useState(false)
+  const all = [...agents, ...[...children.values()].flat()]
+  // What waits comes from every organization: it needs the person wherever it is.
+  const waiting = waitingOf(all, states)
+  const [focal, ...others] = waiting
+  const here = agents.filter((a) => inOrganization(a, props.organizationId))
+  const questions = conversations
+    .filter((c) => inOrganization(c, props.organizationId))
+    .slice(0, QUESTIONS_SHOWN)
+  return (
+    <WebView style={classes('wica-hall')}>
+      <WebView style={classes('wica-hall-head')}>
+        <WebText role="heading" aria-level={1} style={classes('wica-hall-title')}>
+          Home
+        </WebText>
+        <WebView style={classes('wica-hall-slot')}>
+          <ToastSlot />
+        </WebView>
+        {cost === null ? null : <CostMeter cost={cost} look="hall" side="below-end" />}
+      </WebView>
+      {focal === undefined ? (
+        <QuickQuestion organizationId={props.organizationId} />
+      ) : (
+        <FocalWaiting waiting={focal} />
+      )}
+      {others.length === 0 ? null : (
+        <WebView style={classes('wica-hall-others')}>
+          <WebText style={classes('wica-side-label')}>Also waiting for you</WebText>
+          {others.map((w) => (
+            <OtherWaiting
+              key={w.kind === 'request' ? w.request.key : `result:${w.agent.id}`}
+              waiting={w}
+            />
+          ))}
+        </WebView>
+      )}
+      <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
+        Your Wicamarades
+      </WebText>
+      <WebView role="list" style={classes('wica-doors')}>
+        {here.map((agent) => (
+          <Door key={agent.id} agent={agent} state={states.get(agent.id)} />
+        ))}
+        <WebView role="listitem">
+          <Pressable
+            role="button"
+            onPress={() => setCreating(true)}
+            style={classes('wica-door wica-door-new wic-focus')}
+          >
+            <Icon name="plus" size={24} />
+            <WebText style={classes('wica-door-doing')}>New Wicamarade</WebText>
+          </Pressable>
+        </WebView>
+      </WebView>
+      {questions.length === 0 ? null : (
+        <>
+          <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
+            Quick questions
+          </WebText>
+          <WebView role="list" style={classes('wica-hall-questions')}>
+            {questions.map((c) => (
+              <WebView key={c.id} role="listitem">
+                <Link
+                  to={{ page: 'conversation', conversationId: c.id }}
+                  classNames="wica-row wic-focus"
+                >
+                  <Icon name="chat-circle-dots" size={20} />
+                  <WebText style={classes('wica-row-title')}>{c.title || 'Untitled'}</WebText>
+                </Link>
+              </WebView>
+            ))}
+          </WebView>
+        </>
+      )}
+      <NewAgent
+        key={props.organizationId ?? ''}
+        open={creating}
+        organizationId={props.organizationId}
+        onClose={() => setCreating(false)}
+        onCreated={(agentId) => {
+          setCreating(false)
+          navigate({ page: 'agent', agentId })
+        }}
+      />
+    </WebView>
+  )
+}
+
+/** A Wicamarade's door: its crab in its ink, its name on a plate, what it does, its unread replies. */
+function Door(props: { readonly agent: AgentRow; readonly state: RoomState | undefined }) {
+  const { agent, state } = props
+  const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
+  const doing =
+    state?.doing ?? (presence === 'idle' ? 'resting' : PRESENCE_WORDS[presence].toLocaleLowerCase())
+  const unread = state?.unread ?? 0
+  const to: Route = { page: 'agent', agentId: agent.id }
+  return (
+    <WebView role="listitem">
+      <WebText
+        role="link"
+        href={pathOf(to)}
+        aria-label={[agent.name, doing, unread > 0 ? `${unread} unread` : '']
+          .filter(Boolean)
+          .join(', ')}
+        style={classes(`wica-door wica-door-${inkOf(agent.id)} wic-focus`)}
+        onPress={(event) => {
+          const click = event as unknown as {
+            metaKey?: boolean
+            ctrlKey?: boolean
+            preventDefault(): void
+          }
+          if (click.metaKey || click.ctrlKey) return
+          click.preventDefault()
+          navigate(to)
+        }}
+      >
+        <WebText style={classes('wica-door-plate')} aria-hidden>
+          {agent.name}
+        </WebText>
+        {unread > 0 ? (
+          <WebText style={classes('wica-unread wica-door-unread')} aria-hidden>
+            {unread}
+          </WebText>
+        ) : null}
+        <WebView
+          style={classes(presence === 'working' ? 'wica-door-crab wica-working' : 'wica-door-crab')}
+        >
+          <Crab seed={agent.id} size={56} />
+        </WebView>
+        <WebText style={classes('wica-door-doing')} aria-hidden>
+          {doing}
+        </WebText>
+      </WebText>
+    </WebView>
+  )
+}
+
+/** The request of a Wicamarade, answered where it shows. */
+function RequestSheet(props: { readonly agent: AgentRow; readonly request: Request }) {
+  const client = useWicaClient()
+  const decide = useAction(client.decide)
+  const answer = useAction(client.answer)
+  const answerTool = useAction(client.answerTool)
+  const { agent, request } = props
+  const from = `${agent.name} asks you`
+  switch (request.type) {
+    case 'approval':
+      return (
+        <Approval
+          from={from}
+          tool={request.tool}
+          input={request.input}
+          onDecide={(decision) => decide.run(agent.id, { callId: request.callId, decision })}
+        />
+      )
+    case 'question':
+      return (
+        <AskUser
+          from={from}
+          input={request.input}
+          onAnswer={(given) => answer.run(agent.id, { callId: request.callId, answer: given })}
+        />
+      )
+    case 'server-question':
+      return (
+        <ServerQuestionSheet
+          from={from}
+          question={request.question}
+          onAnswer={(given) => answerTool.run(agent.id, { callId: request.callId, answer: given })}
+        />
+      )
+  }
+}
+
+/** The first thing that waits: the Wicamarade's door, big, with its request or its reply beside it. */
+function FocalWaiting(props: { readonly waiting: Waiting }) {
+  const { waiting } = props
+  const { agent } = waiting
+  return (
+    <WebView style={classes('wica-focal-door')}>
+      <Link
+        to={{ page: 'agent', agentId: agent.id }}
+        classNames={`wica-door wica-door-big wica-door-${inkOf(agent.id)} wic-focus`}
+        label={`Go into the room of ${agent.name}`}
+      >
+        <WebText style={classes('wica-door-plate')} aria-hidden>
+          {agent.name}
+        </WebText>
+        <WebView style={classes('wica-door-crab wica-working')}>
+          <Crab seed={agent.id} size={96} />
+        </WebView>
+        <WebText style={classes('wica-door-doing')} aria-hidden>
+          waits at the door
+        </WebText>
+      </Link>
+      <WebView style={classes('wica-focal')}>
+        {waiting.kind === 'request' ? (
+          <RequestSheet agent={agent} request={waiting.request} />
+        ) : (
+          <ResultSheet agent={agent} text={waiting.text} unread={waiting.unread} />
+        )}
+      </WebView>
+    </WebView>
+  )
+}
+
+/** A reply the person did not read, with the way into its room. */
+function ResultSheet(props: {
+  readonly agent: AgentRow
+  readonly text: string
+  readonly unread: number
+}) {
+  return (
+    <WebView style={classes('wica-result')}>
+      <WebText style={classes('wica-tape')}>
+        {props.unread === 1
+          ? `${props.agent.name} answered`
+          : `${props.agent.name} answered ${props.unread} times`}
+      </WebText>
+      <WebText style={classes('wica-result-text')}>{excerpt(props.text)}</WebText>
+      <Link button="primary" to={{ page: 'agent', agentId: props.agent.id }}>
+        Read it
+      </Link>
+    </WebView>
+  )
+}
+
+/** Another thing that waits, folded to one line until the person answers it here. */
+function OtherWaiting(props: { readonly waiting: Waiting }) {
+  const { waiting } = props
+  const [open, setOpen] = useState(false)
+  const line =
+    waiting.kind === 'request' ? `${waiting.agent.name} asks you` : `${waiting.agent.name} answered`
+  return (
+    <WebView style={classes('wica-other')}>
+      <WebView style={classes('wica-other-line')}>
+        <Crab seed={waiting.agent.id} size={28} />
+        <Link to={{ page: 'agent', agentId: waiting.agent.id }}>{line}</Link>
+        {waiting.kind === 'request' ? (
+          <IconButton
+            icon={open ? 'caret-down' : 'caret-right'}
+            label={open ? 'Fold it' : 'Answer here'}
+            expanded={open}
+            onPress={() => setOpen(!open)}
+          />
+        ) : null}
+      </WebView>
+      {open && waiting.kind === 'request' ? (
+        <RequestSheet agent={waiting.agent} request={waiting.request} />
+      ) : null}
+    </WebView>
+  )
+}
+
+/** When nothing waits: the composer of a quick question, which opens once it is sent. */
+function QuickQuestion(props: { readonly organizationId: string | null }) {
+  const models = useModels(props.organizationId ?? undefined)
+  const value = models.state === 'ready' ? models.value : null
+  const choice = useChoice(value, { model: null, reasoning: null })
+  const start = useStartConversation(props.organizationId)
+  return (
+    <WebView style={classes('wica-focal wica-hall-ask')}>
+      <WebText style={classes('wica-tape')}>Nothing waits for you</WebText>
+      <MessageComposer
+        label="A quick question"
+        placeholder="Ask a quick question"
+        models={models}
+        choice={choice}
+        onSend={(text) => start(text, choice)}
+      />
+    </WebView>
+  )
+}

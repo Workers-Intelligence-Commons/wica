@@ -45,7 +45,7 @@ export function callDetails(call: Call, models: ModelsView | null): string[] {
   if (call.reasoning !== undefined) parts.push(`${call.reasoning} reasoning`)
   if (meta.firstTextMs !== undefined) parts.push(`${seconds(meta.firstTextMs)} to first words`)
   const speed = tokensPerSecond(call)
-  if (speed !== null) parts.push(`${count.format(Math.round(speed))} tokens/s`)
+  if (speed !== null) parts.push(`${count.format(Math.round(speed))} out a second`)
   parts.push(`${seconds(meta.durationMs)} in all`)
   if (usage !== undefined) {
     const input = usage.input + usage.cacheRead + usage.cacheWrite

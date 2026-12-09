@@ -1,7 +1,9 @@
-// A conversation, of an agent or without one (ADR 0023): its journal kept current, the text the
-// model writes as it writes it, the calls that wait for the person, the reasoning and the details
-// of each reply behind a button, and the composer. Editing an earlier message or answering again
-// rewrites the conversation in place (ADR 0033), which the page shows once Wica did it.
+// A conversation, of a Wicamarade or without one (ADR 0023): its journal kept current, the text
+// the model writes as it writes it, the calls that wait for the person, and the composer. While
+// the Wicamarade works, one live line says what it does; once it is done, the tools it used fold
+// into icons under its reply, beside its reasoning and the reply's details (the wica-interface
+// skill). Editing an earlier message or answering again rewrites the conversation in place
+// (ADR 0033), which the page shows once Wica did it. An action that fails says so in a toast.
 
 import type {
   AskUserAnswer,
@@ -24,11 +26,10 @@ import {
   MessageList,
   Skeleton,
   Status,
-  ToolCall,
 } from '@workers-intelligence-commons/components'
-import { type ReactNode, useMemo, useRef, useState } from 'react'
+import { Crab } from '@workers-intelligence-commons/wica-crab'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Image, StyleSheet, View } from 'react-native'
-import { toolLabel } from './tool-label.ts'
 import {
   type Choice,
   MessageComposer,
@@ -39,11 +40,14 @@ import { describe } from '../failures.ts'
 import { OutLink } from '../Link.tsx'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
-import { Aside, Empty, Failure, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
+import { useNotice } from '../notices.tsx'
+import { IconButton } from '../ui/IconButton.tsx'
+import { Aside, Empty, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
-import { WebView } from '../ui/web.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
 import { AskUser, Approval, type ServerAnswers, ServerQuestionSheet } from './Question.tsx'
 import { callDetails, replyCalls } from './stats.ts'
+import { type Footer, groupTip, shownEntries } from './turns.ts'
 import { conversationView, type Entry } from './view.ts'
 
 /** What the person reads while the conversation is not current. */
@@ -56,12 +60,18 @@ const STREAM_STATUS = {
 export function Conversation(props: {
   readonly conversation: ConversationView
   readonly models: Resource<ModelsView>
+  /** Who the replies are from, as their label and the live line read. */
+  readonly replier: string
+  /** The Wicamarade whose crab works in the live line; `null` for a quick question. */
+  readonly crab: string | null
   /** Whether the conversation was stopped by its person, and takes no input until started again. */
   readonly stopped?: boolean
   readonly onRestart?: () => Promise<unknown>
+  readonly placeholder?: string
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
+  const notice = useNotice()
   const conversation = useConversation(id)
   const send = useSend(id)
   const edit = useEdit(id)
@@ -79,6 +89,7 @@ export function Conversation(props: {
     () => conversationView(conversation.items, conversation.live),
     [conversation.items, conversation.live],
   )
+  const shown = useMemo(() => shownEntries(view.entries, view.working), [view])
   const calls = useMemo(() => replyCalls(conversation.items), [conversation.items])
 
   // Only the entries that appear while the page is open arrive pasted.
@@ -96,6 +107,10 @@ export function Conversation(props: {
     answerTool.failure ??
     interrupt.failure ??
     resume.failure
+  // A failed action is passing news: the person goes on, and tries again if they want.
+  useEffect(() => {
+    if (failure) notice({ text: describe(failure), warn: true })
+  }, [failure, notice])
 
   if (conversation.isLoading) return <Skeleton lines={8} label="Loading the conversation" />
 
@@ -107,71 +122,98 @@ export function Conversation(props: {
     return call ? callDetails(call, models).join(' · ') : undefined
   }
 
+  const actionsOf = (entry: Entry): ReactNode =>
+    entry.type === 'person' && entry.files.length === 0 ? (
+      <IconButton
+        icon="pencil-simple"
+        label="Edit this message"
+        onPress={() => setEditing(entry.key)}
+      />
+    ) : (entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
+      entry.type === 'failure' ? (
+      <IconButton
+        icon="arrow-clockwise"
+        label="Answer again"
+        disabled={regenerate.pending > 0}
+        onPress={() => void answerAgain(entry.key)}
+      />
+    ) : null
+
   return (
     <View style={styles.conversation}>
-      <View style={styles.status}>
-        {conversation.status === 'live' ? null : (
+      {conversation.status === 'live' ? null : (
+        <View style={styles.status}>
           <Status kind={conversation.status === 'connecting' ? 'waiting' : 'offline'}>
             {STREAM_STATUS[conversation.status]}
           </Status>
-        )}
-        {view.working ? <Status kind="running">working</Status> : null}
-      </View>
+        </View>
+      )}
       <MessageList label="Conversation">
         {view.entries.length === 0 ? (
           <Empty>Nothing yet. Write the first message below.</Empty>
         ) : null}
-        {view.entries.map((entry) =>
-          entry.type === 'person' && editing === entry.key ? (
+        {shown.map((item) =>
+          item.kind === 'footer' ? (
+            <WebView key={item.key} style={classes(item.past ? 'wica-past' : '')}>
+              <ReplyFooter
+                footer={item.footer}
+                replier={props.replier}
+                actions={null}
+                details={undefined}
+              />
+            </WebView>
+          ) : item.entry.type === 'person' && editing === item.entry.key ? (
             <EditMessage
-              key={entry.key}
-              text={entry.text}
+              key={item.entry.key}
+              text={item.entry.text}
               models={props.models}
               initial={choice}
               onCancel={() => setEditing(null)}
               onSend={async (text, chosen) => {
                 const { model, reasoning } = sentChoice(chosen)
-                const made = await edit.run(entry.key, text, model, reasoning)
+                const made = await edit.run(item.entry.key, text, model, reasoning)
                 if (!made.ok) throw new Error(describe(made.failure))
                 setEditing(null)
               }}
             />
           ) : (
-            <EntryView
-              key={entry.key}
-              entry={entry}
-              // A reply is from the agent, by its name, or from Wica when there is none.
-              replier={props.conversation.agent === null ? 'Wica' : props.conversation.title}
-              entering={entering(entry)}
-              details={details(entry)}
-              actions={
-                entry.type === 'person' && entry.files.length === 0 ? (
-                  <Button variant="quiet" onClick={() => setEditing(entry.key)}>
-                    Edit
-                  </Button>
-                ) : (entry.type === 'assistant' && !entry.streaming && calls.has(entry.key)) ||
-                  entry.type === 'failure' ? (
-                  <Button
-                    variant="quiet"
-                    disabled={regenerate.pending > 0}
-                    onClick={() => void answerAgain(entry.key)}
-                  >
-                    Answer again
-                  </Button>
-                ) : null
-              }
-              onDecide={(callId, decision) => decide.run(id, { callId, decision })}
-              onAnswer={(callId, given) => answer.run(id, { callId, answer: given })}
-              onAnswerTool={(callId, given) => answerTool.run(id, { callId, answer: given })}
-            />
+            <WebView key={item.entry.key} style={classes(item.past ? 'wica-past' : 'wica-now')}>
+              <EntryView
+                entry={item.entry}
+                replier={props.replier}
+                entering={entering(item.entry)}
+                actions={
+                  item.entry.type === 'assistant' ? (
+                    <ReplyFooter
+                      footer={item.footer}
+                      replier={props.replier}
+                      actions={actionsOf(item.entry)}
+                      details={details(item.entry)}
+                    />
+                  ) : (
+                    actionsOf(item.entry)
+                  )
+                }
+                onDecide={(callId, decision) => decide.run(id, { callId, decision })}
+                onAnswer={(callId, given) => answer.run(id, { callId, answer: given })}
+                onAnswerTool={(callId, given) => answerTool.run(id, { callId, answer: given })}
+              />
+            </WebView>
           ),
         )}
+        {view.doing === null || props.stopped ? null : (
+          <LiveLine
+            doing={view.doing}
+            crab={props.crab}
+            replier={props.replier}
+            onStop={() => void interrupt.run(id)}
+          />
+        )}
       </MessageList>
-      <Failure>{failure ? describe(failure) : null}</Failure>
       {props.stopped ? (
-        <WebView role="status">
+        <WebView role="status" style={classes('wica-blocking')}>
           <Row>
-            <P>This agent is stopped: it takes no message and no timer wakes it.</P>
+            <P>This Wicamarade is stopped: it takes no message and no timer wakes it.</P>
             {props.onRestart ? (
               <Button variant="primary" onClick={() => void props.onRestart?.()}>
                 Start it again
@@ -182,7 +224,7 @@ export function Conversation(props: {
       ) : (
         <>
           {view.resumable ? (
-            <WebView role="status">
+            <WebView role="status" style={classes('wica-blocking')}>
               <Row>
                 <P>The model failed. The conversation goes on when you resume it.</P>
                 <Button disabled={resume.pending > 0} onClick={() => void resume.run(id)}>
@@ -191,21 +233,121 @@ export function Conversation(props: {
               </Row>
             </WebView>
           ) : null}
-          <MessageComposer
-            models={props.models}
-            choice={choice}
-            running={view.working}
-            onStop={() => void interrupt.run(id)}
-            onSend={async (text) => {
-              const { model, reasoning } = sentChoice(choice)
-              const sent = await send.run(text, reasoning, model)
-              // The composer keeps the text when the promise rejects.
-              if (!sent.ok) throw new Error(describe(sent.failure))
-            }}
-          />
+          <WebView
+            style={classes(
+              view.waiting || view.resumable
+                ? 'wica-composer wica-composer-quiet'
+                : 'wica-composer',
+            )}
+          >
+            <MessageComposer
+              models={props.models}
+              choice={choice}
+              {...(props.placeholder === undefined ? {} : { placeholder: props.placeholder })}
+              onSend={async (text) => {
+                const { model, reasoning } = sentChoice(choice)
+                const sent = await send.run(text, reasoning, model)
+                // The composer keeps the text when the promise rejects.
+                if (!sent.ok) throw new Error(describe(sent.failure))
+              }}
+            />
+          </WebView>
         </>
       )}
     </View>
+  )
+}
+
+/**
+ * What the Wicamarade does now, in one line at the end of the conversation, with its crab at work
+ * and the way to stop it.
+ */
+function LiveLine(props: {
+  readonly doing: string
+  readonly crab: string | null
+  readonly replier: string
+  readonly onStop: () => void
+}) {
+  return (
+    <WebView role="status" style={classes('wica-live')}>
+      {props.crab === null ? null : (
+        <WebView style={classes('wica-live-crab')}>
+          <Crab seed={props.crab} size={28} />
+        </WebView>
+      )}
+      <WebText style={classes('wica-live-text')}>{props.doing}</WebText>
+      <IconButton icon="stop" word="Stop" label={`Stop ${props.replier}`} onPress={props.onStop} />
+    </WebView>
+  )
+}
+
+/**
+ * Under a reply: one icon per kind of tool it used, its reasoning and its details behind an icon
+ * each, and its actions.
+ */
+function ReplyFooter(props: {
+  readonly footer: Footer | null
+  readonly replier: string
+  readonly actions: ReactNode
+  readonly details: string | undefined
+}) {
+  const { footer } = props
+  const [open, setOpen] = useState<'reasoning' | 'details' | string | null>(null)
+  const toggle = (what: string) => setOpen(open === what ? null : what)
+  const tools = footer?.tools ?? []
+  const reasoning = footer?.reasoning ?? []
+  const shownTool = tools.find((t) => t.key === open)
+  return (
+    <WebView style={classes('wica-footer')}>
+      <WebView style={classes('wica-footer-icons')}>
+        {tools.map((group) => (
+          <IconButton
+            key={group.key}
+            icon={group.icon}
+            label={groupTip(group)}
+            {...(group.labels.length > 1 ? { count: group.labels.length } : {})}
+            look={group.failed > 0 ? 'wica-ib-failed' : ''}
+            expanded={open === group.key}
+            onPress={() => toggle(group.key)}
+          />
+        ))}
+        {tools.length > 0 && (reasoning.length > 0 || props.details) ? (
+          <WebView style={classes('wica-footer-sep')} />
+        ) : null}
+        {reasoning.length === 0 ? null : (
+          <IconButton
+            icon="brain"
+            label={
+              open === 'reasoning'
+                ? 'Hide the reasoning'
+                : `Show how ${props.replier} thought about it`
+            }
+            expanded={open === 'reasoning'}
+            onPress={() => toggle('reasoning')}
+          />
+        )}
+        {props.details === undefined ? null : (
+          <IconButton
+            icon="info"
+            label="Details of this reply"
+            expanded={open === 'details'}
+            onPress={() => toggle('details')}
+          />
+        )}
+        {props.actions}
+      </WebView>
+      {shownTool ? <Aside style={styles.unfolded}>{groupTip(shownTool)}</Aside> : null}
+      {open === 'reasoning' ? (
+        <WebView style={classes('wica-reasoning')}>
+          {reasoning.map((text, i) => (
+            <Markdown key={i} text={text} />
+          ))}
+        </WebView>
+      ) : null}
+      {open === 'details' && props.details ? (
+        <WebText style={classes('wica-details')}>{props.details}</WebText>
+      ) : null}
+    </WebView>
   )
 }
 
@@ -246,7 +388,6 @@ function EntryView(props: {
   /** Who the replies are from, as their label reads. */
   readonly replier: string
   readonly entering: boolean
-  readonly details: string | undefined
   readonly actions: ReactNode
   readonly onDecide: (
     callId: string,
@@ -255,7 +396,8 @@ function EntryView(props: {
   readonly onAnswer: (callId: string, answer: AskUserAnswer) => Promise<unknown>
   readonly onAnswerTool: (callId: string, answers: ServerAnswers) => Promise<unknown>
 }) {
-  const { entry, entering, actions, details } = props
+  const { entry, entering, actions } = props
+  const asks = `${props.replier} asks you`
   switch (entry.type) {
     case 'person':
       return (
@@ -277,34 +419,17 @@ function EntryView(props: {
           label={props.replier}
           streaming={entry.streaming}
           entering={entering}
-          actions={
-            details === undefined ? (
-              actions
-            ) : (
-              <>
-                {actions}
-                <Details line={details} />
-              </>
-            )
-          }
+          actions={entry.streaming ? null : actions}
         >
           <Markdown text={entry.text} streaming={entry.streaming} />
         </Message>
       )
-    case 'reasoning':
-      return <Reasoning text={entry.text} />
     case 'wake':
       return <Empty>{entry.text}</Empty>
-    case 'tool':
-      return (
-        <ToolCall name={toolLabel(entry.tool)} state={entry.state}>
-          <Ledger>{JSON.stringify(entry.input, null, 2)}</Ledger>
-          {entry.output ? <Parts parts={entry.output} /> : null}
-        </ToolCall>
-      )
     case 'approval':
       return (
         <Approval
+          from={asks}
           tool={entry.tool}
           input={entry.input}
           onDecide={(decision) => props.onDecide(entry.callId, decision)}
@@ -312,7 +437,11 @@ function EntryView(props: {
       )
     case 'question':
       return (
-        <AskUser input={entry.input} onAnswer={(given) => props.onAnswer(entry.callId, given)} />
+        <AskUser
+          from={asks}
+          input={entry.input}
+          onAnswer={(given) => props.onAnswer(entry.callId, given)}
+        />
       )
     case 'server-question':
       return (
@@ -330,40 +459,16 @@ function EntryView(props: {
     case 'interrupted':
       return <Empty>Stopped by you.</Empty>
     case 'compacted':
-      return <Empty>The agent summarized the conversation up to here.</Empty>
+      return <Empty>{props.replier} summarized the conversation up to here.</Empty>
+    // Calls and reasoning show under the reply, as icons.
+    case 'tool':
+    case 'reasoning':
+      return null
   }
 }
 
-/** The model's reasoning before a reply, folded until the person opens it. */
-function Reasoning(props: { readonly text: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <Stack gap={space[1]}>
-      <Row>
-        <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? 'Hide the reasoning' : 'Show the reasoning'}
-        </Button>
-      </Row>
-      {open ? <Markdown text={props.text} /> : null}
-    </Stack>
-  )
-}
-
-/** The model, reasoning level, speed and tokens of a reply, shown when the person asks. */
-function Details(props: { readonly line: string }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <>
-      <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? 'Hide details' : 'Details'}
-      </Button>
-      {open ? <Aside>{props.line}</Aside> : null}
-    </>
-  )
-}
-
 /** The parts of a message other than its words: text a tool returned, images and files. */
-function Parts({ parts }: { readonly parts: readonly Part[] }) {
+export function Parts({ parts }: { readonly parts: readonly Part[] }) {
   if (parts.length === 0) return null
   return (
     <Stack gap={space[2]}>
@@ -389,7 +494,14 @@ function Parts({ parts }: { readonly parts: readonly Part[] }) {
 }
 
 const styles = StyleSheet.create({
-  conversation: { flex: 1, minHeight: 0, paddingHorizontal: space[4], paddingBottom: space[4] },
-  status: { flexDirection: 'row', gap: space[3], minHeight: 32, alignItems: 'center' },
+  conversation: { flex: 1, minHeight: 0 },
+  status: {
+    flexDirection: 'row',
+    gap: space[3],
+    minHeight: 32,
+    alignItems: 'center',
+    paddingHorizontal: space[4],
+  },
   image: { width: 320, height: 240, maxWidth: '100%' },
+  unfolded: { flexBasis: '100%' },
 })

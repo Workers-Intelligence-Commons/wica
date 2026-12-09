@@ -4,6 +4,7 @@
 import type { Item, Part } from '@workers-intelligence-commons/wica-client'
 import { REWRITE_META } from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
+import { toolDoing } from './tool-label.ts'
 
 /** Where a call stands, in the words of the design system's `ToolCall`. */
 export type CallState = 'running' | 'awaiting_approval' | 'done' | 'error'
@@ -33,6 +34,8 @@ export type Entry =
   | {
       readonly type: 'tool'
       readonly key: string
+      /** When the call was made, an ISO 8601 date. */
+      readonly at: string
       readonly tool: string
       readonly input: unknown
       readonly state: CallState
@@ -90,6 +93,13 @@ export type ConversationView = {
   readonly entries: readonly Entry[]
   /** Whether the agent works now, so the person may stop it. */
   readonly working: boolean
+  /** Whether a call waits for the person: an approval or a question. */
+  readonly waiting: boolean
+  /**
+   * What the agent does now, as the live line says it ("Searching your conversations…"); `null`
+   * while it does not work.
+   */
+  readonly doing: string | null
   /** Whether the agent stopped on a failure that a resume can lift. */
   readonly resumable: boolean
 }
@@ -164,11 +174,30 @@ export function conversationView(
     (e) => e.type === 'approval' || e.type === 'question' || e.type === 'server-question',
   )
   const last = items.at(-1)
+  const working = live.size > 0 || (!waiting && last !== undefined && startsWork(last))
   return {
     entries,
-    working: live.size > 0 || (!waiting && last !== undefined && startsWork(last)),
+    working,
+    waiting,
+    doing: working ? doingOf(entries, live.size > 0) : null,
     resumable: last?.kind === 'model_failed',
   }
+}
+
+/** The entries that start a piece of work: what the person, another agent or Wica sent. */
+const INPUTS = new Set<Entry['type']>(['person', 'agent', 'wake'])
+
+/**
+ * What the agent does now: the tool it runs, the reply it writes, or its thinking before either.
+ */
+function doingOf(entries: readonly Entry[], writing: boolean): string {
+  if (writing) return 'Writing its reply…'
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if (INPUTS.has(entry.type)) break
+    if (entry.type === 'tool' && entry.state === 'running') return `${toolDoing(entry.tool)}…`
+  }
+  return 'Thinking…'
 }
 
 function entryOf(
@@ -217,6 +246,7 @@ function entryOf(
       return {
         type: 'tool',
         key,
+        at: item.at,
         tool: item.tool,
         input: item.input,
         state: result

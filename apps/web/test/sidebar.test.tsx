@@ -17,7 +17,7 @@ plugin({
   },
 })
 
-const { AgentItem } = await import('../src/screens/Sidebar.tsx')
+const { WicamaradeRow } = await import('../src/shell/RoomList.tsx')
 
 /** The points of every polygon of an SVG text, in order. */
 const points = (svg: string) => [...svg.matchAll(/points="([^"]+)"/gu)].map((m) => m[1])
@@ -25,19 +25,15 @@ const points = (svg: string) => [...svg.matchAll(/points="([^"]+)"/gu)].map((m) 
 /** The page an agent of the list renders to, named Rosa whatever its id. */
 const itemOf = (id: string) =>
   renderToStaticMarkup(
-    <AgentItem agent={{ id, name: 'Rosa', stopped: false }} current={false} depth={0} />,
+    <WicamaradeRow agent={{ id, name: 'Rosa', stopped: false }} current={false} depth={0} />,
   )
 
 test('an agent of the list shows its own crab before its name, hidden from screen readers', () => {
   const html = itemOf('agt_3c6ef362')
   const svg = /<svg[^>]*class="wica-crab"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? ''
-  // On its own scrap of paper, so its ochre pieces stay on the ochre strip of the current row.
-  expect(points(svg)).toEqual(points(crab('agt_3c6ef362', { size: 24, scrap: true })))
-  expect(svg).toMatch(/^<svg[^>]*><polygon fill="var\(--paper\)"/u)
+  expect(points(svg)).toEqual(points(crab('agt_3c6ef362', { size: 28 })))
   expect(svg).toContain('aria-hidden="true"')
-  expect(html.indexOf('wica-crab')).toBeLessThan(html.indexOf('Rosa'))
-  // The design system's class spreads the line, which would push a short name away from its crab.
-  expect(html).toMatch(/<a [^>]*style="[^"]*justify-content:\s*flex-start/u)
+  expect(html.indexOf('wica-crab')).toBeLessThan(html.indexOf('>Rosa<'))
 })
 
 test('two agents show different crabs', () => {

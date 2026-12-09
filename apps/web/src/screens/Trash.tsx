@@ -16,6 +16,7 @@ import { useState } from 'react'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
+import { IconButton } from '../ui/IconButton.tsx'
 import {
   Aside,
   Empty,
@@ -79,28 +80,25 @@ export function useMoveToTrash() {
   }
 }
 
-/** A button that deletes a conversation or an agent, with the problem beside it. */
+/** A button that puts a conversation or a Wicamarade in the trash; a problem shows in a toast. */
 export function DeleteButton(props: { readonly id: string; readonly name: string }) {
   const moveToTrash = useMoveToTrash()
+  const notice = useNotice()
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
   return (
-    <>
-      <Button
-        variant="quiet"
-        disabled={busy}
-        onClick={() => {
-          setBusy(true)
-          void moveToTrash(props.id, props.name).then((problem) => {
-            setBusy(false)
-            setFailure(problem)
-          })
-        }}
-      >
-        Delete
-      </Button>
-      {failure ? <Failure>{failure}</Failure> : null}
-    </>
+    <IconButton
+      icon="trash"
+      tip="down"
+      label={`Put “${props.name}” in the trash`}
+      disabled={busy}
+      onPress={() => {
+        setBusy(true)
+        void moveToTrash(props.id, props.name).then((problem) => {
+          setBusy(false)
+          if (problem !== null) notice({ text: problem, warn: true })
+        })
+      }}
+    />
   )
 }
 
@@ -251,7 +249,7 @@ function Trashed(props: {
             {chosen.length === 1 ? 'It is' : 'They are'} erased now, with every message. You cannot
             get {chosen.length === 1 ? 'it' : 'them'} back.
             {agents > 0
-              ? ` An agent erased also ends its sub-agents, its timers and the addresses other services wake it through.`
+              ? ` A Wicamarade erased also ends its Wichilds, its timers and the addresses other services wake it through.`
               : ''}
             {givenChosen > 0
               ? ' What you gave to the commons stays there: the association erases it on request, as its texts say.'
@@ -282,7 +280,7 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
   const [failure, setFailure] = useState<string | null>(null)
   const [renaming, setRenaming] = useState(false)
   const title = conversation.title || 'Untitled'
-  const what = conversation.agent === null ? 'This conversation' : 'This agent'
+  const what = conversation.agent === null ? 'This conversation' : 'This Wicamarade'
   return (
     <Page>
       <TopBar title={title}>
@@ -350,8 +348,8 @@ function RestoreUnderName(props: {
     <Dialog title="Restore under another name" open onClose={props.onClose}>
       <Stack>
         <P>
-          Another of your agents is now named “{props.conversation.title}”. Give this one another
-          name to restore it.
+          Another of your Wicamarades is now named “{props.conversation.title}”. Give this one
+          another name to restore it.
         </P>
         <TextInput
           label="New name"
