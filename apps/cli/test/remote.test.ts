@@ -3,11 +3,13 @@
 // is down. Keys stay in files of a temporary home, never in the system keychain.
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import { writeFile } from 'node:fs/promises'
+import { stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
+import { type KeyStore, readState } from '@workers-intelligence-commons/wica-machine'
 import { tokensFor, withTokens } from '@workers-intelligence-commons/wica-oauth-client'
-import { login, machine, pair } from '../src/commands/remote.ts'
-import { startLocalServer, type TestWica } from './fixtures.ts'
+import { login, machine, noBrowserHere, pair } from '../src/commands/remote.ts'
+import { keychain, startLocalServer, type TestWica } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -115,6 +117,31 @@ describe('wica login without a browser', () => {
     expect(shown.lines.at(-1)).toBe(
       `No code was pasted, so the command line is not signed in to ${h.url}.`,
     )
+  })
+
+  test('pastes a code on Linux without a display, and opens a browser with one', () => {
+    expect(noBrowserHere({}, 'linux')).toBe('this computer has no display')
+    expect(noBrowserHere({ DISPLAY: ':0' }, 'linux')).toBeNull()
+    expect(noBrowserHere({ WAYLAND_DISPLAY: 'wayland-0' }, 'linux')).toBeNull()
+    expect(noBrowserHere({}, 'darwin')).toBeNull()
+  })
+
+  test('waits 10 minutes for the answer unless told otherwise', async () => {
+    const h = await wica()
+    const shown = screen()
+    const stop = Promise.withResolvers<void>()
+    const signingIn = login({
+      paths: h.paths,
+      wica: h.url,
+      browser: true,
+      env: { DISPLAY: ':0' },
+      log: shown.log,
+      stopped: stop.promise,
+      openBrowser: async () => true,
+    })
+    await shown.waitFor(/^Waiting up to 10 minutes\. /m)
+    stop.resolve()
+    expect(await signingIn).toBe(1)
   })
 
   test('stops with a clear message when no answer comes in time', async () => {
@@ -225,6 +252,38 @@ describe('wica pair', () => {
       `This machine is paired with ${h.url}. Connect it with: wica machine`,
       `This machine offers Wica nothing until ${h.paths.machine.settings} names what it may use: "folders" it exposes, "commands" it allows, the actions it asks you to "confirm", and the "localServers" it runs. For example: {"folders": ["~/projects"]}. See: wica help machine`,
     ])
+  }, 20_000)
+
+  test('keeps its key in the keychain when it answers, and otherwise in a file only the person reads', async () => {
+    for (const answers of [true, false]) {
+      const h = await wica()
+      const system = keychain(answers)
+      const shown = screen()
+      const paired = pair({
+        paths: h.paths,
+        wica: h.url,
+        machineName: 'laptop',
+        browser: false,
+        home: h.home,
+        keychain: system as KeyStore,
+        log: shown.log,
+        stopped: never,
+      })
+      const [, code] = await shown.waitFor(/^Approve the code (\S+) at: /)
+      expect((await approve(h, code!)).status).toBe(200)
+      expect(await paired).toBe(0)
+      const state = await readState(h.paths.machine.state)
+      if (!state.ok || state.value === null) throw new Error('the pairing wrote no state')
+      const { key } = state.value
+      if (answers) {
+        expect(key.store).toBe('keychain')
+        expect(system.held.has(key.id)).toBe(true)
+      } else {
+        expect(key.store).toBe('file')
+        const file = await stat(join(h.paths.machine.keys, `${key.id}.key`))
+        expect((file.mode & 0o777).toString(8)).toBe('600')
+      }
+    }
   }, 20_000)
 
   test('stopped with Ctrl-C, its code can no longer be approved', async () => {

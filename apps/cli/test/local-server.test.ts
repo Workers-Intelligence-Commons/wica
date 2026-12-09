@@ -10,7 +10,6 @@ import { fileKeyStore, readState } from '@workers-intelligence-commons/wica-mach
 import { webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { forgetLocalPairing, startLocalMachine } from '../src/local-machine.ts'
 import { launchSession } from '../src/local-record.ts'
-import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
 import { stat } from 'node:fs/promises'
 import {
   localMasterKey,
@@ -19,7 +18,7 @@ import {
   moveOldDatabase,
   OLD_MASTER_KEY_ENTRY,
 } from '../src/local-server.ts'
-import { startLocalServer, type TestWica } from './fixtures.ts'
+import { keychain, startLocalServer, type TestWica } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {
@@ -256,22 +255,6 @@ describe('the names before Wica was the only name', () => {
     expect(await Bun.file(path).text()).toBe('database')
   })
 })
-
-/** A keychain held in memory, which answers, or one that never does, as without a Secret Service. */
-function keychain(answers: boolean): KeyStore & { held: Map<string, Uint8Array> } {
-  const held = new Map<string, Uint8Array>()
-  const down = {
-    ok: false as const,
-    failure: { _tag: 'KeyStoreUnavailable' as const, cause: 'no D-Bus' },
-  }
-  return {
-    kind: 'keychain',
-    held,
-    put: async (id, key) => (answers ? (held.set(id, key), { ok: true, value: undefined }) : down),
-    get: async (id) => (answers ? { ok: true, value: held.get(id) ?? null } : down),
-    remove: async (id) => (answers ? (held.delete(id), { ok: true, value: undefined }) : down),
-  }
-}
 
 async function keysFolder() {
   const path = await mkdtemp(join(tmpdir(), 'wica-master-'))

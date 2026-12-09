@@ -9,6 +9,7 @@ import type { ModelPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
+import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
 import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { withHeaders } from '@workers-intelligence-commons/wica-oauth-client'
 import { localServer, openWicaDatabase, serveLoopback } from '../src/local-server.ts'
@@ -63,5 +64,21 @@ export async function startLocalServer(
       database.close()
       await rm(home, { recursive: true, force: true })
     },
+  }
+}
+
+/** A keychain held in memory, which answers, or one that never does, as without a Secret Service. */
+export function keychain(answers: boolean): KeyStore & { held: Map<string, Uint8Array> } {
+  const held = new Map<string, Uint8Array>()
+  const down = {
+    ok: false as const,
+    failure: { _tag: 'KeyStoreUnavailable' as const, cause: 'no D-Bus' },
+  }
+  return {
+    kind: 'keychain',
+    held,
+    put: async (id, key) => (answers ? (held.set(id, key), { ok: true, value: undefined }) : down),
+    get: async (id) => (answers ? { ok: true, value: held.get(id) ?? null } : down),
+    remove: async (id) => (answers ? (held.delete(id), { ok: true, value: undefined }) : down),
   }
 }

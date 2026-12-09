@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
 import { fakeSmtp } from '../../../packages/wica/test/email/fake-smtp.ts'
 import { apiPaths, interfacePages } from '../../../packages/wica-client/src/api/protocol.ts'
+import { wicaVersion } from '../scripts/compose.ts'
 import { composeWica } from '../src/wica.ts'
 
 const migrations = fileURLToPath(
@@ -105,6 +106,35 @@ test('sends the sign-in links by SMTP and offers email notifications once SMTP i
   await wica.close()
   await pg.close()
   await smtp.close()
+})
+
+test('both images take the version of Wica as their tag and their label', async () => {
+  const { version } = (await Bun.file(
+    new URL('../../../package.json', import.meta.url),
+  ).json()) as { version: string }
+  // `bun run compose` and the end-to-end suite pass this version as WICA_VERSION.
+  expect(await wicaVersion()).toBe(version)
+  const dockerfile = await Bun.file(new URL('../Dockerfile', import.meta.url)).text()
+  // Each stage, from its FROM to the next, by its name.
+  const stages = new Map(
+    dockerfile
+      .split(/^FROM /mu)
+      .slice(1)
+      .map((stage) => [/ AS (\S+)/u.exec(stage.split('\n')[0] ?? '')?.[1], stage]),
+  )
+  const compose = Bun.YAML.parse(
+    await Bun.file(new URL('../docker-compose.yml', import.meta.url)).text(),
+  ) as {
+    services: Record<string, { image: string; build: { args: Record<string, string> } }>
+  }
+  for (const target of ['wica', 'proxy']) {
+    const stage = stages.get(target) ?? ''
+    expect(stage).toMatch(/^ARG WICA_VERSION$/mu)
+    expect(stage).toMatch(/^LABEL org\.opencontainers\.image\.version=\$WICA_VERSION$/mu)
+    const service = compose.services[target]
+    expect(service?.image).toMatch(/:\$\{WICA_VERSION:-[^}]*\}$/u)
+    expect(service?.build.args.WICA_VERSION).toBe('${WICA_VERSION:-}')
+  }
 })
 
 const matches = (patterns: string[], path: string) =>

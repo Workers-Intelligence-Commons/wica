@@ -25,6 +25,8 @@ export type EditorToolsOptions = {
   readonly turns: Turns
   /** The working folder of a session, when the editor gave it. */
   readonly cwdOf: (sessionId: string) => string | undefined
+  /** The version of Wica the command line carries, which the server reports (ADR 0037). */
+  readonly version: string
 }
 
 type Text = { type: 'text'; text: string }
@@ -178,7 +180,7 @@ function sessionFor(turns: Turns): string | CallResult {
 export function editorToolsServer(options: EditorToolsOptions): Server {
   const offered = TOOLS.filter((tool) => editorOffers(options.capabilities, tool.operation))
   const server = new Server(
-    { name: EDITOR_TOOLS, version: '0.0.0' },
+    { name: EDITOR_TOOLS, version: options.version },
     { capabilities: { tools: {} } },
   )
   server.setRequestHandler('tools/list', async () => ({
