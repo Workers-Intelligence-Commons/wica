@@ -1,6 +1,6 @@
 # 0031. The Cloudflare adapters pass their conformance suites in Miniflare before Wica deploys there
 
-Status: accepted, 2026-12-08
+Status: accepted, 2026-12-08. [ADR 0043](0043-every-adapter-is-first-class.md) adds that these adapters stay first class although the official instance does not run on Cloudflare Workers.
 
 ## Context
 
