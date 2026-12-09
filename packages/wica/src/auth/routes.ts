@@ -13,6 +13,7 @@ import {
   ALL_RIGHTS,
   type Authenticator,
   type AuthStores,
+  type Identity,
   type Principal,
   type SignInMethod,
   within,
@@ -39,6 +40,11 @@ export type AuthOptions = {
   readonly stores: AuthStores
   /** Where SCIM keeps the directory's groups and the roles they give; absent, SCIM has no groups. */
   readonly orgs?: OrgStore
+  /**
+   * The identities the configuration names as the first admins (`WICA_ADMINS`), who always get an
+   * account; when it names none, the first person of the instance becomes its admin (ADR 0036).
+   */
+  readonly firstAdmins?: readonly Identity[]
   readonly mode: AuthMode
   readonly now: Clock
   readonly pages?: Partial<AuthPages>
@@ -105,6 +111,12 @@ export function authentication(options: AuthOptions): {
       method.id,
       { returnTo: pages.home, failedTo: pages.signIn },
       options.orgs && !scimManaged ? { orgs: options.orgs } : undefined,
+      {
+        ...(options.orgs ? { orgs: options.orgs } : {}),
+        firstAdmins: options.firstAdmins ?? [],
+        // People SCIM provisions come from the company's directory too.
+        directory: method.directory === true || scimManaged,
+      },
     )
     app.route(`/auth/methods/${method.id}`, method.routes(context))
   }

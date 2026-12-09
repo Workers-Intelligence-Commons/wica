@@ -2,7 +2,13 @@
 // admins, and the caps of the levels above agents (ADR 0005). This file names what its routes need
 // from the rest of Wica, which the composition gives them.
 
-import type { Authenticator, PeopleStore, SessionStore, SignInMethod } from '../auth/port.ts'
+import type {
+  Authenticator,
+  PeopleStore,
+  SessionStore,
+  SignInMethod,
+  SignUpStore,
+} from '../auth/port.ts'
 import type { Authorization } from '../authz/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Quotas } from '../quotas/port.ts'
@@ -23,6 +29,8 @@ export type AdminOptions = {
   readonly people: Pick<PeopleStore, 'list' | 'identities' | 'byEmail'>
   /** Ends the sessions of an account whose password an admin set. */
   readonly sessions: Pick<SessionStore, 'closeAll'>
+  /** Who may create an account, which the admins set (ADR 0036). */
+  readonly signUp: SignUpStore
   /**
    * The method of Wica's own accounts when it sends no email, so that an admin sets a forgotten
    * password; absent, admins set none.

@@ -183,6 +183,13 @@
       "when": 1796831725514,
       "tag": "0025_setup_ended",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796836942809,
+      "tag": "0026_sign_up",
+      "breakpoints": true
     }
   ]
 }

@@ -309,6 +309,40 @@ export interface OAuthStore {
   revoke(hash: string): Promise<Result<void, StorageFailure>>
 }
 
+/**
+ * Who may create an account on the instance (ADR 0036): `open` lets anyone who reaches it,
+ * `invitation` only an address an administrator invited.
+ */
+export const SIGN_UP_MODES = ['open', 'invitation'] as const
+export type SignUpMode = (typeof SIGN_UP_MODES)[number]
+
+/** The mode of an instance whose administrators never chose one. */
+export const DEFAULT_SIGN_UP_MODE: SignUpMode = 'invitation'
+
+/** An address an administrator invited to create an account. */
+export type Invitation = {
+  /** In lowercase. */
+  readonly email: string
+  /** The person who invited it. */
+  readonly invitedBy: string
+  readonly invitedAt: Date
+}
+
+/** The rule on creating accounts, which the instance's administrators set (ADR 0036). */
+export interface SignUpStore {
+  /** The mode the administrators chose; `DEFAULT_SIGN_UP_MODE` when they never chose. */
+  mode(): Promise<Result<SignUpMode, StorageFailure>>
+  setMode(mode: SignUpMode, at: Date): Promise<Result<void, StorageFailure>>
+  /** Invites the address, in any case; inviting it again keeps the first invitation. */
+  invite(invitation: Invitation): Promise<Result<void, StorageFailure>>
+  /** Withdraws the invitation of the address, in any case; an absent one changes nothing. */
+  withdraw(email: string): Promise<Result<void, StorageFailure>>
+  /** Whether the address, in any case, is invited. */
+  invited(email: string): Promise<Result<boolean, StorageFailure>>
+  /** Every invitation, ordered by address. */
+  invitations(): Promise<Result<readonly Invitation[], StorageFailure>>
+}
+
 /** Every store of the module, which a platform's composition root chooses together. */
 export type AuthStores = {
   readonly people: PeopleStore
@@ -316,6 +350,7 @@ export type AuthStores = {
   readonly apiKeys: ApiKeyStore
   readonly guests: GuestStore
   readonly oauth: OAuthStore
+  readonly signUp: SignUpStore
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -339,6 +374,11 @@ export type ProvedIdentity = {
    * 0030); absent when the provider says nothing about them.
    */
   readonly organizations?: readonly ClaimedMembership[]
+  /**
+   * The address the person gave when the method created their account, confirmed or not, which
+   * the sign-up rule checks against the invitations (ADR 0036); absent, `email` is checked.
+   */
+  readonly signUpAddress?: string
 }
 
 /** A membership a sign-in claims: the organization's name, as the provider gives it, and a role. */
@@ -355,6 +395,8 @@ export type SignInFailure =
   | { readonly _tag: 'PersonDeactivated' }
   /** A link was asked without a session, or the session ended during the sign-in. */
   | { readonly _tag: 'LinkWithoutSession' }
+  /** The identity has no account, and the instance's sign-up rule lets it create none (ADR 0036). */
+  | { readonly _tag: 'SignUpClosed' }
 
 /** What the module gives a sign-in method to finish a proof. */
 export interface SignInContext {
@@ -367,6 +409,12 @@ export interface SignInContext {
     request: Request,
     identity: ProvedIdentity,
   ): Promise<Result<{ personId: string; setCookies: readonly string[] }, SignInFailure>>
+  /**
+   * Whether the instance's sign-up rule lets someone who gives `address` create an account (ADR
+   * 0036), for a method that creates its own account before `complete`, such as Wica's own
+   * accounts.
+   */
+  admits(address: string): Promise<Result<boolean, StorageFailure>>
   /**
    * Ends every server session of the person this method's identity `subject` signs in, as after the
    * proof changed, such as a reset password. Nothing to do when no person has the identity.
@@ -397,6 +445,11 @@ export interface SignInMethod {
    * password resets. Only Wica's own accounts do, once the operator sets an email sender.
    */
   readonly emailLinks?: true
+  /**
+   * The method signs people in from a company's directory, such as LDAP or SAML, which decides who
+   * has an account: the instance's sign-up rule does not apply to it (ADR 0036).
+   */
+  readonly directory?: true
   /** The method's routes, mounted under `/auth/methods/<id>`. */
   routes(context: SignInContext): Hono
   /**

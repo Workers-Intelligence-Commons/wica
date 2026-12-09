@@ -5,11 +5,12 @@ import {
   type ApiErrorTag,
   type CandidateView,
   type MemberView,
+  type SignUpView,
   type SpendingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
-import type { Person, Principal } from '../auth/port.ts'
+import { type Person, type Principal, SIGN_UP_MODES, type SignUpMode } from '../auth/port.ts'
 import { type Action, asPerson, type Resource } from '../authz/port.ts'
 import { type Member, type Organization, type OrgFailure, ROLES, type Role } from '../orgs/port.ts'
 import {
@@ -36,6 +37,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role)
 const EMAIL_MAX = 320
+/** An address with one `@` between two parts without spaces, as forms check it. */
+const EMAIL = /^[^\s@]+@[^\s@]+$/
 
 /** The first day of the month that holds `at`, in UTC: usage limits count by month (ADR 0028). */
 const monthOf = (at: Date) => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1))
@@ -85,7 +88,8 @@ const done = (c: Context, result: Result<unknown, OrgFailure>) =>
  * and owners manage its members, and only its owners make or remove owners.
  */
 export function adminRoutes(options: AdminOptions): Hono<Env> {
-  const { authenticator, authorization, orgs, quotas, now, people, sessions, passwords } = options
+  const { authenticator, authorization, orgs, quotas, now, people, sessions, passwords, signUp } =
+    options
   /** Every account, by id, for the names of members and limits. */
   const everyone = async (): Promise<ReadonlyMap<string, Person> | null> => {
     const listed = await people.list()
@@ -374,6 +378,53 @@ export function adminRoutes(options: AdminOptions): Hono<Env> {
     }
     if (!others) return refuse(c, 'LastAdministrator')
     return done(c, await orgs.setInstanceAdmin(person, false))
+  })
+
+  // Who may create an account, and the invited addresses (ADR 0036).
+  app.get('/sign-up', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const [mode, invitations] = await Promise.all([signUp.mode(), signUp.invitations()])
+    if (!mode.ok || !invitations.ok) return refuse(c, 'StorageUnavailable')
+    return c.json({
+      mode: mode.value,
+      invitations: invitations.value.map((invitation) => ({
+        email: invitation.email,
+        invitedBy: invitation.invitedBy,
+        invitedAt: invitation.invitedAt.toISOString(),
+      })),
+    } satisfies SignUpView)
+  })
+  app.put('/sign-up', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const given = await body(c)
+    const mode = isRecord(given) ? given.mode : undefined
+    if (!SIGN_UP_MODES.includes(mode as SignUpMode))
+      return refuse(c, 'InvalidRequest', `The mode is one of ${SIGN_UP_MODES.join(', ')}.`)
+    const set = await signUp.setMode(mode as SignUpMode, now())
+    return set.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
+  })
+  app.post('/sign-up/invitations', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    if (c.var.principal.kind !== 'person') return refuse(c, 'Forbidden')
+    const given = await body(c)
+    const email = isRecord(given) && typeof given.email === 'string' ? given.email.trim() : ''
+    if (!EMAIL.test(email) || email.length > EMAIL_MAX)
+      return refuse(c, 'InvalidRequest', 'Give an email address, such as ada@example.com.')
+    const invited = await signUp.invite({
+      email,
+      invitedBy: c.var.principal.personId,
+      invitedAt: now(),
+    })
+    return invited.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
+  })
+  app.delete('/sign-up/invitations/:email', async (c) => {
+    const refused = await deny(c, 'instance.administer', INSTANCE)
+    if (refused) return refused
+    const withdrawn = await signUp.withdraw(c.req.param('email'))
+    return withdrawn.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
   })
 
   // The accounts of the instance, for its admins.

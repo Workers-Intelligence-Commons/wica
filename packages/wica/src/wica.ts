@@ -17,7 +17,7 @@ import {
   type EmbedView,
   GUEST_FINGERPRINT_HEADER,
 } from '@workers-intelligence-commons/wica-client/api'
-import type { Authenticator, AuthStores } from './auth/port.ts'
+import type { Authenticator, AuthStores, Identity } from './auth/port.ts'
 import { adminRoutes } from './admin/routes.ts'
 import { spendingRoutes } from './admin/spending.ts'
 import type { AuthPages } from './auth/pages.ts'
@@ -59,6 +59,11 @@ export type WicaPorts = {
   readonly orgs: OrgStore
   /** Decides every action of Wica, on the roles `orgs` stores. */
   readonly authorization: Authorization
+  /**
+   * The identities the configuration names as the instance's first admins, which `authorization`
+   * also knows; when there are none, the first person to sign up becomes an admin (ADR 0036).
+   */
+  readonly firstAdmins?: readonly Identity[]
   readonly quotas: QuotaStore
   readonly consent: ConsentStore
   readonly secrets: SecretStore
@@ -168,6 +173,7 @@ export function createWica({
   const { routes, authenticator } = authentication({
     stores: ports.auth,
     orgs: ports.orgs,
+    ...(ports.firstAdmins ? { firstAdmins: ports.firstAdmins } : {}),
     now,
     ...auth,
   })
@@ -213,6 +219,7 @@ export function createWica({
       now,
       people: ports.auth.people,
       sessions: ports.auth.sessions,
+      signUp: ports.auth.signUp,
       ...(passwords ? { passwords } : {}),
     }),
   )

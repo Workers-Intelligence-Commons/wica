@@ -5,6 +5,7 @@ import { type Collection, createCollection } from '@tanstack/db'
 import {
   type AccountView,
   type AdminAccountView,
+  type SignUpView,
   type AgentPatchBody,
   type ApiKeyView,
   type ConsentAnswerView,
@@ -812,6 +813,13 @@ export function createWicaClient(options: WicaClientOptions) {
      */
     setAccountPassword: (personId: string, password: string) =>
       call('POST', apiPaths.accountPassword(personId), { password }, none),
+    /** Who may create an account on the instance, and the invited addresses (ADR 0036). */
+    signUp: () => call<SignUpView>('GET', apiPaths.signUp()),
+    setSignUpMode: (mode: SignUpView['mode']) => call('PUT', apiPaths.signUp(), { mode }, none),
+    /** Lets the address create an account once, on an instance that creates them on invitation. */
+    invite: (email: string) => call('POST', apiPaths.invitations(), { email }, none),
+    withdrawInvitation: (email: string) =>
+      call('DELETE', apiPaths.invitation(email), undefined, none),
 
     /** Reads a stream from a position over HTTP, for a client that follows no socket. */
     read: (name: string, after: number | null) =>

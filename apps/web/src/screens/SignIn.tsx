@@ -17,7 +17,7 @@ import {
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
-import { describe } from '../failures.ts'
+import { describe, SIGN_UP_CLOSED } from '../failures.ts'
 import { Link, OutLink } from '../Link.tsx'
 import {
   Failure,
@@ -42,6 +42,8 @@ const SIGN_IN_ERRORS: Record<string, string> = {
     'This link no longer works: it was used already, or it expired. Ask for a new one.',
   TOKEN_EXPIRED: 'This link expired. Ask for a new one.',
   EXPIRED_TOKEN: 'This link expired. Ask for a new one.',
+  // A first sign-in through another site, on a Wica that creates accounts on invitation.
+  SignUpClosed: SIGN_UP_CLOSED,
   // The session ended while the person was on a page of the settings.
   SessionEnded: 'You were signed out. Sign in again to continue.',
 }

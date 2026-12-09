@@ -474,6 +474,41 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
     })
 
+    describe(`SignUpStore on ${name}`, () => {
+      test(
+        'creates accounts on invitation until an administrator chooses, then keeps the choice',
+        withStores(async ({ signUp }) => {
+          expect(await signUp.mode()).toEqual({ ok: true, value: 'invitation' })
+          expect(await signUp.setMode('open', at(0))).toEqual({ ok: true, value: undefined })
+          expect(await signUp.mode()).toEqual({ ok: true, value: 'open' })
+          await signUp.setMode('invitation', at(1))
+          expect(await signUp.mode()).toEqual({ ok: true, value: 'invitation' })
+        }),
+      )
+      test(
+        'keeps invitations by address in any case, ordered, until they are withdrawn',
+        withStores(async ({ signUp }) => {
+          await signUp.invite({ email: 'Zoe@Example.com', invitedBy: 'p1', invitedAt: at(0) })
+          await signUp.invite({ email: 'ada@example.com', invitedBy: 'p1', invitedAt: at(1) })
+          // Inviting again keeps the first invitation.
+          await signUp.invite({ email: 'ZOE@example.com', invitedBy: 'p2', invitedAt: at(2) })
+          expect(await signUp.invitations()).toEqual({
+            ok: true,
+            value: [
+              { email: 'ada@example.com', invitedBy: 'p1', invitedAt: at(1) },
+              { email: 'zoe@example.com', invitedBy: 'p1', invitedAt: at(0) },
+            ],
+          })
+          expect(await signUp.invited('zoe@EXAMPLE.com')).toEqual({ ok: true, value: true })
+          expect(await signUp.invited('bob@example.com')).toEqual({ ok: true, value: false })
+          await signUp.withdraw('ZOE@example.com')
+          await signUp.withdraw('nobody@example.com')
+          expect(await signUp.invited('zoe@example.com')).toEqual({ ok: true, value: false })
+          expect((await signUp.invitations()).ok).toBe(true)
+        }),
+      )
+    })
+
     describe(`stores on ${name}`, () => {
       test('fail with StorageUnavailable when the database is gone', async () => {
         const { stores, close } = await open()

@@ -56,6 +56,8 @@ export const API_PREFIX = '/api'
  * - `AmbiguousEmail` (409): several accounts sign in with this email address, so the person is
  *   picked by name instead;
  * - `LastIdentity` (409): the way to sign in is the person's only one, which they keep;
+ * - `SignUpClosed` (403): this Wica creates accounts on invitation, and the address is not
+ *   invited (ADR 0036);
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -98,6 +100,7 @@ export type ApiErrorTag =
   | 'UnknownPerson'
   | 'AmbiguousEmail'
   | 'LastIdentity'
+  | 'SignUpClosed'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -140,6 +143,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownPerson: 404,
   AmbiguousEmail: 409,
   LastIdentity: 409,
+  SignUpClosed: 403,
   StorageUnavailable: 503,
 }
 
@@ -600,6 +604,22 @@ export type AdminAccountView = {
   readonly signIn: readonly string[]
   /** Whether an admin may set its password, on an instance that sends no email. */
   readonly passwordReset: boolean
+}
+
+/**
+ * Who may create an account on the instance, as its admins set it (ADR 0036): `open` lets anyone
+ * who reaches it, `invitation` only the invited addresses.
+ */
+export type SignUpView = {
+  readonly mode: 'open' | 'invitation'
+  /** The addresses invited and not used yet, in lowercase, ordered. */
+  readonly invitations: readonly {
+    readonly email: string
+    /** The person who invited it. */
+    readonly invitedBy: string
+    /** ISO 8601. */
+    readonly invitedAt: string
+  }[]
 }
 
 /** A way to sign in that Wica's operator turned on (ADR 0016). */
@@ -1238,6 +1258,10 @@ export const apiPaths = {
   accountPassword: (personId: string) =>
     `${API_PREFIX}/admin/accounts/${segment(personId)}/password`,
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
+  /** Who may create an account, and the invited addresses (ADR 0036). */
+  signUp: () => `${API_PREFIX}/admin/sign-up`,
+  invitations: () => `${API_PREFIX}/admin/sign-up/invitations`,
+  invitation: (email: string) => `${API_PREFIX}/admin/sign-up/invitations/${segment(email)}`,
   /** A new guest key, which anyone may take (ADR 0016). */
   guests: () => '/auth/guests',
   /** What a guest chat on another site needs to know (ADR 0029). */

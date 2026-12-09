@@ -2,7 +2,7 @@ import { count } from 'drizzle-orm'
 import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 import { people } from '../../src/auth/adapters/sqlite/schema.ts'
 import type { Browser, WicaRoutes } from '../../src/auth/conformance.ts'
-import type { AuthStores, SignInMethod } from '../../src/auth/port.ts'
+import type { AuthStores, Identity, SignInMethod, SignUpMode } from '../../src/auth/port.ts'
 import { type AuthMode, authentication } from '../../src/auth/routes.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
 import { sqliteOrgStore } from '../../src/orgs/adapters/sqlite/store.ts'
@@ -71,16 +71,27 @@ export type TestWica = {
   readonly fetch: Site
 }
 
-/** A server with only its authentication routes, on a fresh in-memory SQLite database. */
+/**
+ * A server with only its authentication routes, on a fresh in-memory SQLite database. Anyone
+ * creates an account on it unless `signUp` says otherwise (ADR 0036).
+ */
 export async function testWica(
   mode: AuthMode | readonly SignInMethod[],
   now: () => Date = () => new Date(),
+  signUp: { mode?: SignUpMode; firstAdmins?: readonly Identity[] } = {},
 ): Promise<TestWica> {
   const { db } = await databases.sqlite()
   const stores = sqliteAuthStores(db)
+  await stores.signUp.setMode(signUp.mode ?? 'open', now())
   const resolved: AuthMode = 'kind' in mode ? mode : { kind: 'sign-in', methods: mode }
   const orgs = sqliteOrgStore(db)
-  const { routes } = authentication({ stores, orgs, mode: resolved, now })
+  const { routes } = authentication({
+    stores,
+    orgs,
+    mode: resolved,
+    now,
+    ...(signUp.firstAdmins ? { firstAdmins: signUp.firstAdmins } : {}),
+  })
   const fetch: Site = (request) => routes.fetch(request)
   const methods = resolved.kind === 'sign-in' ? resolved.methods : []
   const wica: WicaRoutes = {
