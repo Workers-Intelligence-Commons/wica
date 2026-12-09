@@ -19,6 +19,8 @@ type WebRole =
   | 'code'
   | 'strong'
   | 'emphasis'
+  | 'deletion'
+  | 'blockquote'
   | 'label'
 
 type WebProps = {

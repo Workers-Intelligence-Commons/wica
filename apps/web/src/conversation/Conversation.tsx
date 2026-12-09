@@ -37,6 +37,7 @@ import {
 } from '../composer/MessageComposer.tsx'
 import { describe } from '../failures.ts'
 import { OutLink } from '../Link.tsx'
+import { Markdown } from '../markdown/Markdown.tsx'
 import { Aside, Empty, Failure, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { WebView } from '../ui/web.ts'
@@ -265,7 +266,7 @@ function EntryView(props: {
     case 'agent':
       return (
         <Message from="assistant" label={`from ${entry.from}`} entering={entering}>
-          <Paragraphs text={entry.text} />
+          <Markdown text={entry.text} />
         </Message>
       )
     case 'assistant':
@@ -286,7 +287,7 @@ function EntryView(props: {
             )
           }
         >
-          <Paragraphs text={entry.text} />
+          <Markdown text={entry.text} streaming={entry.streaming} />
         </Message>
       )
     case 'reasoning':
@@ -342,7 +343,7 @@ function Reasoning(props: { readonly text: string }) {
           {open ? 'Hide the reasoning' : 'Show the reasoning'}
         </Button>
       </Row>
-      {open ? <Paragraphs text={props.text} /> : null}
+      {open ? <Markdown text={props.text} /> : null}
     </Stack>
   )
 }

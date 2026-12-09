@@ -24,6 +24,12 @@ body {
   min-height: 0;
 }
 
+/* A reply in Markdown stays a column of blocks while it streams: the design system sets the piece
+   before the cursor inline, for a reply of plain text. The cursor then sits under the reply. */
+.wic-message-body > .wica-markdown.wica-markdown {
+  display: flex;
+}
+
 /* The button that removes something, in red, which the design system draws no variant of. */
 .wica-btn-danger,
 .wica-btn-danger:hover {
