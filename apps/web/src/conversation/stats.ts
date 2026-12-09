@@ -1,4 +1,4 @@
-// The line under a reply: its model, its reasoning level, its speed and its tokens, from what Wica
+// The details under a reply: its model, its reasoning level, its speed and its tokens, from what Wica
 // measured of the model call and the usage the provider reported. Nothing is estimated: a part
 // that was not measured is left out.
 
@@ -38,22 +38,37 @@ export function tokensPerSecond(call: Call): number | null {
   return writing > 0 ? (call.usage.output * 1000) / writing : null
 }
 
-/** The parts of the line, in reading order. */
-export function callDetails(call: Call, models: ModelsView | null): string[] {
+/** One detail of a reply: what it is, and its value. */
+export type Detail = { readonly label: string; readonly value: string }
+
+/**
+ * The details of a reply, in reading order. The provider counts text in units of a few letters,
+ * which the details call units, read and written.
+ */
+export function callDetails(call: Call, models: ModelsView | null): Detail[] {
   const { meta, usage } = call
-  const parts = [modelName(models, meta.model)]
-  if (call.reasoning !== undefined) parts.push(`${call.reasoning} reasoning`)
-  if (meta.firstTextMs !== undefined) parts.push(`${seconds(meta.firstTextMs)} to first words`)
+  const parts: Detail[] = [{ label: 'Model', value: modelName(models, meta.model) }]
+  if (call.reasoning !== undefined) parts.push({ label: 'Reasoning', value: call.reasoning })
+  if (meta.firstTextMs !== undefined)
+    parts.push({ label: 'First words after', value: seconds(meta.firstTextMs) })
+  parts.push({ label: 'Whole reply in', value: seconds(meta.durationMs) })
   const speed = tokensPerSecond(call)
-  if (speed !== null) parts.push(`${count.format(Math.round(speed))} out a second`)
-  parts.push(`${seconds(meta.durationMs)} in all`)
-  if (usage !== undefined) {
+  if (speed !== null)
+    parts.push({ label: 'Speed', value: `${count.format(Math.round(speed))} units a second` })
+  // A provider that counted nothing, as the Test provider, gives no amounts to show.
+  const counted =
+    usage !== undefined && usage.input + usage.cacheRead + usage.cacheWrite + usage.output > 0
+  if (usage !== undefined && counted) {
     const input = usage.input + usage.cacheRead + usage.cacheWrite
     parts.push(
-      usage.cacheRead > 0
-        ? `${count.format(input)} in, ${count.format(usage.cacheRead)} cached`
-        : `${count.format(input)} in`,
-      `${count.format(usage.output)} out`,
+      {
+        label: 'Read',
+        value:
+          usage.cacheRead > 0
+            ? `${count.format(input)} units, ${count.format(usage.cacheRead)} reused`
+            : `${count.format(input)} units`,
+      },
+      { label: 'Wrote', value: `${count.format(usage.output)} units` },
     )
   }
   return parts

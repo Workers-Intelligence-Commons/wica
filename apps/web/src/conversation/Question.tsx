@@ -14,7 +14,6 @@ import {
 import { useState } from 'react'
 import { OutLink } from '../Link.tsx'
 import { Choice, OptionButton, P, Stack } from '../ui/kit.tsx'
-import { IconButton } from '../ui/IconButton.tsx'
 import { space } from '../ui/theme.ts'
 import { inputLines, toolAsk } from './tool-label.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -52,8 +51,9 @@ export function Approval(props: {
   const [busy, run] = useBusy()
   const [refusing, setRefusing] = useState(false)
   const [reason, setReason] = useState('')
-  // What the call would send is useful only sometimes: it unfolds on request.
+  // What the call would send decides the answer, so its beginning shows; the rest unfolds.
   const [showing, setShowing] = useState(false)
+  const sent = sentShown(inputLines(props.input), showing)
   return (
     <Sheet
       from={props.from ?? 'May it go on?'}
@@ -88,13 +88,14 @@ export function Approval(props: {
         )
       }
     >
-      <IconButton
-        icon={showing ? 'eye-slash' : 'eye'}
-        label={showing ? 'Hide what it would send' : 'Show what it would send'}
-        expanded={showing}
-        onPress={() => setShowing(!showing)}
-      />
-      {showing ? <Sent input={props.input} /> : null}
+      <Sent lines={sent.lines} />
+      {sent.cut || showing ? (
+        <WebView style={classes('wica-sent-more')}>
+          <Button variant="quiet" onClick={() => setShowing(!showing)}>
+            {showing ? 'Show less' : 'Show all of it'}
+          </Button>
+        </WebView>
+      ) : null}
       {refusing ? (
         <TextArea
           label="Why, for the Wicamarade"
@@ -106,17 +107,51 @@ export function Approval(props: {
   )
 }
 
-/** What a call would send, one named line per field, set apart from the buttons under it. */
-function Sent(props: { readonly input: unknown }) {
-  const lines = inputLines(props.input)
+/** How much of what a call would send a permission shows before the person asks for all of it. */
+const SENT_SHOWN = 160
+
+type SentLine = { readonly name: string | null; readonly value: string }
+
+/**
+ * What a permission shows of what the call would send: all of it when `all`, else its first
+ * `SENT_SHOWN` characters, with `cut` when something was left out. A call that sends one thing
+ * shows it without its field's name, which is the tool's own word, not the person's.
+ */
+export function sentShown(
+  lines: readonly { readonly name: string; readonly value: string }[],
+  all: boolean,
+): { readonly lines: readonly SentLine[]; readonly cut: boolean } {
+  const named: SentLine[] =
+    lines.length === 1 ? [{ name: null, value: lines[0]?.value ?? '' }] : [...lines]
+  if (all) return { lines: named, cut: false }
+  const shown: SentLine[] = []
+  let left = SENT_SHOWN
+  for (const line of named) {
+    if (left <= 0) return { lines: shown, cut: true }
+    if (line.value.length <= left) {
+      shown.push(line)
+      left -= line.value.length
+    } else {
+      shown.push({ ...line, value: `${line.value.slice(0, left).trimEnd()}…` })
+      return { lines: shown, cut: true }
+    }
+  }
+  return { lines: shown, cut: false }
+}
+
+/** What a call would send, one line per field, set apart from the buttons under it. */
+function Sent(props: { readonly lines: readonly SentLine[] }) {
+  const { lines } = props
   return (
     <WebView role="list" aria-label="What it would send" style={classes('wica-sent')}>
       {lines.length === 0 ? (
         <WebText style={classes('wica-sent-value')}>Nothing: it sends no details.</WebText>
       ) : (
         lines.map((line) => (
-          <WebView key={line.name} role="listitem" style={classes('wica-sent-line')}>
-            <WebText style={classes('wica-sent-name')}>{line.name}</WebText>
+          <WebView key={line.name ?? ''} role="listitem" style={classes('wica-sent-line')}>
+            {line.name === null ? null : (
+              <WebText style={classes('wica-sent-name')}>{line.name}</WebText>
+            )}
             <WebText style={classes('wica-sent-value')}>{line.value}</WebText>
           </WebView>
         ))

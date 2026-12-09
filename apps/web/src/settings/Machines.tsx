@@ -176,7 +176,7 @@ function Sharing(props: {
       value: `organization:${o.id}`,
       label: `Agents of the members of ${o.name}`,
     })),
-    { value: 'instance', label: 'Every agent on this Wica' },
+    { value: 'instance', label: 'Every Wicamarade on this Wica' },
   ]
   const save = async () => {
     const visibility: VisibilityView = chosen.startsWith('organization:')

@@ -15,14 +15,14 @@ const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
-const { waitingOf, doorsOf } = await import('../src/rooms/Hall.tsx')
+const { waitingOf, doorsOf, alsoWaiting, doorWords } = await import('../src/rooms/Hall.tsx')
 const { EntryView, LiveLine } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
 const { Text } = await import('react-native')
 const { NewAgent } = await import('../src/screens/NewAgent.tsx')
 const { Editor } = await import('../src/settings/Notifications.tsx')
-const { trashedKind } = await import('../src/screens/Trash.tsx')
+const { trashedKind, trashedLine } = await import('../src/screens/Trash.tsx')
 const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
 
 const html = renderToStaticMarkup
@@ -242,6 +242,24 @@ describe('the hall', () => {
       ['request', 'papers'],
     ])
   })
+
+  test('lists as also waiting the requests and failures, never a reply not read yet', () => {
+    const [, ...rest] = waitingOf(
+      [agent('garden'), agent('papers'), agent('letters')],
+      new Map([
+        ['garden', state(0, 2)],
+        ['papers', state(1, 0)],
+        ['letters', state(1, 1)],
+      ]),
+    )
+    expect(alsoWaiting(rest).map((w) => [w.kind, w.agent.id])).toEqual([['request', 'letters']])
+  })
+
+  test("says on a door what its Wicamarade does in the sidebar's words", () => {
+    expect(doorWords('idle', 0)).toBe('Resting')
+    expect(doorWords('idle', 2)).toBe('Answered')
+    expect(doorWords('waiting', 0)).toBe('Waits for you')
+  })
 })
 
 const named = (id: string) => ({ id, name: id }) as unknown as AgentRow
@@ -335,5 +353,38 @@ describe('a row of the trash', () => {
     expect(trashedKind({ agent: 'agent' })).toBe('Wicamarade')
     expect(trashedKind({ agent: 'sub-agent' })).toBe('Wichild')
     expect(trashedKind({ agent: null })).toBe('quick question')
+  })
+
+  test('says what it holds and when Wica erases it in one piece', () => {
+    expect(trashedLine({ agent: 'agent', deletedAt: '2026-12-09T12:00:00.000Z' }, false)).toBe(
+      'Wicamarade · erased on 8 January 2027',
+    )
+    expect(trashedLine({ agent: null, deletedAt: null }, true)).toBe(
+      'quick question, given to the commons',
+    )
+  })
+})
+
+describe('a permission', () => {
+  test('shows what the call would send without the tool’s field name, cut after a few lines', async () => {
+    const { sentShown } = await import('../src/conversation/Question.tsx')
+    expect(sentShown([{ name: 'Text', value: 'Buy seeds' }], false)).toEqual({
+      lines: [{ name: null, value: 'Buy seeds' }],
+      cut: false,
+    })
+    const long = sentShown([{ name: 'Text', value: 'a'.repeat(400) }], false)
+    expect(long.cut).toBe(true)
+    expect(long.lines[0]?.value.length).toBeLessThan(200)
+    expect(
+      sentShown([{ name: 'Text', value: 'a'.repeat(400) }], true).lines[0]?.value,
+    ).toHaveLength(400)
+    const two = sentShown(
+      [
+        { name: 'Title', value: 'Seeds' },
+        { name: 'Body', value: 'Tomatoes' },
+      ],
+      false,
+    )
+    expect(two.lines.map((l) => l.name)).toEqual(['Title', 'Body'])
   })
 })

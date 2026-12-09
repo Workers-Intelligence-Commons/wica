@@ -49,7 +49,7 @@ import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { failureWords } from './failure-words.ts'
 import { AskUser, Approval, type ServerAnswers, ServerQuestionSheet } from './Question.tsx'
-import { callDetails, replyCalls } from './stats.ts'
+import { callDetails, type Detail, replyCalls } from './stats.ts'
 import { type Footer, groupTip, runningReasoning, shownEntries } from './turns.ts'
 import { conversationView, type Entry } from './view.ts'
 
@@ -143,7 +143,7 @@ export function Conversation(props: {
 
   const details = (entry: Entry) => {
     const call = calls.get(entry.key)
-    return call ? callDetails(call, models).join(' · ') : undefined
+    return call ? callDetails(call, models) : undefined
   }
 
   const actionsOf = (entry: Entry): ReactNode =>
@@ -174,7 +174,7 @@ export function Conversation(props: {
       )}
       <MessageList label="Conversation">
         {view.entries.length === 0 ? (
-          <HouseCrab>{emptyCard(props.crab === null ? null : props.replier)}</HouseCrab>
+          <HouseCrab size={340}>{emptyCard(props.crab === null ? null : props.replier)}</HouseCrab>
         ) : null}
         {shown.map((item) =>
           item.kind === 'footer' ? (
@@ -419,18 +419,35 @@ function ReplyFooter(props: {
   readonly footer: Footer | null
   readonly replier: string
   readonly actions: ReactNode
-  readonly details: string | undefined
+  /** The reply's details, or the provider's own words under a failure. */
+  readonly details: readonly Detail[] | string | undefined
   /** The words of the icon that unfolds the details. */
   readonly detailsLabel?: string
 }) {
   const { footer } = props
   const [open, setOpen] = useState<'reasoning' | 'details' | string | null>(null)
   const toggle = (what: string) => setOpen(open === what ? null : what)
+  // Escape folds what the footer opened, as it closes every other sheet.
+  useEffect(() => {
+    if (open === null || typeof document === 'undefined') return
+    const fold = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(null)
+    }
+    document.addEventListener('keydown', fold)
+    return () => document.removeEventListener('keydown', fold)
+  }, [open])
+  // What opens under the reply comes into sight, even at the bottom of the conversation.
+  const box = useRef<unknown>(null)
+  useEffect(() => {
+    if (open === null) return
+    const element = box.current as HTMLElement | null
+    element?.scrollIntoView?.({ block: 'nearest' })
+  }, [open])
   const tools = footer?.tools ?? []
   const reasoning = footer?.reasoning ?? []
   const shownTool = tools.find((t) => t.key === open)
   return (
-    <WebView style={classes('wica-footer')}>
+    <WebView ref={box as never} style={classes('wica-footer')}>
       <WebView style={classes('wica-footer-icons')}>
         {tools.map((group) => (
           <IconButton
@@ -476,8 +493,17 @@ function ReplyFooter(props: {
           ))}
         </WebView>
       ) : null}
-      {open === 'details' && props.details ? (
+      {open === 'details' && typeof props.details === 'string' ? (
         <WebText style={classes('wica-details')}>{props.details}</WebText>
+      ) : open === 'details' && Array.isArray(props.details) ? (
+        <WebView role="list" aria-label="Details of this reply" style={classes('wica-facts')}>
+          {(props.details as readonly Detail[]).map((detail) => (
+            <WebView key={detail.label} role="listitem" style={classes('wica-fact')}>
+              <WebText style={classes('wica-fact-label')}>{detail.label}</WebText>
+              <WebText style={classes('wica-fact-value')}>{detail.value}</WebText>
+            </WebView>
+          ))}
+        </WebView>
       ) : null}
     </WebView>
   )

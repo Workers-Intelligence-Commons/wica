@@ -149,7 +149,8 @@ export function Room(props: {
                 to={{ page: 'home' }}
               />
             )}
-            {phone && elsewhere > 0 && !props.back ? (
+            {/* Only a conversation's room hides the top bar on a phone, whose Home counts too. */}
+            {phone && elsewhere > 0 && !props.back && props.roomId !== undefined ? (
               <WebText style={classes('wica-count')} aria-hidden>
                 {elsewhere}
               </WebText>

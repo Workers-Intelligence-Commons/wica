@@ -46,9 +46,9 @@ export function giftWords(
 ): string {
   switch (change) {
     case 'given':
-      return `${wicamarade} gets ${tool} at your next message, which rereads the whole conversation once.`
+      return `${wicamarade} gets ${tool} from your next message, which costs a little more once.`
     case 'taken':
-      return `${wicamarade} stops using ${tool} at your next message, which rereads the whole conversation once.`
+      return `${wicamarade} stops using ${tool} from your next message, which costs a little more once.`
     case 'had':
       return `${wicamarade} already uses ${tool}.`
     case 'lacked':

@@ -55,10 +55,11 @@ describe('the list of tools', () => {
 })
 
 describe('the toast', () => {
-  test('says the tool arrives at the next message, which rereads the conversation once', () => {
+  test('says the tool arrives at the next message, which costs more once, not how Wica works', () => {
     const given = giftWords('given', 'Papers', 'notion')
-    expect(given).toContain('Papers gets notion at your next message')
-    expect(given).toContain('rereads the whole conversation once')
+    expect(given).toContain('Papers gets notion from your next message')
+    expect(given).toContain('costs a little more once')
+    expect(given).not.toContain('conversation')
     expect(giftWords('taken', 'Papers', 'notion')).toContain('Papers stops using notion')
   })
 

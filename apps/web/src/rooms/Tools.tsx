@@ -255,18 +255,15 @@ export function HallTray(props: { readonly receivers: readonly Receiver[] }) {
                     <WebText style={classes('wica-tray-hint')}>No Wicamarade here yet.</WebText>
                   ) : null}
                   {props.receivers.map((receiver) => (
-                    <Pressable
+                    <GiftChoice
                       key={receiver.id}
-                      role="button"
-                      onPress={() => {
+                      receiver={receiver}
+                      tool={tool}
+                      onChoose={(take) => {
                         close()
-                        void give(receiver, tool)
+                        void give(receiver, tool, take)
                       }}
-                      style={classes('wica-menu-item wica-menu-crab wic-focus')}
-                    >
-                      <Crab seed={receiver.id} size={24} />
-                      <WebText>{receiver.name}</WebText>
-                    </Pressable>
+                    />
                   ))}
                 </WebView>
               )}
@@ -275,6 +272,33 @@ export function HallTray(props: { readonly receivers: readonly Receiver[] }) {
         ))
       }
     </Tray>
+  )
+}
+
+/**
+ * A Wicamarade in the hall's choice for a tool: checked when it already uses the tool, which a
+ * press then takes back, as a press in its room does.
+ */
+function GiftChoice(props: {
+  readonly receiver: Receiver
+  readonly tool: ConnectorView
+  readonly onChoose: (take: boolean) => void
+}) {
+  const { receiver, tool } = props
+  const agent = useResource((client) => client.agent(receiver.id), receiver.id)
+  const has = agent.state === 'ready' && agent.value.connectors.includes(tool.id)
+  return (
+    <Pressable
+      role="button"
+      aria-pressed={has}
+      aria-label={has ? `${receiver.name} uses ${tool.name}: take it back` : receiver.name}
+      onPress={() => props.onChoose(has)}
+      style={classes('wica-menu-item wica-menu-crab wic-focus')}
+    >
+      <Crab seed={receiver.id} size={24} />
+      <WebText style={classes('wica-menu-grow')}>{receiver.name}</WebText>
+      {has ? <Icon name="check" size={16} /> : null}
+    </Pressable>
   )
 }
 

@@ -54,6 +54,24 @@ export const LEVEL_NAMES: Record<ReasoningLevel, string> = {
   max: 'Maximum reasoning',
 }
 
+/** A level as a chip under the heading "Reasoning" names it, without repeating the heading. */
+export const LEVEL_CHIPS: Record<ReasoningLevel, string> = {
+  off: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Maximum',
+}
+
+/**
+ * A model's name under its provider's heading, without the provider's name when the model's
+ * name starts with it, as in "Test: replies" under "Test".
+ */
+export const nameUnder = (provider: string, name: string): string =>
+  name.startsWith(`${provider}: `) ? name.slice(provider.length + 2) : name
+
 /** The levels the model takes, weakest first; none for a model that does not reason. */
 export const levelsOf = (
   models: ModelsView | null,

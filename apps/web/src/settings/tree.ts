@@ -28,14 +28,18 @@ export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
   'tool-approvals': 'Tool approvals',
 }
 
+/**
+ * The sections of this Wica, for its administrators. Those the person also has for themselves say
+ * whose they are, so that the column never shows the same title twice under "You" and here.
+ */
 export const WICA_TITLES: Record<WicaSection, string> = {
   accounts: 'Accounts',
   organizations: 'Organizations',
-  models: 'Models',
-  connectors: 'Connectors',
-  skills: 'Skills',
+  models: 'Everyone’s models',
+  connectors: 'Everyone’s Connectors',
+  skills: 'Everyone’s skills',
   'usage-limits': 'Usage limits',
-  'tool-approvals': 'Tool approvals',
+  'tool-approvals': 'Everyone’s tool approvals',
 }
 
 export const ROLE_TITLES: Record<RoleName, string> = {

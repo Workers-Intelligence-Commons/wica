@@ -147,8 +147,9 @@ describe('Wica on a phone', () => {
       ['there', state(2, 3)],
       ['calm', state(0, 0)],
     ])
-    expect(waitingElsewhere(states, 'here')).toBe(3)
-    expect(waitingElsewhere(states, null)).toBe(4)
+    // Requests wait for the person; replies not read yet do not.
+    expect(waitingElsewhere(states, 'here')).toBe(2)
+    expect(waitingElsewhere(states, null)).toBe(3)
   })
 })
 

@@ -434,12 +434,21 @@ const readyFor = (entry: CatalogEntryView, connectors: readonly ConnectorView[])
 const waits = (entry: CatalogEntryView, connectors: readonly ConnectorView[]) =>
   !entry.available && !readyFor(entry, connectors)
 
-/** The one paper for every service that waits for this Wica's administrator (ADR 0024). */
-export function soonText(entries: readonly Pick<CatalogEntryView, 'name'>[]): string {
+/**
+ * The one paper for every service that waits for this Wica's administrator (ADR 0024). The
+ * administrator reads where they set the services up, never a sentence about someone else.
+ */
+export function soonText(
+  entries: readonly Pick<CatalogEntryView, 'name'>[],
+  administrator = false,
+): string {
   const names = entries.map((entry) => entry.name)
   const list =
     names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-  return `${list}, once the administrator of this Wica sets ${names.length === 1 ? 'it' : 'them'} up.`
+  const them = names.length === 1 ? 'it' : 'them'
+  return administrator
+    ? `${list}: you can set ${them} up for everyone later, in Settings.`
+    : `${list}, once the administrator of this Wica sets ${them} up.`
 }
 
 /** Step 2: the services of Wica's catalog, each on its card; those that wait share one. */
@@ -508,10 +517,10 @@ function ToolChoices(props: {
         ))}
       {soon.length === 0 ? null : (
         <Paper label="Coming soon">
-          <WebView style={classes('wica-paper-act')}>
-            <Badge status="pending">Coming soon</Badge>
-          </WebView>
-          <WebText style={classes('wica-paper-text')}>{soonText(soon)}</WebText>
+          <WebText style={classes('wica-paper-name')}>Coming soon</WebText>
+          <WebText style={classes('wica-paper-text')}>
+            {soonText(soon, props.account.administrator)}
+          </WebText>
         </Paper>
       )}
       {changes.failure === null || trying !== null ? null : <Failure>{changes.failure}</Failure>}

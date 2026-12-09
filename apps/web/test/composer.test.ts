@@ -84,13 +84,13 @@ describe('the line under a reply', () => {
     const calls = replyCalls([asked, first, call, result, tools])
     expect([...calls.keys()]).toEqual([first.id])
     expect(callDetails(calls.get(first.id)!, models)).toEqual([
-      'Name of anthropic/claude',
-      'high reasoning',
-      '500 ms to first words',
-      '100 out a second',
-      '3.5 s in all',
-      '2,000 in, 800 cached',
-      '300 out',
+      { label: 'Model', value: 'Name of anthropic/claude' },
+      { label: 'Reasoning', value: 'high' },
+      { label: 'First words after', value: '500 ms' },
+      { label: 'Whole reply in', value: '3.5 s' },
+      { label: 'Speed', value: '100 units a second' },
+      { label: 'Read', value: '2,000 units, 800 reused' },
+      { label: 'Wrote', value: '300 units' },
     ])
   })
 
@@ -101,9 +101,18 @@ describe('the line under a reply', () => {
       meta: { [MODEL_CALL_META]: { model: null, durationMs: 0 } },
     })
     expect(callDetails(replyCalls([text]).get(text.id)!, models)).toEqual([
-      'Name of test/replies',
-      '0 ms in all',
+      { label: 'Model', value: 'Name of test/replies' },
+      { label: 'Whole reply in', value: '0 ms' },
     ])
+    const nothing = item({
+      kind: 'text',
+      text: 'Hi.',
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      meta: { [MODEL_CALL_META]: { model: null, durationMs: 5 } },
+    })
+    expect(callDetails(replyCalls([nothing]).get(nothing.id)!, models).map((d) => d.label)).toEqual(
+      ['Model', 'Whole reply in'],
+    )
   })
 })
 
@@ -113,5 +122,14 @@ describe("the composer's model icon", () => {
     expect(css).toMatch(
       /#root \.wic-composer-box \.wica-tip-up > \.wica-tip \{\s*left: 0;\s*transform: none;/u,
     )
+  })
+})
+
+describe("the composer's list of models", () => {
+  test('names a model under its provider without repeating the provider', async () => {
+    const { nameUnder, LEVEL_CHIPS } = await import('../src/composer/choice.ts')
+    expect(nameUnder('Test', 'Test: replies')).toBe('replies')
+    expect(nameUnder('Anthropic', 'Claude Opus')).toBe('Claude Opus')
+    expect(Object.values(LEVEL_CHIPS).some((chip) => /reasoning/iu.test(chip))).toBe(false)
   })
 })

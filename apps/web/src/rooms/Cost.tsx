@@ -4,10 +4,11 @@
 
 import type { OwnSpendingView } from '@workers-intelligence-commons/wica-client'
 import { useResource } from '@workers-intelligence-commons/wica-react'
+import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Popover, type PopoverSide } from '../ui/Popover.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { amount, costSentence, type MonthCost, monthOf, share } from './cost.ts'
+import { amount, costNote, costSentence, type MonthCost, monthOf, share } from './cost.ts'
 import { explains } from '../explain/explanations.ts'
 
 /**
@@ -22,9 +23,10 @@ export function useMonthCost(organizationId: string | null): MonthCost | null {
   return spending.state === 'ready' ? spending.value : null
 }
 
-/** A bar of how full the month is, in ink, or empty without a limit. */
+/** A bar of how full the month is against its limit; nothing without a limit, which it lacks. */
 function Bar(props: { readonly cost: MonthCost; readonly vertical?: boolean }) {
   const full = share(props.cost)
+  if (full === null) return null
   const length = `${Math.round((full ?? 0) * 100)}%`
   return (
     <WebView style={classes(props.vertical ? 'wica-meter wica-meter-v' : 'wica-meter')} aria-hidden>
@@ -53,11 +55,7 @@ function Details(props: { readonly cost: MonthCost }) {
         )}
       </WebText>
       <Bar cost={cost} />
-      <WebText style={classes('wica-cost-note')}>
-        {cost.limit === null
-          ? 'Spent on models this month. No limit is set.'
-          : 'Spent on models this month, against your limit.'}
-      </WebText>
+      <WebText style={classes('wica-cost-note')}>{costNote(cost)}</WebText>
     </WebView>
   )
 }
@@ -87,7 +85,11 @@ export function CostMeter(props: {
         >
           {props.look === 'rail' ? (
             <>
-              <Bar cost={cost} vertical />
+              {share(cost) === null ? (
+                <Icon name="coins" size={20} />
+              ) : (
+                <Bar cost={cost} vertical />
+              )}
               <WebText style={classes('wica-cost-short')}>{amount(Math.round(cost.spent))}</WebText>
             </>
           ) : (

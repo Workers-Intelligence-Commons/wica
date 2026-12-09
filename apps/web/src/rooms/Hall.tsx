@@ -86,6 +86,9 @@ export function waitingOf(
   return [...failures, ...requests, ...results]
 }
 
+/** What the hall lists under its focal point as waiting too: requests and failures, not replies. */
+export const alsoWaiting = (rest: readonly Waiting[]) => rest.filter((w) => w.kind !== 'result')
+
 /** The doors of the row: the Wicamarade already in front, as the focal door, is not there twice. */
 export const doorsOf = (agents: readonly AgentRow[], focal: Waiting | undefined) =>
   agents.filter((a) => a.id !== focal?.agent.id)
@@ -97,7 +100,7 @@ const excerpt = (text: string) =>
 function ToolsButton(props: { readonly open: boolean; readonly onPress: () => void }) {
   return (
     <IconButton
-      icon="plug"
+      icon={props.open ? 'x' : 'plug'}
       word={props.open ? 'Close' : 'Give a tool'}
       explain="give-tool"
       tip="left"
@@ -123,7 +126,10 @@ export function Hall(props: {
   const all = [...agents, ...[...children.values()].flat()]
   // What waits comes from every organization: it needs the person wherever it is.
   const waiting = waitingOf(all, states)
-  const [focal, ...others] = waiting
+  const [focal, ...rest] = waiting
+  // A reply not read yet leads the hall when nothing else does, but it does not wait for the
+  // person: its door counts it.
+  const others = alsoWaiting(rest)
   const here = agents.filter((a) => inOrganization(a, props.organizationId))
   const questions = conversations
     .filter((c) => inOrganization(c, props.organizationId))
@@ -265,9 +271,8 @@ function Door(props: {
 }) {
   const { agent, state } = props
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
-  const doing =
-    state?.doing ?? (presence === 'idle' ? 'resting' : PRESENCE_WORDS[presence].toLocaleLowerCase())
   const unread = state?.unread ?? 0
+  const doing = state?.doing ?? doorWords(presence, unread)
   const to: Route = { page: 'agent', agentId: agent.id }
   return (
     <WebView role="listitem" style={classes(props.twin ? 'wica-door-twin' : '')}>
@@ -309,6 +314,12 @@ function Door(props: {
       </WebText>
     </WebView>
   )
+}
+
+/** What a door says its Wicamarade does, in the words of the sidebar's rows. */
+export function doorWords(presence: RoomState['presence'], unread: number): string {
+  if (presence !== 'idle') return PRESENCE_WORDS[presence]
+  return unread > 0 ? 'Answered' : 'Resting'
 }
 
 /** The request of a Wicamarade, answered where it shows. */
@@ -375,10 +386,10 @@ function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomSt
         </WebView>
         <WebText style={classes('wica-door-doing')} aria-hidden>
           {waiting.kind === 'failure'
-            ? 'stopped'
+            ? PRESENCE_WORDS.stopped
             : waiting.kind === 'request'
-              ? 'waits for you'
-              : 'answered'}
+              ? PRESENCE_WORDS.waiting
+              : doorWords('idle', 1)}
         </WebText>
       </Link>
       <WebView style={classes('wica-focal')}>
@@ -475,11 +486,17 @@ function OtherWaiting(props: { readonly waiting: Waiting }) {
   return (
     <WebView style={classes('wica-other')}>
       <WebView style={classes('wica-other-line')}>
-        <Crab seed={waiting.agent.id} size={28} />
-        <Link to={{ page: 'agent', agentId: waiting.agent.id }}>{line}</Link>
+        <Link
+          to={{ page: 'agent', agentId: waiting.agent.id }}
+          classNames="wica-other-link wic-focus"
+        >
+          <Crab seed={waiting.agent.id} size={28} />
+          <WebText>{line}</WebText>
+        </Link>
         {waiting.kind === 'request' ? (
           <IconButton
             icon={open ? 'caret-down' : 'caret-right'}
+            word={open ? 'Fold' : 'Answer here'}
             label={open ? 'Fold it' : 'Answer here'}
             expanded={open}
             onPress={() => setOpen(!open)}

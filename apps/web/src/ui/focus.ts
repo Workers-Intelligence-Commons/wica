@@ -14,3 +14,19 @@ export function useFocusWhenOpen(open: boolean) {
   }, [open])
   return field
 }
+
+/**
+ * The ref of the box of a dialog that asks for words: its first field takes the focus each time
+ * `open` turns true, as `useFocusWhenOpen` does for a field the dialog names itself.
+ */
+export function useFocusFirstField(open = true) {
+  const box = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const frame = requestAnimationFrame(() =>
+      box.current?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea')?.focus(),
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [open])
+  return box
+}

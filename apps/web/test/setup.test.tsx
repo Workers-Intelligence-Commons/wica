@@ -254,6 +254,10 @@ describe('the choices of setup', () => {
     ).toBe(
       'Google Drive, Gmail and Google Calendar, once the administrator of this Wica sets them up.',
     )
+    // The administrator is told where to set them up, not to wait for someone else.
+    expect(soonText([{ name: 'Gmail' }, { name: 'Google Calendar' }], true)).toBe(
+      'Gmail and Google Calendar: you can set them up for everyone later, in Settings.',
+    )
   })
 })
 

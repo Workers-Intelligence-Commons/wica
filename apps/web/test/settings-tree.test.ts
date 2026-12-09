@@ -100,16 +100,22 @@ test('an administrator sees This Wica, and manages every organization as an owne
       'For everyone',
       'Accounts',
       'Organizations',
-      'Models',
-      'Connectors',
-      'Skills',
+      'Everyone’s models',
+      'Everyone’s Connectors',
+      'Everyone’s skills',
       'Usage limits',
-      'Tool approvals',
+      'Everyone’s tool approvals',
     ],
   ])
   expect(sees(admin, { group: 'organization', organizationId: 'acme', section: 'models' })).toBe(
     true,
   )
+})
+
+test('the column never shows one title twice in two groups of a person', () => {
+  const admin = context({ account: { ...account(), administrator: true } })
+  const titles = settingsTree(admin).flatMap((group) => group.sections.map((s) => s.title))
+  expect(new Set(titles).size).toBe(titles.length)
 })
 
 test('a person sees no section their role does not give', () => {

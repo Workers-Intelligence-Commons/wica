@@ -14,6 +14,7 @@ import { WicaMark } from '../ui/kit.tsx'
 import type { Layout } from '../ui/layout.ts'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebView } from '../ui/web.ts'
+import { hushTips } from '../ui/tips.ts'
 
 /** The pages that are rooms: they hold their own toast slot, in their wall. */
 export const isRoom = (route: Route) =>
@@ -50,6 +51,7 @@ export function Shell(props: {
   const at = pathOf(props.route)
   // Following a link of the list closes it.
   useEffect(() => setOpen(false), [at])
+  useEffect(() => (typeof document === 'undefined' ? undefined : hushTips(document)), [])
   const phone = layout === 'phone'
   const listed = props.sidebar !== null && props.sidebar !== undefined
   const full = fullScreen(props.route, layout)

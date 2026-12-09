@@ -129,7 +129,7 @@ describe('giving a tool to a Wicamarade', () => {
     )
     await page.mouse.up()
     await expect(toast(page).textContent()).resolves.toContain(
-      'Papers gets notion at your next message',
+      'Papers gets notion from your next message',
     )
     expect(await toolsOf(page, ids.Papers!)).toEqual([ids.notion!])
     expect(await page.locator('.wica-ghost').count()).toBe(0)
@@ -172,6 +172,12 @@ describe('giving a tool to a Wicamarade', () => {
       .click()
     await expect(toast(page).textContent()).resolves.toContain('Garden gets notion')
     expect(await toolsOf(page, ids.Garden!)).toEqual([ids.notion!])
+    // Opened again, the choice shows that Garden uses it, and a press takes it back.
+    await page.getByRole('button', { name: /^notion:/ }).click()
+    const has = page
+      .getByRole('dialog', { name: 'Give notion to' })
+      .getByRole('button', { name: 'Garden uses notion: take it back' })
+    await expect(has.getAttribute('aria-pressed')).resolves.toBe('true')
     await context.close()
   })
 
@@ -359,6 +365,59 @@ describe('a dialog that asks for words', () => {
   })
 })
 
+describe('a window that asks for a key', () => {
+  test('takes the key the person pastes as it opens', async () => {
+    const { context, page } = await open(1280)
+    await page.goto(`${wica.url}/settings/connectors`)
+    await page.getByRole('button', { name: 'More for notion' }).click()
+    await page.getByRole('button', { name: 'Use a key' }).click()
+    await page.waitForTimeout(200)
+    await page.keyboard.type('secret')
+    const field = page.getByRole('dialog').locator('input').first()
+    expect(await field.inputValue()).toBe('secret')
+    await context.close()
+  })
+})
+
+describe('the tooltips', () => {
+  test('show on keyboard focus, hide on Escape, and come back with the next Tab', async () => {
+    const { context, page } = await open(1280)
+    const shown = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('.wica-tip')].some(
+          (tip) => getComputedStyle(tip).display !== 'none',
+        ),
+      )
+    await page.locator('body').click({ position: { x: 700, y: 400 } })
+    // Tab goes on until it reaches a button whose words are in a tooltip.
+    for (let i = 0; i < 8 && !(await shown()); i++) await page.keyboard.press('Tab')
+    expect(await shown()).toBe(true)
+    await page.keyboard.press('Escape')
+    expect(await shown()).toBe(false)
+    await page.keyboard.press('Tab')
+    expect(await shown()).toBe(true)
+    await context.close()
+  })
+
+  test("stay on the screen under the phone's top bar", async () => {
+    const { context, page } = await open(390, 844)
+    await page.getByRole('link', { name: /^Home/ }).focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    const box = await page.evaluate(() => {
+      const tip = [...document.querySelectorAll<HTMLElement>('.wica-tip')].find(
+        (t) => getComputedStyle(t).display !== 'none',
+      )
+      const r = tip?.getBoundingClientRect()
+      return r ? { left: r.left, right: r.right } : null
+    })
+    expect(box).not.toBeNull()
+    expect(box!.left).toBeGreaterThanOrEqual(0)
+    expect(box!.right).toBeLessThanOrEqual(390)
+    await context.close()
+  })
+})
+
 describe('the hall on a tablet', () => {
   test('keeps a door into the room of a Wicamarade that waits, under its request', async () => {
     const { context, page } = await open(768, 1024)
@@ -371,6 +430,24 @@ describe('the hall on a tablet', () => {
     await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
     const door = page.locator('[role="main"] [role="link"][aria-label^="Notes"]')
     expect(await door.isVisible()).toBe(true)
+    await context.close()
+  })
+
+  test('lists what else waits as lines a finger can hit, and no reply as waiting', async () => {
+    const { context, page } = await open(1280)
+    // Two Wicamarades wait: one leads the hall, the other is listed under it.
+    for (const name of ['Letters', 'Parcels']) {
+      const made = await api(page, 'POST', '/api/agents', { name })
+      await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
+        parts: [{ type: 'text', text: 'Use the tool to note this too' }],
+      })
+    }
+    await page.goto(wica.url)
+    const line = page.locator('.wica-other-link').first()
+    await line.waitFor({ timeout: 15_000 })
+    const box = (await line.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(await page.locator('.wica-other-link', { hasText: 'answered' }).count()).toBe(0)
     await context.close()
   })
 })

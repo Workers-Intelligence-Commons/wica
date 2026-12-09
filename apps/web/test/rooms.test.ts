@@ -14,7 +14,7 @@ import {
 import { groupTip, runningReasoning, shownEntries } from '../src/conversation/turns.ts'
 import { conversationView, type Entry } from '../src/conversation/view.ts'
 import { conversationMarkdown, markdownFileName, stepsOf } from '../src/rooms/backroom.ts'
-import { costSentence, share } from '../src/rooms/cost.ts'
+import { costNote, costSentence, share } from '../src/rooms/cost.ts'
 import { presenceOf } from '../src/rooms/presence.ts'
 import { unreadOf } from '../src/rooms/unread.ts'
 import { roomStateOf, waitingCount } from '../src/rooms/watch.tsx'
@@ -193,7 +193,8 @@ describe('the presence of a Wicamarade', () => {
     expect(state.requests.map((r) => r.type)).toEqual(['question'])
     expect(state.unread).toBe(1)
     expect(state.lastReply?.text).toBe('One question')
-    expect(waitingCount(new Map([['a', state]]))).toBe(2)
+    // The question waits for the person; the reply they did not read does not.
+    expect(waitingCount(new Map([['a', state]]))).toBe(1)
   })
 
   test('waits for the person when the Wicamarade stopped on a failure, and counts it', () => {
@@ -274,6 +275,12 @@ describe('the cost of the month', () => {
     expect(costSentence(cost)).toBe('December: $18.40 of your $40.00 limit')
     expect(share(cost)).toBeCloseTo(0.46)
     expect(share({ ...cost, limit: null })).toBeNull()
+  })
+
+  test('says so when nothing was spent yet, rather than showing an empty bar', () => {
+    const empty = { since: '2026-12-01T00:00:00.000Z', spent: 0, limit: null }
+    expect(costNote(empty)).toBe('Nothing spent on models yet this month. No limit is set.')
+    expect(costNote({ ...empty, spent: 2 })).toBe('Spent on models this month. No limit is set.')
   })
 })
 

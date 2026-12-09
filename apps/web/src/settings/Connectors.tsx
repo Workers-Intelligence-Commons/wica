@@ -23,8 +23,10 @@ import {
   SecretField,
   TextInput,
 } from '@workers-intelligence-commons/components'
-import { type ReactNode, useState } from 'react'
-import { Image, StyleSheet, View } from 'react-native'
+import { useState } from 'react'
+import { Image, Pressable, StyleSheet, View } from 'react-native'
+import { IconButton } from '../ui/IconButton.tsx'
+import { Popover } from '../ui/Popover.tsx'
 import { OutLink } from '../Link.tsx'
 import {
   Aside,
@@ -32,6 +34,7 @@ import {
   Empty,
   Failure,
   Heading,
+  Ledger,
   P,
   Row,
   Spacer,
@@ -53,6 +56,7 @@ import {
   useConfirm,
 } from './frame.tsx'
 import { manages } from './tree.ts'
+import { useFocusFirstField } from '../ui/focus.ts'
 
 /** A Connector's name or an account's label, as Wica takes them. */
 const NAME = /^[a-z0-9][a-z0-9-]{0,31}$/u
@@ -188,31 +192,32 @@ export function Connectors(props: {
               manage={mine && connector.manage && canManage}
               busy={changes.busy}
               menu={
-                mine && connector.manage && canManage ? (
-                  <>
-                    {scope.kind === 'person' &&
-                    connector.owner.kind === 'person' &&
-                    props.singlePerson !== true ? (
-                      <Button
-                        variant="quiet"
-                        onClick={() => setWindow({ kind: 'share', connector })}
-                      >
-                        Who can use it
-                      </Button>
-                    ) : null}
-                    {connector.catalogId === null ? (
-                      <Button
-                        variant="quiet"
-                        onClick={() => setWindow({ kind: 'address', connector })}
-                      >
-                        Change the address
-                      </Button>
-                    ) : null}
-                    <Button variant="quiet" onClick={() => removeConnector.ask(connector)}>
-                      Remove {entryOf(connector)?.name ?? connector.name}
-                    </Button>
-                  </>
-                ) : null
+                mine && connector.manage && canManage
+                  ? [
+                      ...(scope.kind === 'person' &&
+                      connector.owner.kind === 'person' &&
+                      props.singlePerson !== true
+                        ? [
+                            {
+                              label: 'Who can use it',
+                              onPress: () => setWindow({ kind: 'share', connector }),
+                            },
+                          ]
+                        : []),
+                      ...(connector.catalogId === null
+                        ? [
+                            {
+                              label: 'Change the address',
+                              onPress: () => setWindow({ kind: 'address', connector }),
+                            },
+                          ]
+                        : []),
+                      {
+                        label: `Remove ${entryOf(connector)?.name ?? connector.name}`,
+                        onPress: () => removeConnector.ask(connector),
+                      },
+                    ]
+                  : []
               }
               onSignIn={(a) => void signIn(connector, a)}
               onKey={(a) => setWindow({ kind: 'key', connector, account: a })}
@@ -436,13 +441,71 @@ export function ServiceLogo(props: {
   )
 }
 
+/** One choice of a card's menu. */
+type MenuItem = { readonly label: string; readonly onPress: () => void }
+
+/** The menu behind the three dots of a card or of one of its accounts. */
+function CardMenu(props: { readonly label: string; readonly items: readonly MenuItem[] }) {
+  if (props.items.length === 0) return null
+  return (
+    <Popover
+      label={props.label}
+      side="below-end"
+      trigger={(open, toggle) => (
+        <IconButton
+          icon="dots-three"
+          tip="left"
+          label={props.label}
+          expanded={open}
+          onPress={toggle}
+        />
+      )}
+    >
+      {(close) => (
+        <WebView style={classes('wica-menu')}>
+          {props.items.map((item) => (
+            <Pressable
+              key={item.label}
+              role="button"
+              onPress={() => {
+                close()
+                item.onPress()
+              }}
+              style={classes('wica-menu-item wic-focus')}
+            >
+              <WebText>{item.label}</WebText>
+            </Pressable>
+          ))}
+        </WebView>
+      )}
+    </Popover>
+  )
+}
+
+/**
+ * What an account's badge says: whether it waits for a sign-in, or is signed in. An account of a
+ * server added by its address that needs no sign-in says nothing, since Wica has not reached it.
+ */
+export function accountStatus(
+  status: ConnectorAccountView['status'],
+  signsIn: boolean,
+): { readonly word: string; readonly ready: boolean } | null {
+  if (status !== 'ready') return { word: 'Needs sign-in', ready: false }
+  return signsIn ? { word: 'Signed in', ready: true } : null
+}
+
+/**
+ * A Connector: its service, then its accounts. The one action an account needs, a sign-in, is a
+ * button; the rest waits behind the three dots, of the card for one account, of each account for
+ * several, whose names then tell them apart.
+ */
 function ConnectorCard(props: {
   readonly connector: ConnectorView
   readonly entry: CatalogEntryView | undefined
   readonly from: string | null
   readonly manage: boolean
   readonly busy: boolean
-  readonly menu: ReactNode
+  readonly menu: readonly MenuItem[]
   readonly onSignIn: (account: ConnectorAccountView) => void
   readonly onKey: (account: ConnectorAccountView) => void
   readonly onRename: (account: ConnectorAccountView) => void
@@ -451,59 +514,64 @@ function ConnectorCard(props: {
 }) {
   const { connector, entry } = props
   const name = entry?.name ?? connector.name
+  const single = connector.accounts.length === 1
+  const accountItems = (account: ConnectorAccountView): MenuItem[] =>
+    props.manage
+      ? [
+          ...(entry === undefined
+            ? [{ label: 'Use a key', onPress: () => props.onKey(account) }]
+            : []),
+          {
+            label: single ? 'Rename the account' : 'Rename',
+            onPress: () => props.onRename(account),
+          },
+          // The last account goes with its service, which the card's menu removes.
+          ...(single
+            ? []
+            : [{ label: 'Remove this account', onPress: () => props.onRemove(account) }]),
+        ]
+      : []
+  const only = single ? connector.accounts[0] : undefined
+  const cardItems: MenuItem[] = [
+    ...(only ? accountItems(only) : []),
+    ...(props.manage ? [{ label: 'Add another account', onPress: props.onAddAccount }] : []),
+    ...props.menu,
+  ]
+  const signsIn = entry !== undefined && entry.signIn.length > 0
+  const accountLine = (account: ConnectorAccountView, menu: boolean) => {
+    const status = accountStatus(account.status, signsIn)
+    return (
+      <View key={account.id} style={styles.account}>
+        {single ? null : <WebText style={text.body}>{account.label}</WebText>}
+        {status === null ? null : (
+          <Badge status={status.ready ? 'admitted' : 'pending'}>{status.word}</Badge>
+        )}
+        <Spacer />
+        {props.manage && account.status === 'sign-in' ? (
+          <Button variant="primary" disabled={props.busy} onClick={() => props.onSignIn(account)}>
+            Sign in
+          </Button>
+        ) : null}
+        {menu ? (
+          <CardMenu label={`More for ${account.label}`} items={accountItems(account)} />
+        ) : null}
+      </View>
+    )
+  }
   return (
     <WebView role="group" aria-label={name} style={styles.card}>
       <Row gap={space[2]}>
         <ServiceLogo name={name} logo={entry?.logo} />
-        <WebText style={text.cue}>{name}</WebText>
-        {props.from ? <Aside>{props.from}</Aside> : null}
-        <Spacer />
-        {props.menu}
-      </Row>
-      {entry === undefined ? <Aside>{connector.url}</Aside> : null}
-      {connector.accounts.map((account) => (
-        <View key={account.id} style={styles.account}>
-          <WebText style={text.body}>{account.label}</WebText>
-          <Badge status={account.status === 'ready' ? 'admitted' : 'pending'}>
-            {account.status === 'ready' ? 'Ready' : 'Needs sign-in'}
-          </Badge>
-          <Spacer />
-          {props.manage ? (
-            <Row gap={space[1]}>
-              {account.status === 'sign-in' ? (
-                <Button
-                  variant="primary"
-                  disabled={props.busy}
-                  onClick={() => props.onSignIn(account)}
-                >
-                  Sign in
-                </Button>
-              ) : null}
-              {entry === undefined ? (
-                <Button variant="quiet" onClick={() => props.onKey(account)}>
-                  Use a key
-                </Button>
-              ) : null}
-              <Button variant="quiet" onClick={() => props.onRename(account)}>
-                Rename
-              </Button>
-              {/* The last account goes with its service, which the button above removes. */}
-              {connector.accounts.length > 1 ? (
-                <Button variant="quiet" onClick={() => props.onRemove(account)}>
-                  Remove this account
-                </Button>
-              ) : null}
-            </Row>
-          ) : null}
+        <View style={styles.title}>
+          <WebText style={text.cue}>{name}</WebText>
+          {props.from ? <Aside>{props.from}</Aside> : null}
         </View>
-      ))}
-      {props.manage ? (
-        <Row>
-          <Button variant="quiet" onClick={props.onAddAccount}>
-            Add another account
-          </Button>
-        </Row>
-      ) : null}
+        <Spacer />
+        {only ? accountLine(only, false) : null}
+        <CardMenu label={`More for ${name}`} items={cardItems} />
+      </Row>
+      {entry === undefined ? <Ledger style={styles.address}>{connector.url}</Ledger> : null}
+      {single ? null : connector.accounts.map((account) => accountLine(account, props.manage))}
     </WebView>
   )
 }
@@ -531,6 +599,8 @@ export function ConnectorWindow(props: {
   const client = useWicaClient()
   const { window, service } = props
   const { connector } = window
+  // The person types at once what the window asks.
+  const box = useFocusFirstField()
   const changes = useChanges(undefined, props.organization)
   const [value, setValue] = useState(
     window.kind === 'rename'
@@ -666,7 +736,7 @@ export function ConnectorWindow(props: {
     window.kind === 'account' ? 'Add and sign in' : window.kind === 'share' ? 'Save' : 'Save'
   return (
     <Dialog open onClose={props.onClose} title={title} closeLabel="Cancel">
-      <View style={styles.window}>
+      <View ref={box as never} style={styles.window}>
         {field}
         <Failure>{changes.failure}</Failure>
         <Row>
@@ -876,6 +946,13 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   initial: { ...text.cue, fontSize: 14 },
+  title: { flexShrink: 1, gap: 2 },
+  address: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: color.inkMuted,
+    overflowWrap: 'anywhere',
+  } as never,
   mark: { width: 18, height: 18 },
   window: { gap: space[4], minWidth: 280, maxWidth: 560 },
 })

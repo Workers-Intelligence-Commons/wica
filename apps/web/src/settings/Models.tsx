@@ -41,8 +41,10 @@ import {
 } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Confirm, Description, Loaded, type Scope, useChanges, useConfirm } from './frame.tsx'
+import { Confirm, Description, Fold, Loaded, type Scope, useChanges, useConfirm } from './frame.tsx'
+import { KEY_PAGES, KNOWN_PROVIDERS } from './key-pages.ts'
 import { dateText } from './tree.ts'
+import { useFocusWhenOpen } from '../ui/focus.ts'
 
 const accessOwner = (scope: Scope): ModelAccessOwner =>
   scope.kind === 'organization' ? { kind: 'organization', id: scope.id } : scope
@@ -53,9 +55,40 @@ function description(scope: Scope, singlePerson: boolean): string {
       if (singlePerson) return 'Connect the providers whose models write your replies.'
       return 'Connect the providers whose models write your replies. Yours come first, then those this Wica gives everyone.'
     case 'organization':
-      return `Access to models that ${scope.name} pays for. Agents that work for ${scope.name} use it, and so do its members when they start a conversation for ${scope.name}.`
+      return `Access to models that ${scope.name} pays for. Wicamarades that work for ${scope.name} use it, and so do its members when they start a conversation for ${scope.name}.`
     case 'instance':
       return "Access to models that everyone on this Wica can use, after their own access and their organization's."
+  }
+}
+
+/** Where a provider stands among those most people use, -1 when it is not one of them. */
+const known = (p: ProviderAccessView) => KNOWN_PROVIDERS.indexOf(p.id)
+
+/** Connected first, then the known ones in their order and Test; the others fold away. */
+const rank = (p: ProviderAccessView) =>
+  p.connection !== null && p.connection.kind !== 'always'
+    ? 0
+    : known(p) >= 0
+      ? 1 + known(p)
+      : p.connection?.kind === 'always'
+        ? 1 + KNOWN_PROVIDERS.length
+        : Number.POSITIVE_INFINITY
+
+/**
+ * The providers in the order the list shows them: those connected first, then the ones most
+ * people use, and the many others behind a fold, `rest`. A search shows every match in `first`.
+ */
+export function providerGroups(
+  providers: readonly ProviderAccessView[],
+  search: string,
+): { readonly first: ProviderAccessView[]; readonly rest: ProviderAccessView[] } {
+  const wanted = search.trim().toLowerCase()
+  const sorted = providers.toSorted((a, b) => rank(a) - rank(b))
+  if (wanted !== '')
+    return { first: sorted.filter((p) => p.name.toLowerCase().includes(wanted)), rest: [] }
+  return {
+    first: sorted.filter((p) => Number.isFinite(rank(p))),
+    rest: sorted.filter((p) => !Number.isFinite(rank(p))),
   }
 }
 
@@ -98,10 +131,27 @@ export function Models(props: {
         {...(organization ? { organization } : {})}
       >
         {({ notice, providers }) => {
-          const wanted = search.trim().toLowerCase()
-          const shown = providers
-            .filter((p) => wanted === '' || p.name.toLowerCase().includes(wanted))
-            .toSorted((a, b) => Number(b.connection !== null) - Number(a.connection !== null))
+          const { first, rest } = providerGroups(providers, search)
+          const row = (provider: ProviderAccessView) => (
+            <RowItem key={provider.id}>
+              <View style={styles.logo} aria-hidden>
+                <ProviderLogo provider={provider} />
+              </View>
+              <View style={styles.provider}>
+                <WebText style={text.cue}>{provider.name}</WebText>
+                {stateText(provider) ? <Aside>{stateText(provider)}</Aside> : null}
+              </View>
+              <Spacer />
+              <View style={styles.buttons}>
+                <ProviderButtons
+                  provider={provider}
+                  onKey={() => setKeyFor(provider)}
+                  onSignIn={() => setSignInTo(provider)}
+                  onDisconnect={() => disconnect.ask(provider)}
+                />
+              </View>
+            </RowItem>
+          )
           return (
             <>
               <TextInput
@@ -110,31 +160,15 @@ export function Models(props: {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
-              {shown.length === 0 ? (
+              {first.length === 0 ? (
                 <Empty>No provider matches “{search.trim()}”.</Empty>
               ) : (
-                <Rows>
-                  {shown.map((provider) => (
-                    <RowItem key={provider.id}>
-                      <View style={styles.logo} aria-hidden>
-                        <ProviderLogo provider={provider} />
-                      </View>
-                      <View style={styles.provider}>
-                        <WebText style={text.cue}>{provider.name}</WebText>
-                        {stateText(provider) ? <Aside>{stateText(provider)}</Aside> : null}
-                      </View>
-                      <Spacer />
-                      <View style={styles.buttons}>
-                        <ProviderButtons
-                          provider={provider}
-                          onKey={() => setKeyFor(provider)}
-                          onSignIn={() => setSignInTo(provider)}
-                          onDisconnect={() => disconnect.ask(provider)}
-                        />
-                      </View>
-                    </RowItem>
-                  ))}
-                </Rows>
+                <Rows>{first.map(row)}</Rows>
+              )}
+              {rest.length === 0 ? null : (
+                <Fold title={`${rest.length} more providers`}>
+                  <Rows>{rest.map(row)}</Rows>
+                </Fold>
               )}
               <Confirm
                 {...disconnect.props}
@@ -237,7 +271,9 @@ export function KeyWindow(props: {
   const [env, setEnv] = useState<Record<string, string>>({})
   const changes = useChanges()
   const notice = useNotice()
-  const refused = `${provider.name} could not be connected. Check the key and try again.`
+  const page = KEY_PAGES[provider.id]
+  // The person pastes the key at once: the field takes the focus from the window's Close.
+  const field = useFocusWhenOpen(true)
   const connect = async () => {
     if (changes.busy) return
     if (!key.trim()) {
@@ -256,8 +292,7 @@ export function KeyWindow(props: {
           { key: key.trim(), ...(Object.keys(values).length > 0 ? { env: values } : {}) },
           props.owner,
         ),
-      (failure) =>
-        failure._tag === 'KeyRefused' || failure._tag === 'InvalidRequest' ? refused : null,
+      (failure) => keyFailure(provider.name, failure._tag),
     )
     if (done === null) return
     if (done.warning !== undefined)
@@ -269,9 +304,19 @@ export function KeyWindow(props: {
   return (
     <Dialog open onClose={props.onClose} title={`Add an API key for ${provider.name}`}>
       <View style={styles.window}>
+        {page === undefined ? null : (
+          <OutLink href={page} newTab>
+            {`Create a key on ${provider.name}’s site`}
+          </OutLink>
+        )}
         <SecretField
+          ref={field}
           label="API key"
-          hint={`Create a key on ${provider.name}'s site, then paste it here. Wica never shows it again.`}
+          hint={
+            page === undefined
+              ? `Create a key on ${provider.name}’s site, then paste it here. Wica never shows it again.`
+              : 'Paste it here. Wica never shows it again.'
+          }
           value={key}
           onChange={(e) => setKey(e.target.value)}
           {...(settings.length === 0 ? submitOnEnter(() => void connect()) : {})}
@@ -304,6 +349,22 @@ export function KeyWindow(props: {
       </View>
     </Dialog>
   )
+}
+
+/**
+ * What the key window says when a key did not connect: the provider refused it, or could not be
+ * reached to check it; `null` for a failure the usual words describe.
+ */
+export function keyFailure(provider: string, tag: string): string | null {
+  switch (tag) {
+    case 'KeyRefused':
+    case 'InvalidRequest':
+      return `${provider} refused this key. Check that you copied all of it, or create a new one.`
+    case 'ProviderUnreachable':
+      return `Wica could not reach ${provider} to check this key. Try again in a moment.`
+    default:
+      return null
+  }
 }
 
 /** The last event of the kinds given, in the order they came. */
@@ -518,7 +579,7 @@ const styles = StyleSheet.create({
     borderColor: color.lineStrong,
     borderRadius: 3,
   },
-  window: { gap: space[4], minWidth: 280, maxWidth: 560 },
+  window: { gap: space[4], minWidth: 280 },
   info: { gap: space[2] },
   code: { ...text.heading, letterSpacing: 4 },
 })

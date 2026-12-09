@@ -201,16 +201,28 @@ function AskButton(props: { readonly phone: boolean }) {
 /**
  * The rail scrolls when it is taller than the window, so it clips what sticks out of it: the
  * tooltips on its right are placed on the screen instead, from their button's place, which the
- * button gives them in `--tip-x` and `--tip-y` when it is hovered or focused.
+ * button gives them in `--tip-x` and `--tip-y` when it is hovered or focused. On a phone the rail
+ * is the top bar, and a tooltip under a button would stick out of the screen at its edges: it
+ * starts at its button's left edge on the left half of the bar, and ends at its right edge on the
+ * right half (`tipBelow`).
  */
 function useTipsOnScreen(rail: { readonly current: unknown }) {
   useEffect(() => {
     const element = rail.current as HTMLElement | null
     if (!element) return
     const place = (event: Event) => {
-      const button = (event.target as Element | null)?.closest<HTMLElement>('.wica-tip-right')
+      const button = (event.target as Element | null)?.closest<HTMLElement>(
+        '.wica-tip-right, .wica-tip-down',
+      )
       if (!button || !element.contains(button)) return
       const box = button.getBoundingClientRect()
+      if (button.classList.contains('wica-tip-down')) {
+        const below = tipBelow(box, window.innerWidth)
+        button.style.setProperty('--tip-left', below.left)
+        button.style.setProperty('--tip-right', below.right)
+        button.style.setProperty('--tip-y', `${box.bottom + 6}px`)
+        return
+      }
       button.style.setProperty('--tip-x', `${box.right + 6}px`)
       button.style.setProperty('--tip-y', `${box.top + box.height / 2}px`)
     }
@@ -221,6 +233,19 @@ function useTipsOnScreen(rail: { readonly current: unknown }) {
       element.removeEventListener('focusin', place)
     }
   }, [rail])
+}
+
+/**
+ * Where a tooltip under a button of the top bar goes, as CSS `left` and `right`: from the button's
+ * left edge on the left half of a screen `width` wide, to its right edge on the right half.
+ */
+export function tipBelow(
+  box: { readonly left: number; readonly right: number },
+  width: number,
+): { readonly left: string; readonly right: string } {
+  return (box.left + box.right) / 2 < width / 2
+    ? { left: `${Math.max(4, box.left)}px`, right: 'auto' }
+    : { left: 'auto', right: `${Math.max(4, width - box.right)}px` }
 }
 
 /** The person's menu: their profile, the trash, and signing out. */

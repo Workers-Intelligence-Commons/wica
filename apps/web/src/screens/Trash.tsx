@@ -19,6 +19,8 @@ import { useNotice } from '../notices.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { space } from '../ui/theme.ts'
+import { useFocusFirstField } from '../ui/focus.ts'
+import { WebView } from '../ui/web.ts'
 import {
   Aside,
   Empty,
@@ -102,6 +104,15 @@ export function DeleteButton(props: { readonly id: string; readonly name: string
       }}
     />
   )
+}
+
+/** What a row of the trash says of what it holds: what it is, and when Wica erases it. */
+export function trashedLine(
+  conversation: Pick<ConversationView, 'agent' | 'deletedAt'>,
+  given: boolean,
+): string {
+  const kind = `${trashedKind(conversation)}${given ? ', given to the commons' : ''}`
+  return conversation.deletedAt ? `${kind} · erased on ${erasedOn(conversation.deletedAt)}` : kind
 }
 
 export function Trash() {
@@ -222,7 +233,7 @@ function Trashed(props: {
           </Row>
         )}
       </Row>
-      <Failure>{failure}</Failure>
+      {failure === null ? null : <Failure>{failure}</Failure>}
       <Rows>
         {conversations.map((c) => (
           <RowItem key={c.id}>
@@ -231,12 +242,9 @@ function Trashed(props: {
               checked={selected.has(c.id)}
               onChange={() => toggle(c.id)}
             />
-            <Aside>
-              {trashedKind(c)}
-              {props.given.has(c.id) ? ', given to the commons' : ''}
-            </Aside>
             <Spacer />
-            <Aside>{c.deletedAt ? `erased on ${erasedOn(c.deletedAt)}` : ''}</Aside>
+            {/* What it is and when it goes stay together, so that a narrow row wraps them whole. */}
+            <Aside>{trashedLine(c, props.given.has(c.id))}</Aside>
             <Button
               variant="quiet"
               disabled={busy}
@@ -352,6 +360,7 @@ function RestoreUnderName(props: {
 }) {
   const client = useWicaClient()
   const [name, setName] = useState('')
+  const box = useFocusFirstField()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const restore = async () => {
@@ -365,29 +374,35 @@ function RestoreUnderName(props: {
   }
   return (
     <Dialog title="Restore under another name" open onClose={props.onClose}>
-      <Stack>
-        <P>
-          Another of your Wicamarades is now named “{props.conversation.title}”. Give this one
-          another name to restore it.
-        </P>
-        <TextInput
-          label="New name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={200}
-          required
-          {...submitOnEnter(() => void restore())}
-        />
-        <Failure>{failure}</Failure>
-        <Row>
-          <Button variant="primary" disabled={busy || !name.trim()} onClick={() => void restore()}>
-            Restore
-          </Button>
-          <Button variant="quiet" onClick={props.onClose}>
-            Cancel
-          </Button>
-        </Row>
-      </Stack>
+      <WebView ref={box as never}>
+        <Stack>
+          <P>
+            Another of your Wicamarades is now named “{props.conversation.title}”. Give this one
+            another name to restore it.
+          </P>
+          <TextInput
+            label="New name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={200}
+            required
+            {...submitOnEnter(() => void restore())}
+          />
+          <Failure>{failure}</Failure>
+          <Row>
+            <Button
+              variant="primary"
+              disabled={busy || !name.trim()}
+              onClick={() => void restore()}
+            >
+              Restore
+            </Button>
+            <Button variant="quiet" onClick={props.onClose}>
+              Cancel
+            </Button>
+          </Row>
+        </Stack>
+      </WebView>
     </Dialog>
   )
 }

@@ -8,6 +8,7 @@ import type {
 } from '@workers-intelligence-commons/wica-client'
 import type { Resource } from '@workers-intelligence-commons/wica-react'
 import { Composer } from '@workers-intelligence-commons/components'
+import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice } from '../ui/kit.tsx'
 import { useEffect, useRef, useState } from 'react'
@@ -16,7 +17,9 @@ import { Popover } from '../ui/Popover.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import {
   keptLevel,
+  LEVEL_CHIPS,
   LEVEL_NAMES,
+  nameUnder,
   levelsOf,
   modelName,
   modelOf,
@@ -206,10 +209,10 @@ function ModelMenus(props: {
                         on ? 'wica-model wica-model-on wic-focus' : 'wica-model wic-focus',
                       )}
                     >
-                      <WebText style={classes('wica-model-mark')} aria-hidden>
-                        {on ? '■' : ''}
+                      <WebText style={classes('wica-model-name')}>
+                        {nameUnder(group, option.label)}
                       </WebText>
-                      <WebText style={classes('wica-model-name')}>{option.label}</WebText>
+                      {on ? <Icon name="check" size={16} /> : null}
                     </Pressable>
                   )
                 })}
@@ -222,7 +225,7 @@ function ModelMenus(props: {
           label="Reasoning"
           options={[
             { value: 'default', label: 'Default' },
-            ...levels.map((level) => ({ value: level, label: LEVEL_NAMES[level] })),
+            ...levels.map((level) => ({ value: level, label: LEVEL_CHIPS[level] })),
           ]}
           value={choice.reasoning ?? 'default'}
           onChange={(value) =>

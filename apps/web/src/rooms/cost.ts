@@ -25,3 +25,14 @@ export const costSentence = (cost: MonthCost) =>
   cost.limit === null
     ? `${monthOf(cost.since)}: ${amount(cost.spent)} spent on models`
     : `${monthOf(cost.since)}: ${amount(cost.spent)} of your ${amount(cost.limit)} limit`
+
+/** What the details of the meter say under the amount: nothing spent yet, or what it counts. */
+export function costNote(cost: MonthCost): string {
+  if (cost.spent === 0)
+    return cost.limit === null
+      ? 'Nothing spent on models yet this month. No limit is set.'
+      : 'Nothing spent on models yet this month.'
+  return cost.limit === null
+    ? 'Spent on models this month. No limit is set.'
+    : 'Spent on models this month, against your limit.'
+}

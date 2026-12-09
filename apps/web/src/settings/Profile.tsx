@@ -23,6 +23,9 @@ export function Profile(props: {
   const { account } = props
   const [name, setName] = useState(account.name)
   const [saved, setSaved] = useState(false)
+  // The name Wica holds: Save leads only once the field says something else.
+  const [kept, setKept] = useState(account.name)
+  const changed = name.trim() !== kept
   const changes = useChanges()
   const save = () => {
     if (changes.busy) return
@@ -40,10 +43,14 @@ export function Profile(props: {
             ? 'Your name was not saved. Use 1 to 100 characters.'
             : null,
       )
-      .then((done) => setSaved(done !== null))
+      .then((done) => {
+        setSaved(done !== null)
+        if (done !== null) setKept(trimmed)
+      })
   }
   return (
     <Stack>
+      {account.administrator ? <Aside>You administer this Wica.</Aside> : null}
       <TextInput
         label="Name"
         hint={props.singlePerson ? 'Your name in Wica.' : 'How other people on this Wica see you.'}
@@ -58,13 +65,15 @@ export function Profile(props: {
       <Failure>{changes.failure}</Failure>
       <WebView role="status">{saved ? <Aside>Saved.</Aside> : null}</WebView>
       <Row>
-        <Button variant="primary" disabled={changes.busy} onClick={save}>
+        <Button
+          variant={changed ? 'primary' : 'ink'}
+          disabled={changes.busy || !changed}
+          onClick={save}
+        >
           Save
         </Button>
       </Row>
-      {account.administrator ? (
-        <P>You administer this Wica.</P>
-      ) : props.singlePerson ? null : (
+      {account.administrator || props.singlePerson ? null : (
         <SetupToken onDone={props.onBecameAdministrator} />
       )}
       {account.organizations.length === 0 ? null : (

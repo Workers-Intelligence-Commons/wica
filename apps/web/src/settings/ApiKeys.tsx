@@ -29,7 +29,7 @@ import { dateText } from './tree.ts'
 type Reach = 'all' | 'agents'
 const REACH: Record<Reach, string> = {
   all: 'Everything you can do',
-  agents: 'Your agents only',
+  agents: 'Your Wicamarades only',
 }
 const reachOf = (key: ApiKeyView): Reach =>
   key.rights.length === 1 && key.rights[0] === AGENTS_RIGHT ? 'agents' : 'all'

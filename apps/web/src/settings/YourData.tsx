@@ -11,9 +11,9 @@ import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { OutLink } from '../Link.tsx'
 import { Aside, Empty, Heading, Ledger, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
-import { text } from '../ui/theme.ts'
+import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
-import { Confirm, DangerButton, Loaded, useChanges } from './frame.tsx'
+import { Confirm, DangerButton, Fold, Loaded, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
 import { basePath } from '../navigation.ts'
 
@@ -24,18 +24,24 @@ export function YourData(props: {
   readonly signedInAt: string | null
 }) {
   const client = useWicaClient()
+  // Each part stands apart from the next, so that a button never touches the next heading.
   return (
-    <Stack>
-      <Heading level={3}>Download</Heading>
-      <P>
-        One file with your account, your conversations with their messages, your skills, Connectors,
-        rules and settings. It holds no key, password or token.
-      </P>
-      <Row>
-        <OutLink href={client.exportAddress()} button="ink">
-          Download my data
-        </OutLink>
-      </Row>
+    <Stack gap={space[8]}>
+      <Stack>
+        <Heading level={3}>Download</Heading>
+        <P>Everything in your account, in one file. No key or password is in it.</P>
+        <Fold more title="What is in it">
+          <P>
+            Your account, your conversations with their messages, your skills, Connectors, rules and
+            settings.
+          </P>
+        </Fold>
+        <Row>
+          <OutLink href={client.exportAddress()} button="ink">
+            Download my data
+          </OutLink>
+        </Row>
+      </Stack>
       {props.official ? (
         <>
           <Given />
@@ -58,7 +64,7 @@ function Given() {
     ...conversations.map((c) => [c.id, c.title] as const),
   ])
   return (
-    <>
+    <Stack>
       <Heading level={3}>Given to the commons</Heading>
       <Loaded resource={contributions} label="Loading what you gave to the commons">
         {({ contributions: list }) =>
@@ -79,7 +85,7 @@ function Given() {
           )
         }
       </Loaded>
-    </>
+    </Stack>
   )
 }
 
@@ -94,7 +100,7 @@ function Accepted() {
       ? contributor.value.text.title
       : consentId
   return (
-    <>
+    <Stack>
       <Heading level={3}>Texts you accepted</Heading>
       <Loaded resource={answers} label="Loading the texts you accepted">
         {({ answers: list }) =>
@@ -114,7 +120,7 @@ function Accepted() {
           )
         }
       </Loaded>
-    </>
+    </Stack>
   )
 }
 
@@ -158,17 +164,25 @@ function DeleteAccount(props: {
       .catch(() => undefined)
       .then(() => location.assign(`${basePath()}/settings/data`))
   return (
-    <>
+    <Stack>
       <Heading level={3}>Delete your account</Heading>
-      <P>
-        Deleting your account erases your conversations, Wicamarades, skills, Connectors and keys.
-        Conversations you gave to the commons stay in the commons. This cannot be undone.
-      </P>
-      {signInFirst && props.singlePerson ? (
+      <P>This erases everything in your account, and cannot be undone.</P>
+      <Fold more title="What is erased">
         <P>
-          To keep anyone else at this computer from doing it, Wica asks to be opened again first:
-          run <Ledger>wica start</Ledger> in a terminal, then delete your account within 5 minutes.
+          Your conversations, Wicamarades, skills, Connectors and keys. Conversations you gave to
+          the commons stay in the commons.
         </P>
+      </Fold>
+      {signInFirst && props.singlePerson ? (
+        <>
+          <P>First open Wica again the way you started it, then come back here within 5 minutes.</P>
+          <Fold more title="Why, and how">
+            <P>
+              It keeps anyone else at this computer from deleting your account. On the computer that
+              runs Wica, the command <Ledger>wica start</Ledger> opens it again.
+            </P>
+          </Fold>
+        </>
       ) : signInFirst ? (
         <>
           <P>Sign in again first, then delete your account within 5 minutes.</P>
@@ -194,6 +208,6 @@ function DeleteAccount(props: {
         onConfirm={() => void run()}
         onCancel={() => setAsking(false)}
       />
-    </>
+    </Stack>
   )
 }

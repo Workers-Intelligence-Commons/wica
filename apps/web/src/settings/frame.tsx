@@ -114,10 +114,12 @@ export function Fold(props: {
   readonly title: string
   readonly children: ReactNode
   readonly open?: boolean
+  /** More words on the paragraph above, which the fold continues without a rule between them. */
+  readonly more?: boolean
 }) {
   const [open, setOpen] = useState(props.open === true)
   return (
-    <View style={styles.fold}>
+    <View style={props.more ? styles.more : styles.fold}>
       <Pressable
         role="button"
         aria-expanded={open}
@@ -235,6 +237,7 @@ export function Panel(props: { readonly children?: ReactNode; readonly label?: s
 
 const styles = StyleSheet.create({
   fold: { gap: space[3], borderTopWidth: 1, borderColor: 'var(--line)', paddingTop: space[2] },
+  more: { gap: space[2], marginTop: -space[3] },
   foldBody: { gap: space[4] },
   dialog: { gap: space[4], minWidth: 280 },
   panel: {

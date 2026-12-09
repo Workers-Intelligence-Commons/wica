@@ -104,19 +104,28 @@
   line-height: 1.38;
   color: var(--ink);
 }
+/* The papers lie in two columns, the second set lower by the same step all the way down, so
+   that they read as pinned on purpose rather than as a grid; the papers of a row share their
+   height, and their actions sit on one line at the bottom. */
 #root .wica-setup-choices {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 270px));
   align-content: center;
-  align-items: flex-start;
-  gap: var(--space-6) var(--space-4);
-  flex: 0 1 640px;
-  padding: var(--space-6) 0;
+  align-items: stretch;
+  gap: var(--space-8) var(--space-6);
+  flex: 0 1 564px;
+  padding: var(--space-6) 0 calc(var(--space-6) + var(--space-8));
+}
+#root .wica-setup-choices > .wica-paper:nth-child(2n) {
+  top: var(--space-8);
+}
+#root .wica-setup-choices > :not(.wica-paper) {
+  grid-column: 1 / -1;
 }
 #root .wica-setup-wicamarade .wica-setup-choices {
   flex: none;
-  max-width: 360px;
+  grid-template-columns: minmax(0, 360px);
+  padding-bottom: var(--space-6);
 }
 #root .wica-setup-later {
   font-family: var(--font-serif);
@@ -159,12 +168,6 @@
 }
 #root .wica-paper:nth-child(2n)::before {
   transform: rotate(var(--tilt-2));
-}
-#root .wica-paper:nth-child(3n + 2) {
-  margin-top: var(--space-8);
-}
-#root .wica-paper:nth-child(4n + 3) {
-  margin-left: var(--space-6);
 }
 #root .wica-paper:nth-child(2) {
   animation-delay: 50ms;
@@ -211,7 +214,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-1);
+  margin-top: auto;
+  padding-top: var(--space-1);
 }
 #root .wica-paper .wic-field {
   width: 100%;
@@ -305,22 +309,25 @@
   #root .wica-setup-crab svg {
     height: clamp(360px, 62vh, 560px);
   }
+  /* One column fills the side the crab leaves, every paper as wide as the others and as far
+     from the next. */
   #root .wica-setup-choices {
-    gap: var(--space-4);
+    grid-template-columns: minmax(0, 420px);
+    flex: 1 1 auto;
+    justify-content: start;
+    gap: var(--space-6);
+    padding-bottom: var(--space-6);
+  }
+  #root .wica-setup-choices > .wica-paper:nth-child(2n) {
+    top: 0;
   }
   #root .wica-paper {
-    width: 240px;
-    padding: var(--space-4) var(--space-3) var(--space-3);
+    width: 100%;
+    padding: var(--space-4) var(--space-4) var(--space-3);
   }
   #root .wica-paper-text {
     font-size: 15px;
     line-height: 21px;
-  }
-  #root .wica-paper:nth-child(3n + 2) {
-    margin-top: var(--space-4);
-  }
-  #root .wica-paper:nth-child(4n + 3) {
-    margin-left: 0;
   }
 }
 
@@ -342,32 +349,19 @@
     align-self: center;
     position: static;
   }
+  /* The whole crab stands above its papers, never cut by them: it holds its card where the
+     thumb does not reach, and the papers come under its feet. */
   #root .wica-setup-crab svg {
-    height: min(62vh, calc((100vw - 32px) * 216 / 132), 560px);
-  }
-  /* The step's papers are laid over the crab's legs, so that its card stays big enough to read
-     and the choices start in the first screen. */
-  #root .wica-setup-choices,
-  #root .wica-setup-wicamarade .wica-setup-choices {
-    position: relative;
-    z-index: 1;
-    margin-top: calc(-0.3 * min(62vh, calc((100vw - 32px) * 216 / 132), 560px));
+    height: min(58vh, calc((100vw - 32px) * 216 / 132), 520px);
   }
   #root .wica-setup-choices,
   #root .wica-setup-wicamarade .wica-setup-choices {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
+    flex: none;
     width: 100%;
     max-width: 420px;
     gap: var(--space-6);
     padding: 0 0 var(--space-4);
-  }
-  #root .wica-paper {
-    width: 100%;
-  }
-  #root .wica-paper:nth-child(3n + 2) {
-    margin-top: 0;
   }
   #root .wica-setup-foot {
     position: sticky;
@@ -405,8 +399,7 @@
   padding: 0;
 }
 #root .wica-hall-crab .wica-house-text {
-  font-size: clamp(12px, 10cqw, 15px);
-  line-height: 1.25;
+  font-size: clamp(14px, 10cqw, 18px);
 }
 
 /* ---------- An error that blocks: the crab holds what went wrong, and the way on is under it. */

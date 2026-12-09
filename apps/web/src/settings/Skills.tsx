@@ -60,7 +60,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
       ? 'A skill teaches your Wicamarades how to do one kind of task. They read it when a task matches its description.'
       : scope.kind === 'organization'
         ? "Skills every member's Wicamarades can use."
-        : 'Skills every agent on this Wica can load.'
+        : 'Skills every Wicamarade on this Wica can use.'
   return (
     <Stack>
       <Description>{description}</Description>

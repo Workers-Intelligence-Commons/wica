@@ -139,11 +139,13 @@ export const useRoomState = (id: string): RoomState | undefined =>
 /** What happens in every room, by conversation. */
 export const useRoomStates = (): ReadonlyMap<string, RoomState> => useContext(RoomsContext).states
 
-/** What waits for the person across every room: each request, and each room with unread replies. */
+/**
+ * What waits for the person across every room: each request, and each Wicamarade stopped on a
+ * failure. A reply not read yet does not wait for them: its room's row and door count it.
+ */
 export const waitingCount = (states: ReadonlyMap<string, RoomState>) =>
   [...states.values()].reduce(
-    (sum, state) =>
-      sum + state.requests.length + (state.unread > 0 ? 1 : 0) + (state.failure === null ? 0 : 1),
+    (sum, state) => sum + state.requests.length + (state.failure === null ? 0 : 1),
     0,
   )
 

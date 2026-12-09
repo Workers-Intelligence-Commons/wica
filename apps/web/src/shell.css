@@ -119,7 +119,11 @@
   pointer-events: none;
   clip-path: polygon(0 4%, 100% 0, 99% 100%, 1% 96%);
 }
-#root :is(.wica-ib, .wica-org, .wica-me, .wica-cost, .wica-dot):focus-visible > .wica-tip {
+/* Escape, or pressing the button, hushes the tooltip that focus shows (ui/tips.ts). */
+:root:not(.wica-tips-hushed)
+  #root
+  :is(.wica-ib, .wica-org, .wica-me, .wica-cost, .wica-dot):focus-visible
+  > .wica-tip {
   display: block;
 }
 /* A touch screen keeps the hover after a tap: the tooltip shows on hover only with a mouse. */
@@ -159,6 +163,15 @@
   position: fixed;
   left: var(--tip-x, 80px);
   top: var(--tip-y, 0);
+  z-index: 60;
+}
+/* On a phone's top bar a tooltip stays on the screen: it starts or ends at its button's edge. */
+#root .wica-rail .wica-tip-down > .wica-tip {
+  position: fixed;
+  top: var(--tip-y, 0);
+  left: var(--tip-left, auto);
+  right: var(--tip-right, auto);
+  transform: none;
   z-index: 60;
 }
 /* A lifted button would hold its fixed tooltip, so the rail's buttons do not lift. */
@@ -282,12 +295,17 @@
 #root .wica-model:hover {
   background: var(--paper);
 }
-#root .wica-model-mark {
-  width: 14px;
-  font-size: 14px;
-  color: var(--ink);
+/* The chosen model is marked as a pressed item of a menu is, with a check at its end. */
+#root .wica-model-on,
+#root .wica-model-on:hover {
+  background: var(--ochre);
+  color: var(--on-ochre);
+}
+#root .wica-model-on .wica-model-name {
+  color: var(--on-ochre);
 }
 #root .wica-model-name {
+  flex: 1;
   font-family: var(--font-gothic);
   font-weight: 600;
   font-size: 16px;
@@ -587,6 +605,10 @@
   text-decoration: underline;
   text-decoration-thickness: 2px;
 }
+/* The row of the room the person is in leads nowhere new: its scrap says so, without a line. */
+#root .wica-row-current:hover .wica-row-title {
+  text-decoration: none;
+}
 #root .wica-row-current {
   color: var(--on-ochre);
 }
@@ -711,11 +733,12 @@
   padding: var(--space-2);
   box-sizing: border-box;
 }
+/* The card is the focal point of the screen it is on: its text grows with the card. */
 #root .wica-house-text {
   font-family: var(--font-gothic);
   font-weight: 700;
-  font-size: 13px;
-  line-height: 17px;
+  font-size: clamp(15px, 9.5cqw, 22px);
+  line-height: 1.25;
   text-align: center;
   color: var(--ink);
 }
@@ -964,6 +987,10 @@
   #root .wica-wall-crab > svg {
     width: auto;
     height: 48px;
+  }
+  /* An icon in place of a crab keeps the size it has on a desktop. */
+  #root .wica-wall-icon > svg {
+    height: 24px;
   }
   #root .wica-wall-right {
     display: contents;
@@ -1286,8 +1313,41 @@
   background: var(--line-strong);
 }
 #root .wica-reasoning {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
   padding-left: var(--space-3);
   border-left: 2px solid var(--line-strong);
+}
+/* Each part of the reasoning is a thought of its own: a rule sets it apart from the one before. */
+#root .wica-reasoning > * + * {
+  padding-top: var(--space-3);
+  border-top: 1px dashed var(--line);
+}
+/* The details of a reply: a short label and its value on each line, never cut mid-phrase. */
+#root .wica-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--line-strong);
+}
+#root .wica-fact {
+  display: contents;
+}
+#root .wica-fact-label {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+#root .wica-fact-value {
+  font-family: var(--font-gothic);
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 #root .wica-details {
   font-family: var(--font-typewriter);
@@ -1366,10 +1426,13 @@
   line-height: 22px;
   clip-path: polygon(0 0, 100% 10%, 97% 100%, 0 90%);
 }
+/* The door and its request share a top edge, so that a request growing as it opens moves only
+   what is under it, never the door beside it. */
 #root .wica-focal-door {
   display: flex;
   flex-direction: row;
-  align-items: flex-end;
+  align-items: flex-start;
+  gap: var(--space-6);
 }
 #root .wica-focal {
   position: relative;
@@ -1380,7 +1443,7 @@
   max-width: 560px;
 }
 #root .wica-focal-door .wica-focal {
-  margin: 0 0 var(--space-8) calc(-1 * var(--space-6));
+  margin: var(--space-4) 0 0;
 }
 /* A calm hall says so quietly: nothing there asks for the eye. */
 #root .wica-hall-calm {
@@ -1442,10 +1505,33 @@
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   font-family: var(--font-gothic);
   font-weight: 700;
   font-size: 15px;
+}
+/* The whole line leads into the room: crab and words, 44 pixels high. */
+#root .wica-other-link {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  color: var(--ink);
+  text-decoration: none;
+}
+#root .wica-other-link > * {
+  font: inherit;
+  color: inherit;
+}
+#root .wica-other-link:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
 }
 #root .wica-doors {
   display: flex;
@@ -1899,6 +1985,9 @@
 #root .wica-menu-crab {
   gap: var(--space-2);
 }
+#root .wica-menu-grow {
+  flex: 1;
+}
 #root .wica-hall-doors-head {
   display: flex;
   flex-direction: row;
@@ -2020,6 +2109,12 @@
   padding: var(--space-3);
   background: var(--paper-raised);
   border-left: 3px solid var(--line-strong);
+}
+/* "Show all of it" sits under what it opens, at its left edge, close to it. */
+#root .wica-sent-more {
+  display: flex;
+  flex-direction: row;
+  margin: calc(-1 * var(--space-2)) 0 var(--space-2);
 }
 #root .wica-sent-line {
   display: flex;
