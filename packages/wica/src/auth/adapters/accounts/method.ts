@@ -150,12 +150,34 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
             : []),
         ],
         hooks: {
+          // A new account needs the instance's sign-up rule to admit its address (ADR 0036), checked
+          // before Better Auth creates its user, so that a refusal leaves no account behind.
+          before: createAuthMiddleware(async (ctx) => {
+            const creates =
+              ctx.path === '/sign-up/email' ||
+              (ctx.path === '/sign-in/magic-link' &&
+                typeof ctx.body?.email === 'string' &&
+                (await ctx.context.internalAdapter.findUserByEmail(ctx.body.email)) === null)
+            if (!creates || typeof ctx.body?.email !== 'string') return
+            const admitted = await context.admits(ctx.body.email)
+            if (!admitted.ok)
+              throw new APIError('SERVICE_UNAVAILABLE', {
+                message: 'The sign-up rule could not be read.',
+              })
+            if (!admitted.value)
+              // Shaped as every refusal of Wica's API, so its client reads the reason.
+              throw new APIError('FORBIDDEN', {
+                error: 'SignUpClosed',
+                message: 'This Wica creates accounts on invitation.',
+              })
+          }),
           after: createAuthMiddleware(async (ctx) => {
             const session = ctx.context.newSession
             if (session && ctx.request) {
               proved.set(ctx.request, {
                 subject: session.user.id,
                 name: session.user.name || session.user.email,
+                signUpAddress: session.user.email,
                 // Only an address its owner confirmed by email says who they are.
                 ...(session.user.emailVerified ? { email: session.user.email } : {}),
               })

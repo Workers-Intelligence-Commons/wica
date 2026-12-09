@@ -28,6 +28,7 @@ export function postgresPorts(
     auth,
     orgs,
     authorization: wicaAuthorization(orgs, auth.people, settings),
+    firstAdmins: settings.firstAdmins ?? [],
     quotas: postgresQuotaStore(db),
     consent: postgresConsentStore(db),
     secrets: postgresSecretStore(db),

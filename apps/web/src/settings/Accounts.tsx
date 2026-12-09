@@ -1,15 +1,28 @@
-// Every account on this Wica, for its administrators (ADR 0030): who administers it, and a new
-// password for someone who lost theirs on a Wica that sends no email.
+// Every account on this Wica, for its administrators (ADR 0030): who may create one (ADR 0036),
+// who administers it, and a new password for someone who lost theirs on a Wica that sends no
+// email.
 
 import type { AdminAccountView } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Badge, Button, Dialog, NewPasswordField } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Aside, Failure, P, Row, RowItem, Rows, Spacer, Stack, submitOnEnter } from '../ui/kit.tsx'
+import {
+  Aside,
+  Failure,
+  Heading,
+  P,
+  Row,
+  RowItem,
+  Rows,
+  Spacer,
+  Stack,
+  submitOnEnter,
+} from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 import { Confirm, Description, Loaded, useChanges, useConfirm } from './frame.tsx'
+import { SignUp } from './SignUp.tsx'
 import { dateText } from './tree.ts'
 
 /** A change of someone's administration of this Wica, which asks first. */
@@ -44,7 +57,9 @@ export function Accounts(props: {
   const named = admins.state === 'ready' ? admins.value.admins : []
   return (
     <Stack>
-      <Description>Every account on this Wica.</Description>
+      <Description>Every account on this Wica, and who may create one.</Description>
+      <SignUp />
+      <Heading level={3}>Accounts</Heading>
       <Loaded resource={accounts} label="Loading the accounts of this Wica">
         {({ accounts: list }) => (
           <Rows>

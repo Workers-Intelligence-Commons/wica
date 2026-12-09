@@ -84,6 +84,20 @@ export const guestCounts = sqliteTable(
   (t) => [primaryKey({ columns: [t.key, t.day] })],
 )
 
+/** Settings of the instance its administrators change, one row per setting, such as `sign_up`. */
+export const instanceSettings = sqliteTable('instance_settings', {
+  name: text('name').primaryKey(),
+  value: text('value').notNull(),
+  changedAt: at('changed_at').notNull(),
+})
+
+/** The addresses, in lowercase, an administrator invited to create an account (ADR 0036). */
+export const signUpInvitations = sqliteTable('sign_up_invitations', {
+  email: text('email').primaryKey(),
+  invitedBy: text('invited_by').notNull(),
+  invitedAt: at('invited_at').notNull(),
+})
+
 /** Clients of Wica's OAuth server, most registered by themselves. */
 export const oauthClients = sqliteTable('oauth_clients', {
   id: text('id').primaryKey(),

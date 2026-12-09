@@ -1,5 +1,9 @@
 import type { ClientFailure } from '@workers-intelligence-commons/wica-client'
 
+/** Why an account could not be created, and what to do (ADR 0036). */
+export const SIGN_UP_CLOSED =
+  'This Wica creates accounts on invitation. Ask its administrator to invite your address.'
+
 /** What the person reads when an action failed, by the failure's tag. */
 export function describe(failure: ClientFailure): string {
   switch (failure._tag) {
@@ -34,6 +38,8 @@ export function describe(failure: ClientFailure): string {
       return 'An organization with this identifier exists already.'
     case 'LastOwner':
       return failure.reason ?? 'The organization needs another owner first.'
+    case 'SignUpClosed':
+      return SIGN_UP_CLOSED
     case 'LastAdministrator':
       return 'This Wica needs another administrator first. Make someone else an administrator, then try again.'
     case 'DailyLimitReached':

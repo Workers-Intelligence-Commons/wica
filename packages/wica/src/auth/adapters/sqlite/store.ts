@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
+import { DEFAULT_SIGN_UP_MODE, SIGN_UP_MODES, type SignUpMode } from '../../port.ts'
 import type {
   ApiKeyStore,
   AuthStores,
@@ -10,11 +11,13 @@ import type {
   PeopleStore,
   RefreshOutcome,
   SessionStore,
+  SignUpStore,
   StorageFailure,
 } from '../../port.ts'
 import {
   apiKeys,
   guestCounts,
+  instanceSettings,
   guests,
   identities,
   oauthAuthorizations,
@@ -22,6 +25,7 @@ import {
   oauthTokens,
   people,
   sessions,
+  signUpInvitations,
 } from './schema.ts'
 
 // The same code as the Postgres adapter, written against the SQLite builders (ADR 0009). No
@@ -510,6 +514,58 @@ function oauthStore(db: SqliteDatabase): OAuthStore {
   }
 }
 
+const SIGN_UP = 'sign_up'
+
+function signUpStore(db: SqliteDatabase): SignUpStore {
+  return {
+    mode: () =>
+      attempt(async () => {
+        const [row] = await db
+          .select({ value: instanceSettings.value })
+          .from(instanceSettings)
+          .where(eq(instanceSettings.name, SIGN_UP))
+        const mode = SIGN_UP_MODES.find((m) => m === row?.value)
+        return ok<SignUpMode>(mode ?? DEFAULT_SIGN_UP_MODE)
+      }),
+    setMode: (mode, at) =>
+      attempt(async () => {
+        await db
+          .insert(instanceSettings)
+          .values({ name: SIGN_UP, value: mode, changedAt: at })
+          .onConflictDoUpdate({
+            target: instanceSettings.name,
+            set: { value: mode, changedAt: at },
+          })
+        return ok(undefined)
+      }),
+    invite: ({ email, invitedBy, invitedAt }) =>
+      attempt(async () => {
+        await db
+          .insert(signUpInvitations)
+          .values({ email: email.toLowerCase(), invitedBy, invitedAt })
+          .onConflictDoNothing()
+        return ok(undefined)
+      }),
+    withdraw: (email) =>
+      attempt(async () => {
+        await db.delete(signUpInvitations).where(eq(signUpInvitations.email, email.toLowerCase()))
+        return ok(undefined)
+      }),
+    invited: (email) =>
+      attempt(async () => {
+        const [row] = await db
+          .select({ email: signUpInvitations.email })
+          .from(signUpInvitations)
+          .where(eq(signUpInvitations.email, email.toLowerCase()))
+        return ok(row !== undefined)
+      }),
+    invitations: () =>
+      attempt(async () =>
+        ok(await db.select().from(signUpInvitations).orderBy(asc(signUpInvitations.email))),
+      ),
+  }
+}
+
 /** Every store of the authentication module on SQLite. */
 export function sqliteAuthStores(db: SqliteDatabase): AuthStores {
   return {
@@ -518,5 +574,6 @@ export function sqliteAuthStores(db: SqliteDatabase): AuthStores {
     apiKeys: apiKeyStore(db),
     guests: guestStore(db),
     oauth: oauthStore(db),
+    signUp: signUpStore(db),
   }
 }

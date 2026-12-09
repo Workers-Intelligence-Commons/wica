@@ -25,6 +25,7 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
     auth,
     orgs,
     authorization: wicaAuthorization(orgs, auth.people, settings),
+    firstAdmins: settings.firstAdmins ?? [],
     quotas: sqliteQuotaStore(db),
     consent: sqliteConsentStore(db),
     secrets: sqliteSecretStore(db),

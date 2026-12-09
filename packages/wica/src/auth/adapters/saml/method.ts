@@ -41,6 +41,8 @@ export function samlSignIn(options: SamlOptions): SignInMethod {
   return {
     id: options.id,
     label: options.label,
+    // The company's directory decides who has an account (ADR 0036).
+    directory: true,
     flow: 'redirect',
     routes(context: SignInContext) {
       const app = new Hono()

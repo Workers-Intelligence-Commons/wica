@@ -21,6 +21,8 @@ export function ldapSignIn(options: {
   return {
     id: options.id,
     label: options.label,
+    // The company's directory decides who has an account (ADR 0036).
+    directory: true,
     flow: 'password',
     routes(context: SignInContext) {
       // `POST start` with `{ username, password }`: 204 with the session cookie, or an error.

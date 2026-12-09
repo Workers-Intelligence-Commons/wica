@@ -1,0 +1,102 @@
+// Who may create an account on this Wica, for its administrators (ADR 0036): anyone who reaches
+// it, or only the addresses they invite.
+
+import type { SignUpView } from '@workers-intelligence-commons/wica-client'
+import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { Button, Switch, TextInput } from '@workers-intelligence-commons/components'
+import { useState } from 'react'
+import {
+  Aside,
+  Failure,
+  Heading,
+  Row,
+  RowItem,
+  Rows,
+  Spacer,
+  Stack,
+  submitOnEnter,
+} from '../ui/kit.tsx'
+import { space, text } from '../ui/theme.ts'
+import { WebText } from '../ui/web.ts'
+import { Loaded, useChanges } from './frame.tsx'
+import { dateText } from './tree.ts'
+
+export function SignUp() {
+  const rule = useResource((c) => c.signUp())
+  return (
+    <Loaded resource={rule} label="Loading who may create an account">
+      {(value) => <SignUpRule rule={value} reload={rule.reload} />}
+    </Loaded>
+  )
+}
+
+function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => Promise<void> }) {
+  const client = useWicaClient()
+  const changes = useChanges(props.reload)
+  const [email, setEmail] = useState('')
+  const { mode, invitations } = props.rule
+  const invite = async () => {
+    const address = email.trim()
+    if (changes.busy || !address) return
+    if ((await changes.run(() => client.invite(address))) !== null) setEmail('')
+  }
+  return (
+    <Stack>
+      <Heading level={3}>Who may create an account</Heading>
+      <Switch
+        label="Anyone who reaches this Wica can create an account"
+        hint={
+          mode === 'open'
+            ? 'Anyone who finds the address of this Wica can join and use its models.'
+            : 'Only the addresses you invite below can create an account, once each.'
+        }
+        checked={mode === 'open'}
+        disabled={changes.busy}
+        onChange={(e) =>
+          void changes.run(() => client.setSignUpMode(e.target.checked ? 'open' : 'invitation'))
+        }
+      />
+      {mode === 'invitation' ? (
+        <>
+          <Row gap={space[2]}>
+            <TextInput
+              label="Invite an email address"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              {...submitOnEnter(() => void invite())}
+            />
+            <Button disabled={changes.busy || !email.trim()} onClick={() => void invite()}>
+              Invite
+            </Button>
+          </Row>
+          {invitations.length > 0 ? (
+            <Rows>
+              {invitations.map((invitation) => (
+                <RowItem key={invitation.email}>
+                  <Stack gap={space[1]}>
+                    <WebText style={text.cue}>{invitation.email}</WebText>
+                    <Aside>Invited on {dateText(invitation.invitedAt)}</Aside>
+                  </Stack>
+                  <Spacer />
+                  <Button
+                    variant="quiet"
+                    disabled={changes.busy}
+                    onClick={() =>
+                      void changes.run(() => client.withdrawInvitation(invitation.email))
+                    }
+                  >
+                    Withdraw
+                  </Button>
+                </RowItem>
+              ))}
+            </Rows>
+          ) : (
+            <Aside>Nobody is invited and waiting to create an account.</Aside>
+          )}
+        </>
+      ) : null}
+      <Failure>{changes.failure}</Failure>
+    </Stack>
+  )
+}

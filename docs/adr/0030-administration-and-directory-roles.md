@@ -1,6 +1,6 @@
 # 0030. Administrators come from the configuration, and a company's directory gives roles in organizations
 
-Status: accepted, 2026-12-08
+Status: accepted, 2026-12-08. [ADR 0036](0036-administrators-decide-who-creates-an-account.md) adds to its section "No separate token administers Wica": the first person of a fresh instance whose `WICA_ADMINS` names nobody becomes an administrator too.
 
 ## Context
 
