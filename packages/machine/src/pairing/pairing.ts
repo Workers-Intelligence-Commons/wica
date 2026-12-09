@@ -16,10 +16,14 @@ import type { Suite } from '../suites/port.ts'
 export type PairingFailure =
   | { readonly _tag: 'WicaUnreachable'; readonly cause: unknown }
   | { readonly _tag: 'WicaRefused'; readonly status: number; readonly message: string }
+  /** Something answered at the address, but not as Wica does, such as a proxy whose Wica is down. */
+  | { readonly _tag: 'NotWica'; readonly status: number; readonly path: string }
   /** Wica asks for a suite this runtime lacks. */
   | { readonly _tag: 'SuiteUnavailable'; readonly suite: string }
   | { readonly _tag: 'KeyStoreUnavailable'; readonly cause: unknown }
+  /** The code expired before anyone approved it. */
   | { readonly _tag: 'PairingExpired' }
+  /** The person stopped the pairing; Wica was told, so the code can no longer be approved. */
   | { readonly _tag: 'Cancelled' }
   /** Wica approved, but state.json could not be written; the key was removed. */
   | { readonly _tag: 'StateUnwritable'; readonly cause: unknown }
@@ -49,6 +53,8 @@ export type PairOptions = {
   readonly openBrowser?: (url: string) => Promise<boolean>
   readonly fetch?: typeof fetch
   readonly pollMs?: number
+  /** The clock that ends the wait once the code expired; `Date.now` by default. */
+  readonly now?: () => number
   readonly signal?: AbortSignal
 }
 
@@ -61,16 +67,24 @@ async function wicaJson(
   fetcher: typeof fetch,
   target: string,
   init?: RequestInit,
-): Promise<Result<{ status: number; body: Record<string, unknown> }, PairingFailure>> {
+): Promise<Result<{ status: number; body: Record<string, unknown> | null }, PairingFailure>> {
   let response: Response
   try {
     response = await fetcher(target, init)
   } catch (cause) {
     return fail({ _tag: 'WicaUnreachable', cause })
   }
-  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>
+  const parsed: unknown = await response.json().catch(() => null)
+  // An answer that is no JSON object, such as a proxy's error page, did not come from Wica.
+  const body =
+    typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
   return ok({ status: response.status, body })
 }
+
+const notWica = (status: number, target: string) =>
+  fail({ _tag: 'NotWica' as const, status, path: new URL(target).pathname })
 
 /** A local server that wakes the wait when Wica's callback reaches it. */
 function listenForCallback(
@@ -106,9 +120,12 @@ function listenForCallback(
  */
 export async function pair(options: PairOptions): Promise<Result<MachineState, PairingFailure>> {
   const fetcher = options.fetch ?? fetch
-  const suites = await wicaJson(fetcher, url(options.wica, 'machines/suites'))
+  const suitesUrl = url(options.wica, 'machines/suites')
+  const suites = await wicaJson(fetcher, suitesUrl)
   if (!suites.ok) return suites
-  const suiteId = String(suites.value.body.suite ?? '')
+  const suiteId = suites.value.body?.suite
+  if (suites.value.status !== 200 || typeof suiteId !== 'string')
+    return notWica(suites.value.status, suitesUrl)
   const suite = options.suites.find((s) => s.id === suiteId)
   if (suite === undefined) return fail({ _tag: 'SuiteUnavailable', suite: suiteId })
   const pairKeys = await suite.generate()
@@ -149,7 +166,8 @@ async function approve(
       pairingMessage(suite.id, publicKey, options.name),
     )
     if (!proof.ok) return fail({ _tag: 'SuiteUnavailable', suite: suite.id })
-    const created = await wicaJson(fetcher, url(options.wica, 'machines/pairings'), {
+    const pairingsUrl = url(options.wica, 'machines/pairings')
+    const created = await wicaJson(fetcher, pairingsUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -163,6 +181,8 @@ async function approve(
     })
     if (!created.ok) return created
     const { status, body } = created.value
+    if (body === null || (status !== 201 && typeof body.error !== 'string'))
+      return notWica(status, pairingsUrl)
     if (status !== 201)
       return fail({
         _tag: 'WicaRefused',
@@ -179,11 +199,13 @@ async function approve(
 
     const statusUrl = url(options.wica, `machines/pairings/${String(body.id)}`)
     const secret = String(body.secret)
+    const expiresAt = Date.parse(prompt.expiresAt)
+    const now = options.now ?? Date.now
     while (!options.signal?.aborted) {
       const polled = await wicaJson(fetcher, statusUrl, {
         headers: { authorization: `Pairing ${secret}` },
       })
-      if (polled.ok && polled.value.status === 200 && polled.value.body.status === 'approved') {
+      if (polled.ok && polled.value.status === 200 && polled.value.body?.status === 'approved') {
         const state: MachineState = {
           wica: options.wica,
           machineId: String(polled.value.body.machineId),
@@ -193,6 +215,8 @@ async function approve(
         return written.ok ? ok(state) : fail({ _tag: 'StateUnwritable', cause: written.failure })
       }
       if (polled.ok && polled.value.status === 410) return fail({ _tag: 'PairingExpired' })
+      // A server that stopped answering cannot say that the code expired: the clock does.
+      if (now() > expiresAt) return fail({ _tag: 'PairingExpired' })
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, options.pollMs ?? 2000)
         wake = () => {
@@ -202,6 +226,11 @@ async function approve(
         options.signal?.addEventListener('abort', wake, { once: true })
       })
     }
+    // The code must not stay approvable once the machine stopped waiting for it.
+    await fetcher(statusUrl, {
+      method: 'DELETE',
+      headers: { authorization: `Pairing ${secret}` },
+    }).catch(() => undefined)
     return fail({ _tag: 'Cancelled' })
   } finally {
     local?.server.close()

@@ -365,3 +365,68 @@ describe('wica acp without a server', () => {
     expect(await runningLocalServer(paths.localServer)).toEqual({ ok: true, value: null })
   }, 20_000)
 })
+
+describe('wica acp that cannot reach Wica', () => {
+  test('tells the editor why when it opens a session, instead of closing the connection', async () => {
+    const { PassThrough } = await import('node:stream')
+    const { acp: runAcp, refuseEditor } = await import('../src/commands/acp.ts')
+    const h = await startLocalServer()
+    cleanups.push(h.stop)
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const answers: unknown[] = []
+    output.on('data', (chunk: Buffer) => {
+      for (const line of chunk.toString().split('\n').filter(Boolean))
+        answers.push(JSON.parse(line))
+    })
+    const logged: string[] = []
+    const ran = runAcp({
+      paths: h.paths,
+      wica: 'https://wica.example',
+      log: (line) => logged.push(line),
+      local: { env: h.env, home: h.home, keychain: null },
+      refuse: (reason) => refuseEditor(reason, input, output),
+    })
+    const reason =
+      'The command line is not signed in to https://wica.example: run wica login https://wica.example.'
+    input.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: 1 } })}\n`,
+    )
+    input.write(
+      `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: '/tmp', mcpServers: [] } })}\n`,
+    )
+    input.end()
+    expect(await ran).toBe(1)
+    expect(logged).toEqual([reason])
+    expect(answers).toEqual([
+      expect.objectContaining({ id: 0, result: expect.objectContaining({ protocolVersion: 1 }) }),
+      { jsonrpc: '2.0', id: 1, error: { code: -32000, message: reason } },
+    ])
+  })
+})
+
+test('a prompt through a proxy whose Wica is down says so, with no internal name', async () => {
+  const { createWicaClient: client } = await import('@workers-intelligence-commons/wica-client')
+  const proxy = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response('', { status: 502 }),
+  })
+  cleanups.push(async () => proxy.stop(true))
+  const s = await setup(() => reply('unused'))
+  const { result } = s.connect(
+    async (ctx) => {
+      const { sessionId } = await open(ctx)
+      return prompt(ctx, sessionId, 'Hi')
+    },
+    { wicaClient: () => client({ url: `http://127.0.0.1:${proxy.port}` }) },
+  )
+  const failed = await result.then(
+    () => null,
+    (error: unknown) => error,
+  )
+  expect(String((failed as Error).message)).toContain(
+    'The server answered with status 502, which is not an answer of Wica: it may be down, or a proxy in front of it may not reach it.',
+  )
+  expect(String((failed as Error).message)).not.toContain('UnexpectedResponse')
+})

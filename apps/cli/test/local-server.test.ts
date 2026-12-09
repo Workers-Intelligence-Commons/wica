@@ -10,9 +10,12 @@ import { fileKeyStore, readState } from '@workers-intelligence-commons/wica-mach
 import { webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { forgetLocalPairing, startLocalMachine } from '../src/local-machine.ts'
 import { launchSession } from '../src/local-record.ts'
+import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
+import { stat } from 'node:fs/promises'
 import {
   localMasterKey,
   MASTER_KEY_ENTRY,
+  masterKeyPlace,
   moveOldDatabase,
   OLD_MASTER_KEY_ENTRY,
 } from '../src/local-server.ts'
@@ -251,5 +254,69 @@ describe('the names before Wica was the only name', () => {
     await writeFile(old, 'older')
     expect(moveOldDatabase(path, old)).toBe(false)
     expect(await Bun.file(path).text()).toBe('database')
+  })
+})
+
+/** A keychain held in memory, which answers, or one that never does, as without a Secret Service. */
+function keychain(answers: boolean): KeyStore & { held: Map<string, Uint8Array> } {
+  const held = new Map<string, Uint8Array>()
+  const down = {
+    ok: false as const,
+    failure: { _tag: 'KeyStoreUnavailable' as const, cause: 'no D-Bus' },
+  }
+  return {
+    kind: 'keychain',
+    held,
+    put: async (id, key) => (answers ? (held.set(id, key), { ok: true, value: undefined }) : down),
+    get: async (id) => (answers ? { ok: true, value: held.get(id) ?? null } : down),
+    remove: async (id) => (answers ? (held.delete(id), { ok: true, value: undefined }) : down),
+  }
+}
+
+async function keysFolder() {
+  const path = await mkdtemp(join(tmpdir(), 'wica-master-'))
+  cleanups.push(() => rm(path, { recursive: true, force: true }))
+  return path
+}
+
+describe("the secrets' master key", () => {
+  const dataKey = new Uint8Array(32).fill(7)
+
+  test('without an answering keychain, lives in a file only the person reads, and encrypts', async () => {
+    const keys = await keysFolder()
+    const file = join(keys, `${MASTER_KEY_ENTRY}.key`)
+    for (const system of [null, keychain(false)]) {
+      const place = await masterKeyPlace(system, fileKeyStore(keys), file)
+      expect(place.store.kind).toBe('file')
+      expect(place.said).toContain(`kept in ${file}, which only you can read`)
+      const wrapped = await localMasterKey(place.store, place.older).wrap(dataKey)
+      expect(wrapped.ok).toBe(true)
+    }
+    expect(((await stat(file)).mode & 0o777).toString(8)).toBe('600')
+  })
+
+  test('with an answering keychain, lives there and never in a file', async () => {
+    const keys = await keysFolder()
+    const system = keychain(true)
+    const place = await masterKeyPlace(system, fileKeyStore(keys), join(keys, 'x'))
+    expect(place.said).toBe(
+      'The secrets you save are encrypted with a key kept in the system keychain.',
+    )
+    expect((await localMasterKey(place.store, place.older).wrap(dataKey)).ok).toBe(true)
+    expect(system.held.has(MASTER_KEY_ENTRY)).toBe(true)
+    expect(await fileKeyStore(keys).get(MASTER_KEY_ENTRY)).toEqual({ ok: true, value: null })
+  })
+
+  test('what a session without the keychain encrypted still opens once the keychain answers', async () => {
+    const keys = await keysFolder()
+    const system = keychain(false)
+    const without = await masterKeyPlace(system, fileKeyStore(keys), join(keys, 'x'))
+    const wrapped = await localMasterKey(without.store, without.older).wrap(dataKey)
+    if (!wrapped.ok) throw new Error('no key')
+    const back = keychain(true)
+    const later = await masterKeyPlace(back, fileKeyStore(keys), join(keys, 'x'))
+    expect(later.store).toBe(back)
+    const opened = await localMasterKey(later.store, later.older).unwrap(wrapped.value)
+    expect(opened.ok && [...opened.value]).toEqual([...dataKey])
   })
 })

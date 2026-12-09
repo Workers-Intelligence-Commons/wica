@@ -43,12 +43,20 @@ export type WicaSessionsOptions = {
   readonly followWithinMs: number
 }
 
-const describe = (failure: ClientFailure) =>
-  'reason' in failure && failure.reason ? `${failure._tag}: ${failure.reason}` : failure._tag
+/** A failure of Wica's client as a sentence the editor shows the person. */
+export function describe(failure: ClientFailure): string {
+  if (failure._tag === 'NetworkFailed')
+    return 'Wica could not be reached: check that the server runs and that this computer reaches it.'
+  if (failure._tag === 'UnexpectedResponse')
+    return `The server answered with status ${failure.status}, which is not an answer of Wica: it may be down, or a proxy in front of it may not reach it.`
+  return 'reason' in failure && failure.reason
+    ? `Wica refused: ${failure.reason}`
+    : `Wica refused (${failure._tag}).`
+}
 
 const failed = (failure: ClientFailure): SendFailed => ({
   type: 'failed',
-  failure: new JournalFailed({ message: `Wica refused: ${describe(failure)}` }),
+  failure: new JournalFailed({ message: describe(failure) }),
 })
 
 const unfollowed = (why: string): SendFailed => ({
@@ -351,13 +359,12 @@ export function wicaSessions(options: WicaSessionsOptions): {
       send,
       async replay(sessionId) {
         const agentId = await agentOf(sessionId)
-        if (typeof agentId !== 'string')
-          return new JournalFailed({ message: `Wica refused: ${describe(agentId)}` })
+        if (typeof agentId !== 'string') return new JournalFailed({ message: describe(agentId) })
         const found = await items(agentId)
         if (Array.isArray(found)) return replay(found)
         // A conversation the person cannot reach is, for the editor, a session that does not exist.
         if (found._tag === 'UnknownConversation' || found._tag === 'Forbidden') return replay([])
-        return new JournalFailed({ message: `Wica refused: ${describe(found)}` })
+        return new JournalFailed({ message: describe(found) })
       },
     },
     newSession: ({ cwd }) => {

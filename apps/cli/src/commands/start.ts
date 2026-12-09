@@ -10,7 +10,7 @@ import {
   attachSocketPath,
   fileKeyStore,
   type KeyStore,
-  keyStores,
+  readSettings,
   type RunningMachine,
 } from '@workers-intelligence-commons/wica-machine'
 import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-machine/protocol'
@@ -18,9 +18,12 @@ import { openBrowser } from '../browser.ts'
 import { readLocalServerSettings, SUITES } from '../config.ts'
 import { terminalConfirm } from '../confirm.ts'
 import { forgetLocalPairing, startLocalMachine } from '../local-machine.ts'
+import { connectionLine, listenFailure, pairingFailure, startFailure } from '../messages.ts'
 import {
   localServer,
   localMasterKey,
+  masterKeyPlace,
+  MASTER_KEY_ENTRY,
   moveOldDatabase,
   openWicaDatabase,
   serveLoopback,
@@ -78,6 +81,12 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   const database = openWicaDatabase(paths.wicaDatabase)
   const launchToken = toBase64Url(randomBytes(32))
   const keys = join(dirname(paths.wicaDatabase), 'keys')
+  // The secrets' master key stays in the system keychain, or in a file beside the database.
+  const place = await masterKeyPlace(
+    keychain,
+    fileKeyStore(keys),
+    join(keys, `${MASTER_KEY_ENTRY}.key`),
+  )
   const wica = localServer({
     db: database.db,
     launchToken,
@@ -85,8 +94,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     suites: SUITES,
     suite: settings.suite,
     web: settings.web,
-    // The secrets' master key stays in the system keychain, or in a file beside the database.
-    masterKey: localMasterKey(keyStores(keys, keychain).preferred[0] ?? fileKeyStore(keys)),
+    masterKey: localMasterKey(place.store, place.older),
     ...(settings.smtp ? { email: smtpSender(settings.smtp) } : {}),
   })
   const server = serveLoopback(wica.app, options.port)
@@ -95,7 +103,9 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   const written = await writeLocalServer(paths.localServer, record)
   if (!written.ok) log(`Could not write ${paths.localServer}: wica acp will not find this server.`)
   if (!settings.model) log(NO_MODEL)
-  if (!existsSync(settings.web)) log(`The web interface is not built in ${settings.web}.`)
+  if (typeof settings.web === 'string' && !existsSync(settings.web))
+    log(`The web interface is not built in ${settings.web}.`)
+  log(place.said)
 
   const machineOptions = {
     wica: server.url,
@@ -108,17 +118,37 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     confirm: terminalConfirm(),
     // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
     attachPath: attachSocketPath(paths.localMachineState),
-    onListenFailure: (failure: { readonly _tag: string }) =>
-      log(`Editors cannot add their tools to this machine: ${failure._tag}.`),
+    onListenFailure: (failure: Parameters<typeof listenFailure>[0]) => log(listenFailure(failure)),
+    onEvent: (event: Parameters<typeof connectionLine>[0]) => {
+      if (event.type === 'connected') return log(connected)
+      const line = connectionLine(event, 'the local server')
+      if (line !== null) log(line)
+    },
   }
+  const policy = await readSettings(paths.machine.settings, options.home)
+  const connected =
+    policy.ok &&
+    policy.value.folders.length === 0 &&
+    policy.value.commands.allow.length === 0 &&
+    policy.value.localServers.length === 0
+      ? `This computer is connected to the local server as a machine, but offers its agents nothing until ${paths.machine.settings} names what they may use. See: wica help machine`
+      : `This computer is connected to the local server as a machine, and offers its agents what ${paths.machine.settings} names.`
   // A new database knows no machine: the pairing with Wica it replaced is gone.
   if (fresh) await forgetLocalPairing(machineOptions)
   const session = await launchSession(record)
   const machine = session.ok
     ? await startLocalMachine({ ...machineOptions, cookie: session.value })
     : ({ ok: false, failure: session.failure } as const)
-  if (!machine.ok)
-    log(`This machine is not connected to the local server: ${machine.failure._tag}.`)
+  if (!machine.ok) {
+    const failure = machine.failure
+    const why =
+      failure._tag === 'WicaUnreachable' || failure._tag === 'LaunchRefused'
+        ? `the local server refused its session (${failure._tag === 'LaunchRefused' ? `status ${failure.status}` : 'unreachable'})`
+        : 'path' in failure || failure._tag === 'NotPaired'
+          ? startFailure(failure as Parameters<typeof startFailure>[0])
+          : pairingFailure(failure, server.url, paths.localMachineState)
+    log(`This computer is not connected to the local server as a machine: ${why}`)
+  }
 
   return {
     record,
@@ -137,11 +167,13 @@ export async function start(options: StartOptions): Promise<number> {
   const { paths, log } = options
   const running = await runningLocalServer(paths.localServer)
   if (!running.ok) {
-    log(`Could not read ${paths.localServer}.`)
+    log(`Could not read ${paths.localServer}: remove it if no wica start runs, then start again.`)
     return 1
   }
   if (running.value !== null) {
-    log(`The local server already runs at ${running.value.url}.`)
+    log(
+      `The local server already runs at ${running.value.url} (pid ${running.value.pid}). To open it: ${launchUrl(running.value)}`,
+    )
     if (options.browser) await openBrowser(launchUrl(running.value))
     return 0
   }

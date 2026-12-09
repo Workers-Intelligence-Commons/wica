@@ -46,7 +46,7 @@ describe('wica login', () => {
       wica: h.url,
       clientName: CLIENT_NAME,
       show: (url) => shown.push(url),
-      openBrowser: browser(h, true),
+      answer: { kind: 'browser', openBrowser: browser(h, true) },
     })
     if (!signedIn.ok) throw new Error(`the sign-in failed: ${signedIn.failure._tag}`)
     expect(shown).toHaveLength(1)
@@ -67,7 +67,7 @@ describe('wica login', () => {
       wica: h.url,
       clientName: CLIENT_NAME,
       show: () => {},
-      openBrowser: browser(h, false),
+      answer: { kind: 'browser', openBrowser: browser(h, false) },
     })
     expect(signedIn).toEqual({
       ok: false,
@@ -81,7 +81,7 @@ describe('wica login', () => {
       wica: h.url,
       clientName: CLIENT_NAME,
       show: () => {},
-      openBrowser: browser(h, true),
+      answer: { kind: 'browser', openBrowser: browser(h, true) },
     })
     if (!signedIn.ok) throw new Error('the sign-in failed')
     const stale = { ...signedIn.value, accessToken: 'wica_at_no-longer-valid' }
@@ -104,7 +104,7 @@ describe('wica login', () => {
       wica: h.url,
       clientName: CLIENT_NAME,
       show: () => {},
-      openBrowser: browser(h, true),
+      answer: { kind: 'browser', openBrowser: browser(h, true) },
     })
     if (!signedIn.ok) throw new Error('the sign-in failed')
     const stale = { ...signedIn.value, accessToken: 'wica_at_no-longer-valid' }

@@ -91,12 +91,82 @@ test('runs the local server and this machine until it is stopped', async () => {
     text: expect.stringContaining('Test provider'),
   })
 
-  // A second start finds Wica that runs.
+  // The start says that this computer is connected, and where the secrets' key is kept.
+  expect(lines).toContain(
+    `This computer is connected to the local server as a machine, and offers its agents what ${paths.machine.settings} names.`,
+  )
+  expect(lines.some((line) => line.includes('which only you can read'))).toBe(true)
+
+  // A second start finds Wica that runs, and gives the address that opens it signed in again.
   expect(await start({ ...options, stopped: Promise.resolve() })).toBe(0)
-  expect(lines).toContain(`The local server already runs at ${record!.url}.`)
+  expect(lines.at(-1)).toBe(
+    `The local server already runs at ${record!.url} (pid ${process.pid}). To open it: ${record!.url}/auth/launch?token=${encodeURIComponent(record!.launchToken)}`,
+  )
 
   stop()
   expect(await running).toBe(0)
   expect(await runningLocalServer(paths.localServer)).toEqual({ ok: true, value: null })
   expect(fetch(`${record!.url}/health`)).rejects.toThrow()
 })
+
+/** A port no one listens on now. */
+function freePort(): number {
+  const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() })
+  const { port } = probe
+  probe.stop(true)
+  return port as number
+}
+
+test('after a restart on another port, this computer connects to the local server again', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'wica-restart-'))
+  cleanups.push(() => rm(home, { recursive: true, force: true }))
+  const env = {
+    XDG_CONFIG_HOME: join(home, 'config'),
+    XDG_STATE_HOME: join(home, 'state'),
+    WICA_WEB: join(home, 'no-build'),
+  }
+  const paths = cliPaths(env, home)
+  const lines: string[] = []
+  const run = async (port: number) => {
+    const { promise: stopped, resolve: stop } = Promise.withResolvers<void>()
+    const running = start({
+      paths,
+      env,
+      home,
+      port,
+      browser: false,
+      keychain: null,
+      log: (line: string) => lines.push(line),
+      stopped,
+    })
+    const record = await eventually(
+      async () => {
+        const found = await runningLocalServer(paths.localServer)
+        return found.ok ? found.value : null
+      },
+      (found) => found !== null,
+    )
+    const session = await launchSession(record!)
+    if (!session.ok) throw new Error('the launch failed')
+    const machines = await eventually(
+      async () =>
+        (await (
+          await fetch(`${record!.url}/machines`, { headers: { cookie: session.value } })
+        ).json()) as { machines: { online: boolean }[] },
+      (found) => found.machines.some((m) => m.online),
+    )
+    stop()
+    expect(await running).toBe(0)
+    return machines.machines
+  }
+  const first = freePort()
+  let second = freePort()
+  while (second === first) second = freePort()
+  expect(await run(first)).toHaveLength(1)
+  // The same machine, from the same database, is online again behind the new port.
+  expect(await run(second)).toEqual([expect.objectContaining({ online: true })])
+  // Without settings, the start says what the machine offers and where to change it.
+  expect(lines).toContain(
+    `This computer is connected to the local server as a machine, but offers its agents nothing until ${paths.machine.settings} names what they may use. See: wica help machine`,
+  )
+}, 30_000)

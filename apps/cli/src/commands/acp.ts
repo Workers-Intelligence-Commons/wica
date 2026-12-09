@@ -21,6 +21,9 @@ import {
   withHeaders,
   withTokens,
 } from '@workers-intelligence-commons/wica-oauth-client'
+import { createInterface } from 'node:readline'
+import type { Readable, Writable } from 'node:stream'
+import { VERSION } from '../config.ts'
 import { launchSession, runningLocalServer } from '../local-record.ts'
 import type { CliPaths } from '../paths.ts'
 import { type LocalServerRunOptions, runLocalServer } from './start.ts'
@@ -30,6 +33,8 @@ type Reached = {
   access: WicaAccess
   /** Where the editor's tools join this computer's machine paired with Wica. */
   machine: AttachServer | null
+  /** Why the editor's tools may not reach a machine, for when they do not. */
+  noMachine?: string
   stop?: () => Promise<void>
 }
 
@@ -48,17 +53,21 @@ async function reach(options: AcpOptions): Promise<Reached | string> {
       url: wica,
       access: withTokens(paths.credentials, wica, tokens),
       machine: paired ? attachOverSocket(attachSocketPath(paths.machine.state)) : null,
+      noMachine: paired
+        ? 'wica machine does not run on this computer. Start it with: wica machine'
+        : `this computer is not paired with ${wica}. Pair it with: wica pair ${wica}`,
     }
   }
   const running = await runningLocalServer(paths.localServer)
-  if (!running.ok) return `Could not read ${paths.localServer}.`
+  if (!running.ok)
+    return `Could not read ${paths.localServer}: remove it if no wica start runs, then try again.`
   if (running.value === null) {
     // No local server runs: this command runs one, without a browser, until the editor leaves.
     const started = await runLocalServer({ ...options.local, paths, port: 0, log: options.log })
     const session = await launchSession(started.record)
     if (!session.ok) {
       await started.stop()
-      return `The local server refused the command line: ${session.failure._tag}.`
+      return `The local server at ${started.record.url} refused the command line's session.`
     }
     return {
       url: started.record.url,
@@ -68,12 +77,16 @@ async function reach(options: AcpOptions): Promise<Reached | string> {
     }
   }
   const session = await launchSession(running.value)
-  if (!session.ok) return `The local server refused the command line: ${session.failure._tag}.`
+  if (!session.ok)
+    return session.failure._tag === 'WicaUnreachable'
+      ? `The local server at ${running.value.url} does not answer: stop its wica start (pid ${running.value.pid}), then try again.`
+      : `The local server at ${running.value.url} refused the command line's session.`
   return {
     url: running.value.url,
     access: withHeaders({ cookie: session.value }),
     // The machine the local server's process connected to it.
     machine: attachOverSocket(attachSocketPath(paths.localMachineState)),
+    noMachine: `this computer is not connected to the local server as a machine; see what its wica start (pid ${running.value.pid}) says`,
   }
 }
 
@@ -83,12 +96,51 @@ export type AcpOptions = {
   readonly log: (line: string) => void
   /** What a local server this command runs needs, when no server runs and none is named. */
   readonly local: Omit<LocalServerRunOptions, 'paths' | 'port' | 'log'>
+  /** Answers the editor when Wica cannot be reached; `refuseEditor` on standard input and output. */
+  readonly refuse?: (reason: string) => Promise<void>
+}
+
+/**
+ * Answers the editor that Wica cannot be reached, and why, until it closes the connection: the
+ * editor shows the reason when it opens a session, instead of a connection that closed.
+ */
+export async function refuseEditor(
+  reason: string,
+  input: Readable = process.stdin,
+  output: Writable = process.stdout,
+): Promise<void> {
+  const lines = createInterface({ input })
+  const send = (message: unknown) => output.write(`${JSON.stringify(message)}\n`)
+  for await (const line of lines) {
+    let request: { id?: unknown; method?: unknown }
+    try {
+      request = JSON.parse(line) as typeof request
+    } catch {
+      continue
+    }
+    // A notification gets no answer.
+    if (request.id === undefined || request.id === null) continue
+    if (request.method === 'initialize')
+      send({
+        jsonrpc: '2.0',
+        id: request.id,
+        result: {
+          protocolVersion: 1,
+          agentCapabilities: { loadSession: false },
+          authMethods: [],
+          agentInfo: { name: 'wica', version: VERSION },
+        },
+      })
+    // -32000 is the error of ACP that asks for authentication.
+    else send({ jsonrpc: '2.0', id: request.id, error: { code: -32000, message: reason } })
+  }
 }
 
 export async function acp(options: AcpOptions): Promise<number> {
   const reached = await reach(options)
   if (typeof reached === 'string') {
     options.log(reached)
+    await (options.refuse ?? refuseEditor)(reached)
     return 1
   }
   await serveEditor({
@@ -99,10 +151,14 @@ export async function acp(options: AcpOptions): Promise<number> {
     title: (cwd) => basename(cwd) || cwd,
     followWithinMs: 10_000,
     now: () => new Date().toISOString(),
-    agentInfo: { name: 'wica', version: '0.0.0' },
+    agentInfo: { name: 'wica', version: VERSION },
     ...(reached.machine ? { machine: reached.machine } : {}),
     onAttachFailure: (failure) =>
-      options.log(`The editor's tools are not on this machine: ${failure.message}`),
+      options.log(
+        /ENOENT|ECONNREFUSED/.test(failure.message) && reached.noMachine
+          ? `Wica's agents cannot use the editor's files and terminal: ${reached.noMachine}.`
+          : `Wica's agents cannot use the editor's files and terminal (${failure.message}).`,
+      ),
   })
   await reached.stop?.()
   return 0

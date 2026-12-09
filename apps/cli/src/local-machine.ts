@@ -12,6 +12,7 @@ import {
   pair,
   type PairingFailure,
   readState,
+  writeState,
   type RunningMachine,
   type StartFailure,
   startMachine,
@@ -96,7 +97,10 @@ export async function forgetLocalPairing(
   await removeFile(options.statePath)
 }
 
-/** Pairs the machine with the local server when it never did, then connects it. */
+/**
+ * Pairs the machine with the local server when it never did, then connects it. The local server
+ * takes a new port at each start unless told one, so the machine follows its current address.
+ */
 export async function startLocalMachine(
   options: LocalMachineOptions,
 ): Promise<
@@ -107,6 +111,9 @@ export async function startLocalMachine(
   if (state.value === null) {
     const paired = await pairLocally(options)
     if (!paired.ok) return paired
+  } else if (state.value.wica !== options.wica) {
+    const moved = await writeState(options.statePath, { ...state.value, wica: options.wica })
+    if (!moved.ok) return moved
   }
   return startMachine({
     env: options.env,

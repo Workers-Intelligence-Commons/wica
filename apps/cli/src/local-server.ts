@@ -4,8 +4,17 @@
 // loopback address only.
 
 import { Database } from 'bun:sqlite'
-import { existsSync, renameSync } from 'node:fs'
-import { dirname } from 'node:path'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   type InstanceModel,
@@ -18,10 +27,7 @@ import {
   emailChannel,
   ntfyChannel,
 } from '@workers-intelligence-commons/wica/platform/notifications'
-import {
-  createSecrets,
-  keychainMasterKey,
-} from '@workers-intelligence-commons/wica/platform/secrets'
+import { createSecrets, rawMasterKey } from '@workers-intelligence-commons/wica/platform/secrets'
 import { withEndpointLinks } from '@workers-intelligence-commons/wica/platform/links'
 import { inProcessLinks, inProcessWake } from '@workers-intelligence-commons/wica/platform/process'
 import {
@@ -34,17 +40,30 @@ import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { Hono } from 'hono'
 import { upgradeWebSocket, websocket } from 'hono/bun'
+import { embedded, type EmbeddedFiles } from './embedded.ts'
 import { webBuild } from './web.ts'
 
-/** Wica's SQLite migrations, found from the journal file the package exports. */
-const migrations = dirname(
-  dirname(
-    fileURLToPath(
-      import.meta
-        .resolve('@workers-intelligence-commons/wica/migrations/sqlite/meta/_journal.json'),
-    ),
-  ),
-)
+/**
+ * Runs `use` with the folder of Wica's SQLite migrations: the package's own, found from the
+ * journal file it exports, or for a compiled `wica` a copy of the ones it carries, removed after.
+ */
+function withMigrations(use: (folder: string) => void) {
+  if (embedded === null) {
+    const journal = import.meta
+      .resolve('@workers-intelligence-commons/wica/migrations/sqlite/meta/_journal.json')
+    return use(dirname(dirname(fileURLToPath(journal))))
+  }
+  const folder = mkdtempSync(join(tmpdir(), 'wica-migrations-'))
+  try {
+    for (const [name, path] of Object.entries(embedded.migrations)) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true })
+      writeFileSync(join(folder, name), readFileSync(path))
+    }
+    use(folder)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
 
 /** Wica's SQLite database at `path`, migrated; `:memory:` for one that lives with the process. */
 export function openWicaDatabase(path: string): {
@@ -54,7 +73,7 @@ export function openWicaDatabase(path: string): {
   const client = new Database(path, { create: true })
   client.exec('PRAGMA journal_mode = WAL')
   const db = drizzle(client)
-  migrate(db, { migrationsFolder: migrations })
+  withMigrations((migrationsFolder) => migrate(db, { migrationsFolder }))
   return { db, close: () => client.close() }
 }
 
@@ -98,27 +117,58 @@ export function moveOldDatabase(path: string, old: string): boolean {
 }
 
 /**
- * The master key of the local server's secrets, kept in `store` (the system keychain when there is
- * one) and created there at the first use (ADR 0013).
+ * The master key of the local server's secrets, kept in `store` and created there at the first
+ * use (ADR 0013). A key the `older` stores hold still opens the secrets it encrypted, as when the
+ * key of a session without the keychain was kept in a file.
  */
-export function localMasterKey(store: KeyStore): MasterKey {
-  return keychainMasterKey({
-    service: 'wica',
-    name: MASTER_KEY_ENTRY,
-    keychain: {
-      async get({ name }) {
-        const found = await moved(store, name, OLD_MASTER_KEY_ENTRY)
-        return found === null ? null : btoa(String.fromCharCode(...found))
-      },
-      async set({ name, value }) {
-        const put = await store.put(
-          name,
-          Uint8Array.from(atob(value), (c) => c.charCodeAt(0)),
-        )
-        if (!put.ok) throw unavailable(put.failure)
-      },
-    },
+export function localMasterKey(store: KeyStore, older: readonly KeyStore[] = []): MasterKey {
+  return rawMasterKey(async () => {
+    let current = await moved(store, MASTER_KEY_ENTRY, OLD_MASTER_KEY_ENTRY)
+    if (current === null) {
+      current = crypto.getRandomValues(new Uint8Array(32))
+      const put = await store.put(MASTER_KEY_ENTRY, current)
+      if (!put.ok) throw unavailable(put.failure)
+    }
+    const others: Uint8Array<ArrayBuffer>[] = []
+    for (const other of older) {
+      const found = await other.get(MASTER_KEY_ENTRY)
+      if (found.ok && found.value !== null) others.push(new Uint8Array(found.value))
+    }
+    return [new Uint8Array(current), ...others]
   })
+}
+
+/** Where the master key of the local server's secrets lives, and why, in the person's words. */
+export type MasterKeyPlace = {
+  readonly store: KeyStore
+  readonly older: readonly KeyStore[]
+  /** A sentence that says where the key is kept. */
+  readonly said: string
+}
+
+/**
+ * Chooses where the master key lives: the system keychain whenever it answers, otherwise the
+ * file store `file`, which only the person can read, as the machine keys do (ADR 0012). A key
+ * kept in the file while the keychain did not answer still opens what it encrypted.
+ */
+export async function masterKeyPlace(
+  keychain: KeyStore | null,
+  file: KeyStore,
+  filePath: string,
+): Promise<MasterKeyPlace> {
+  const inFile = (why: string) => ({
+    store: file,
+    older: [],
+    said: `The secrets you save are encrypted with a key kept in ${filePath}, which only you can read: ${why}.`,
+  })
+  if (keychain === null) return inFile('this system has no keychain Wica knows')
+  const probe = await keychain.get(MASTER_KEY_ENTRY)
+  if (!probe.ok) return inFile('the system keychain did not answer')
+  return {
+    store: keychain,
+    older: [file],
+    said: 'The secrets you save are encrypted with a key kept in the system keychain.',
+  }
 }
 
 export type LocalServerOptions = {
@@ -140,8 +190,11 @@ export type LocalServerOptions = {
    * local server has no sign-in, so it sends no sign-in link.
    */
   readonly email?: EmailSender
-  /** The folder of the interface's web build; absent, only the API is served. */
-  readonly web?: string
+  /**
+   * The interface's web build, as its folder or as the files a compiled `wica` carries; absent,
+   * only the API is served.
+   */
+  readonly web?: string | EmbeddedFiles
   readonly now?: () => Date
 }
 

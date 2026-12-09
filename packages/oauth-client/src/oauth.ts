@@ -1,6 +1,9 @@
 // Signing a program of this computer, such as the command line, in to a remote server with Wica's
 // OAuth 2.1 server (ADR 0016): the program registers itself as a public client, opens Wica in
 // the browser, and receives the answer at a local address on this machine (RFC 8252), with PKCE.
+// A computer whose browser is elsewhere, such as a server reached over SSH, cannot receive that
+// answer: there the browser comes back to a page of Wica that shows the code, and the person
+// pastes it into the program. PKCE keeps the code useless to anyone but this program.
 
 import { createServer, type Server } from 'node:http'
 
@@ -15,9 +18,14 @@ export type WicaTokens = {
 export type SignInFailure =
   | { readonly _tag: 'WicaUnreachable'; readonly cause: unknown }
   | { readonly _tag: 'WicaRefused'; readonly step: string; readonly error: string }
+  /** Something answered at the address, but not as Wica does, such as a proxy whose Wica is down. */
+  | { readonly _tag: 'NotWica'; readonly step: string; readonly status: number }
   /** The person refused in the browser, or the browser came back with an error. */
   | { readonly _tag: 'AccessDenied'; readonly error: string }
+  /** The person stopped the sign-in. */
   | { readonly _tag: 'Cancelled' }
+  /** No answer came from the browser in time. */
+  | { readonly _tag: 'TimedOut'; readonly afterMs: number }
 
 type Result<A> = { ok: true; value: A } | { ok: false; failure: SignInFailure }
 
@@ -54,12 +62,15 @@ async function post(
   } catch (cause) {
     return { ok: false, failure: { _tag: 'WicaUnreachable', cause } }
   }
-  const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
+  const parsed: unknown = await response.json().catch(() => null)
+  // An answer that is no JSON object, such as a proxy's error page, did not come from Wica.
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+    return { ok: false, failure: { _tag: 'NotWica', step, status: response.status } }
+  const answer = parsed as Record<string, unknown>
   if (!response.ok) {
-    return {
-      ok: false,
-      failure: { _tag: 'WicaRefused', step, error: String(answer.error ?? response.status) },
-    }
+    if (typeof answer.error !== 'string')
+      return { ok: false, failure: { _tag: 'NotWica', step, status: response.status } }
+    return { ok: false, failure: { _tag: 'WicaRefused', step, error: answer.error } }
   }
   return { ok: true, value: answer }
 }
@@ -112,23 +123,49 @@ export type SignInOptions = {
   readonly clientName: string
   /** Shows the address to the person, for when no browser opens. */
   readonly show: (url: string) => void
-  /** Opens the address in the person's browser. */
-  readonly openBrowser: (url: string) => Promise<boolean>
+  /**
+   * How the answer comes back. `browser` opens the address in this computer's browser, which
+   * comes back to a local address. `paste` has the person open the address anywhere: Wica's page
+   * `page` shows the code, which `read` gets from the person, or `null` when they gave none.
+   */
+  readonly answer:
+    | { readonly kind: 'browser'; readonly openBrowser: (url: string) => Promise<boolean> }
+    | {
+        readonly kind: 'paste'
+        /** Wica's page that shows the code, as a path such as `/sign-in/code`. */
+        readonly page: string
+        readonly read: (signal: AbortSignal) => Promise<string | null>
+      }
+  /** How long to wait for the answer; 10 minutes, as long as Wica keeps the request, by default. */
+  readonly timeoutMs?: number
   readonly fetch?: typeof fetch
   readonly now?: () => number
   readonly signal?: AbortSignal
 }
 
+/** How long Wica keeps a request for the person to decide. */
+export const SIGN_IN_TIMEOUT_MS = 10 * 60_000
+
 export async function signIn(options: SignInOptions): Promise<Result<WicaTokens>> {
   const fetcher = options.fetch ?? fetch
   const now = options.now ?? Date.now
-  const local = await listenOnce()
+  const timeoutMs = options.timeoutMs ?? SIGN_IN_TIMEOUT_MS
+  const { answer } = options
+  const local = answer.kind === 'browser' ? await listenOnce() : null
+  const redirectUri = local
+    ? local.address
+    : endpoint(options.wica, answer.kind === 'paste' ? answer.page : '/')
+  // Ends the wait for the answer: the person's stop, or the time out.
+  const waiting = new AbortController()
+  const stop = () => waiting.abort()
+  options.signal?.addEventListener('abort', stop, { once: true })
+  const timer = setTimeout(stop, timeoutMs)
   try {
     const registered = await post(
       endpoint(options.wica, '/oauth/register'),
       {
         client_name: options.clientName,
-        redirect_uris: [local.address],
+        redirect_uris: [redirectUri],
         token_endpoint_auth_method: 'none',
       },
       false,
@@ -143,7 +180,7 @@ export async function signIn(options: SignInOptions): Promise<Result<WicaTokens>
     for (const [key, value] of Object.entries({
       response_type: 'code',
       client_id: clientId,
-      redirect_uri: local.address,
+      redirect_uri: redirectUri,
       code_challenge: await challengeOf(verifier),
       code_challenge_method: 'S256',
       state,
@@ -151,28 +188,39 @@ export async function signIn(options: SignInOptions): Promise<Result<WicaTokens>
       authorize.searchParams.set(key, value)
     }
     options.show(authorize.href)
-    await options.openBrowser(authorize.href).catch(() => false)
 
-    const cancelled = new Promise<null>((resolve) => {
-      if (options.signal?.aborted) resolve(null)
-      options.signal?.addEventListener('abort', () => resolve(null), { once: true })
+    const ended = new Promise<null>((resolve) => {
+      if (waiting.signal.aborted) resolve(null)
+      waiting.signal.addEventListener('abort', () => resolve(null), { once: true })
     })
-    const callback = await Promise.race([local.answer, cancelled])
-    if (callback === null) return { ok: false, failure: { _tag: 'Cancelled' } }
-    if (callback.state !== state || callback.code === null) {
-      return {
-        ok: false,
-        failure: { _tag: 'AccessDenied', error: callback.error ?? 'invalid_state' },
+    let code: string
+    if (answer.kind === 'browser' && local) {
+      await answer.openBrowser(authorize.href).catch(() => false)
+      const callback = await Promise.race([local.answer, ended])
+      if (callback === null) return { ok: false, failure: endedFailure(options.signal, timeoutMs) }
+      if (callback.state !== state || callback.code === null) {
+        return {
+          ok: false,
+          failure: { _tag: 'AccessDenied', error: callback.error ?? 'invalid_state' },
+        }
       }
-    }
+      code = callback.code
+    } else if (answer.kind === 'paste') {
+      const pasted = await Promise.race([answer.read(waiting.signal), ended])
+      if (waiting.signal.aborted)
+        return { ok: false, failure: endedFailure(options.signal, timeoutMs) }
+      if (pasted === null || pasted.trim() === '')
+        return { ok: false, failure: { _tag: 'AccessDenied', error: 'no_code' } }
+      code = pasted.trim()
+    } else throw new Error('no way to receive the answer')
     const issued = await post(
       endpoint(options.wica, '/oauth/token'),
       {
         grant_type: 'authorization_code',
-        code: callback.code,
+        code,
         code_verifier: verifier,
         client_id: clientId,
-        redirect_uri: local.address,
+        redirect_uri: redirectUri,
       },
       true,
       'token',
@@ -181,9 +229,15 @@ export async function signIn(options: SignInOptions): Promise<Result<WicaTokens>
     if (!issued.ok) return issued
     return { ok: true, value: tokensOf(clientId, issued.value, now()) }
   } finally {
-    local.server.close()
+    clearTimeout(timer)
+    options.signal?.removeEventListener('abort', stop)
+    local?.server.close()
   }
 }
+
+/** Why the wait ended without an answer: the person stopped it, or the time ran out. */
+const endedFailure = (signal: AbortSignal | undefined, timeoutMs: number): SignInFailure =>
+  signal?.aborted ? { _tag: 'Cancelled' } : { _tag: 'TimedOut', afterMs: timeoutMs }
 
 /** New tokens for `tokens`; Wica rotates the refresh token at each use. */
 export async function refresh(

@@ -6,6 +6,7 @@ export { type WicaAccess, saveTokens, tokensFor, withHeaders, withTokens } from 
 export {
   type WicaTokens,
   refresh,
+  SIGN_IN_TIMEOUT_MS,
   signIn,
   type SignInFailure,
   type SignInOptions,

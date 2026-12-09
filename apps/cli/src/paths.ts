@@ -19,6 +19,8 @@ export type CliPaths = {
   readonly credentials: string
   /** Which Wica conversation each editor session opened. */
   readonly sessions: string
+  /** The process id of the running `wica machine`, so that a second copy refuses to start. */
+  readonly machinePid: string
 }
 
 export function cliPaths(
@@ -35,5 +37,6 @@ export function cliPaths(
     localServer: join(state, 'local-server.json'),
     credentials: join(state, 'credentials.json'),
     sessions: join(state, 'sessions.json'),
+    machinePid: join(state, 'machine.pid'),
   }
 }

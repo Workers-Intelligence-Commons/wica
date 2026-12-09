@@ -1,6 +1,5 @@
 {
   "name": "@workers-intelligence-commons/wica-cli",
-  "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "bin": {
@@ -8,6 +7,7 @@
   },
   "type": "module",
   "scripts": {
+    "build": "bun scripts/build.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

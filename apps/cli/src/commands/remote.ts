@@ -2,19 +2,36 @@
 // the command line in, `wica pair` pairs the machine (ADR 0012), and `wica machine` connects it.
 
 import { hostname } from 'node:os'
+import { createInterface } from 'node:readline'
 import {
   attachSocketPath,
   describeMachine,
+  type KeyStore,
   keyStores,
   pair as pairMachine,
+  readSettings,
+  readState,
   startMachine,
   systemKeychain,
 } from '@workers-intelligence-commons/wica-machine'
+import { interfacePages } from '@workers-intelligence-commons/wica-client/api'
+import {
+  saveTokens,
+  SIGN_IN_TIMEOUT_MS,
+  signIn,
+} from '@workers-intelligence-commons/wica-oauth-client'
 import { openBrowser } from '../browser.ts'
-import { saveTokens, signIn } from '@workers-intelligence-commons/wica-oauth-client'
 import { CLIENT_NAME, SUITES } from '../config.ts'
 import { terminalConfirm } from '../confirm.ts'
+import {
+  connectionLine,
+  listenFailure,
+  pairingFailure,
+  signInFailure,
+  startFailure,
+} from '../messages.ts'
 import type { CliPaths } from '../paths.ts'
+import { claimPidFile } from '../single.ts'
 
 type Common = {
   readonly paths: CliPaths
@@ -23,31 +40,125 @@ type Common = {
   readonly stopped: Promise<void>
 }
 
+type Env = Readonly<Record<string, string | undefined>>
+
 const signalOf = (stopped: Promise<void>) => {
   const controller = new AbortController()
   void stopped.then(() => controller.abort())
   return controller.signal
 }
 
-export async function login(options: Common & { readonly wica: string }): Promise<number> {
+/** Why no browser of this computer can open, or `null` when one may. */
+export function noBrowserHere(env: Env, os: NodeJS.Platform = process.platform): string | null {
+  if (env.SSH_CONNECTION || env.SSH_TTY) return 'this is an SSH session'
+  if (os === 'linux' && !env.DISPLAY && !env.WAYLAND_DISPLAY) return 'this computer has no display'
+  return null
+}
+
+/** A line the person types on standard input, or `null` when it closes or the wait ends. */
+export function readLine(prompt: string, log: (line: string) => void) {
+  return (signal: AbortSignal) =>
+    new Promise<string | null>((resolve) => {
+      log(prompt)
+      const lines = createInterface({ input: process.stdin })
+      let done = false
+      const finish = (line: string | null) => {
+        if (done) return
+        done = true
+        signal.removeEventListener('abort', closed)
+        lines.close()
+        resolve(line)
+      }
+      const closed = () => finish(null)
+      signal.addEventListener('abort', closed, { once: true })
+      lines.once('line', (line) => finish(line))
+      lines.once('close', closed)
+    })
+}
+
+/** A wait as the person reads it: `10 minutes`, or `5 seconds` below a minute. */
+export const duration = (ms: number) =>
+  ms >= 60_000 ? `${Math.round(ms / 60_000)} minutes` : `${Math.round(ms / 1000)} seconds`
+
+export async function login(
+  options: Common & {
+    readonly wica: string
+    /** `false` for --no-browser. */
+    readonly browser: boolean
+    readonly env: Env
+    /** Reads the code the person pastes; standard input by default. */
+    readonly read?: (signal: AbortSignal) => Promise<string | null>
+    readonly timeoutMs?: number
+    readonly openBrowser?: (url: string) => Promise<boolean>
+  },
+): Promise<number> {
+  const { log, wica } = options
+  const timeoutMs = options.timeoutMs ?? SIGN_IN_TIMEOUT_MS
+  const elsewhere = options.browser ? noBrowserHere(options.env) : 'you asked for --no-browser'
+  if (options.browser && elsewhere !== null)
+    log(`No browser opens here (${elsewhere}): you will paste a code instead.`)
   const signedIn = await signIn({
-    wica: options.wica,
+    wica,
     clientName: CLIENT_NAME,
-    show: (url) => options.log(`Approve the command line at: ${url}`),
-    openBrowser,
+    show: (url) =>
+      elsewhere === null
+        ? log(
+            `Allow the command line in the browser that opens. If none does, open: ${url}\n` +
+              `Waiting up to ${duration(timeoutMs)}. Without a browser here, run: wica login ${wica} --no-browser`,
+          )
+        : log(
+            `Open this address in a browser, sign in to ${wica} there, and allow the command line:\n  ${url}`,
+          ),
+    answer:
+      elsewhere === null
+        ? { kind: 'browser', openBrowser: options.openBrowser ?? openBrowser }
+        : {
+            kind: 'paste',
+            page: interfacePages.signInCode,
+            read:
+              options.read ??
+              readLine(
+                `Then paste here the code the page shows (within ${duration(timeoutMs)}):`,
+                log,
+              ),
+          },
+    timeoutMs,
     signal: signalOf(options.stopped),
   })
   if (!signedIn.ok) {
-    options.log(`The sign-in failed: ${signedIn.failure._tag}.`)
+    log(signInFailure(signedIn.failure, wica))
     return 1
   }
-  const saved = await saveTokens(options.paths.credentials, options.wica, signedIn.value)
+  const saved = await saveTokens(options.paths.credentials, wica, signedIn.value)
   if (!saved.ok) {
-    options.log(`Could not save the credentials in ${options.paths.credentials}.`)
+    log(`Could not save the credentials in ${options.paths.credentials}.`)
     return 1
   }
-  options.log(`The command line is signed in to ${options.wica}.`)
+  log(`The command line is signed in to ${wica}. Editors reach it with: wica acp --server ${wica}`)
   return 0
+}
+
+/**
+ * What the machine's settings let Wica use, as lines for the person: a note when they expose
+ * nothing, the exact problem when the file is not valid, or nothing when they expose something.
+ */
+async function settingsNote(paths: CliPaths, home: string): Promise<string | null> {
+  const policy = await readSettings(paths.machine.settings, home)
+  if (!policy.ok) return startFailure(policy.failure)
+  const { folders, commands, localServers } = policy.value
+  if (folders.length > 0 || commands.allow.length > 0 || localServers.length > 0) return null
+  return (
+    `This machine offers Wica nothing until ${paths.machine.settings} names what it may use: ` +
+    `"folders" it exposes, "commands" it allows, the actions it asks you to "confirm", and the ` +
+    `"localServers" it runs. For example: {"folders": ["~/projects"]}. See: wica help machine`
+  )
+}
+
+const timeOf = (iso: string) => {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? null
+    : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
 export async function pair(
@@ -55,59 +166,86 @@ export async function pair(
     readonly wica: string
     readonly machineName: string | null
     readonly browser: boolean
+    readonly home: string
+    /** The system keychain, `null` for files only; this platform's keychain by default. */
+    readonly keychain?: KeyStore | null
   },
 ): Promise<number> {
+  const { log, wica } = options
   const paired = await pairMachine({
-    wica: options.wica,
+    wica,
     name: options.machineName ?? hostname(),
     description: await describeMachine(),
     suites: SUITES,
-    keyStores: keyStores(options.paths.machine.keys).preferred,
+    keyStores: keyStores(
+      options.paths.machine.keys,
+      options.keychain === undefined ? systemKeychain() : options.keychain,
+    ).preferred,
     statePath: options.paths.machine.state,
-    show: ({ code, url }) => options.log(`Approve the code ${code} at: ${url}`),
+    show: ({ code, url, expiresAt }) => {
+      const until = timeOf(expiresAt)
+      const left = Math.max(0, Math.round((Date.parse(expiresAt) - Date.now()) / 60_000))
+      log(`Approve the code ${code} at: ${url}`)
+      log(
+        until === null
+          ? 'The code expires in 10 minutes.'
+          : `The code expires in ${left} minutes, at ${until}. Ctrl-C stops the pairing.`,
+      )
+    },
     ...(options.browser ? { openBrowser } : {}),
     signal: signalOf(options.stopped),
   })
   if (!paired.ok) {
-    options.log(`The pairing failed: ${paired.failure._tag}.`)
+    log(pairingFailure(paired.failure, wica, options.paths.machine.state))
     return 1
   }
-  options.log(`This machine is paired with ${options.wica}. Connect it with: wica machine`)
+  log(`This machine is paired with ${wica}. Connect it with: wica machine`)
+  const note = await settingsNote(options.paths, options.home)
+  if (note !== null) log(note)
   return 0
 }
 
 export async function machine(
   options: Common & {
-    readonly env: Readonly<Record<string, string | undefined>>
+    readonly env: Env
     readonly home: string
+    /** The system keychain, `null` for files only; this platform's keychain by default. */
+    readonly keychain?: KeyStore | null
   },
 ): Promise<number> {
-  const started = await startMachine({
-    env: options.env,
-    home: options.home,
-    suites: SUITES,
-    keychain: systemKeychain(),
-    confirm: terminalConfirm(),
-    // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
-    attachPath: attachSocketPath(options.paths.machine.state),
-    onListenFailure: (failure) =>
-      options.log(`Editors cannot add their tools to this machine: ${failure._tag}.`),
-    onEvent: (event) => {
-      if (event.type === 'connected') options.log('Connected to Wica.')
-      if (event.type === 'disconnected')
-        options.log(`Disconnected (${event.reason}); trying again in ${event.retryInMs} ms.`)
-      if (event.type === 'refused') options.log(`Wica refused this machine: ${event.reason}`)
-    },
-  })
-  if (!started.ok) {
-    options.log(
-      started.failure._tag === 'NotPaired'
-        ? 'This machine is paired with no server: run wica pair <address>.'
-        : `The machine could not start: ${started.failure._tag}.`,
-    )
+  const { log, paths } = options
+  const claim = await claimPidFile(paths.machinePid)
+  if (!claim.ok) {
+    log(`wica machine already runs (pid ${claim.pid}). Stop it first, or keep using it.`)
     return 1
   }
-  await options.stopped
-  await started.value.stop()
-  return 0
+  try {
+    const state = await readState(paths.machine.state)
+    const wica = state.ok && state.value !== null ? state.value.wica : 'the server'
+    const started = await startMachine({
+      env: options.env,
+      home: options.home,
+      suites: SUITES,
+      keychain: options.keychain === undefined ? systemKeychain() : options.keychain,
+      confirm: terminalConfirm(),
+      // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
+      attachPath: attachSocketPath(paths.machine.state),
+      onListenFailure: (failure) => log(listenFailure(failure)),
+      onEvent: (event) => {
+        const line = connectionLine(event, wica)
+        if (line !== null) log(line)
+      },
+    })
+    if (!started.ok) {
+      log(startFailure(started.failure))
+      return 1
+    }
+    const note = await settingsNote(paths, options.home)
+    if (note !== null) log(note)
+    await options.stopped
+    await started.value.stop()
+    return 0
+  } finally {
+    await claim.release()
+  }
 }

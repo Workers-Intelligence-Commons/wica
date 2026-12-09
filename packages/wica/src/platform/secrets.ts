@@ -4,6 +4,7 @@ export { environmentMasterKey } from '../secrets/adapters/environment/master-key
 export { createSecrets, type SecretsOptions } from '../secrets/secrets.ts'
 export { keychainMasterKey, type Keychain } from '../secrets/adapters/keychain/master-key.ts'
 export { awsKmsMasterKey } from '../secrets/adapters/aws-kms/master-key.ts'
+export { rawMasterKey } from '../secrets/adapters/raw-master-key.ts'
 
 import type { Secrets } from '../secrets/port.ts'
 

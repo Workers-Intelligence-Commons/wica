@@ -101,9 +101,13 @@ describe('a server whose authorization refuses everything', () => {
   })
 
   test('refuses every route of the machines that acts for a person, after asking', async () => {
-    // A machine asks to pair, follows its pairing with the pairing's secret, and connects with
-    // its key: none of these acts for a person.
-    const machineOwn = new Set(['POST /machines/pairings', 'GET /machines/pairings/:id'])
+    // A machine asks to pair, follows or stops its pairing with the pairing's secret, and connects
+    // with its key: none of these acts for a person.
+    const machineOwn = new Set([
+      'POST /machines/pairings',
+      'GET /machines/pairings/:id',
+      'DELETE /machines/pairings/:id',
+    ])
     const routes = wica.app.routes.filter(
       (r) =>
         r.path.startsWith('/machines/') &&
