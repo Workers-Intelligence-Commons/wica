@@ -12,6 +12,10 @@ One of these records moves the agent harness to its own repository, WIC Agent SD
 
 Each module of Wica has three parts, which are a port that states the module's contract, one adapter for each implementation of that port, and a conformance suite for the port ([ADR 0010](docs/adr/0010-modules-ports-adapters.md)). Every platform picks its own adapters, so a module works the same on all of them only if every adapter of a port behaves like the others. An adapter of a port must therefore pass that port's conformance suite. When you change what a port promises, update its suite in the same change.
 
+## The interface has its own rules
+
+Every change to what a person sees in Wica follows the skill [`wica-interface`](.claude/skills/wica-interface/SKILL.md), which adds the rules of Wica's interface to those of the WIC design system.
+
 ## Rules are enforced by checks
 
 The architecture rules of this repository are enforced by checks, which are the dependency rules in `.dependency-cruiser.cjs`, the conformance suites, the schema parity test between Postgres and SQLite ([ADR 0009](docs/adr/0009-storage-parity.md)), and the sync simulation ([ADR 0011](docs/adr/0011-log-based-sync.md)). When a check fails, change the code until it passes. Change a check only when the rule it enforces has changed. A new rule goes into a check rather than into a text such as this file.
