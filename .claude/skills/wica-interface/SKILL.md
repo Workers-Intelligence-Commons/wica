@@ -80,8 +80,6 @@ From: costs are small in the hall, plus a meter in the rail on every screen, wit
 | 768px to 1279px | Rail, sidebar and main column. The dock's tabs stay on the right edge, and an open view slides over the main column.                                         |
 | under 768px     | One place at a time, like a messaging app: the top bar, then the hall as a list of rooms, or one room full screen. A dock view opens as a full-screen sheet. |
 
-The breakpoints 768px and 1280px stay until they are tested on the owner's own screens.
-
 **[DS candidate]** Scrolling is vertical only, so long code, paths and tables wrap (`white-space: pre-wrap`, `overflow-wrap: anywhere`) or reflow into rows.
 Test: at 360px, 768px, 1280px and 1920px, `document.documentElement.scrollWidth <= innerWidth`, and no element has `overflow-x: auto | scroll` with content wider than itself. This belongs in a browser check.
 From: "Scrolling: vertical only, never horizontal scrollbars; one layout per width."
@@ -94,7 +92,7 @@ From: the owner uses a mouse and a phone with a motor disability.
 
 The dock works like the side bar of a code editor, with a column of icon tabs on the outer right edge, always visible on desktop, and beside it one view at a time. Clicking a tab opens its view, and clicking the open tab closes it. Every room opens with the dock closed, showing only its tabs. When the person clicks a tab, the dock opens on the view they used last.
 
-The tabs, in this order: what the Wicamarade did (every step and every toast of this room, with times), texts it wrote, machines it reaches, what it is told (its instructions, with a way to change them), and the conversation as Markdown (to copy or download).
+The tabs, in this order: what the Wicamarade did (every step and every toast of this room, with times), texts it wrote, machines it reaches, and the conversation as Markdown (to copy or download).
 
 Tests: (1) Open any room, and no view of the dock is open. (2) Open each view and pick any piece of its content. If that content is also visible in the main column, it fails. (3) Count the views open at once, and more than one fails. (4) Open a view, leave the room, come back and click a tab. If the dock opens on another view than the last one used, it fails.
 From: "the right panel duplicated things and showed them inline; instead, like an editor, with vertical tabs, each opening one view"; the dock starts closed in every room and opens on the last view used.
@@ -144,14 +142,14 @@ From: "technical settings are explained clearly during setup, then hidden in set
 
 ## The house crab: mute, and only where it helps
 
-The house crab is Wica's own crab, a relaxed jazzman with dark glasses, content, mute and not deaf. Its drawing is design A2a, "Resting", and it is packaged in Wica's `packages/crab` rather than in the design system, because it belongs to Wica. Like the WIC monograms, its drawing is not licensed and all rights are reserved, while the code that draws it is AGPL, so the package declares `AGPL-3.0-or-later AND LicenseRef-WIC-Logos`, as `packages/components` does in the design system (see Wica's [`NOTICE`](../../../NOTICE) and the design system's [`NOTICE`](../../../vendor/wic-design-system/NOTICE)).
+The house crab is Wica's own crab, a relaxed jazzman with dark glasses, content, mute and not deaf. It is drawn by `packages/crab` with the house option.
 
 It appears in four places: setup, empty rooms, errors that block, and next to an element of the interface when the person asks what that element is. It never speaks, so no speech bubble and no quoted sentence is ever given to it. It holds its text up on a paper card instead.
 
 Setup is full screen, without rail or sidebar, in three steps: connect a model, connect tools, meet the first Wicamarade. Each step can be skipped and found again in Settings. On each step the house crab walks over the screen holding up the step's text on its card, which is the focal point. The choices of the step, for example the tools to connect, are pieces of paper laid around it, the progress is three stones, and the only red button is "Next". After the third step, the person enters the room of their first Wicamarade, which explains itself.
 
 Tests: (1) On a setup step, the card the crab holds is the focal point by the focal point test. (2) Search the screen for a bubble or a quotation attributed to the house crab, and any hit fails. (3) Setup shows no rail and no sidebar. (4) If the house crab shows anywhere other than the four places above, it fails.
-From: "onboarding: full screen, with the house crab moving over the screen and holding up its text on a paper card it holds, not a speech bubble"; the crab is "mute, a relaxed jazzman, content, not deaf"; it appears in setup, empty rooms, blocking errors, and to explain an element when the person asks; the owner took A2a "Resting" only, packaged in Wica under the logos' licence.
+From: "onboarding: full screen, with the house crab moving over the screen and holding up its text on a paper card it holds, not a speech bubble"; the crab is "mute, a relaxed jazzman, content, not deaf"; it appears in setup, empty rooms, blocking errors, and to explain an element when the person asks.
 
 ## The Wicamarades' crabs and their presence
 
@@ -194,7 +192,7 @@ From: "theme follows the system, with a manual choice in settings."
 
 - A component any app of the association could use goes into the design system, in its own commit in the design system's repository, with its guideline file and tests. Wica receives it through an update of the submodule. Examples: a tooltip, an icon button, a toast slot, an avatar with presence, an unread count, a live line, a folded reasoning block, a row of tool icons, a dock with vertical tabs, a focal sheet.
 - A component that only makes sense in Wica stays in `apps/web`, built from design system components and tokens only, never with its own colours, fonts or shapes. Examples: the rail of organisations, the Wicamarade rows, the hall and its doors, a room's wall, the cost meter, the setup stage.
-- The crab, the house crab included, lives in the Wica package `packages/crab`, because its drawing is reserved like the logos and belongs to Wica, not to the design system.
+- The crab, the house crab included, lives in the Wica package `packages/crab`, because it belongs to Wica.
 
 Test for a new component: "Would it make sense in another app of the association, without Wica's words?" Yes means the design system, and no means Wica.
 From: the owner's split: components useful to any app go into the design system with their own commit, those specific to Wica stay in Wica.

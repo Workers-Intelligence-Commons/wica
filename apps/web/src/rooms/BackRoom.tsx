@@ -1,6 +1,6 @@
 // The views of a room's dock (the wica-interface skill, "The right dock"), in the order of its
-// tabs: what the Wicamarade did, the texts it wrote, the machines it reaches, what it is told,
-// and the conversation as Markdown. None of them repeats what the conversation shows.
+// tabs: what the Wicamarade did, the texts it wrote, the machines it reaches, and the
+// conversation as Markdown. None of them repeats what the conversation shows.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
@@ -135,18 +135,6 @@ function Machines() {
   )
 }
 
-/** The instructions the Wicamarade is told. */
-function Told(props: { readonly conversationId: string }) {
-  const { conversation } = useEntries(props.conversationId)
-  if (conversation.isLoading) return <Skeleton lines={3} label="Loading its instructions" />
-  const instructions = instructionsOf(conversation.items)
-  return instructions === null ? (
-    <Empty>It was given no instructions: it does what you ask in the conversation.</Empty>
-  ) : (
-    <WebText style={classes('wica-pre')}>{instructions}</WebText>
-  )
-}
-
 /** The conversation as Markdown, to copy or download. */
 function AsMarkdown(props: {
   readonly conversationId: string
@@ -227,13 +215,6 @@ export function backRoomViews(room: {
     label: 'Machines',
     render: () => <Machines />,
   })
-  if (agentId !== null)
-    views.push({
-      id: 'told',
-      icon: 'scroll',
-      label: `What ${replier} is told`,
-      render: () => <Told conversationId={conversationId} />,
-    })
   views.push({
     id: 'markdown',
     icon: 'markdown-logo',

@@ -21,6 +21,7 @@ plugin({
 const { IconButton, IconLink } = await import('../src/ui/IconButton.tsx')
 const { PresenceDot } = await import('../src/rooms/Avatar.tsx')
 const { Room, openingView } = await import('../src/rooms/Room.tsx')
+const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
 const { waitingOf, doorsOf } = await import('../src/rooms/Hall.tsx')
@@ -87,6 +88,17 @@ describe('a room', () => {
     expect(out).not.toContain('aria-selected="true"')
     expect(out).not.toContain('role="tabpanel"')
     expect(out).not.toContain('steps')
+  })
+
+  test("has no view of the Wicamarade's instructions, which Wica writes itself", () => {
+    const ids = backRoomViews({
+      conversationId: 'c1',
+      agentId: 'c1',
+      title: 'Papers',
+      replier: 'Papers',
+      place: '/c/c1',
+    }).map((view) => view.id)
+    expect(ids).toEqual(['did', 'texts', 'machines', 'markdown'])
   })
 
   test('opens its dock on the view used last, or on the first one', () => {
