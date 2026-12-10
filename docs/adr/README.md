@@ -10,10 +10,16 @@ The status line of a record says how far the code follows its decision. It holds
 
 - **Not yet followed**: the decision is taken, but the code does not follow it yet.
 - **Followed**: the code does what the decision says.
-- **Enforced**: a check of `bun run ready`, such as a test or a dependency rule, fails when the code stops following the decision. The status names that check.
+- **Enforced**: a check of `bun run ready`, such as a test or a dependency rule, fails when the code stops following the decision. The status says what the check holds, in words, and names no file: where a rule holds, the code cites the record's number, so searching for `ADR NNNN` finds it.
 - **Superseded**: a later record replaces the decision, and the status names that record. When a later record replaces only a section, the status keeps its value and names the replaced section with the record that replaces it.
 
 The records before 0033 still say "accepted" until each one is checked against the code.
+
+## A record states rules and their reasons, not the implementation
+
+A record says what must hold from now on, for whom, and why. Its Context holds the state of the world the decision answers, such as a limit of a platform or the services in use. Its Decision names no file, no package, no version, no vendor and no address, except where the name is the decision itself, as the name Wica. The values a rule needs live in the code, and the code cites the record's number where the rule holds. A rule must be one that a failure could contradict.
+
+The records up to 0044 were written in the other style, naming the checks that hold them. Their decisions stay as they were, and only their statuses were rewritten to say what those checks hold.
 
 A new record starts from [template.md](template.md), whose sections show what each part holds.
 

@@ -1,6 +1,6 @@
 # 0043. Every adapter in this repository is first class, whether or not the official instance uses it
 
-Status: followed, 2026-12-09. Each adapter runs the conformance suite of its port, which lives in `packages/wica/src/*/conformance.ts` or `packages/machine/src/*/conformance.ts` and which the tests of `packages/wica/test` and `packages/machine/test` run on every adapter. The storage adapters run it on Postgres through PGlite, on SQLite through `bun:sqlite`, and on D1 and Durable Objects in Miniflare. It adds to [ADR 0031](0031-cloudflare-adapters-tested-in-miniflare.md).
+Status: followed, 2026-12-09. Each adapter runs the conformance suite of its port, and the tests of each package run it on every adapter: the storage adapters run theirs on Postgres, on SQLite, and on D1 and Durable Objects in Miniflare ([ADR 0031](0031-cloudflare-adapters-tested-in-miniflare.md)). No check refuses an adapter that skips its suite, so this record is followed and not enforced.
 
 ## Context
 

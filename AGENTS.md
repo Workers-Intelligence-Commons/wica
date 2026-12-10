@@ -6,6 +6,8 @@ This file gives an agent working in this repository what the code does not show.
 
 Every architecture decision of Wica is a record in `docs/adr/`. Read the records that touch a change before you design it, because they hold the reasons the code does not show. `docs/adr/README.md` lists every record with its decision, so you can find those records there. A change that goes against a record needs a new record that replaces it, as the README describes, so bring such a change to whoever gave you the task instead of making it.
 
+A record states rules and the reasons for them, not the implementation: no file, package, version, vendor or address appears in its Decision, unless the name is the decision itself. The values a rule needs live in the code, and the code cites the record's number where the rule holds. The record's status says what a check holds, in words, never where it lives.
+
 One of these records moves the agent harness to its own repository, WIC Agent SDK ([ADR 0001](docs/adr/0001-agent-sdk-in-its-own-repository.md)). This repository holds the SDK as a git submodule in `vendor/wic-agent-sdk`, and the design of the harness is in `vendor/wic-agent-sdk/specs/architecture.md`. Wica receives the harness through SDK releases, so change the harness in the SDK repository, never by editing `vendor/wic-agent-sdk`.
 
 ## Wica is made of modules that each have a port

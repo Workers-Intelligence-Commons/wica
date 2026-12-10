@@ -1,6 +1,6 @@
 # 0035. Wica writes the instructions and tools of an agent, and the person shapes it by talking to it
 
-Status: enforced, 2026-12-09, by `packages/wica/test/client.test.ts`, `packages/wica/test/agents/rewrite.test.ts` and `apps/web/test/rooms-render.test.tsx`.
+Status: enforced, 2026-12-09, by tests that hold that a person gives an agent a name and no instructions, on the page of a room and through the client, that an agent made before Wica wrote them all keeps the instructions its person wrote, and that an agent whose tools are listed at each call keeps its journals when those tools change.
 
 ## Context
 

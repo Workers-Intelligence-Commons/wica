@@ -1,6 +1,6 @@
 # 0036. The administrators decide who creates an account, and the first person of a fresh Wica administers it
 
-Status: enforced, 2026-12-09, by `packages/wica/test/auth/sign-up.test.ts`, `packages/wica/test/admin-accounts.test.ts` and the `SignUpStore` conformance suite in `packages/wica/src/auth/conformance.ts`, except the settings page of the administrators, which the code follows and no check holds. It adds to the section "No separate token administers Wica" of [ADR 0030](0030-administration-and-directory-roles.md). Its section "The first person of a fresh instance becomes its administrator" is replaced by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), where a one-time setup token names the first administrator.
+Status: enforced, 2026-12-09, by tests that hold the three ways an account comes to exist, the administrators' list of accounts and the password they set, and by the conformance suite of the store that holds the sign-up mode; except the settings page of the administrators, which the code follows and no check holds. It adds to the section "No separate token administers Wica" of [ADR 0030](0030-administration-and-directory-roles.md). Its section "The first person of a fresh instance becomes its administrator" is replaced by [ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md), where a one-time setup token names the first administrator.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0039. When the system keychain does not answer, the command line and the local server keep their keys in files only the person can read
 
-Status: enforced, 2026-12-09, by the tests "the secrets' master key" in `apps/cli/test/local-server.test.ts`, the test "keeps its key in the keychain when it answers, and otherwise in a file only the person reads" in `apps/cli/test/remote.test.ts`, the test "runs the local server and this machine until it is stopped" in `apps/cli/test/start.test.ts` and `packages/machine/test/keys.test.ts`.
+Status: enforced, 2026-12-09, by the tests "the secrets' master key", "keeps its key in the keychain when it answers, and otherwise in a file only the person reads", "runs the local server and this machine until it is stopped", and by the tests of a machine's keys.
 
 ## Context
 

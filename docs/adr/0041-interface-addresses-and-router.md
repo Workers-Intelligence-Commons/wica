@@ -1,6 +1,6 @@
 # 0041. The interface's pages are files that Expo Router matches, and a room's address starts with its owner
 
-Status: enforced, 2026-12-09, by `apps/web/test/navigation.test.ts`, `apps/web/test/title.test.ts`, `apps/web/test/browser/addresses.browser.ts`, the test "with the interface at another address, its pages are the pages of Wica a client names" in `packages/wica/test/auth/oauth-server.test.ts`, the test of WICA_INTERFACE_URL in `packages/wica/test/settings.test.ts` and the test "the instance's admins create organizations, whose creator becomes owner" in `packages/wica/test/guests-and-admin.test.ts`. It completes the section "Wica accepts its own pages as redirect addresses" of [ADR 0038](0038-command-line-signs-in-by-pasting-a-code.md) for an interface at another address than the server.
+Status: enforced, 2026-12-09, by the tests of the interface's addresses, of its tab titles and of its pages in a browser, by the test "with the interface at another address, its pages are the pages of Wica a client names", by the test of the interface address setting and by the test "the instance's admins create organizations, whose creator becomes owner". It completes the section "Wica accepts its own pages as redirect addresses" of [ADR 0038](0038-command-line-signs-in-by-pasting-a-code.md) for an interface at another address than the server.
 
 ## Context
 

@@ -8,7 +8,7 @@ The problem the decision answers, with the facts it rests on. Name in full what 
 
 ## Decision
 
-What Wica does from now on. Give each part of the decision a section whose title states that part, so that the titles alone say the whole decision.
+What Wica does from now on. Give each part of the decision a section whose title states that part, so that the titles alone say the whole decision. Name no file, package, version, vendor or address, unless the name is the decision itself: the values a rule needs live in the code, which cites the record's number where the rule holds. A rule must be one that a failure could contradict.
 
 ## Consequences
 

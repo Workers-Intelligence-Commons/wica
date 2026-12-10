@@ -1,6 +1,6 @@
 # 0044. apps/ keeps only the applications, and packaging/ holds everything that describes a deployment
 
-Status: enforced, 2026-12-10, by `test/apps-and-packaging.test.ts`, which refuses any folder under `apps/` that is not an application, and any Dockerfile, Compose file, Caddyfile, Wrangler configuration or Fly configuration outside `packaging/`. What `packaging/fly/fly.toml` holds stays unexercised until the server deploys on Fly.io, which [ADR 0042](0042-official-instance-site-interface-and-server.md) prepares.
+Status: enforced, 2026-12-10, by a test that refuses any folder under `apps/` that is not an application, and any file that describes a deployment outside `packaging/`. What the Fly configuration holds stays unexercised until the server deploys, which [ADR 0042](0042-official-instance-site-interface-and-server.md) prepares.
 
 ## Context
 

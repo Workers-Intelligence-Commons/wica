@@ -1,6 +1,6 @@
 # 0037. Wica has one version, and every application it ships carries it
 
-Status: enforced, 2026-12-09, by `apps/cli/test/build.test.ts`, `packages/wica/test/health.test.ts`, `apps/web/test/version.test.tsx` and `packaging/docker/test/deployment.test.ts`, except the rules for raising the version and tagging a release, which are followed by whoever makes a release and which no check holds.
+Status: enforced, 2026-12-09, by tests that hold that the compiled command line prints the repository's version, that the health answer carries it, that the settings page names it, and that both images of the Docker deployment take it as their tag and their label; except the rules for raising the version and tagging a release, which are followed by whoever makes a release and which no check holds.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0034. Two agents of the same owner never share a name
 
-Status: enforced, 2026-12-09, by `packages/wica/test/agents/names.test.ts` and `packages/wica/test/client.test.ts`.
+Status: enforced, 2026-12-09, by tests that hold that a name another agent of the same person already has is refused, at creation and when a conversation is given an agent, that sub-agents are left out of that count, that the trash frees a name, and that the client hands the refusal back with the name it refused.
 
 ## Context
 
