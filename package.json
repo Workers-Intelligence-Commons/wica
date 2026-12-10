@@ -15,7 +15,7 @@
   "scripts": {
     "dev": "bun run dev:cli",
     "dev:cli": "bun scripts/dev-cli.ts",
-    "dev:server": "bun scripts/dev-cli.ts --no-browser",
+    "dev:server": "WICA_INTERFACE_URL=${WICA_INTERFACE_URL:-http://localhost:8081} bun scripts/dev-cli.ts --no-browser",
     "dev:web": "bun run --cwd apps/web dev:web",
     "dev:all": "bun scripts/dev-all.ts",
     "dev:demo": "bun run --cwd apps/web dev",

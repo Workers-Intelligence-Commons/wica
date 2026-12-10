@@ -1,8 +1,7 @@
-/* The design system's tokens and components, and the ground of the page. Everything else is laid
-   out by the screens' React Native styles. */
-
-@import '@workers-intelligence-commons/tokens/tokens.css';
-@import '@workers-intelligence-commons/components/styles.css';
+/* The ground of the page. Everything else is laid out by the screens' React Native styles.
+   The design system's own stylesheets are imported from `App.tsx`, before this one: an `@import`
+   of a package name is resolved by the export but not by Expo's development server, which left
+   the page without the tokens' colours while developing. */
 
 html,
 body,

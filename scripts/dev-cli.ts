@@ -20,8 +20,13 @@ const dist = join(root, 'apps/web/dist')
 const port = process.env['PORT'] ?? '3000'
 const args = process.argv.slice(2)
 
-/** Where `bun run dev:web` serves the interface, which this server lets call it. */
-const webDev = process.env['WICA_INTERFACE_URL'] ?? 'http://127.0.0.1:8081'
+/**
+ * Where another origin serves the interface, when one does: `bun run dev:server` names Expo's
+ * development server there, so that the launch link redirects to it and the server accepts that
+ * page with the person's cookie. `bun run dev` names nothing, because the server serves the
+ * interface itself.
+ */
+const webDev = process.env['WICA_INTERFACE_URL'] ?? ''
 
 if (!args.includes('--no-build') && !existsSync(join(dist, 'index.html'))) {
   console.log('Building the interface…')
@@ -58,6 +63,22 @@ if (!existsSync(settings)) {
   console.log(`This computer offers ${root} to your agents. Commands stay closed: ${settings}.`)
 }
 
+/** Whether something already answers on `port`, so that a second dev Wica says so plainly. */
+async function inUse(taken: number): Promise<boolean> {
+  const answer = await fetch(`http://127.0.0.1:${taken}/`, {
+    headers: { accept: 'text/html' },
+    signal: AbortSignal.timeout(1500),
+  }).catch(() => null)
+  return answer !== null
+}
+
+if (await inUse(Number(port))) {
+  console.error(
+    `Port ${port} is taken, by another Wica or by something else. Stop it, or run with PORT=3001 bun run dev.`,
+  )
+  process.exit(1)
+}
+
 const child = Bun.spawn(
   ['bun', join(root, 'apps/cli/src/main.ts'), 'start', '--port', port, ...args],
   {
@@ -73,7 +94,7 @@ const child = Bun.spawn(
       // system keychain.
       WICA_KEYCHAIN: 'file',
       WICA_WEB: dist,
-      WICA_INTERFACE_URL: webDev,
+      ...(webDev === '' ? {} : { WICA_INTERFACE_URL: webDev }),
     },
   },
 )

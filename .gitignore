@@ -1,6 +1,8 @@
 node_modules
 # What `bun run dev` keeps on this computer: its database.
 .dev
+# The design system's fonts, which the development server serves.
+apps/web/public/fonts
 dist
 dist-space
 dist-elsewhere

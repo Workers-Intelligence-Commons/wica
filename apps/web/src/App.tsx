@@ -46,7 +46,12 @@ import { OrganizationProvider, useOrganizationPlace } from './shell/organization
 import { applyTheme } from './shell/theme.ts'
 import { Standalone, WicaMark } from './ui/kit.tsx'
 import { useLayout } from './ui/useLayout.ts'
-// Metro puts the stylesheet in the build; the import has no value.
+// Metro puts the stylesheets in the build, in this order, and serves them the same way while
+// developing; the imports have no value.
+// oxlint-disable-next-line import/no-unassigned-import
+import '@workers-intelligence-commons/tokens/tokens.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import '@workers-intelligence-commons/components/styles.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './styles.css'
 // oxlint-disable-next-line import/no-unassigned-import
