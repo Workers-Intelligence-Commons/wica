@@ -14,6 +14,9 @@ const log = (line: string) => console.error(line)
 const env = process.env
 const home = homedir()
 const paths = cliPaths(env, home)
+// `WICA_KEYCHAIN=file` keeps the secrets' key in a file beside the database, so that a development
+// run writes nothing to the system keychain.
+const keychain = env.WICA_KEYCHAIN === 'file' ? null : systemKeychain()
 const stopped = new Promise<void>((resolve) => {
   process.once('SIGINT', () => resolve())
   process.once('SIGTERM', () => resolve())
@@ -29,7 +32,7 @@ async function main(): Promise<number> {
         home,
         port: command.port,
         browser: command.browser,
-        keychain: systemKeychain(),
+        keychain,
         log,
         stopped,
       })
@@ -38,14 +41,14 @@ async function main(): Promise<number> {
         paths,
         wica: command.wica,
         log,
-        local: { env, home, keychain: systemKeychain() },
+        local: { env, home, keychain },
       })
     case 'login':
       return login({ paths, wica: command.wica, browser: command.browser, env, log, stopped })
     case 'pair':
-      return pair({ ...command, paths, home, log, stopped })
+      return pair({ ...command, paths, home, keychain, log, stopped })
     case 'machine':
-      return machine({ paths, env, home, log, stopped })
+      return machine({ paths, env, home, keychain, log, stopped })
     case 'help':
       // Help goes to standard output, where a person pipes it to a pager.
       console.log(command.of === null ? USAGE : COMMAND_HELP[command.of])

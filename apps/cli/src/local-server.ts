@@ -195,6 +195,11 @@ export type LocalServerOptions = {
    * only the API is served.
    */
   readonly web?: string | EmbeddedFiles
+  /**
+   * The page that may call this server with the person's cookie when the interface is not served
+   * by it (ADR 0042), such as the development server of `bun run dev:web`.
+   */
+  readonly interfaceAddress?: string
   readonly now?: () => Date
 }
 
@@ -216,6 +221,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
+    ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
     // A single-person instance has no quota (ADR 0003).

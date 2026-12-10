@@ -4,13 +4,19 @@
 // origin among those whose pages may act with the person's cookie. Without the tag, the origin that
 // served the page is the server, as on every other Wica.
 
-/** The server's address, as the page names it; the origin that served the page when it names none. */
+/**
+ * The server's address, as the page names it; the origin that served the page when it names none.
+ * Expo's development server writes no `<meta>` tag, so `bun run dev:web` gives the address through
+ * `EXPO_PUBLIC_WICA_SERVER_URL`, which the bundler reads when it compiles the page.
+ */
 export function serverAddress(): string {
   const named =
     typeof document === 'undefined'
       ? null
       : document.querySelector('meta[name="wica-server"]')?.getAttribute('content')
   if (typeof named === 'string' && named !== '') return named
+  const fromEnv = process.env.EXPO_PUBLIC_WICA_SERVER_URL
+  if (typeof fromEnv === 'string' && fromEnv !== '') return fromEnv
   return typeof location === 'undefined' ? '' : location.origin
 }
 

@@ -94,6 +94,8 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     suites: SUITES,
     suite: settings.suite,
     web: settings.web,
+    // `bun run dev:web` serves the interface from Expo's own origin; the server allows that page.
+    ...(options.env.WICA_INTERFACE_URL ? { interfaceAddress: options.env.WICA_INTERFACE_URL } : {}),
     masterKey: localMasterKey(place.store, place.older),
     ...(settings.smtp ? { email: smtpSender(settings.smtp) } : {}),
   })

@@ -11,7 +11,8 @@
     "dev": "bun scripts/dev.ts",
     "demo": "bun test/e2e/wica.ts",
     "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts ./test/browser/addresses.browser.ts ./test/browser/two-origins.browser.ts",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "dev:web": "EXPO_PUBLIC_WICA_SERVER_URL=${WICA_SERVER_URL:-http://127.0.0.1:3000} bun run start"
   },
   "dependencies": {
     "@expo/log-box": "58.0.15",
