@@ -2,7 +2,7 @@
 // license-checker does not follow the workspaces from the root: it runs per package.
 // `license-clarifications.json` gives the license of a package that does not declare it, checked
 // by the hash of its license file.
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -37,26 +37,32 @@ for (const family of ['packages', 'apps', 'packaging']) {
     if (!existsSync(manifest)) continue
     const deps = Object.values(JSON.parse(readFileSync(manifest, 'utf8')).dependencies ?? {})
     if (deps.every((version) => version.startsWith('workspace:'))) continue
-    try {
-      execFileSync(
-        bin,
-        [
-          '--start',
-          dir,
-          '--production',
-          '--excludePrivatePackages',
-          '--clarificationsFile',
-          join('scripts', 'license-clarifications.json'),
-          '--onlyAllow',
-          allowed.join(';'),
-        ],
-        { stdio: ['ignore', 'ignore', 'inherit'] },
-      )
+    const done = spawnSync(
+      bin,
+      [
+        '--start',
+        dir,
+        '--production',
+        '--excludePrivatePackages',
+        '--clarificationsFile',
+        join('scripts', 'license-clarifications.json'),
+        '--onlyAllow',
+        allowed.join(';'),
+      ],
+      { encoding: 'utf8' },
+    )
+    // The tool answers "No packages found in this path" and still exits 0 when the tree it reads is
+    // broken, such as a `node_modules` nested in another: a check that examined nothing fails.
+    const empty = done.stderr.includes('No packages found')
+    if (done.status === 0 && !empty) {
       console.log(`licenses compliant: ${dir}`)
-    } catch {
-      console.error(`license refused in ${dir}`)
-      failed = true
+      continue
     }
+    if (done.stderr !== '') process.stderr.write(done.stderr)
+    console.error(
+      empty ? `licenses unchecked in ${dir}: no package was examined` : `license refused in ${dir}`,
+    )
+    failed = true
   }
 }
 process.exit(failed ? 1 : 0)
