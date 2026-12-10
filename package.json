@@ -14,6 +14,8 @@
   "type": "module",
   "scripts": {
     "postinstall": "bun run --filter @workers-intelligence-commons/tokens build && bun run --filter @workers-intelligence-commons/components build && bun run --filter @workers-intelligence-commons/icons build",
+    "dev": "bun run --cwd apps/web dev",
+    "dev:reset": "bun run --cwd apps/web dev --reset",
     "typecheck": "bun run --filter './packages/*' --filter './apps/*' --filter './packaging' typecheck",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",

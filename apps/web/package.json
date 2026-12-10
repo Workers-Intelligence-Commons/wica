@@ -8,6 +8,7 @@
   "scripts": {
     "start": "expo start --web",
     "build": "bun scripts/build.ts",
+    "dev": "bun scripts/dev.ts",
     "demo": "bun test/e2e/wica.ts",
     "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts ./test/browser/addresses.browser.ts ./test/browser/two-origins.browser.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"

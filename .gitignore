@@ -1,4 +1,6 @@
 node_modules
+# What `bun run dev` keeps on this computer: its database.
+.dev
 dist
 dist-space
 dist-elsewhere

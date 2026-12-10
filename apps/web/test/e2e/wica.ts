@@ -74,10 +74,15 @@ export async function startDemoWica(
      * api.wica.app (ADR 0042).
      */
     readonly web?: { readonly folder: string; readonly base: string; readonly elsewhere?: boolean }
+    /**
+     * The database's file, kept between runs, as `bun run dev` keeps one; `:memory:` when absent,
+     * so that a check starts from nothing.
+     */
+    readonly file?: string
   } = {},
 ) {
   const web = options.web ?? { folder: dist, base: '' }
-  const client = new Database(':memory:')
+  const client = new Database(options.file ?? ':memory:')
   const db = drizzle(client)
   migrate(db, { migrationsFolder: migrations })
   const ports = sqlitePorts(db)
