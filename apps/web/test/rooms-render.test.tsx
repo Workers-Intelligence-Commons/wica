@@ -23,6 +23,8 @@ const { Text } = await import('react-native')
 const { NewAgent } = await import('../src/screens/NewAgent.tsx')
 const { Editor } = await import('../src/settings/Notifications.tsx')
 const { trashedKind, trashedLine } = await import('../src/screens/Trash.tsx')
+const { Menu, MenuRow, MenuRows, MenuRule } = await import('../src/ui/Menu.tsx')
+const { Rename } = await import('../src/ui/Rename.tsx')
 const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
 
 const html = renderToStaticMarkup
@@ -345,6 +347,36 @@ describe('the notifications of a Wica that sends none', () => {
     expect(out).toContain('This Wica sends no notification.')
     expect(out).not.toContain('no notification yet')
     expect(out).not.toContain('Quiet hours')
+  })
+})
+
+describe('a menu behind the three dots', () => {
+  test('names its button, and keeps what it holds for the click that opens it', () => {
+    const out = html(
+      <Menu
+        label="Actions for Papers"
+        items={[{ label: 'Give Papers a tool', onPress: () => {} }]}
+      />,
+    )
+    expect(out).toContain('aria-label="Actions for Papers"')
+    expect(out).toContain(`<path d="${ICONS['dots-three']}">`)
+    expect(out).toContain('aria-expanded="false"')
+    expect(out).not.toContain('Give Papers a tool')
+  })
+
+  test('sets the choice that destroys last, after a rule, in red-ink', () => {
+    const rows = html(
+      <MenuRows>
+        <Rename row label="Name" icon="Rename Papers" value="Papers" save={async () => null} />
+        <MenuRow label="Stop Papers until you start it again" onPress={() => {}} />
+        <MenuRule />
+        <MenuRow danger label="Put “Papers” in the trash" onPress={() => {}} />
+      </MenuRows>,
+    )
+    expect(rows.indexOf('wica-menu-rule')).toBeLessThan(rows.indexOf('wica-menu-danger'))
+    expect(rows).toContain('Rename Papers')
+    expect(rows).toContain('Stop Papers until you start it again')
+    expect(rows).toContain('Put “Papers” in the trash')
   })
 })
 

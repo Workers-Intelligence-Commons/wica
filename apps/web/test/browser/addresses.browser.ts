@@ -163,6 +163,7 @@ for (const shape of shapes)
       }
       await page.goto(at(`/${OWNER}/${ids.Papers}`))
       const name = (await api(page, 'GET', `/api/agents/${ids.Papers}`)).body.name as string
+      await page.getByRole('button', { name: `Actions for ${name}` }).click()
       await page.getByRole('button', { name: `Give ${name} a tool` }).click()
       await page.getByRole('region', { name: 'What it may use' }).waitFor()
       await page.getByRole('button', { name: `Rules of ${name}` }).click()

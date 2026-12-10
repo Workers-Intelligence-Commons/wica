@@ -25,10 +25,11 @@ Wica is a place, not a report. Each Wicamarade has a room, Home is the hall wher
 
 - **The hall (Home)** has one door per Wicamarade of the current organisation, each in the Wicamarade's ink with its crab. A door whose Wicamarade waits for the person is bigger and in front, with the request pinned beside it. A door for a new Wicamarade closes the row.
 - **A room** has a wall at the top: the Wicamarade's name in cut lettering, its crab standing on a cut bar of its ink, a way back to the hall, the toast slot and the room's search. Under the wall come the conversation, then the composer.
+- **The wall holds what the person does on most visits, and nothing else.** What a room offers only sometimes, such as giving a tool, renaming, stopping the Wicamarade or putting it in the trash, waits in one menu of words behind the three dots; the trash stands last there, after a rule, in red-ink, so that a hand aiming at another row cannot reach it. A row of bare icons leaves the person guessing, and on a phone there is no hover to ask. **[DS candidate]**
 - **Moving** into a room plays the door every time. The room opens like a door from the side it was entered, in under 500 ms, and the crab walks in. Under `prefers-reduced-motion` the room simply appears.
 
-Test: from any screen, the person can say which place they are in and how to get back to the hall by reading the screen alone, because it shows either a wall with a name and a way back, or the hall itself. A screen with no wall that is neither the hall nor setup fails.
-From: "the goal is playful, a sandbox: an environment you move through, I go into this room, I do this there"; the owner chose rooms as places, and the door plays on every entry.
+Test: from any screen, the person can say which place they are in and how to get back to the hall by reading the screen alone, because it shows either a wall with a name and a way back, or the hall itself. A screen with no wall that is neither the hall nor setup fails. On a room's wall, count the icons that are not the way back, the search or the dock: more than the button of the menu fails.
+From: "the goal is playful, a sandbox: an environment you move through, I go into this room, I do this there"; the owner chose rooms as places, and the door plays on every entry. The wall was five bare icons with the trash among the everyday ones, and a phone has no hover to ask what they do.
 
 ## Play, not a display
 

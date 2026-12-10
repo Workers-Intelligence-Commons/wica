@@ -247,6 +247,24 @@
   background: var(--ochre);
   color: var(--on-ochre);
 }
+/* A row with a mark of its own, such as the pencil of a rename or the trash of a delete. */
+#root .wica-menu-item:has(svg) {
+  gap: var(--space-2);
+}
+#root .wica-menu-item:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+/* What destroys stands last, apart, in red-ink: a hand aiming at another row cannot reach it. */
+#root .wica-menu-rule {
+  height: 2px;
+  margin: var(--space-1) 0;
+  background: var(--line-strong);
+}
+#root .wica-menu-danger {
+  color: var(--red-ink);
+}
 #root .wica-model-choice {
   display: flex;
   flex-direction: column;
@@ -2221,12 +2239,6 @@
   font-size: 15px;
   line-height: 21px;
   color: var(--ink-muted);
-}
-#root .wica-wall-apart {
-  width: 1px;
-  height: 24px;
-  margin: 0 var(--space-2);
-  background: var(--line-strong);
 }
 
 /* The typing caret ends the last line of a reply that is being written, not a line of its own:

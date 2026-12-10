@@ -207,6 +207,7 @@ describe('giving a tool to a Wicamarade', () => {
     const { context, page } = await open(1024)
     await noTools(page)
     await page.goto(`${wica.url}/local/${ids.Papers}`)
+    await page.getByRole('button', { name: 'Actions for Papers' }).click()
     await page.getByRole('button', { name: 'Give Papers a tool' }).click()
     await page.getByRole('button', { name: /^calendar: press to give/ }).click()
     await expect(
@@ -301,6 +302,7 @@ describe('Wica on a phone', () => {
     expect(await page.locator('[role="navigation"][aria-label="Everywhere"]').count()).toBe(0)
     expect(await page.getByRole('link', { name: /^Back to Home/ }).count()).toBe(1)
     // A toast, from giving a tool.
+    await page.getByRole('button', { name: 'Actions for Papers' }).click()
     await page.getByRole('button', { name: 'Give Papers a tool' }).click()
     await page.getByRole('button', { name: /^calendar: (press|Papers)/ }).click()
     await toast(page).waitFor()
@@ -389,8 +391,11 @@ describe('the tooltips', () => {
         ),
       )
     await page.locator('body').click({ position: { x: 700, y: 400 } })
-    // Tab goes on until it reaches a button whose words are in a tooltip.
-    for (let i = 0; i < 8 && !(await shown()); i++) await page.keyboard.press('Tab')
+    // Tab goes on until it reaches a button whose words are in a tooltip. Which button that is
+    // depends on where the click landed and on how far the page has drawn itself, so the check
+    // gives the page time rather than a number of presses.
+    const until = Date.now() + STEP_MS
+    while (!(await shown()) && Date.now() < until) await page.keyboard.press('Tab')
     expect(await shown()).toBe(true)
     await page.keyboard.press('Escape')
     expect(await shown()).toBe(false)

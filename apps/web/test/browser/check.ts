@@ -266,6 +266,14 @@ async function run(browser: Browser, url: string, launch: string) {
       await openDock(page)
       await checkPlace(page, 'a room, dock open', width, rail)
     })
+    // A room with words in its composer: an empty one keeps Send off, and the judge of a
+    // screenshot must see the red Send the person actually uses.
+    await step(`a room, a message written at ${width}px`, async () => {
+      await page.goto(new URL(garden, url).href)
+      await page.locator('.wic-composer-field').fill('Tea for the greenhouse, please.')
+      await settled(page)
+      await shoot(page, `a-room-ready-${width}`)
+    })
     let sections: string[] = []
     await step(`Settings at ${width}px`, async () => {
       await page.goto(new URL('/settings', url).href)
@@ -285,6 +293,7 @@ async function run(browser: Browser, url: string, launch: string) {
   // the hall where it shows first, then in a room the person moves to.
   await page.setViewportSize({ width: 1280, height: heightAt(1280) })
   await page.goto(new URL(paperwork, url).href)
+  await page.getByRole('button', { name: 'Actions for Paperwork' }).click()
   await page.getByRole('button', { name: 'Put “Paperwork” in the trash' }).click()
   await page.locator('.wica-toast').waitFor()
   for (const width of WIDTHS) {

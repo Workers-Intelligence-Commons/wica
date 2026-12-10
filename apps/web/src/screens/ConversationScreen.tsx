@@ -26,14 +26,13 @@ import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { AgentResources } from '../rooms/Grants.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
-import { IconButton } from '../ui/IconButton.tsx'
+import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Empty, Page, PageBody } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { space } from '../ui/theme.ts'
 import { NewAgent } from './NewAgent.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
-import { classes, WebView } from '../ui/web.ts'
 
 export function ConversationScreen(props: { readonly conversationId: string }) {
   const client = useWicaClient()
@@ -120,37 +119,43 @@ function WithAgent(props: { readonly info: ConversationView }) {
         place: pathOf({ page: 'agent', agentId: info.id }),
       })}
       actions={
-        <>
-          <IconButton
-            icon="plug"
-            explain="give-tool"
-            tip="down"
-            label={tools ? 'Close your tools' : `Give ${name} a tool`}
-            expanded={tools}
-            onPress={() => setTools(!tools)}
-          />
-          <Rename
-            label="Name of the Wicamarade"
-            icon={`Rename ${name}`}
-            value={name}
-            save={async (value) => {
-              const renamed = await update.run(info.id, { name: value })
-              return renamed.ok ? null : describe(renamed.failure)
-            }}
-          />
-          {stopped ? null : (
-            <IconButton
-              icon="hand-palm"
-              tip="down"
-              label={`Stop ${name} until you start it again`}
-              disabled={update.pending > 0}
-              onPress={() => void setStopped(true)}
-            />
+        // The wall keeps the search alone; what the person does only sometimes waits here, in
+        // words, and the trash stands last, apart from the others.
+        <Menu label={`Actions for ${name}`} tip="down">
+          {(close) => (
+            <>
+              <MenuRow
+                label={tools ? 'Close your tools' : `Give ${name} a tool`}
+                onPress={() => {
+                  setTools(!tools)
+                  close()
+                }}
+              />
+              <Rename
+                row
+                label="Name of the Wicamarade"
+                icon={`Rename ${name}`}
+                value={name}
+                save={async (value) => {
+                  const renamed = await update.run(info.id, { name: value })
+                  return renamed.ok ? null : describe(renamed.failure)
+                }}
+              />
+              {stopped ? null : (
+                <MenuRow
+                  label={`Stop ${name} until you start it again`}
+                  disabled={update.pending > 0}
+                  onPress={() => {
+                    void setStopped(true)
+                    close()
+                  }}
+                />
+              )}
+              <MenuRule />
+              <DeleteButton row close={close} id={info.id} name={name} />
+            </>
           )}
-          {/* The trash stands apart, so that a hand aiming at another icon does not reach it. */}
-          <WebView style={classes('wica-wall-apart')} aria-hidden />
-          <DeleteButton id={info.id} name={name} />
-        </>
+        </Menu>
       }
     >
       <Conversation
@@ -191,27 +196,33 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
       }
       actions={
         guest ? null : (
-          <>
-            <Rename
-              label="Title of the conversation"
-              icon="Rename this quick question"
-              value={title}
-              save={async (value) => {
-                const done = await client.updateConversation(info.id, { title: value })
-                if (!done.ok) return describe(done.failure)
-                setRenamed(done.value.title)
-                return null
-              }}
-            />
-            <IconButton
-              icon="plus"
-              tip="down"
-              label="Give it a Wicamarade"
-              onPress={() => setGiving(true)}
-            />
-            <WebView style={classes('wica-wall-apart')} aria-hidden />
-            <DeleteButton id={info.id} name={title} />
-          </>
+          <Menu label={`Actions for ${title}`} tip="down">
+            {(close) => (
+              <>
+                <Rename
+                  row
+                  label="Title of the conversation"
+                  icon="Rename this quick question"
+                  value={title}
+                  save={async (value) => {
+                    const done = await client.updateConversation(info.id, { title: value })
+                    if (!done.ok) return describe(done.failure)
+                    setRenamed(done.value.title)
+                    return null
+                  }}
+                />
+                <MenuRow
+                  label="Give it a Wicamarade"
+                  onPress={() => {
+                    setGiving(true)
+                    close()
+                  }}
+                />
+                <MenuRule />
+                <DeleteButton row close={close} id={info.id} name={title} />
+              </>
+            )}
+          </Menu>
         )
       }
     >

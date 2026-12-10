@@ -20,7 +20,9 @@ import { Room } from '../rooms/Room.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { space } from '../ui/theme.ts'
 import { useFocusFirstField } from '../ui/focus.ts'
-import { WebView } from '../ui/web.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
+import { Icon } from '@workers-intelligence-commons/icons'
+import { Pressable } from 'react-native'
 import {
   Aside,
   Empty,
@@ -85,25 +87,38 @@ export function useMoveToTrash() {
 }
 
 /** A button that puts a conversation or a Wicamarade in the trash; a problem shows in a toast. */
-export function DeleteButton(props: { readonly id: string; readonly name: string }) {
+export function DeleteButton(props: {
+  readonly id: string
+  readonly name: string
+  /** Draws it as the last row of a menu, in red-ink, and closes that menu once it is done. */
+  readonly row?: boolean
+  readonly close?: () => void
+}) {
   const moveToTrash = useMoveToTrash()
   const notice = useNotice()
   const [busy, setBusy] = useState(false)
-  return (
-    <IconButton
-      icon="trash"
-      tip="down"
-      label={`Put “${props.name}” in the trash`}
-      disabled={busy}
-      onPress={() => {
-        setBusy(true)
-        void moveToTrash(props.id, props.name).then((problem) => {
-          setBusy(false)
-          if (problem !== null) notice({ text: problem, warn: true })
-        })
-      }}
-    />
-  )
+  const label = `Put “${props.name}” in the trash`
+  const put = () => {
+    setBusy(true)
+    void moveToTrash(props.id, props.name).then((problem) => {
+      setBusy(false)
+      if (props.close !== undefined && problem === null) props.close()
+      if (problem !== null) notice({ text: problem, warn: true })
+    })
+  }
+  if (props.row === true)
+    return (
+      <Pressable
+        role="button"
+        disabled={busy}
+        onPress={put}
+        style={classes('wica-menu-item wica-menu-danger wic-focus')}
+      >
+        <Icon name="trash" size={16} />
+        <WebText>{label}</WebText>
+      </Pressable>
+    )
+  return <IconButton icon="trash" tip="down" label={label} disabled={busy} onPress={put} />
 }
 
 /** What a row of the trash says of what it holds: what it is, and when Wica erases it. */

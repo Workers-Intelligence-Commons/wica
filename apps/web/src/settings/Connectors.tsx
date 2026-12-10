@@ -24,9 +24,8 @@ import {
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
-import { Image, Pressable, StyleSheet, View } from 'react-native'
-import { IconButton } from '../ui/IconButton.tsx'
-import { Popover } from '../ui/Popover.tsx'
+import { Image, StyleSheet, View } from 'react-native'
+import { Menu, type MenuItem } from '../ui/Menu.tsx'
 import { OutLink } from '../Link.tsx'
 import {
   Aside,
@@ -441,47 +440,6 @@ export function ServiceLogo(props: {
   )
 }
 
-/** One choice of a card's menu. */
-type MenuItem = { readonly label: string; readonly onPress: () => void }
-
-/** The menu behind the three dots of a card or of one of its accounts. */
-function CardMenu(props: { readonly label: string; readonly items: readonly MenuItem[] }) {
-  if (props.items.length === 0) return null
-  return (
-    <Popover
-      label={props.label}
-      side="below-end"
-      trigger={(open, toggle) => (
-        <IconButton
-          icon="dots-three"
-          tip="left"
-          label={props.label}
-          expanded={open}
-          onPress={toggle}
-        />
-      )}
-    >
-      {(close) => (
-        <WebView style={classes('wica-menu')}>
-          {props.items.map((item) => (
-            <Pressable
-              key={item.label}
-              role="button"
-              onPress={() => {
-                close()
-                item.onPress()
-              }}
-              style={classes('wica-menu-item wic-focus')}
-            >
-              <WebText>{item.label}</WebText>
-            </Pressable>
-          ))}
-        </WebView>
-      )}
-    </Popover>
-  )
-}
-
 /**
  * What an account's badge says: whether it waits for a sign-in, or is signed in. An account of a
  * server added by its address that needs no sign-in says nothing, since Wica has not reached it.
@@ -552,9 +510,7 @@ function ConnectorCard(props: {
             Sign in
           </Button>
         ) : null}
-        {menu ? (
-          <CardMenu label={`More for ${account.label}`} items={accountItems(account)} />
-        ) : null}
+        {menu ? <Menu label={`More for ${account.label}`} items={accountItems(account)} /> : null}
       </View>
     )
   }
@@ -568,7 +524,7 @@ function ConnectorCard(props: {
         </View>
         <Spacer />
         {only ? accountLine(only, false) : null}
-        <CardMenu label={`More for ${name}`} items={cardItems} />
+        <Menu label={`More for ${name}`} items={cardItems} />
       </Row>
       {entry === undefined ? <Ledger style={styles.address}>{connector.url}</Ledger> : null}
       {single ? null : connector.accounts.map((account) => accountLine(account, props.manage))}

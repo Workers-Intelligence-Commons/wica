@@ -2,9 +2,12 @@
 // cancels. `save` answers the problem to show, or `null` once the name is saved.
 
 import { Button, TextInput } from '@workers-intelligence-commons/components'
+import { Icon } from '@workers-intelligence-commons/icons'
 import { useState } from 'react'
+import { Pressable } from 'react-native'
 import { IconButton } from './IconButton.tsx'
 import { Failure, Row } from './kit.tsx'
+import { classes, WebText } from './web.ts'
 
 export function Rename(props: {
   /** What the field holds, such as "Name of the agent". */
@@ -14,6 +17,8 @@ export function Rename(props: {
   readonly save: (name: string) => Promise<string | null>
   /** Draws the button as a pencil, with these words as its tooltip, such as in a room's wall. */
   readonly icon?: string
+  /** Draws the button as a row of a menu, with these words, such as in a room's menu. */
+  readonly row?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(props.value)
@@ -25,6 +30,13 @@ export function Rename(props: {
     setFailure(null)
     setEditing(true)
   }
+  if (!editing && props.row === true)
+    return (
+      <Pressable role="button" onPress={start} style={classes('wica-menu-item wic-focus')}>
+        <Icon name="pencil-simple" size={16} />
+        <WebText>{props.icon ?? 'Rename'}</WebText>
+      </Pressable>
+    )
   if (!editing && props.icon !== undefined)
     return <IconButton icon="pencil-simple" tip="down" label={props.icon} onPress={start} />
   if (!editing)
