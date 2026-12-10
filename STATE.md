@@ -1,6 +1,6 @@
 # State of the work
 
-This file records where the work of the Wica rebuild stands, so any agent or person picking it up finds what was in progress. It was last updated on 2026-12-10, after ADR 0044 was followed by the code; before that, after ADR 0044 was recorded (f94ab9f).
+This file records where the work of the Wica rebuild stands, so any agent or person picking it up finds what was in progress. It was last updated on 2026-12-10, after ADRs 0044 and 0042 were followed by the code; before that, after ADR 0044 was recorded (f94ab9f).
 
 - Everything is on `main`: rework was merged into main (fast-forward, 3235fa1) and every worktree branch is deleted; only main remains. The last `bun run ready` on 3235fa1 passed: 1357 tests, 0 fail, 26 browser tests, 0 fail.
 - The machine's pairing state fix is committed (ecc8d3a): the state file stored its server's address under the old field name before the renaming, and `readState` now moves that one field to `wica` when it reads the file, so a machine that already paired keeps its pairing. Before it, `wica start` said the state file was damaged and left this computer unconnected as a machine; it now connects. The move is in `packages/machine/src/config/state.ts`, tested in `packages/machine/test/state.test.ts`, recorded in ADR 0025, and `test/one-name.test.ts` keeps these two where the old word stays. `bun run ready` passes on it: 1360 tests, 0 fail, 26 browser tests, 0 fail.
