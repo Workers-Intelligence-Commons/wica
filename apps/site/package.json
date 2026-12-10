@@ -1,0 +1,25 @@
+{
+  "name": "@workers-intelligence-commons/wica-site",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build": "astro build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@workers-intelligence-commons/components": "workspace:*",
+    "@workers-intelligence-commons/tokens": "workspace:*",
+    "@workers-intelligence-commons/wica-crab": "workspace:*",
+    "astro": "7.4.14",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@astrojs/react": "7.1.9",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "oxc-transform-react": "0.156.0"
+  }
+}

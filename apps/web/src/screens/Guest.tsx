@@ -14,6 +14,7 @@ import {
   startGuest,
 } from '../guest.ts'
 import { Link } from '../Link.tsx'
+import { serverAddress } from '../server.ts'
 import type { Route } from '../navigation.ts'
 import {
   Failure,
@@ -41,7 +42,7 @@ export function Guest(props: { readonly route: Route }) {
   useEffect(() => {
     if (consent !== true) return
     let current = true
-    void startGuest(location.origin).then((started) => {
+    void startGuest(serverAddress()).then((started) => {
       if (!current) return
       if (started === null)
         setFailure('Wica could not let you in as a guest. Try again later, or sign in.')

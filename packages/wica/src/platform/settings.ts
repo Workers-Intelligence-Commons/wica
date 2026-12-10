@@ -212,6 +212,8 @@ export function guestDailyMessagesSetting(settings: Settings): number | null {
 /**
  * The interface's public address (ADR 0041): `WICA_INTERFACE_URL`, its origin and base path, such
  * as `https://wica.app/space`; `''` when unset, for an interface at the root of Wica's own origin.
+ * When its origin is another than the server's, that origin is also the page that may call the
+ * server with the person's cookie (ADR 0042).
  */
 export function interfaceAddressSetting(settings: Settings): string {
   const raw = value(settings, 'WICA_INTERFACE_URL')

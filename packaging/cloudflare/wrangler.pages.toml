@@ -1,0 +1,8 @@
+# The Pages project of the official instance, which serves wica.app: the site at every path, and
+# the interface under /space (ADR 0042). The folder comes from `bun packaging/cloudflare/scripts/pages.ts`,
+# which assembles both builds and each one's Content-Security-Policy.
+#
+#   bun packaging/cloudflare/scripts/pages.ts --site apps/site/dist --interface apps/web/dist-space --out packaging/cloudflare/pages
+#   bunx wrangler pages deploy --config packaging/cloudflare/wrangler.pages.toml
+name = "wica"
+pages_build_output_dir = "pages"

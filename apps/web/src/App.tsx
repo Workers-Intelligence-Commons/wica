@@ -24,6 +24,7 @@ import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe } from './failures.ts'
+import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
 import { forgetGuestKey, guestKey, keysAtSignIn } from './guest.ts'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
@@ -66,7 +67,12 @@ applyTheme()
 /** `page`: the page the address names, which Expo Router draws. */
 export function App(props: { readonly page: ReactNode }) {
   const client = useMemo(
-    () => createWicaClient({ url: location.origin, ...(replicas ? { store: replicas } : {}) }),
+    () =>
+      createWicaClient({
+        url: serverAddress(),
+        fetch: withCookies,
+        ...(replicas ? { store: replicas } : {}),
+      }),
     [],
   )
   return (

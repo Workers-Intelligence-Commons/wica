@@ -29,7 +29,7 @@ const allowed = [
 ]
 const bin = join('node_modules', '.bin', 'license-checker-rseidelsohn')
 let failed = false
-for (const family of ['packages', 'apps']) {
+for (const family of ['packages', 'apps', 'packaging']) {
   if (!existsSync(family)) continue
   for (const name of readdirSync(family)) {
     const dir = join(family, name)

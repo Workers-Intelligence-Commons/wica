@@ -1,0 +1,31 @@
+---
+// The home page of the official instance's site (ADR 0042). It draws at the build: the crab, the
+// design system's components and marks, and no script. The words are the owner's to write; these
+// say only what the records of the repository already say.
+import { ButtonLink } from '@workers-intelligence-commons/components'
+import { Crab } from '@workers-intelligence-commons/wica-crab'
+import { Slogan } from '../components/Slogan.tsx'
+import Page from '../layouts/Page.astro'
+
+const CODE = 'https://github.com/Workers-Intelligence-Commons/wica'
+const NAME = 'Wica'
+---
+
+<Page
+  title="Wica"
+  description="Wica is a home for agents. You bring your models, your machines and your conversations, and it keeps them on your own server or on this one."
+>
+  <div class="site-crab">
+    <Crab size={220} label="Wica's crab" />
+  </div>
+  <Slogan text={NAME} />
+  <p class="body">
+    Wica is a home for agents. You bring your models, your machines and your conversations, and it
+    keeps them on your own server or on this one.
+  </p>
+  <div class="site-links">
+    <ButtonLink href="/space" variant="primary">Open Wica</ButtonLink>
+    <ButtonLink href={CODE} variant="quiet">The code</ButtonLink>
+  </div>
+  <p class="small site-foot">Wica is free software, under the AGPL-3.0-or-later.</p>
+</Page>

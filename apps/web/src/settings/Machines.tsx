@@ -31,6 +31,7 @@ import {
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
+import { serverAddress } from '../server.ts'
 import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 import { Confirm, Description, Fold, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
@@ -117,9 +118,8 @@ function Paired(props: { readonly account: AccountView }) {
       </Loaded>
       <Fold title="Pair a computer">
         <P>
-          On the computer, run{' '}
-          <Ledger>wica pair {typeof location === 'undefined' ? '' : location.origin}</Ledger>, then
-          type here the code it shows.
+          On the computer, run <Ledger>wica pair {serverAddress()}</Ledger>, then type here the code
+          it shows.
         </P>
         <TextInput
           label="Code shown by the computer"

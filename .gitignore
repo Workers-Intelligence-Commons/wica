@@ -1,7 +1,10 @@
 node_modules
 dist
 dist-space
+dist-elsewhere
 packaging/binaries
+packaging/cloudflare/pages
+.astro
 *.log
 .env
 .env.*

@@ -84,7 +84,7 @@ module.exports = {
       conditionNames: ['import', 'default'],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     },
-    // Tests are left out of the graph.
-    exclude: { path: '(^|/)test/' },
+    // Tests are left out of the graph, and so are the folders the site's build generates.
+    exclude: { path: '(^|/)test/|^apps/site/(dist|[.]astro)/' },
   },
 }

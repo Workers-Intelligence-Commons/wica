@@ -1,0 +1,35 @@
+---
+// The one frame of the site: the design system's tokens and components' styles, the mark in the
+// tab, and the column a page reads in. A page draws itself at the build, so the site loads no
+// script (ADR 0042).
+// oxlint-disable-next-line import/no-unassigned-import
+import '@workers-intelligence-commons/tokens/tokens.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import '@workers-intelligence-commons/components/styles.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import '../styles/site.css'
+import mark from '@workers-intelligence-commons/tokens/logos/wica-mark.svg?url'
+
+interface Props {
+  title: string
+  description?: string
+}
+
+const { title, description } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    {description && <meta name="description" content={description} />}
+    <link rel="icon" href={mark} type="image/svg+xml" />
+  </head>
+  <body>
+    <main class="site">
+      <slot />
+    </main>
+  </body>
+</html>

@@ -1,9 +1,0 @@
-{
-  // The scripts and the end-to-end suite of the Docker deployment run on Bun, on a computer with Docker.
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023"],
-    "types": ["bun"]
-  },
-  "include": ["e2e", "scripts", "test"]
-}

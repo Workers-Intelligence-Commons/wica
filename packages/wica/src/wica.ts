@@ -9,7 +9,7 @@ import { apiRoutes } from './api/routes.ts'
 import { wicaMcpRoutes } from './wica-mcp/routes.ts'
 import { type PeopleOptions, peopleRoutes } from './people.ts'
 import type { SyncLog } from './sync/port.ts'
-import { sameOriginGuard } from './auth/origin.ts'
+import { crossOrigin, pageOrigins, sameOriginGuard } from './auth/origin.ts'
 import { hashToken } from './auth/tokens.ts'
 import {
   GUEST_FINGERPRINT_HEADER,
@@ -180,8 +180,12 @@ export function createWica({
         )
       : undefined
   const app = new Hono()
+  // The interface may live at another origin than the server, as on the official instance
+  // (ADR 0042): its pages act with the person's cookie, and no other origin does.
+  const pagesAllowed = pageOrigins(interfaceAddress, origins)
   app
-    .use(sameOriginGuard(origins ? { origins } : {}))
+    .use(crossOrigin(pagesAllowed))
+    .use(sameOriginGuard({ origins: pagesAllowed }))
     .route('/health', healthRoutes(ports.health, now))
   if (machines) {
     const person =

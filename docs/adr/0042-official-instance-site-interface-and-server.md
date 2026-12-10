@@ -1,6 +1,6 @@
 # 0042. On the official instance, wica.app serves Wica's site, the interface lives under /space, and the server lives at api.wica.app
 
-Status: not yet followed, 2026-12-09.
+Status: enforced, 2026-12-10, by `packages/wica/test/cross-origin.test.ts`, which holds the server's CORS answers and its refusal of every other origin, `apps/web/test/browser/two-origins.browser.ts`, which plays a person signing in, writing and reading across two origins in Chromium under the interface's Content-Security-Policy, `apps/web/test/app.test.ts` and `apps/web/test/headers.test.ts`, which hold the build's server address and its policy, `apps/site/test/build.test.ts`, which holds the site's static build, its fonts and its own policy, and `packaging/cloudflare/test/pages.test.ts`, which holds the assembly of the site at every path and the interface under `/space` with each one's policy. The interface's single page is Expo's `output: "single"` and no check holds it. Nothing exercises a deployment: `packaging/fly/fly.toml`, `packaging/cloudflare/wrangler.pages.toml` and the redirect of `www.wica.app` follow the decision and wait for the records of a real deploy, which this record leaves out.
 
 ## Context
 

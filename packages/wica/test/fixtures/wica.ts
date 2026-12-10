@@ -49,6 +49,8 @@ export type WicaExtras = {
   readonly providers?: readonly Provider[]
   /** Wica's clock; the real one when absent. */
   readonly now?: () => Date
+  /** The interface's address, when it lives elsewhere than the root of Wica's own origin (ADR 0041). */
+  readonly interfaceAddress?: string
 }
 
 /** Machine endpoints over links in this process, without a check of their own on the person. */
@@ -146,6 +148,7 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
     ...(extras.instance ? { consents: createConsents(ports.consent, extras.instance) } : {}),
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
     ...(machines ? { machines } : {}),
+    ...(extras.interfaceAddress ? { interfaceAddress: extras.interfaceAddress } : {}),
     now,
     agents: {
       agents: runtime.agents,

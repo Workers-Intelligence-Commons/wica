@@ -6,7 +6,7 @@
   "workspaces": [
     "packages/*",
     "apps/*",
-    "packaging/*",
+    "packaging",
     "vendor/wic-design-system/packages/*",
     "vendor/wic-icons/packages/*",
     "vendor/wic-agent-sdk/packages/*"
@@ -14,7 +14,7 @@
   "type": "module",
   "scripts": {
     "postinstall": "bun run --filter @workers-intelligence-commons/tokens build && bun run --filter @workers-intelligence-commons/components build && bun run --filter @workers-intelligence-commons/icons build",
-    "typecheck": "bun run --filter './packages/*' --filter './apps/*' --filter './packaging/*' typecheck",
+    "typecheck": "bun run --filter './packages/*' --filter './apps/*' --filter './packaging' typecheck",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",

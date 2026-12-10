@@ -1,11 +1,19 @@
-// The guard against requests another site makes with a person's cookie (cross-site request
-// forgery). The session cookie is `SameSite=Lax`, which still travels from pages of the same site:
-// sibling subdomains of a hosted instance, and any other port of 127.0.0.1 for the local server. A browser
+// What Wica accepts from another origin than its own: the guard against requests another site makes
+// with a person's cookie (cross-site request forgery), and the answer it gives a browser that asks
+// whether a page may read its answers and send that cookie (CORS).
+//
+// The session cookie is `SameSite=Lax`, which still travels from pages of the same site: sibling
+// subdomains of a hosted instance, and any other port of 127.0.0.1 for the local server. A browser
 // names the page's origin in `Origin` on every unsafe request and every WebSocket, so a request
 // that carries a cookie and names another origin is refused. A request without `Origin` comes from
 // a program, not a page, and keeps its cookie's rights.
+//
+// The interface may live at another origin than the server, as on the official instance, where
+// wica.app and api.wica.app are two origins of one site (ADR 0042). Its pages are then the one
+// origin besides Wica's own whose requests carry the cookie, and the one the server answers CORS
+// for, with credentials.
 
-import type { MiddlewareHandler } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
 
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -15,6 +23,18 @@ const SAFE = new Set(['GET', 'HEAD', 'OPTIONS'])
  * sign-in's own state and must take the provider's origin; the methods' other routes do not.
  */
 const SIGN_IN_ANSWER = /^\/auth\/methods\/[^/]+\/(callback|acs)$/
+
+/** What a page may ask the server to do with the person's cookie. */
+const METHODS = 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS'
+
+/** The origins a page may act from: the interface's, when it lives elsewhere (ADR 0042), and those an assembly names. */
+export function pageOrigins(
+  interfaceAddress: string,
+  origins: readonly string[] = [],
+): readonly string[] {
+  const named = interfaceAddress === '' ? [] : [new URL(interfaceAddress).origin]
+  return [...new Set([...named, ...origins.map((origin) => new URL(origin).origin)])]
+}
 
 /** Refuses a cookie-carrying unsafe request or WebSocket from an origin other than Wica's. */
 export function sameOriginGuard(options: { readonly origins?: readonly string[] } = {}) {
@@ -34,4 +54,36 @@ export function sameOriginGuard(options: { readonly origins?: readonly string[] 
     return next()
   }
   return handler
+}
+
+/**
+ * Answers the browser for the pages of the origins `allowed`: they read the server's answers and
+ * send the person's cookie, and no other origin does. A preflight stops here, since no route of
+ * Wica answers `OPTIONS` itself.
+ */
+export function crossOrigin(allowed: readonly string[]): MiddlewareHandler {
+  const origins = new Set(allowed)
+  const answer = (c: Context, origin: string | undefined) => {
+    if (origin === undefined || !origins.has(origin)) return
+    c.header('access-control-allow-origin', origin)
+    c.header('access-control-allow-credentials', 'true')
+    // The answers differ by origin, so a cache keeps them apart.
+    c.header('vary', 'Origin', { append: true })
+  }
+  return async (c, next) => {
+    const origin = c.req.header('origin')
+    const asked =
+      c.req.method === 'OPTIONS' ? c.req.header('access-control-request-method') : undefined
+    answer(c, origin)
+    if (asked === undefined) return next()
+    if (origin !== undefined && origins.has(origin)) {
+      c.header('access-control-allow-methods', METHODS)
+      c.header(
+        'access-control-allow-headers',
+        c.req.header('access-control-request-headers') ?? 'content-type, authorization',
+      )
+      c.header('access-control-max-age', '600')
+    }
+    return c.body(null, 204)
+  }
 }

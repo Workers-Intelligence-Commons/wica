@@ -69,9 +69,11 @@ export async function startDemoWica(
   options: {
     /**
      * The web build served, and the base path it was built for (ADR 0041); `dist/` at the root
-     * when absent.
+     * when absent. With `elsewhere`, the build is served from an origin of its own instead of
+     * Wica's, as the official instance serves its interface from wica.app and its server from
+     * api.wica.app (ADR 0042).
      */
-    readonly web?: { readonly folder: string; readonly base: string }
+    readonly web?: { readonly folder: string; readonly base: string; readonly elsewhere?: boolean }
   } = {},
 ) {
   const web = options.web ?? { folder: dist, base: '' }
@@ -111,6 +113,45 @@ export async function startDemoWica(
     fetch: (request, bun) => handle(request, bun),
   })
   const origin = `http://127.0.0.1:${server.port}`
+  // The interface's own origin, which is Wica's when the build is not served elsewhere.
+  const build = Bun.file(`${web.folder}/index.html`)
+  // The headers the build's host sends, as Cloudflare's `_headers` file holds them (ADR 0042), so
+  // that a browser test meets the same policy the official instance serves.
+  const served: Record<string, string> = {}
+  for (const line of (
+    await Bun.file(`${web.folder}/_headers`)
+      .text()
+      .catch(() => '')
+  ).split('\n')) {
+    const at = line.indexOf(':')
+    if (at > 0) served[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim()
+  }
+  /** The files of the build under its base path, and its page for a page load; null for nothing else. */
+  const serveBuild = async (request: Request): Promise<Response | null> => {
+    if (request.method !== 'GET') return null
+    const full = decodeURIComponent(new URL(request.url).pathname)
+    // The build answers only under its base path, as the site holds the rest of the domain.
+    if (web.base !== '' && full !== web.base && !full.startsWith(`${web.base}/`)) return null
+    const path = full.slice(web.base.length)
+    const file = Bun.file(`${web.folder}${path}`)
+    if (!path.includes('..') && path !== '/' && path !== '' && (await file.exists()))
+      return new Response(file)
+    // Only a page load gets the page: a 404 the client asked for stays a 404.
+    if (!request.headers.get('accept')?.includes('text/html')) return null
+    return new Response(build, {
+      headers: { 'content-type': 'text/html; charset=utf-8', ...served },
+    })
+  }
+  const pages =
+    web.elsewhere === true
+      ? Bun.serve({
+          port: 0,
+          hostname: '127.0.0.1',
+          fetch: async (request) =>
+            (await serveBuild(request)) ?? new Response(null, { status: 404 }),
+        })
+      : null
+  const interfaceOrigin = pages === null ? origin : `http://127.0.0.1:${pages.port}`
   const methods: SignInMethod[] = [
     accountsSignIn({
       database: sqliteAccountsDatabase(db),
@@ -176,28 +217,22 @@ export async function startDemoWica(
     },
     secrets,
     consents: createConsents(ports.consent, instance),
-    ...(web.base === '' ? {} : { interfaceAddress: `${origin}${web.base}` }),
+    ...(web.base === '' ? {} : { interfaceAddress: `${interfaceOrigin}${web.base}` }),
   })
 
-  const index = Bun.file(`${web.folder}/index.html`)
   handle = async (request, bun) => {
     const answer = await wica.fetch(request, bun)
     if (answer.status !== 404 || request.method !== 'GET') return answer
-    const full = decodeURIComponent(new URL(request.url).pathname)
-    // The build answers only under its base path, as the site holds the rest of the domain.
-    if (web.base !== '' && full !== web.base && !full.startsWith(`${web.base}/`)) return answer
-    const path = full.slice(web.base.length)
-    const file = Bun.file(`${web.folder}${path}`)
-    if (!path.includes('..') && path !== '/' && path !== '' && (await file.exists()))
-      return new Response(file)
-    // Only a page load gets the page: a 404 the client asked for stays a 404.
-    if (!request.headers.get('accept')?.includes('text/html')) return answer
-    return new Response(index, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+    return (await serveBuild(request)) ?? answer
   }
   return {
+    /** The server's origin, where its API, its sign-in routes and its machines answer. */
     url: origin,
+    /** The interface's home page, on the origin that serves it. */
+    interface: `${interfaceOrigin}${web.base}`,
     launch: `${origin}/auth/launch?token=${LAUNCH_TOKEN}`,
     stop: async () => {
+      await pages?.stop(true)
       await server.stop(true)
       client.close()
     },

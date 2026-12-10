@@ -1,0 +1,38 @@
+/* The site's ground: the design system's tokens, at the reading width of one column. */
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-serif);
+}
+
+body {
+  margin: 0;
+}
+
+.site {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: 0 auto;
+  max-width: 62ch;
+  min-height: 100dvh;
+  padding: var(--space-8) var(--space-4);
+}
+
+.site-crab {
+  align-self: center;
+  max-width: 220px;
+  width: 45%;
+}
+
+.site-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.site-foot {
+  color: var(--ink-muted);
+  margin-top: auto;
+}

@@ -1,0 +1,10 @@
+{
+  // The scripts of each deployment and their tests run on Bun, on a computer with Docker or with
+  // Wrangler at hand.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["bun"]
+  },
+  "include": ["docker", "cloudflare"]
+}

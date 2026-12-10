@@ -221,6 +221,11 @@ async function run(browser: Browser, url: string, launch: string) {
   await context.addInitScript(installRules)
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`the page failed: ${error.message}`))
+  // The policy the build carries allows everything the page loads (ADR 0042).
+  page.on('console', (message) => {
+    if (/refused to/iu.test(message.text()))
+      problems.push(`the page was refused: ${message.text()}`)
+  })
   await page.goto(launch)
   // A new person meets setup first: each of its three steps is checked at every width, then
   // skipped.
