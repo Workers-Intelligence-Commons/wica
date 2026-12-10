@@ -25,6 +25,7 @@ const { NewAgent } = await import('../src/screens/NewAgent.tsx')
 const { Editor } = await import('../src/settings/Notifications.tsx')
 const { trashedKind, trashedLine } = await import('../src/screens/Trash.tsx')
 const { Menu, MenuRow, MenuRows, MenuRule } = await import('../src/ui/Menu.tsx')
+const { Aside, Empty, Help } = await import('../src/ui/kit.tsx')
 const { Rename } = await import('../src/ui/Rename.tsx')
 const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
 
@@ -348,6 +349,17 @@ describe('the notifications of a Wica that sends none', () => {
     expect(out).toContain('This Wica sends no notification.')
     expect(out).not.toContain('no notification yet')
     expect(out).not.toContain('Quiet hours')
+  })
+})
+
+describe('what a page says to explain itself', () => {
+  test('sets a sentence in the plain reading face, and keeps the italic aside for a few words', () => {
+    const sentence = html(<Empty>No computer yet. Pair one below.</Empty>)
+    const help = html(<Help>Your name in Wica.</Help>)
+    // The italic aside draws a font style of its own; a sentence set in the reading face does not.
+    expect(sentence).not.toContain('r-fontStyle')
+    expect(help).not.toContain('r-fontStyle')
+    expect(html(<Aside>Resting</Aside>)).toContain('r-fontStyle')
   })
 })
 

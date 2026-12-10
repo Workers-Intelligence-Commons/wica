@@ -133,7 +133,8 @@ export function RulesEditor(props: { readonly level: RulesLevel; readonly descri
             <>
               {list.length === 0 ? (
                 <Empty>
-                  No rule yet. Wica asks you before every tool that can change something.
+                  No rule yet. Wica asks you before every tool that can change something. Add your
+                  first rule below.
                 </Empty>
               ) : (
                 <Rows>
@@ -172,7 +173,11 @@ export function RulesEditor(props: { readonly level: RulesLevel; readonly descri
               {list.length > 1 ? (
                 <Aside>The first rule that matches answers, so put the precise rules first.</Aside>
               ) : null}
-              <Fold title="Add a rule">
+              <Fold
+                key={list.length === 0 ? 'none' : 'some'}
+                title="Add a rule"
+                open={list.length === 0}
+              >
                 <AddRule onAdd={(rule) => save([...list, rule])} busy={changes.busy} />
               </Fold>
             </>

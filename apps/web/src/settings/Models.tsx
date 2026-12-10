@@ -30,6 +30,7 @@ import {
   Aside,
   Empty,
   Failure,
+  Help,
   OptionButton,
   P,
   Row,
@@ -429,7 +430,7 @@ export function SignInWindow(props: {
                 </Row>
                 {/* The prompt's own words say it again, so the instructions step back for it. */}
                 {step.instructions && signIn.prompt === null ? (
-                  <Aside>{step.instructions}</Aside>
+                  <Help>{step.instructions}</Help>
                 ) : null}
               </>
             ) : null}
@@ -448,10 +449,10 @@ export function SignInWindow(props: {
                   </OutLink>
                 </Row>
                 {step.expiresInSeconds ? (
-                  <Aside>
+                  <Help>
                     This code works for {Math.max(1, Math.round(step.expiresInSeconds / 60))}{' '}
                     minutes.
-                  </Aside>
+                  </Help>
                 ) : null}
               </>
             ) : null}

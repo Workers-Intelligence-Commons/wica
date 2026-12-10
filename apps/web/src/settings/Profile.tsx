@@ -5,7 +5,18 @@ import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { Link } from '../Link.tsx'
-import { Aside, Failure, Heading, P, Row, RowItem, Rows, Stack, submitOnEnter } from '../ui/kit.tsx'
+import {
+  Aside,
+  Failure,
+  Heading,
+  Help,
+  P,
+  Row,
+  RowItem,
+  Rows,
+  Stack,
+  submitOnEnter,
+} from '../ui/kit.tsx'
 import { text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 import { Panel, useChanges } from './frame.tsx'
@@ -50,7 +61,7 @@ export function Profile(props: {
   }
   return (
     <Stack>
-      {account.administrator ? <Aside>You administer this Wica.</Aside> : null}
+      {account.administrator ? <Help>You administer this Wica.</Help> : null}
       <TextInput
         label="Name"
         hint={props.singlePerson ? 'Your name in Wica.' : 'How other people on this Wica see you.'}

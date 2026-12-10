@@ -12,6 +12,7 @@ import {
   Empty,
   Failure,
   Heading,
+  Help,
   P,
   Row,
   RowItem,
@@ -115,7 +116,7 @@ export function Editor(props: {
                 <WebText style={text.cue}>{placeText(target)}</WebText>
                 <Aside>{PASSES[target.minimum]}</Aside>
                 {target.channel === 'email' && target.confirmed === false ? (
-                  <Aside>Waiting for you to open the link sent to {target.address}.</Aside>
+                  <Help>Waiting for you to open the link sent to {target.address}.</Help>
                 ) : null}
               </View>
               <Spacer />

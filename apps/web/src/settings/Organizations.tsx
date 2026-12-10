@@ -11,6 +11,7 @@ import {
   Empty,
   Failure,
   Heading,
+  Help,
   Row,
   RowItem,
   Rows,
@@ -110,7 +111,7 @@ export function Organizations() {
             Create
           </Button>
         </Row>
-        <Aside>You become its owner.</Aside>
+        <Help>You become its owner.</Help>
       </Panel>
     </Stack>
   )

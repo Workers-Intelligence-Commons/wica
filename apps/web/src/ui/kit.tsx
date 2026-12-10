@@ -43,6 +43,18 @@ export function Aside(props: TextChildren) {
   return <WebText style={[text.aside, props.style]}>{props.children}</WebText>
 }
 
+/**
+ * A sentence that explains, such as a field's hint or what a list holds: the plain reading face,
+ * because the italic aside is for a few words at most (vendor/wic-design-system/README.md).
+ */
+export function Help(props: TextChildren) {
+  return (
+    <WebText role="paragraph" style={[text.help, props.style]}>
+      {props.children}
+    </WebText>
+  )
+}
+
 /** A value to read exactly: a name, a path, a rule. */
 export function Ledger(props: TextChildren) {
   return (
@@ -52,10 +64,10 @@ export function Ledger(props: TextChildren) {
   )
 }
 
-/** What the page says when there is nothing to list. */
+/** What the page says when there is nothing to list: a sentence, in the plain reading face. */
 export function Empty(props: TextChildren) {
   return (
-    <WebText role="paragraph" style={[text.aside, props.style]}>
+    <WebText role="paragraph" style={[text.help, props.style]}>
       {props.children}
     </WebText>
   )
@@ -162,7 +174,7 @@ export function Choice<V extends string>(props: {
   return (
     <View style={styles.choice}>
       {props.labelHidden ? null : <WebText style={text.cue}>{props.label}</WebText>}
-      {props.hint ? <Aside>{props.hint}</Aside> : null}
+      {props.hint ? <Help>{props.hint}</Help> : null}
       <WebView role="radiogroup" aria-label={props.label} style={[styles.row, { gap: space[2] }]}>
         {props.options.map((option) => {
           const chosen = option.value === props.value

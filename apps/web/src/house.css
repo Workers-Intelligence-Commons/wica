@@ -350,9 +350,10 @@
     position: static;
   }
   /* The whole crab stands above its papers, never cut by them: it holds its card where the
-     thumb does not reach, and the papers come under its feet. */
+     thumb does not reach, and the papers come under its feet. On a phone it gives up part of the
+     screen to the first choice, which the person must see without scrolling. */
   #root .wica-setup-crab svg {
-    height: min(58vh, calc((100vw - 32px) * 216 / 132), 520px);
+    height: min(36vh, calc((100vw - 32px) * 216 / 132), 420px);
   }
   #root .wica-setup-choices,
   #root .wica-setup-wicamarade .wica-setup-choices {
@@ -362,6 +363,11 @@
     max-width: 420px;
     gap: var(--space-6);
     padding: 0 0 var(--space-4);
+  }
+  /* The choices keep clear of the foot that sticks over them. */
+  #root .wica-setup-choices,
+  #root .wica-setup-wicamarade .wica-setup-choices {
+    padding-bottom: 96px;
   }
   #root .wica-setup-foot {
     position: sticky;

@@ -569,6 +569,18 @@
   line-height: 24px;
   color: var(--ink);
 }
+/* A list taller than the panel says so: a scrollbar stays visible, and the last row is never
+   simply cut at the edge of the screen. */
+#root .wica-side-lists::-webkit-scrollbar {
+  width: 10px;
+}
+#root .wica-side-lists::-webkit-scrollbar-track {
+  background: transparent;
+}
+#root .wica-side-lists::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border: 3px solid var(--paper);
+}
 #root .wica-side-lists {
   display: flex;
   flex-direction: column;
@@ -1473,10 +1485,9 @@
 /* A calm hall says so quietly: nothing there asks for the eye. */
 #root .wica-hall-calm {
   font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--ink-muted);
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink);
 }
 #root .wica-focal .wic-question-text {
   font-size: 24px;
@@ -1908,12 +1919,13 @@
   margin: var(--space-2) 0;
   padding: var(--space-3) var(--space-4) var(--space-4);
 }
+/* A sentence that explains, such as what the tray holds or that nothing waits: the plain reading
+   face at the ink of the page, never the italic aside of the design system. */
 #root .wica-tray-hint {
   font-family: var(--font-serif);
-  font-style: italic;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--ink-muted);
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink);
 }
 #root .wica-tray-hint [role='link'],
 #root .wica-tray-hint a {

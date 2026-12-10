@@ -76,6 +76,8 @@ function Paired(props: { readonly account: AccountView }) {
     setCode('')
     setApproved(`${done.machine.name} is paired.`)
   }
+  // An empty section opens its one action: nothing is left to hunt for behind a fold.
+  const none = machines.state === 'ready' && machines.value.machines.length === 0
   return (
     <>
       <Description>
@@ -84,7 +86,7 @@ function Paired(props: { readonly account: AccountView }) {
       <Loaded resource={machines} label="Loading your machines">
         {({ machines: list }) =>
           list.length === 0 ? (
-            <Empty>No computer yet.</Empty>
+            <Empty>No computer yet. Pair one below, with the code it shows.</Empty>
           ) : (
             <Rows>
               {list.map((machine) => (
@@ -116,7 +118,7 @@ function Paired(props: { readonly account: AccountView }) {
           )
         }
       </Loaded>
-      <Fold title="Pair a computer">
+      <Fold key={none ? 'none' : 'some'} title="Pair a computer" open={none}>
         <P>
           On the computer, run <Ledger>wica pair {serverAddress()}</Ledger>, then type here the code
           it shows.

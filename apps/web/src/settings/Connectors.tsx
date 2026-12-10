@@ -33,6 +33,7 @@ import {
   Empty,
   Failure,
   Heading,
+  Help,
   Ledger,
   P,
   Row,
@@ -263,7 +264,7 @@ export function Connectors(props: {
                           <ServiceLogo name={entry.name} logo={entry.logo} />
                           <WebView style={classes('wica-service-words')}>
                             <WebText style={text.cue}>{entry.name}</WebText>
-                            <Aside>{entry.description}</Aside>
+                            <Help>{entry.description}</Help>
                           </WebView>
                           <Button disabled={changes.busy} onClick={() => void connect(entry)}>
                             Connect
@@ -272,12 +273,12 @@ export function Connectors(props: {
                       ))}
                   </WebView>
                   {soon.length === 0 ? null : (
-                    <Aside>
+                    <Help>
                       {`Coming soon: ${soon.map((e) => e.name).join(', ')}.`}
                       {scope.kind === 'instance'
                         ? ' Give their clients under Advanced to offer them.'
                         : ''}
-                    </Aside>
+                    </Help>
                   )}
                 </>
               )

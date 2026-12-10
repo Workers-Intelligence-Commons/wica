@@ -68,6 +68,15 @@ export const text = StyleSheet.create({
     lineHeight: 24,
     color: color.inkMuted,
   },
+  // A sentence that explains something, such as what a page is for or why a list is empty: the
+  // plain reading face at the ink of the page, because the italic aside is for a few words at
+  // most (vendor/wic-design-system/README.md, "Type").
+  help: {
+    fontFamily: font.serif,
+    fontSize: 17,
+    lineHeight: 26,
+    color: color.ink,
+  },
   ledger: {
     fontFamily: font.typewriter,
     fontSize: 15,

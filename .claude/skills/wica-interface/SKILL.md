@@ -135,6 +135,7 @@ From: "errors and system messages: toasts, except when the person cannot go on w
 Technical settings (models, keys, Connectors, machines, limits) are explained once, during setup. They then live in the Settings room, reached from the rail and grouped by who they act for ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
 
 - Each section opens with one sentence saying what the thing is for the person, in daily words.
+- A section with nothing in it opens its one action rather than folding it away: a person who has just arrived has nothing to guess at. A fold holds what only some people need, never the next step.
 - A problem in a section is its focal point, shown as a sheet at its top saying what broke and the one action that fixes it.
 - What only some people need sits in an "Advanced" fold at the end of the section.
 
@@ -174,6 +175,13 @@ From: "left sidebar: Wicamarades first with their crab avatar, a presence dot ne
 
 Test: search the interface strings for those words, and every hit outside Settings fails. This belongs in a check over the strings.
 From: "agents are called Wicamarades in the interface"; sub-agents are called Wichilds.
+
+## A sentence is not an aside
+
+The design system sets its italic serif for a few words at most: a label, a credit, a state. A sentence that explains, such as a field's hint, an empty list, what a fold holds or what a Connector does, is set in the plain reading face at the ink of the page, because it carries what the person needs to understand the screen.
+
+Test: find every italic serif in a screenshot and count its words. More than a few, or ending in a full stop, fails.
+From: the hints and empty states were set in grey italic, which reads as a placeholder or as disabled text, and the reviews called the easiest-to-miss text the one that does the explaining.
 
 ## Icons
 
