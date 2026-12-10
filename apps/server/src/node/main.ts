@@ -1,6 +1,6 @@
-// The process of Wica on Compose: migrates Postgres, serves Wica behind the reverse proxy,
-// fires the agents' timers, and forgets the guests idle for 30 days. While Wica has no
-// administrator, it prints a setup token in its log (ADR 0040). Run as
+// The process of Wica's Node entry, which Compose, Docker and Fly.io run: migrates Postgres,
+// serves Wica behind the reverse proxy, fires the agents' timers, and forgets the guests idle for 30
+// days. While Wica has no administrator, it prints a setup token in its log (ADR 0040). Run as
 // `node main.js admin grant <email or account id>`, it makes that account an administrator
 // instead, and stops.
 
@@ -16,7 +16,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
 import { WebSocketServer } from 'ws'
 import { readConfig } from './config.ts'
-import { composeWica, postgresJsNotifications } from './wica.ts'
+import { nodeWica, postgresJsNotifications } from './wica.ts'
 
 const config = readConfig(process.env)
 const sql = postgres(config.databaseUrl)
@@ -34,7 +34,7 @@ if (command !== undefined) {
   process.exit(granted.ok ? 0 : 1)
 }
 await announceSetupToken(postgresPorts(db).orgs, new Date(), (line) => console.log(line))
-const wica = await composeWica(config, db, postgresJsNotifications(sql))
+const wica = await nodeWica(config, db, postgresJsNotifications(sql))
 const server = serve({
   fetch: wica.app.fetch,
   port: config.port,

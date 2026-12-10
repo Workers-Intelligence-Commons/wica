@@ -5,5 +5,5 @@
     "lib": ["ES2023", "WebWorker"],
     "types": ["bun"]
   },
-  "include": ["test", "src/**/*.d.ts"]
+  "include": ["test/worker", "src/worker/sql.d.ts"]
 }

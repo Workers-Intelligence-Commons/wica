@@ -3,7 +3,7 @@
   // each person's agents live in their own Durable Object, on its own SQLite.
   "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "wica",
-  "main": "src/worker.ts",
+  "main": "../../apps/server/src/worker/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "d1_databases": [
@@ -31,7 +31,7 @@
   // The interface is served from the CDN; Wica's own paths go to the Worker first, except the
   // interface's page /oauth/consent.
   "assets": {
-    "directory": "../web/dist",
+    "directory": "../../apps/web/dist",
     "not_found_handling": "single-page-application",
     "run_worker_first": [
       "/api/*",
@@ -53,7 +53,7 @@
   // The Durable Objects migrate their own SQLite from these files.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   // Set WICA_API_KEY, WICA_ACCOUNTS_SECRET, WICA_MASTER_KEY and the sign-in clients' secrets as
-  // secrets, never here. The other settings of apps/compose/.env.example apply here too, except
+  // secrets, never here. The other settings of packaging/docker/.env.example apply here too, except
   // LDAP and SAML, and WICA_MACHINE_SUITE names only a suite of WebCrypto.
   "vars": {
     // Wica's public address, from which the accounts' emails make their links.

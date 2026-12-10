@@ -6,7 +6,7 @@ import { expect, mock, test } from 'bun:test'
 mock.module('drizzle-orm/durable-sqlite/migrator', () => ({ migrate: async () => undefined }))
 mock.module('drizzle-orm/durable-sqlite', () => ({ drizzle: () => ({}) }))
 
-const { PersonObject } = await import('../src/worker.ts')
+const { PersonObject } = await import('../../src/worker/worker.ts')
 
 const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 5))
 

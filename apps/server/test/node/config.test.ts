@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import postgres from 'postgres'
-import { readConfig } from '../src/config.ts'
+import { readConfig } from '../../src/node/config.ts'
 
 const env = {
   DATABASE_URL: 'postgres://wica@127.0.0.1:1/wica',
@@ -36,7 +36,7 @@ test('names the setting that is missing or malformed', () => {
 })
 
 test('composes the Wica module without connecting to Postgres before it listens', async () => {
-  const { postgresJsNotifications } = await import('../src/wica.ts')
+  const { postgresJsNotifications } = await import('../../src/node/wica.ts')
   const sql = postgres(env.DATABASE_URL)
   expect(typeof postgresJsNotifications(sql).notify).toBe('function')
   await sql.end()

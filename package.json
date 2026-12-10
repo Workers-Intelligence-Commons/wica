@@ -6,6 +6,7 @@
   "workspaces": [
     "packages/*",
     "apps/*",
+    "packaging/*",
     "vendor/wic-design-system/packages/*",
     "vendor/wic-icons/packages/*",
     "vendor/wic-agent-sdk/packages/*"
@@ -13,16 +14,16 @@
   "type": "module",
   "scripts": {
     "postinstall": "bun run --filter @workers-intelligence-commons/tokens build && bun run --filter @workers-intelligence-commons/components build && bun run --filter @workers-intelligence-commons/icons build",
-    "typecheck": "bun run --filter './packages/*' --filter './apps/*' typecheck",
+    "typecheck": "bun run --filter './packages/*' --filter './apps/*' --filter './packaging/*' typecheck",
     "lint": "oxlint --deny-warnings",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "test": "bun test",
-    "boundaries": "depcruise packages apps --config .dependency-cruiser.cjs",
+    "boundaries": "depcruise packages apps packaging --config .dependency-cruiser.cjs",
     "licenses": "bun scripts/check-licenses.mjs",
     "browser": "bun run --cwd apps/web browser",
-    "compose": "bun apps/compose/scripts/compose.ts",
-    "e2e:docker": "bun apps/compose/e2e/run.ts",
+    "compose": "bun packaging/docker/scripts/compose.ts",
+    "e2e:docker": "bun packaging/docker/e2e/run.ts",
     "ready": "bun run typecheck && bun run lint && bun run fmt:check && bun run test && bun run boundaries && bun run licenses && bun run browser"
   },
   "devDependencies": {

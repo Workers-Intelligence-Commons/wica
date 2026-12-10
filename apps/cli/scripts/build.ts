@@ -7,7 +7,8 @@
 // The systems are linux-x64, linux-arm64, darwin-x64, darwin-arm64 and windows-x64, all of them
 // by default, or `host` for this computer's. Without --no-web, the web build must exist: build it
 // first with `bun run --filter @workers-intelligence-commons/wica-web build`. Each program is
-// written to <folder>/wica-<system>, with `.exe` on Windows; the folder is `dist` by default.
+// written to <folder>/wica-<system>, with `.exe` on Windows; the folder is `packaging/binaries`
+// by default (ADR 0044).
 
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
@@ -113,7 +114,7 @@ export async function build(options: {
 if (import.meta.main) {
   const args = process.argv.slice(2)
   const systems: System[] = []
-  let outdir = join(CLI, 'dist')
+  let outdir = join(ROOT, 'packaging/binaries')
   let web = true
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]

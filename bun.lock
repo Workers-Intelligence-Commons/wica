@@ -35,21 +35,8 @@
         "@workers-intelligence-commons/testing": "workspace:*",
       },
     },
-    "apps/cloudflare": {
-      "name": "@workers-intelligence-commons/wica-cloudflare",
-      "version": "0.0.0",
-      "dependencies": {
-        "@workers-intelligence-commons/wica": "workspace:*",
-        "drizzle-orm": "0.45.4",
-        "hono": "4.13.23",
-      },
-      "devDependencies": {
-        "@cloudflare/workers-types": "5.20261203.1",
-        "wrangler": "4.171.0",
-      },
-    },
-    "apps/compose": {
-      "name": "@workers-intelligence-commons/wica-compose",
+    "apps/server": {
+      "name": "@workers-intelligence-commons/wica-server",
       "version": "0.0.0",
       "dependencies": {
         "@hono/node-server": "2.1.11",
@@ -62,7 +49,9 @@
         "ws": "8.23.1",
       },
       "devDependencies": {
+        "@cloudflare/workers-types": "5.20261203.1",
         "@electric-sql/pglite": "0.6.1",
+        "wrangler": "4.171.0",
       },
     },
     "apps/web": {
@@ -211,6 +200,13 @@
       },
       "peerDependencies": {
         "react": "^19",
+      },
+    },
+    "packaging/docker": {
+      "name": "@workers-intelligence-commons/wica-docker",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/bun": "1.4.5",
       },
     },
     "vendor/wic-agent-sdk/packages/acp": {
@@ -1230,11 +1226,9 @@
 
     "@workers-intelligence-commons/wica-client": ["@workers-intelligence-commons/wica-client@workspace:packages/wica-client"],
 
-    "@workers-intelligence-commons/wica-cloudflare": ["@workers-intelligence-commons/wica-cloudflare@workspace:apps/cloudflare"],
-
-    "@workers-intelligence-commons/wica-compose": ["@workers-intelligence-commons/wica-compose@workspace:apps/compose"],
-
     "@workers-intelligence-commons/wica-crab": ["@workers-intelligence-commons/wica-crab@workspace:packages/crab"],
+
+    "@workers-intelligence-commons/wica-docker": ["@workers-intelligence-commons/wica-docker@workspace:packaging/docker"],
 
     "@workers-intelligence-commons/wica-json-files": ["@workers-intelligence-commons/wica-json-files@workspace:packages/json-files"],
 
@@ -1243,6 +1237,8 @@
     "@workers-intelligence-commons/wica-oauth-client": ["@workers-intelligence-commons/wica-oauth-client@workspace:packages/oauth-client"],
 
     "@workers-intelligence-commons/wica-react": ["@workers-intelligence-commons/wica-react@workspace:packages/wica-react"],
+
+    "@workers-intelligence-commons/wica-server": ["@workers-intelligence-commons/wica-server@workspace:apps/server"],
 
     "@workers-intelligence-commons/wica-web": ["@workers-intelligence-commons/wica-web@workspace:apps/web"],
 

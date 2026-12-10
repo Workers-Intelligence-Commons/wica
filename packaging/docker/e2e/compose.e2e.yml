@@ -28,7 +28,7 @@ services:
   cli:
     build:
       context: ../..
-      dockerfile: apps/compose/e2e/cli.Dockerfile
+      dockerfile: packaging/docker/e2e/cli.Dockerfile
     image: wica-e2e/cli:latest
     init: true
     environment:

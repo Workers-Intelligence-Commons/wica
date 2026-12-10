@@ -14,12 +14,12 @@ bun run --filter @workers-intelligence-commons/wica-web build
 bun run --filter @workers-intelligence-commons/wica-cli build
 ```
 
-The build writes a program for each system to `apps/cli/dist/wica-<system>`, such as `apps/cli/dist/wica-linux-x64`, with `.exe` added on Windows.
+The build writes a program for each system to `packaging/binaries/wica-<system>`, such as `packaging/binaries/wica-linux-x64`, with `.exe` added on Windows.
 
 To install a program, copy it under the name `wica` into a folder of your `PATH`. For example, on Linux x64:
 
 ```sh
-install -m 755 apps/cli/dist/wica-linux-x64 ~/.local/bin/wica
+install -m 755 packaging/binaries/wica-linux-x64 ~/.local/bin/wica
 wica --version
 ```
 

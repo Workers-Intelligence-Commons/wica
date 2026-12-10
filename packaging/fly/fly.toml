@@ -1,0 +1,45 @@
+# Wica's server on Fly.io, for the official instance at api.wica.app (ADR 0042). Deploy it from the
+# repository root with `fly deploy . --config packaging/fly/fly.toml`: `.` makes the build context
+# the root, where packaging/docker/Dockerfile copies from. The Postgres on Neon arrives in
+# DATABASE_URL, which `fly secrets set` holds; the other settings are in packaging/docker/.env.example.
+# This file deploys nothing and buys nothing by itself.
+app = "wica-api"
+primary_region = "cdg"
+
+[build]
+# The image Wica runs on Compose too; its `wica` stage is the server on Node.
+dockerfile = "packaging/docker/Dockerfile"
+build-target = "wica"
+
+[env]
+# The address people reach the server at, from which its emails make their links.
+WICA_URL = "https://api.wica.app"
+# The interface lives under /space of wica.app (ADR 0042); the server sends browsers there.
+WICA_INTERFACE_URL = "https://wica.app/space"
+PORT = "3000"
+
+[http_service]
+internal_port = 3000
+force_https = true
+# A turn of an agent runs the model and its tools, which takes longer than one request may be
+# given on a platform that limits CPU time per request; Fly.io limits none (ADR 0042).
+auto_stop_machines = "suspend"
+auto_start_machines = true
+min_machines_running = 1
+
+[http_service.concurrency]
+type = "requests"
+hard_limit = 250
+soft_limit = 200
+
+# Wica's own answer that it is up, which a deploy waits for.
+[[http_service.checks]]
+interval = "30s"
+timeout = "5s"
+grace_period = "10s"
+method = "GET"
+path = "/health"
+
+[[vm]]
+size = "shared-cpu-2x"
+memory = "1gb"

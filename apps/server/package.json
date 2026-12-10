@@ -1,12 +1,12 @@
 {
-  "name": "@workers-intelligence-commons/wica-compose",
+  "name": "@workers-intelligence-commons/wica-server",
   "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "build": "bun build src/main.ts --target=node --splitting --outdir=dist",
-    "typecheck": "tsc -p tsconfig.json"
+    "build": "bun build src/node/main.ts --target=node --splitting --outdir=dist",
+    "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.worker-test.json"
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
@@ -19,6 +19,8 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "0.6.1"
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@electric-sql/pglite": "0.6.1",
+    "wrangler": "4.171.0"
   }
 }

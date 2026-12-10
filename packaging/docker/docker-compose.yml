@@ -1,4 +1,4 @@
-# Wica on Compose: Postgres, Wica on Node, and Caddy, which serves the interface and passes
+# Wica on Docker Compose: Postgres, Wica on Node, and Caddy, which serves the interface and passes
 # Wica's paths on. Values come from `.env` (see `.env.example`). Wica migrates its schema at
 # each start. Only Caddy is published. Run it with `bun run compose`, such as `bun run compose up
 # --build --detach`, which sets WICA_VERSION from the repository's package.json: the images take
@@ -20,10 +20,10 @@ services:
     restart: unless-stopped
 
   wica:
-    image: wica-compose/wica:${WICA_VERSION:-unversioned}
+    image: wica/server:${WICA_VERSION:-unversioned}
     build:
       context: ../..
-      dockerfile: apps/compose/Dockerfile
+      dockerfile: packaging/docker/Dockerfile
       target: wica
       args:
         WICA_VERSION: ${WICA_VERSION:-}
@@ -37,10 +37,10 @@ services:
     restart: unless-stopped
 
   proxy:
-    image: wica-compose/proxy:${WICA_VERSION:-unversioned}
+    image: wica/proxy:${WICA_VERSION:-unversioned}
     build:
       context: ../..
-      dockerfile: apps/compose/Dockerfile
+      dockerfile: packaging/docker/Dockerfile
       target: proxy
       args:
         WICA_VERSION: ${WICA_VERSION:-}

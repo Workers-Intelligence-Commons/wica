@@ -1,9 +1,9 @@
 {
-  // This code runs on Bun or Node and may use their APIs.
+  // The Node entry of Wica runs on Bun or Node and may use their APIs.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023"],
     "types": ["bun"]
   },
-  "include": ["src", "test", "e2e", "scripts", "*.ts"]
+  "include": ["src/node", "test/node"]
 }

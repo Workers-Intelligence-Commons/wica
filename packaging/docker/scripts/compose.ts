@@ -1,4 +1,4 @@
-// Runs `docker compose` on apps/compose/docker-compose.yml with the arguments it is given, such as
+// Runs `docker compose` on packaging/docker/docker-compose.yml with the arguments it is given, such as
 // `bun run compose up --build --detach`, and with WICA_VERSION set to the version of Wica, which
 // the images take as their tag and their label (ADR 0037).
 

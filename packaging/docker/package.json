@@ -1,0 +1,13 @@
+{
+  "name": "@workers-intelligence-commons/wica-docker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5"
+  }
+}

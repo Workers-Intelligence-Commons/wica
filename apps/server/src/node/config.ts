@@ -1,4 +1,4 @@
-// The settings of Wica on Compose, read from the environment once at start. A missing or
+// The settings of Wica's Node entry, read from the environment once at start. A missing or
 // malformed setting stops the start with a message naming it.
 
 import {
@@ -6,7 +6,7 @@ import {
   defaultModelSetting,
 } from '@workers-intelligence-commons/wica/platform/settings'
 
-export type ComposeConfig = {
+export type NodeConfig = {
   readonly databaseUrl: string
   readonly port: number
   /** Wica's public address, as people reach it through the reverse proxy. */
@@ -35,7 +35,7 @@ export type ComposeConfig = {
   readonly settings: Readonly<Record<string, string | undefined>>
 }
 
-export function readConfig(env: Record<string, string | undefined>): ComposeConfig {
+export function readConfig(env: Record<string, string | undefined>): NodeConfig {
   const required = (name: string) => {
     const value = env[name]
     if (value === undefined || value === '') throw new Error(`${name} is not set`)

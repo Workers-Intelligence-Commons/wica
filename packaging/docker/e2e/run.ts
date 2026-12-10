@@ -1,5 +1,5 @@
-// The end-to-end suite of Wica on Compose, run by `bun run e2e:docker`. It builds the images of
-// apps/compose, which carry the version of Wica as their tag and label, and of a computer with the
+// The end-to-end suite of Wica on Docker Compose, run by `bun run e2e:docker`. It builds the images
+// of packaging/docker, which carry the version of Wica as their tag and label, and of a computer with the
 // `wica` command line, starts them as one Compose project, and plays what a person does: the
 // person signs up, signs the command line in and approves it on the interface's page as the
 // browser would, signs in a headless server of theirs by pasting a code, pairs the computer's machine and connects it, then an agent driven by the Test provider
@@ -17,7 +17,7 @@ const OVERRIDE = fileURLToPath(new URL('./compose.e2e.yml', import.meta.url))
 const WICA = 'https://wica.internal'
 const HOME = '/home/bun'
 const MACHINE = 'e2e-machine'
-const BROWSER = '/app/apps/compose/e2e/browser.ts'
+const BROWSER = '/app/packaging/docker/e2e/browser.ts'
 
 const token = (bytes: number) => randomBytes(bytes).toString('hex')
 const project = `wica-e2e-${token(4)}`

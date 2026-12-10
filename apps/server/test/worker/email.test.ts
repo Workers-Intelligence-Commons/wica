@@ -2,7 +2,7 @@
 // set, nothing without either, and a stopped start when only one of them is.
 
 import { expect, test } from 'bun:test'
-import { emailOf } from '../src/worker.ts'
+import { emailOf } from '../../src/worker/worker.ts'
 
 const env = {
   DB: {},

@@ -1,7 +1,7 @@
-// Wica on Compose: Postgres for every port, `LISTEN/NOTIFY` to wake streams across processes,
-// Node's WebSocket for the streams and the machines, and the adapters the deployment's settings
-// turn on: sign-in methods, SCIM, email over SMTP, notification channels, secrets and the official
-// instance.
+// The Node entry of Wica: Postgres for every port, `LISTEN/NOTIFY` to wake streams across
+// processes, Node's WebSocket for the streams and the machines, and the adapters the deployment's
+// settings turn on: sign-in methods, SCIM, email over SMTP, notification channels, secrets and the
+// official instance.
 
 import { lookup } from 'node:dns/promises'
 import { upgradeWebSocket } from '@hono/node-server'
@@ -54,7 +54,7 @@ import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machin
 import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
-import type { ComposeConfig } from './config.ts'
+import type { NodeConfig } from './config.ts'
 
 /** `LISTEN/NOTIFY` over postgres.js, which listens on a connection of its own. */
 export function postgresJsNotifications(sql: Sql): PostgresNotifications {
@@ -109,8 +109,8 @@ function directorySignIns(settings: Settings, publicUrl: string): SignInMethod[]
 }
 
 /** Wica over a Postgres database and its notifications, already migrated. */
-export async function composeWica(
-  config: Omit<ComposeConfig, 'databaseUrl' | 'port' | 'migrations'>,
+export async function nodeWica(
+  config: Omit<NodeConfig, 'databaseUrl' | 'port' | 'migrations'>,
   db: PostgresDatabase,
   notifications: PostgresNotifications,
 ): Promise<ComposedWica> {

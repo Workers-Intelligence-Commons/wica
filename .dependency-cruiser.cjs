@@ -3,7 +3,7 @@
 const wicaSrc = '(^packages/wica/|node_modules/@workers-intelligence-commons/wica/)src/'
 // The composition roots, which choose the adapters, and the conformance suites, which run them.
 const adapterUsers = [
-  '^apps/(cloudflare|compose|cli)/',
+  '^apps/(server|cli)/',
   `${wicaSrc}platform/`,
   `${wicaSrc}[^/]+/conformance[.]ts$`,
 ]
@@ -34,7 +34,7 @@ module.exports = {
       severity: 'error',
       from: { path: '^packages/' },
       to: {
-        path: '^apps/|node_modules/@workers-intelligence-commons/wica-(web|cli|cloudflare|compose)/',
+        path: '^apps/|node_modules/@workers-intelligence-commons/wica-(web|cli|server)/',
       },
     },
     {
