@@ -35,6 +35,29 @@ if (!args.includes('--no-build') && !existsSync(join(dist, 'index.html'))) {
   }
 }
 
+/**
+ * What this computer offers the agents of the development Wica, the first time: the repository,
+ * read and written, and no command. A person trying Wica would grant the folder they work in, and
+ * the shell stays closed until the file says otherwise.
+ */
+const settings = join(dev, 'config', 'wica', 'settings.json')
+if (!existsSync(settings)) {
+  await Bun.write(
+    settings,
+    `${JSON.stringify(
+      {
+        folders: [{ path: root, readOnly: false }],
+        commands: { allow: [], deny: [] },
+        confirm: [],
+        localServers: [],
+      },
+      null,
+      2,
+    )}\n`,
+  )
+  console.log(`This computer offers ${root} to your agents. Commands stay closed: ${settings}.`)
+}
+
 const child = Bun.spawn(
   ['bun', join(root, 'apps/cli/src/main.ts'), 'start', '--port', port, ...args],
   {
