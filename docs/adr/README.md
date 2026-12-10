@@ -62,3 +62,4 @@ A new record starts from [template.md](template.md), whose sections show what ea
 | [0041](0041-interface-addresses-and-router.md)                                  | The interface's pages are files that Expo Router matches, and a room's address starts with its owner                              |
 | [0042](0042-official-instance-site-interface-and-server.md)                     | On the official instance, wica.app serves Wica's site, the interface lives under /space, and the server lives at api.wica.app     |
 | [0043](0043-every-adapter-is-first-class.md)                                    | Every adapter in this repository is first class, whether or not the official instance uses it                                     |
+| [0044](0044-apps-and-packaging.md)                                              | apps/ keeps only the applications, and packaging/ holds everything that describes a deployment                                   |
