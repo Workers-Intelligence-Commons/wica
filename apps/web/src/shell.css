@@ -766,10 +766,13 @@
   display: flex;
   flex-direction: row;
   align-items: center;
+  /* A toast keeps every line its sentence needs, and its letters clear of the cut corners: the
+     wall and the hall give it the room, and nothing squeezes it back to one line. */
+  flex: none;
   gap: var(--space-2);
   max-width: min(420px, 100%);
   min-height: 44px;
-  padding: 0 0 0 var(--space-3);
+  padding: var(--space-2) 0 var(--space-2) var(--space-3);
   background: var(--ink);
   color: var(--paper);
   clip-path: polygon(0 6%, 100% 0, 99% 100%, 1% 94%);
@@ -1405,8 +1408,12 @@
   padding: var(--space-8) var(--space-8) var(--space-12);
   container: wica-hall / inline-size;
 }
+/* The hall keeps one column, and that column holds the middle of the room it has: on a wide
+   screen the space goes either side of what the person reads, not all of it to the right. */
 #root .wica-hall > * {
+  width: 100%;
   max-width: 1100px;
+  margin-inline: auto;
 }
 #root .wica-hall-head {
   display: flex;

@@ -287,6 +287,25 @@ async function run(browser: Browser, url: string, launch: string) {
         await page.goto(new URL(section, url).href)
         await checkPlace(page, `Settings ${section}`, width)
       })
+    // The theme follows the system (the wica-interface skill, "Theme"), so a phone and a laptop
+    // in the dark are photographed too: the rules hold there as well, and a reviewer who sees
+    // only light screens cannot judge the theme at all.
+    if (width !== 360 && width !== 1280) continue
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await step(`the dark theme at ${width}px`, async () => {
+      if (width === 1280) {
+        await page.goto(new URL('/settings', url).href)
+        await checkPlace(page, 'Settings', width)
+      }
+      await page.goto(url)
+      await checkPlace(page, 'the hall, dark', width)
+      await page.goto(new URL(garden, url).href)
+      await checkPlace(page, 'a room, dark', width, width >= 768)
+      await page.locator('.wic-composer-field').fill('Tea for the greenhouse, please.')
+      await settled(page)
+      await shoot(page, `a-room-ready-${width}-dark`)
+    })
+    await page.emulateMedia({ colorScheme: 'light' })
   }
 
   // A toast with an Undo stays until the person acts, so one toast is checked at every width, in

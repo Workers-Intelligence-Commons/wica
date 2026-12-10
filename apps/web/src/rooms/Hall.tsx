@@ -7,13 +7,14 @@
 // phone the hall is the list of rooms, like a messaging app's list of conversations, under what
 // waits.
 
-import type { AgentRow } from '@workers-intelligence-commons/wica-client'
+import type { AgentRow, ConnectorView } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
 import {
   useAction,
   useAgents,
   useConversations,
   useModels,
+  useResource,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
@@ -40,6 +41,7 @@ import { HouseCrab } from './HouseCrab.tsx'
 import { inkOf } from './Avatar.tsx'
 import { PRESENCE_WORDS } from './presence.ts'
 import { giftPlace, HallTray } from './Tools.tsx'
+import { usable } from './gift.ts'
 import { type Request, type RoomState, useRoomStates } from './watch.tsx'
 import { explains } from '../explain/explanations.ts'
 
@@ -96,6 +98,9 @@ export const doorsOf = (agents: readonly AgentRow[], focal: Waiting | undefined)
 const excerpt = (text: string) =>
   text.length <= EXCERPT ? text : `${text.slice(0, EXCERPT).trimEnd()}…`
 
+/** Whether the hall offers to give a tool: only once the person has one that works. */
+export const offersTools = (connectors: readonly ConnectorView[]) => connectors.some(usable)
+
 /** The button that opens the tray of tools in the hall, and closes it. */
 function ToolsButton(props: { readonly open: boolean; readonly onPress: () => void }) {
   return (
@@ -134,8 +139,12 @@ export function Hall(props: {
   const questions = conversations
     .filter((c) => inOrganization(c, props.organizationId))
     .slice(0, QUESTIONS_SHOWN)
-  const toolsButton = <ToolsButton open={tools} onPress={() => setTools(!tools)} />
-  const tray = tools ? <HallTray receivers={here} /> : null
+  // A tool can only be given once the person has one: the offer waits until there is something
+  // to drag, rather than opening a strip that only says to go and find a tool.
+  const connectors = useResource((client) => client.connectors())
+  const canGive = connectors.state === 'ready' ? offersTools(connectors.value.connectors) : false
+  const toolsButton = canGive ? <ToolsButton open={tools} onPress={() => setTools(!tools)} /> : null
+  const tray = tools && canGive ? <HallTray receivers={here} /> : null
   const othersWaiting =
     others.length === 0 ? null : (
       <WebView style={classes('wica-hall-others')}>

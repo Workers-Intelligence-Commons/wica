@@ -15,7 +15,8 @@ const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
-const { waitingOf, doorsOf, alsoWaiting, doorWords } = await import('../src/rooms/Hall.tsx')
+const { waitingOf, doorsOf, alsoWaiting, doorWords, offersTools } =
+  await import('../src/rooms/Hall.tsx')
 const { EntryView, LiveLine } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
@@ -347,6 +348,14 @@ describe('the notifications of a Wica that sends none', () => {
     expect(out).toContain('This Wica sends no notification.')
     expect(out).not.toContain('no notification yet')
     expect(out).not.toContain('Quiet hours')
+  })
+})
+
+describe('the offer to give a tool', () => {
+  test('waits until the person has a tool that works, rather than opening on nothing', () => {
+    expect(offersTools([])).toBe(false)
+    expect(offersTools([{ accounts: [{ status: 'sign-in' }] } as never])).toBe(false)
+    expect(offersTools([{ accounts: [{ status: 'ready' }] } as never])).toBe(true)
   })
 })
 
