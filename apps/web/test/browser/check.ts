@@ -229,9 +229,13 @@ async function run(browser: Browser, url: string, launch: string) {
   await page.goto(launch)
   // A new person meets setup first: each of its three steps is checked at every width, then
   // skipped.
-  for (const [i, name] of ['a model', 'tools', 'a first Wicamarade'].entries())
+  for (const [i, name] of ['what it is', 'a model', 'tools', 'a first Wicamarade'].entries())
     await step(`setup, ${name}`, async () => {
-      await page.getByText(`Step ${i + 1} of 3`).waitFor()
+      // The tape sets the step's number and its total as separate words, so it is read as one.
+      await page
+        .locator('.wica-setup-tape')
+        .filter({ hasText: `Step ${i + 1} of 4` })
+        .waitFor()
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: heightAt(width) })
         await checkPlace(page, `setup, ${name}`, width, false)

@@ -28,7 +28,7 @@ describe('the list of providers', () => {
 
   test('shows those connected, then the known ones and Test, and folds the others', () => {
     const { first, rest } = providerGroups(all, '')
-    expect(first.map((p) => p.id)).toEqual(['groq', 'anthropic', 'openai', 'test'])
+    expect(first.map((p) => p.id)).toEqual(['groq', 'openai', 'anthropic', 'test'])
     expect(rest.map((p) => p.id)).toEqual(['minimax-cn'])
   })
 

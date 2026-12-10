@@ -108,9 +108,17 @@ export function Rows(props: { readonly children?: ReactNode }) {
   return <WebView role="list">{props.children}</WebView>
 }
 
-export function RowItem(props: { readonly children?: ReactNode }) {
+export function RowItem(props: {
+  readonly children?: ReactNode
+  /** Something a page can find the row by, such as the provider it names. */
+  readonly named?: string
+}) {
   return (
-    <WebView role="listitem" style={styles.rowItem}>
+    <WebView
+      role="listitem"
+      style={styles.rowItem}
+      {...(props.named === undefined ? {} : { dataSet: { named: props.named } })}
+    >
       {props.children}
     </WebView>
   )

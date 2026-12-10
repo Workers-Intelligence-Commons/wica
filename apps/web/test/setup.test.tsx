@@ -76,7 +76,8 @@ describe('when setup shows', () => {
     ).toBe(true)
   })
 
-  test('goes through its three steps in order', () => {
+  test('goes through its four steps in order', () => {
+    expect(setup.stepAfter('welcome')).toBe('model')
     expect(setup.stepAfter('model')).toBe('tools')
     expect(setup.stepAfter('tools')).toBe('wicamarade')
     expect(setup.stepAfter('wicamarade')).toBeNull()
@@ -146,22 +147,23 @@ describe('the stage of setup', () => {
   test("holds the step's text on the house crab's card, with the step's tape", () => {
     const out = stage({ step: 'tools', born: null })
     expect(out).toContain('class="wica-crab"')
-    expect(out).toMatch(/wica-house-card[^>]*>[\s\S]*Step 2 of 3[\s\S]*Your tools/u)
+    expect(out).toMatch(/wica-house-card[^>]*>[\s\S]*Step 3 of 4[\s\S]*Your tools/u)
     expect(out).toContain(CARDS.tools.text)
     expect(out.match(/wica-tape/gu)).toHaveLength(1)
   })
 
-  test('has "Next" as its only red button, beside Skip', () => {
+  test('has "Next" as its only red button, beside Back and Skip', () => {
     const out = stage({ step: 'model', born: null })
     expect(out.match(/wic-btn-primary/gu)).toHaveLength(1)
     expect(out).toMatch(/wic-btn-primary[^>]*>Next</u)
+    expect(out).toMatch(/wic-btn-quiet[^>]*>Back</u)
     expect(out).toMatch(/wic-btn-quiet[^>]*>Skip</u)
   })
 
-  test('shows the progress as three stones, the current one marked', () => {
+  test('shows the progress as four stones, the current one marked', () => {
     const out = stage({ step: 'tools', born: null })
-    expect(out.match(/class="[^"]*wica-stone-item/gu)).toHaveLength(3)
-    expect(out.match(/wica-stone-done/gu)).toHaveLength(1)
+    expect(out.match(/class="[^"]*wica-stone-item/gu)).toHaveLength(4)
+    expect(out.match(/wica-stone-done/gu)).toHaveLength(2)
     expect(out).toContain('aria-label="Model, done"')
     expect(out.match(/<[^>]*aria-current="step"[^>]*>/u)?.[0]).toContain('Tools, now')
   })
@@ -215,6 +217,24 @@ describe('the choices of setup', () => {
       provider('k3', { apiKey: { name: 'KEY', settings: [] } }),
     ])
     expect(shown.map((p) => p.id)).toEqual(['done', 'sub', 'key', 'k2', 'test'])
+  })
+
+  test('names the labs and services a person already knows before the others', () => {
+    const shown = shownProviders([
+      provider('test', { connection: { kind: 'always' } }),
+      provider('together', { apiKey: { name: 'KEY', settings: [] } }),
+      provider('openai', { apiKey: { name: 'KEY', settings: [] } }),
+      provider('anthropic', { apiKey: { name: 'KEY', settings: [] } }),
+      provider('google', { apiKey: { name: 'KEY', settings: [] } }),
+    ])
+    expect(shown.map((p) => p.id)).toEqual(['openai', 'google', 'anthropic', 'together', 'test'])
+  })
+
+  test('goes back a step, and stops before the first one', () => {
+    expect(setup.stepBefore('welcome')).toBeNull()
+    expect(setup.stepBefore('model')).toBe('welcome')
+    expect(setup.stepBefore('tools')).toBe('model')
+    expect(setup.stepBefore('wicamarade')).toBe('tools')
   })
 
   test('say what each provider connects with, in daily words', () => {

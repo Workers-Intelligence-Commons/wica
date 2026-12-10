@@ -13,13 +13,29 @@ export const KEY_PAGES: Readonly<Record<string, string>> = {
 }
 
 /** The providers set apart at the top of the list, in this order, after those connected. */
+/**
+ * The providers a person meets, in the order they meet them: the labs and services they already
+ * know first, then those for people who run models themselves, and Anthropic last, as the owner
+ * asked. Setup and Settings both read this order.
+ */
 export const KNOWN_PROVIDERS: readonly string[] = [
-  'anthropic',
+  'openai-codex',
   'openai',
   'google',
   'github-copilot',
   'mistral',
-  'openrouter',
   'deepseek',
   'xai',
+  'openrouter',
+  'groq',
+  'amazon-bedrock',
+  'azure',
+  'meta',
+  'moonshotai',
+  'qwen-token-plan',
+  'kimi-coding',
+  'zai',
+  'minimax',
+  'opencode',
+  'anthropic',
 ]

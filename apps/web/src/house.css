@@ -384,6 +384,11 @@
     justify-content: center;
     gap: var(--space-3);
   }
+  /* On a phone the four words of the steps do not fit beside each other: the stones alone say how
+     far the person is, and the card's tape names the step. */
+  #root .wica-stone-word {
+    display: none;
+  }
   #root .wica-stone-word {
     font-size: 13px;
   }

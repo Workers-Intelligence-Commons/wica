@@ -27,9 +27,10 @@ import {
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { describe } from '../failures.ts'
+import { KNOWN_PROVIDERS } from '../settings/key-pages.ts'
 import type { Route } from '../navigation.ts'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
 import {
@@ -50,6 +51,7 @@ import {
   STEP_WORDS,
   STEPS,
   stepAfter,
+  stepBefore,
 } from './setup.ts'
 
 /** How long the crab takes to walk to its place for a step, under the 500 ms of every move. */
@@ -58,6 +60,10 @@ export const WALK_MS = 450
 /** The text the house crab holds up on each step. */
 export const CARDS: Readonly<Record<SetupStep, { readonly title: string; readonly text: string }>> =
   {
+    welcome: {
+      title: 'What Wica is',
+      text: 'You talk with Wicamarades here: helpers that work for you, each in its own room.',
+    },
     model: {
       title: 'A model',
       text: 'A model writes the replies. Connect yours, or try Wica for free with Test.',
@@ -88,12 +94,18 @@ const PROVIDERS_SHOWN = 4
 const rank = (p: ProviderAccessView) =>
   p.connection?.kind === 'always' ? 3 : p.connection !== null ? 0 : p.signIn?.subscription ? 1 : 2
 
+/** Where a provider sits in the order a person meets them; the others come after them. */
+const known = (p: ProviderAccessView) => {
+  const at = KNOWN_PROVIDERS.indexOf(p.id)
+  return at === -1 ? KNOWN_PROVIDERS.length : at
+}
+
 /**
  * The providers setup lays out, most useful first: the ones already connected, then the
  * subscriptions, then those that take a key, and the Test provider last, which is always there.
  */
 export function shownProviders(providers: readonly ProviderAccessView[]): ProviderAccessView[] {
-  const sorted = providers.toSorted((a, b) => rank(a) - rank(b))
+  const sorted = providers.toSorted((a, b) => rank(a) - rank(b) || known(a) - known(b))
   const test = sorted.filter((p) => p.connection?.kind === 'always')
   const others = sorted.filter((p) => p.connection?.kind !== 'always').slice(0, PROVIDERS_SHOWN)
   return [...others, ...test]
@@ -147,6 +159,12 @@ export function Setup(props: {
     if (!made.ok) return setFailure(describe(made.failure))
     go({ step, born: made.value.id })
   }
+  /** Back to the step before, which keeps what the person chose there. */
+  const back = () => {
+    if (busy) return
+    const before = stepBefore(step)
+    if (before !== null) go({ step: before, born: null })
+  }
   const skip = () => {
     if (busy) return
     const after = stepAfter(step)
@@ -179,10 +197,12 @@ export function Setup(props: {
           <HouseCrab look="wica-setup-crab">
             <WebView
               role="region"
-              aria-label={`Step ${at + 1} of 3: ${card.title}`}
+              aria-label={`Step ${at + 1} of ${STEPS.length}: ${card.title}`}
               style={classes('wica-setup-card')}
             >
-              <WebText style={classes('wica-tape wica-setup-tape')}>Step {at + 1} of 3</WebText>
+              <WebText style={classes('wica-tape wica-setup-tape')}>
+                Step {at + 1} of {STEPS.length}
+              </WebText>
               <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
                 {card.title}
               </WebText>
@@ -234,6 +254,11 @@ export function Setup(props: {
             : 'You can change this later in Settings.'}
         </WebText>
         <WebView style={classes('wica-setup-buttons')}>
+          {at > 0 && born === null ? (
+            <Button variant="quiet" disabled={busy} onClick={back}>
+              Back
+            </Button>
+          ) : null}
           {born === null ? (
             <Button variant="quiet" disabled={busy} onClick={skip}>
               Skip
@@ -341,6 +366,21 @@ function ModelChoices() {
   const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
   const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)
   const [all, setAll] = useState(false)
+  const listed = access.state === 'ready' ? access.value.providers : null
+  // The list opens on the providers the cards did not show: the person asked for the ones below,
+  // not for the four they already read.
+  useEffect(() => {
+    if (!all || listed === null) return
+    const extra = listed.find((p) => !shownProviders(listed).some((s) => s.id === p.id))
+    if (extra === undefined) return
+    let tries = 0
+    const find = () => {
+      const row = document.querySelector<HTMLElement>(`[data-named="${extra.id}"]`)
+      if (row !== null) return row.scrollIntoView({ block: 'center' })
+      if (++tries < 20) setTimeout(find, 100)
+    }
+    find()
+  }, [all, listed])
   if (access.state === 'loading') return <Skeleton lines={3} label="Loading the providers" />
   if (access.state === 'failed') return <Failure>{describe(access.failure)}</Failure>
   const { notice, providers } = access.value

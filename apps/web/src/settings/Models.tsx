@@ -134,7 +134,7 @@ export function Models(props: {
         {({ notice, providers }) => {
           const { first, rest } = providerGroups(providers, search)
           const row = (provider: ProviderAccessView) => (
-            <RowItem key={provider.id}>
+            <RowItem key={provider.id} named={provider.id}>
               <View style={styles.logo} aria-hidden>
                 <ProviderLogo provider={provider} />
               </View>
