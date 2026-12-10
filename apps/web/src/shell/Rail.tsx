@@ -220,6 +220,7 @@ function useTipsOnScreen(rail: { readonly current: unknown }) {
         const below = tipBelow(box, window.innerWidth)
         button.style.setProperty('--tip-left', below.left)
         button.style.setProperty('--tip-right', below.right)
+        button.style.setProperty('--tip-room', below.room)
         button.style.setProperty('--tip-y', `${box.bottom + 6}px`)
         return
       }
@@ -228,9 +229,13 @@ function useTipsOnScreen(rail: { readonly current: unknown }) {
     }
     element.addEventListener('pointerover', place)
     element.addEventListener('focusin', place)
+    // A click opens what the button holds and shows its tooltip as well, without either of the
+    // two above: a finger on a phone never hovers.
+    element.addEventListener('click', place)
     return () => {
       element.removeEventListener('pointerover', place)
       element.removeEventListener('focusin', place)
+      element.removeEventListener('click', place)
     }
   }, [rail])
 }
@@ -242,10 +247,14 @@ function useTipsOnScreen(rail: { readonly current: unknown }) {
 export function tipBelow(
   box: { readonly left: number; readonly right: number },
   width: number,
-): { readonly left: string; readonly right: string } {
+): { readonly left: string; readonly right: string; readonly room: string } {
+  // A tooltip that starts at its button's left edge may only run as far as the screen lets it,
+  // and one that ends at its right edge only as far as the button's left side is away.
+  const start = Math.max(4, box.left)
+  const end = Math.max(4, width - box.right)
   return (box.left + box.right) / 2 < width / 2
-    ? { left: `${Math.max(4, box.left)}px`, right: 'auto' }
-    : { left: 'auto', right: `${Math.max(4, width - box.right)}px` }
+    ? { left: `${start}px`, right: 'auto', room: `${Math.max(120, width - start - 8)}px` }
+    : { left: 'auto', right: `${end}px`, room: `${Math.max(120, width - end - 8)}px` }
 }
 
 /** The person's menu: their profile, the trash, and signing out. */

@@ -167,6 +167,8 @@
 }
 /* On a phone's top bar a tooltip stays on the screen: it starts or ends at its button's edge. */
 #root .wica-rail .wica-tip-down > .wica-tip {
+  /* Never wider than the room left between its button and the screen's edge (shell/Rail.tsx). */
+  max-width: min(280px, var(--tip-room, 280px));
   position: fixed;
   top: var(--tip-y, 0);
   left: var(--tip-left, auto);
@@ -1000,6 +1002,11 @@
    row at the top, the crab and the name under them, then the toast, under the name. */
 #root .wica-room-main {
   container: room / inline-size;
+}
+/* A conversation scrolled to its end keeps its first visible line clear of the wall's cut bar,
+   which would otherwise look like it cut the words. */
+#root .wica-room-body .wic-messages {
+  padding-top: var(--space-2);
 }
 @container room (max-width: 720px) {
   #root .wica-wall {
@@ -2172,16 +2179,6 @@
   color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-/* ---------- A button that cannot be pressed yet keeps its shape, greyed, never struck through:
-   a struck word reads as deleted or wrong. */
-#root .wic-btn:disabled {
-  text-decoration: none;
-}
-#root .wic-btn:disabled:not(.wic-btn-quiet)::before {
-  display: block;
-  background: var(--line);
 }
 
 /* ---------- An answer among several: a cut sheet with its caret, a button, never a field. */

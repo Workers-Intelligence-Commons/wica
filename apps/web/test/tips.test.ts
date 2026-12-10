@@ -56,7 +56,18 @@ describe('the tooltips that focus shows', () => {
 
 describe("a tooltip under a button of the phone's top bar", () => {
   test('starts at the button on the left half of the screen and ends at it on the right half', () => {
-    expect(tipBelow({ left: 8, right: 52 }, 390)).toEqual({ left: '8px', right: 'auto' })
-    expect(tipBelow({ left: 338, right: 382 }, 390)).toEqual({ left: 'auto', right: '8px' })
+    expect(tipBelow({ left: 8, right: 52 }, 390)).toEqual({
+      left: '8px',
+      right: 'auto',
+      room: '374px',
+    })
+    expect(tipBelow({ left: 338, right: 382 }, 390)).toEqual({
+      left: 'auto',
+      right: '8px',
+      room: '374px',
+    })
+    // A button in the middle of the bar keeps its tooltip inside the screen on either side.
+    expect(tipBelow({ left: 150, right: 194 }, 360).room).toBe('202px')
+    expect(tipBelow({ left: 260, right: 304 }, 360).room).toBe('296px')
   })
 })

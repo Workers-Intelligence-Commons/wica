@@ -5,6 +5,7 @@
 import type { OwnSpendingView } from '@workers-intelligence-commons/wica-client'
 import { useResource } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'
+import { useLayout } from '../ui/useLayout.ts'
 import { Pressable } from 'react-native'
 import { Popover, type PopoverSide } from '../ui/Popover.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -67,6 +68,10 @@ export function CostMeter(props: {
   readonly side?: PopoverSide
 }) {
   const { cost } = props
+  // On a phone the rail is the top bar, and a tooltip beside its button runs off the screen: it
+  // opens under the button there, as the person's own menu does.
+  const phone = useLayout() === 'phone'
+  const tip = props.look === 'rail' && !phone ? 'right' : 'down'
   const sentence = costSentence(cost)
   return (
     <Popover
@@ -79,9 +84,7 @@ export function CostMeter(props: {
           aria-expanded={open}
           {...explains('cost')}
           onPress={toggle}
-          style={classes(
-            `wica-cost wica-cost-${props.look} wic-focus wica-tip-${props.look === 'rail' ? 'right' : 'down'}`,
-          )}
+          style={classes(`wica-cost wica-cost-${props.look} wic-focus wica-tip-${tip}`)}
         >
           {props.look === 'rail' ? (
             <>
