@@ -58,6 +58,7 @@
       "name": "@workers-intelligence-commons/wica-site",
       "version": "0.0.0",
       "dependencies": {
+        "@workers-intelligence-commons/brand": "workspace:*",
         "@workers-intelligence-commons/components": "workspace:*",
         "@workers-intelligence-commons/tokens": "workspace:*",
         "@workers-intelligence-commons/wica-crab": "workspace:*",
@@ -305,6 +306,14 @@
       "dependencies": {
         "@workers-intelligence-commons/harness": "workspace:*",
         "effect": "4.2.0",
+      },
+    },
+    "vendor/wic-design-system/packages/brand": {
+      "name": "@workers-intelligence-commons/brand",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/bun": "^1.4.4",
+        "typescript": "^7.0.2",
       },
     },
     "vendor/wic-design-system/packages/components": {
@@ -1371,6 +1380,8 @@
     "@vitejs/plugin-react": ["@vitejs/plugin-react@6.3.1", "", { "dependencies": { "@rolldown/pluginutils": "^1.1.1" }, "peerDependencies": { "@rolldown/plugin-babel": "^0.1.7 || ^0.2.0 || ^0.3.0", "babel-plugin-react-compiler": "^1.0.0", "oxc-transform-react": ">=0.152.0 <0.157.0", "vite": "^8.0.0" }, "optionalPeers": ["@rolldown/plugin-babel", "babel-plugin-react-compiler", "oxc-transform-react"] }, "sha512-kYc/mQZ8hnpFXNJXdrbm6kUbLya+V+Q5o3V2j06tR+4lVSyY9Pgx0eBw+eYTVseNUiMY2hr/3PM/EHVOYNKuHw=="],
 
     "@workers-intelligence-commons/acp": ["@workers-intelligence-commons/acp@workspace:vendor/wic-agent-sdk/packages/acp"],
+
+    "@workers-intelligence-commons/brand": ["@workers-intelligence-commons/brand@workspace:vendor/wic-design-system/packages/brand"],
 
     "@workers-intelligence-commons/components": ["@workers-intelligence-commons/components@workspace:vendor/wic-design-system/packages/components"],
 
@@ -2919,6 +2930,8 @@
     "@react-native/metro-config/@react-native/js-polyfills": ["@react-native/js-polyfills@0.89.0", "", {}, "sha512-fKTw+MQ6UXzLmmEmBTLA2ULZFdqq8DyQVamyJYVLEvahwqsWLG6rSyeeUn1Tf8vcmTA4fQMZqi+KRcTL6DKggA=="],
 
     "@types/react-test-renderer/@types/react": ["@types/react@19.3.3", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog=="],
+
+    "@workers-intelligence-commons/brand/typescript": ["typescript@7.0.2", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.0.2", "@typescript/typescript-darwin-arm64": "7.0.2", "@typescript/typescript-darwin-x64": "7.0.2", "@typescript/typescript-freebsd-arm64": "7.0.2", "@typescript/typescript-freebsd-x64": "7.0.2", "@typescript/typescript-linux-arm": "7.0.2", "@typescript/typescript-linux-arm64": "7.0.2", "@typescript/typescript-linux-loong64": "7.0.2", "@typescript/typescript-linux-mips64el": "7.0.2", "@typescript/typescript-linux-ppc64": "7.0.2", "@typescript/typescript-linux-riscv64": "7.0.2", "@typescript/typescript-linux-s390x": "7.0.2", "@typescript/typescript-linux-x64": "7.0.2", "@typescript/typescript-netbsd-arm64": "7.0.2", "@typescript/typescript-netbsd-x64": "7.0.2", "@typescript/typescript-openbsd-arm64": "7.0.2", "@typescript/typescript-openbsd-x64": "7.0.2", "@typescript/typescript-sunos-x64": "7.0.2", "@typescript/typescript-win32-arm64": "7.0.2", "@typescript/typescript-win32-x64": "7.0.2" }, "bin": { "tsc": "bin/tsc" } }, "sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA=="],
 
     "@workers-intelligence-commons/components/@types/bun": ["@types/bun@1.4.4", "", { "dependencies": { "bun-types": "1.4.4" } }, "sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ=="],
 

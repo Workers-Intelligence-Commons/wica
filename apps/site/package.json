@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@workers-intelligence-commons/brand": "workspace:*",
     "@workers-intelligence-commons/components": "workspace:*",
     "@workers-intelligence-commons/tokens": "workspace:*",
     "@workers-intelligence-commons/wica-crab": "workspace:*",
