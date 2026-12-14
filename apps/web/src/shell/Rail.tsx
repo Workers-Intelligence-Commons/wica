@@ -5,7 +5,7 @@
 // button.
 
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
-import { Popover } from '../ui/Popover.tsx'
+import { Popover } from '@workers-intelligence-commons/components'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import type { Layout } from '../ui/layout.ts'
 import { navigate, type Route } from '../navigation.ts'
@@ -40,11 +40,11 @@ function OrganizationButton(props: {
       {...explains('organizations')}
       onPress={props.onPress}
       style={classes(
-        `wica-org wic-focus wica-tip-right${props.current ? ' wica-org-current' : ''}`,
+        `wica-org wic-focus wic-tipped wic-tip-right${props.current ? ' wica-org-current' : ''}`,
       )}
     >
       <WebText aria-hidden>{shortName(organization)}</WebText>
-      <WebText style={classes('wica-tip')} aria-hidden>
+      <WebText style={classes('wic-tip')} aria-hidden>
         {organization.name}
       </WebText>
     </Pressable>
@@ -124,7 +124,7 @@ export function Rail(props: {
             )}
           >
             {(close) => (
-              <WebView style={classes('wica-menu')}>
+              <WebView style={classes('wic-menu')}>
                 {props.organizations.map((o) => (
                   <Pressable
                     key={o.id ?? ''}
@@ -134,7 +134,7 @@ export function Rail(props: {
                       close()
                       choose(o.id)
                     }}
-                    style={classes('wica-menu-item wic-focus')}
+                    style={classes('wic-menu-item wic-focus')}
                   >
                     <WebText>{o.name}</WebText>
                   </Pressable>
@@ -212,11 +212,11 @@ function useTipsOnScreen(rail: { readonly current: unknown }) {
     if (!element) return
     const place = (event: Event) => {
       const button = (event.target as Element | null)?.closest<HTMLElement>(
-        '.wica-tip-right, .wica-tip-down',
+        '.wic-tip-right, .wic-tip-down',
       )
       if (!button || !element.contains(button)) return
       const box = button.getBoundingClientRect()
-      if (button.classList.contains('wica-tip-down')) {
+      if (button.classList.contains('wic-tip-down')) {
         const below = tipBelow(box, window.innerWidth)
         button.style.setProperty('--tip-left', below.left)
         button.style.setProperty('--tip-right', below.right)
@@ -275,17 +275,17 @@ function PersonMenu(props: {
           aria-expanded={open}
           {...explains('person')}
           onPress={toggle}
-          style={classes(`wica-me wic-focus wica-tip-${props.phone ? 'down' : 'right'}`)}
+          style={classes(`wica-me wic-focus wic-tipped wic-tip-${props.phone ? 'down' : 'right'}`)}
         >
           <WebText aria-hidden>{initial}</WebText>
-          <WebText style={classes('wica-tip')} aria-hidden>
+          <WebText style={classes('wic-tip')} aria-hidden>
             {props.name}
           </WebText>
         </Pressable>
       )}
     >
       {(close) => (
-        <WebView style={classes('wica-menu')}>
+        <WebView style={classes('wic-menu')}>
           <WebText style={classes('wica-menu-head')}>{props.name}</WebText>
           <MenuLink
             to={{ page: 'settings', place: { group: 'you', section: 'profile' } }}
@@ -300,7 +300,7 @@ function PersonMenu(props: {
             <Pressable
               role="button"
               onPress={props.onSignOut}
-              style={classes('wica-menu-item wic-focus')}
+              style={classes('wic-menu-item wic-focus')}
             >
               <WebText>Sign out</WebText>
             </Pressable>
@@ -323,7 +323,7 @@ function MenuLink(props: {
         props.onGo()
         navigate(props.to)
       }}
-      style={classes('wica-menu-item wic-focus')}
+      style={classes('wic-menu-item wic-focus')}
     >
       <WebText>{props.children}</WebText>
     </Pressable>

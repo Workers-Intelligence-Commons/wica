@@ -25,7 +25,7 @@ Wica is a place, not a report. Each Wicamarade has a room, Home is the hall wher
 
 - **The hall (Home)** has one door per Wicamarade of the current organisation, each in the Wicamarade's ink with its crab. A door whose Wicamarade waits for the person is bigger and in front, with the request pinned beside it. A door for a new Wicamarade closes the row.
 - **A room** has a wall at the top: the Wicamarade's name in cut lettering, its crab standing on a cut bar of its ink, a way back to the hall, the toast slot and the room's search. Under the wall come the conversation, then the composer.
-- **The wall holds what the person does on most visits, and nothing else.** What a room offers only sometimes, such as giving a tool, renaming, stopping the Wicamarade or putting it in the trash, waits in one menu of words behind the three dots; the trash stands last there, after a rule, in red-ink, so that a hand aiming at another row cannot reach it. A row of bare icons leaves the person guessing, and on a phone there is no hover to ask. **[DS candidate]**
+- **The wall holds what the person does on most visits, and nothing else.** What a room offers only sometimes, such as giving a tool, renaming, stopping the Wicamarade or putting it in the trash, waits in one menu of words behind the three dots; the trash stands last there, after a rule, in red-ink, so that a hand aiming at another row cannot reach it. A row of bare icons leaves the person guessing, and on a phone there is no hover to ask. The design system's README holds this rule for every app, under "Shown or hidden", and its Menu draws the menu.
 - **Moving** into a room plays the door every time. The room opens like a door from the side it was entered, in under 500 ms, and the crab walks in. Under `prefers-reduced-motion` the room simply appears.
 
 Test: from any screen, the person can say which place they are in and how to get back to the hall by reading the screen alone, because it shows either a wall with a name and a way back, or the hall itself. A screen with no wall that is neither the hall nor setup fails. On a room's wall, count the icons that are not the way back, the search or the dock: more than the button of the menu fails.
@@ -52,7 +52,7 @@ Every screen has exactly one place where the eye goes first, and it is what the 
 - Everything else steps back. Past messages are slightly faded so that the newest leads, but never below the contrast the design system requires. Lists are small gothic, and the empty space around the focal point stays empty.
 
 Test, with a screenshot: count the red-filled buttons and the strips of tape. If there is more than one of either, or they are not on the same element, it fails. A sheet with the misprint shadow while nothing is hovered fails too. Then blur the screenshot strongly, and the first shape you see must be the focal point. Last, measure the contrast of a past message's text against its ground, which fails under the design system's 4.5:1.
-From: "v1 lacks a clear hierarchy: you do not know where the eyes should go first. Every screen must have one obvious first place for the eye"; past messages are slightly faded, never below the required contrast. **[DS candidate]**
+From: "v1 lacks a clear hierarchy: you do not know where the eyes should go first. Every screen must have one obvious first place for the eye"; past messages are slightly faded, never below the required contrast. The design system's README holds the rule of one focal point for every app, under "Hierarchy".
 
 ## Global things on the outermost layer
 
@@ -81,11 +81,11 @@ From: costs are small in the hall, plus a meter in the rail on every screen, wit
 | 768px to 1279px | Rail, sidebar and main column. The dock's tabs stay on the right edge, and an open view slides over the main column.                                         |
 | under 768px     | One place at a time, like a messaging app: the top bar, then the hall as a list of rooms, or one room full screen. A dock view opens as a full-screen sheet. |
 
-**[DS candidate]** Scrolling is vertical only, so long code, paths and tables wrap (`white-space: pre-wrap`, `overflow-wrap: anywhere`) or reflow into rows.
+The design system's README holds this rule for every app, under "Rhythm and layout": scrolling is vertical only, so long code, paths and tables wrap (`white-space: pre-wrap`, `overflow-wrap: anywhere`) or reflow into rows.
 Test: at 360px, 768px, 1280px and 1920px, `document.documentElement.scrollWidth <= innerWidth`, and no element has `overflow-x: auto | scroll` with content wider than itself. This belongs in a browser check.
 From: "Scrolling: vertical only, never horizontal scrollbars; one layout per width."
 
-**[DS candidate]** Every click target is at least 44 by 44 CSS pixels, icon buttons included.
+The design system's README holds this rule for every app, under "Focus and states": every click target is at least 44 by 44 CSS pixels, icon buttons included.
 Test: measure every interactive element's box, and one under 44 by 44 fails.
 From: the owner uses a mouse and a phone with a motor disability.
 
@@ -113,7 +113,7 @@ The design system's README holds this rule for every app of the association: wha
 - Reasoning is an icon on the reply that unfolds it on click. The reply's details (model, thinking level, time, tokens, cost) are behind an info icon ([ADR 0033](../../../docs/adr/0033-cache-kept-unless-the-person-rewrites.md)).
 - The composer's model and thinking level sit behind one icon, whose tooltip names the current choice.
 - The composer offers no one-tap reply chips, on any screen size.
-- Everything behind a hover is also reachable by click or tap and by keyboard focus. Every icon alone has an accessible name and a tooltip with the same words.
+- Everything behind a hover is also reachable by click or tap and by keyboard focus. Every icon alone has an accessible name and a tooltip with the same words. How a tooltip shows, hides and stays on the screen is the design system's rule, and its IconButton and Tip draw it.
 
 Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) The composer shows no model name, no thinking level and no reply chip outside the icon's tooltip and menu.
 From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; "reasoning: an icon that unfolds it on click"; the model and thinking level sit behind one icon; no one-tap reply chips at all.
@@ -135,7 +135,7 @@ From: "errors and system messages: toasts, except when the person cannot go on w
 Technical settings (models, keys, Connectors, machines, limits) are explained once, during setup. They then live in the Settings room, reached from the rail and grouped by who they act for ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
 
 - Each section opens with one sentence saying what the thing is for the person, in daily words.
-- A section with nothing in it opens its one action rather than folding it away: a person who has just arrived has nothing to guess at. A fold holds what only some people need, never the next step.
+- A section with nothing in it opens its one action rather than folding it away: a person who has just arrived has nothing to guess at. A fold holds what only some people need, never the next step. The design system's README holds this rule for every app, under "Shown or hidden".
 - A problem in a section is its focal point, shown as a sheet at its top saying what broke and the one action that fixes it.
 - What only some people need sits in an "Advanced" fold at the end of the section.
 
@@ -178,7 +178,7 @@ From: "agents are called Wicamarades in the interface"; sub-agents are called Wi
 
 ## A sentence is not an aside
 
-The design system sets its italic serif for a few words at most: a label, a credit, a state. A sentence that explains, such as a field's hint, an empty list, what a fold holds or what a Connector does, is set in the plain reading face at the ink of the page, because it carries what the person needs to understand the screen.
+The design system sets its italic serif for a few words at most: a label, a credit, a state. A sentence that explains, such as a field's hint, an empty list, what a fold holds or what a Connector does, is set in the plain reading face at the ink of the page, because it carries what the person needs to understand the screen. The design system's README holds this rule for every app, under "Type".
 
 Test: find every italic serif in a screenshot and count its words. More than a few, or ending in a full stop, fails.
 From: the hints and empty states were set in grey italic, which reads as a placeholder or as disabled text, and the reviews called the easiest-to-miss text the one that does the explaining.

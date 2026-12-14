@@ -8,7 +8,13 @@ import {
   type ModelsView,
   type ModelView,
 } from '@workers-intelligence-commons/wica-client'
-import { keptLevel, levelsOf, modelName, modelOptions } from '../src/composer/choice.ts'
+import {
+  groupModels,
+  keptLevel,
+  levelsOf,
+  modelName,
+  modelOptions,
+} from '../src/composer/choice.ts'
 import { callDetails, replyCalls } from '../src/conversation/stats.ts'
 
 const model = (id: string, levels: ModelView['reasoningLevels'] = []): ModelView => ({
@@ -50,6 +56,68 @@ describe('the model menu', () => {
   test('names a model by its name, or by its identifier when no access reaches it', () => {
     expect(modelName(models, null)).toBe('Name of test/replies')
     expect(modelName(models, 'gone/model')).toBe('gone/model')
+  })
+})
+
+/** Three models of two providers, named as the interface names them. */
+const named = (id: string, name: string): ModelView => ({
+  id,
+  name,
+  provider: {
+    id: id.split('/')[0]!,
+    name: id === 'anthropic/claude' ? 'Anthropic' : 'Test',
+    logo: null,
+  },
+  reasoningLevels: id === 'test/replies' ? ['low', 'high'] : [],
+  contextSize: 1000,
+  access: null,
+})
+const offered: ModelsView = {
+  default: 'test/replies',
+  models: [
+    named('test/replies', 'Replies'),
+    named('test/plain', 'Plain'),
+    named('anthropic/claude', 'Claude'),
+  ],
+}
+
+/** The groups the field keeps, as provider and identifiers, for a filter. */
+const kept = (filter: string, chosen: string | null = offered.default) =>
+  groupModels(modelOptions(offered, chosen), filter).map((group) => [
+    group.name,
+    group.models.map((each) => each.value),
+  ])
+
+describe('the field that keeps some of the models', () => {
+  test('lists each provider and all its models when nothing is typed', () => {
+    expect(kept('')).toEqual([
+      ['Test', ['test/replies', 'test/plain']],
+      ['Anthropic', ['anthropic/claude']],
+    ])
+  })
+
+  test('keeps a model whose name, provider or identifier holds what is typed', () => {
+    expect(kept('plai')).toEqual([['Test', ['test/plain']]])
+    expect(kept('claude')).toEqual([['Anthropic', ['anthropic/claude']]])
+  })
+
+  test('narrows to one provider when its name comes before a slash', () => {
+    expect(kept('test/')).toEqual([['Test', ['test/replies', 'test/plain']]])
+    expect(kept('test/plain')).toEqual([['Test', ['test/plain']]])
+    expect(kept('anthropic/')).toEqual([['Anthropic', ['anthropic/claude']]])
+  })
+
+  test('keeps a model no access reaches first, under Unavailable', () => {
+    expect(kept('', 'gone/model')).toEqual([
+      ['Unavailable', ['gone/model']],
+      ['Test', ['test/replies', 'test/plain']],
+      ['Anthropic', ['anthropic/claude']],
+    ])
+    expect(kept('gone/', 'gone/model')).toEqual([['Unavailable', ['gone/model']]])
+  })
+
+  test('keeps nothing when nothing matches', () => {
+    expect(kept('zzz')).toEqual([])
   })
 })
 
@@ -120,7 +188,7 @@ describe("the composer's model icon", () => {
   test('opens its tooltip from the icon into the composer, never past the column on its left', async () => {
     const css = await Bun.file(new URL('../src/shell.css', import.meta.url)).text()
     expect(css).toMatch(
-      /#root \.wic-composer-box \.wica-tip-up > \.wica-tip \{\s*left: 0;\s*transform: none;/u,
+      /#root \.wic-composer-box \.wic-tip-up > \.wic-tip \{\s*left: 0;\s*transform: none;/u,
     )
   })
 })

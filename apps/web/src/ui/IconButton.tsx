@@ -1,16 +1,19 @@
-// An icon alone, as a button or a link, with its words in a tooltip and in its accessible name
-// (the wica-interface skill, "Shown or hidden"): the tooltip shows on hover and on keyboard focus,
-// and the click target keeps 44 by 44 pixels. The icon comes from wic-icons and takes the ink of
-// the text around it.
+// The design system's IconButton and IconLink with Wica's own needs: the icon by its name in
+// wic-icons, what the house crab says it is (`explain`), the marks that give the focus back to the
+// button that opened a room's back room or search, and links that move inside the interface
+// without loading the page again.
 
+import {
+  IconButton as Button,
+  IconLink as Link,
+  type TipSide,
+} from '@workers-intelligence-commons/components'
 import { Icon, type IconName, type IconSize } from '@workers-intelligence-commons/icons'
-import { Pressable } from 'react-native'
+import type { MouseEvent } from 'react'
 import type { ExplanationKey } from '../explain/explanations.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
-import { classes, WebText } from './web.ts'
 
-/** The side of the button the tooltip opens on. */
-export type TipSide = 'up' | 'down' | 'left' | 'right'
+export type { TipSide }
 
 type Common = {
   readonly icon: IconName
@@ -28,32 +31,23 @@ type Common = {
   readonly explain?: ExplanationKey
 }
 
-const lookOf = (props: Common, extra = '') =>
-  classes(
-    ['wica-ib', 'wic-focus', `wica-tip-${props.tip ?? 'up'}`, props.look ?? '', extra]
-      .filter(Boolean)
-      .join(' '),
+/** The `data-*` attributes of a `dataSet`, as React DOM takes them: `backRoom` is `data-back-room`. */
+const dataAttributes = (dataSet: Readonly<Record<string, string>>) =>
+  Object.fromEntries(
+    Object.entries(dataSet).map(([key, value]) => [
+      `data-${key.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)}`,
+      value,
+    ]),
   )
 
-function Inside(props: Common) {
-  return (
-    <>
-      <Icon name={props.icon} size={props.size ?? 20} />
-      {props.word === undefined ? null : (
-        <WebText style={classes('wica-ib-word')}>{props.word}</WebText>
-      )}
-      {props.count === undefined ? null : (
-        <WebText style={classes('wica-ib-count')} aria-hidden>
-          {props.count}
-        </WebText>
-      )}
-      {/* The accessible name already says it: the tooltip is for the eyes. */}
-      <WebText style={classes('wica-tip')} aria-hidden>
-        {props.label}
-      </WebText>
-    </>
-  )
-}
+const common = (props: Common) => ({
+  icon: <Icon name={props.icon} size={props.size ?? 20} />,
+  label: props.label,
+  tip: props.tip ?? 'up',
+  count: props.count,
+  word: props.word,
+  className: props.look,
+})
 
 export function IconButton(
   props: Common & {
@@ -76,54 +70,42 @@ export function IconButton(
     readonly find?: boolean
   },
 ) {
-  const dataSet = {
+  const data = dataAttributes({
     ...props.dataSet,
     ...(props.backRoom ? { backRoom: '' } : {}),
     ...(props.find ? { find: '' } : {}),
     ...(props.explain ? { explain: props.explain } : {}),
-  }
+  })
   return (
-    <Pressable
+    <Button
+      {...common(props)}
+      {...data}
       role={props.role ?? 'button'}
-      aria-label={props.label}
-      {...(props.expanded === undefined ? {} : { 'aria-expanded': props.expanded })}
-      {...(props.selected === undefined ? {} : { 'aria-selected': props.selected })}
-      {...(props.controls === undefined ? {} : { 'aria-controls': props.controls })}
-      {...(props.pressed === undefined ? {} : { 'aria-pressed': props.pressed })}
-      {...(Object.keys(dataSet).length > 0 ? { dataSet } : {})}
+      aria-expanded={props.expanded}
+      aria-selected={props.selected}
+      aria-controls={props.controls}
+      aria-pressed={props.pressed}
       disabled={props.disabled === true}
-      aria-disabled={props.disabled === true}
-      onPress={props.onPress}
-      style={lookOf(props, props.selected || props.expanded || props.pressed ? 'wica-ib-on' : '')}
-    >
-      <Inside {...props} />
-    </Pressable>
+      on={props.selected === true || props.expanded === true || props.pressed === true}
+      onClick={props.onPress}
+    />
   )
 }
 
 /** An icon that leads to a page of the interface, without loading the page again. */
 export function IconLink(props: Common & { readonly to: Route; readonly current?: boolean }) {
   return (
-    <WebText
-      role="link"
+    <Link
+      {...common(props)}
+      {...(props.explain ? { 'data-explain': props.explain } : {})}
       href={pathOf(props.to)}
-      aria-label={props.label}
-      {...(props.current ? { 'aria-current': 'page' as const } : {})}
-      {...(props.explain ? { dataSet: { explain: props.explain } } : {})}
-      style={lookOf(props, props.current ? 'wica-ib-on' : '')}
-      onPress={(event) => {
-        const click = event as unknown as {
-          metaKey?: boolean
-          ctrlKey?: boolean
-          shiftKey?: boolean
-          preventDefault(): void
-        }
-        if (click.metaKey || click.ctrlKey || click.shiftKey) return
-        click.preventDefault()
+      aria-current={props.current ? 'page' : undefined}
+      on={props.current === true}
+      onClick={(event: MouseEvent) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey) return
+        event.preventDefault()
         navigate(props.to)
       }}
-    >
-      <Inside {...props} />
-    </WebText>
+    />
   )
 }

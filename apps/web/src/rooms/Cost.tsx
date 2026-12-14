@@ -7,7 +7,7 @@ import { useResource } from '@workers-intelligence-commons/wica-react'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { useLayout } from '../ui/useLayout.ts'
 import { Pressable } from 'react-native'
-import { Popover, type PopoverSide } from '../ui/Popover.tsx'
+import { Popover, type PopoverSide } from '@workers-intelligence-commons/components'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { amount, costNote, costSentence, type MonthCost, monthOf, share } from './cost.ts'
 import { explains } from '../explain/explanations.ts'
@@ -84,7 +84,7 @@ export function CostMeter(props: {
           aria-expanded={open}
           {...explains('cost')}
           onPress={toggle}
-          style={classes(`wica-cost wica-cost-${props.look} wic-focus wica-tip-${tip}`)}
+          style={classes(`wica-cost wica-cost-${props.look} wic-focus wic-tipped wic-tip-${tip}`)}
         >
           {props.look === 'rail' ? (
             <>
@@ -107,7 +107,7 @@ export function CostMeter(props: {
               <Bar cost={cost} />
             </>
           )}
-          <WebText style={classes('wica-tip')} aria-hidden>
+          <WebText style={classes('wic-tip')} aria-hidden>
             {sentence}
           </WebText>
         </Pressable>

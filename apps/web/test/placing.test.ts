@@ -1,6 +1,5 @@
-// Where the small sheets and lists open: on the screen itself, from their button's place, inside
-// the window, so that a box that clips around the button, such as the rail, never cuts them; and
-// how the keyboard moves between the dock's tabs.
+// Where the composer's lists of models open, and how the keyboard moves between the dock's tabs.
+// Where a small sheet opens from its button is the design system's Popover, tested there.
 
 import { plugin } from 'bun'
 import { describe, expect, test } from 'bun:test'
@@ -16,36 +15,8 @@ plugin({
   },
 })
 
-const { placeOf } = await import('../src/ui/Popover.tsx')
 const { listRoom } = await import('../src/composer/MessageComposer.tsx')
 const { nextTab } = await import('../src/rooms/Room.tsx')
-
-const window = { width: 1366, height: 800 }
-const sheet = { width: 240, height: 200 }
-
-describe('a sheet from a button', () => {
-  test("opens to the right of a rail's button, its foot on the button's foot", () => {
-    // The person's button at the foot of the rail.
-    const at = placeOf('right', { left: 14, top: 740, width: 44, height: 44 }, sheet, window)
-    expect(at.left).toBe(66)
-    expect(at.top + sheet.height).toBe(784)
-  })
-
-  test('stays inside the window when its side has no room', () => {
-    expect(placeOf('above', { left: 1300, top: 40, width: 44, height: 44 }, sheet, window)).toEqual(
-      {
-        left: 1366 - 240 - 8,
-        top: 8,
-      },
-    )
-    expect(
-      placeOf('below-end', { left: 4, top: 760, width: 44, height: 44 }, sheet, window),
-    ).toEqual({
-      left: 8,
-      top: 800 - 200 - 8,
-    })
-  })
-})
 
 describe('the lists of models', () => {
   test('open toward the larger space, no taller than it', () => {

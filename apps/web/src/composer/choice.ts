@@ -1,6 +1,7 @@
 // The model and reasoning level of the next message, as the composer offers them (ADR 0022): the
 // models the person's access reaches, grouped by provider, and the levels the chosen model takes.
 
+import { groupOptions } from '@workers-intelligence-commons/components'
 import type {
   ModelsView,
   ModelView,
@@ -18,6 +19,12 @@ export type ModelOption = {
 /** The group of a model the person's access no longer reaches. */
 export const UNAVAILABLE = 'Unavailable'
 
+/** The models of one provider, as the menu lists them under its name. */
+export type ModelGroup = {
+  readonly name: string
+  readonly models: readonly ModelOption[]
+}
+
 /**
  * The models to choose from, each under its provider. A `chosen` model that the list no longer
  * holds comes first, under its identifier, so the composer still says what the conversation used.
@@ -32,6 +39,26 @@ export function modelOptions(models: ModelsView, chosen: string | null): ModelOp
   if (chosen !== null && !models.models.some((m) => m.id === chosen))
     options.unshift({ value: chosen, label: chosen, group: UNAVAILABLE, slug: chosen })
   return options
+}
+
+/**
+ * The models a filter keeps, by provider: every word typed must appear in the model's name, in its
+ * provider or in its identifier, and what stands before a slash must start the provider's name, so
+ * that `/` picks a provider and the words after it pick among its models. The rule is the design
+ * system's, the one its own Picker follows (`groupOptions`).
+ */
+export function groupModels(
+  options: readonly ModelOption[],
+  filter: string,
+): readonly ModelGroup[] {
+  const byValue = new Map(options.map((option) => [option.value, option]))
+  return groupOptions([...options], filter).map((group) => ({
+    name: group.name ?? '',
+    models: group.options.flatMap((option) => {
+      const model = byValue.get(option.value)
+      return model === undefined ? [] : [model]
+    }),
+  }))
 }
 
 /** The model a conversation answers with: the one it names, otherwise the default. */

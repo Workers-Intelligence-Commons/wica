@@ -23,6 +23,8 @@ type WebRole =
   | 'blockquote'
   | 'label'
   | 'search'
+  | 'listbox'
+  | 'option'
 
 type WebProps = {
   readonly role?: WebRole

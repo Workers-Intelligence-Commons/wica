@@ -13,8 +13,12 @@ export function PresenceDot(props: { readonly presence: Presence }) {
   if (props.presence === 'idle') return null
   const word = PRESENCE_WORDS[props.presence]
   return (
-    <WebView role="img" aria-label={word} style={classes(`wica-dot wica-dot-${props.presence}`)}>
-      <WebText style={classes('wica-tip')} aria-hidden>
+    <WebView
+      role="img"
+      aria-label={word}
+      style={classes(`wica-dot wic-tipped wica-dot-${props.presence}`)}
+    >
+      <WebText style={classes('wic-tip')} aria-hidden>
         {word}
       </WebText>
     </WebView>

@@ -188,7 +188,7 @@ export function installRules(): void {
    * click is the element found at its own centre, so nothing covers it.
    */
   const popover = (): string[] => {
-    const sheets = [...document.querySelectorAll<HTMLElement>('.wica-pop')]
+    const sheets = [...document.querySelectorAll<HTMLElement>('.wic-pop')]
     if (sheets.length !== 1) return [`${sheets.length} popovers are open instead of one`]
     const sheet = sheets[0]!
     const problems: string[] = []

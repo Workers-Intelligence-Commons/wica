@@ -112,7 +112,7 @@ export function DeleteButton(props: {
         role="button"
         disabled={busy}
         onPress={put}
-        style={classes('wica-menu-item wica-menu-danger wic-focus')}
+        style={classes('wic-menu-item wic-menu-danger wic-focus')}
       >
         <Icon name="trash" size={16} />
         <WebText>{label}</WebText>

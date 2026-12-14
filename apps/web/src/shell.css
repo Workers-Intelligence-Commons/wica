@@ -54,119 +54,25 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* ---------- Icon buttons, with their words in a tooltip on hover and on keyboard focus. */
-#root .wica-ib {
-  position: relative;
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-1);
-  min-width: 44px;
-  height: 44px;
-  padding: 0 var(--space-2);
-  box-sizing: border-box;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
-  text-decoration: none;
-  flex-shrink: 0;
-  transition: transform var(--motion-quick) var(--ease-paste);
-}
-#root .wica-ib:hover {
-  transform: translateY(-1px);
-}
-#root .wica-ib[aria-disabled='true'] {
-  color: var(--ink-muted);
-  opacity: 0.4;
-  cursor: not-allowed;
-  transform: none;
-}
-#root .wica-ib-on {
-  background: var(--ink);
-  color: var(--paper);
-}
+/* ---------- Icon buttons and tooltips: the design system's IconButton and Tip, placed for Wica. */
 #root .wica-ib-failed {
   color: var(--red-ink);
 }
-#root .wica-ib-word,
-#root .wica-ib-count {
-  font-family: var(--font-gothic);
-  font-weight: 700;
-  font-size: 15px;
-  line-height: 20px;
-  color: inherit;
-}
-#root .wica-ib-count {
-  font-size: 13px;
-}
-#root .wica-tip {
-  position: absolute;
-  z-index: 40;
-  display: none;
-  width: max-content;
-  max-width: 280px;
-  padding: var(--space-1) var(--space-2);
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--font-gothic);
-  font-weight: 700;
-  font-size: 13px;
-  line-height: 18px;
-  text-align: left;
-  white-space: normal;
-  pointer-events: none;
-  clip-path: polygon(0 4%, 100% 0, 99% 100%, 1% 96%);
-}
-/* Escape, or pressing the button, hushes the tooltip that focus shows (ui/tips.ts). */
-:root:not(.wica-tips-hushed)
-  #root
-  :is(.wica-ib, .wica-org, .wica-me, .wica-cost, .wica-dot):focus-visible
-  > .wica-tip {
-  display: block;
-}
-/* A touch screen keeps the hover after a tap: the tooltip shows on hover only with a mouse. */
-@media (hover: hover) {
-  #root :is(.wica-ib, .wica-org, .wica-me, .wica-cost, .wica-dot):hover > .wica-tip {
-    display: block;
-  }
-}
-#root .wica-tip-up > .wica-tip {
-  bottom: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-}
 /* The composer's icon sits at the column's left edge, which clips what sticks out of it: its
    tooltip starts at the icon and runs into the composer. */
-#root .wic-composer-box .wica-tip-up > .wica-tip {
+#root .wic-composer-box .wic-tip-up > .wic-tip {
   left: 0;
   transform: none;
 }
-#root .wica-tip-down > .wica-tip {
-  top: calc(100% + 6px);
-  left: 50%;
-  transform: translateX(-50%);
-}
-#root .wica-tip-left > .wica-tip {
-  right: calc(100% + 6px);
-  top: 50%;
-  transform: translateY(-50%);
-}
-#root .wica-tip-right > .wica-tip {
-  left: calc(100% + 6px);
-  top: 50%;
-  transform: translateY(-50%);
-}
 /* The rail clips what sticks out of it, so its tooltips are placed on the screen (shell/Rail.tsx). */
-#root .wica-rail .wica-tip-right > .wica-tip {
+#root .wica-rail .wic-tip-right > .wic-tip {
   position: fixed;
   left: var(--tip-x, 80px);
   top: var(--tip-y, 0);
   z-index: 60;
 }
 /* On a phone's top bar a tooltip stays on the screen: it starts or ends at its button's edge. */
-#root .wica-rail .wica-tip-down > .wica-tip {
+#root .wica-rail .wic-tip-down > .wic-tip {
   /* Never wider than the room left between its button and the screen's edge (shell/Rail.tsx). */
   max-width: min(280px, var(--tip-room, 280px));
   position: fixed;
@@ -177,43 +83,25 @@
   z-index: 60;
 }
 /* A lifted button would hold its fixed tooltip, so the rail's buttons do not lift. */
-#root .wica-rail .wica-ib:hover {
+#root .wica-rail .wic-ib:hover {
   transform: none;
-}
-/* An expanded button already shows what its tooltip names. */
-#root .wica-ib[aria-expanded='true'] > .wica-tip {
-  display: none;
 }
 
 /* ---------- Popovers: a small sheet from its button. */
-#root .wica-pop-anchor {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-/* Placed on the screen from its button's place (ui/Popover.tsx), so nothing around it clips it. */
 /* React Native for Web makes every view a stacking context of its own, so an open sheet would
    lie under whatever comes after its button, such as the hall's doors after the tray of tools:
    every box around an open sheet steps forward while it is open. */
-#root :has(.wica-pop) {
+#root :has(.wic-pop) {
   z-index: 50;
 }
-#root .wica-pop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 50;
-  min-width: 220px;
-  max-width: min(360px, calc(100vw - 24px));
-  padding: var(--space-3);
-  background: var(--paper-raised);
-  border: 2px solid var(--ink);
-  animation: wic-paste var(--motion-paste) var(--ease-paste) both;
-}
-#root .wica-menu {
-  display: flex;
-  flex-direction: column;
+/* A row of a menu that React Native draws, such as a rename that becomes a field, keeps the design
+   system's row: React Native for Web lays a view out in a column, centred, unless told otherwise. */
+#root .wic-menu-item {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
   gap: var(--space-2);
+  text-align: left;
 }
 #root .wica-menu-head {
   font-family: var(--font-gothic);
@@ -222,65 +110,135 @@
   line-height: 22px;
   color: var(--ink);
 }
-#root .wica-menu-item {
+/* The model menu is wider than a menu of words, since the providers stand beside their models. */
+#root .wic-pop:has(.wica-model-choice) {
+  width: min(540px, calc(100vw - 24px));
+  max-width: min(540px, calc(100vw - 24px));
+}
+/* The models, behind the composer's icon: a field that filters them, the providers beside the
+   models of the one shown, then the reasoning levels as chips
+   (composer/MessageComposer.tsx). */
+#root .wica-model-choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  /* A menu of models never fills more of the screen than this, however many providers and models
+     there are, and never more than the room the sheet has on its side, less its own padding and
+     border, so that no part of it leaves the window. */
+  max-height: min(calc(var(--wica-list-room, 420px) - 28px), 480px, 60dvh);
+}
+/* What keeps only the models whose name, provider or identifier holds what is typed. */
+#root .wica-model-filter {
+  flex: none;
+  margin: 0;
+}
+#root .wica-model-filter .wic-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#root .wica-model-filter .wic-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+}
+/* The providers in a column beside the models of the one shown, and no column on a phone, where
+   each group is named above its models. */
+#root .wica-model-body {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  gap: var(--space-3);
+  min-height: 0;
+}
+#root .wica-model-rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 156px;
+  padding-right: var(--space-2);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+#root .wica-model-tab {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: flex-start;
-  text-align: left;
+  gap: var(--space-2);
+  flex: none;
   min-height: 44px;
   padding: 0 var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
   cursor: pointer;
+}
+#root .wica-model-tab:hover .wica-model-tab-name {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+#root .wica-model-tab-on,
+#root .wica-model-tab-on:hover {
+  background: var(--ochre);
+}
+#root .wica-model-tab-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--font-gothic);
   font-weight: 700;
   font-size: 15px;
   line-height: 20px;
   color: var(--ink);
 }
-#root .wica-menu-item > * {
-  font: inherit;
-  color: inherit;
-}
-#root .wica-menu-item:hover {
-  text-decoration: underline;
-  text-decoration-thickness: 2px;
-}
-#root .wica-menu-item[aria-pressed='true'] {
-  background: var(--ochre);
+#root .wica-model-tab-on .wica-model-tab-name {
   color: var(--on-ochre);
 }
-/* A row with a mark of its own, such as the pencil of a rename or the trash of a delete. */
-#root .wica-menu-item:has(svg) {
-  gap: var(--space-2);
-}
-#root .wica-menu-item:disabled {
+/* How many models a provider holds: a count, in the italic face the design system keeps for it. */
+#root .wica-model-count {
+  flex: none;
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 15px;
+  line-height: 20px;
   color: var(--ink-muted);
-  cursor: not-allowed;
-  text-decoration: line-through;
 }
-/* What destroys stands last, apart, in red-ink: a hand aiming at another row cannot reach it. */
-#root .wica-menu-rule {
-  height: 2px;
-  margin: var(--space-1) 0;
-  background: var(--line-strong);
+#root .wica-model-tab-on .wica-model-count {
+  color: var(--on-ochre);
 }
-#root .wica-menu-danger {
-  color: var(--red-ink);
-}
-#root .wica-model-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  width: min(340px, calc(100vw - 48px));
-}
-/* The list of models fits the space on the side it opens to (composer/MessageComposer.tsx). */
+/* The list of models scrolls inside the room the menu has, since the field and the chips take
+   their height first. */
 #root .wica-model-list {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-3);
-  max-height: min(380px, 55dvh, calc(var(--wica-list-room, 420px) - 120px));
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+}
+#root .wica-model-empty {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+}
+/* The reasoning levels keep the height they need: when the menu is capped, the list of models is
+   what gives way and scrolls, never the chips. */
+#root .wica-model-levels {
+  flex: none;
 }
 /* A group keeps its height, so that a long list scrolls rather than squeezing its models. */
 #root .wica-model-group {
@@ -314,6 +272,12 @@
 }
 #root .wica-model:hover {
   background: var(--paper);
+}
+/* The model the arrows rest on, marked as a pressed row of the design system's own picker is, so
+   that a keyboard shows where Enter would go. */
+#root .wica-model-active,
+#root .wica-model-active:hover {
+  background: var(--line);
 }
 /* The chosen model is marked as a pressed item of a menu is, with a check at its end. */
 #root .wica-model-on,
@@ -354,7 +318,7 @@
 #root .wica-rail-home {
   position: relative;
 }
-#root .wica-rail .wica-ib {
+#root .wica-rail .wic-ib {
   width: 48px;
   height: 48px;
 }
@@ -406,7 +370,7 @@
   background: var(--ink);
   color: var(--paper);
 }
-#root .wica-org:has(> .wica-tip) {
+#root .wica-org:has(> .wic-tip) {
   clip-path: none;
 }
 #root .wica-me {
@@ -440,7 +404,7 @@
   width: 2px;
   height: 28px;
 }
-#root .wica-app-phone .wica-rail .wica-ib,
+#root .wica-app-phone .wica-rail .wic-ib,
 #root .wica-app-phone .wica-org {
   width: 44px;
   height: 44px;
@@ -837,7 +801,7 @@
   height: 44px;
   min-width: 44px;
 }
-#root .wica-toast .wica-tip {
+#root .wica-toast .wic-tip {
   display: none !important;
 }
 
@@ -1080,7 +1044,7 @@
   width: 56px;
   padding: var(--space-2) 0;
 }
-#root .wica-dock-tabs .wica-ib {
+#root .wica-dock-tabs .wic-ib {
   width: 48px;
   height: 48px;
 }
@@ -1812,18 +1776,16 @@
   #root .wica-live-crab,
   #root .wica-working,
   #root .wica-toast,
-  #root .wica-pop,
   #root .wica-room-tablet .wica-dock-view {
     animation: none;
   }
-  #root .wica-ib,
   #root .wica-door {
     transition: none;
   }
 }
 
 /* Under a reply, a tooltip starts at its icon, so the first icons' never leave the column. */
-#root .wica-footer .wica-tip-up > .wica-tip {
+#root .wica-footer .wic-tip-up > .wic-tip {
   left: 0;
   transform: none;
 }
@@ -1848,7 +1810,7 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-#root .wica-back > .wica-ib {
+#root .wica-back > .wic-ib {
   color: var(--ink-muted);
 }
 
@@ -1975,7 +1937,7 @@
   transform: rotate(var(--tilt-1));
 }
 #root [role='listitem']:nth-child(2n) > .wica-tool::before,
-#root [role='listitem']:nth-child(2n) .wica-pop-anchor > .wica-tool::before {
+#root [role='listitem']:nth-child(2n) .wic-pop-anchor > .wica-tool::before {
   transform: rotate(calc(-1 * var(--tilt-1)));
 }
 #root .wica-tool:hover {
@@ -2311,6 +2273,6 @@
 }
 
 /* The open tab's words are the heading of its view, right beside it: its tooltip would cover it. */
-#root .wica-dock-open .wica-dock-tabs .wica-ib-on .wica-tip {
+#root .wica-dock-open .wica-dock-tabs .wic-ib-on .wic-tip {
   display: none;
 }

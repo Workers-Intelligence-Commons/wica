@@ -386,7 +386,7 @@ describe('the tooltips', () => {
     const { context, page } = await open(1280)
     const shown = () =>
       page.evaluate(() =>
-        [...document.querySelectorAll('.wica-tip')].some(
+        [...document.querySelectorAll('.wic-tip')].some(
           (tip) => getComputedStyle(tip).display !== 'none',
         ),
       )
@@ -410,7 +410,7 @@ describe('the tooltips', () => {
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Tab')
     const box = await page.evaluate(() => {
-      const tip = [...document.querySelectorAll<HTMLElement>('.wica-tip')].find(
+      const tip = [...document.querySelectorAll<HTMLElement>('.wic-tip')].find(
         (t) => getComputedStyle(t).display !== 'none',
       )
       const r = tip?.getBoundingClientRect()

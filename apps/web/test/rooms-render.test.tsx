@@ -37,7 +37,7 @@ describe('an icon alone', () => {
       <IconButton icon="brain" label="Show the reasoning" count={3} onPress={() => {}} />,
     )
     expect(out).toContain('aria-label="Show the reasoning"')
-    expect(out).toMatch(/class="[^"]*wica-tip[^"]*"[^>]*>Show the reasoning</u)
+    expect(out).toMatch(/class="[^"]*wic-tip[^"]*"[^>]*>Show the reasoning</u)
     expect(out).toContain(`<path d="${ICONS.brain}">`)
     expect(out).toContain('>3<')
   })
@@ -394,7 +394,7 @@ describe('a menu behind the three dots', () => {
         <MenuRow danger label="Put “Papers” in the trash" onPress={() => {}} />
       </MenuRows>,
     )
-    expect(rows.indexOf('wica-menu-rule')).toBeLessThan(rows.indexOf('wica-menu-danger'))
+    expect(rows.indexOf('wic-menu-rule')).toBeLessThan(rows.indexOf('wic-menu-danger'))
     expect(rows).toContain('Rename Papers')
     expect(rows).toContain('Stop Papers until you start it again')
     expect(rows).toContain('Put “Papers” in the trash')

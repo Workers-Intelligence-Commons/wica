@@ -15,7 +15,7 @@ import { Pressable } from 'react-native'
 import { describe } from '../failures.ts'
 import { Link } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
-import { Popover } from '../ui/Popover.tsx'
+import { Popover } from '@workers-intelligence-commons/components'
 import { Failure } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { drags, GIFT_TO, giftTargetOf, giftWords, usable, withTool, withoutTool } from './gift.ts'
@@ -249,7 +249,7 @@ export function HallTray(props: { readonly receivers: readonly Receiver[] }) {
               )}
             >
               {(close) => (
-                <WebView style={classes('wica-menu')}>
+                <WebView style={classes('wic-menu')}>
                   <WebText style={classes('wica-menu-head')}>Give {tool.name} to</WebText>
                   {props.receivers.length === 0 ? (
                     <WebText style={classes('wica-tray-hint')}>No Wicamarade here yet.</WebText>
@@ -293,7 +293,7 @@ function GiftChoice(props: {
       aria-pressed={has}
       aria-label={has ? `${receiver.name} uses ${tool.name}: take it back` : receiver.name}
       onPress={() => props.onChoose(has)}
-      style={classes('wica-menu-item wica-menu-crab wic-focus')}
+      style={classes('wic-menu-item wica-menu-crab wic-focus')}
     >
       <Crab seed={receiver.id} size={24} />
       <WebText style={classes('wica-menu-grow')}>{receiver.name}</WebText>

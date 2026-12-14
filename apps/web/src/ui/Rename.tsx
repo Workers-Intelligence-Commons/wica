@@ -32,7 +32,7 @@ export function Rename(props: {
   }
   if (!editing && props.row === true)
     return (
-      <Pressable role="button" onPress={start} style={classes('wica-menu-item wic-focus')}>
+      <Pressable role="button" onPress={start} style={classes('wic-menu-item wic-focus')}>
         <Icon name="pencil-simple" size={16} />
         <WebText>{props.icon ?? 'Rename'}</WebText>
       </Pressable>

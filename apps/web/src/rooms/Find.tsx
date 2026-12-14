@@ -18,7 +18,7 @@ const NOW = 'wica-find-now'
 
 /** What the search reads in the conversation: its text, outside buttons, tooltips and fields. */
 const SKIP =
-  '[aria-hidden="true"], .wica-tip, [role="button"], button, textarea, input, .wica-composer, script, style'
+  '[aria-hidden="true"], .wic-tip, [role="button"], button, textarea, input, .wica-composer, script, style'
 
 /** Whether the browser draws highlights over text (the CSS Custom Highlight API). */
 const highlights = (): {

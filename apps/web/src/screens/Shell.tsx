@@ -14,7 +14,7 @@ import { WicaMark } from '../ui/kit.tsx'
 import type { Layout } from '../ui/layout.ts'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebView } from '../ui/web.ts'
-import { hushTips } from '../ui/tips.ts'
+import { hushTips } from '@workers-intelligence-commons/components'
 
 /** The pages that are rooms: they hold their own toast slot, in their wall. */
 export const isRoom = (route: Route) =>

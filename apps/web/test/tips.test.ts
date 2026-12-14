@@ -1,6 +1,5 @@
-// Tooltips that do not stay over the screen: Escape or a press hushes the one keyboard focus shows,
-// the next key that moves the focus brings them back, and on a phone's top bar a tooltip stays on
-// the screen.
+// On a phone's top bar a tooltip stays on the screen. How tooltips hide after Escape or a press is
+// the design system's, tested there.
 
 import { plugin } from 'bun'
 import { describe, expect, test } from 'bun:test'
@@ -16,43 +15,7 @@ plugin({
   },
 })
 
-const { hushAfterKey, hushTips, HUSHED } = await import('../src/ui/tips.ts')
 const { tipBelow } = await import('../src/shell/Rail.tsx')
-
-describe('the tooltips that focus shows', () => {
-  test('Escape hushes them, a key that moves the focus wakes them, typing leaves them', () => {
-    expect(hushAfterKey('Escape')).toBe(true)
-    expect(hushAfterKey('Tab')).toBe(false)
-    expect(hushAfterKey('ArrowDown')).toBe(false)
-    expect(hushAfterKey('a')).toBeNull()
-    expect(hushAfterKey('Enter')).toBeNull()
-  })
-
-  test('a press hushes them on the whole page, and Tab brings them back', () => {
-    const listeners = new Map<string, (event: unknown) => void>()
-    const names = new Set<string>()
-    const page = {
-      documentElement: {
-        classList: {
-          add: (name: string) => names.add(name),
-          toggle: (name: string, on: boolean) => (on ? names.add(name) : names.delete(name)),
-        },
-      },
-      addEventListener: (type: string, listener: (event: unknown) => void) =>
-        listeners.set(type, listener),
-      removeEventListener: (type: string) => listeners.delete(type),
-    } as unknown as Document
-    const stop = hushTips(page)
-    listeners.get('click')?.({})
-    expect(names.has(HUSHED)).toBe(true)
-    listeners.get('keydown')?.({ key: 'Tab' })
-    expect(names.has(HUSHED)).toBe(false)
-    listeners.get('keydown')?.({ key: 'Escape' })
-    expect(names.has(HUSHED)).toBe(true)
-    stop()
-    expect(listeners.size).toBe(0)
-  })
-})
 
 describe("a tooltip under a button of the phone's top bar", () => {
   test('starts at the button on the left half of the screen and ends at it on the right half', () => {

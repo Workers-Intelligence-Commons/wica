@@ -451,7 +451,7 @@
   outline-offset: 2px;
 }
 /* The crab's card says what the part is: tooltips step back while the person asks. */
-.wica-asking #root :is(.wica-ib, .wica-org, .wica-me, .wica-cost, .wica-dot) > .wica-tip {
+.wica-asking #root :is(.wic-ib, .wica-org, .wica-me, .wica-cost, .wica-dot) > .wic-tip {
   display: none;
 }
 /* There is one house crab: while it explains, it leaves the place it stood in. */

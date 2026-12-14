@@ -114,7 +114,7 @@ async function checkToast(page: Page) {
 
 /** Opens each popover of the place in turn, checks it, and closes it. */
 async function checkPopovers(page: Page, name: string, width: number, rail: boolean) {
-  const triggers = page.locator('.wica-pop-anchor > :first-child')
+  const triggers = page.locator('.wic-pop-anchor > :first-child')
   const count = await triggers.count()
   let menu = false
   for (let i = 0; i < count; i++) {
@@ -132,12 +132,12 @@ async function checkPopovers(page: Page, name: string, width: number, rail: bool
     menu ||= label.startsWith('Me:')
     place = `${name} at ${width}px, ${label}`
     await trigger.click()
-    await page.locator('.wica-pop').waitFor()
+    await page.locator('.wic-pop').waitFor()
     await settled(page)
     await shoot(page, `${name.replaceAll(/\W+/gu, '-')}-${width}-popover-${i + 1}`)
     report(await rule(page, 'popover'))
     await page.keyboard.press('Escape')
-    await page.locator('.wica-pop').waitFor({ state: 'detached' })
+    await page.locator('.wic-pop').waitFor({ state: 'detached' })
   }
   place = `${name} at ${width}px`
   // Setup is full screen, without the rail that holds the person's menu.

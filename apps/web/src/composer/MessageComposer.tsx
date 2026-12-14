@@ -7,15 +7,17 @@ import type {
   ReasoningLevel,
 } from '@workers-intelligence-commons/wica-client'
 import type { Resource } from '@workers-intelligence-commons/wica-react'
-import { Composer } from '@workers-intelligence-commons/components'
+import { Composer, TextInput } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
-import { Choice } from '../ui/kit.tsx'
-import { useEffect, useRef, useState } from 'react'
+import { Choice, Empty } from '../ui/kit.tsx'
+import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { IconButton } from '../ui/IconButton.tsx'
-import { Popover } from '../ui/Popover.tsx'
+import { Popover } from '@workers-intelligence-commons/components'
+import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import {
+  groupModels,
   keptLevel,
   LEVEL_CHIPS,
   LEVEL_NAMES,
@@ -151,8 +153,9 @@ export function listRoom(
 }
 
 /**
- * The models, grouped by provider, as one list where a click picks the model and closes the menu,
- * then the reasoning levels of the chosen model, when it reasons, as chips.
+ * The models, by provider: a field that keeps only those matching what is typed, the providers in
+ * a column beside the models of the one shown where the width leaves room for it, and then the
+ * reasoning levels of the chosen model as chips. A click on a model picks it for the next message.
  */
 function ModelMenus(props: {
   readonly models: ModelsView | null
@@ -161,13 +164,22 @@ function ModelMenus(props: {
 }) {
   const { models, choice } = props
   const box = useRef<unknown>(null)
-  // Once the sheet is in its place on the screen, which its own layout sets first.
-  useEffect(() => {
+  const layout = useLayout()
+  const listId = useId()
+  /** What keeps only some of the models; a provider's name and a slash narrow to that provider. */
+  const [filter, setFilter] = useState('')
+  /** The provider the person chose in the column, over the one the chosen model belongs to. */
+  const [picked, setPicked] = useState<string | null>(null)
+  /** The model the keys rest on, which Enter picks. */
+  const [active, setActive] = useState<string | null>(null)
+  // Before the sheet takes its place, so that it is placed at the height it keeps: the room it
+  // has on its side, less what the sheet holds around these models.
+  useLayoutEffect(() => {
     const element = box.current as HTMLElement | null
     if (!element) return
     // The room is measured from the button that opened the sheet, which stays where it is,
     // rather than from the sheet, which its first layout may have placed anywhere.
-    const anchor = element.closest('.wica-pop-anchor')?.firstElementChild ?? element
+    const anchor = element.closest('.wic-pop-anchor')?.firstElementChild ?? element
     const measured = listRoom(anchor.getBoundingClientRect(), innerHeight)
     element.style.setProperty('--wica-list-room', `${measured.height}px`)
   }, [])
@@ -177,61 +189,171 @@ function ModelMenus(props: {
   const providers = new Map<string, ModelProviderView>(
     models.models.map((m) => [m.provider.name, m.provider]),
   )
-  const groups = [...new Set(options.map((o) => o.group))]
+  const logo = (name: string): ModelProviderView =>
+    providers.get(name) ?? { id: name, name, logo: null }
+  const all = groupModels(options, '')
+  const filtering = filter.trim() !== ''
+  const matches = filtering ? groupModels(options, filter) : all
+  // A phone has no room for a column of providers, so every group is named above its models.
+  const column = layout !== 'phone' && all.length > 1
+  // The column opens on the provider of the model in use, or on the first one.
+  const chosen = all.find((group) => group.models.some((model) => model.value === shown))?.name
+  const shownProvider = picked ?? chosen ?? all[0]?.name ?? ''
+  const groups = column && !filtering ? matches.filter((g) => g.name === shownProvider) : matches
+  const flat = groups.flatMap((group) => group.models)
+  // The keys rest on the model in use until the person moves them.
+  const activeModel = flat.some((model) => model.value === active)
+    ? active
+    : (flat.find((model) => model.value === shown)?.value ?? flat[0]?.value ?? null)
   const levels = levelsOf(models, choice.model)
+  const pick = (value: string) => {
+    choice.setModel(value)
+    if (levelsOf(models, value).length === 0) props.onPicked()
+  }
+  /** Moves the model the keys rest on, and keeps it in sight. */
+  const step = (by: number) => {
+    if (flat.length === 0) return
+    const at = Math.max(
+      0,
+      flat.findIndex((model) => model.value === activeModel),
+    )
+    const next = flat[(at + by + flat.length) % flat.length]?.value ?? null
+    setActive(next)
+    if (next !== null)
+      document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: 'nearest' })
+  }
+  /** What the filter field takes: the arrows move, or switch providers, and Enter picks. */
+  const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    const { key } = event
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      event.preventDefault()
+      step(key === 'ArrowDown' ? 1 : -1)
+    } else if (key === 'Enter') {
+      event.preventDefault()
+      if (activeModel !== null) pick(activeModel)
+    } else if ((key === 'ArrowLeft' || key === 'ArrowRight') && column && !filtering) {
+      event.preventDefault()
+      const at = all.findIndex((group) => group.name === shownProvider)
+      const next = all[(at + (key === 'ArrowLeft' ? -1 : 1) + all.length) % all.length]
+      if (next === undefined) return
+      setPicked(next.name)
+      setActive(next.models[0]?.value ?? null)
+    }
+  }
+  const showProvider = (name: string) => {
+    setPicked(name)
+    setFilter('')
+    setActive(all.find((group) => group.name === name)?.models[0]?.value ?? null)
+  }
   return (
     <WebView ref={box as never} style={classes('wica-model-choice')}>
-      <WebView role="radiogroup" aria-label="Model" style={classes('wica-model-list')}>
-        {groups.map((group) => {
-          const provider = providers.get(group)
-          return (
-            <WebView key={group} style={classes('wica-model-group')}>
-              <WebView style={classes('wica-model-provider')}>
-                {group === UNAVAILABLE ? null : (
-                  <ProviderLogo provider={provider ?? { id: group, name: group, logo: null }} />
+      <TextInput
+        label="Filter the models"
+        className="wica-model-filter"
+        value={filter}
+        placeholder="Filter, or provider/name"
+        role="combobox"
+        aria-expanded
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={activeModel === null ? undefined : `${listId}-${activeModel}`}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(event) => {
+          setFilter(event.target.value)
+          setActive(null)
+        }}
+        onKeyDown={onKey}
+      />
+      <WebView style={classes('wica-model-body')}>
+        {column ? (
+          <WebView role="tablist" aria-label="Providers" style={classes('wica-model-rail')}>
+            {all.map((group) => {
+              const on = group.name === shownProvider && !filtering
+              return (
+                <Pressable
+                  key={group.name}
+                  role="tab"
+                  aria-selected={on}
+                  aria-controls={listId}
+                  onPress={() => showProvider(group.name)}
+                  style={classes(
+                    on ? 'wica-model-tab wica-model-tab-on wic-focus' : 'wica-model-tab wic-focus',
+                  )}
+                >
+                  <ProviderLogo provider={logo(group.name)} />
+                  <WebText style={classes('wica-model-tab-name')}>{group.name}</WebText>
+                  <WebText style={classes('wica-model-count')}>{`${group.models.length}`}</WebText>
+                </Pressable>
+              )
+            })}
+          </WebView>
+        ) : null}
+        {flat.length === 0 ? (
+          <Empty style={classes('wica-model-empty')}>Nothing matches.</Empty>
+        ) : (
+          <WebView
+            role="listbox"
+            nativeID={listId}
+            aria-label={column && !filtering ? `${shownProvider} models` : 'Model'}
+            style={classes('wica-model-list')}
+          >
+            {groups.map((group) => (
+              <WebView key={group.name} style={classes('wica-model-group')}>
+                {column && !filtering ? null : (
+                  <WebView style={classes('wica-model-provider')}>
+                    {group.name === UNAVAILABLE ? null : (
+                      <ProviderLogo provider={logo(group.name)} />
+                    )}
+                    <WebText style={classes('wica-model-provider-name')}>{group.name}</WebText>
+                  </WebView>
                 )}
-                <WebText style={classes('wica-model-provider-name')}>{group}</WebText>
-              </WebView>
-              {options
-                .filter((o) => o.group === group)
-                .map((option) => {
+                {group.models.map((option) => {
                   const on = option.value === shown
                   return (
                     <Pressable
                       key={option.value}
-                      role="radio"
-                      aria-checked={on}
-                      onPress={() => {
-                        choice.setModel(option.value)
-                        if (levelsOf(models, option.value).length === 0) props.onPicked()
-                      }}
+                      role="option"
+                      aria-selected={on}
+                      nativeID={`${listId}-${option.value}`}
+                      onPress={() => pick(option.value)}
                       style={classes(
-                        on ? 'wica-model wica-model-on wic-focus' : 'wica-model wic-focus',
+                        [
+                          'wica-model',
+                          option.value === activeModel ? 'wica-model-active' : '',
+                          on ? 'wica-model-on' : '',
+                          'wic-focus',
+                        ]
+                          .filter(Boolean)
+                          .join(' '),
                       )}
                     >
                       <WebText style={classes('wica-model-name')}>
-                        {nameUnder(group, option.label)}
+                        {nameUnder(group.name, option.label)}
                       </WebText>
                       {on ? <Icon name="check" size={16} /> : null}
                     </Pressable>
                   )
                 })}
-            </WebView>
-          )
-        })}
+              </WebView>
+            ))}
+          </WebView>
+        )}
       </WebView>
       {levels.length === 0 ? null : (
-        <Choice
-          label="Reasoning"
-          options={[
-            { value: 'default', label: 'Default' },
-            ...levels.map((level) => ({ value: level, label: LEVEL_CHIPS[level] })),
-          ]}
-          value={choice.reasoning ?? 'default'}
-          onChange={(value) =>
-            choice.setReasoning(value === 'default' ? null : (value as ReasoningLevel))
-          }
-        />
+        <WebView style={classes('wica-model-levels')}>
+          <Choice
+            label="Reasoning"
+            options={[
+              { value: 'default', label: 'Default' },
+              ...levels.map((level) => ({ value: level, label: LEVEL_CHIPS[level] })),
+            ]}
+            value={choice.reasoning ?? 'default'}
+            onChange={(value) =>
+              choice.setReasoning(value === 'default' ? null : (value as ReasoningLevel))
+            }
+          />
+        </WebView>
       )}
     </WebView>
   )
