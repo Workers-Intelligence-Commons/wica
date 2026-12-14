@@ -151,9 +151,7 @@ function Limit(props: {
       </Aside>
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button disabled={changes.busy} onClick={() => void save()}>
-          Save
-        </Button>
+        <Button disabled={changes.busy} onClick={() => void save()} label="Save" />
         {saved ? <Aside>Saved.</Aside> : null}
       </Row>
     </View>

@@ -3,7 +3,7 @@
 
 import { Mark } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode, useContext } from 'react'
 import {
   Pressable,
   ScrollView,
@@ -17,12 +17,20 @@ import { classes, WebText, WebView } from './web.ts'
 
 type TextChildren = { readonly children?: ReactNode; readonly style?: StyleProp<TextStyle> }
 
+/**
+ * How many levels the headings inside rise in the page's outline, without changing their look:
+ * one when the heading above them is gone, such as a settings section shown alone on a phone,
+ * whose title is then the page's own, so that headings never skip a level.
+ */
+export const HeadingRise = createContext(0)
+
 export function Heading(props: TextChildren & { readonly level?: 1 | 2 | 3 }) {
   const level = props.level ?? 1
+  const rise = useContext(HeadingRise)
   return (
     <WebText
       role="heading"
-      aria-level={level}
+      aria-level={Math.max(1, level - rise)}
       style={[level === 1 ? text.heading : level === 2 ? text.title : text.pageTitle, props.style]}
     >
       {props.children}

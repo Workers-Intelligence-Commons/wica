@@ -72,7 +72,7 @@ describe("a room's wall", () => {
 })
 
 describe("a room's name and way back", () => {
-  test('sets a long name smaller, and leads back where it is told, such as to all the settings', () => {
+  test('leads back where it is told, such as to all the settings', () => {
     const out = html(
       <Room
         title="What should I plant in December in a small garden?"
@@ -88,7 +88,6 @@ describe("a room's name and way back", () => {
         <Text>the talk</Text>
       </Room>,
     )
-    expect(out).toContain('wica-wall-name-long')
     expect(out).toContain('aria-label="Back to all settings"')
     expect(out).not.toContain('aria-label="Back to Home"')
   })

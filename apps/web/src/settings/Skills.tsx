@@ -102,12 +102,8 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
                   <Spacer />
                   {skill.manage && canManage ? (
                     <Row gap={space[1]}>
-                      <Button variant="quiet" onClick={() => setEditing(skill)}>
-                        Edit
-                      </Button>
-                      <Button variant="quiet" onClick={() => remove.ask(skill)}>
-                        Remove
-                      </Button>
+                      <Button variant="quiet" onClick={() => setEditing(skill)} label="Edit" />
+                      <Button variant="quiet" onClick={() => remove.ask(skill)} label="Remove" />
                     </Row>
                   ) : null}
                 </RowItem>
@@ -119,9 +115,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
       {canManage ? (
         editing === null ? (
           <Row>
-            <Button variant="primary" onClick={() => setEditing('new')}>
-              New skill
-            </Button>
+            <Button variant="primary" onClick={() => setEditing('new')} label="New skill" />
           </Row>
         ) : (
           <SkillForm
@@ -236,12 +230,13 @@ function SkillForm(props: {
       ) : null}
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button variant="primary" disabled={changes.busy} onClick={() => void save()}>
-          Save the skill
-        </Button>
-        <Button variant="quiet" onClick={props.onCancel}>
-          Cancel
-        </Button>
+        <Button
+          variant="primary"
+          disabled={changes.busy}
+          onClick={() => void save()}
+          label="Save the skill"
+        />
+        <Button variant="quiet" onClick={props.onCancel} label="Cancel" />
       </Row>
     </Panel>
   )

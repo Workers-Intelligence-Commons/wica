@@ -255,18 +255,17 @@ export function Setup(props: {
         </WebText>
         <WebView style={classes('wica-setup-buttons')}>
           {at > 0 && born === null ? (
-            <Button variant="quiet" disabled={busy} onClick={back}>
-              Back
-            </Button>
+            <Button variant="quiet" disabled={busy} onClick={back} label="Back" />
           ) : null}
           {born === null ? (
-            <Button variant="quiet" disabled={busy} onClick={skip}>
-              Skip
-            </Button>
+            <Button variant="quiet" disabled={busy} onClick={skip} label="Skip" />
           ) : null}
-          <Button variant="primary" disabled={busy} onClick={() => void next()}>
-            {born === null ? 'Next' : 'Go in'}
-          </Button>
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void next()}
+            label={born === null ? 'Next' : 'Go in'}
+          />
         </WebView>
         {failure === null ? null : (
           <WebView style={classes('wica-setup-failure')}>
@@ -399,14 +398,11 @@ function ModelChoices() {
               <>
                 <Button
                   onClick={() => (provider.signIn ? setSignInTo(provider) : setKeyFor(provider))}
-                >
-                  {provider.signIn && provider.apiKey ? 'Sign in' : 'Connect'}
-                </Button>
+                  label={provider.signIn && provider.apiKey ? 'Sign in' : 'Connect'}
+                />
                 {/* The card offers both ways it names: a sign-in, or a key. */}
                 {provider.signIn && provider.apiKey ? (
-                  <Button variant="quiet" onClick={() => setKeyFor(provider)}>
-                    Use a key
-                  </Button>
+                  <Button variant="quiet" onClick={() => setKeyFor(provider)} label="Use a key" />
                 ) : null}
               </>
             )}
@@ -420,7 +416,7 @@ function ModelChoices() {
             Every provider Wica knows, with a key or a sign-in.
           </WebText>
           <WebView style={classes('wica-paper-act')}>
-            <Button onClick={() => setAll(true)}>See them all</Button>
+            <Button onClick={() => setAll(true)} label="See them all" />
           </WebView>
         </Paper>
       ) : null}
@@ -545,9 +541,8 @@ function ToolChoices(props: {
                     setTrying(entry.id)
                     void service.connect(entry)
                   }}
-                >
-                  {trying === entry.id && changes.failure !== null ? 'Try again' : 'Connect'}
-                </Button>
+                  label={trying === entry.id && changes.failure !== null ? 'Try again' : 'Connect'}
+                />
               )}
             </WebView>
             {trying === entry.id && changes.failure !== null ? (

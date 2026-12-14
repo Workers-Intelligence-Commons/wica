@@ -239,12 +239,14 @@ function Trashed(props: {
               variant="ink"
               disabled={busy}
               onClick={() => void each((id) => client.restore(id))}
-            >
-              Restore
-            </Button>
-            <Button variant="quiet" disabled={busy} onClick={() => setConfirming(true)}>
-              Erase now
-            </Button>
+              label="Restore"
+            />
+            <Button
+              variant="quiet"
+              disabled={busy}
+              onClick={() => setConfirming(true)}
+              label="Erase now"
+            />
           </Row>
         )}
       </Row>
@@ -265,9 +267,8 @@ function Trashed(props: {
               disabled={busy}
               aria-label={`Restore “${c.title || 'Untitled'}”`}
               onClick={() => void each((id) => client.restore(id), [c])}
-            >
-              Restore
-            </Button>
+              label="Restore"
+            />
           </RowItem>
         ))}
       </Rows>
@@ -298,12 +299,13 @@ function Trashed(props: {
               : ''}
           </P>
           <Row>
-            <Button variant="primary" disabled={busy} onClick={() => void each(client.erase)}>
-              Erase now
-            </Button>
-            <Button variant="quiet" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => void each(client.erase)}
+              label="Erase now"
+            />
+            <Button variant="quiet" onClick={() => setConfirming(false)} label="Cancel" />
           </Row>
         </Stack>
       </Dialog>
@@ -347,9 +349,8 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
                 else setFailure(describe(restored.failure))
               })
             }}
-          >
-            Restore
-          </Button>
+            label="Restore"
+          />
         </Row>
         <Failure>{failure}</Failure>
         {renaming ? (
@@ -409,12 +410,9 @@ function RestoreUnderName(props: {
               variant="primary"
               disabled={busy || !name.trim()}
               onClick={() => void restore()}
-            >
-              Restore
-            </Button>
-            <Button variant="quiet" onClick={props.onClose}>
-              Cancel
-            </Button>
+              label="Restore"
+            />
+            <Button variant="quiet" onClick={props.onClose} label="Cancel" />
           </Row>
         </Stack>
       </WebView>

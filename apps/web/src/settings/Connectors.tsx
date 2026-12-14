@@ -26,7 +26,7 @@ import {
 import { useState } from 'react'
 import { Image, StyleSheet, View } from 'react-native'
 import { Menu, type MenuItem } from '../ui/Menu.tsx'
-import { OutLink } from '../Link.tsx'
+import { OutLink, OutButton } from '../Link.tsx'
 import {
   Aside,
   Choice,
@@ -266,9 +266,11 @@ export function Connectors(props: {
                             <WebText style={text.cue}>{entry.name}</WebText>
                             <Help>{entry.description}</Help>
                           </WebView>
-                          <Button disabled={changes.busy} onClick={() => void connect(entry)}>
-                            Connect
-                          </Button>
+                          <Button
+                            disabled={changes.busy}
+                            onClick={() => void connect(entry)}
+                            label="Connect"
+                          />
                         </WebView>
                       ))}
                   </WebView>
@@ -507,9 +509,12 @@ function ConnectorCard(props: {
         )}
         <Spacer />
         {props.manage && account.status === 'sign-in' ? (
-          <Button variant="primary" disabled={props.busy} onClick={() => props.onSignIn(account)}>
-            Sign in
-          </Button>
+          <Button
+            variant="primary"
+            disabled={props.busy}
+            onClick={() => props.onSignIn(account)}
+            label="Sign in"
+          />
         ) : null}
         {menu ? <Menu label={`More for ${account.label}`} items={accountItems(account)} /> : null}
       </View>
@@ -697,9 +702,12 @@ export function ConnectorWindow(props: {
         {field}
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button variant="primary" disabled={changes.busy} onClick={() => void save()}>
-            {button}
-          </Button>
+          <Button
+            variant="primary"
+            disabled={changes.busy}
+            onClick={() => void save()}
+            label={button}
+          />
         </Row>
       </View>
     </Dialog>
@@ -741,9 +749,7 @@ function ByAddress(props: {
   if (!open)
     return (
       <Row>
-        <Button variant="quiet" onClick={() => setOpen(true)}>
-          Add a server by its address
-        </Button>
+        <Button variant="quiet" onClick={() => setOpen(true)} label="Add by address" />
       </Row>
     )
   return (
@@ -766,12 +772,8 @@ function ByAddress(props: {
       />
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button variant="primary" disabled={changes.busy} onClick={() => void add()}>
-          Add
-        </Button>
-        <Button variant="quiet" onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
+        <Button variant="primary" disabled={changes.busy} onClick={() => void add()} label="Add" />
+        <Button variant="quiet" onClick={() => setOpen(false)} label="Cancel" />
       </Row>
     </Panel>
   )
@@ -843,15 +845,16 @@ function ServiceClient(props: {
         </Badge>
         <Spacer />
         {service.configured ? (
-          <Button variant="quiet" onClick={() => remove.ask(service.service)}>
-            Remove
-          </Button>
+          <Button variant="quiet" onClick={() => remove.ask(service.service)} label="Remove" />
         ) : null}
       </Row>
       <Aside>Return address: {service.redirectUrl}</Aside>
-      <OutLink href={service.registration} newTab button="quiet">
-        Register this Wica with {service.name}
-      </OutLink>
+      <OutButton
+        href={service.registration}
+        newTab
+        look="quiet"
+        label={`Register with ${service.name}`}
+      />
       <TextInput label="Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} />
       <SecretField
         label="Client secret"
@@ -864,9 +867,8 @@ function ServiceClient(props: {
         <Button
           disabled={changes.busy || !clientId.trim() || !secret.trim()}
           onClick={() => void save()}
-        >
-          {service.configured ? 'Replace the client' : 'Save the client'}
-        </Button>
+          label={service.configured ? 'Replace the client' : 'Save the client'}
+        />
       </Row>
       <Confirm
         {...remove.props}

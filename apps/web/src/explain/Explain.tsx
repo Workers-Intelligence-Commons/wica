@@ -190,9 +190,7 @@ function Explainer(props: { readonly shown: Shown; readonly onDone: () => void }
         </WebView>
       </HouseCrab>
       <WebView style={classes('wica-explainer-done')}>
-        <Button variant="quiet" onClick={props.onDone}>
-          Done
-        </Button>
+        <Button variant="quiet" onClick={props.onDone} label="Done" />
       </WebView>
     </WebView>
   )

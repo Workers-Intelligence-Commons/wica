@@ -9,7 +9,7 @@ import {
 } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
-import { OutLink } from '../Link.tsx'
+import { OutButton } from '../Link.tsx'
 import { Aside, Empty, Heading, Ledger, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
@@ -37,9 +37,7 @@ export function YourData(props: {
           </P>
         </Fold>
         <Row>
-          <OutLink href={client.exportAddress()} button="ink">
-            Download my data
-          </OutLink>
+          <OutButton href={client.exportAddress()} look="ink" label="Download my data" />
         </Row>
       </Stack>
       {props.official ? (
@@ -187,15 +185,16 @@ function DeleteAccount(props: {
         <>
           <P>Sign in again first, then delete your account within 5 minutes.</P>
           <Row>
-            <Button onClick={signInAgain}>Sign in again</Button>
+            <Button onClick={signInAgain} label="Sign in again" />
           </Row>
         </>
       ) : null}
       {signInFirst ? null : (
         <Row>
-          <DangerButton onClick={() => (fresh() ? setAsking(true) : setSignInFirst(true))}>
-            Delete my account
-          </DangerButton>
+          <DangerButton
+            onClick={() => (fresh() ? setAsking(true) : setSignInFirst(true))}
+            label="Delete my account"
+          />
         </Row>
       )}
       <Confirm

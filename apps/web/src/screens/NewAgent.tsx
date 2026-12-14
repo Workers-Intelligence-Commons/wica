@@ -121,9 +121,10 @@ export function NewAgent(props: {
             variant="primary"
             disabled={busy || !name.trim() || list.state === 'loading'}
             onClick={() => void create()}
-          >
-            {props.fromConversation === undefined ? 'Make the Wicamarade' : 'Give it a Wicamarade'}
-          </Button>
+            label={
+              props.fromConversation === undefined ? 'Make the Wicamarade' : 'Give it a Wicamarade'
+            }
+          />
         </Row>
       </Stack>
     </Dialog>

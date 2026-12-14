@@ -129,10 +129,9 @@
 }
 #root .wica-setup-later {
   font-family: var(--font-serif);
-  font-style: italic;
   font-size: 15px;
   line-height: 22px;
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 #root .wica-setup-outcome {
   flex-basis: 100%;

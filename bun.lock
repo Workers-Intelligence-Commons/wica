@@ -105,6 +105,7 @@
         "@types/bun": "1.4.5",
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
+        "@workers-intelligence-commons/checks": "workspace:*",
         "@workers-intelligence-commons/harness": "workspace:*",
         "@workers-intelligence-commons/wica": "workspace:*",
         "@workers-intelligence-commons/wica-machine": "workspace:*",
@@ -315,6 +316,10 @@
         "@types/bun": "^1.4.4",
         "typescript": "^7.0.2",
       },
+    },
+    "vendor/wic-design-system/packages/checks": {
+      "name": "@workers-intelligence-commons/checks",
+      "version": "0.0.0",
     },
     "vendor/wic-design-system/packages/components": {
       "name": "@workers-intelligence-commons/components",
@@ -1382,6 +1387,8 @@
     "@workers-intelligence-commons/acp": ["@workers-intelligence-commons/acp@workspace:vendor/wic-agent-sdk/packages/acp"],
 
     "@workers-intelligence-commons/brand": ["@workers-intelligence-commons/brand@workspace:vendor/wic-design-system/packages/brand"],
+
+    "@workers-intelligence-commons/checks": ["@workers-intelligence-commons/checks@workspace:vendor/wic-design-system/packages/checks"],
 
     "@workers-intelligence-commons/components": ["@workers-intelligence-commons/components@workspace:vendor/wic-design-system/packages/components"],
 

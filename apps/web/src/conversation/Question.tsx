@@ -65,12 +65,8 @@ export function Approval(props: {
       actions={
         refusing ? (
           <>
-            <Button type="submit" variant="primary" disabled={busy}>
-              Refuse
-            </Button>
-            <Button disabled={busy} onClick={() => setRefusing(false)}>
-              Back
-            </Button>
+            <Button type="submit" variant="primary" disabled={busy} label="Refuse" />
+            <Button disabled={busy} onClick={() => setRefusing(false)} label="Back" />
           </>
         ) : (
           <>
@@ -78,12 +74,9 @@ export function Approval(props: {
               variant="primary"
               disabled={busy}
               onClick={() => void run(() => props.onDecide({ answer: 'allow' }))}
-            >
-              Allow
-            </Button>
-            <Button disabled={busy} onClick={() => setRefusing(true)}>
-              Refuse
-            </Button>
+              label="Allow"
+            />
+            <Button disabled={busy} onClick={() => setRefusing(true)} label="Refuse" />
           </>
         )
       }
@@ -91,9 +84,11 @@ export function Approval(props: {
       <Sent lines={sent.lines} />
       {sent.cut || showing ? (
         <WebView style={classes('wica-sent-more')}>
-          <Button variant="quiet" onClick={() => setShowing(!showing)}>
-            {showing ? 'Show less' : 'Show all of it'}
-          </Button>
+          <Button
+            variant="quiet"
+            onClick={() => setShowing(!showing)}
+            label={showing ? 'Show less' : 'Show all of it'}
+          />
         </WebView>
       ) : null}
       {refusing ? (
@@ -185,12 +180,13 @@ export function AskUser(props: {
                 variant="primary"
                 disabled={busy}
                 onClick={() => answer({ kind: 'confirm', yes: true })}
-              >
-                Yes
-              </Button>
-              <Button disabled={busy} onClick={() => answer({ kind: 'confirm', yes: false })}>
-                No
-              </Button>
+                label="Yes"
+              />
+              <Button
+                disabled={busy}
+                onClick={() => answer({ kind: 'confirm', yes: false })}
+                label="No"
+              />
             </>
           }
         />
@@ -217,11 +213,7 @@ export function AskUser(props: {
           from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'multiple', labels: picked }))}
-          actions={
-            <Button type="submit" variant="primary" disabled={busy}>
-              Answer
-            </Button>
-          }
+          actions={<Button type="submit" variant="primary" disabled={busy} label="Answer" />}
         >
           {input.options.map((o) => (
             <Checkbox
@@ -245,9 +237,12 @@ export function AskUser(props: {
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'text', text }))}
           actions={
-            <Button type="submit" variant="primary" disabled={busy || !text.trim()}>
-              Answer
-            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || !text.trim()}
+              label="Answer"
+            />
           }
         >
           <TextInput
@@ -264,11 +259,7 @@ export function AskUser(props: {
           from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'form', values }))}
-          actions={
-            <Button type="submit" variant="primary" disabled={busy}>
-              Answer
-            </Button>
-          }
+          actions={<Button type="submit" variant="primary" disabled={busy} label="Answer" />}
         >
           <Stack gap={space[4]}>
             {input.fields.map((f) =>
@@ -366,20 +357,19 @@ export function ServerQuestionSheet(props: {
       onSubmit={submitted(send)}
       actions={
         <>
-          <Button type="submit" variant="primary" disabled={busy}>
-            Send
-          </Button>
-          <Button disabled={busy} onClick={() => void run(() => props.onAnswer(all('decline')))}>
-            Refuse
-          </Button>
+          <Button type="submit" variant="primary" disabled={busy} label="Send" />
+          <Button
+            disabled={busy}
+            onClick={() => void run(() => props.onAnswer(all('decline')))}
+            label="Refuse"
+          />
           {/* Not now leaves the question unanswered, where Refuse says no. */}
           <Button
             variant="quiet"
             disabled={busy}
             onClick={() => void run(() => props.onAnswer(all('cancel')))}
-          >
-            Not now
-          </Button>
+            label="Not now"
+          />
         </>
       }
     >

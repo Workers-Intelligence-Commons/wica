@@ -32,7 +32,7 @@ import { type SettingsContext, sees, settingsTree, titleOf } from '../settings/t
 import { UsageLimits } from '../settings/UsageLimits.tsx'
 import { YourData } from '../settings/YourData.tsx'
 import { Room } from '../rooms/Room.tsx'
-import { Failure, Heading, P } from '../ui/kit.tsx'
+import { Failure, Heading, HeadingRise, P } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 import { WICA_VERSION } from '../version.ts'
@@ -151,17 +151,19 @@ export function Settings(props: {
           {shown ? (
             <>
               {alone ? null : <Heading level={2}>{titleOf(props.place)}</Heading>}
-              <Section
-                place={props.place}
-                context={context}
-                onSignOut={props.onSignOut}
-                onLeftAdministration={async () => {
-                  // The person no longer administers this Wica: its group leaves the menu.
-                  await account.reload()
-                  navigate({ page: 'settings', place: PROFILE })
-                }}
-                onBecameAdministrator={account.reload}
-              />
+              <HeadingRise.Provider value={alone ? 1 : 0}>
+                <Section
+                  place={props.place}
+                  context={context}
+                  onSignOut={props.onSignOut}
+                  onLeftAdministration={async () => {
+                    // The person no longer administers this Wica: its group leaves the menu.
+                    await account.reload()
+                    navigate({ page: 'settings', place: PROFILE })
+                  }}
+                  onBecameAdministrator={account.reload}
+                />
+              </HeadingRise.Provider>
             </>
           ) : organization.state === 'loading' ? (
             <Skeleton lines={3} label="Loading the organization" />

@@ -4,7 +4,7 @@
 // does not name one of its own, such as an owner that is a fixed page of Wica.
 
 import { createContext, useContext } from 'react'
-import { Link } from './Link.tsx'
+import { LinkButton } from './Link.tsx'
 import { useRoute } from './navigation.ts'
 import { Consent, Pair, SignInCode } from './screens/Approvals.tsx'
 import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
@@ -107,11 +107,7 @@ export function NotFoundPage() {
       <PageBody>
         <Blocking
           title="No such page"
-          action={
-            <Link button="primary" to={{ page: 'home' }}>
-              Back to Home
-            </Link>
-          }
+          action={<LinkButton look="primary" to={{ page: 'home' }} label="Back to Home" />}
         >
           This address leads to no page of Wica. It may have changed, or been mistyped.
         </Blocking>

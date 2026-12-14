@@ -17,7 +17,7 @@ import { StyleSheet, View } from 'react-native'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
-import { Link } from '../Link.tsx'
+import { Link, LinkButton } from '../Link.tsx'
 import { useIsGuest } from '../guest.ts'
 import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -56,11 +56,7 @@ export function ConversationScreen(props: { readonly conversationId: string }) {
         <PageBody>
           <Blocking
             title="No such conversation"
-            action={
-              <Link button="primary" to={{ page: 'home' }}>
-                Back to Home
-              </Link>
-            }
+            action={<LinkButton look="primary" to={{ page: 'home' }} label="Back to Home" />}
           >
             {failure}
           </Blocking>

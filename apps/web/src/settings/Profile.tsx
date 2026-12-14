@@ -80,9 +80,8 @@ export function Profile(props: {
           variant={changed ? 'primary' : 'ink'}
           disabled={changes.busy || !changed}
           onClick={save}
-        >
-          Save
-        </Button>
+          label="Save"
+        />
       </Row>
       {account.administrator || props.singlePerson ? null : (
         <SetupToken onDone={props.onBecameAdministrator} />
@@ -114,7 +113,7 @@ export function Profile(props: {
       )}
       {props.onSignOut === null ? null : (
         <Row>
-          <Button onClick={props.onSignOut}>Sign out</Button>
+          <Button onClick={props.onSignOut} label="Sign out" />
         </Row>
       )}
     </Stack>
@@ -156,9 +155,11 @@ function SetupToken(props: { readonly onDone: () => Promise<void> }) {
       />
       <Failure>{changes.failure}</Failure>
       <Row>
-        <Button disabled={changes.busy || !token.trim()} onClick={send}>
-          Become the administrator
-        </Button>
+        <Button
+          disabled={changes.busy || !token.trim()}
+          onClick={send}
+          label="Become the administrator"
+        />
       </Row>
     </Panel>
   )

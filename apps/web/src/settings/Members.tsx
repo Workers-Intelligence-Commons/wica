@@ -124,9 +124,7 @@ export function Members(props: {
                         )
                       }
                     />
-                    <Button variant="quiet" onClick={() => remove.ask(member)}>
-                      Remove
-                    </Button>
+                    <Button variant="quiet" onClick={() => remove.ask(member)} label="Remove" />
                   </>
                 ) : (
                   <Aside>{ROLE_TITLES[member.role]}</Aside>
@@ -140,9 +138,7 @@ export function Members(props: {
       {canManage ? <AddMember scope={scope} roles={roles} reload={organization.reload} /> : null}
       {props.ownRole === null ? null : (
         <Row>
-          <Button variant="quiet" onClick={() => leave.ask(null)}>
-            Leave {scope.name}
-          </Button>
+          <Button variant="quiet" onClick={() => leave.ask(null)} label={`Leave ${scope.name}`} />
         </Row>
       )}
       <Confirm
@@ -230,9 +226,8 @@ function AddMember(props: {
           variant="primary"
           disabled={changes.busy || !email.trim()}
           onClick={() => void add()}
-        >
-          Add
-        </Button>
+          label="Add"
+        />
       </Row>
       {picking ? (
         <Loaded resource={candidates} label="Loading the accounts">
@@ -257,9 +252,8 @@ function AddMember(props: {
                           setEmail('')
                         })
                     }
-                  >
-                    Add {candidate.name}
-                  </Button>
+                    label={`Add ${candidate.name}`}
+                  />
                 </RowItem>
               ))}
             </Rows>

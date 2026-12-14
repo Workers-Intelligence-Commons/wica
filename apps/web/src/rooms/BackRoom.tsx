@@ -175,7 +175,7 @@ function AsMarkdown(props: {
         <IconButton
           icon="download-simple"
           word="Download"
-          label="Download the conversation as a Markdown file"
+          label="Download the conversation as Markdown"
           onPress={download}
         />
       </WebView>

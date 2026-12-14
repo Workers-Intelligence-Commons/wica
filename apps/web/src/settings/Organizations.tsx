@@ -107,9 +107,8 @@ export function Organizations() {
             variant="primary"
             disabled={changes.busy || !name.trim()}
             onClick={() => void create()}
-          >
-            Create
-          </Button>
+            label="Create"
+          />
         </Row>
         <Help>You become its owner.</Help>
       </Panel>

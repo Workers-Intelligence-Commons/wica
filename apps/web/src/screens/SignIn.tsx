@@ -18,7 +18,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
 import { describe, SIGN_UP_CLOSED } from '../failures.ts'
-import { Link, OutLink } from '../Link.tsx'
+import { LinkButton, OutButton } from '../Link.tsx'
 import {
   Failure,
   Heading,
@@ -64,7 +64,7 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
       <WicaMark height={56} />
       <Heading>{methods?.mode === 'single-person' ? 'Open Wica' : 'Sign in'}</Heading>
       {props.error ? (
-        <Notice title={props.error === 'SessionEnded' ? 'Sign in again' : 'The sign-in failed'}>
+        <Notice title={props.error === 'SessionEnded' ? 'sign in again' : 'the sign-in failed'}>
           {SIGN_IN_ERRORS[props.error] ?? props.error}
         </Notice>
       ) : null}
@@ -74,12 +74,12 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           <Skeleton lines={4} label="Loading the ways to sign in" />
         )
       ) : methods.mode === 'single-person' ? (
-        <Notice title="This Wica is for one person">
+        <Notice title="this Wica is for one person">
           It has no sign-in: it opens signed in on the computer it runs on. On that computer, run{' '}
           <Ledger>wica</Ledger> and it opens this page for you.
         </Notice>
       ) : methods.methods.length === 0 ? (
-        <Notice title="No way to sign in">
+        <Notice title="no way to sign in">
           The administrators of this Wica turned on no way to sign in yet.
         </Notice>
       ) : (
@@ -96,9 +96,11 @@ function Method(props: { readonly method: SignInMethodView; readonly onSignedIn:
   const client = useWicaClient()
   if (method.flow === 'redirect')
     return (
-      <OutLink href={client.signInAddress(method.id)} button="ink">
-        Sign in with {method.label}
-      </OutLink>
+      <OutButton
+        href={client.signInAddress(method.id)}
+        look="ink"
+        label={`Sign in with ${method.label}`}
+      />
     )
   if (method.flow === 'password') return <PasswordForm {...props} />
   return <AccountsForm {...props} />
@@ -164,9 +166,7 @@ function PasswordForm(props: {
       />
       <Failure>{failure}</Failure>
       <Row>
-        <Button variant="primary" disabled={busy} onClick={submit}>
-          Sign in
-        </Button>
+        <Button variant="primary" disabled={busy} onClick={submit} label="Sign in" />
       </Row>
     </Stack>
   )
@@ -261,21 +261,32 @@ function AccountsForm(props: {
         </WebView>
       ) : null}
       <Row>
-        <Button variant="primary" disabled={busy} onClick={submit}>
-          {creating ? 'Create the account' : 'Sign in'}
-        </Button>
-        <Button variant="quiet" onClick={() => setCreating((c) => !c)}>
-          {creating ? 'I have an account' : 'Create an account'}
-        </Button>
+        <Button
+          variant="primary"
+          disabled={busy}
+          onClick={submit}
+          label={creating ? 'Create the account' : 'Sign in'}
+        />
+        <Button
+          variant="quiet"
+          onClick={() => setCreating((c) => !c)}
+          label={creating ? 'I have an account' : 'Create an account'}
+        />
       </Row>
       {method.emailLinks && !creating ? (
         <Row>
-          <Button variant="quiet" disabled={busy || email.trim() === ''} onClick={sendLink}>
-            Email me a sign-in link
-          </Button>
-          <Button variant="quiet" disabled={busy || email.trim() === ''} onClick={forgot}>
-            I forgot my password
-          </Button>
+          <Button
+            variant="quiet"
+            disabled={busy || email.trim() === ''}
+            onClick={sendLink}
+            label="Email a sign-in link"
+          />
+          <Button
+            variant="quiet"
+            disabled={busy || email.trim() === ''}
+            onClick={forgot}
+            label="I forgot my password"
+          />
         </Row>
       ) : null}
     </Stack>
@@ -325,12 +336,10 @@ export function ResetPassword(props: { readonly token: string }) {
       <Heading>Choose a new password</Heading>
       {done ? (
         <>
-          <Notice title="Your password changed">
+          <Notice title="your password changed">
             You were signed out everywhere. Sign in with your new password.
           </Notice>
-          <Link button="ink" to={{ page: 'sign-in', error: null }}>
-            Sign in
-          </Link>
+          <LinkButton look="ink" to={{ page: 'sign-in', error: null }} label="Sign in" />
         </>
       ) : (
         <Stack gap={space[3]}>
@@ -346,9 +355,12 @@ export function ResetPassword(props: { readonly token: string }) {
           />
           <Failure>{failure}</Failure>
           <Row>
-            <Button variant="primary" disabled={busy || methodId === null} onClick={submit}>
-              Change the password
-            </Button>
+            <Button
+              variant="primary"
+              disabled={busy || methodId === null}
+              onClick={submit}
+              label="Change the password"
+            />
           </Row>
         </Stack>
       )}

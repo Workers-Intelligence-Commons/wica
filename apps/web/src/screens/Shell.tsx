@@ -68,9 +68,7 @@ export function Shell(props: {
       {rail}
       {menu ? (
         <WebView role="banner" style={classes('wica-strip')}>
-          <Button variant="quiet" onClick={() => setOpen(true)}>
-            Menu
-          </Button>
+          <Button variant="quiet" onClick={() => setOpen(true)} label="Menu" />
           <Link to={{ page: 'home' }} label="Home">
             <WicaMark height={28} />
           </Link>

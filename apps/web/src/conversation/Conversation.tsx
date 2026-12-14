@@ -44,7 +44,7 @@ import { Markdown } from '../markdown/Markdown'
 import { useNotice } from '../notices.tsx'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
-import { Aside, Empty, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
+import { Aside, Empty, Help, Ledger, P, Paragraphs, Row, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { failureWords } from './failure-words.ts'
@@ -260,9 +260,11 @@ export function Conversation(props: {
           <Row>
             <P>{props.replier} is stopped: it does nothing until you start it again.</P>
             {props.onRestart ? (
-              <Button variant="primary" onClick={() => void props.onRestart?.()}>
-                Start it again
-              </Button>
+              <Button
+                variant="primary"
+                onClick={() => void props.onRestart?.()}
+                label="Start it again"
+              />
             ) : null}
           </Row>
         </WebView>
@@ -279,17 +281,15 @@ export function Conversation(props: {
                     onClick={() =>
                       navigate({ page: 'settings', place: { group: 'you', section: 'models' } })
                     }
-                  >
-                    Open Settings
-                  </Button>
+                    label="Open Settings"
+                  />
                 ) : null}
                 <Button
                   variant={lastFailure?.fix === 'settings' ? 'ink' : 'primary'}
                   disabled={resume.pending > 0}
                   onClick={() => void resume.run(id)}
-                >
-                  Resume
-                </Button>
+                  label="Resume"
+                />
               </Row>
             </WebView>
           ) : null}
@@ -524,10 +524,10 @@ function EditMessage(props: {
   })
   return (
     <Stack gap={space[2]}>
-      <Aside>
+      <Help>
         The conversation goes on from your edited message, and what came after it goes away. What
         tools already did stays done.
-      </Aside>
+      </Help>
       <MessageComposer
         label="Edited message"
         models={props.models}

@@ -6,7 +6,9 @@
 import {
   IconButton as Button,
   IconLink as Link,
+  type Calm,
   type TipSide,
+  type WordsBetween,
 } from '@workers-intelligence-commons/components'
 import { Icon, type IconName, type IconSize } from '@workers-intelligence-commons/icons'
 import type { MouseEvent } from 'react'
@@ -15,10 +17,10 @@ import { navigate, pathOf, type Route } from '../navigation.ts'
 
 export type { TipSide }
 
-type Common = {
+type Common<L extends string = string> = {
   readonly icon: IconName
-  /** The words of the tooltip and of the accessible name. */
-  readonly label: string
+  /** The words of the tooltip and of the accessible name, six at most and calm, as the design system's IconButton asks. */
+  readonly label: L
   readonly size?: IconSize
   /** A number set beside the icon, such as how many calls of one kind a reply made. */
   readonly count?: number
@@ -40,17 +42,21 @@ const dataAttributes = (dataSet: Readonly<Record<string, string>>) =>
     ]),
   )
 
+/** The design system's rules on the label, held by the type (README, IconButton). */
+type Labelled<L extends string> = WordsBetween<L, 1, 6, 'IconButton: six words or fewer'> &
+  Calm<L, 'IconButton: no exclamation mark'>
+
 const common = (props: Common) => ({
   icon: <Icon name={props.icon} size={props.size ?? 20} />,
-  label: props.label,
+  label: props.label as string,
   tip: props.tip ?? 'up',
   count: props.count,
   word: props.word,
   className: props.look,
 })
 
-export function IconButton(
-  props: Common & {
+export function IconButton<const L extends string>(
+  props: Common<L> & {
     readonly onPress: () => void
     readonly disabled?: boolean
     /** For a button that opens or folds something. */
@@ -68,7 +74,7 @@ export function IconButton(
     readonly dataSet?: Readonly<Record<string, string>>
     /** Marks the button that opens a room's search, which gets the focus back when it closes. */
     readonly find?: boolean
-  },
+  } & Labelled<L>,
 ) {
   const data = dataAttributes({
     ...props.dataSet,
@@ -93,7 +99,9 @@ export function IconButton(
 }
 
 /** An icon that leads to a page of the interface, without loading the page again. */
-export function IconLink(props: Common & { readonly to: Route; readonly current?: boolean }) {
+export function IconLink<const L extends string>(
+  props: Common<L> & { readonly to: Route; readonly current?: boolean } & Labelled<L>,
+) {
   return (
     <Link
       {...common(props)}

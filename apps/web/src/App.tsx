@@ -129,9 +129,7 @@ function Session(props: { readonly page: ReactNode }) {
           <Blocking
             title="Wica does not answer"
             action={
-              <Button variant="primary" onClick={() => location.reload()}>
-                Try again
-              </Button>
+              <Button variant="primary" onClick={() => location.reload()} label="Try again" />
             }
           >
             {describe(session.failure)}

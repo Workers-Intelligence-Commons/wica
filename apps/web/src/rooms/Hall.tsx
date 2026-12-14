@@ -25,7 +25,7 @@ import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { failureWords } from '../conversation/failure-words.ts'
 import { providerOf } from '../conversation/Conversation.tsx'
 import { AskUser, Approval, ServerQuestionSheet } from '../conversation/Question.tsx'
-import { Link } from '../Link.tsx'
+import { Link, LinkButton } from '../Link.tsx'
 import { navigate, pathOf, type Route } from '../navigation.ts'
 import { RoomList } from '../shell/RoomList.tsx'
 import { useLayout } from '../ui/useLayout.ts'
@@ -442,18 +442,16 @@ function FailureSheet(props: { readonly agent: AgentRow; readonly failure: strin
             onClick={() =>
               navigate({ page: 'settings', place: { group: 'you', section: 'models' } })
             }
-          >
-            Open Settings
-          </Button>
+            label="Open Settings"
+          />
         ) : null}
         {words.fix === 'none' ? null : (
           <Button
             variant={settings ? 'ink' : 'primary'}
             disabled={resume.pending > 0}
             onClick={() => void resume.run(props.agent.id)}
-          >
-            Resume
-          </Button>
+            label="Resume"
+          />
         )}
         <Link to={{ page: 'agent', agentId: props.agent.id }}>Go into its room</Link>
       </WebView>
@@ -475,9 +473,7 @@ function ResultSheet(props: {
           : `${props.agent.name} answered ${props.unread} times`}
       </WebText>
       <WebText style={classes('wica-result-text')}>{excerpt(props.text)}</WebText>
-      <Link button="primary" to={{ page: 'agent', agentId: props.agent.id }}>
-        Read it
-      </Link>
+      <LinkButton look="primary" to={{ page: 'agent', agentId: props.agent.id }} label="Read it" />
     </WebView>
   )
 }

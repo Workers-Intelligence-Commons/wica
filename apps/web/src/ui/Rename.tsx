@@ -48,9 +48,8 @@ export function Rename(props: {
           setFailure(null)
           setEditing(true)
         }}
-      >
-        Rename
-      </Button>
+        label="Rename"
+      />
     )
 
   const submit = async () => {
@@ -79,12 +78,13 @@ export function Rename(props: {
           void submit()
         }}
       />
-      <Button variant="ink" disabled={busy || name.trim() === ''} onClick={() => void submit()}>
-        Save
-      </Button>
-      <Button variant="quiet" onClick={() => setEditing(false)}>
-        Cancel
-      </Button>
+      <Button
+        variant="ink"
+        disabled={busy || name.trim() === ''}
+        onClick={() => void submit()}
+        label="Save"
+      />
+      <Button variant="quiet" onClick={() => setEditing(false)} label="Cancel" />
       {failure ? <Failure>{failure}</Failure> : null}
     </Row>
   )

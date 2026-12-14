@@ -76,12 +76,8 @@ export function ApiKeys() {
                   </View>
                   <Spacer />
                   <Row gap={space[1]}>
-                    <Button variant="quiet" onClick={() => setRenaming(key)}>
-                      Rename
-                    </Button>
-                    <Button variant="quiet" onClick={() => revoke.ask(key)}>
-                      Revoke
-                    </Button>
+                    <Button variant="quiet" onClick={() => setRenaming(key)} label="Rename" />
+                    <Button variant="quiet" onClick={() => revoke.ask(key)} label="Revoke" />
                   </Row>
                 </RowItem>
               ))}
@@ -111,9 +107,8 @@ export function ApiKeys() {
             variant="primary"
             disabled={changes.busy || !name.trim()}
             onClick={() => void create()}
-          >
-            Create a key
-          </Button>
+            label="Create a key"
+          />
         </Row>
       </Panel>
       <Confirm
@@ -132,10 +127,11 @@ export function ApiKeys() {
           <P>Copy this key now. Wica will not show it again.</P>
           <Ledger style={styles.token}>{created}</Ledger>
           <Row gap={space[2]}>
-            <Button onClick={() => void navigator.clipboard?.writeText(created ?? '')}>Copy</Button>
-            <Button variant="primary" onClick={() => setCreated(null)}>
-              I copied it
-            </Button>
+            <Button
+              onClick={() => void navigator.clipboard?.writeText(created ?? '')}
+              label="Copy"
+            />
+            <Button variant="primary" onClick={() => setCreated(null)} label="I copied it" />
           </Row>
         </View>
       </Dialog>
@@ -187,9 +183,8 @@ function Rename(props: {
             variant="primary"
             disabled={changes.busy || !name.trim()}
             onClick={() => void save()}
-          >
-            Save
-          </Button>
+            label="Save"
+          />
         </Row>
       </View>
     </Dialog>

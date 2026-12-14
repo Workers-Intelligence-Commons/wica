@@ -645,7 +645,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-serif);
-  font-style: italic;
   font-size: 14px;
   line-height: 18px;
   color: var(--ink-muted);
@@ -887,6 +886,7 @@
   }
 }
 #root .wica-wall-text {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -897,19 +897,13 @@
   display: block;
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: 64px;
+  font-size: min(64px, calc(100cqi / var(--wic-word, 0.5)));
   line-height: 0.95;
   color: var(--ink);
-  overflow-wrap: anywhere;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-/* A long name, such as a quick question titled by its first message, in smaller lettering. */
-#root .wica-wall-name-long {
-  font-size: 40px;
-  line-height: 1.05;
 }
 #root .wica-wall-about {
   display: block;
@@ -980,10 +974,7 @@
     flex-wrap: wrap;
   }
   #root .wica-wall-name {
-    font-size: 40px;
-  }
-  #root .wica-wall-name-long {
-    font-size: 30px;
+    font-size: min(56px, calc(100cqi / var(--wic-word, 0.5)));
   }
   #root .wica-wall-crab {
     margin-bottom: 12px;
@@ -1291,7 +1282,6 @@
   flex: 1;
   min-width: 0;
   font-family: var(--font-serif);
-  font-style: italic;
   font-size: 17px;
   line-height: 24px;
   color: var(--ink);
@@ -1623,7 +1613,6 @@
   display: block;
   max-width: 100%;
   font-family: var(--font-serif);
-  font-style: italic;
   font-size: 13px;
   line-height: 17px;
   color: var(--ink-muted);

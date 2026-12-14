@@ -53,9 +53,7 @@ export function SignInWays(props: { readonly name: string }) {
                 <RowItem key={`${identity.provider}/${identity.subject}`}>
                   <WebText style={text.cue}>{labelOf(identity.provider)}</WebText>
                   <Spacer />
-                  <Button variant="quiet" onClick={() => removal.ask(identity)}>
-                    Remove
-                  </Button>
+                  <Button variant="quiet" onClick={() => removal.ask(identity)} label="Remove" />
                 </RowItem>
               ))}
             </Rows>
@@ -98,7 +96,7 @@ function AddWay(props: {
   if (!props.open)
     return (
       <Row>
-        <Button onClick={() => props.onOpen(true)}>Add a way to sign in</Button>
+        <Button onClick={() => props.onOpen(true)} label="Add another way" />
       </Row>
     )
   if (props.methods.length === 0)
@@ -165,9 +163,12 @@ function AddWay(props: {
             </Aside>
           ) : null}
           <Row>
-            <Button variant="primary" disabled={changes.busy} onClick={() => void send()}>
-              Add
-            </Button>
+            <Button
+              variant="primary"
+              disabled={changes.busy}
+              onClick={() => void send()}
+              label="Add"
+            />
           </Row>
         </>
       )}
@@ -179,9 +180,8 @@ function AddWay(props: {
             setChosen(null)
             props.onOpen(false)
           }}
-        >
-          Cancel
-        </Button>
+          label="Cancel"
+        />
       </Row>
     </Panel>
   )

@@ -120,9 +120,7 @@ export function Editor(props: {
                 ) : null}
               </View>
               <Spacer />
-              <Button variant="quiet" onClick={() => remove.ask(i)}>
-                Remove
-              </Button>
+              <Button variant="quiet" onClick={() => remove.ask(i)} label="Remove" />
             </RowItem>
           ))}
         </Rows>
@@ -158,7 +156,7 @@ function AddPlace(props: {
   if (!open)
     return (
       <Row>
-        <Button onClick={() => setOpen(true)}>Add a place</Button>
+        <Button onClick={() => setOpen(true)} label="Add a place" />
       </Row>
     )
   const add = async () => {
@@ -220,12 +218,8 @@ function AddPlace(props: {
       />
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button variant="primary" disabled={changes.busy} onClick={() => void add()}>
-          Add
-        </Button>
-        <Button variant="quiet" onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
+        <Button variant="primary" disabled={changes.busy} onClick={() => void add()} label="Add" />
+        <Button variant="quiet" onClick={() => setOpen(false)} label="Cancel" />
       </Row>
     </Panel>
   )
@@ -294,9 +288,7 @@ function QuietHours(props: {
       <Failure>{changes.failure}</Failure>
       <WebView role="status">{saved ? <Aside>Saved.</Aside> : null}</WebView>
       <Row>
-        <Button disabled={changes.busy} onClick={() => void save()}>
-          Save
-        </Button>
+        <Button disabled={changes.busy} onClick={() => void save()} label="Save" />
       </Row>
     </>
   )

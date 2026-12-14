@@ -8,7 +8,12 @@ import type {
   RoleName,
 } from '@workers-intelligence-commons/wica-client'
 import type { Resource } from '@workers-intelligence-commons/wica-react'
-import { Button, Dialog, Skeleton } from '@workers-intelligence-commons/components'
+import {
+  Button,
+  Dialog,
+  Skeleton,
+  type WordsBetween,
+} from '@workers-intelligence-commons/components'
 import { type ReactNode, useCallback, useState } from 'react'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable, StyleSheet, View } from 'react-native'
@@ -140,20 +145,21 @@ export function Description(props: { readonly children?: ReactNode }) {
 }
 
 /** A button that removes something, drawn in red. */
-export function DangerButton(props: {
-  readonly children: ReactNode
-  readonly disabled?: boolean | undefined
-  readonly onClick: () => void
-}) {
+export function DangerButton<const L extends string>(
+  props: {
+    readonly label: L
+    readonly disabled?: boolean | undefined
+    readonly onClick: () => void
+  } & WordsBetween<L, 1, 4, 'Button: one to four words'>,
+) {
   return (
     <Button
       variant="primary"
       className="wica-btn-danger"
       disabled={props.disabled === true}
       onClick={props.onClick}
-    >
-      {props.children}
-    </Button>
+      label={props.label}
+    />
   )
 }
 
@@ -177,12 +183,12 @@ export function Confirm(props: {
         <P>{props.question}</P>
         <Failure>{props.failure ?? null}</Failure>
         <Row gap={space[2]}>
-          <DangerButton disabled={props.busy} onClick={props.onConfirm}>
-            {props.action ?? 'Remove'}
-          </DangerButton>
-          <Button variant="quiet" onClick={props.onCancel}>
-            Cancel
-          </Button>
+          <DangerButton
+            disabled={props.busy}
+            onClick={props.onConfirm}
+            label={props.action ?? 'Remove'}
+          />
+          <Button variant="quiet" onClick={props.onCancel} label="Cancel" />
         </Row>
       </View>
     </Dialog>

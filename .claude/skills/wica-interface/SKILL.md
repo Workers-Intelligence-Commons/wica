@@ -82,11 +82,11 @@ From: costs are small in the hall, plus a meter in the rail on every screen, wit
 | under 768px     | One place at a time, like a messaging app: the top bar, then the hall as a list of rooms, or one room full screen. A dock view opens as a full-screen sheet. |
 
 The design system's README holds this rule for every app, under "Rhythm and layout": scrolling is vertical only, so long code, paths and tables wrap (`white-space: pre-wrap`, `overflow-wrap: anywhere`) or reflow into rows.
-Test: at 360px, 768px, 1280px and 1920px, `document.documentElement.scrollWidth <= innerWidth`, and no element has `overflow-x: auto | scroll` with content wider than itself. This belongs in a browser check.
+Test: at 360px, 768px, 1280px and 1920px, `document.documentElement.scrollWidth <= innerWidth`, and no element has `overflow-x: auto | scroll` with content wider than itself. The design system's `sideways` measure checks it in Wica's browser check.
 From: "Scrolling: vertical only, never horizontal scrollbars; one layout per width."
 
 The design system's README holds this rule for every app, under "Focus and states": every click target is at least 44 by 44 CSS pixels, icon buttons included.
-Test: measure every interactive element's box, and one under 44 by 44 fails.
+Test: measure every interactive element's box, and one under 44 by 44 fails. The design system's `targets` measure checks it in Wica's browser check.
 From: the owner uses a mouse and a phone with a motor disability.
 
 ## The right dock: vertical tabs, closed by default
@@ -199,7 +199,7 @@ From: "theme follows the system, with a manual choice in settings."
 
 ## Where a component lives
 
-- A component any app of the association could use goes into the design system, in its own commit in the design system's repository, with its guideline file and tests. Wica receives it through an update of the submodule. Examples: a tooltip, an icon button, a toast slot, an avatar with presence, an unread count, a live line, a folded reasoning block, a row of tool icons, a dock with vertical tabs, a focal sheet.
+- A component any app of the association could use goes into the design system, in its own commit in the design system's repository, with its rules in the design system's README, its usage on its props, and tests. Wica receives it through an update of the submodule. Examples: a tooltip, an icon button, a toast slot, an avatar with presence, an unread count, a live line, a folded reasoning block, a row of tool icons, a dock with vertical tabs, a focal sheet.
 - A component that only makes sense in Wica stays in `apps/web`, built from design system components and tokens only, never with its own colours, fonts or shapes. Examples: the rail of organisations, the Wicamarade rows, the hall and its doors, a room's wall, the cost meter, the setup stage.
 - The crab, the house crab included, lives in the Wica package `packages/crab`, because it belongs to Wica.
 

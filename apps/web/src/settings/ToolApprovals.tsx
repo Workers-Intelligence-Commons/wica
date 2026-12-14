@@ -11,6 +11,7 @@ import {
   Choice,
   Empty,
   Failure,
+  Help,
   Ledger,
   Row,
   RowItem,
@@ -148,22 +149,19 @@ export function RulesEditor(props: { readonly level: RulesLevel; readonly descri
                           variant="quiet"
                           disabled={changes.busy || i === 0}
                           onClick={() => move(i, -1)}
-                        >
-                          Move up
-                        </Button>
+                          label="Move up"
+                        />
                         <Button
                           variant="quiet"
                           disabled={changes.busy || i === list.length - 1}
                           onClick={() => move(i, 1)}
-                        >
-                          Move down
-                        </Button>
+                          label="Move down"
+                        />
                         <Button
                           variant="quiet"
                           onClick={() => remove.ask({ rules: list, index: i })}
-                        >
-                          Remove
-                        </Button>
+                          label="Remove"
+                        />
                       </Row>
                     </RowItem>
                   ))}
@@ -171,7 +169,7 @@ export function RulesEditor(props: { readonly level: RulesLevel; readonly descri
               )}
               <Failure>{changes.failure}</Failure>
               {list.length > 1 ? (
-                <Aside>The first rule that matches answers, so put the precise rules first.</Aside>
+                <Help>The first rule that matches answers, so put the precise rules first.</Help>
               ) : null}
               <Fold
                 key={list.length === 0 ? 'none' : 'some'}
@@ -243,9 +241,12 @@ function AddRule(props: {
         />
       ) : null}
       <Row>
-        <Button variant="primary" disabled={props.busy || !tool.trim()} onClick={() => void add()}>
-          Add the rule
-        </Button>
+        <Button
+          variant="primary"
+          disabled={props.busy || !tool.trim()}
+          onClick={() => void add()}
+          label="Add the rule"
+        />
       </Row>
     </Panel>
   )

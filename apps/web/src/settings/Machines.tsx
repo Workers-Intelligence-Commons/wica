@@ -105,12 +105,12 @@ function Paired(props: { readonly account: AccountView }) {
                   ) : null}
                   <Spacer />
                   <Row gap={space[1]}>
-                    <Button variant="quiet" onClick={() => setSharing(machine)}>
-                      Who can use it
-                    </Button>
-                    <Button variant="quiet" onClick={() => remove.ask(machine)}>
-                      Remove
-                    </Button>
+                    <Button
+                      variant="quiet"
+                      onClick={() => setSharing(machine)}
+                      label="Who can use it"
+                    />
+                    <Button variant="quiet" onClick={() => remove.ask(machine)} label="Remove" />
                   </Row>
                 </RowItem>
               ))}
@@ -132,9 +132,12 @@ function Paired(props: { readonly account: AccountView }) {
         <Failure>{changes.failure}</Failure>
         <WebView role="status">{approved ? <Aside>{approved}</Aside> : null}</WebView>
         <Row>
-          <Button variant="primary" disabled={changes.busy} onClick={() => void approve()}>
-            Approve
-          </Button>
+          <Button
+            variant="primary"
+            disabled={changes.busy}
+            onClick={() => void approve()}
+            label="Approve"
+          />
         </Row>
       </Fold>
       <Confirm
@@ -199,9 +202,12 @@ function Sharing(props: {
         />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button variant="primary" disabled={changes.busy} onClick={() => void save()}>
-            Save
-          </Button>
+          <Button
+            variant="primary"
+            disabled={changes.busy}
+            onClick={() => void save()}
+            label="Save"
+          />
         </Row>
       </View>
     </Dialog>
@@ -254,9 +260,7 @@ function AtAnAddress() {
                     {endpoint.online ? 'Online' : 'Offline'}
                   </Badge>
                   <Spacer />
-                  <Button variant="quiet" onClick={() => remove.ask(endpoint)}>
-                    Remove
-                  </Button>
+                  <Button variant="quiet" onClick={() => remove.ask(endpoint)} label="Remove" />
                 </RowItem>
               ))}
             </Rows>
@@ -275,9 +279,7 @@ function AtAnAddress() {
         />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button disabled={changes.busy} onClick={() => void add()}>
-            Add
-          </Button>
+          <Button disabled={changes.busy} onClick={() => void add()} label="Add" />
         </Row>
       </Panel>
       <Confirm
@@ -332,9 +334,7 @@ function Programs() {
                   <WebText style={text.cue}>{server.name}</WebText>
                   <Ledger>{[server.command, ...server.args].join(' ')}</Ledger>
                   <Spacer />
-                  <Button variant="quiet" onClick={() => remove.ask(server.name)}>
-                    Remove
-                  </Button>
+                  <Button variant="quiet" onClick={() => remove.ask(server.name)} label="Remove" />
                 </RowItem>
               ))}
             </Rows>
@@ -361,9 +361,8 @@ function Programs() {
           <Button
             disabled={changes.busy || !name.trim() || !command.trim()}
             onClick={() => void add()}
-          >
-            Add
-          </Button>
+            label="Add"
+          />
         </Row>
       </Panel>
       <Confirm

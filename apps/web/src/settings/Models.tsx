@@ -24,7 +24,7 @@ import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe, signInReason } from '../failures.ts'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
-import { OutLink } from '../Link.tsx'
+import { OutLink, OutButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import {
   Aside,
@@ -140,7 +140,7 @@ export function Models(props: {
               </View>
               <View style={styles.provider}>
                 <WebText style={text.cue}>{provider.name}</WebText>
-                {stateText(provider) ? <Aside>{stateText(provider)}</Aside> : null}
+                {stateText(provider) ? <Help>{stateText(provider)}</Help> : null}
               </View>
               <Spacer />
               <View style={styles.buttons}>
@@ -227,31 +227,23 @@ function ProviderButtons(props: {
   if (connection?.kind === 'key')
     return (
       <Row gap={space[1]}>
-        <Button variant="quiet" onClick={props.onKey}>
-          Replace the key
-        </Button>
-        <Button variant="quiet" onClick={props.onDisconnect}>
-          Disconnect
-        </Button>
+        <Button variant="quiet" onClick={props.onKey} label="Replace the key" />
+        <Button variant="quiet" onClick={props.onDisconnect} label="Disconnect" />
       </Row>
     )
   if (connection?.kind === 'sign-in')
-    return (
-      <Button variant="quiet" onClick={props.onDisconnect}>
-        Disconnect
-      </Button>
-    )
+    return <Button variant="quiet" onClick={props.onDisconnect} label="Disconnect" />
   return (
     <Row gap={space[1]}>
       {provider.apiKey ? (
-        <Button variant="quiet" onClick={props.onKey}>
-          Add an API key
-        </Button>
+        <Button variant="quiet" onClick={props.onKey} label="Add an API key" />
       ) : null}
       {provider.signIn ? (
-        <Button variant="quiet" onClick={props.onSignIn}>
-          {provider.signIn.subscription ? 'Connect a subscription' : 'Sign in'}
-        </Button>
+        <Button
+          variant="quiet"
+          onClick={props.onSignIn}
+          label={provider.signIn.subscription ? 'Connect a subscription' : 'Sign in'}
+        />
       ) : null}
     </Row>
   )
@@ -343,9 +335,12 @@ export function KeyWindow(props: {
         )}
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button variant="primary" disabled={changes.busy} onClick={() => void connect()}>
-            Connect
-          </Button>
+          <Button
+            variant="primary"
+            disabled={changes.busy}
+            onClick={() => void connect()}
+            label="Connect"
+          />
         </Row>
       </View>
     </Dialog>
@@ -420,13 +415,12 @@ export function SignInWindow(props: {
                 <P>Sign in on {page}, then come back here.</P>
                 <Row>
                   {/* Once the page asks for a code, sending it is the next step, and the red. */}
-                  <OutLink
+                  <OutButton
                     href={step.url}
                     newTab
-                    button={signIn.prompt === null ? 'primary' : 'ink'}
-                  >
-                    Open {page}
-                  </OutLink>
+                    look={signIn.prompt === null ? 'primary' : 'ink'}
+                    label={`Open ${page}`}
+                  />
                 </Row>
                 {/* The prompt's own words say it again, so the instructions step back for it. */}
                 {step.instructions && signIn.prompt === null ? (
@@ -441,12 +435,11 @@ export function SignInWindow(props: {
                   {step.code}
                 </WebText>
                 <Row gap={space[2]}>
-                  <Button onClick={() => void navigator.clipboard?.writeText(step.code)}>
-                    Copy the code
-                  </Button>
-                  <OutLink href={step.url} newTab button="primary">
-                    Open {page}
-                  </OutLink>
+                  <Button
+                    onClick={() => void navigator.clipboard?.writeText(step.code)}
+                    label="Copy the code"
+                  />
+                  <OutButton href={step.url} newTab look="primary" label={`Open ${page}`} />
                 </Row>
                 {step.expiresInSeconds ? (
                   <Help>
@@ -502,9 +495,7 @@ export function SignInWindow(props: {
                   />
                 )}
                 <Row>
-                  <Button variant="primary" onClick={() => void send(answer.trim())}>
-                    Send
-                  </Button>
+                  <Button variant="primary" onClick={() => void send(answer.trim())} label="Send" />
                 </Row>
               </>
             )}
@@ -521,18 +512,14 @@ export function SignInWindow(props: {
             <P>{provider.name} is connected.</P>
             {done.warning ? (
               <>
-                <Notice title="About subscriptions">{done.warning}</Notice>
+                <Notice title="about subscriptions">{done.warning}</Notice>
                 <Row>
-                  <Button variant="primary" onClick={props.onClose}>
-                    I understand
-                  </Button>
+                  <Button variant="primary" onClick={props.onClose} label="I understand" />
                 </Row>
               </>
             ) : (
               <Row>
-                <Button variant="primary" onClick={props.onClose}>
-                  Done
-                </Button>
+                <Button variant="primary" onClick={props.onClose} label="Done" />
               </Row>
             )}
           </>
@@ -549,9 +536,11 @@ export function SignInWindow(props: {
                     : null}
             </Failure>
             <Row>
-              <Button variant="primary" onClick={() => signIn.start(provider.id)}>
-                Start again
-              </Button>
+              <Button
+                variant="primary"
+                onClick={() => signIn.start(provider.id)}
+                label="Start again"
+              />
             </Row>
           </>
         ) : null}

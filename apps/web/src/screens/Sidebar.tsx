@@ -10,7 +10,7 @@ import {
 } from '@workers-intelligence-commons/components'
 import type { ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Link } from '../Link.tsx'
+import { Link, LinkButton } from '../Link.tsx'
 import { pathOf, type Route } from '../navigation.ts'
 import { Aside, Empty, WicaMark } from '../ui/kit.tsx'
 import { color, space } from '../ui/theme.ts'
@@ -68,16 +68,16 @@ export function GuestSidebar(props: { readonly route: Route }) {
   return (
     <SidebarFrame
       action={
-        <Link button="primary" to={{ page: 'conversation', conversationId: null }}>
-          New conversation
-        </Link>
+        <LinkButton
+          look="primary"
+          to={{ page: 'conversation', conversationId: null }}
+          label="New conversation"
+        />
       }
       foot={
         <>
           <Aside style={styles.who}>Guest</Aside>
-          <Link button="quiet" to={{ page: 'sign-in', error: null }}>
-            Sign in or create an account
-          </Link>
+          <LinkButton look="quiet" to={{ page: 'sign-in', error: null }} label="Sign in or join" />
         </>
       }
     >

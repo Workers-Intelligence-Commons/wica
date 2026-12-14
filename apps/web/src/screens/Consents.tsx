@@ -74,12 +74,9 @@ function Pending(props: {
               setBusy(false)
             })
           }}
-        >
-          I accept
-        </Button>
-        <Button variant="quiet" onClick={props.onSignOut}>
-          I do not accept, sign me out
-        </Button>
+          label="I accept"
+        />
+        <Button variant="quiet" onClick={props.onSignOut} label="Decline and sign out" />
       </Row>
       <Failure>{failure}</Failure>
     </>

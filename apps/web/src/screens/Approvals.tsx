@@ -53,7 +53,7 @@ export function Pair(props: { readonly code: string }) {
     return (
       <Page>
         <PageBody>
-          <Notice title="Paired">
+          <Notice title="paired">
             {outcome.paired} is now one of your machines. Your Wicamarades can use it while it is
             online.
           </Notice>
@@ -80,9 +80,12 @@ export function Pair(props: { readonly code: string }) {
         />
         <Failure>{outcome && 'failure' in outcome ? outcome.failure : null}</Failure>
         <Row>
-          <Button variant="primary" disabled={busy || !code.trim()} onClick={() => void approve()}>
-            Approve this machine
-          </Button>
+          <Button
+            variant="primary"
+            disabled={busy || !code.trim()}
+            onClick={() => void approve()}
+            label="Approve this machine"
+          />
         </Row>
       </PageBody>
     </Page>
@@ -131,12 +134,13 @@ export function Consent(props: { readonly requestId: string }) {
           <Ledger>{new URL(request.redirectUri).origin}</Ledger>.
         </P>
         <Row>
-          <Button variant="primary" disabled={busy} onClick={() => void decide(true)}>
-            Allow
-          </Button>
-          <Button disabled={busy} onClick={() => void decide(false)}>
-            Refuse
-          </Button>
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void decide(true)}
+            label="Allow"
+          />
+          <Button disabled={busy} onClick={() => void decide(false)} label="Refuse" />
         </Row>
       </PageBody>
     </Page>
@@ -180,9 +184,8 @@ export function SignInCode(props: { readonly code: string | null; readonly error
               .then(() => setCopied(true))
               .catch(() => setCopied(false))
           }
-        >
-          {copied ? 'Copied' : 'Copy the code'}
-        </Button>
+          label={copied ? 'Copied' : 'Copy the code'}
+        />
       </Row>
     </Standalone>
   )

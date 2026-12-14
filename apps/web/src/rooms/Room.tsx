@@ -7,6 +7,7 @@
 // edge, one view open at a time, closed whenever the person enters the room; the dock opens on the
 // view they used last.
 
+import { widestWord } from '@workers-intelligence-commons/components'
 import { Crab } from '@workers-intelligence-commons/wica-crab'
 import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
@@ -167,14 +168,18 @@ export function Room(props: {
               <Crab seed={props.crab} size={phone ? 48 : 88} />
             )}
           </WebView>
-          <WebView style={classes('wica-wall-text')}>
-            <WebText
-              role="heading"
-              aria-level={1}
-              style={classes(
-                props.title.length > 22 ? 'wica-wall-name wica-wall-name-long' : 'wica-wall-name',
-              )}
-            >
+          <WebView
+            style={classes('wica-wall-text')}
+            // The width of the name's widest word, which the stylesheet sizes the lettering by: a
+            // name shrinks under 56px only when that word would not fit (design system README).
+            ref={(box: unknown) =>
+              (box as HTMLElement | null)?.style.setProperty(
+                '--wic-word',
+                String((widestWord(props.title) as Record<string, string>)['--wic-word']),
+              )
+            }
+          >
+            <WebText role="heading" aria-level={1} style={classes('wica-wall-name')}>
               {props.title}
             </WebText>
             {props.about ? (

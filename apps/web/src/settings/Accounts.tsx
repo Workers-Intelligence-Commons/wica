@@ -92,14 +92,17 @@ export function Accounts(props: {
                         variant="quiet"
                         disabled={changes.busy}
                         onClick={() => adminChange.ask({ account, make: !account.administrator })}
-                      >
-                        {account.administrator ? 'Remove administrator' : 'Make administrator'}
-                      </Button>
+                        label={
+                          account.administrator ? 'Remove administrator' : 'Make administrator'
+                        }
+                      />
                     )}
                     {account.passwordReset ? (
-                      <Button variant="quiet" onClick={() => setPassword(account)}>
-                        Set a new password
-                      </Button>
+                      <Button
+                        variant="quiet"
+                        onClick={() => setPassword(account)}
+                        label="Set a new password"
+                      />
                     ) : null}
                   </Row>
                 </RowItem>
@@ -170,9 +173,8 @@ function NewPassword(props: { readonly account: AdminAccountView; readonly onClo
                 variant="primary"
                 disabled={changes.busy || !password}
                 onClick={() => void set()}
-              >
-                Set
-              </Button>
+                label="Set"
+              />
             </Row>
           </>
         )}

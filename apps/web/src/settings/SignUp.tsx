@@ -9,6 +9,7 @@ import {
   Aside,
   Failure,
   Heading,
+  Help,
   Row,
   RowItem,
   Rows,
@@ -66,9 +67,11 @@ function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => P
               onChange={(e) => setEmail(e.target.value)}
               {...submitOnEnter(() => void invite())}
             />
-            <Button disabled={changes.busy || !email.trim()} onClick={() => void invite()}>
-              Invite
-            </Button>
+            <Button
+              disabled={changes.busy || !email.trim()}
+              onClick={() => void invite()}
+              label="Invite"
+            />
           </Row>
           {invitations.length > 0 ? (
             <Rows>
@@ -85,14 +88,13 @@ function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => P
                     onClick={() =>
                       void changes.run(() => client.withdrawInvitation(invitation.email))
                     }
-                  >
-                    Withdraw
-                  </Button>
+                    label="Withdraw"
+                  />
                 </RowItem>
               ))}
             </Rows>
           ) : (
-            <Aside>Nobody is invited and waiting to create an account.</Aside>
+            <Help>Nobody is invited and waiting to create an account.</Help>
           )}
         </>
       ) : null}

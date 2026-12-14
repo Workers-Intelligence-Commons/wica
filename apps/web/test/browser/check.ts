@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { installRules, type Rules } from './rules.ts'
+import { installMeasures, type Measures } from '@workers-intelligence-commons/checks'
 import { startCheckServer } from './server.ts'
 
 const WIDTHS = [360, 768, 1280, 1920] as const
@@ -71,8 +72,23 @@ function report(found: readonly string[]) {
   }
 }
 
-const rule = (page: Page, name: keyof Rules) =>
-  page.evaluate((which) => globalThis.wicaRules[which](), name)
+/** A rule of Wica's own, or one of the design system's measures, run on the page as drawn. */
+const rule = (page: Page, name: keyof Rules | Exclude<keyof Measures, 'all'>) =>
+  page.evaluate(
+    (which) =>
+      which in globalThis.wicaRules
+        ? globalThis.wicaRules[which as keyof Rules]()
+        : globalThis.wicMeasures[which as Exclude<keyof Measures, 'all'>]().map(
+            (p) => `${which}: ${p}`,
+          ),
+    name,
+  )
+
+/** Every measure of the design system, then Wica's own rules. */
+async function measured(page: Page) {
+  report(await page.evaluate(() => globalThis.wicMeasures.all()))
+  report(await rule(page, 'replies'))
+}
 
 /** Waits until the page has drawn and nothing moves: fonts loaded, no animation running. */
 async function settled(page: Page) {
@@ -93,13 +109,12 @@ async function shoot(page: Page, name: string) {
   if (folder) await page.screenshot({ path: join(folder, `${name}.png`) })
 }
 
-/** The width-bound checks of the place shown: scrolling, the size of targets, the popovers. */
+/** The checks of the place shown: the design system's measures, Wica's own rules, the popovers. */
 async function checkPlace(page: Page, name: string, width: number, rail = true) {
   place = `${name} at ${width}px`
   await settled(page)
   await shoot(page, `${name.replaceAll(/\W+/gu, '-')}-${width}`)
-  report(await rule(page, 'horizontal'))
-  report(await rule(page, 'targets'))
+  await measured(page)
   report(await rule(page, 'reachable'))
   report(await rule(page, 'silent'))
   await checkPopovers(page, name, width, rail)
@@ -109,7 +124,7 @@ async function checkPlace(page: Page, name: string, width: number, rail = true) 
 async function checkToast(page: Page) {
   report(await rule(page, 'toast'))
   report(await rule(page, 'targets'))
-  report(await rule(page, 'horizontal'))
+  report(await rule(page, 'sideways'))
 }
 
 /** Opens each popover of the place in turn, checks it, and closes it. */
@@ -186,11 +201,11 @@ async function streamReply(page: Page, message: string, width: number) {
   const working = page.getByRole('status').filter({ hasText: 'Writing its reply' })
   await working.waitFor()
   while (await working.isVisible()) {
-    report(await rule(page, 'horizontal'))
+    report(await rule(page, 'sideways'))
     await page.waitForTimeout(100)
   }
   await settled(page)
-  report(await rule(page, 'horizontal'))
+  report(await rule(page, 'sideways'))
 }
 
 /** The icons the page names for a browser tab and a home screen, with the type each must have. */
@@ -219,6 +234,8 @@ async function run(browser: Browser, url: string, launch: string) {
     reducedMotion: 'reduce',
   })
   await context.addInitScript(installRules)
+  // The design system's measures; a reply written in Markdown is running text (README, Focus and states).
+  await context.addInitScript(`(${installMeasures.toString()})({ prose: '.wica-markdown' })`)
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`the page failed: ${error.message}`))
   // The policy the build carries allows everything the page loads (ADR 0042).

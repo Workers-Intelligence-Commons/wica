@@ -190,7 +190,7 @@ function AskButton(props: { readonly phone: boolean }) {
     <IconButton
       icon="question"
       tip={props.phone ? 'down' : 'right'}
-      label={asking.on ? 'Stop asking what things are' : 'What is this? Then click any part'}
+      label={asking.on ? 'Stop asking what things are' : 'What is this? Click any part'}
       pressed={asking.on}
       dataSet={{ explainToggle: '' }}
       onPress={() => asking.toggle(document.querySelector('[data-explain-toggle]'))}

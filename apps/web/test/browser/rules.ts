@@ -1,12 +1,11 @@
-// The rules of the wica-interface skill that a browser can check, each measured on the page as it
-// is drawn. `installRules` runs inside every page the checks open, before the page's own scripts,
-// and gives the page `wicaRules`, whose functions return the problems they find as sentences.
+// The rules of the wica-interface skill that a browser can check and the design system's measures
+// leave to Wica, each measured on the page as it is drawn. `installRules` runs inside every page
+// the checks open, before the page's own scripts, and gives the page `wicaRules`, whose functions
+// return the problems they find as sentences.
 
 export type Rules = {
-  /** Scrolling is vertical only. */
-  readonly horizontal: () => string[]
-  /** Every click target is at least 44 by 44 pixels. */
-  readonly targets: () => string[]
+  /** Nothing in a reply reaches past the reply's edges. */
+  readonly replies: () => string[]
   /** The popover open lies inside the window, and nothing covers what it holds. */
   readonly popover: () => string[]
   /** The toast shown covers nothing a person can click. */
@@ -105,34 +104,9 @@ export function installRules(): void {
   const round = (box: DOMRect) =>
     `${Math.round(box.left)},${Math.round(box.top)} to ${Math.round(box.right)},${Math.round(box.bottom)}`
 
-  /**
-   * The page is no wider than the window, no box scrolls sideways, and nothing in a reply reaches
-   * past the reply's edges, which a box that clips its content would hide.
-   */
-  const horizontal = (): string[] => {
+  /** Nothing in a reply reaches past the reply's edges, which a box that clips its content would hide. */
+  const replies = (): string[] => {
     const problems: string[] = []
-    const page = document.documentElement
-    if (page.scrollWidth > innerWidth)
-      problems.push(`the page is ${page.scrollWidth}px wide in a window ${innerWidth}px wide`)
-    for (const element of document.querySelectorAll<HTMLElement>('body *')) {
-      const style = getComputedStyle(element)
-      if (style.display === 'none') continue
-      const scrolls = style.overflowX === 'auto' || style.overflowX === 'scroll'
-      if (scrolls && element.scrollWidth > element.clientWidth + 1)
-        problems.push(
-          `${describe(element)} scrolls sideways: ${element.scrollWidth}px of content in ${element.clientWidth}px`,
-        )
-    }
-    // A button or a field cut at the side by the window or a box that clips it cannot be reached
-    // without scrolling sideways. One hidden wholly, such as in a closed drawer, is not shown.
-    for (const element of interactive()) {
-      const box = element.getBoundingClientRect()
-      const seen = visibleBox(element)
-      if (seen.width > 0 && seen.height > 0 && seen.width < box.width - 1)
-        problems.push(
-          `${describe(element)} is cut at the side: ${Math.round(seen.width)} of its ${Math.round(box.width)}px show`,
-        )
-    }
     for (const reply of document.querySelectorAll<HTMLElement>('.wica-markdown')) {
       const box = reply.getBoundingClientRect()
       const past: Element[] = []
@@ -148,37 +122,6 @@ export function installRules(): void {
           )
         }
       }
-    }
-    return problems
-  }
-
-  /** The box a click reaches an element in: a field's box with the boxes of its labels. */
-  const targetBox = (element: HTMLElement) => {
-    const boxes = [
-      element.getBoundingClientRect(),
-      ...[...((element as HTMLInputElement).labels ?? [])].map((l) => l.getBoundingClientRect()),
-    ]
-    const left = Math.min(...boxes.map((b) => b.left))
-    const right = Math.max(...boxes.map((b) => b.right))
-    const top = Math.min(...boxes.map((b) => b.top))
-    const bottom = Math.max(...boxes.map((b) => b.bottom))
-    return { width: right - left, height: bottom - top }
-  }
-
-  /**
-   * Every element a person can click is at least 44 by 44 pixels. A link inside the sentences of a
-   * reply is left out, as the Web Content Accessibility Guidelines leave out a link inside a line
-   * of text, whose size the line sets; so is a reply's task box, which is shown, not clicked.
-   */
-  const targets = (): string[] => {
-    const problems: string[] = []
-    for (const element of interactive()) {
-      if (element.closest('.wica-markdown') && element.matches('a, :disabled')) continue
-      const box = targetBox(element)
-      if (box.width < 43.5 || box.height < 43.5)
-        problems.push(
-          `${describe(element)} is ${Math.round(box.width)} by ${Math.round(box.height)}px, under 44 by 44`,
-        )
     }
     return problems
   }
@@ -279,5 +222,5 @@ export function installRules(): void {
     return problems
   }
 
-  globalThis.wicaRules = { horizontal, targets, popover, toast, reachable, silent }
+  globalThis.wicaRules = { replies, popover, toast, reachable, silent }
 }

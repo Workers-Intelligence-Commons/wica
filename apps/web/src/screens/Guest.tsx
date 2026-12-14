@@ -13,7 +13,7 @@ import {
   guestConsent,
   startGuest,
 } from '../guest.ts'
-import { Link } from '../Link.tsx'
+import { LinkButton } from '../Link.tsx'
 import { serverAddress } from '../server.ts'
 import type { Route } from '../navigation.ts'
 import {
@@ -91,12 +91,12 @@ function GuestContent(props: { readonly route: Route }) {
         <Heading>Sign in to go on</Heading>
         <P>This page is for people with an account. As a guest, you can ask Wica questions.</P>
         <Row>
-          <Link button="primary" to={{ page: 'sign-in', error: null }}>
-            Sign in or create an account
-          </Link>
-          <Link button="quiet" to={{ page: 'home' }}>
-            Ask a question
-          </Link>
+          <LinkButton
+            look="primary"
+            to={{ page: 'sign-in', error: null }}
+            label="Sign in or join"
+          />
+          <LinkButton look="quiet" to={{ page: 'home' }} label="Ask a question" />
         </Row>
       </PageBody>
     </Page>
@@ -123,25 +123,19 @@ function GuestGate(props: {
           <Heading level={2}>{GUEST_CONSENT.title}</Heading>
           <P>{GUEST_CONSENT.text}</P>
           <Row>
-            <Button variant="primary" onClick={() => props.onAnswer(true)}>
-              I agree
-            </Button>
-            <Button variant="quiet" onClick={() => props.onAnswer(false)}>
-              I decline
-            </Button>
+            <Button variant="primary" onClick={() => props.onAnswer(true)} label="I agree" />
+            <Button variant="quiet" onClick={() => props.onAnswer(false)} label="I decline" />
           </Row>
         </Stack>
         {props.declined ? (
-          <Notice title="No guest chat">
+          <Notice title="no guest chat">
             Without this, Wica cannot count your messages, so you cannot talk to it as a guest. You
             can still sign in or create an account.
           </Notice>
         ) : null}
         <Failure>{props.failure}</Failure>
         <Row>
-          <Link button="ink" to={{ page: 'sign-in', error: null }}>
-            Sign in or create an account
-          </Link>
+          <LinkButton look="ink" to={{ page: 'sign-in', error: null }} label="Sign in or join" />
         </Row>
       </Sheet>
     </Standalone>
