@@ -171,8 +171,8 @@ export interface Secrets {
    */
   fetch(options: AuthenticatedFetchOptions): typeof fetch
   /**
-   * The credential function of model-pi for the secrets of `owner`: it returns a provider's key
-   * or a fresh access token at each call, and throws `SecretUseError`.
+   * A credential function for the secrets of `owner`, named by provider: it returns a provider's
+   * key or a fresh access token at each call, and throws `SecretUseError`.
    */
   credential(owner: Owner, options: CredentialOptions): (provider: string) => Promise<string>
   /**

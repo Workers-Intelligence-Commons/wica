@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { randomBytes, utf8 } from '../src/protocol/bytes.ts'
+import { fromUtf8, randomBytes, utf8 } from '../src/protocol/bytes.ts'
 import { sealedChannel } from '../src/protocol/channel.ts'
 import type { Frame } from '../src/protocol/frames.ts'
 import { type ProcessTask, startedTaskId } from '../src/protocol/tools.ts'
@@ -14,24 +14,30 @@ async function pair() {
   }
 }
 
+const opened = async (bytes: Promise<Uint8Array | null>) => {
+  const value = await bytes
+  return value === null ? null : fromUtf8(value)
+}
+
 test('a sealed frame opens once, in order, on the other side only', async () => {
   const { wica, machine } = await pair()
-  const first = await wica.seal('one')
-  const second = await wica.seal('two')
-  expect(await machine.open(second)).toBeNull()
-  expect(await machine.open(first)).toBe('one')
-  expect(await machine.open(first)).toBeNull()
-  expect(await machine.open(second)).toBe('two')
+  const first = await wica.seal(utf8('one'))
+  const second = await wica.seal(utf8('two'))
+  expect(await opened(machine.open(second))).toBeNull()
+  expect(await opened(machine.open(first))).toBe('one')
+  expect(await opened(machine.open(first))).toBeNull()
+  expect(await opened(machine.open(second))).toBe('two')
   // A frame comes back to its sender: the directions have different keys.
-  expect(await wica.open(await wica.seal('three'))).toBeNull()
+  expect(await wica.open(await wica.seal(utf8('three')))).toBeNull()
 })
 
 test('a frame changed on the way does not open', async () => {
   const { wica, machine } = await pair()
-  const sealed = await wica.seal('{"t":"mcp"}')
-  const flipped = (sealed[0] === 'A' ? 'B' : 'A') + sealed.slice(1)
+  const sealed = await wica.seal(utf8('frame'))
+  const flipped = sealed.slice()
+  flipped[0] = (flipped[0] ?? 0) ^ 1
   expect(await machine.open(flipped)).toBeNull()
-  expect(await machine.open('not base64!')).toBeNull()
+  expect(await machine.open(sealed.slice(0, 5))).toBeNull()
 })
 
 test('a side that stops answering is found by the heartbeat and closed', async () => {
@@ -39,12 +45,14 @@ test('a side that stops answering is found by the heartbeat and closed', async (
   const closed: number[] = []
   const frames: Frame[] = []
   const a: Wire = new Wire(
-    { send: (text) => delivering && queueMicrotask(() => b.receive(text)), close: () => {} },
+    { send: (bytes) => delivering && queueMicrotask(() => b.receive(bytes)), close: () => {} },
     { frame: (f) => frames.push(f), closed: (code) => closed.push(code) },
+    { agreed: 3 },
   )
   const b: Wire = new Wire(
-    { send: (text) => delivering && queueMicrotask(() => a.receive(text)), close: () => {} },
+    { send: (bytes) => delivering && queueMicrotask(() => a.receive(bytes)), close: () => {} },
     { frame: (f) => frames.push(f), closed: () => {} },
+    { agreed: 3 },
   )
   a.startHeartbeat(20)
   b.startHeartbeat(20)

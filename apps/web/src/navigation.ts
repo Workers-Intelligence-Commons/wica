@@ -4,7 +4,7 @@
 // person or the organization: `/<owner>/<agent>` for a Wicamarade or a Wichild, and
 // `/<owner>/c/<conversation>` for a quick question. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
-// `/sign-in`, `/sign-in/code`, `/pair`, `/oauth/consent` and `/reset-password`.
+// `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent` and `/reset-password`.
 
 import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
 import { createContext, useContext } from 'react'
@@ -136,6 +136,11 @@ export type Route =
    * person to paste, or why there is none.
    */
   | { readonly page: 'sign-in-code'; readonly code: string | null; readonly error: string | null }
+  /**
+   * Where a model provider sends the browser back after a sign-in, with the sign-in's state, which
+   * alone finds how it ended.
+   */
+  | { readonly page: 'model-sign-in'; readonly state: string }
   | { readonly page: 'not-found' }
 
 /** Whether `id` can be the owner an address starts with, rather than a fixed page of Wica. */
@@ -162,6 +167,8 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       return { page: 'sign-in', error: one('error') }
     case 'sign-in/code':
       return { page: 'sign-in-code', code: one('code'), error: one('error') }
+    case 'sign-in/model':
+      return { page: 'model-sign-in', state: one('state') ?? '' }
     case 'reset-password': {
       // A link that no longer works comes back with an error instead of a token.
       const token = one('token')
@@ -292,6 +299,8 @@ function pathAtRoot(route: Route): string {
       return `/pair?code=${segment(route.code)}`
     case 'consent':
       return `/oauth/consent?request=${segment(route.requestId)}`
+    case 'model-sign-in':
+      return `/sign-in/model?state=${segment(route.state)}`
     case 'sign-in-code': {
       const query = new URLSearchParams()
       if (route.code !== null) query.set('code', route.code)

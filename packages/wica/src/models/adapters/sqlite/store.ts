@@ -1,8 +1,13 @@
-import { and, eq, gt, isNotNull } from 'drizzle-orm'
+import { and, asc, eq, gt, isNotNull, lte } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
-import type { ModelAccessStore, PendingModelSignIn, StorageUnavailable } from '../../port.ts'
-import { modelInstallation, modelSignIns, modelWarnings } from './schema.ts'
+import type {
+  ModelAccessStore,
+  ModelServer,
+  PendingModelSignIn,
+  StorageUnavailable,
+} from '../../port.ts'
+import { modelInstallation, modelServers, modelSignIns, modelWarnings } from './schema.ts'
 
 async function attempt<A>(run: () => Promise<A>): Promise<Result<A, StorageUnavailable>> {
   try {
@@ -21,6 +26,16 @@ const pending = (row: typeof modelSignIns.$inferSelect): PendingModelSignIn => (
   expiresAt: row.expiresAt,
 })
 
+const server = (row: typeof modelServers.$inferSelect): ModelServer => ({
+  id: row.id,
+  ownerKey: row.ownerKey,
+  name: row.name,
+  baseUrl: row.baseUrl,
+  api: row.api === 'responses' ? 'responses' : 'chat-completions',
+  machineId: row.machineId,
+  createdAt: row.createdAt,
+})
+
 /** The key of the one row that holds the installation's identifier. */
 const INSTALLATION = 'installation'
 
@@ -28,7 +43,10 @@ export function sqliteModelAccessStore(db: SqliteDatabase): ModelAccessStore {
   return {
     openSignIn: (signIn) =>
       attempt(async () => {
-        await db.insert(modelSignIns).values({ ...signIn, waiting: false, answer: null })
+        await db.delete(modelSignIns).where(lte(modelSignIns.expiresAt, signIn.createdAt))
+        await db
+          .insert(modelSignIns)
+          .values({ ...signIn, waiting: false, answer: null, ended: null })
       }),
     signIn: (id, now) =>
       attempt(async () => {
@@ -77,6 +95,52 @@ export function sqliteModelAccessStore(db: SqliteDatabase): ModelAccessStore {
       attempt(async () => {
         await db.delete(modelSignIns).where(eq(modelSignIns.personId, personId))
         await db.delete(modelWarnings).where(eq(modelWarnings.ownerKey, ownerKey))
+        await db.delete(modelServers).where(eq(modelServers.ownerKey, ownerKey))
+      }),
+    putServer: (added) =>
+      attempt(async () => {
+        const { id: _id, ...rest } = added
+        await db
+          .insert(modelServers)
+          .values(added)
+          .onConflictDoUpdate({ target: modelServers.id, set: rest })
+      }),
+    server: (id) =>
+      attempt(async () => {
+        const [row] = await db.select().from(modelServers).where(eq(modelServers.id, id))
+        return row === undefined ? null : server(row)
+      }),
+    servers: (ownerKey) =>
+      attempt(async () => {
+        const rows = await db
+          .select()
+          .from(modelServers)
+          .where(eq(modelServers.ownerKey, ownerKey))
+          .orderBy(asc(modelServers.createdAt), asc(modelServers.id))
+        return rows.map(server)
+      }),
+    removeServer: (ownerKey, id) =>
+      attempt(async () => {
+        const rows = await db
+          .delete(modelServers)
+          .where(and(eq(modelServers.id, id), eq(modelServers.ownerKey, ownerKey)))
+          .returning({ id: modelServers.id })
+        return rows.length > 0
+      }),
+    endSignIn: (id, end) =>
+      attempt(async () => {
+        await db
+          .update(modelSignIns)
+          .set({ waiting: false, answer: null, ended: end })
+          .where(eq(modelSignIns.id, id))
+      }),
+    signInEnd: (id, now) =>
+      attempt(async () => {
+        const [row] = await db
+          .select({ ended: modelSignIns.ended })
+          .from(modelSignIns)
+          .where(and(eq(modelSignIns.id, id), gt(modelSignIns.expiresAt, now)))
+        return row?.ended ?? null
       }),
     closeSignIn: (id) =>
       attempt(async () => {

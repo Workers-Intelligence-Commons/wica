@@ -91,7 +91,9 @@ export function httpLinks(options: HttpLinksOptions): MachineLinks {
         await pause(Math.min(retryMs, left), call.signal)
       }
     },
-    // An endpoint's server is not a Wica machine: it runs no Local servers and keeps no socket.
+    // An endpoint's server is not a Wica machine: it runs no Local servers, keeps no socket, and
+    // forwards no HTTP request.
+    forward: async () => fail({ _tag: 'ForwardingUnavailable' }),
     pushLocalServers: async () => ok(undefined),
     disconnect: async () => ok(undefined),
   }

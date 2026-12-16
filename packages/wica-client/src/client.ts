@@ -53,6 +53,9 @@ import {
   type ModelAccessView,
   type ModelConnectedView,
   type ModelKeyBody,
+  type ModelServerBody,
+  type ModelServerView,
+  type ModelSignInBack,
   type ModelSignInEvent,
   type ModelsView,
   type NewAgentBody,
@@ -614,6 +617,15 @@ export function createWicaClient(options: WicaClientOptions) {
     disconnectModel: (provider: string, owner?: ModelAccessOwner) =>
       call('DELETE', apiPaths.modelConnection(provider, owner), undefined, none),
     /**
+     * Adds a model server (ADR 0049) once Wica listed its models, directly or through the machine
+     * the body names; a server that does not answer is not added.
+     */
+    addModelServer: (body: ModelServerBody, owner?: ModelAccessOwner) =>
+      call<ModelServerView>('POST', apiPaths.modelServers(owner), body),
+    /** Forgets a model server and its key. */
+    removeModelServer: (serverId: string, owner?: ModelAccessOwner) =>
+      call('DELETE', apiPaths.modelServer(serverId, owner), undefined, none),
+    /**
      * Signs in to a provider, such as a subscription: the events tell the person where to sign in
      * and what to paste back, which `answerModelSignIn` sends. Aborting `signal` ends the sign-in.
      */
@@ -640,6 +652,12 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Answers what a sign-in asked: the text, or the `id` of the chosen option. */
     answerModelSignIn: (signInId: string, answer: string) =>
       call('POST', apiPaths.modelSignInAnswer(signInId), { answer }, none),
+    /**
+     * How the sign-in whose state is `state` ended, for the page the provider sent the browser
+     * back to; it needs no session. `UnknownSignIn` when no sign-in has this state any more.
+     */
+    modelSignInBack: (state: string) =>
+      call<ModelSignInBack>('GET', apiPaths.modelSignInBack(state)),
 
     // Connectors
     /** The Connectors the person may use or manage. */

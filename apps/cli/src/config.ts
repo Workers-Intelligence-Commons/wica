@@ -4,8 +4,10 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { DefaultModelOptions } from '@workers-intelligence-commons/wica/platform/models'
+import type { ModelWays } from '@workers-intelligence-commons/wica/platform/settings'
 import {
   defaultModelSetting,
+  modelWaysSetting,
   smtpSetting,
 } from '@workers-intelligence-commons/wica/platform/settings'
 import type { SmtpOptions } from '@workers-intelligence-commons/wica/platform/smtp'
@@ -49,11 +51,17 @@ export type Command =
   | { readonly name: 'help'; readonly of: CommandName | null }
   | { readonly name: 'version' }
 
-const SETTINGS_FILE = `This machine offers Wica only what ~/.config/wica/settings.json names
-(or $XDG_CONFIG_HOME/wica/settings.json). Without the file it offers nothing.
-It holds "folders" it exposes, "commands" it allows, the actions it asks you to
-"confirm", and the "localServers" it runs, for example:
-  {"folders": ["~/projects"], "commands": {"allow": ["git *", "ls *"]}, "confirm": ["write"]}`
+const SETTINGS_FILE = `This machine offers Wica what ~/.config/wica/settings.json allows
+(or $XDG_CONFIG_HOME/wica/settings.json). About a request the file neither allows
+nor denies, the machine asks you on its terminal: accept this time, always accept,
+refuse this time, or always refuse. An "always" answer adds its rule to the file.
+With no terminal to ask on, the machine refuses.
+The file holds the "folders" it exposes and the "deniedFolders" it never does, the
+"commands" it allows or denies, the "localServers" it runs and the
+"deniedLocalServers" it never does, the "destinations" it sends HTTP requests to
+for Wica, and the actions it asks you to "confirm", for example:
+  {"folders": ["~/projects"], "commands": {"allow": ["git *", "ls *"]},
+   "destinations": {"allow": ["api.example.com"]}, "confirm": ["write"]}`
 
 /** The help of each command, which `wica help <command>` and `wica <command> --help` print. */
 export const COMMAND_HELP: Record<CommandName, string> = {
@@ -70,7 +78,10 @@ The local server reads WICA_MODEL_URL, WICA_MODEL and WICA_API_KEY for its model
 WICA_MACHINE_SUITE for the suite of new machine keys, WICA_WEB for the folder
 of the interface's web build, and for email notifications WICA_SMTP_HOST,
 WICA_SMTP_PORT, WICA_SMTP_SECURITY, WICA_SMTP_USER, WICA_SMTP_PASSWORD and
-WICA_EMAIL_FROM.
+WICA_EMAIL_FROM. Two ways to the providers stay off until you set them to true:
+WICA_OFFER_CHATGPT_PLAN offers your ChatGPT plan, which OpenAI opens to
+open-source applications that run on their user's computer, and
+WICA_OFFER_OPENCODE_GO offers OpenCode Go, which its terms open to coding agents.
 
 ${SETTINGS_FILE}`,
   acp: `Usage: wica acp [--server <address>]
@@ -269,6 +280,8 @@ export type LocalServerSettings = {
   readonly web: string | EmbeddedFiles
   /** The SMTP server of email notifications; absent, Wica sends no email. */
   readonly smtp: SmtpOptions | null
+  /** The ways to the providers the person turned on (ADR 0050); none unless set. */
+  readonly modelWays: ModelWays
 }
 
 export function readLocalServerSettings(
@@ -283,9 +296,11 @@ export function readLocalServerSettings(
     )
   let smtp: SmtpOptions | null
   let model: DefaultModelOptions | null
+  let modelWays: ModelWays
   try {
     smtp = smtpSetting(env)
     model = defaultModelSetting(env)
+    modelWays = modelWaysSetting(env)
   } catch (error) {
     throw new UsageError(`${(error as Error).message}.`, 'start')
   }
@@ -298,5 +313,6 @@ export function readLocalServerSettings(
         ? embedded.web
         : fileURLToPath(new URL('../../web/dist', import.meta.url))),
     smtp,
+    modelWays,
   }
 }

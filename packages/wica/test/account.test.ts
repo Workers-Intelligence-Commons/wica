@@ -7,7 +7,7 @@ import { reply } from '@workers-intelligence-commons/testing'
 import { createWicaClient, type WicaClient } from '@workers-intelligence-commons/wica-client'
 import type { ConsentText, Instance } from '../src/consent/port.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
-import { recordingProvider } from './models/fake-provider.ts'
+import { recordingOpenAi } from './models/fake-net.ts'
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
   if (!result.ok) throw new Error(JSON.stringify(result.failure))
@@ -17,7 +17,7 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 const terms: ConsentText = { id: 'terms', version: '1', title: 'Terms', body: 'The terms.' }
 const contribution: ConsentText = { id: 'contribution', version: '1', title: 'Give', body: 'CC0' }
 const official: Instance = { kind: 'official', texts: [terms], contribution }
-const faux = recordingProvider()
+const faux = recordingOpenAi()
 
 let wica: RunningWica
 let client: WicaClient
@@ -27,7 +27,7 @@ beforeAll(async () => {
   wica = await startSinglePersonWica(() => reply('Noted.'), {
     secrets: true,
     instance: official,
-    providers: [faux.provider],
+    models: { fetch: faux.fetch },
   })
   cookie = await wica.launch()
   client = createWicaClient({
@@ -106,7 +106,7 @@ test("the account's answers, its gifts to the commons, and everything it holds i
   expect(value(await client.contributions()).contributions).toEqual([
     expect.objectContaining({ conversationId: agent.id, version: '1' }),
   ])
-  value(await client.connectModelKey(faux.provider.id, { key: 'sk-very-secret' }))
+  value(await client.connectModelKey('openai', { key: 'sk-very-secret' }))
   value(
     await client.addSkill({ name: 'diary', description: 'Keep a diary.', body: 'Write daily.' }),
   )

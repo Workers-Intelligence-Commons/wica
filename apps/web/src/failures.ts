@@ -1,4 +1,4 @@
-import type { ClientFailure } from '@workers-intelligence-commons/wica-client'
+import type { ClientFailure, ModelSignInBack } from '@workers-intelligence-commons/wica-client'
 
 /** Why an account could not be created, and what to do (ADR 0036). */
 export const SIGN_UP_CLOSED =
@@ -78,6 +78,8 @@ export function describe(failure: ClientFailure): string {
       return 'Wica could not reach the provider to check this key, so it did not keep it. Try again in a moment.'
     case 'UnknownSignIn':
       return 'This sign-in ended. Start it again.'
+    case 'UnknownServer':
+      return 'This model server is not on this Wica any more.'
     case 'InTrash':
       return 'This conversation is in the trash. Restore it to write in it again.'
     case 'NotInTrash':
@@ -99,26 +101,115 @@ export function describe(failure: ClientFailure): string {
   }
 }
 
+/** What the person reads when a model sign-in is gone: it expired, or it was already used. */
+export const SIGN_IN_GONE = 'This sign-in expired or was already used. Start it again.'
+
+/** Why a sign-in to a model provider did not finish, and what to do, in daily words. */
+type ReasonWords = { readonly why: string; readonly next: string }
+
 /**
- * Why a sign-in to a model provider did not finish, in daily words. The provider's library writes
- * its reasons for programmers ("OAuth state mismatch", a status and a body of JSON), so only a
- * reason that already reads as a plain sentence is shown as it is.
+ * ChatGPT refuses the code of an account whose plan does not let other applications use it, and
+ * says only `invalid_grant` when it does.
  */
-export function signInReason(reason: string): string {
+const CHATGPT_PLAN: ReasonWords = {
+  why: 'ChatGPT refused this account. Most often, it has no paid ChatGPT plan that lets other apps use it.',
+  next: 'Connect an OpenAI API key instead, or sign in with an account on such a plan.',
+}
+
+/**
+ * The provider's library writes its reasons for programmers ("OAuth state mismatch", a status and
+ * a body of JSON), so only a reason that already reads as a plain sentence is shown as it is.
+ */
+function reasonWords(reason: string): ReasonWords {
+  if (/ChatGPT refused the code: invalid_grant/u.test(reason)) return CHATGPT_PLAN
   if (
     /state mismatch|invalid[ _]grant|invalid[ _]code|code[ _]verifier|authorization code/iu.test(
       reason,
     )
   )
-    return 'The code did not match this sign-in. Copy the whole code again, or start again.'
+    return {
+      why: 'The code did not match this sign-in.',
+      next: 'Copy the whole code again, or start again.',
+    }
   if (/denied|cancel/iu.test(reason))
-    return 'The sign-in was refused on the provider’s page. Start again to retry.'
+    return { why: 'The sign-in was refused on the provider’s page.', next: 'Start again to retry.' }
   if (/fetch failed|ENOTFOUND|ECONN|timed? ?out|network/iu.test(reason))
-    return 'Wica could not reach the provider. Check the connection, then start again.'
+    return {
+      why: 'Wica could not reach the provider.',
+      next: 'Check the connection, then start again.',
+    }
   const technical = /oauth|[{}[\]<>_]|\b[1-5]\d\d\b|https?:|token|pkce|undefined|null/iu.test(
     reason,
   )
   return technical || reason.trim() === ''
-    ? 'The provider did not accept the sign-in. Start again.'
-    : reason
+    ? { why: 'The provider did not accept the sign-in.', next: 'Start again.' }
+    : { why: reason, next: '' }
+}
+
+/** Why a sign-in to a model provider did not finish, and what to do, as the Wica window says it. */
+export function signInReason(reason: string): string {
+  const { why, next } = reasonWords(reason)
+  return next === '' ? why : `${why} ${next}`
+}
+
+/** What the page the browser comes back to says, as a heading and the lines under it. */
+export type SignInBackWords = {
+  readonly title: string
+  readonly said: string
+  readonly next: string
+  /** Whether it went wrong, which the page shows as an error that blocks. */
+  readonly failed: boolean
+}
+
+const GO_BACK = 'Go back to Wica and start the sign-in again.'
+
+/**
+ * What the page a provider sends the browser back to says about the sign-in: `back` is how it
+ * ended, or `null` when Wica knows no sign-in with that state any more.
+ */
+export function signInBackWords(back: ModelSignInBack | null): SignInBackWords {
+  const ended = {
+    title: 'This sign-in has ended',
+    said: 'It ended, or it was already finished, so this page has nothing more to do.',
+    next: 'Go back to Wica and start it again.',
+    failed: true,
+  }
+  if (back === null) return ended
+  const name = back.provider.name
+  const { end } = back
+  if (end === null)
+    return {
+      title: 'Wica is still finishing',
+      said: `Wica received ${name}’s answer and is still finishing the sign-in.`,
+      next: 'Look at the Wica window: it says when the sign-in is done.',
+      failed: false,
+    }
+  if (end.type === 'done')
+    return {
+      title: `${name} is connected`,
+      said: `Wica can use ${name} from now on.`,
+      next: 'You can close this page and go back to Wica.',
+      failed: false,
+    }
+  if (end.code === 'expired')
+    return { ...ended, said: 'Nothing came back from the provider in time.' }
+  if (end.code === 'cancelled')
+    return { ...ended, said: 'The Wica window that started it was closed or left.' }
+  if (/access_denied|^You did not allow/u.test(end.reason))
+    return {
+      title: `You did not connect ${name}`,
+      said: `You refused on ${name}’s page, so Wica keeps nothing.`,
+      next: `To connect ${name}, go back to Wica and start the sign-in again.`,
+      failed: true,
+    }
+  const words = reasonWords(end.reason)
+  return {
+    title: `${name} is not connected`,
+    said: words.why,
+    next:
+      words === CHATGPT_PLAN
+        ? 'In Wica, connect an OpenAI API key instead, or sign in with an account on such a plan.'
+        : GO_BACK,
+    failed: true,
+  }
 }

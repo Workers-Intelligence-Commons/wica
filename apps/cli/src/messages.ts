@@ -5,6 +5,7 @@ import type {
   ConnectionEvent,
   ListenFailure,
   PairingFailure,
+  SettingsWriteFailure,
   StartFailure,
 } from '@workers-intelligence-commons/wica-machine'
 import type { SignInFailure } from '@workers-intelligence-commons/wica-oauth-client'
@@ -103,6 +104,13 @@ export function startFailure(
   }
 }
 
+/** Why the rule of an "always" answer is not in settings.json, which then holds this time only. */
+export function settingsWriteFailure(failure: SettingsWriteFailure): string {
+  const why =
+    failure._tag === 'SettingsInvalid' ? failure.problems.join('; ') : causeOf(failure.cause)
+  return `Could not add your answer to ${failure.path} (${why}): it holds this time only.`
+}
+
 /** Why editors cannot add their tools to a machine, which runs without them. */
 export function listenFailure(failure: ListenFailure): string {
   return failure._tag === 'AttachSocketInUse'
@@ -125,7 +133,10 @@ const CLOSE_CODES: Record<number, string> = {
 
 const REFUSALS: Record<string, string> = {
   'unknown-machine': 'it no longer knows this machine; pair it again with wica pair <address>',
-  version: 'it speaks another version of the machine protocol; update wica',
+  'update-machine':
+    'this wica speaks only older versions of the machine protocol; update wica on this computer',
+  'update-wica':
+    "this wica speaks only newer versions of the machine protocol than the server's; update the server",
   'suite-unavailable': "it no longer accepts this machine's key suite; pair it again",
   'bad-signature': "this machine's key does not match the one it holds; pair it again",
 }

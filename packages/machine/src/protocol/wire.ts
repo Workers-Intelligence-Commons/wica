@@ -1,13 +1,14 @@
-// One end of the connection between Wica and a machine: it turns frames into socket text through
-// the channel, in order, checks the heartbeat, and carries MCP messages as `mcp` frames.
+// One end of the connection between Wica and a machine: it turns frames into socket bytes through
+// the channel, in order, checks the heartbeat, and carries MCP messages as `mcp` frames. Every
+// frame is binary and written in the protocol version agreed when the socket opened (ADR 0046).
 
 import type { JSONRPCMessage, Transport } from '@modelcontextprotocol/server'
 import { type Channel, plainChannel } from './channel.ts'
-import { type Frame, parseFrame } from './frames.ts'
+import { decodeFrame, encodeFrame, type Frame } from './frames.ts'
 
-/** The socket under a wire. The owner of the socket hands incoming text to `Wire.receive`. */
+/** The socket under a wire. The owner of the socket hands incoming bytes to `Wire.receive`. */
 export interface FrameSocket {
-  send(text: string): void
+  send(bytes: Uint8Array<ArrayBuffer>): void
   close(code?: number, reason?: string): void
 }
 
@@ -27,6 +28,9 @@ export type WireHandlers = {
 export class Wire {
   readonly #socket: FrameSocket
   readonly #handlers: WireHandlers
+  /** The versions this end accepts until the first frame fixes one. */
+  readonly #accepted: readonly number[]
+  #version: number | null
   #channel: Channel = plainChannel
   #sending: Promise<void> = Promise.resolve()
   #receiving: Promise<void> = Promise.resolve()
@@ -34,9 +38,24 @@ export class Wire {
   #lastHeard = Date.now()
   #heartbeat: ReturnType<typeof setInterval> | undefined
 
-  constructor(socket: FrameSocket, handlers: WireHandlers) {
+  /**
+   * `version` is the version agreed when the socket opened, as Wica knows it. A machine, which
+   * offered `accepted`, learns it from the first frame Wica sends; every later frame keeps it.
+   */
+  constructor(
+    socket: FrameSocket,
+    handlers: WireHandlers,
+    version: { readonly agreed: number } | { readonly accepted: readonly number[] },
+  ) {
     this.#socket = socket
     this.#handlers = handlers
+    this.#version = 'agreed' in version ? version.agreed : null
+    this.#accepted = 'agreed' in version ? [version.agreed] : version.accepted
+  }
+
+  /** The version of the frames, once it is known. */
+  get version(): number | null {
+    return this.#version
   }
 
   get isClosed(): boolean {
@@ -50,27 +69,29 @@ export class Wire {
 
   send(frame: Frame): Promise<void> {
     if (this.#closed) return Promise.resolve()
+    const version = this.#version
+    if (version === null) return Promise.reject(new Error('no protocol version is agreed yet'))
     const channel = this.#channel
     this.#sending = this.#sending.then(async () => {
-      const text = await channel.seal(JSON.stringify(frame))
-      if (!this.#closed) this.#socket.send(text)
+      const sealed = await channel.seal(encodeFrame(frame, version))
+      if (!this.#closed) this.#socket.send(sealed)
     })
     return this.#sending
   }
 
-  /** Text that arrived on the socket. A frame that cannot be read closes the connection. */
-  receive(text: string): void {
+  /** Bytes that arrived on the socket. A frame that cannot be read closes the connection. */
+  receive(bytes: Uint8Array<ArrayBuffer>): void {
     this.#lastHeard = Date.now()
     this.#receiving = this.#receiving.then(async () => {
       if (this.#closed) return
-      const opened = await this.#channel.open(text)
-      let frame: Frame | null = null
-      try {
-        frame = opened === null ? null : parseFrame(JSON.parse(opened))
-      } catch {
-        frame = null
-      }
-      if (frame === null) return this.close(PROTOCOL_ERROR, 'unreadable frame')
+      const opened = await this.#channel.open(bytes)
+      const decoded = opened === null ? null : decodeFrame(opened)
+      if (decoded === null || !this.#accepted.includes(decoded.version))
+        return this.close(PROTOCOL_ERROR, 'unreadable frame')
+      if (this.#version === null) this.#version = decoded.version
+      else if (decoded.version !== this.#version)
+        return this.close(PROTOCOL_ERROR, 'the frames changed version')
+      const frame = decoded.frame
       if (frame.t === 'ping') return void this.send({ t: 'pong' })
       if (frame.t === 'pong') return
       this.#handlers.frame(frame)

@@ -4,6 +4,7 @@
 // official instance.
 
 import { lookup } from 'node:dns/promises'
+import { readFile } from 'node:fs/promises'
 import { upgradeWebSocket } from '@hono/node-server'
 import {
   createConsents,
@@ -34,6 +35,8 @@ import {
   channelsSetting,
   embeddingsSetting,
   instanceSetting,
+  linkedBillingSetting,
+  modelWaysSetting,
   ldapSetting,
   machineSuiteSetting,
   masterKeySetting,
@@ -162,6 +165,14 @@ export async function nodeWica(
     : null
   // A master key that changed leaves data keys under the older one until they are rewrapped.
   if (secrets) await rewrapDataKeysAtStart(secrets, (line) => console.error(line))
+  const instance = instanceSetting(settings)
+  // Only the official instance links Claude organizations, with its own OAuth app (ADR 0050).
+  const linkedBilling = linkedBillingSetting(settings, {
+    instance,
+    readFile: (path) => readFile(path, 'utf8'),
+    fetch: outward,
+    now,
+  })
   const wica = assembleWica({
     ports,
     agentsStorage: postgresAgentsStorage(db),
@@ -171,6 +182,7 @@ export async function nodeWica(
     now,
     ...(config.model ? { defaultModel: defaultModel(config.model) } : {}),
     modelFetch: outward,
+    modelWays: { ...modelWaysSetting(settings), ...(linkedBilling ? { linkedBilling } : {}) },
     ...(config.testMode ? { testModels: { namedCalls: true } } : {}),
     quotas: { kind: 'caps', dailyWakes: config.dailyWakes, prices: pricesSetting(settings) },
     // The agents reach the machines through the Machines MCP, whichever process holds them.
@@ -187,8 +199,9 @@ export async function nodeWica(
     channels: channelsSetting(settings, now, email, outward),
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
-    consents: createConsents(ports.consent, instanceSetting(settings)),
+    consents: createConsents(ports.consent, instance),
     interfaceAddress: interfaceAddressSetting(settings),
+    ownAddress: () => config.publicUrl,
     // Caddy writes the address each request came from, over anything the request said.
     clientAddress: (request) => request.headers.get('x-wica-client-address') ?? undefined,
   })

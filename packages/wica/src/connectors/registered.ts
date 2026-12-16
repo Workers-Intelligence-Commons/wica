@@ -4,6 +4,7 @@
 // the authorization code and PKCE (RFC 6749 and 7636) through that client, and Wica refreshes the
 // tokens through it too.
 
+import { challengeOf, randomToken } from '../pkce.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type OAuthMaterial,
@@ -59,23 +60,6 @@ export async function registeredClient(
   return ok({ clientId, clientSecret: material.key })
 }
 
-const random = () => {
-  const bytes = crypto.getRandomValues(new Uint8Array(32))
-  return base64Url(bytes)
-}
-
-const base64Url = (bytes: Uint8Array): string =>
-  btoa(String.fromCharCode(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replace(/=+$/, '')
-
-/** The S256 challenge of a PKCE verifier (RFC 7636). */
-async function challengeOf(verifier: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  return base64Url(new Uint8Array(digest))
-}
-
 /** A new PKCE verifier and the address where the person signs in with it. */
 export async function authorizationRequest(
   oauth: RegisteredOAuth,
@@ -83,7 +67,7 @@ export async function authorizationRequest(
   redirectUrl: string,
   state: string,
 ): Promise<{ readonly url: string; readonly verifier: string }> {
-  const verifier = random()
+  const verifier = randomToken()
   const url = new URL(oauth.authorizationUrl)
   url.search = new URLSearchParams({
     response_type: 'code',

@@ -4,7 +4,7 @@
 import { expect, test } from 'bun:test'
 import { callTool, reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
-import { recordingProvider } from './models/fake-provider.ts'
+import { recordingOpenAi } from './models/fake-net.ts'
 import { conversations } from '../src/agents/adapters/sqlite/schema.ts'
 import { assembleWica, tasksGoneNotices } from '../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
@@ -102,14 +102,14 @@ test('a single-person instance counts nothing', async () => {
 })
 
 test("an agent that names a model calls it with its person's key, read at the call", async () => {
-  const provider = recordingProvider()
+  const provider = recordingOpenAi()
   const { db, close } = await databases.sqlite()
   const secrets = createSecrets({
     store: sqlitePorts(db).secrets,
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
     now: () => new Date(),
   })
-  const wica = await assembled('none', { secrets, providers: [provider.provider] })
+  const wica = await assembled('none', { secrets, modelFetch: provider.fetch })
   await secrets.write(
     { owner: { kind: 'person', personId: 'ada' }, name: provider.secretName },
     { kind: 'key', key: 'ada-key' },
@@ -125,10 +125,8 @@ test("an agent that names a model calls it with its person's key, read at the ca
 })
 
 test("an agent's limit counts each call at the price of the model that answered it", async () => {
-  // A dollar per token of input or output: one call of a few tokens spends the limit of a dollar.
-  const dear = recordingProvider({
-    cost: { input: MILLION, output: MILLION, cacheRead: MILLION, cacheWrite: MILLION },
-  })
+  // A million tokens of input to GPT-6.1 Terra cost a dollar: one call spends the limit of a dollar.
+  const dear = recordingOpenAi({ inputTokens: MILLION })
   const { db, close } = await databases.sqlite()
   const secrets = createSecrets({
     store: sqlitePorts(db).secrets,
@@ -136,7 +134,7 @@ test("an agent's limit counts each call at the price of the model that answered 
     now: () => new Date(),
   })
   // The deployment's prices cost a dollar per million tokens: they are the instance model's only.
-  const wica = await assembled('caps', { secrets, providers: [dear.provider] })
+  const wica = await assembled('caps', { secrets, modelFetch: dear.fetch })
   await secrets.write(
     { owner: { kind: 'person', personId: 'ada' }, name: dear.secretName },
     { kind: 'key', key: 'ada-key' },
@@ -155,14 +153,14 @@ test("an agent's limit counts each call at the price of the model that answered 
 })
 
 test('an agent that spends for an organization stops calling its key once its person leaves', async () => {
-  const provider = recordingProvider()
+  const provider = recordingOpenAi()
   const { db, close } = await databases.sqlite()
   const secrets = createSecrets({
     store: sqlitePorts(db).secrets,
     masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
     now: () => new Date(),
   })
-  const wica = await assembled('none', { secrets, providers: [provider.provider] })
+  const wica = await assembled('none', { secrets, modelFetch: provider.fetch })
   const { orgs } = wica.ports
   await orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   await orgs.setMember('acme', { personId: 'bob', role: 'member' })
@@ -193,8 +191,8 @@ test('an agent that spends for an organization stops calling its key once its pe
 })
 
 test('an agent that names a model Wica does not know calls no model', async () => {
-  const provider = recordingProvider()
-  const wica = await assembled('none', { providers: [provider.provider] })
+  const provider = recordingOpenAi()
+  const wica = await assembled('none', { modelFetch: provider.fetch })
   const created = await wica.agents.create('ada', { name: 'Unknown', model: 'nowhere/none' })
   if (!created.ok) throw new Error('no agent')
   await wica.agents.send('ada', created.value.id, say('Hello.'))
@@ -429,6 +427,9 @@ test('a background call on an offline machine reaches it after Wica restarted, a
       received.push(tool)
       return { content: [{ type: 'text', text: 'built' }] }
     },
+    // These tests forward nothing through the machine.
+    forward: async () =>
+      ({ ok: false, failure: { _tag: 'Failed', message: 'no forwarding here' } }) as const,
     pushLocalServers: () => undefined,
     close: () => undefined,
   })
@@ -449,6 +450,9 @@ test("a machine shared with an organization reaches its members' agents, not its
       received.push(String(input.command))
       return { content: [{ type: 'text', text: 'ran' }] }
     },
+    // These tests forward nothing through the machine.
+    forward: async () =>
+      ({ ok: false, failure: { _tag: 'Failed', message: 'no forwarding here' } }) as const,
     pushLocalServers: () => undefined,
     close: () => undefined,
   })

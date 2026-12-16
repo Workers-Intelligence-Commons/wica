@@ -27,6 +27,10 @@ export function machineAndEndpointLinks(deps: {
       const links = await linksOf(machineId)
       return links.ok ? links.value.call(machineId, call) : links
     },
+    async forward(machineId, request, signal) {
+      const links = await linksOf(machineId)
+      return links.ok ? links.value.forward(machineId, request, signal) : links
+    },
     async pushLocalServers(machineId, servers) {
       const links = await linksOf(machineId)
       return links.ok ? links.value.pushLocalServers(machineId, servers) : links

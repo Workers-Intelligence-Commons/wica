@@ -204,7 +204,7 @@ const provider = (
 })
 
 describe('the choices of setup', () => {
-  test('lay out the connected providers, then subscriptions, then keys, and Test last', () => {
+  test('lay out the connected providers, then the others in the order Wica gives, and Test last', () => {
     const shown = shownProviders([
       provider('test', { connection: { kind: 'always' } }),
       provider('key', { apiKey: { name: 'KEY', settings: [] } }),
@@ -216,18 +216,8 @@ describe('the choices of setup', () => {
       provider('k2', { apiKey: { name: 'KEY', settings: [] } }),
       provider('k3', { apiKey: { name: 'KEY', settings: [] } }),
     ])
-    expect(shown.map((p) => p.id)).toEqual(['done', 'sub', 'key', 'k2', 'test'])
-  })
-
-  test('names the labs and services a person already knows before the others', () => {
-    const shown = shownProviders([
-      provider('test', { connection: { kind: 'always' } }),
-      provider('together', { apiKey: { name: 'KEY', settings: [] } }),
-      provider('openai', { apiKey: { name: 'KEY', settings: [] } }),
-      provider('anthropic', { apiKey: { name: 'KEY', settings: [] } }),
-      provider('google', { apiKey: { name: 'KEY', settings: [] } }),
-    ])
-    expect(shown.map((p) => p.id)).toEqual(['openai', 'google', 'anthropic', 'together', 'test'])
+    // After those connected, the order Wica gives, which is the order people prefer (ADR 0050).
+    expect(shown.map((p) => p.id)).toEqual(['done', 'key', 'sub', 'k2', 'test'])
   })
 
   test('goes back a step, and stops before the first one', () => {

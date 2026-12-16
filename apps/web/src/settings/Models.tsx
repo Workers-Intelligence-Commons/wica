@@ -1,15 +1,21 @@
 // Access to models at one level (ADR 0022): the person's own, an organization's, or this Wica's.
-// Each provider connects with an API key or a sign-in, and the notice about the provider's terms
-// shows wherever someone connects one.
+// The providers come in the order people prefer them, each with its sign-in first where Wica runs
+// one and its API key last (ADR 0050), and the notice about the provider's terms shows wherever
+// someone connects one. Under them, the model servers this level added, each reached directly or
+// through one of the person's machines (ADR 0049).
 
 import type {
+  MachineView,
   ModelAccessOwner,
+  ModelServerApi,
+  ModelServerView,
   ModelSignInEvent,
   ProviderAccessView,
 } from '@workers-intelligence-commons/wica-client'
 import {
   useModelAccess,
   useModelSignIn,
+  useResource,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import {
@@ -22,14 +28,15 @@ import {
 } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { describe, signInReason } from '../failures.ts'
+import { describe, SIGN_IN_GONE, signInReason } from '../failures.ts'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { OutLink, OutButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import {
   Aside,
-  Empty,
+  Choice,
   Failure,
+  Heading,
   Help,
   OptionButton,
   P,
@@ -42,8 +49,8 @@ import {
 } from '../ui/kit.tsx'
 import { color, space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Confirm, Description, Fold, Loaded, type Scope, useChanges, useConfirm } from './frame.tsx'
-import { KEY_PAGES, KNOWN_PROVIDERS } from './key-pages.ts'
+import { Confirm, Description, Loaded, type Scope, useChanges, useConfirm } from './frame.tsx'
+import { KEY_PAGES } from './key-pages.ts'
 import { dateText } from './tree.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
 
@@ -62,37 +69,6 @@ function description(scope: Scope, singlePerson: boolean): string {
   }
 }
 
-/** Where a provider stands among those most people use, -1 when it is not one of them. */
-const known = (p: ProviderAccessView) => KNOWN_PROVIDERS.indexOf(p.id)
-
-/** Connected first, then the known ones in their order and Test; the others fold away. */
-const rank = (p: ProviderAccessView) =>
-  p.connection !== null && p.connection.kind !== 'always'
-    ? 0
-    : known(p) >= 0
-      ? 1 + known(p)
-      : p.connection?.kind === 'always'
-        ? 1 + KNOWN_PROVIDERS.length
-        : Number.POSITIVE_INFINITY
-
-/**
- * The providers in the order the list shows them: those connected first, then the ones most
- * people use, and the many others behind a fold, `rest`. A search shows every match in `first`.
- */
-export function providerGroups(
-  providers: readonly ProviderAccessView[],
-  search: string,
-): { readonly first: ProviderAccessView[]; readonly rest: ProviderAccessView[] } {
-  const wanted = search.trim().toLowerCase()
-  const sorted = providers.toSorted((a, b) => rank(a) - rank(b))
-  if (wanted !== '')
-    return { first: sorted.filter((p) => p.name.toLowerCase().includes(wanted)), rest: [] }
-  return {
-    first: sorted.filter((p) => Number.isFinite(rank(p))),
-    rest: sorted.filter((p) => !Number.isFinite(rank(p))),
-  }
-}
-
 /** The state a provider's row says. */
 function stateText(provider: ProviderAccessView): string | null {
   const { connection } = provider
@@ -102,7 +78,7 @@ function stateText(provider: ProviderAccessView): string | null {
   if (connection.kind === 'key')
     return `Connected with an API key on ${dateText(connection.since)}.`
   return provider.signIn?.subscription
-    ? `Subscription connected on ${dateText(connection.since)}.`
+    ? `Your plan, connected on ${dateText(connection.since)}.`
     : `Signed in on ${dateText(connection.since)}.`
 }
 
@@ -115,14 +91,21 @@ export function Models(props: {
   const owner = accessOwner(props.scope)
   const access = useModelAccess(owner)
   const organization = props.scope.kind === 'organization' ? props.scope.name : undefined
-  const [search, setSearch] = useState('')
   const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
   const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)
+  const [addingServer, setAddingServer] = useState(false)
+  const machines = useResource((c) => c.machines())
   const disconnect = useConfirm(
     (provider: ProviderAccessView) => client.disconnectModel(provider.id, owner),
     access.reload,
     organization,
   )
+  const removeServer = useConfirm(
+    (server: ModelServerView) => client.removeModelServer(server.id, owner),
+    access.reload,
+    organization,
+  )
+  const machineList = machines.state === 'ready' ? machines.value.machines : []
   return (
     <Stack>
       <Description>{description(props.scope, props.singlePerson === true)}</Description>
@@ -131,8 +114,7 @@ export function Models(props: {
         label={loading(props.scope)}
         {...(organization ? { organization } : {})}
       >
-        {({ notice, providers }) => {
-          const { first, rest } = providerGroups(providers, search)
+        {({ notice, providers, servers }) => {
           const row = (provider: ProviderAccessView) => (
             <RowItem key={provider.id} named={provider.id}>
               <View style={styles.logo} aria-hidden>
@@ -155,22 +137,55 @@ export function Models(props: {
           )
           return (
             <>
-              <TextInput
-                label="Find a provider"
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+              <Rows>{providers.map(row)}</Rows>
+              <Heading level={3}>Your own model servers</Heading>
+              <P>
+                A model server runs models on a computer of yours, such as llama.cpp or vLLM. Wica
+                reaches it at its address, or through one of your machines when only that machine
+                can reach it.
+              </P>
+              {servers.length === 0 ? null : (
+                <Rows>
+                  {servers.map((server) => (
+                    <RowItem key={server.id} named={server.id}>
+                      <View style={styles.provider}>
+                        <WebText style={text.cue}>{server.name}</WebText>
+                        <Help>{serverLine(server, machineList)}</Help>
+                      </View>
+                      <Spacer />
+                      <Button
+                        variant="quiet"
+                        onClick={() => removeServer.ask(server)}
+                        label="Remove"
+                      />
+                    </RowItem>
+                  ))}
+                </Rows>
+              )}
+              <Row>
+                <Button
+                  variant="quiet"
+                  onClick={() => setAddingServer(true)}
+                  label="Add a model server"
+                />
+              </Row>
+              <Confirm
+                {...removeServer.props}
+                title="Remove the server"
+                action="Remove"
+                question={`Remove ${removeServer.asked?.name ?? ''}? Your conversations and Wicamarades stop using its models. The server itself keeps running.`}
               />
-              {first.length === 0 ? (
-                <Empty>No provider matches “{search.trim()}”.</Empty>
-              ) : (
-                <Rows>{first.map(row)}</Rows>
-              )}
-              {rest.length === 0 ? null : (
-                <Fold title={`${rest.length} more providers`}>
-                  <Rows>{rest.map(row)}</Rows>
-                </Fold>
-              )}
+              {addingServer ? (
+                <ServerWindow
+                  owner={owner}
+                  machines={machineList}
+                  onClose={() => setAddingServer(false)}
+                  onAdded={() => {
+                    setAddingServer(false)
+                    void access.reload()
+                  }}
+                />
+              ) : null}
               <Confirm
                 {...disconnect.props}
                 title="Disconnect"
@@ -233,17 +248,14 @@ function ProviderButtons(props: {
     )
   if (connection?.kind === 'sign-in')
     return <Button variant="quiet" onClick={props.onDisconnect} label="Disconnect" />
+  // The sign-in comes first where there is one, and the key last (ADR 0050).
   return (
     <Row gap={space[1]}>
+      {provider.signIn ? (
+        <Button variant="quiet" onClick={props.onSignIn} label={provider.signIn.name} />
+      ) : null}
       {provider.apiKey ? (
         <Button variant="quiet" onClick={props.onKey} label="Add an API key" />
-      ) : null}
-      {provider.signIn ? (
-        <Button
-          variant="quiet"
-          onClick={props.onSignIn}
-          label={provider.signIn.subscription ? 'Connect a subscription' : 'Sign in'}
-        />
       ) : null}
     </Row>
   )
@@ -382,10 +394,7 @@ export function SignInWindow(props: {
   const { provider } = props
   const signIn = useModelSignIn(props.owner)
   const [answer, setAnswer] = useState('')
-  const subscription = provider.signIn?.subscription === true
-  const title = subscription
-    ? `Connect your ${provider.name} subscription`
-    : `Sign in to ${provider.name}`
+  const title = provider.signIn?.name ?? `Sign in to ${provider.name}`
   const close = () => {
     signIn.cancel()
     props.onClose()
@@ -412,7 +421,7 @@ export function SignInWindow(props: {
           <>
             {step?.type === 'open' ? (
               <>
-                <P>Sign in on {page}, then come back here.</P>
+                <P>Sign in on {page}. Wica connects it once you come back here.</P>
                 <Row>
                   {/* Once the page asks for a code, sending it is the next step, and the red. */}
                   <OutButton
@@ -528,7 +537,7 @@ export function SignInWindow(props: {
           <>
             <Failure>
               {failed?.code === 'expired' || signIn.failure?._tag === 'UnknownSignIn'
-                ? 'This sign-in expired or was already used. Start it again.'
+                ? SIGN_IN_GONE
                 : failed
                   ? signInReason(failed.reason)
                   : signIn.failure
@@ -546,14 +555,135 @@ export function SignInWindow(props: {
         ) : null}
         {signIn.status === 'running' && signIn.failure ? (
           <Failure>
-            {signIn.failure._tag === 'UnknownSignIn'
-              ? 'This sign-in expired or was already used. Start it again.'
-              : describe(signIn.failure)}
+            {signIn.failure._tag === 'UnknownSignIn' ? SIGN_IN_GONE : describe(signIn.failure)}
           </Failure>
         ) : null}
       </View>
     </Dialog>
   )
+}
+
+/** Where a server is and how Wica reaches it, as its row says it. */
+export function serverLine(server: ModelServerView, machines: readonly MachineView[]): string {
+  const machine = machines.find((m) => m.id === server.machine)?.name ?? server.machine
+  const path = machine === null ? 'directly' : `through ${machine}`
+  return `${server.baseUrl}, reached ${path}${server.key ? ', with a key' : ''}.`
+}
+
+const DIRECT = ''
+
+/** The window that adds a model server: its name, its address, its API, its path and its key. */
+function ServerWindow(props: {
+  readonly owner: ModelAccessOwner
+  readonly machines: readonly MachineView[]
+  readonly onClose: () => void
+  readonly onAdded: () => void
+}) {
+  const client = useWicaClient()
+  const changes = useChanges()
+  const [name, setName] = useState('')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [api, setApi] = useState<ModelServerApi>('chat-completions')
+  const [machine, setMachine] = useState(DIRECT)
+  const [key, setKey] = useState('')
+  const field = useFocusWhenOpen(true)
+  const through = props.machines.find((m) => m.id === machine)?.name
+  const add = async () => {
+    if (changes.busy) return
+    if (!name.trim() || !baseUrl.trim()) {
+      changes.setFailure('Give the server a name and its address.')
+      return
+    }
+    const done = await changes.run(
+      () =>
+        client.addModelServer(
+          {
+            name: name.trim(),
+            baseUrl: baseUrl.trim(),
+            api,
+            ...(machine === DIRECT ? {} : { machine }),
+            ...(key.trim() ? { key: key.trim() } : {}),
+          },
+          props.owner,
+        ),
+      (failure) => serverFailure(failure._tag, through),
+    )
+    if (done !== null) props.onAdded()
+  }
+  return (
+    <Dialog open onClose={props.onClose} title="Add a model server">
+      <View style={styles.window}>
+        <TextInput
+          ref={field}
+          label="Name"
+          hint="How you will recognize its models, such as Llama at home."
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <TextInput
+          label="Address"
+          type="url"
+          hint="The address of its API, such as http://192.168.1.20:8080/v1."
+          value={baseUrl}
+          onChange={(e) => setBaseUrl(e.target.value)}
+        />
+        <Choice
+          label="It speaks"
+          hint="llama.cpp, vLLM and Ollama speak Chat Completions."
+          options={[
+            { value: 'chat-completions', label: 'Chat Completions' },
+            { value: 'responses', label: 'Responses' },
+          ]}
+          value={api}
+          onChange={setApi}
+        />
+        {props.machines.length === 0 ? null : (
+          <Choice
+            label="Wica reaches it"
+            hint="Through a machine when the server is on a network only that machine reaches."
+            options={[
+              { value: DIRECT, label: 'Directly' },
+              ...props.machines.map((m) => ({ value: m.id, label: `Through ${m.name}` })),
+            ]}
+            value={machine}
+            onChange={setMachine}
+          />
+        )}
+        <SecretField
+          label="Key"
+          hint="Only if the server asks for one. Wica never shows it again."
+          value={key}
+          onChange={(e) => setKey(e.target.value)}
+          {...submitOnEnter(() => void add())}
+        />
+        <Failure>{changes.failure}</Failure>
+        <Row>
+          <Button
+            variant="primary"
+            disabled={changes.busy}
+            onClick={() => void add()}
+            label="Add"
+          />
+        </Row>
+      </View>
+    </Dialog>
+  )
+}
+
+/** What the server window says when a server was not added; `null` for the usual words. */
+export function serverFailure(tag: string, machine?: string): string | null {
+  switch (tag) {
+    case 'KeyRefused':
+      return 'The server refused this key.'
+    case 'ProviderUnreachable':
+      return machine === undefined
+        ? 'Wica could not reach a model server at this address. Check the address, and that the server runs.'
+        : `${machine} could not reach a model server at this address. Check the address, that the server runs, and that ${machine} is online.`
+    case 'InvalidRequest':
+      return 'This address cannot be a model server’s. It starts with http:// or https:// and holds no key.'
+    default:
+      return null
+  }
 }
 
 const styles = StyleSheet.create({

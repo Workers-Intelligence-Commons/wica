@@ -1,4 +1,8 @@
 import type {
+  ForwardFailure,
+  ForwardRefusal,
+  ForwardRequest,
+  ForwardResponse,
   LocalServerConfig,
   MachineDescription,
 } from '@workers-intelligence-commons/wica-machine/protocol'
@@ -6,7 +10,14 @@ import { placed, type Resource } from '../authz/port.ts'
 import type { Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 
-export type { LocalServerConfig, MachineDescription }
+export type {
+  ForwardFailure,
+  ForwardRefusal,
+  ForwardRequest,
+  ForwardResponse,
+  LocalServerConfig,
+  MachineDescription,
+}
 
 /** A machine paired with Wica. Wica keeps only its public key. */
 export type Machine = {
@@ -326,6 +337,16 @@ export type LinkFailure =
   | { readonly _tag: 'ConnectionLost'; readonly cause: unknown }
   | LinkUnavailable
 
+/**
+ * Why a forwarded HTTP request (ADR 0047) did not get its response: as a call, or because the
+ * machine refused or could not send it, or because the target is an endpoint, which forwards
+ * nothing.
+ */
+export type ForwardLinkFailure =
+  | LinkFailure
+  | ForwardRefusal
+  | { readonly _tag: 'ForwardingUnavailable' }
+
 export type LinkCall = {
   readonly tool: string
   readonly input: Record<string, unknown>
@@ -344,6 +365,17 @@ export interface MachineLinks {
   online(machineId: string): Promise<Result<boolean, LinkUnavailable>>
   call(machineId: string, call: LinkCall): Promise<Result<ToolResult, LinkFailure>>
   /**
+   * Has the machine send `request` and stream its response back (ADR 0047). Like an awaited
+   * call, it fails at once with `MachineOffline` when the machine is not connected. Once the
+   * response arrives, a link that drops errors its body with a `ForwardBodyError`; aborting
+   * `signal` or cancelling the body stops the request on the machine.
+   */
+  forward(
+    machineId: string,
+    request: ForwardRequest,
+    signal?: AbortSignal,
+  ): Promise<Result<ForwardResponse, ForwardLinkFailure>>
+  /**
    * Sends the Local servers Wica now holds for the machine's owner, when it is connected. A
    * link that carries no Local servers, such as an endpoint's, takes them and does nothing.
    */
@@ -361,6 +393,11 @@ export interface MachineConnection {
   readonly owner: string
   /** Rejects when the connection drops before the machine answers. */
   call(tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<ToolResult>
+  /** Has the machine send `request`, as `MachineLinks.forward` describes. */
+  forward(
+    request: ForwardRequest,
+    signal?: AbortSignal,
+  ): Promise<Result<ForwardResponse, ForwardFailure>>
   pushLocalServers(servers: readonly LocalServerConfig[]): void
   close(): void
 }

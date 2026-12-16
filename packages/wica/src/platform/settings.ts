@@ -31,6 +31,10 @@ import { environmentMasterKey } from '../secrets/adapters/environment/master-key
 import type { MasterKey } from '../secrets/port.ts'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import type { DefaultModelOptions } from './models.ts'
+import type { ModelWays } from '../models/providers.ts'
+
+export type { ModelWays }
+import { type LinkedBillingApp, workloadIdentityToken } from '../models/sign-ins/linked-billing.ts'
 
 export type Settings = Readonly<Record<string, string | undefined>>
 
@@ -371,7 +375,7 @@ const price = (settings: Settings, name: string, fallback: number): number => {
 /**
  * What a million tokens of each kind of the instance's own model (`WICA_MODEL`) cost, in US
  * dollars, as the usage limits count them (ADR 0028). Unset, each kind costs one dollar. The
- * providers' models cost what pi-ai's catalog says, whatever these are.
+ * providers' models cost what their descriptions say (ADR 0050), whatever these are.
  */
 export function pricesSetting(settings: Settings): TokenPrices {
   return {
@@ -430,4 +434,80 @@ export function machineSuiteSetting(settings: Settings, suites: readonly Suite[]
   const found = suites.find((suite) => suite.id === id)
   if (!found) throw new Error(`WICA_MACHINE_SUITE names no suite this server runs: ${id}`)
   return found
+}
+
+/** A setting that turns something on: `true` or `1`, `false` or `0`; off when unset. */
+function switchSetting(settings: Settings, name: string): boolean {
+  const raw = value(settings, name)
+  if (raw === null) return false
+  if (raw === 'true' || raw === '1') return true
+  if (raw === 'false' || raw === '0') return false
+  throw new Error(`${name} must be true or false`)
+}
+
+/**
+ * The ways to the providers that a provider opens only to a kind of application, which the
+ * operator turns on by declaring that this deployment is one (ADR 0050). All are off unless set:
+ * `WICA_OFFER_CHATGPT_PLAN` for a person's ChatGPT plan, which OpenAI opens to open-source
+ * applications that run where their user is, as Wica does on the person's own computer, and
+ * `WICA_OFFER_OPENCODE_GO` for OpenCode Go, which its terms open to coding agents.
+ */
+export function modelWaysSetting(settings: Settings): ModelWays {
+  return {
+    ...(switchSetting(settings, 'WICA_OFFER_CHATGPT_PLAN') ? { chatgptPlan: true } : {}),
+    ...(switchSetting(settings, 'WICA_OFFER_OPENCODE_GO') ? { opencodeGo: true } : {}),
+  }
+}
+
+/**
+ * The official instance's OAuth app for Anthropic's linked billing (ADR 0050, 0015), set together:
+ * `WICA_ANTHROPIC_CLIENT_ID`, the app's client ID; `WICA_ANTHROPIC_CLIENT_ASSERTION_FILE`, the file
+ * where the identity provider keeps the app's client assertion; and the operator service
+ * account's workload identity federation, `WICA_ANTHROPIC_IDENTITY_TOKEN_FILE`,
+ * `WICA_ANTHROPIC_FEDERATION_RULE_ID`, `WICA_ANTHROPIC_ORGANIZATION_ID`,
+ * `WICA_ANTHROPIC_SERVICE_ACCOUNT_ID`, and `WICA_ANTHROPIC_WORKSPACE_ID` when the rule covers
+ * several workspaces. The files are read at each use, since the identity provider rotates them.
+ * Only the official instance may set them; unset, Anthropic takes only API keys.
+ */
+export function linkedBillingSetting(
+  settings: Settings,
+  options: {
+    readonly instance: Instance
+    readonly readFile: (path: string) => Promise<string>
+    readonly fetch: typeof fetch
+    readonly now: () => Date
+  },
+): LinkedBillingApp | null {
+  const found = group(
+    settings,
+    {
+      clientId: 'WICA_ANTHROPIC_CLIENT_ID',
+      assertionFile: 'WICA_ANTHROPIC_CLIENT_ASSERTION_FILE',
+      identityFile: 'WICA_ANTHROPIC_IDENTITY_TOKEN_FILE',
+      federationRuleId: 'WICA_ANTHROPIC_FEDERATION_RULE_ID',
+      organizationId: 'WICA_ANTHROPIC_ORGANIZATION_ID',
+      serviceAccountId: 'WICA_ANTHROPIC_SERVICE_ACCOUNT_ID',
+    },
+    { workspaceId: 'WICA_ANTHROPIC_WORKSPACE_ID' },
+  )
+  if (found === null) return null
+  if (options.instance.kind !== 'official')
+    throw new Error(
+      "WICA_ANTHROPIC_CLIENT_ID is the official instance's: linked billing is offered there only (ADR 0050)",
+    )
+  const read = (path: string) => async () => (await options.readFile(path)).trim()
+  return {
+    clientId: found.clientId,
+    clientAssertion: read(found.assertionFile),
+    operatorToken: workloadIdentityToken(
+      {
+        identityToken: read(found.identityFile),
+        federationRuleId: found.federationRuleId,
+        organizationId: found.organizationId,
+        serviceAccountId: found.serviceAccountId,
+        ...(found.workspaceId === undefined ? {} : { workspaceId: found.workspaceId }),
+      },
+      { fetch: options.fetch, now: options.now },
+    ),
+  }
 }

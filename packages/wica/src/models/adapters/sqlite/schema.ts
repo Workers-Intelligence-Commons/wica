@@ -1,6 +1,9 @@
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
-/** A sign-in to a provider of models in progress, and the person's answer to its prompt. */
+/**
+ * A sign-in to a provider of models, the person's answer to its prompt, and how it ended, kept until
+ * it expires.
+ */
 export const modelSignIns = sqliteTable('model_sign_ins', {
   id: text('id').primaryKey(),
   ownerKey: text('owner_key').notNull(),
@@ -8,6 +11,8 @@ export const modelSignIns = sqliteTable('model_sign_ins', {
   personId: text('person_id').notNull(),
   waiting: integer('waiting', { mode: 'boolean' }).notNull(),
   answer: text('answer'),
+  /** How it ended, once it did: the page the browser comes back to reads it. */
+  ended: text('ended'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
   expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 })
@@ -27,4 +32,15 @@ export const modelWarnings = sqliteTable(
 export const modelInstallation = sqliteTable('model_installation', {
   key: text('key').primaryKey(),
   id: text('id').notNull(),
+})
+
+/** The model servers an owner added (ADR 0049). */
+export const modelServers = sqliteTable('model_servers', {
+  id: text('id').primaryKey(),
+  ownerKey: text('owner_key').notNull(),
+  name: text('name').notNull(),
+  baseUrl: text('base_url').notNull(),
+  api: text('api').notNull(),
+  machineId: text('machine_id'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 })

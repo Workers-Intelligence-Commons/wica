@@ -197,6 +197,20 @@
       "when": 1796842111340,
       "tag": "0027_one_authorization",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797444237390,
+      "tag": "0028_model_servers_and_no_claude_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797450537404,
+      "tag": "0029_sign_in_ends",
+      "breakpoints": true
     }
   ]
 }

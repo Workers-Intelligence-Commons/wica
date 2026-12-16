@@ -30,7 +30,6 @@ import { Crab } from '@workers-intelligence-commons/wica-crab'
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { describe } from '../failures.ts'
-import { KNOWN_PROVIDERS } from '../settings/key-pages.ts'
 import type { Route } from '../navigation.ts'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
 import {
@@ -90,22 +89,17 @@ const TEST_PROVIDER = 'test'
 /** How many providers setup lays out as cards; every other one is in the list of all providers. */
 const PROVIDERS_SHOWN = 4
 
-/** Connected first, then subscriptions, then keys, and the Test provider last. */
+/** Connected first, then the others in the order Wica gives them, and the Test provider last. */
 const rank = (p: ProviderAccessView) =>
-  p.connection?.kind === 'always' ? 3 : p.connection !== null ? 0 : p.signIn?.subscription ? 1 : 2
-
-/** Where a provider sits in the order a person meets them; the others come after them. */
-const known = (p: ProviderAccessView) => {
-  const at = KNOWN_PROVIDERS.indexOf(p.id)
-  return at === -1 ? KNOWN_PROVIDERS.length : at
-}
+  p.connection?.kind === 'always' ? 2 : p.connection !== null ? 0 : 1
 
 /**
- * The providers setup lays out, most useful first: the ones already connected, then the
- * subscriptions, then those that take a key, and the Test provider last, which is always there.
+ * The providers setup lays out, most useful first: the ones already connected, then the others
+ * in the order people prefer them, as Wica lists them (ADR 0050), and the Test provider last,
+ * which is always there.
  */
 export function shownProviders(providers: readonly ProviderAccessView[]): ProviderAccessView[] {
-  const sorted = providers.toSorted((a, b) => rank(a) - rank(b) || known(a) - known(b))
+  const sorted = providers.toSorted((a, b) => rank(a) - rank(b))
   const test = sorted.filter((p) => p.connection?.kind === 'always')
   const others = sorted.filter((p) => p.connection?.kind !== 'always').slice(0, PROVIDERS_SHOWN)
   return [...others, ...test]

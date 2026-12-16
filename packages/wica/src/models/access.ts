@@ -1,28 +1,36 @@
-// The models module (ADR 0022): the providers of pi-ai, the instance's own model and the Test
+// The models module (ADR 0022, 0050): the providers Wica offers through the SDK's multi-provider
+// adapter, the model servers people add (ADR 0049), the instance's own model and the Test
 // provider; the access a person, an organization and the instance connect to them, as secrets of
 // their owner (ADR 0013); and the model each agent calls, paid by its payer's access, otherwise
 // the instance's, decided again at each call.
 
-import type { AuthEvent, AuthPrompt, OAuthAuth, Provider } from '@earendil-works/pi-ai'
 import {
   ModelFailed,
   type ModelPort,
-  type ReasoningLevel,
+  type ModelRequest,
   modelFromPromise,
 } from '@workers-intelligence-commons/harness'
-import { piModel, type PiCredential } from '@workers-intelligence-commons/model-pi'
+import {
+  type CatalogFailure,
+  checkCredential,
+  listModels,
+  type ModelInfo,
+  multiProviderModel,
+  type Provider,
+} from '@workers-intelligence-commons/multi-provider'
 import type {
   ModelAccessLevel,
   ModelConnectionView,
+  ModelServerView,
+  ModelSignInEnd,
   ModelSignInEvent,
   ModelSignInFailure,
-  ModelSignInPrompt,
   ModelView,
   ProviderAccessView,
 } from '@workers-intelligence-commons/wica-client/api'
-import { getSupportedThinkingLevels } from '@earendil-works/pi-ai'
 import { Effect, Stream } from 'effect'
 import type { Conversation } from '../agents/port.ts'
+import type { Principal } from '../auth/port.ts'
 import {
   type Action,
   asAgent,
@@ -32,13 +40,13 @@ import {
   placed,
   type Resource,
 } from '../authz/port.ts'
-import { ownVisibility } from '../orgs/port.ts'
+import { ownerOfKey, ownVisibility } from '../orgs/port.ts'
+import { challengeOf, randomToken } from '../pkce.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type Owner,
-  type Refresh,
-  RefreshRefused,
   type SecretInfo,
+  type SecretMaterial,
   type SecretRef,
   type Secrets,
   secretResource,
@@ -52,23 +60,17 @@ import {
   type ModelAccessFailure,
   type ModelAccessStore,
   type ModelPrices,
+  type ModelServer,
+  type StorageUnavailable,
   modelSecretName,
   ownerKey,
   SUBSCRIPTION_WARNING,
   TERMS_NOTICE,
   TEST_PROVIDER,
 } from './port.ts'
-import {
-  checkKey,
-  oauthCredential,
-  oauthMaterial,
-  piCredential,
-  piModelView,
-  providerSettings,
-  providerView,
-  refusedSetting,
-  takesFetch,
-} from './pi.ts'
+import type { OfferedProvider } from './providers.ts'
+import { serverAddressProblem, serverBase, serverProvider, sizeServerModels } from './servers.ts'
+import { type ProviderSignIn, wayOf } from './sign-ins/sign-in.ts'
 import { isTestModel, testModel, type TestModelOptions, testModelViews } from './test-provider.ts'
 
 export type ModelAccessOptions = {
@@ -77,8 +79,8 @@ export type ModelAccessOptions = {
   readonly secrets?: Pick<Secrets, 'write' | 'remove' | 'list' | 'material'>
   /** Asked before each call whether the agent may use the model and the access that pays it. */
   readonly authorization: Pick<Authorization, 'may'>
-  /** The providers people connect: pi-ai's built-in ones, by default in the composition. */
-  readonly providers: readonly Provider[]
+  /** The providers people connect, the preferred first (ADR 0050). */
+  readonly providers: readonly OfferedProvider[]
   /** Absent, an agent that names no model calls the Test provider. */
   readonly instanceModel?: InstanceModel
   /** What the instance's own model costs; nothing when absent. */
@@ -86,20 +88,43 @@ export type ModelAccessOptions = {
   readonly now: () => Date
   readonly newId: () => string
   readonly testModels?: TestModelOptions
-  /** Waits between two looks at the answer of a sign-in's prompt. */
+  /** Waits between two looks at the answer of a sign-in. */
   readonly sleep?: (ms: number) => Promise<void>
   /** How long a sign-in may wait for the person; ten minutes by default. */
   readonly signInMs?: number
-  /** Sends the requests of the providers' calls; the global `fetch` when absent. */
+  /** Sends the requests of the providers and of the servers reached directly; `fetch` when absent. */
   readonly fetch?: typeof fetch
+  /**
+   * Sends a model server's requests through the machine of identifier `machineId`, never one
+   * named so, for `principal` (ADR 0047), which the authorization lets use that machine or not;
+   * absent, no server is reached through a machine.
+   */
+  readonly machineFetch?: (principal: Principal, machineId: string) => typeof fetch
+  /**
+   * The identifier of the machine `principal` names by `machine`, its identifier or a name, when
+   * the authorization lets `principal` use it (ADR 0040, 0047); `null` when it does not, or when
+   * `principal` reaches no such machine. Present whenever `machineFetch` is.
+   */
+  readonly machineOf?: (
+    principal: Principal,
+    machine: string,
+  ) => Promise<Result<string | null, StorageUnavailable>>
+  /** How Wica names itself to the providers that ask a coding agent to, as OpenCode Go does. */
+  readonly userAgent?: string
 }
 
 const TEST_DEFAULT = `${TEST_PROVIDER}/replies`
-/** How long a provider may take to refresh a token. */
-const REFRESH_TIMEOUT_MS = 15_000
 const ANSWER_POLL_MS = 1000
-/** The sign-in methods made for a server that is not on the person's computer. */
-const REMOTE_METHODS = new Set(['copy_code', 'device_code', 'device-code'])
+/** How often the page the browser comes back to looks whether its sign-in ended. */
+const END_POLL_MS = 250
+/** How long a provider's list of models is kept, and how long Wica waits for it. */
+const LIST_KEPT_MS = 10 * 60_000
+const SERVER_LIST_KEPT_MS = 60_000
+const LIST_TIMEOUT_MS = 15_000
+/** The context size of a provider's model that no description nor list sized yet. */
+const UNSIZED_CONTEXT = 128_000
+/** The prefix of a model server's identifier, which names its models `<id>/<model>`. */
+const SERVER_PREFIX = 'server-'
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -194,12 +219,12 @@ async function mayUse(
 }
 
 /** Why a secret could not pay for a call, worded for the person. */
-function useFailureMessage(provider: Provider, failure: UseFailure): ModelFailed {
+function useFailureMessage(name: string, failure: UseFailure): ModelFailed {
   switch (failure._tag) {
     case 'RefreshUnavailable':
     case 'RefreshFailed':
       return new ModelFailed({
-        message: `The sign-in to ${provider.name} expired: sign in again.`,
+        message: `The sign-in to ${name} expired: sign in again.`,
         retryable: false,
         code: 'sign_in_expired',
       })
@@ -208,67 +233,20 @@ function useFailureMessage(provider: Provider, failure: UseFailure): ModelFailed
     case 'StorageUnavailable':
     case 'MasterKeyUnavailable':
       return new ModelFailed({
-        message: `Wica could not read the access to ${provider.name} for now.`,
+        message: `Wica could not read the access to ${name} for now.`,
         retryable: true,
         code: 'access_unavailable',
       })
     default:
       return new ModelFailed({
-        message: `Wica could not use the access to ${provider.name}: connect it again.`,
+        message: `Wica could not use the access to ${name}: connect it again.`,
         retryable: false,
         code: 'access_unreadable',
       })
   }
 }
 
-/** A pi-ai sign-in's prompt as the API shows it. */
-function promptView(prompt: AuthPrompt): ModelSignInPrompt {
-  if (prompt.type === 'select')
-    return {
-      kind: 'select',
-      message: prompt.message,
-      options: prompt.options.map((o) => ({
-        id: o.id,
-        label: o.label,
-        ...(o.description === undefined ? {} : { description: o.description }),
-      })),
-    }
-  return {
-    kind: prompt.type === 'manual_code' ? 'code' : prompt.type,
-    message: prompt.message,
-    ...(prompt.placeholder === undefined ? {} : { placeholder: prompt.placeholder }),
-  }
-}
-
-/** A pi-ai sign-in's event as the API shows it. */
-function eventView(event: AuthEvent): ModelSignInEvent {
-  switch (event.type) {
-    case 'auth_url':
-      return {
-        type: 'open',
-        url: event.url,
-        ...(event.instructions === undefined ? {} : { instructions: event.instructions }),
-      }
-    case 'device_code':
-      return {
-        type: 'device-code',
-        code: event.userCode,
-        url: event.verificationUri,
-        ...(event.expiresInSeconds === undefined
-          ? {}
-          : { expiresInSeconds: event.expiresInSeconds }),
-      }
-    case 'info':
-      return {
-        type: 'info',
-        message: event.message,
-        ...(event.links ? { links: event.links.map((l) => ({ ...l })) } : {}),
-      }
-    case 'progress':
-      return { type: 'progress', message: event.message }
-  }
-}
-
+/** A secret's kind as the interface shows it: a key the person typed, or a sign-in's. */
 const connectionOf = (info: SecretInfo | undefined): ModelConnectionView =>
   info === undefined
     ? null
@@ -284,33 +262,42 @@ const instanceView = (model: InstanceModel): ModelView => ({
   access: null,
 })
 
-/** How Wica refreshes a sign-in of `provider`, through the provider's own refresh. */
-const refresher = (provider: Provider): Refresh | undefined => {
-  const oauth = provider.auth.oauth
-  if (!oauth) return undefined
-  return async (current) => {
-    const signal = AbortSignal.timeout(REFRESH_TIMEOUT_MS)
-    try {
-      return oauthMaterial(await oauth.refresh(oauthCredential(current), signal))
-    } catch (error) {
-      // pi-ai's refreshes throw plain errors. A timeout, or a network failure, which `fetch` throws
-      // as a TypeError, leaves the sign-in to try again; any other error is the provider's refusal.
-      if (signal.aborted || error instanceof TypeError) throw error
-      throw new RefreshRefused(`${provider.name} refused the refresh`, { cause: error })
-    }
-  }
-}
-
-/** How one level reaches `provider`. */
-function accessView(provider: Provider, info: SecretInfo | undefined): ProviderAccessView {
-  const { apiKey, oauth } = provider.auth
+/** How one level reaches an offered provider: its sign-in first, its API key last (ADR 0050). */
+function accessView(offered: OfferedProvider, info: SecretInfo | undefined): ProviderAccessView {
+  const { provider, signIn } = offered
   return {
-    ...providerView(provider),
-    apiKey: apiKey ? { name: apiKey.name, settings: providerSettings(provider.id) } : null,
-    signIn: oauth ? { name: oauth.name, subscription: oauth.isSubscription === true } : null,
+    id: provider.id,
+    name: provider.name,
+    logo: offered.logo,
+    apiKey: offered.apiKey ? { name: `${provider.name} API key`, settings: [] } : null,
+    signIn: signIn ? { name: signIn.name, subscription: signIn.subscription } : null,
     connection: connectionOf(info),
   }
 }
+
+const serverView = (server: ModelServer, key: boolean): ModelServerView => ({
+  id: server.id,
+  name: server.name,
+  baseUrl: server.baseUrl,
+  api: server.api,
+  machine: server.machineId,
+  key,
+  since: server.createdAt.toISOString(),
+})
+
+const modelView = (
+  provider: Pick<Provider, 'id' | 'name'>,
+  logo: string | null,
+  model: ModelInfo,
+  access: ModelAccessLevel,
+): ModelView => ({
+  id: `${provider.id}/${model.id}`,
+  name: model.name ?? model.id,
+  provider: { id: provider.id, name: provider.name, logo },
+  reasoningLevels: [...model.reasoningLevels],
+  contextSize: model.contextSize ?? UNSIZED_CONTEXT,
+  access,
+})
 
 /** A provider that needs no connection, as Wica's own model and the Test provider. */
 const always = (id: string, name: string): ProviderAccessView => ({
@@ -322,36 +309,117 @@ const always = (id: string, name: string): ProviderAccessView => ({
   connection: { kind: 'always' },
 })
 
+/** What a call sends for a stored credential, or `null` when this deployment cannot use it. */
+type Usage = {
+  readonly way: string
+  readonly credential: () => Promise<string | { secret: string; headers?: Record<string, string> }>
+  readonly context: Readonly<Record<string, string>>
+}
+
+function usageOf(offered: OfferedProvider, material: SecretMaterial): Usage | null {
+  const way = wayOf(material)
+  const { signIn } = offered
+  if (signIn && signIn.way === way)
+    return {
+      way,
+      credential: () => signIn.credential(material),
+      context: signIn.context?.(material) ?? {},
+    }
+  if (way === 'api-key' && offered.apiKey && material.kind === 'key')
+    return { way, credential: async () => material.key, context: {} }
+  return null
+}
+
+/** The outcome of an Effect of the adapter's catalog, as a plain result. */
+const runCatalog = <A>(effect: Effect.Effect<A, CatalogFailure>) =>
+  Effect.runPromise(
+    Effect.result(effect.pipe(Effect.timeout(LIST_TIMEOUT_MS))).pipe(
+      Effect.map((r) =>
+        r._tag === 'Success'
+          ? ({ ok: true, value: r.success } as const)
+          : ({ ok: false, failure: r.failure } as const),
+      ),
+    ),
+  )
+
+/** What a catalog failure says to a person. */
+function catalogReason(name: string, failure: CatalogFailure | { _tag: string }): string {
+  if ('message' in failure && typeof failure.message === 'string') return failure.message
+  return failure._tag === 'TimeoutError'
+    ? `${name} did not answer in time.`
+    : `${name} could not be reached.`
+}
+
 const nothing = () => {}
 
 export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   const { store, secrets, authorization, now } = options
   const sleep = options.sleep ?? defaultSleep
   const signInMs = options.signInMs ?? 10 * 60_000
-  const providers = new Map(options.providers.map((p) => [p.id, p]))
+  const send = options.fetch ?? fetch
+  const offeredById = new Map(options.providers.map((p) => [p.provider.id, p]))
   const instance = options.instanceModel
   const defaultName = instance ? `${INSTANCE_PROVIDER}/${instance.id}` : TEST_DEFAULT
+  /** The models each owner's access listed, by `ownerKey|provider`, until `until`. */
+  const listed = new Map<string, { until: number; models: readonly ModelInfo[] }>()
+  /** Every model any list described, by `provider/model`, for its size and prices. */
+  const seen = new Map<string, ModelInfo>()
+
+  const remember = (providerId: string, models: readonly ModelInfo[]) => {
+    for (const model of models) seen.set(`${providerId}/${model.id}`, model)
+  }
+  for (const offered of options.providers) remember(offered.provider.id, offered.provider.models)
 
   /** The providers `owner` connected, by provider id. */
   async function connected(
     owner: Owner,
   ): Promise<Result<Map<string, SecretInfo>, ModelAccessFailure>> {
     if (!secrets) return ok(new Map())
-    const listed = await secrets.list(owner)
-    if (!listed.ok) return fail({ _tag: 'SecretsUnavailable', cause: listed.failure })
-    const found = new Map<string, SecretInfo>()
-    for (const info of listed.value) {
-      if (info.name.startsWith('model:')) found.set(info.name.slice('model:'.length), info)
+    const found = await secrets.list(owner)
+    if (!found.ok) return fail({ _tag: 'SecretsUnavailable', cause: found.failure })
+    const byProvider = new Map<string, SecretInfo>()
+    for (const info of found.value) {
+      if (info.name.startsWith('model:')) byProvider.set(info.name.slice('model:'.length), info)
     }
-    return ok(found)
+    return ok(byProvider)
+  }
+
+  /** The material of `owner`'s secret for `providerId`, refreshed when its sign-in can. */
+  const materialOf = (owner: Owner, providerId: string, signIn: ProviderSignIn | null) =>
+    secrets
+      ? secrets.material(
+          { owner, name: modelSecretName(providerId) },
+          ...(signIn?.refresh ? [signIn.refresh] : []),
+        )
+      : Promise.resolve(fail({ _tag: 'SecretNotFound', ref: { owner, name: '' } } as const))
+
+  /** Whether `principal` may use the machine of identifier `machineId`, by that identifier only. */
+  async function mayReachMachine(
+    principal: Principal,
+    machineId: string,
+  ): Promise<Result<boolean, StorageUnavailable>> {
+    if (!options.machineOf) return ok(false)
+    const found = await options.machineOf(principal, machineId)
+    // Another machine `principal` names so, such as one of their own, is not this one.
+    return found.ok ? ok(found.value === machineId) : found
+  }
+
+  /** How the requests of a model server travel: directly, or through its machine. */
+  function serverFetch(server: ModelServer, principal: Principal): typeof fetch | null {
+    if (server.machineId === null) return send
+    return options.machineFetch ? options.machineFetch(principal, server.machineId) : null
   }
 
   /**
-   * The credential that pays the agent's next call to `provider`: its payer's, otherwise the
+   * The credential that pays the agent's next call to `providerId`: its payer's, otherwise the
    * instance's. A payer whose access the agent may no longer use stops the call rather than fall
    * back on the instance's.
    */
-  async function fund(agent: Conversation, provider: Provider) {
+  async function fund(
+    agent: Conversation,
+    offered: OfferedProvider,
+  ): Promise<Result<Usage, ModelFailed>> {
+    const { provider } = offered
     if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
     for (const owner of [payerOf(agent), INSTANCE]) {
       const ref: SecretRef = { owner, name: modelSecretName(provider.id) }
@@ -360,30 +428,22 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         ['secret.use', secretResource(ref)],
       ])
       if (refused) return fail(refused)
-      const material = await secrets.material(ref, refresher(provider))
-      if (!material.ok) {
-        if (material.failure._tag === 'SecretNotFound') continue
-        return fail(useFailureMessage(provider, material.failure))
-      }
-      let credential: PiCredential | null
-      try {
-        credential = await piCredential(
-          provider,
-          material.value,
-          AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-        )
-      } catch {
-        credential = null
-      }
-      if (credential === null)
+      const material = await materialOf(owner, provider.id, offered.signIn)
+      if (!material.ok && material.failure._tag === 'SecretNotFound') continue
+      // A sign-in that this deployment cannot refresh is one of a way it no longer offers.
+      const unoffered = !material.ok && material.failure._tag === 'RefreshUnavailable'
+      if (!material.ok && !unoffered)
+        return fail(useFailureMessage(provider.name, material.failure))
+      const usage = material.ok ? usageOf(offered, material.value) : null
+      if (usage === null)
         return fail(
           new ModelFailed({
-            message: `The access to ${provider.name} does not work: connect it again.`,
+            message: `The access to ${provider.name} does not work on this Wica: connect it again.`,
             retryable: false,
             code: 'access_unreadable',
           }),
         )
-      return ok(credential)
+      return ok(usage)
     }
     return fail(
       new ModelFailed({
@@ -394,38 +454,217 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     )
   }
 
-  /** A model of pi-ai, paid at each call by the access `fund` finds. */
-  function paidModel(
-    agent: Conversation,
+  /** The context of a call: its conversation, Wica's name, and what the credential adds. */
+  const contextOf = (usage: Usage) => (request: ModelRequest) => ({
+    conversationId: request.conversationId,
+    ...(options.userAgent === undefined ? {} : { userAgent: options.userAgent }),
+    ...usage.context,
+  })
+
+  /** The port of one call, or the failure the adapter gave instead of making it. */
+  function callPort(
     provider: Provider,
-    name: string,
-    modelId: string,
-  ): ModelPort {
-    const model = provider.getModels().find((m) => m.id === modelId)
-    if (model === undefined) return refusingModel(`Wica knows no model named ${name}.`)
+    model: ModelInfo,
+    usage: Usage,
+    fetchFn: typeof fetch,
+    offered: OfferedProvider | null,
+  ): ModelPort | ModelFailed {
+    const port = multiProviderModel({
+      provider,
+      way: usage.way,
+      model,
+      credential: usage.credential,
+      fetch: fetchFn,
+      context: contextOf(usage),
+      conditionsMet: offered?.conditionsMet ?? [],
+    })
+    if ('_tag' in port)
+      return new ModelFailed({
+        message: `Wica cannot call ${provider.name}'s model ${model.id}: ${port._tag}.`,
+        retryable: false,
+      })
+    return port
+  }
+
+  /** A provider's model, paid at each call by the access `fund` finds. */
+  function paidModel(agent: Conversation, offered: OfferedProvider, modelId: string): ModelPort {
+    const { provider } = offered
+    const known = seen.get(`${provider.id}/${modelId}`)
+    const info: ModelInfo = known ?? {
+      id: modelId,
+      api: Object.keys(provider.endpoints)[0] as ModelInfo['api'],
+      reasoningLevels: [],
+    }
+    const model = { ...info, contextSize: info.contextSize ?? UNSIZED_CONTEXT }
     return {
-      contextSize: model.contextWindow,
-      reasoningLevels: getSupportedThinkingLevels(model) as ReasoningLevel[],
+      contextSize: model.contextSize,
+      reasoningLevels: model.reasoningLevels,
       stream: (request) =>
         Stream.unwrap(
-          Effect.promise(() => fund(agent, provider)).pipe(
-            Effect.map((funded) =>
-              funded.ok
-                ? piModel({
-                    provider,
-                    model,
-                    credential: () => funded.value,
-                    ...(options.fetch && takesFetch(model) ? { fetch: options.fetch } : {}),
-                  }).stream(request)
-                : Stream.fail(funded.failure),
+          Effect.promise(() => fund(agent, offered)).pipe(
+            Effect.map((funded) => {
+              if (!funded.ok) return Stream.fail(funded.failure)
+              const port = callPort(provider, model, funded.value, send, offered)
+              return port instanceof ModelFailed ? Stream.fail(port) : port.stream(request)
+            }),
+          ),
+        ),
+    }
+  }
+
+  /** The key of a server, when it has one; `null` when it asks for none. */
+  async function serverKey(server: ModelServer): Promise<Result<string | null, ModelFailed>> {
+    if (!secrets) return ok(null)
+    const owner = ownerOfKey(server.ownerKey)
+    const found = await secrets.material({ owner, name: modelSecretName(server.id) })
+    if (!found.ok)
+      return found.failure._tag === 'SecretNotFound'
+        ? ok(null)
+        : fail(useFailureMessage(server.name, found.failure))
+    return found.value.kind === 'key' ? ok(found.value.key) : ok(null)
+  }
+
+  /** A model of a server its payer or the instance added, through its machine if it has one. */
+  function serverModel(agent: Conversation, serverId: string, modelId: string): ModelPort {
+    const known = seen.get(`${serverId}/${modelId}`)
+    const contextSize = known?.contextSize ?? UNSIZED_CONTEXT
+    const run = async (): Promise<Result<ModelPort, ModelFailed>> => {
+      const found = await store.server(serverId)
+      if (!found.ok)
+        return fail(
+          new ModelFailed({ message: 'Wica could not read its storage.', retryable: true }),
+        )
+      const server = found.value
+      const payer = ownerKey(payerOf(agent))
+      if (server === null || (server.ownerKey !== payer && server.ownerKey !== 'instance'))
+        return fail(
+          new ModelFailed({
+            message: `Wica knows no model named ${serverId}/${modelId}.`,
+            retryable: false,
+          }),
+        )
+      const owner = ownerOfKey(server.ownerKey)
+      const refused = await mayUse(authorization, agent, [
+        ['model.use', modelResource(owner, server.id)],
+      ])
+      if (refused) return fail(refused)
+      const key = await serverKey(server)
+      if (!key.ok) return key
+      const fetchFn = serverFetch(server, asAgent(agent))
+      if (fetchFn === null)
+        return fail(new ModelFailed({ message: 'This Wica reaches no machine.', retryable: false }))
+      const secret = key.value
+      const port = callPort(
+        serverProvider(server, secret !== null),
+        {
+          id: modelId,
+          api: server.api,
+          contextSize,
+          reasoningLevels: known?.reasoningLevels ?? [],
+        },
+        {
+          way: 'default',
+          credential: async () => secret ?? '',
+          context: {},
+        },
+        fetchFn,
+        null,
+      )
+      return port instanceof ModelFailed ? fail(port) : ok(port)
+    }
+    return {
+      contextSize,
+      reasoningLevels: known?.reasoningLevels ?? [],
+      stream: (request) =>
+        Stream.unwrap(
+          Effect.promise(run).pipe(
+            Effect.map((made) =>
+              made.ok ? made.value.stream(request) : Stream.fail(made.failure),
             ),
           ),
         ),
     }
   }
 
+  /** The models `owner`'s access reaches at `offered`, as its list gives them, kept a while. */
+  async function providerModels(
+    owner: Owner,
+    offered: OfferedProvider,
+  ): Promise<readonly ModelInfo[]> {
+    const { provider } = offered
+    const key = `${ownerKey(owner)}|${provider.id}`
+    const kept = listed.get(key)
+    if (kept && kept.until > now().getTime()) return kept.models
+    const described = provider.models
+    const material = await materialOf(owner, provider.id, offered.signIn)
+    const usage = material.ok ? usageOf(offered, material.value) : null
+    let models = described
+    if (usage !== null && provider.modelList) {
+      const got = await runCatalog(
+        listModels({
+          provider,
+          way: usage.way,
+          credential: usage.credential,
+          fetch: send,
+          conditionsMet: offered.conditionsMet,
+        }),
+      )
+      // A model no list or description sized cannot be called: the harness needs its size.
+      if (got.ok) models = got.value.filter((m) => m.contextSize !== undefined)
+      if (models.length === 0) models = described
+    }
+    remember(provider.id, models)
+    listed.set(key, { until: now().getTime() + LIST_KEPT_MS, models })
+    return models
+  }
+
+  /** The models a server lists, through its machine for `principal`; none when it does not answer. */
+  async function serverModels(
+    server: ModelServer,
+    principal: Principal,
+  ): Promise<
+    Result<readonly ModelInfo[], { readonly _tag: 'Unreachable'; readonly reason: string }>
+  > {
+    // The list is kept per server, so whoever may not reach the server's machine is turned away
+    // before it is read.
+    if (server.machineId !== null) {
+      const reached = await mayReachMachine(principal, server.machineId)
+      if (!reached.ok)
+        return fail({ _tag: 'Unreachable', reason: 'Wica could not read its storage.' })
+      if (!reached.value)
+        return fail({
+          _tag: 'Unreachable',
+          reason: 'This server is behind a machine you may not use.',
+        })
+    }
+    const key = `server|${server.id}`
+    const kept = listed.get(key)
+    if (kept && kept.until > now().getTime()) return ok(kept.models)
+    const fetchFn = serverFetch(server, principal)
+    if (fetchFn === null)
+      return fail({ _tag: 'Unreachable', reason: 'This Wica reaches no machine.' })
+    const secret = await serverKey(server)
+    if (!secret.ok) return fail({ _tag: 'Unreachable', reason: secret.failure.message })
+    const keyValue = secret.value
+    const got = await runCatalog(
+      listModels({
+        provider: serverProvider(server, keyValue !== null),
+        way: 'default',
+        credential: async () => keyValue ?? '',
+        fetch: fetchFn,
+      }),
+    )
+    if (!got.ok)
+      return fail({ _tag: 'Unreachable', reason: catalogReason(server.name, got.failure) })
+    const models = await sizeServerModels(fetchFn, server.baseUrl, keyValue, got.value)
+    remember(server.id, models)
+    listed.set(key, { until: now().getTime() + SERVER_LIST_KEPT_MS, models })
+    return ok(models)
+  }
+
   async function modelList(
     payer: Owner | null,
+    principal: Principal,
   ): Promise<Result<readonly ModelView[], ModelAccessFailure>> {
     const own = payer ? await connected(payer) : ok(new Map<string, SecretInfo>())
     if (!own.ok) return own
@@ -433,16 +672,49 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     if (!shared.ok) return shared
     const level: ModelAccessLevel = payer?.kind === 'organization' ? 'organization' : 'person'
     const paid: ModelView[] = []
-    for (const provider of options.providers) {
-      const access = own.value.has(provider.id)
-        ? level
-        : shared.value.has(provider.id)
-          ? 'instance'
-          : undefined
-      if (access === undefined) continue
-      for (const model of provider.getModels()) paid.push(piModelView(provider, model, access))
+    for (const offered of options.providers) {
+      const id = offered.provider.id
+      const [owner, access]: [Owner, ModelAccessLevel] | [null, null] =
+        payer && own.value.has(id)
+          ? [payer, level]
+          : shared.value.has(id)
+            ? [INSTANCE, 'instance']
+            : [null, null]
+      if (owner === null) continue
+      for (const model of await providerModels(owner, offered))
+        paid.push(modelView(offered.provider, offered.logo, model, access))
+    }
+    const owners: [Owner, ModelAccessLevel][] = payer
+      ? [
+          [payer, level],
+          [INSTANCE, 'instance'],
+        ]
+      : []
+    for (const [owner, access] of owners) {
+      const servers = await store.servers(ownerKey(owner))
+      if (!servers.ok) return servers
+      for (const server of servers.value) {
+        const models = await serverModels(server, principal)
+        // A server that does not answer now, or a machine offline, offers no model for now.
+        if (!models.ok) continue
+        for (const model of models.value)
+          paid.push(modelView({ id: server.id, name: server.name }, null, model, access))
+      }
     }
     return ok([...(instance ? [instanceView(instance)] : []), ...paid, ...testModelViews()])
+  }
+
+  /** Writes a sign-in's credential, if the person may still manage the owner's access. */
+  async function keep(
+    owner: Owner,
+    providerId: string,
+    material: SecretMaterial,
+  ): Promise<Result<SecretInfo, ModelAccessFailure>> {
+    if (!secrets) return fail({ _tag: 'NoSecrets' })
+    const written = await secrets.write({ owner, name: modelSecretName(providerId) }, material)
+    if (!written.ok) return fail({ _tag: 'SecretsUnavailable', cause: written.failure })
+    listed.delete(`${ownerKey(owner)}|${providerId}`)
+    return ok(written.value)
   }
 
   return {
@@ -453,11 +725,11 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         : organizationId === undefined
           ? { kind: 'person', personId: principal.personId }
           : { kind: 'organization', organizationId }
-      const listed = await modelList(payer)
-      if (!listed.ok) return listed
+      const found = await modelList(payer, principal)
+      if (!found.ok) return found
       // The caller sees only the models it may use, as its agents would be let call them.
       const usable: ModelView[] = []
-      for (const model of listed.value) {
+      for (const model of found.value) {
         const owner: Owner =
           model.access === 'person' || model.access === 'organization'
             ? (payer ?? INSTANCE)
@@ -475,74 +747,95 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
 
     async reaches(agent, model) {
       const payer = isGuest(agent.owner) ? null : payerOf(agent)
-      const listed = await modelList(payer)
-      return listed.ok ? ok(listed.value.some((m) => m.id === model)) : listed
+      const found = await modelList(payer, asAgent(agent as Conversation))
+      return found.ok ? ok(found.value.some((m) => m.id === model)) : found
     },
 
     async access(owner) {
       const found = await connected(owner)
       if (!found.ok) return found
+      const servers = await store.servers(ownerKey(owner))
+      if (!servers.ok) return servers
       return ok({
         notice: TERMS_NOTICE,
         providers: [
           ...(instance ? [always(INSTANCE_PROVIDER, 'Wica')] : []),
-          ...options.providers.map((p) => accessView(p, found.value.get(p.id))),
+          ...options.providers.map((p) => accessView(p, found.value.get(p.provider.id))),
           always(TEST_PROVIDER, 'Test'),
         ],
+        servers: servers.value.map((s) => serverView(s, found.value.has(s.id))),
       })
     },
 
     async connectKey(owner, providerId, key, env) {
-      const provider = providers.get(providerId)
-      if (!provider?.auth.apiKey) return fail({ _tag: 'UnknownProvider', provider: providerId })
-      const refused = env ? refusedSetting(providerId, env) : null
-      if (refused !== null)
-        return fail({ _tag: 'RefusedSetting', provider: providerId, name: refused })
+      const offered = offeredById.get(providerId)
+      if (!offered?.apiKey) return fail({ _tag: 'UnknownProvider', provider: providerId })
+      // No provider Wica offers takes a value besides its key.
+      const [setting] = Object.keys(env ?? {})
+      if (setting !== undefined)
+        return fail({ _tag: 'RefusedSetting', provider: providerId, name: setting })
       if (!secrets) return fail({ _tag: 'NoSecrets' })
       // One call to the provider first, so a wrong key is refused while the person is there.
-      const material = { kind: 'key', key, ...(env ? { env } : {}) } as const
-      const credential = await piCredential(
-        provider,
-        material,
-        AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-      ).catch(() => null)
-      if (credential === null)
+      const checked = await runCatalog(
+        checkCredential({
+          provider: offered.provider,
+          way: 'api-key',
+          credential: async () => key,
+          fetch: send,
+          conditionsMet: offered.conditionsMet,
+        }),
+      )
+      // A provider that only rate-limits the call knew the key; a list that only the key could
+      // make malformed refuses it, as Google answers 400 for a key it does not know.
+      const failure = checked.ok ? null : checked.failure
+      const status = failure?._tag === 'ProviderFailed' ? failure.status : undefined
+      if (failure !== null && status !== 429) {
+        if (failure._tag === 'CredentialRefused' || status === 400)
+          return fail({ _tag: 'KeyRefused', provider: providerId, reason: failure.message })
+        if (failure._tag === 'WayRefused' || failure._tag === 'NotOffered')
+          return fail({ _tag: 'UnknownProvider', provider: providerId })
         return fail({
-          _tag: 'KeyRefused',
+          _tag: 'ProviderUnreachable',
           provider: providerId,
-          reason: `${provider.name} cannot use this key.`,
+          reason: catalogReason(offered.provider.name, failure),
         })
-      const checked = await checkKey(provider, credential, options.fetch)
-      if (checked.kind === 'refused')
-        return fail({ _tag: 'KeyRefused', provider: providerId, reason: checked.reason })
-      if (checked.kind === 'unreachable')
-        return fail({ _tag: 'ProviderUnreachable', provider: providerId, reason: checked.reason })
-      const written = await secrets.write({ owner, name: modelSecretName(providerId) }, material)
-      if (!written.ok) return fail({ _tag: 'SecretsUnavailable', cause: written.failure })
-      return ok({
-        provider: accessView(provider, written.value),
-        notice: TERMS_NOTICE,
-        ...(checked.warning === undefined ? {} : { warning: checked.warning }),
-      })
+      }
+      const written = await keep(owner, providerId, { kind: 'key', key })
+      if (!written.ok) return written
+      return ok({ provider: accessView(offered, written.value), notice: TERMS_NOTICE })
     },
 
     async disconnect(owner, providerId) {
-      if (!providers.has(providerId)) return fail({ _tag: 'UnknownProvider', provider: providerId })
+      const offered = offeredById.get(providerId)
+      if (!offered) return fail({ _tag: 'UnknownProvider', provider: providerId })
       if (!secrets) return fail({ _tag: 'NoSecrets' })
+      // A sign-in ends at the provider too, as far as it can; the secret goes whatever happens.
+      const { signIn } = offered
+      if (signIn?.revoke) {
+        const material = await secrets.material({ owner, name: modelSecretName(providerId) })
+        if (material.ok && wayOf(material.value) === signIn.way)
+          await signIn.revoke(material.value).catch(nothing)
+      }
       const removed = await secrets.remove({ owner, name: modelSecretName(providerId) })
+      listed.delete(`${ownerKey(owner)}|${providerId}`)
       return removed.ok
         ? ok(undefined)
         : fail({ _tag: 'SecretsUnavailable', cause: removed.failure })
     },
 
-    async signIn(owner, providerId, personId, signal, mayManage) {
-      const found = providers.get(providerId)
-      if (!found?.auth.oauth) return fail({ _tag: 'UnknownProvider', provider: providerId })
-      const provider: Provider = found
-      const oauth: OAuthAuth = found.auth.oauth
+    async signIn(owner, providerId, personId, signal, mayManage, redirectUrl) {
+      const found = offeredById.get(providerId)
+      if (!found?.signIn) return fail({ _tag: 'UnknownProvider', provider: providerId })
+      const offered: OfferedProvider = found
+      const flow: ProviderSignIn = found.signIn
       if (!secrets) return fail({ _tag: 'NoSecrets' })
-      const keep = secrets
-      const id = options.newId()
+      const reader = secrets
+      // The state the provider sends back is `<name>.<secret>`, and the sign-in is kept under
+      // `<name>.<hash of the secret>`: only the real state finds it, so a forged one is refused
+      // before it can take the place of the provider's answer.
+      const name = options.newId()
+      const secret = randomToken()
+      const id = await signInIdOf(name, secret)
       const started = now()
       const expiresAt = new Date(started.getTime() + signInMs)
       const opened = await store.openSignIn({
@@ -560,8 +853,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         await store.closeSignIn(id)
         return installation
       }
-      const deviceId = installation.value
-      const flow = AbortSignal.any([signal, AbortSignal.timeout(signInMs)])
+      const installationId = installation.value
+      const cut = AbortSignal.any([signal, AbortSignal.timeout(signInMs)])
+      const state = `${name}.${secret}`
 
       async function* events(): AsyncIterable<ModelSignInEvent> {
         const queue: ModelSignInEvent[] = [{ type: 'started', signInId: id, notice: TERMS_NOTICE }]
@@ -570,70 +864,75 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           queue.push(event)
           wake()
         }
-        const answerOf = async (promptSignal: AbortSignal | undefined): Promise<string> => {
-          const over = () => flow.aborted || promptSignal?.aborted === true || now() >= expiresAt
-          while (!over()) {
+        /** What the browser came back with, whose state is this sign-in's. */
+        const callbackOf = async (): Promise<URLSearchParams> => {
+          while (!cut.aborted && now() < expiresAt) {
             const answer = await store.takeAnswer(id)
-            if (answer.ok && answer.value !== null) return answer.value
+            if (answer.ok && answer.value !== null) {
+              const query = new URLSearchParams(answer.value)
+              if (query.get('state') === state) return query
+              // Someone else's answer under this name: wait for the provider's.
+              const asked = await store.ask(id)
+              if (!asked.ok)
+                throw new SignInStopped('storage-unavailable', 'Wica could not keep the sign-in.')
+              continue
+            }
             await sleep(ANSWER_POLL_MS)
           }
-          if (signal.aborted || promptSignal?.aborted === true)
-            throw new SignInStopped('cancelled', 'The sign-in was cancelled.')
-          throw new SignInStopped('expired', 'The sign-in ended: no answer was given.')
+          if (signal.aborted) throw new SignInStopped('cancelled', 'The sign-in was cancelled.')
+          throw new SignInStopped('expired', 'The sign-in ended: nothing came back in time.')
         }
-        const login = (async () => {
-          const credential = await oauth.login(
-            {
-              signal: flow,
-              notify: (event) => push(eventView(event)),
-              async prompt(prompt) {
-                // Wica is not on the person's computer: a method that sends the browser back to
-                // that computer would never reach it.
-                if (prompt.type === 'select') {
-                  const remote = prompt.options.find((o) => REMOTE_METHODS.has(o.id))
-                  if (remote) return remote.id
-                }
-                const asked = await store.ask(id)
-                if (!asked.ok)
-                  throw new SignInStopped('storage-unavailable', 'Wica could not keep the sign-in.')
-                push({ type: 'prompt', prompt: promptView(prompt) })
-                return answerOf(prompt.signal)
-              },
-            },
-            { agentName: 'Wica', getDeviceId: () => deviceId },
-          )
+        const run = (async () => {
+          const existing = await reader.material({ owner, name: modelSecretName(providerId) })
+          const begun = await flow.start({
+            owner,
+            redirectUrl,
+            state,
+            existing: existing.ok ? existing.value : null,
+            installationId,
+          })
+          if (!begun.ok) throw new SignInStopped('refused', begun.failure.reason)
+          const asked = await store.ask(id)
+          if (!asked.ok)
+            throw new SignInStopped('storage-unavailable', 'Wica could not keep the sign-in.')
+          push({ type: 'open', url: begun.value.url })
+          const finished = await begun.value.finish(await callbackOf())
+          if (!finished.ok) throw new SignInStopped('refused', finished.failure.reason)
           if (!(await mayManage().catch(() => false)))
             throw new SignInStopped('forbidden', 'You may no longer connect access at this level.')
-          const written = await keep.write(
-            { owner, name: modelSecretName(providerId) },
-            oauthMaterial(credential),
-          )
+          const written = await keep(owner, providerId, finished.value)
           if (!written.ok)
             throw new SignInStopped('storage-unavailable', 'Wica could not keep the sign-in.')
-          const first =
-            oauth.isSubscription === true
-              ? await store.markWarned(ownerKey(owner), providerId, now())
-              : ok(false)
-          push({
+          const first = flow.subscription
+            ? await store.markWarned(ownerKey(owner), providerId, now())
+            : ok(false)
+          return {
             type: 'done',
-            provider: accessView(provider, written.value),
+            provider: accessView(offered, written.value),
             notice: TERMS_NOTICE,
             warning: first.ok && first.value ? SUBSCRIPTION_WARNING : null,
+          } satisfies ModelSignInEvent
+        })()
+          .catch((error: unknown): ModelSignInEvent =>
+            error instanceof SignInStopped
+              ? { type: 'failed', code: error.code, reason: error.message }
+              : {
+                  type: 'failed',
+                  // The provider could not be reached, or answered what Wica cannot follow.
+                  code: signal.aborted ? 'cancelled' : cut.aborted ? 'expired' : 'refused',
+                  reason: error instanceof Error ? error.message : String(error),
+                },
+          )
+          .then(async (last) => {
+            // Kept before the window hears it, so that the page the browser came back to, which
+            // may be served by another process, says the same.
+            const end: ModelSignInEnd =
+              last.type === 'failed'
+                ? { type: 'failed', code: last.code, reason: last.reason }
+                : { type: 'done' }
+            await store.endSignIn(id, JSON.stringify(end))
+            push(last)
           })
-        })().then(
-          () => undefined,
-          (error: unknown) =>
-            push(
-              error instanceof SignInStopped
-                ? { type: 'failed', code: error.code, reason: error.message }
-                : {
-                    type: 'failed',
-                    // The provider's own flow threw: it refused, unless it was stopped.
-                    code: signal.aborted ? 'cancelled' : flow.aborted ? 'expired' : 'refused',
-                    reason: error instanceof Error ? error.message : String(error),
-                  },
-            ),
-        )
         try {
           for (;;) {
             const event = queue.shift()
@@ -645,8 +944,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
             if (event.type === 'done' || event.type === 'failed') return
           }
         } finally {
-          await login
-          await store.closeSignIn(id)
+          // The sign-in stays, with how it ended, until it expires.
+          await run
         }
       }
       return ok(events())
@@ -656,6 +955,132 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const replied = await store.reply(signInId, personId, answer, now())
       if (!replied.ok) return replied
       return replied.value ? ok(undefined) : fail({ _tag: 'UnknownSignIn', signInId })
+    },
+
+    async callback(query) {
+      const state = query.get('state') ?? ''
+      const dot = state.lastIndexOf('.')
+      const unknown = fail({ _tag: 'UnknownSignIn', signInId: '' } as const)
+      if (dot <= 0 || dot === state.length - 1) return unknown
+      // A state whose secret is not the sign-in's names no sign-in, and is never stored.
+      const id = await signInIdOf(state.slice(0, dot), state.slice(dot + 1))
+      const found = await store.signIn(id, now())
+      if (!found.ok) return found
+      if (found.value === null) return unknown
+      // The browser may not carry the person's session, as on a loopback address: the state,
+      // which only the provider was given, proves the sign-in.
+      const replied = await store.reply(id, found.value.personId, query.toString(), now())
+      if (!replied.ok) return replied
+      return replied.value ? ok(undefined) : unknown
+    },
+
+    async signInBack(state, waitMs) {
+      const dot = state.lastIndexOf('.')
+      const unknown = fail({ _tag: 'UnknownSignIn', signInId: '' } as const)
+      if (dot <= 0 || dot === state.length - 1) return unknown
+      const id = await signInIdOf(state.slice(0, dot), state.slice(dot + 1))
+      const found = await store.signIn(id, now())
+      if (!found.ok) return found
+      if (found.value === null) return unknown
+      const offered = offeredById.get(found.value.provider)
+      const provider = {
+        id: found.value.provider,
+        name: offered?.provider.name ?? found.value.provider,
+      }
+      const until = Date.now() + waitMs
+      for (;;) {
+        const ended = await store.signInEnd(id, now())
+        if (!ended.ok) return ended
+        if (ended.value !== null)
+          return ok({ provider, end: JSON.parse(ended.value) as ModelSignInEnd })
+        if (Date.now() >= until) return ok({ provider, end: null })
+        await sleep(END_POLL_MS)
+      }
+    },
+
+    async addServer(owner, body, principal) {
+      const baseUrl = serverBase(body.baseUrl)
+      const problem = serverAddressProblem(baseUrl)
+      if (problem !== null) return fail({ _tag: 'InvalidServer', reason: problem })
+      if (body.key !== undefined && !secrets) return fail({ _tag: 'NoSecrets' })
+      // The machine is found once, among those the person who adds the server may use, and kept
+      // by its identifier: every later call reaches that machine and no other one named so.
+      let machineId: string | null = null
+      if (body.machine !== undefined) {
+        if (!options.machineFetch || !options.machineOf)
+          return fail({ _tag: 'InvalidServer', reason: 'This Wica reaches no machine.' })
+        const found = await options.machineOf(principal, body.machine)
+        if (!found.ok) return found
+        if (found.value === null)
+          return fail({
+            _tag: 'InvalidServer',
+            reason: `You have no machine ${body.machine} that you may use.`,
+          })
+        machineId = found.value
+      }
+      const server: ModelServer = {
+        id: `${SERVER_PREFIX}${options.newId().replaceAll('-', '').slice(0, 12)}`,
+        ownerKey: ownerKey(owner),
+        name: body.name.trim(),
+        baseUrl,
+        api: body.api,
+        machineId,
+        createdAt: now(),
+      }
+      // Wica lists its models first, through the machine as the person who adds it: a server
+      // that does not answer, or a machine the person may not use, is not kept.
+      const fetchFn = serverFetch(server, principal)
+      if (fetchFn === null)
+        return fail({ _tag: 'InvalidServer', reason: 'This Wica reaches no machine.' })
+      const listedNow = await runCatalog(
+        listModels({
+          provider: serverProvider(server, body.key !== undefined),
+          way: 'default',
+          credential: async () => body.key ?? '',
+          fetch: fetchFn,
+        }),
+      )
+      if (!listedNow.ok) {
+        const failure = listedNow.failure
+        return failure._tag === 'CredentialRefused'
+          ? fail({ _tag: 'KeyRefused', provider: server.id, reason: failure.message })
+          : fail({
+              _tag: 'ProviderUnreachable',
+              provider: server.id,
+              reason: catalogReason(server.name, failure),
+            })
+      }
+      if (body.key !== undefined && secrets) {
+        const written = await secrets.write(
+          { owner, name: modelSecretName(server.id) },
+          { kind: 'key', key: body.key },
+        )
+        if (!written.ok) return fail({ _tag: 'SecretsUnavailable', cause: written.failure })
+      }
+      const put = await store.putServer(server)
+      if (!put.ok) {
+        // The key goes with the server it was for.
+        if (body.key !== undefined)
+          await secrets?.remove({ owner, name: modelSecretName(server.id) })
+        return put
+      }
+      remember(
+        server.id,
+        await sizeServerModels(fetchFn, server.baseUrl, body.key ?? null, listedNow.value),
+      )
+      return ok(serverView(server, body.key !== undefined))
+    },
+
+    async removeServer(owner, id) {
+      const removed = await store.removeServer(ownerKey(owner), id)
+      if (!removed.ok) return removed
+      if (!removed.value) return fail({ _tag: 'UnknownServer', server: id })
+      listed.delete(`server|${id}`)
+      if (secrets) {
+        const forgotten = await secrets.remove({ owner, name: modelSecretName(id) })
+        if (!forgotten.ok) return fail({ _tag: 'SecretsUnavailable', cause: forgotten.failure })
+      }
+      return ok(undefined)
     },
 
     modelOf(agent) {
@@ -670,28 +1095,29 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         return gate(instance.port)
       if (split.provider === TEST_PROVIDER && isTestModel(split.model))
         return gate(testModel(split.model, options.testModels))
-      const provider = providers.get(split.provider)
-      if (provider === undefined) return refusingModel(`Wica knows no model named ${name}.`)
+      if (split.provider.startsWith(SERVER_PREFIX))
+        return serverModel(agent, split.provider, split.model)
+      const offered = offeredById.get(split.provider)
+      if (offered === undefined) return refusingModel(`Wica knows no model named ${name}.`)
       if (!secrets) return refusingModel(`This server keeps no secrets, so it cannot call ${name}.`)
-      return paidModel(agent, provider, name, split.model)
+      return paidModel(agent, offered, split.model)
     },
 
     pricesOf(agent) {
-      const split = splitName(agent.model ?? defaultName)
+      const name = agent.model ?? defaultName
+      const split = splitName(name)
       if (split === null) return FREE
       if (split.provider === INSTANCE_PROVIDER && instance && split.model === instance.id)
         return options.instancePrices ?? FREE
-      const model = providers
-        .get(split.provider)
-        ?.getModels()
-        .find((m) => m.id === split.model)
-      // pi-ai gives its prices in US dollars per million tokens, as Wica counts them.
-      if (model === undefined) return FREE
-      const { input, output, cacheRead, cacheWrite } = model.cost
-      return { input, output, cacheRead, cacheWrite }
+      // A provider's description gives its prices in US dollars per million tokens, as Wica
+      // counts them (ADR 0050); a model server costs its owner nothing through Wica.
+      return seen.get(name)?.prices ?? FREE
     },
   }
 }
+
+/** The name a sign-in is kept under: its own name and the hash of the secret of its state. */
+const signInIdOf = async (name: string, secret: string) => `${name}.${await challengeOf(secret)}`
 
 /** Ends a sign-in for a reason of Wica's own, with the code the person's interface reads. */
 class SignInStopped extends Error {

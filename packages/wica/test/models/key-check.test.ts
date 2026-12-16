@@ -1,55 +1,21 @@
-// A key is checked with one call to its provider before Wica keeps it (ADR 0022): a key the
+// A key is checked with one call to its provider before Wica keeps it (ADR 0022, 0050): a key the
 // provider accepts is kept, a key it refuses is not, and a provider out of reach keeps nothing.
-// The provider is pi-ai's own DeepSeek, which speaks OpenAI's chat completions, behind a fake
-// `fetch`: the requests pi-ai builds and the answers it reads are the real ones, only the network
-// is not.
+// The provider is OpenAI as the multi-provider adapter describes it, behind a fake network.
 
 import { expect, test } from 'bun:test'
-import type { Provider } from '@earendil-works/pi-ai'
-import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import { createModelAccess } from '../../src/models/access.ts'
+import { offeredProviders } from '../../src/models/providers.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { databases } from '../storage.ts'
+import { fakeNet, json, type Route } from './fake-net.ts'
 
-const deepseek = builtinProviders().find((p) => p.id === 'deepseek') as Provider
 const ada = { kind: 'person', personId: 'ada' } as const
+const MODELS = 'https://api.openai.com/v1/models'
 
-/** A chat completion of one word, streamed as OpenAI's API streams it. */
-const completion = () =>
-  new Response(
-    [
-      `data: ${JSON.stringify({
-        id: 'c1',
-        object: 'chat.completion.chunk',
-        created: 0,
-        model: 'm',
-        choices: [{ index: 0, delta: { role: 'assistant', content: 'Hi' }, finish_reason: null }],
-      })}`,
-      `data: ${JSON.stringify({
-        id: 'c1',
-        object: 'chat.completion.chunk',
-        created: 0,
-        model: 'm',
-        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      })}`,
-      'data: [DONE]',
-      '',
-    ].join('\n\n'),
-    { status: 200, headers: { 'content-type': 'text/event-stream' } },
-  )
-
-type Sent = { readonly url: string; readonly authorization: string | null }
-
-/** A provider that answers each request with `answer`, and records what it was sent. */
-async function setUp(answer: () => Response | Promise<Response>) {
-  const sent: Sent[] = []
-  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const request = new Request(input, init)
-    sent.push({ url: request.url, authorization: request.headers.get('authorization') })
-    return answer()
-  }) as typeof globalThis.fetch
+/** OpenAI, whose list of models answers with `answer`. */
+async function setUp(answer: Route) {
+  const net = fakeNet({ [`GET ${MODELS}`]: answer })
   const { db, close } = await databases.sqlite()
   const ports = sqlitePorts(db)
   const secrets = createSecrets({
@@ -60,25 +26,25 @@ async function setUp(answer: () => Response | Promise<Response>) {
   const access = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
-    providers: [deepseek],
+    providers: offeredProviders({ ways: {}, fetch: net.fetch, now: () => new Date() }),
     now: () => new Date(),
     newId: () => 'sign-in',
     secrets,
-    fetch,
+    fetch: net.fetch,
   })
   const connection = async () => {
     const view = await access.access(ada)
-    return view.ok ? view.value.providers.find((p) => p.id === 'deepseek')?.connection : 'failed'
+    return view.ok ? view.value.providers.find((p) => p.id === 'openai')?.connection : 'failed'
   }
-  return { access, sent, connection, close }
+  return { access, net, connection, close }
 }
 
 test('a key the provider accepts is kept, after one call that carries it', async () => {
-  const t = await setUp(completion)
-  const connected = await t.access.connectKey(ada, 'deepseek', 'sk-good')
+  const t = await setUp(() => json({ data: [{ id: 'gpt-6.1-terra' }] }))
+  const connected = await t.access.connectKey(ada, 'openai', 'sk-good')
   expect(connected.ok).toBe(true)
-  expect(t.sent).toEqual([
-    { url: 'https://api.deepseek.com/chat/completions', authorization: 'Bearer sk-good' },
+  expect(t.net.sent.map((s) => [s.url.href, s.headers.get('authorization')])).toEqual([
+    [MODELS, 'Bearer sk-good'],
   ])
   expect(await t.connection()).toMatchObject({ kind: 'key' })
   await t.close()
@@ -86,20 +52,15 @@ test('a key the provider accepts is kept, after one call that carries it', async
 
 test('a key the provider refuses is not kept, and the refusal says why', async () => {
   for (const status of [401, 403, 400]) {
-    const t = await setUp(
-      () =>
-        new Response(JSON.stringify({ error: { message: 'Authentication Fails' } }), {
-          status,
-          headers: { 'content-type': 'application/json' },
-        }),
-    )
-    const connected = await t.access.connectKey(ada, 'deepseek', 'sk-wrong')
+    const t = await setUp(() => json({ error: { message: 'Incorrect API key provided.' } }, status))
+    const connected = await t.access.connectKey(ada, 'openai', 'sk-wrong')
     expect(connected.ok ? 'ok' : connected.failure).toMatchObject({
       _tag: 'KeyRefused',
-      provider: 'deepseek',
+      provider: 'openai',
+      reason: 'Incorrect API key provided.',
     })
     // One call, with no retry.
-    expect(t.sent).toHaveLength(1)
+    expect(t.net.sent).toHaveLength(1)
     expect(await t.connection()).toBeNull()
     await t.close()
   }
@@ -107,9 +68,9 @@ test('a key the provider refuses is not kept, and the refusal says why', async (
 
 test('a key the provider only rate-limits is kept, since the provider knew it', async () => {
   const t = await setUp(() => new Response('slow down', { status: 429 }))
-  const connected = await t.access.connectKey(ada, 'deepseek', 'sk-busy')
+  const connected = await t.access.connectKey(ada, 'openai', 'sk-busy')
   expect(connected.ok).toBe(true)
-  expect(t.sent).toHaveLength(1)
+  expect(t.net.sent).toHaveLength(1)
   await t.close()
 })
 
@@ -119,53 +80,25 @@ test('a provider out of reach, or failing on its side, keeps nothing', async () 
     () => new Response('down', { status: 503 }),
   ]) {
     const t = await setUp(answer)
-    const connected = await t.access.connectKey(ada, 'deepseek', 'sk-maybe')
+    const connected = await t.access.connectKey(ada, 'openai', 'sk-maybe')
     expect(connected.ok ? 'ok' : connected.failure._tag).toBe('ProviderUnreachable')
-    expect(t.sent).toHaveLength(1)
+    expect(t.net.sent).toHaveLength(1)
     expect(await t.connection()).toBeNull()
     await t.close()
   }
 })
 
-test("a key the provider takes is kept with a warning when only the checked model is out of the account's reach", async () => {
-  // Bedrock answers 403 for a model the account has not turned on, Azure 404 for a deployment it
-  // does not have: the key itself was accepted.
-  for (const [status, message] of [
-    [403, "You don't have access to the model with the specified model ID."],
-    [404, 'The API deployment for this resource does not exist.'],
-    [400, 'deepseek-chat is not a valid model ID'],
-  ] as const) {
-    const t = await setUp(
-      () =>
-        new Response(JSON.stringify({ error: { message } }), {
-          status,
-          headers: { 'content-type': 'application/json' },
-        }),
-    )
-    const connected = await t.access.connectKey(ada, 'deepseek', 'sk-limited')
-    if (!connected.ok) throw new Error(JSON.stringify(connected.failure))
-    expect(connected.value.warning).toContain(message)
-    expect(await t.connection()).toMatchObject({ kind: 'key' })
-    await t.close()
-  }
-})
-
-test('a refusal that names the credential refuses the key, whatever its status', async () => {
-  for (const [status, message] of [
-    [403, 'The security token included in the request is invalid.'],
-    [400, 'API key not valid. Please pass a valid API key.'],
-    [404, 'Invalid credentials'],
-  ] as const) {
-    const t = await setUp(
-      () =>
-        new Response(JSON.stringify({ error: { message } }), {
-          status,
-          headers: { 'content-type': 'application/json' },
-        }),
-    )
-    const connected = await t.access.connectKey(ada, 'deepseek', 'sk-wrong')
-    expect(connected.ok ? 'ok' : connected.failure._tag).toBe('KeyRefused')
-    expect(await t.connection()).toBeNull()
-    await t.close()
-  }
+test('a key takes no setting besides itself, and a provider not offered takes no key', async () => {
+  const t = await setUp(() => json({ data: [] }))
+  const set = await t.access.connectKey(ada, 'openai', 'sk', { OPENAI_BASE_URL: 'http://10.0.0.1' })
+  expect(set.ok ? 'ok' : set.failure).toEqual({
+    _tag: 'RefusedSetting',
+    provider: 'openai',
+    name: 'OPENAI_BASE_URL',
+  })
+  // OpenCode Go is offered only where the deployment turned it on (ADR 0050).
+  const go = await t.access.connectKey(ada, 'opencode-go', 'sk')
+  expect(go.ok ? 'ok' : go.failure._tag).toBe('UnknownProvider')
+  expect(t.net.sent).toHaveLength(0)
+  await t.close()
 })

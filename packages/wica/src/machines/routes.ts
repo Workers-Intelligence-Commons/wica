@@ -1,4 +1,10 @@
-import { isLocalServers } from '@workers-intelligence-commons/wica-machine/protocol'
+import {
+  chooseVersion,
+  subprotocol,
+  isLocalServers,
+  offeredVersions,
+  REFUSAL_CODE,
+} from '@workers-intelligence-commons/wica-machine/protocol'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import {
   API_ERROR_STATUS,
@@ -131,21 +137,39 @@ const body = async (c: Context): Promise<Record<string, unknown>> => {
   return isObject(parsed) ? parsed : {}
 }
 
+/** The bytes of a binary WebSocket message, or `null` for a text one, which no frame is. */
+function messageBytes(data: unknown): Uint8Array<ArrayBuffer> | null {
+  if (data instanceof ArrayBuffer) return new Uint8Array(data)
+  if (ArrayBuffer.isView(data))
+    return Uint8Array.from(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
+  return null
+}
+
 /**
  * The endpoint where a machine opens its socket, at `/connect/:machineId`. The address names the
  * machine so a platform can route the socket before the handshake; the session refuses a machine
- * that proves another identity.
+ * that proves another identity. The machine offers the protocol versions it speaks as WebSocket
+ * subprotocols; Wica picks the newest both speak, and refuses a machine that shares none before
+ * any frame, saying which side to update (ADR 0046).
  */
 export function machineSocketRoutes(options: MachineSocketOptions): Hono {
   return new Hono().get('/connect/:machineId', (c, next) => {
     const machineId = c.req.param('machineId')
-    return options.upgradeWebSocket(() => {
+    const offered = offeredVersions((c.req.header('sec-websocket-protocol') ?? '').split(','))
+    const chosen = chooseVersion(offered)
+    const upgrade = options.upgradeWebSocket(() => {
       let session: SessionInput | null = null
       return {
         onOpen: (_event, ws) => {
+          if ('update' in chosen)
+            return ws.close(
+              REFUSAL_CODE,
+              chosen.update === 'machine' ? 'update-machine' : 'update-wica',
+            )
           session = acceptMachine(
-            { send: (text) => ws.send(text), close: (code, reason) => ws.close(code, reason) },
+            { send: (bytes) => ws.send(bytes), close: (code, reason) => ws.close(code, reason) },
             {
+              version: chosen.version,
               store: options.store,
               host: options.host,
               machineId,
@@ -158,11 +182,22 @@ export function machineSocketRoutes(options: MachineSocketOptions): Hono {
           )
         },
         onMessage: (event) => {
-          if (typeof event.data === 'string') session?.receive(event.data)
+          // A text message holds no frame: the session hears empty bytes, which it refuses.
+          session?.receive(messageBytes(event.data) ?? new Uint8Array(0))
         },
         onClose: (event) => session?.closed(event.code, event.reason),
       }
-    })(c, next)
+    })
+    return (async () => {
+      const upgraded = await upgrade(c, next)
+      // A WebSocket client that offered subprotocols fails a handshake that names none, so the
+      // answer names the chosen version, or on a refusal the first offered, for the machine to
+      // hear the refusal. Bun and ws name the first offered themselves; a Durable Object does not.
+      const named = 'version' in chosen ? chosen.version : offered[0]
+      if (upgraded instanceof Response && upgraded.status === 101 && named !== undefined)
+        upgraded.headers.set('sec-websocket-protocol', subprotocol(named))
+      return upgraded
+    })()
   })
 }
 

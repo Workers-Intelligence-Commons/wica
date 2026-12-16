@@ -104,6 +104,9 @@ async function queuedByBob() {
         received.push(String(input['command']))
         return { content: [{ type: 'text', text: 'ran' }] }
       },
+      // These tests forward nothing through the machine.
+      forward: async () =>
+        ({ ok: false, failure: { _tag: 'Failed', message: 'no forwarding here' } }) as const,
       pushLocalServers: () => undefined,
       close: () => undefined,
     })

@@ -62,6 +62,7 @@ test('every page reads back from its address', () => {
       { page: 'consent', requestId: id },
       { page: 'sign-in-code', code: id, error: null },
       { page: 'sign-in-code', code: null, error: id },
+      { page: 'model-sign-in', state: id },
       { page: 'sign-in', error: id },
       { page: 'reset-password', token: id },
     )
@@ -160,6 +161,11 @@ test('the pages Wica names are the ones it sends a browser to', () => {
     page: 'sign-in-code',
     code: 'wica_code',
     error: null,
+  })
+  // A model provider's sign-in comes back with the sign-in's state, which the page asks about.
+  expect(read(`${pages.modelSignIn}?state=s1.secret`)).toEqual({
+    page: 'model-sign-in',
+    state: 's1.secret',
   })
   const connectors: Route = { page: 'settings', place: { group: 'you', section: 'connectors' } }
   expect(read(`${pages.connectors}?connected=c1`)).toEqual(connectors)

@@ -1,6 +1,7 @@
-// The model an agent calls, as every platform assembles it (ADR 0022): the Test provider with no
-// access at all, the model a message names, and a provider paid by the agent's payer, otherwise
-// by the instance, with a subscription's token refreshed once however many calls need it.
+// The model an agent calls, as every platform assembles it (ADR 0022, 0050): the Test provider
+// with no access at all, the model a message names, and a provider paid by the agent's payer,
+// otherwise by the instance, with a ChatGPT plan's token refreshed once however many calls need
+// it, and only where the deployment offers the plan.
 
 import { expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/harness'
@@ -13,11 +14,32 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import type { SecretRef } from '../../src/secrets/port.ts'
 import { databases } from '../storage.ts'
-import { fakeSubscription, recordingProvider } from './fake-provider.ts'
+import type { ModelWays } from '../../src/models/providers.ts'
+import { json, recordingOpenAi } from './fake-net.ts'
 
-async function assembled(subscription = fakeSubscription(), namedCalls = true) {
+/** OpenAI's token endpoint, which rotates the tokens at each refresh and records each one. */
+function tokenEndpoint(faux: ReturnType<typeof recordingOpenAi>) {
+  const refreshes: URLSearchParams[] = []
+  faux.routes['POST https://auth.openai.com/api/accounts/oauth/token'] = async (sent) => {
+    const form = new URLSearchParams(sent.body)
+    refreshes.push(form)
+    await Bun.sleep(20)
+    const n = refreshes.length + 1
+    return json({
+      access_token: `access-${n}`,
+      refresh_token: `refresh-${n}`,
+      expires_in: 3600,
+      scope: 'openid offline_access resource.invoke chatgpt.tokens.use.direct',
+    })
+  }
+  return refreshes
+}
+
+async function assembled(options: { namedCalls?: boolean; ways?: ModelWays } = {}) {
+  const namedCalls = options.namedCalls ?? true
   const { db, close } = await databases.sqlite()
-  const faux = recordingProvider({ oauth: subscription.oauth })
+  const faux = recordingOpenAi()
+  const refreshes = tokenEndpoint(faux)
   const ports = sqlitePorts(db)
   const secrets = createSecrets({
     store: ports.secrets,
@@ -35,7 +57,8 @@ async function assembled(subscription = fakeSubscription(), namedCalls = true) {
     now: () => new Date(),
     quotas: { kind: 'none' },
     secrets,
-    providers: [faux.provider],
+    modelFetch: faux.fetch,
+    ...(options.ways ? { modelWays: options.ways } : {}),
     testModels: { delayMs: 0, namedCalls },
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
@@ -48,7 +71,7 @@ async function assembled(subscription = fakeSubscription(), namedCalls = true) {
     ports,
     secrets,
     faux,
-    subscription,
+    refreshes,
     items: (id: string): Promise<readonly Item[]> => journal.read(id),
     settle: async () => {
       while (pending.size > 0) await Promise.all(pending)
@@ -123,7 +146,7 @@ test('the tool model calls the tool a message names, with its input', async () =
 })
 
 test('outside a test mode, a message naming a tool is an ordinary message', async () => {
-  const t = await assembled(fakeSubscription(), false)
+  const t = await assembled({ namedCalls: false })
   const thread = value(await t.agents.startConversation('ada', 'Named tool'))
   const asked = JSON.stringify({ tool: 'search_history', input: { query: 'tea' } })
   value(await t.agents.send('ada', thread.id, say(asked), { model: 'test/tools' }))
@@ -154,7 +177,7 @@ test("an agent's calls use its payer's access, otherwise the instance's", async 
   expect(t.faux.keys).toEqual([])
   expect((await t.items(own.id)).at(-1)).toMatchObject({
     kind: 'model_failed',
-    error: expect.stringContaining('Nobody connected Faux'),
+    error: expect.stringContaining('Nobody connected OpenAI'),
   })
 
   await key({ kind: 'instance' }, 'instance-key')
@@ -168,17 +191,20 @@ test("an agent's calls use its payer's access, otherwise the instance's", async 
   await t.close()
 })
 
-test("a subscription's expired token is refreshed once for many calls, which all get the new one", async () => {
-  const t = await assembled(fakeSubscription())
+/** A ChatGPT plan's sign-in, as Wica keeps it, whose access token expired. */
+const expiredPlan = {
+  kind: 'oauth',
+  accessToken: 'access-1',
+  refreshToken: 'refresh-1',
+  expiresAt: new Date(Date.now() - 1000),
+  extra: { way: 'chatgpt-plan', clientId: 'oaiapp_wica', hostId: 'urn:uuid:x', subject: 's' },
+} as const
+
+test("a ChatGPT plan's expired token is refreshed once for many calls, which all get the new one", async () => {
+  const t = await assembled({ ways: { chatgptPlan: true } })
   await t.secrets.write(
     { owner: { kind: 'person', personId: 'ada' }, name: t.faux.secretName },
-    {
-      kind: 'oauth',
-      accessToken: 'access-1',
-      refreshToken: 'refresh-1',
-      expiresAt: new Date(Date.now() - 1000),
-      extra: { account: 'acc' },
-    },
+    expiredPlan,
   )
   const agents = await Promise.all(
     Array.from({ length: 4 }, async (_, n) =>
@@ -187,7 +213,33 @@ test("a subscription's expired token is refreshed once for many calls, which all
   )
   await Promise.all(agents.map((a) => t.agents.send('ada', a.id, say('Hello.'))))
   await t.settle()
-  expect(t.subscription.refreshes).toEqual(['refresh-1'])
-  expect(t.faux.keys).toEqual(Array.from({ length: 4 }, () => 'access-2@acc'))
+  // The issued client refreshes for the API, without asking for scopes again.
+  expect(t.refreshes.map((f) => Object.fromEntries(f))).toEqual([
+    {
+      grant_type: 'refresh_token',
+      client_id: 'oaiapp_wica',
+      refresh_token: 'refresh-1',
+      resource: 'https://api.openai.com/v1',
+    },
+  ])
+  expect(t.faux.keys).toEqual(Array.from({ length: 4 }, () => 'access-2'))
+  await t.close()
+})
+
+test('a ChatGPT plan pays for nothing on a deployment that does not offer it', async () => {
+  const t = await assembled()
+  await t.secrets.write(
+    { owner: { kind: 'person', personId: 'ada' }, name: t.faux.secretName },
+    expiredPlan,
+  )
+  const agent = value(await t.agents.create('ada', { name: 'Plan', model: t.faux.name }))
+  value(await t.agents.send('ada', agent.id, say('Hello.')))
+  await t.settle()
+  expect(t.refreshes).toEqual([])
+  expect(t.faux.keys).toEqual([])
+  expect((await t.items(agent.id)).at(-1)).toMatchObject({
+    kind: 'model_failed',
+    error: expect.stringContaining('does not work on this Wica'),
+  })
   await t.close()
 })

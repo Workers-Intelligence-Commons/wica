@@ -10,6 +10,13 @@
 // `bun run dev:web` serves the interface from Expo's development server, with fast refresh, and
 // calls this server: the page names it in `<meta name="wica-server">`, and this server allows that
 // page's origin with the person's cookie (ADR 0042).
+//
+// Like `wica start`, it reads the local server's settings from the environment, which Bun also
+// loads from a `.env.local` at the root of the repository, kept out of git. The ways a provider
+// opens only to a kind of application stay off until set there (ADR 0050):
+//
+//   WICA_OFFER_OPENCODE_GO=true    # OpenCode Go, for coding agents
+//   WICA_OFFER_CHATGPT_PLAN=true   # your ChatGPT plan, for an open-source app on your computer
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'

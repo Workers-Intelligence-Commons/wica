@@ -5,6 +5,13 @@ export {
   type MachinesOptions,
   machinesAccess,
 } from './wica.ts'
+export {
+  type Fetch,
+  machineFetch,
+  MachineFetchError,
+  type MachineFetchFailure,
+  type MachinePrincipal,
+} from './machines/forwarding.ts'
 export { endpointAddresses, machineAndEndpointLinks } from './machines/links.ts'
 export type { MachinesMcpContext } from './machines/mcp.ts'
 export type {

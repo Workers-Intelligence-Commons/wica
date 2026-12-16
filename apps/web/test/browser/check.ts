@@ -2,7 +2,8 @@
 // skill that only a drawn page can show. It builds the web export, starts the local server from
 // code with its files in a temporary folder, opens the interface in Chromium at 360, 768, 1280 and
 // 1920 pixels, and checks, on each step of setup, the hall, a room with its dock closed and open, a room while a reply
-// in Markdown streams, and every page of Settings:
+// in Markdown streams, every page of Settings, and the page a model provider sends the browser
+// back to:
 //
 // - scrolling is vertical only, and nothing in a reply reaches past its edges;
 // - every element a person can click is at least 44 by 44 pixels, and can be scrolled to;
@@ -357,6 +358,22 @@ async function run(browser: Browser, url: string, launch: string) {
     await checkToast(page)
   }
   await context.close()
+
+  // The page a model provider sends the browser back to, which comes without the session, here
+  // with the state of no sign-in.
+  const away = await browser.newContext({ reducedMotion: 'reduce' })
+  await away.addInitScript(installRules)
+  await away.addInitScript(`(${installMeasures.toString()})({ prose: '.wica-markdown' })`)
+  const back = await away.newPage()
+  back.on('pageerror', (error) => problems.push(`the page failed: ${error.message}`))
+  for (const width of WIDTHS)
+    await step(`the page back from a provider at ${width}px`, async () => {
+      await back.setViewportSize({ width, height: heightAt(width) })
+      await back.goto(new URL('/sign-in/model?state=gone.nothing', url).href)
+      await back.getByRole('heading', { name: 'This sign-in has ended' }).waitFor()
+      await checkPlace(back, 'the page back from a provider', width, false)
+    })
+  await away.close()
 }
 
 async function build() {

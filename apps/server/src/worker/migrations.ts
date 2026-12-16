@@ -30,6 +30,8 @@ import m0024 from '@workers-intelligence-commons/wica/migrations/sqlite/0024_no_
 import m0025 from '@workers-intelligence-commons/wica/migrations/sqlite/0025_setup_ended.sql'
 import m0026 from '@workers-intelligence-commons/wica/migrations/sqlite/0026_sign_up.sql'
 import m0027 from '@workers-intelligence-commons/wica/migrations/sqlite/0027_one_authorization.sql'
+import m0028 from '@workers-intelligence-commons/wica/migrations/sqlite/0028_model_servers_and_no_claude_subscriptions.sql'
+import m0029 from '@workers-intelligence-commons/wica/migrations/sqlite/0029_sign_in_ends.sql'
 
 export const migrations = {
   journal,
@@ -62,5 +64,7 @@ export const migrations = {
     m0025,
     m0026,
     m0027,
+    m0028,
+    m0029,
   },
 }

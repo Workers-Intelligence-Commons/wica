@@ -240,7 +240,7 @@ const approve = (h: TestWica, code: string) =>
 describe('wica pair', () => {
   test('says when the code expires, and on success where to say what the machine offers', async () => {
     const h = await wica()
-    // A machine without settings offers nothing.
+    // A machine whose settings allow nothing asks about every request (ADR 0048).
     await writeFile(h.paths.machine.settings, '{}')
     const { shown, paired, code } = await pairing(h)
     expect(shown.lines[1]).toMatch(
@@ -250,7 +250,7 @@ describe('wica pair', () => {
     expect(await paired).toBe(0)
     expect(shown.lines.slice(2)).toEqual([
       `This machine is paired with ${h.url}. Connect it with: wica machine`,
-      `This machine offers Wica nothing until ${h.paths.machine.settings} names what it may use: "folders" it exposes, "commands" it allows, the actions it asks you to "confirm", and the "localServers" it runs. For example: {"folders": ["~/projects"]}. See: wica help machine`,
+      `${h.paths.machine.settings} allows nothing yet, so this machine asks you on its terminal about each request from Wica, and refuses when no one is there to answer. Name there the "folders" it exposes, the "commands" it allows, the "localServers" it runs and the "destinations" it sends HTTP requests to. For example: {"folders": ["~/projects"]}. See: wica help machine`,
     ])
   }, 20_000)
 
@@ -376,7 +376,7 @@ describe('wica machine', () => {
       }),
     ).toBe(1)
     expect(shown.lines).toEqual([
-      `${h.paths.machine.settings} is not valid: folders[0] must be absolute or start with ~/; confirm holds "delete", which is none of read, write, command, process, local-server. Fix it, then start again.`,
+      `${h.paths.machine.settings} is not valid: folders[0] must be absolute or start with ~/; confirm holds "delete", which is none of read, write, command, process, local-server, forward. Fix it, then start again.`,
     ])
   }, 20_000)
 })

@@ -69,7 +69,7 @@ async function eventually(check: () => Promise<boolean>) {
 const servicesOf = (attached: AttachedTools): MachineServices => ({
   guard: { policy: closedPolicy, confirm: async () => false },
   processes: new Processes(),
-  localServers: new LocalServers(closedPolicy, () => {
+  localServers: new LocalServers({ policy: closedPolicy, confirm: async () => false }, () => {
     throw new Error('no Local server runs in this suite')
   }),
   attached,

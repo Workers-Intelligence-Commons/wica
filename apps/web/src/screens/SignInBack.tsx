@@ -1,0 +1,47 @@
+// The page a model provider sends the browser back to after a sign-in: it says how the sign-in
+// ended and what to do next. The browser may come back without the person's session, as on
+// 127.0.0.1, so the page asks Wica with the sign-in's state alone.
+
+import { Button, Skeleton } from '@workers-intelligence-commons/components'
+import { useResource } from '@workers-intelligence-commons/wica-react'
+import { describe, signInBackWords } from '../failures.ts'
+import { Blocking } from '../rooms/HouseCrab.tsx'
+import { Heading, P, Standalone, WicaMark } from '../ui/kit.tsx'
+
+export function SignInBack(props: { readonly state: string }) {
+  const back = useResource((client) => client.modelSignInBack(props.state), props.state)
+  if (back.state === 'loading')
+    return (
+      <Standalone>
+        <WicaMark height={56} />
+        <Skeleton lines={3} label="Reading how the sign-in ended" />
+      </Standalone>
+    )
+  if (back.state === 'failed' && back.failure._tag !== 'UnknownSignIn')
+    return (
+      <Standalone>
+        <WicaMark height={56} />
+        <Blocking
+          title="Wica does not answer"
+          action={<Button variant="primary" onClick={() => void back.reload()} label="Try again" />}
+        >
+          {describe(back.failure)}
+        </Blocking>
+      </Standalone>
+    )
+  const words = signInBackWords(back.state === 'ready' ? back.value : null)
+  return (
+    <Standalone>
+      <WicaMark height={56} />
+      {words.failed ? (
+        <Blocking title={words.title}>{`${words.said} ${words.next}`}</Blocking>
+      ) : (
+        <>
+          <Heading>{words.title}</Heading>
+          <P>{words.said}</P>
+          <P>{words.next}</P>
+        </>
+      )}
+    </Standalone>
+  )
+}

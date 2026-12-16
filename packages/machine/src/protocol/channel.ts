@@ -2,53 +2,60 @@
 // handshake, which binds Wica's challenge and the key exchange to the machine's key; both sides
 // then derive one AES-GCM key per direction from the exchanged secret and that transcript.
 
-import { fromBase64Url, fromUtf8, toBase64Url, utf8 } from './bytes.ts'
+import { toBase64Url, utf8 } from './bytes.ts'
 import type { MachineDescription } from './frames.ts'
 
 type Bytes = Uint8Array<ArrayBuffer>
 
-/** The bytes a machine signs to answer a challenge. */
+const text = (bytes: Uint8Array | null) => (bytes === null ? null : toBase64Url(bytes))
+
+/**
+ * The bytes a machine signs to answer a challenge. They hold the protocol version Wica chose, so
+ * that nobody between the two can make them agree on an older one (ADR 0046).
+ */
 export function connectTranscript(parts: {
-  readonly nonce: string
+  readonly version: number
+  readonly nonce: Uint8Array
   readonly suite: string
-  readonly offer: string | null
+  readonly offer: Uint8Array | null
   readonly machineId: string
   readonly bootId: string
   readonly description: MachineDescription
-  readonly answer: string | null
+  readonly answer: Uint8Array | null
 }): Bytes {
   return utf8(
-    `wica-machine-connect-v1\n${JSON.stringify([
-      parts.nonce,
+    `wica-machine-connect-v2\n${JSON.stringify([
+      parts.version,
+      text(parts.nonce),
       parts.suite,
-      parts.offer,
+      text(parts.offer),
       parts.machineId,
       parts.bootId,
       parts.description,
-      parts.answer,
+      text(parts.answer),
     ])}`,
   )
 }
 
 /** The bytes a machine signs with its current key to move to a new one. */
-export const rotationMessage = (machineId: string, suite: string, publicKey: string): Bytes =>
-  utf8(`wica-machine-rotate-v1\n${JSON.stringify([machineId, suite, publicKey])}`)
+export const rotationMessage = (machineId: string, suite: string, publicKey: Uint8Array): Bytes =>
+  utf8(`wica-machine-rotate-v1\n${JSON.stringify([machineId, suite, toBase64Url(publicKey)])}`)
 
 /** The bytes a machine signs with its new key when it asks to pair, to prove it holds the key. */
 export const pairingMessage = (suite: string, publicKey: string, name: string): Bytes =>
   utf8(`wica-machine-pair-v1\n${JSON.stringify([suite, publicKey, name])}`)
 
-/** Turns frames into the text sent on the socket and back. Frames must pass in order. */
+/** Turns frames' bytes into the bytes sent on the socket and back. Frames must pass in order. */
 export interface Channel {
-  seal(text: string): Promise<string>
-  /** `null` when the text was not sealed by the other side in this order. */
-  open(text: string): Promise<string | null>
+  seal(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>>
+  /** `null` when the bytes were not sealed by the other side in this order. */
+  open(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null>
 }
 
 /** The channel when no key was exchanged: the WebSocket's TLS alone protects it. */
 export const plainChannel: Channel = {
-  seal: async (text) => text,
-  open: async (text) => text,
+  seal: async (bytes) => bytes,
+  open: async (bytes) => bytes,
 }
 
 const nonce = (counter: number) => {
@@ -87,19 +94,16 @@ export async function sealedChannel(
   let sent = 0
   let received = 0
   return {
-    async seal(text) {
+    async seal(bytes) {
       const iv = nonce(sent++)
-      const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, sending, utf8(text))
-      return toBase64Url(new Uint8Array(data))
+      return new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, sending, bytes))
     },
-    async open(text) {
-      const data = fromBase64Url(text)
-      if (data === null) return null
+    async open(bytes) {
       try {
         const iv = nonce(received)
-        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, receiving, data)
+        const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, receiving, bytes)
         received++
-        return fromUtf8(new Uint8Array(plain))
+        return new Uint8Array(plain)
       } catch {
         return null
       }

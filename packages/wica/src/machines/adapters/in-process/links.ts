@@ -104,6 +104,11 @@ export function inProcessLinks(): InProcessLinks {
         return fail({ _tag: 'ConnectionLost', cause })
       }
     },
+    async forward(machineId, request, signal) {
+      const connection = connections.get(machineId)
+      if (!connection) return fail({ _tag: 'MachineOffline' })
+      return connection.forward(request, signal)
+    },
     async pushLocalServers(machineId, servers) {
       connections.get(machineId)?.pushLocalServers(servers)
       return ok(undefined)

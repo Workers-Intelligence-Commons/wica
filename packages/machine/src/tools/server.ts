@@ -9,6 +9,7 @@ import { allowedPath, editTextFile, listFolder, readTextFile, writeTextFile } fr
 import type { LocalServers } from './local-servers.ts'
 import {
   args,
+  authorize,
   confirmed,
   describeFailure,
   type Guard,
@@ -42,8 +43,9 @@ const asResult = (outcome: ToolOutcome): CallResult =>
 
 const json = (value: unknown): ToolOutcome => ok(JSON.stringify(value, null, 2))
 
-async function workingFolder(guard: Guard, cwd: string | undefined) {
-  return allowedPath(guard, cwd ?? '.', 'read')
+function workingFolder(guard: Guard, cwd: string | undefined, command: string) {
+  // The command's own confirmation covers its working folder.
+  return allowedPath(guard, cwd ?? '.', 'read', (real) => `run "${command}" in ${real}`, false)
 }
 
 const MAX_WAIT_MS = 30_000
@@ -84,11 +86,16 @@ export async function callMachineTool(
         )
       case 'run_command': {
         const command = a.string('command')
-        const allowed = checkCommand(guard.policy, command)
-        if (!allowed.ok) return asResult(allowed)
-        const cwd = await workingFolder(guard, a.optionalString('cwd'))
+        const decision = checkCommand(guard.policy, command)
+        if (decision.kind === 'deny') return asResult(fail(decision.refusal))
+        const cwd = await workingFolder(guard, a.optionalString('cwd'), command)
         if (!cwd.ok) return asResult(cwd)
-        const asked = await confirmed(guard, 'command', `run "${command}" in ${cwd.value}`)
+        const asked = await authorize(
+          guard,
+          decision,
+          'command',
+          `run "${command}" in ${cwd.value}`,
+        )
         if (!asked.ok) return asResult(asked)
         return asResult(
           await runCommand(command, cwd.value, {
@@ -100,11 +107,16 @@ export async function callMachineTool(
       }
       case 'start_process': {
         const command = a.string('command')
-        const allowed = checkCommand(guard.policy, command)
-        if (!allowed.ok) return asResult(allowed)
-        const cwd = await workingFolder(guard, a.optionalString('cwd'))
+        const decision = checkCommand(guard.policy, command)
+        if (decision.kind === 'deny') return asResult(fail(decision.refusal))
+        const cwd = await workingFolder(guard, a.optionalString('cwd'), command)
         if (!cwd.ok) return asResult(cwd)
-        const asked = await confirmed(guard, 'process', `start "${command}" in ${cwd.value}`)
+        const asked = await authorize(
+          guard,
+          decision,
+          'process',
+          `start "${command}" in ${cwd.value}`,
+        )
         if (!asked.ok) return asResult(asked)
         return asResult(json(processes.start(command, cwd.value)))
       }
@@ -129,7 +141,7 @@ export async function callMachineTool(
         return asResult(
           json({
             tools: [...added.tools, ...local.tools],
-            refused: localServers.status().refused,
+            refused: [...localServers.status().refused, ...local.refused],
             unavailable: [...added.unavailable, ...local.unavailable],
           }),
         )

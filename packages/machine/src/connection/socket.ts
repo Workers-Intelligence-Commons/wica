@@ -2,16 +2,24 @@ import type { FrameSocket } from '../protocol/wire.ts'
 
 export type SocketEvents = {
   readonly open: () => void
-  readonly text: (text: string) => void
+  readonly bytes: (bytes: Uint8Array<ArrayBuffer>) => void
   readonly close: (code: number, reason: string) => void
 }
 
-/** Opens a socket to `url`. The events arrive until `close`, which arrives once. */
-export type OpenSocket = (url: string, events: SocketEvents) => FrameSocket
+/**
+ * Opens a socket to `url`, offering `protocols` as its WebSocket subprotocols. The events arrive
+ * until `close`, which arrives once.
+ */
+export type OpenSocket = (
+  url: string,
+  protocols: readonly string[],
+  events: SocketEvents,
+) => FrameSocket
 
 /** A socket over the runtime's standard WebSocket, which Bun, Node and browsers offer. */
-export const openWebSocket: OpenSocket = (url, events) => {
-  const socket = new WebSocket(url)
+export const openWebSocket: OpenSocket = (url, protocols, events) => {
+  const socket = new WebSocket(url, [...protocols])
+  socket.binaryType = 'arraybuffer'
   let closed = false
   const close = (code: number, reason: string) => {
     if (closed) return
@@ -20,12 +28,13 @@ export const openWebSocket: OpenSocket = (url, events) => {
   }
   socket.addEventListener('open', () => events.open())
   socket.addEventListener('message', (event) => {
-    if (typeof event.data === 'string') events.text(event.data)
+    // Every frame is binary (ADR 0046): a text message is none, and the wire refuses it.
+    events.bytes(event.data instanceof ArrayBuffer ? new Uint8Array(event.data) : new Uint8Array(0))
   })
   socket.addEventListener('close', (event) => close(event.code, event.reason))
   socket.addEventListener('error', () => close(1006, 'connection failed'))
   return {
-    send: (text) => socket.send(text),
+    send: (bytes) => socket.send(bytes),
     close: (code, reason) => {
       try {
         socket.close(code, reason)

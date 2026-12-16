@@ -1,20 +1,30 @@
 // settings.json: the local policy the person writes. It holds no secret, so it can live in a
-// dotfiles repository. The machine only reads it.
+// dotfiles repository. The machine reads it, and adds to it only the rules its person asks for by
+// answering "always" (ADR 0048); Wica never reads nor writes it.
 
-import { readFile, realpath } from 'node:fs/promises'
-import { isAbsolute, join, resolve } from 'node:path'
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   CONFIRMABLE,
   type ConfirmableAction,
   closedPolicy,
+  type Destination,
   type Folder,
+  parseDestination,
   type Policy,
+  type SettingsAddition,
 } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
+import { addToList } from './json-edit.ts'
 
 export type SettingsFailure =
   | { readonly _tag: 'SettingsUnreadable'; readonly path: string; readonly cause: unknown }
   | { readonly _tag: 'SettingsInvalid'; readonly path: string; readonly problems: string[] }
+
+/** Why a rule could not be added: the file changed into something the machine cannot add to. */
+export type SettingsWriteFailure =
+  | SettingsFailure
+  | { readonly _tag: 'SettingsUnwritable'; readonly path: string; readonly cause: unknown }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -93,12 +103,124 @@ export async function readSettings(
     }
   }
   const localServers = strings(raw.localServers, 'localServers', problems)
+  const deniedLocalServers = strings(raw.deniedLocalServers, 'deniedLocalServers', problems)
 
-  if (problems.length > 0) return fail({ _tag: 'SettingsInvalid', path, problems })
-  return ok({
+  const deniedFolders: string[] = []
+  for (const [i, written] of strings(raw.deniedFolders, 'deniedFolders', problems).entries()) {
+    const real = await realFolder(written, home)
+    if (real === null) problems.push(`deniedFolders[${i}] must be absolute or start with ~/`)
+    else deniedFolders.push(real)
+  }
+
+  const rawDestinations = raw.destinations ?? {}
+  if (!isObject(rawDestinations))
+    problems.push('destinations must be { "allow": [...], "deny": [...] }')
+  const destinations = (list: 'allow' | 'deny'): Destination[] => {
+    if (!isObject(rawDestinations)) return []
+    const field = `destinations.${list}`
+    return strings(rawDestinations[list], field, problems).flatMap((written, i) => {
+      const parsed = parseDestination(written)
+      if (parsed === null)
+        problems.push(
+          `${field}[${i}] must be [http:// or https://]host[:port], such as http://100.80.0.1:8080`,
+        )
+      return parsed === null ? [] : [parsed]
+    })
+  }
+
+  const policy: Policy = {
     folders,
+    deniedFolders,
     commands: { allow, deny },
     confirm: confirm as ConfirmableAction[],
     localServers,
-  })
+    deniedLocalServers,
+    destinations: { allow: destinations('allow'), deny: destinations('deny') },
+  }
+  if (problems.length > 0) return fail({ _tag: 'SettingsInvalid', path, problems })
+  return ok(policy)
+}
+
+/** `path` as a rule writes it: under the home folder, with `~`. */
+export function writtenPath(path: string, home: string): string {
+  const rel = relative(home, path)
+  if (rel === '') return '~'
+  return isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) ? path : `~/${rel}`
+}
+
+/**
+ * The machine's settings while it runs: the policy every request is checked against, and the
+ * rules its person's answers add. Each addition rewrites settings.json with only the added values
+ * changed, then reads the file again, so the policy holds what the person wrote meanwhile too.
+ */
+export class LiveSettings {
+  readonly #path: string
+  readonly #home: string
+  #policy: Policy
+  #writing: Promise<unknown> = Promise.resolve()
+
+  constructor(path: string, home: string, policy: Policy) {
+    this.#path = path
+    this.#home = home
+    this.#policy = policy
+  }
+
+  get policy(): Policy {
+    return this.#policy
+  }
+
+  get path(): string {
+    return this.#path
+  }
+
+  /** The folder `~` means in the settings. */
+  get home(): string {
+    return this.#home
+  }
+
+  /** Adds `additions` to settings.json, one write at a time. */
+  add(additions: readonly SettingsAddition[]): Promise<Result<void, SettingsWriteFailure>> {
+    const done = this.#writing.then(() => this.#add(additions))
+    this.#writing = done.catch(() => undefined)
+    return done
+  }
+
+  async #add(additions: readonly SettingsAddition[]): Promise<Result<void, SettingsWriteFailure>> {
+    const path = this.#path
+    let text: string | null
+    try {
+      text = await readFile(path, 'utf8')
+    } catch (cause) {
+      if ((cause as { code?: string }).code !== 'ENOENT')
+        return fail({ _tag: 'SettingsUnreadable', path, cause })
+      text = null
+    }
+    let next = text
+    try {
+      for (const { list, value } of additions) next = addToList(next, list, value)
+    } catch {
+      return fail({
+        _tag: 'SettingsInvalid',
+        path,
+        problems: ['the file is not a JSON object whose lists the machine can add to'],
+      })
+    }
+    if (next !== text) {
+      // A new file next to it, then renamed over it: a reader never sees half of it.
+      const temporary = `${path}.${crypto.randomUUID()}.tmp`
+      try {
+        const mode = text === null ? 0o644 : (await stat(path)).mode & 0o777
+        await mkdir(dirname(path), { recursive: true })
+        await writeFile(temporary, next ?? '', { mode })
+        await rename(temporary, path)
+      } catch (cause) {
+        await rm(temporary, { force: true }).catch(() => undefined)
+        return fail({ _tag: 'SettingsUnwritable', path, cause })
+      }
+    }
+    const read = await readSettings(path, this.#home)
+    if (!read.ok) return read
+    this.#policy = read.value
+    return ok(undefined)
+  }
 }
