@@ -14,7 +14,39 @@ import {
   type Secrets,
   type UseFailure,
 } from '../secrets/port.ts'
-import type { CatalogEntry, RegisteredOAuth } from './catalog.ts'
+import {
+  type CatalogEntry,
+  catalogEntry,
+  type RegisteredOAuth,
+  signsInRegistered,
+} from './catalog.ts'
+import {
+  type Connector,
+  type ConnectorAccount,
+  type ConnectorClient,
+  credentialRef,
+} from './port.ts'
+
+/**
+ * The secrets the requests of `connector` carry for `accounts` (ADR 0051): the credential of each,
+ * and the client an administrator registered with the Connector's service, which signs the
+ * accounts in and refreshes their tokens. None when `accounts` is empty.
+ */
+export function carriedSecrets(
+  connector: Pick<Connector, 'placement' | 'catalogId'>,
+  accounts: readonly Pick<ConnectorAccount, 'id'>[],
+): readonly SecretRef[] {
+  if (accounts.length === 0) return []
+  const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
+  return [
+    ...accounts.map((account) => credentialRef(connector, account)),
+    ...(signsInRegistered(entry) ? [registeredClientRef(entry.id)] : []),
+  ]
+}
+
+/** The accounts of `connector` that hold a credential, which its requests then carry. */
+export const credentialed = (connector: Pick<Connector, 'accounts'>): readonly ConnectorAccount[] =>
+  connector.accounts.filter((account) => account.auth !== 'none')
 
 /** Where the client of the catalog entry `serviceId` is kept: a secret of the instance. */
 export const registeredClientRef = (serviceId: string): SecretRef => ({
@@ -137,6 +169,50 @@ export async function exchangeCode(
 }
 
 /**
+ * The refresh token grant of RFC 6749, section 6, at `tokenUrl` through `send`. The endpoint
+ * refuses a lost refresh token with 400 or 401, or, as GitHub does, with 200 and an `error`.
+ */
+async function refreshAt(
+  send: typeof fetch,
+  tokenUrl: string,
+  client: { readonly clientId: string; readonly clientSecret?: string },
+  current: OAuthMaterial,
+  now: Date,
+): Promise<OAuthMaterial> {
+  if (current.refreshToken === null) throw new RefreshRefused('the secret has no refresh token')
+  const form = new URLSearchParams({
+    grant_type: 'refresh_token',
+    refresh_token: current.refreshToken,
+    client_id: client.clientId,
+  })
+  if (client.clientSecret !== undefined) form.set('client_secret', client.clientSecret)
+  const response = await send(tokenUrl, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+    body: form,
+  })
+  const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
+  const tokens = response.ok ? tokensOf(answer, now, current.refreshToken) : null
+  if (tokens === null) {
+    const message = `the token endpoint answered ${response.status}`
+    if (response.status === 400 || response.status === 401 || typeof answer.error === 'string')
+      throw new RefreshRefused(message)
+    throw new Error(message)
+  }
+  return tokens
+}
+
+/**
+ * Refreshes the tokens of an account through the public client Wica registered with the
+ * server's authorization server, sending the refresh where the Connector's requests go, which is
+ * through its machine when it has one (ADR 0047).
+ */
+export const clientRefresh =
+  (client: ConnectorClient, send: typeof fetch, now: () => Date): Refresh =>
+  (current) =>
+    refreshAt(send, client.tokenUrl, client, current, now())
+
+/**
  * Refreshes the tokens of an account of `entry` through the client registered now: a client an
  * administrator removed or replaced signs the account out, as a refused refresh token does.
  */
@@ -151,25 +227,6 @@ export function registeredRefresh(
     const client = await registeredClient(secrets, entry.id)
     if (!client.ok) throw new Error(`the client of ${entry.name} could not be read`)
     if (client.value === null) throw new RefreshRefused(`${entry.name} has no client any more`)
-    const response = await send(entry.registered.tokenUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        refresh_token: current.refreshToken,
-        client_id: client.value.clientId,
-        client_secret: client.value.clientSecret,
-      }),
-    })
-    const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>
-    const tokens = response.ok ? tokensOf(answer, now(), current.refreshToken) : null
-    if (tokens === null) {
-      const message = `the token endpoint answered ${response.status}`
-      // GitHub refuses with 200 and an `error`.
-      if (response.status === 400 || response.status === 401 || typeof answer.error === 'string')
-        throw new RefreshRefused(message)
-      throw new Error(message)
-    }
-    return tokens
+    return refreshAt(send, entry.registered.tokenUrl, client.value, current, now())
   }
 }

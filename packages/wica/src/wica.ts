@@ -31,7 +31,7 @@ import { type Authorization, guestIdOf, isGuest, placed, type RuleStore } from '
 import type { QuotaStore } from './quotas/port.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
-import type { ConnectorStore } from './connectors/port.ts'
+import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
 import type { SkillStore } from './skills/port.ts'
 import { skillRoutes } from './skills/routes.ts'
 import type { GuestsApart } from './account/port.ts'
@@ -78,6 +78,8 @@ export type ConnectorsOptions = {
   readonly allow?: (url: URL) => boolean
   /** Reaches the servers and their authorization servers; the global `fetch` when absent. */
   readonly fetch?: typeof fetch
+  /** Reaches the servers of the Connectors behind a machine (ADR 0047); absent, none is. */
+  readonly machines?: ConnectorMachines
 }
 
 /**
@@ -288,6 +290,7 @@ export function createWica({
         reservedNames: [MACHINES_SERVER],
         settingsPage: pages.connectors,
         ...(connectors?.allow ? { allow: connectors.allow } : {}),
+        ...(connectors?.machines ? { machines: connectors.machines } : {}),
         ...(secrets
           ? {
               secrets,
@@ -296,6 +299,7 @@ export function createWica({
                 secrets,
                 now,
                 ...(connectors?.fetch ? { fetch: connectors.fetch } : {}),
+                ...(connectors?.machines ? { machines: connectors.machines } : {}),
               }),
             }
           : {}),

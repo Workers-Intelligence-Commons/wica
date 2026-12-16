@@ -118,6 +118,7 @@ test("the account's answers, its gifts to the commons, and everything it holds i
     name: 'bobs-notes',
     url: 'https://notes.example/mcp',
     catalogId: null,
+    machineId: null,
     placement: {
       owner: { kind: 'person', personId: 'bob' },
       visibility: { level: 'organization', organizationId: 'acme' },

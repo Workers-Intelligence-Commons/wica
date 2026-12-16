@@ -2,7 +2,12 @@
 
 import { expect, test } from 'bun:test'
 import { PassThrough } from 'node:stream'
-import { type Terminal, terminalConfirm, terminalQuestions } from '../src/confirm.ts'
+import {
+  controllingTerminal,
+  type Terminal,
+  terminalConfirm,
+  terminalQuestions,
+} from '../src/confirm.ts'
 
 /** A terminal where the person types `typed`, and what the question wrote on it. */
 function scriptedTerminal(typed: string) {
@@ -84,4 +89,17 @@ test('questions and confirmations wait for one another', async () => {
   expect(
     await Promise.all([ask(question), confirm({ action: 'write', summary: 'edit a' })]),
   ).toEqual(['always', true])
+})
+
+test('a process with no terminal it can open has none to ask on, and nothing fails later', async () => {
+  const errors: unknown[] = []
+  const note = (e: unknown) => errors.push(e)
+  process.on('uncaughtException', note)
+  try {
+    expect(controllingTerminal('/nonexistent/tty')).toBeNull()
+    await Bun.sleep(50)
+  } finally {
+    process.off('uncaughtException', note)
+  }
+  expect(errors).toEqual([])
 })

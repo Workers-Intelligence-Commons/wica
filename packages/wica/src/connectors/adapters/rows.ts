@@ -26,6 +26,7 @@ export type ConnectorRow = {
   name: string
   url: string
   catalogId: string | null
+  machineId: string | null
   ownerKey: string
   visibilityKey: string
   createdBy: string
@@ -71,6 +72,7 @@ export const toConnector = (row: ConnectorRow, accounts: readonly AccountRow[]):
   name: row.name,
   url: row.url,
   catalogId: row.catalogId,
+  machineId: row.machineId,
   placement: { owner: ownerOfKey(row.ownerKey), visibility: visibilityOfKey(row.visibilityKey) },
   accounts: accounts
     .filter((account) => account.connectorId === row.id)
@@ -91,6 +93,7 @@ export const connectorRow = (connector: Connector): ConnectorRow => ({
   name: connector.name,
   url: connector.url,
   catalogId: connector.catalogId,
+  machineId: connector.machineId,
   ...placementColumns(connector.placement),
   createdBy: connector.createdBy,
   createdAt: connector.createdAt,
@@ -115,6 +118,7 @@ export function patchColumns(patch: ConnectorPatch, at: Date): Partial<Connector
   return {
     ...(patch.name === undefined ? {} : { name: patch.name }),
     ...(patch.url === undefined ? {} : { url: patch.url }),
+    ...(patch.machineId === undefined ? {} : { machineId: patch.machineId }),
     ...(patch.visibility === undefined ? {} : { visibilityKey: visibilityKey(patch.visibility) }),
     updatedAt: at,
   }

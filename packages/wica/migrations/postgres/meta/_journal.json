@@ -211,6 +211,13 @@
       "when": 1797450537404,
       "tag": "0029_sign_in_ends",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797455709807,
+      "tag": "0030_connectors_through_machines",
+      "breakpoints": true
     }
   ]
 }

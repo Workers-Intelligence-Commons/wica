@@ -11,7 +11,8 @@ import type { ConnectorStore } from '../src/connectors/port.ts'
 
 // ADR 0024 gave each Connector accounts. A database written before holds Connectors with their
 // credential on the Connector itself, and a sign-in may be in progress: the migration turns each
-// Connector into one account of itself, and the store reads them as the port promises.
+// Connector into one account of itself, and the store reads them, once every later migration ran
+// too, as the port promises.
 
 const folder = (dialect: string) =>
   fileURLToPath(new URL(`../migrations/${dialect}`, import.meta.url))
@@ -51,6 +52,7 @@ async function expectMigrated(store: ConnectorStore) {
       name: 'notion',
       url: 'https://mcp.notion.com/mcp',
       catalogId: null,
+      machineId: null,
       placement: { owner: { kind: 'person', personId: 'ada' }, visibility: { level: 'private' } },
       accounts: [
         {
@@ -87,7 +89,7 @@ describe('the migration that gives Connectors accounts', () => {
     for (const statement of [
       ...statements('postgres', 0, 16),
       ...before(`'${at.toISOString()}'`),
-      ...statements('postgres', 17, 17),
+      ...statements('postgres', 17, Number.POSITIVE_INFINITY),
     ])
       await client.exec(statement)
     await expectMigrated(postgresConnectorStore(drizzlePglite(client)))
@@ -99,7 +101,7 @@ describe('the migration that gives Connectors accounts', () => {
     for (const statement of [
       ...statements('sqlite', 0, 16),
       ...before(String(at.getTime())),
-      ...statements('sqlite', 17, 17),
+      ...statements('sqlite', 17, Number.POSITIVE_INFINITY),
     ])
       client.run(statement)
     await expectMigrated(sqliteConnectorStore(drizzleSqlite(client)))

@@ -70,6 +70,13 @@ export function describe(failure: ClientFailure): string {
       return 'This pairing code expired or was used. Start the pairing again from the machine.'
     case 'SignInFailed':
       return "The service refused the sign-in. Try again, or check the account on the service's side."
+    case 'MachineUnreachable':
+      return failure.reason ?? 'The machine this goes through could not reach the service.'
+    case 'SecretWithheld':
+      return (
+        failure.reason ??
+        'Wica does not send this key or sign-in through this machine, because the person whose machine it is may not use it.'
+      )
     case 'UnknownProvider':
       return 'This provider does not exist, or cannot be connected this way.'
     case 'KeyRefused':

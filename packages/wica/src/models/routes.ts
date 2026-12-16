@@ -109,6 +109,8 @@ const refusal = (c: Context, failure: ModelAccessFailure) => {
       return refuse(c, 'UnknownServer')
     case 'InvalidServer':
       return refuse(c, 'InvalidRequest', failure.reason)
+    case 'SecretWithheld':
+      return refuse(c, 'SecretWithheld', failure.reason)
     case 'NoSecrets':
       return refuse(c, 'NotOffered', 'This server keeps no secrets.')
     case 'StorageUnavailable':

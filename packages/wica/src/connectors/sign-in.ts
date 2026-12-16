@@ -3,7 +3,9 @@
 // sign in with PKCE, and exchanges the code that comes back for tokens, which the secrets module
 // keeps (ADR 0013). The MCP SDK's `auth` does the protocol; this file keeps what it needs between
 // the two halves, and decides where each result goes. A service that accepts only a client
-// registered with it signs in through the client an administrator gave (`registered.ts`).
+// registered with it signs in through the client an administrator gave (`registered.ts`). Every
+// request of a sign-in to a Connector reached through a machine goes through that machine, for
+// the person who signs in, as the authorization lets them use it (ADR 0047).
 
 import {
   auth,
@@ -12,20 +14,29 @@ import {
   type StoredOAuthClientInformation,
   type StoredOAuthTokens,
 } from '@modelcontextprotocol/client'
+import type { Principal } from '../authz/port.ts'
+import { secretWithheldReason } from '../machines/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { MasterKeyUnavailable, OAuthMaterial, Secrets } from '../secrets/port.ts'
 import { catalogEntry, signsInRegistered } from './catalog.ts'
 import {
   type Connector,
   type ConnectorAccount,
+  type ConnectorMachines,
   type ConnectorStore,
   credentialRef,
+  machineFailureOf,
   type LabelTaken,
   type StorageUnavailable,
   type UnknownAccount,
   type UnknownConnector,
 } from './port.ts'
-import { authorizationRequest, exchangeCode, registeredClient } from './registered.ts'
+import {
+  authorizationRequest,
+  carriedSecrets,
+  exchangeCode,
+  registeredClient,
+} from './registered.ts'
 
 /** How long a person has to come back from the authorization server. */
 export const SIGN_IN_TTL_MS = 10 * 60 * 1000
@@ -44,13 +55,28 @@ export type Forbidden = { readonly _tag: 'Forbidden' }
 
 /** The service needs a registered client, and no administrator gave one. */
 export type ClientMissing = { readonly _tag: 'ClientMissing' }
+/**
+ * The machine the Connector is reached through did not carry a request: offline, refused to the
+ * person, or unable to reach the server. `message` says which, in words for the person.
+ */
+export type MachineUnreachable = { readonly _tag: 'MachineUnreachable'; readonly message: string }
+
+/**
+ * The Connector goes through a machine whose person may not use the account's credential, so
+ * Wica signs nothing in through it (ADR 0051). `message` says so, in words for the person.
+ */
+export type Withheld = { readonly _tag: 'SecretWithheld'; readonly message: string }
 
 export type StartFailure =
+  | Withheld
   | StorageUnavailable
   | AuthorizationFailed
   | ConfidentialClient
   | ClientMissing
+  | MachineUnreachable
 export type FinishFailure =
+  | Withheld
+  | MachineUnreachable
   | StorageUnavailable
   | MasterKeyUnavailable
   | AuthorizationFailed
@@ -67,6 +93,8 @@ export type SignInDeps = {
   readonly now: () => Date
   /** Reaches the servers; the global `fetch` when absent. */
   readonly fetch?: typeof fetch
+  /** Reaches the servers of the Connectors behind a machine; absent, no sign-in reaches them. */
+  readonly machines?: ConnectorMachines
   /** A new random state; a random UUID when absent. */
   readonly newState?: () => string
   /** The name Wica registers under. */
@@ -156,17 +184,17 @@ type RegisteredDiscovery = { readonly registered: string }
 
 export type ConnectorSignIn = {
   /**
-   * Starts the sign-in of `personId` with `account` of `connector`, and returns the address of the
-   * authorization server where the person signs in. On failure nothing is kept.
+   * Starts the sign-in of `principal`'s person with `account` of `connector`, and returns the
+   * address of the authorization server where the person signs in. On failure nothing is kept.
    */
   start(
     connector: Connector,
     account: ConnectorAccount,
-    personId: string,
+    principal: Principal,
     redirectUrl: string,
   ): Promise<Result<{ readonly url: string }, StartFailure>>
   /**
-   * Finishes the sign-in `state` of `personId` with the code the authorization server sent back:
+   * Finishes the sign-in `state` of `principal`'s person with the code the authorization server sent back:
    * the tokens go to the secrets, under the Connector's owner, and the account is ready. The
    * sign-in is used up whatever happens; a failure leaves the account as it was. `mayManage`
    * says whether the person may still manage the Connector, or `null` when the rights could not
@@ -174,19 +202,68 @@ export type ConnectorSignIn = {
    */
   finish(
     state: string,
-    personId: string,
+    principal: Principal,
     code: string,
     iss: string | null,
     mayManage: (connector: Connector) => Promise<boolean | null>,
   ): Promise<Result<ConnectorAccount, FinishFailure>>
 }
 
+/** A failure of the protocol, or of the machine the request went through. */
+function failed(cause: unknown): AuthorizationFailed | MachineUnreachable | Withheld {
+  const machine = machineFailureOf(cause)
+  if (!machine) return { _tag: 'AuthorizationFailed', cause }
+  return machine.failure._tag === 'SecretWithheld'
+    ? { _tag: 'SecretWithheld', message: machine.message }
+    : { _tag: 'MachineUnreachable', message: machine.message }
+}
+
+/** A Connector kept with a machine, on a Wica that reaches none. */
+const noMachine: MachineUnreachable = {
+  _tag: 'MachineUnreachable',
+  message: 'This Wica reaches no machine.',
+}
+
 export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
   const fetchFn = deps.fetch ?? globalThis.fetch
   const newState = deps.newState ?? (() => crypto.randomUUID())
   const clientName = deps.clientName ?? 'Wica'
+  /**
+   * How the requests of the sign-in of `account` travel: directly, or through the Connector's
+   * machine, which carries the account's new credential only while its person may use it
+   * (ADR 0051).
+   */
+  const sendFor = (
+    connector: Connector,
+    account: ConnectorAccount,
+    principal: Principal,
+  ): typeof fetch | null => {
+    if (connector.machineId === null) return fetchFn
+    return deps.machines
+      ? deps.machines.fetch(principal, connector.machineId, carriedSecrets(connector, [account]))
+      : null
+  }
   return {
-    async start(connector, account, personId, redirectUrl) {
+    async start(connector, account, principal, redirectUrl) {
+      const personId = principal.personId
+      const send = sendFor(connector, account, principal)
+      if (send === null) return fail(noMachine)
+      // A sign-in gives the account a credential, so the machine is checked before it starts, even
+      // where no request goes through the machine before the code comes back (ADR 0051).
+      if (connector.machineId !== null && deps.machines) {
+        const checked = await deps.machines.idOf(
+          principal,
+          connector.machineId,
+          carriedSecrets(connector, [account]),
+        )
+        if (!checked.ok)
+          return checked.failure._tag === 'SecretWithheld'
+            ? fail({
+                _tag: 'SecretWithheld',
+                message: secretWithheldReason(checked.failure.machine),
+              })
+            : fail(checked.failure)
+      }
       const state = newState()
       const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
       if (signsInRegistered(entry)) {
@@ -219,10 +296,10 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       try {
         await auth(provider(held, redirectUrl, clientName, state), {
           serverUrl: connector.url,
-          fetchFn,
+          fetchFn: send,
         })
       } catch (cause) {
-        return fail({ _tag: 'AuthorizationFailed', cause })
+        return fail(failed(cause))
       }
       if (held.client?.client_secret !== undefined) return fail({ _tag: 'ConfidentialClient' })
       if (!held.target || !held.client || held.verifier === undefined || !held.discovery)
@@ -248,7 +325,8 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       return ok({ url: held.target.href })
     },
 
-    async finish(state, personId, code, iss, mayManage) {
+    async finish(state, principal, code, iss, mayManage) {
+      const personId = principal.personId
       const taken = await deps.store.takeSignIn(state, deps.now())
       if (!taken.ok) return taken
       const signIn = taken.value
@@ -270,6 +348,8 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
           cause: new Error('the rights could not be read'),
         })
       if (!allowed) return fail({ _tag: 'Forbidden' })
+      const send = sendFor(connector, account, principal)
+      if (send === null) return fail(noMachine)
       const kept = JSON.parse(signIn.discovery) as OAuthDiscoveryState | RegisteredDiscovery
       if ('registered' in kept) {
         const entry = catalogEntry(kept.registered)
@@ -280,13 +360,13 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
         if (client.value === null || client.value.clientId !== signIn.clientId)
           return fail({ _tag: 'UnknownSignIn' })
         const tokens = await exchangeCode(
-          fetchFn,
+          send,
           entry.registered,
           client.value,
           { code, verifier: signIn.verifier, redirectUrl: signIn.redirectUrl },
           deps.now(),
         )
-        if (!tokens.ok) return tokens
+        if (!tokens.ok) return fail(failed(tokens.failure.cause))
         const written = await deps.secrets.write(credentialRef(connector, account), tokens.value)
         if (!written.ok) return written
         return deps.store.updateAccount(
@@ -313,10 +393,10 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
           serverUrl: connector.url,
           authorizationCode: code,
           ...(iss === null ? {} : { iss }),
-          fetchFn,
+          fetchFn: send,
         })
       } catch (cause) {
-        return fail({ _tag: 'AuthorizationFailed', cause })
+        return fail(failed(cause))
       }
       const tokenUrl = tokenUrlOf(held.discovery)
       if (!held.tokens || tokenUrl === null)

@@ -2,7 +2,7 @@
 // actions their settings say to confirm, and decide on the requests their settings neither allow
 // nor deny (ADR 0048), by a question on the terminal that started the command.
 
-import { createReadStream, createWriteStream } from 'node:fs'
+import { closeSync, createReadStream, createWriteStream, openSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 import type {
@@ -19,10 +19,17 @@ export type Terminal = { readonly input: Readable; readonly output: Writable; cl
  * The controlling terminal of the process, even when its standard input and output carry
  * something else, as with `wica acp`; `null` when it has none.
  */
-export function controllingTerminal(): Terminal | null {
+export function controllingTerminal(path = '/dev/tty'): Terminal | null {
   if (process.platform === 'win32') return null
-  const input = createReadStream('/dev/tty')
-  const output = createWriteStream('/dev/tty')
+  // A process started without a terminal cannot open it: checked here, so that no stream fails
+  // later with an error nobody listens to.
+  try {
+    closeSync(openSync(path, 'r+'))
+  } catch {
+    return null
+  }
+  const input = createReadStream(path)
+  const output = createWriteStream(path)
   return {
     input,
     output,

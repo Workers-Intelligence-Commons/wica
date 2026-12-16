@@ -412,3 +412,49 @@ export interface LinkHost {
   /** Forgets `connection` when it is still its machine's connection. */
   detach(connection: MachineConnection): void
 }
+
+/**
+ * Wica did not send the request, because it carries a secret that the person who controls the
+ * machine may not use (ADR 0051). `machine` is the machine's name.
+ */
+export type SecretWithheld = { readonly _tag: 'SecretWithheld'; readonly machine: string }
+
+/** Why a request through a machine got no response, as `MachineFetchError` carries it. */
+export type MachineFetchFailure = CallFailure | ForwardLinkFailure | SecretWithheld
+
+/**
+ * How a forwarded request fails, as fetch fails: a `TypeError`, which code written for fetch
+ * takes for a network error, with the failure's tag for code that tells them apart.
+ */
+export class MachineFetchError extends TypeError {
+  override name = 'MachineFetchError'
+  readonly failure: MachineFetchFailure
+  constructor(failure: MachineFetchFailure, machine: string) {
+    super(describe(failure, machine))
+    this.failure = failure
+  }
+}
+
+function describe(failure: MachineFetchFailure, machine: string): string {
+  switch (failure._tag) {
+    case 'Refused':
+    case 'Failed':
+      return `The machine ${machine} did not forward the request: ${failure.message}`
+    case 'ForwardingUnavailable':
+      return `${machine} is an endpoint, which forwards no request.`
+    case 'UnknownMachine':
+      return `No machine is named ${machine}.`
+    case 'MachineOffline':
+      return `The machine ${machine} is offline.`
+    case 'ConnectionLost':
+      return `The connection to ${machine} dropped during the request.`
+    case 'SecretWithheld':
+      return secretWithheldReason(machine)
+    default:
+      return `The request through ${machine} failed: ${failure._tag}.`
+  }
+}
+
+/** Why Wica sends no key or sign-in through `machine` (ADR 0051), in words for the person. */
+export const secretWithheldReason = (machine: string): string =>
+  `Wica does not send this key or sign-in through the machine ${machine}, because the person whose machine it is may not use it.`

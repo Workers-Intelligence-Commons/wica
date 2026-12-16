@@ -100,6 +100,12 @@ function service(elsewhere = '') {
   }
 }
 
+/**
+ * The requests here carry no secret, so the machine's person is never asked whether they may use
+ * one (ADR 0051): an authorization that refuses everything shows it.
+ */
+const noSecretCarried = { may: async () => ({ ok: true, value: false }) as const }
+
 /** Wica, and a machine paired with it whose settings allow `allowed` and deny `denied`. */
 async function setUp(allowed: string[], denied: string[] = []) {
   const wica = await startWica({ suites: webSuites })
@@ -109,7 +115,7 @@ async function setUp(allowed: string[], denied: string[] = []) {
   const run = await runMachine(machine, webSuites)
   cleanups.push(run.running.stop)
   const fetchThrough: Fetch = machineFetch(
-    { calls: wica.access.calls, links: wica.links },
+    { calls: wica.access.calls, links: wica.links, authorization: noSecretCarried },
     { owner: 'ada' },
     machineId,
   )
@@ -314,7 +320,11 @@ test('without a protocol version both speak, Wica refuses the machine and names 
 test('who may forward through a machine is decided as for its other actions', async () => {
   const target = service()
   const { wica, machineId } = await setUp([target.url])
-  const deps = { calls: wica.access.calls, links: wica.links }
+  const deps = {
+    calls: wica.access.calls,
+    links: wica.links,
+    authorization: noSecretCarried,
+  }
   // Another person does not see the machine, nor does a conversation the authorization refuses.
   const someoneElse = machineFetch(deps, { owner: 'bob' }, machineId)
   const refusedUse = machineFetch(
@@ -335,7 +345,7 @@ test('a request goes through the machine of the identifier it was given, never o
   const { wica } = await setUp([target.url])
   // What a model server keeps is an identifier: the person's own machine named so is another one.
   const byName = machineFetch(
-    { calls: wica.access.calls, links: wica.links },
+    { calls: wica.access.calls, links: wica.links, authorization: noSecretCarried },
     { owner: 'ada' },
     'laptop',
   )

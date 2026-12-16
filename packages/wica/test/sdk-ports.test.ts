@@ -231,6 +231,7 @@ runSuite(
       name: 'notes',
       url: MCP_URL,
       catalogId: null,
+      machineId: null,
       placement: {
         owner: { kind: 'person', personId: 'ada' },
         visibility: { level: 'private' },

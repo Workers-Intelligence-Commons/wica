@@ -40,6 +40,7 @@ import {
   placed,
   type Resource,
 } from '../authz/port.ts'
+import { type SecretWithheld, secretWithheldReason } from '../machines/port.ts'
 import { ownerOfKey, ownVisibility } from '../orgs/port.ts'
 import { challengeOf, randomToken } from '../pkce.ts'
 import { fail, ok, type Result } from '../result.ts'
@@ -95,20 +96,27 @@ export type ModelAccessOptions = {
   /** Sends the requests of the providers and of the servers reached directly; `fetch` when absent. */
   readonly fetch?: typeof fetch
   /**
-   * Sends a model server's requests through the machine of identifier `machineId`, never one
-   * named so, for `principal` (ADR 0047), which the authorization lets use that machine or not;
-   * absent, no server is reached through a machine.
+   * Sends a model server's requests, which carry the secrets of `carried`, through the machine of
+   * identifier `machineId`, never one named so, for `principal` (ADR 0047), which the
+   * authorization lets use that machine or not, and only while the machine's person may use those
+   * secrets (ADR 0051); absent, no server is reached through a machine.
    */
-  readonly machineFetch?: (principal: Principal, machineId: string) => typeof fetch
+  readonly machineFetch?: (
+    principal: Principal,
+    machineId: string,
+    carried?: readonly SecretRef[],
+  ) => typeof fetch
   /**
    * The identifier of the machine `principal` names by `machine`, its identifier or a name, when
    * the authorization lets `principal` use it (ADR 0040, 0047); `null` when it does not, or when
-   * `principal` reaches no such machine. Present whenever `machineFetch` is.
+   * `principal` reaches no such machine; `SecretWithheld` when the machine's person may not use a
+   * secret of `carried` (ADR 0051). Present whenever `machineFetch` is.
    */
   readonly machineOf?: (
     principal: Principal,
     machine: string,
-  ) => Promise<Result<string | null, StorageUnavailable>>
+    carried?: readonly SecretRef[],
+  ) => Promise<Result<string | null, StorageUnavailable | SecretWithheld>>
   /** How Wica names itself to the providers that ask a coding agent to, as OpenCode Go does. */
   readonly userAgent?: string
 }
@@ -350,6 +358,12 @@ function catalogReason(name: string, failure: CatalogFailure | { _tag: string })
     : `${name} could not be reached.`
 }
 
+/** Where the key of `server` is kept, under its owner. */
+const serverKeyRef = (server: Pick<ModelServer, 'id' | 'ownerKey'>): SecretRef => ({
+  owner: ownerOfKey(server.ownerKey),
+  name: modelSecretName(server.id),
+})
+
 const nothing = () => {}
 
 export function createModelAccess(options: ModelAccessOptions): ModelAccess {
@@ -400,14 +414,25 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   ): Promise<Result<boolean, StorageUnavailable>> {
     if (!options.machineOf) return ok(false)
     const found = await options.machineOf(principal, machineId)
+    if (!found.ok)
+      return found.failure._tag === 'StorageUnavailable' ? fail(found.failure) : ok(false)
     // Another machine `principal` names so, such as one of their own, is not this one.
-    return found.ok ? ok(found.value === machineId) : found
+    return ok(found.value === machineId)
   }
 
-  /** How the requests of a model server travel: directly, or through its machine. */
-  function serverFetch(server: ModelServer, principal: Principal): typeof fetch | null {
+  /**
+   * How the requests of a model server travel: directly, or through its machine, which carries
+   * the server's key, when it has one, only while its person may use it (ADR 0051).
+   */
+  function serverFetch(
+    server: ModelServer,
+    principal: Principal,
+    keyed: boolean,
+  ): typeof fetch | null {
     if (server.machineId === null) return send
-    return options.machineFetch ? options.machineFetch(principal, server.machineId) : null
+    return options.machineFetch
+      ? options.machineFetch(principal, server.machineId, keyed ? [serverKeyRef(server)] : [])
+      : null
   }
 
   /**
@@ -515,8 +540,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   /** The key of a server, when it has one; `null` when it asks for none. */
   async function serverKey(server: ModelServer): Promise<Result<string | null, ModelFailed>> {
     if (!secrets) return ok(null)
-    const owner = ownerOfKey(server.ownerKey)
-    const found = await secrets.material({ owner, name: modelSecretName(server.id) })
+    const found = await secrets.material(serverKeyRef(server))
     if (!found.ok)
       return found.failure._tag === 'SecretNotFound'
         ? ok(null)
@@ -550,10 +574,10 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (refused) return fail(refused)
       const key = await serverKey(server)
       if (!key.ok) return key
-      const fetchFn = serverFetch(server, asAgent(agent))
+      const secret = key.value
+      const fetchFn = serverFetch(server, asAgent(agent), secret !== null)
       if (fetchFn === null)
         return fail(new ModelFailed({ message: 'This Wica reaches no machine.', retryable: false }))
-      const secret = key.value
       const port = callPort(
         serverProvider(server, secret !== null),
         {
@@ -640,12 +664,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     const key = `server|${server.id}`
     const kept = listed.get(key)
     if (kept && kept.until > now().getTime()) return ok(kept.models)
-    const fetchFn = serverFetch(server, principal)
-    if (fetchFn === null)
-      return fail({ _tag: 'Unreachable', reason: 'This Wica reaches no machine.' })
     const secret = await serverKey(server)
     if (!secret.ok) return fail({ _tag: 'Unreachable', reason: secret.failure.message })
     const keyValue = secret.value
+    const fetchFn = serverFetch(server, principal, keyValue !== null)
+    if (fetchFn === null)
+      return fail({ _tag: 'Unreachable', reason: 'This Wica reaches no machine.' })
     const got = await runCatalog(
       listModels({
         provider: serverProvider(server, keyValue !== null),
@@ -1003,14 +1027,24 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const problem = serverAddressProblem(baseUrl)
       if (problem !== null) return fail({ _tag: 'InvalidServer', reason: problem })
       if (body.key !== undefined && !secrets) return fail({ _tag: 'NoSecrets' })
+      const id = `${SERVER_PREFIX}${options.newId().replaceAll('-', '').slice(0, 12)}`
+      const keyed = body.key !== undefined
       // The machine is found once, among those the person who adds the server may use, and kept
-      // by its identifier: every later call reaches that machine and no other one named so.
+      // by its identifier: every later call reaches that machine and no other one named so. A key
+      // goes through it only when the machine's person may use the owner's secrets (ADR 0051).
       let machineId: string | null = null
       if (body.machine !== undefined) {
         if (!options.machineFetch || !options.machineOf)
           return fail({ _tag: 'InvalidServer', reason: 'This Wica reaches no machine.' })
-        const found = await options.machineOf(principal, body.machine)
-        if (!found.ok) return found
+        const carried = keyed ? [serverKeyRef({ id, ownerKey: ownerKey(owner) })] : []
+        const found = await options.machineOf(principal, body.machine, carried)
+        if (!found.ok)
+          return found.failure._tag === 'SecretWithheld'
+            ? fail({
+                _tag: 'SecretWithheld',
+                reason: secretWithheldReason(found.failure.machine),
+              })
+            : fail(found.failure)
         if (found.value === null)
           return fail({
             _tag: 'InvalidServer',
@@ -1019,7 +1053,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         machineId = found.value
       }
       const server: ModelServer = {
-        id: `${SERVER_PREFIX}${options.newId().replaceAll('-', '').slice(0, 12)}`,
+        id,
         ownerKey: ownerKey(owner),
         name: body.name.trim(),
         baseUrl,
@@ -1029,7 +1063,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       }
       // Wica lists its models first, through the machine as the person who adds it: a server
       // that does not answer, or a machine the person may not use, is not kept.
-      const fetchFn = serverFetch(server, principal)
+      const fetchFn = serverFetch(server, principal, keyed)
       if (fetchFn === null)
         return fail({ _tag: 'InvalidServer', reason: 'This Wica reaches no machine.' })
       const listedNow = await runCatalog(

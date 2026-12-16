@@ -4,7 +4,9 @@
 // listing and kept while the process lives, so the server's notifications reach the agent as
 // wake-ups (ADR 0007), and a server's question to the person waits as the SDK's waiting call. The
 // credential is added at each request by the secrets' authenticated `fetch` (ADR 0013): no agent
-// ever holds it.
+// ever holds it. A Connector kept with a machine sends every request through that machine, the
+// refresh of its tokens included, for the agent as the authorization lets it use the machine
+// (ADR 0047), and with a credential only while the machine's person may use it (ADR 0051).
 
 import {
   type JSONRPCMessage,
@@ -29,11 +31,12 @@ import {
   type Connector,
   type ConnectorAccount,
   type ConnectorClient,
+  type ConnectorMachines,
   type ConnectorStore,
   connectorResource,
   credentialRef,
 } from './port.ts'
-import { registeredRefresh } from './registered.ts'
+import { carriedSecrets, clientRefresh, registeredRefresh } from './registered.ts'
 
 /** Set on each Connector tool, for the permissions port: where the tool comes from. */
 export const CONNECTOR_TOOL_META = { source: 'wica-connector' } as const
@@ -77,6 +80,8 @@ export type ConnectorToolsDeps = {
   readonly now: () => Date
   /** Reaches the servers, such as a `fetch` that refuses private addresses. */
   readonly fetch?: typeof fetch
+  /** Reaches the servers of the Connectors kept with a machine; absent, none of them is reached. */
+  readonly machines?: ConnectorMachines
   readonly newId?: () => string
 }
 
@@ -206,14 +211,39 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   const open = new Map<string, Entry>()
 
   /**
-   * How an account's tokens refresh: through the client an administrator registered with its
-   * service, read at each refresh, or through the client Wica registered itself.
+   * How an account's tokens refresh, through `way`, where the Connector's requests go: through the
+   * client an administrator registered with its service, read at each refresh, or through the
+   * client Wica registered itself.
    */
-  const refresherOf = (connector: Connector, client: ConnectorClient): Refresher => {
+  const refresherOf = (
+    connector: Connector,
+    client: ConnectorClient,
+    way: typeof fetch,
+  ): Refresher => {
     const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
     return signsInRegistered(entry) && deps.secrets
-      ? registeredRefresh(entry, deps.secrets, send, deps.now)
-      : client
+      ? registeredRefresh(entry, deps.secrets, way, deps.now)
+      : clientRefresh(client, way, deps.now)
+  }
+
+  /** Refuses each request of a Connector kept with a machine on a Wica that reaches none. */
+  const noMachine = (async () => {
+    throw new TypeError('This Wica reaches no machine.')
+  }) as unknown as typeof fetch
+
+  /**
+   * How the requests of `connector` travel for `agent`, carrying `carried`: directly, or through
+   * its machine, which checks at each request that its person may use those secrets (ADR 0051).
+   */
+  const wayOf = (
+    agent: Conversation,
+    connector: Connector,
+    carried: ReturnType<typeof carriedSecrets>,
+  ): typeof fetch => {
+    if (connector.machineId === null) return send
+    return deps.machines
+      ? deps.machines.fetch(asAgent(agent), connector.machineId, carried)
+      : noMachine
   }
 
   /** Marks the account as needing a sign-in, once the server refused what Wica holds. */
@@ -223,18 +253,23 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
       .catch(() => undefined)
 
   /** The `fetch` of an account: its credential added, and a refusal of it noticed. */
-  function fetchOf({ connector, account }: Usable): typeof fetch {
+  function fetchOf(agent: Conversation, { connector, account }: Usable): typeof fetch {
     const origin = new URL(connector.url).origin
+    const way = wayOf(
+      agent,
+      connector,
+      account.auth === 'none' ? [] : carriedSecrets(connector, [account]),
+    )
     const base: typeof fetch =
       account.auth === 'none' || !deps.secrets
-        ? send
+        ? way
         : deps.secrets.fetch({
             ref: credentialRef(connector, account),
             origins: [origin],
             ...(account.auth === 'oauth' && account.client
-              ? { refresh: refresherOf(connector, account.client) }
+              ? { refresh: refresherOf(connector, account.client, way) }
               : {}),
-            fetch: send,
+            fetch: way,
           })
     const watched = async (input: string | URL | Request, init?: RequestInit) => {
       try {
@@ -257,7 +292,7 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
       const text = body.length > NOTIFICATION_MAX ? `${body.slice(0, NOTIFICATION_MAX)}…` : body
       void Promise.resolve(deps.notify(agent.id, prefix, text, newId())).catch(() => undefined)
     }
-    const fetchWith = fetchOf(one)
+    const fetchWith = fetchOf(agent, one)
     return connectMcp(
       [
         {

@@ -1,6 +1,6 @@
 # 0013. Wica uses secrets without showing them
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. Its sentence that Wica never sends a secret to a machine is replaced by [ADR 0051](0051-a-secret-goes-through-a-machine-only-for-someone-who-may-use-it.md).
 
 ## Context
 

@@ -2,55 +2,29 @@
 // shaped like fetch, bound to a machine and to the principal that uses it, for the model servers,
 // the Connectors and any later use. Who may forward through a machine is decided as for any other
 // action of that machine, by the authorization of the principal; only the machine's settings
-// name the destinations, and the machine checks them.
+// name the destinations, and the machine checks them. A request that carries a secret goes only
+// through the machine of a person who may already use that secret (ADR 0051): this file holds
+// that rule for every use.
 
 import type { ForwardRequest } from '@workers-intelligence-commons/wica-machine/protocol'
+import { asPerson, type Authorization } from '../authz/port.ts'
+import { type SecretRef, secretResource } from '../secrets/port.ts'
 import { type MachinesMcpContext, usableTarget } from './mcp.ts'
-import type {
-  CallFailure,
-  ForwardLinkFailure,
-  MachineCalls,
-  MachineLinks,
-  MachineTarget,
+import {
+  type CallFailure,
+  MachineFetchError,
+  type MachineCalls,
+  type MachineLinks,
+  type MachineTarget,
+  type SecretWithheld,
+  type StorageUnavailable,
 } from './port.ts'
-import { fail, type Result } from '../result.ts'
+import { fail, ok, type Result } from '../result.ts'
+
+export { MachineFetchError, type MachineFetchFailure } from './port.ts'
 
 /** Whoever forwards: a person, or one of their conversations as the authorization sees it. */
 export type MachinePrincipal = Pick<MachinesMcpContext, 'owner' | 'mayUse'>
-
-/** Why a request through a machine got no response, as `MachineFetchError` carries it. */
-export type MachineFetchFailure = CallFailure | ForwardLinkFailure
-
-/**
- * How a forwarded request fails, as fetch fails: a `TypeError`, which code written for fetch
- * takes for a network error, with the failure's tag for code that tells them apart.
- */
-export class MachineFetchError extends TypeError {
-  override name = 'MachineFetchError'
-  readonly failure: MachineFetchFailure
-  constructor(failure: MachineFetchFailure, machine: string) {
-    super(describe(failure, machine))
-    this.failure = failure
-  }
-}
-
-function describe(failure: MachineFetchFailure, machine: string): string {
-  switch (failure._tag) {
-    case 'Refused':
-    case 'Failed':
-      return `The machine ${machine} did not forward the request: ${failure.message}`
-    case 'ForwardingUnavailable':
-      return `${machine} is an endpoint, which forwards no request.`
-    case 'UnknownMachine':
-      return `No machine is named ${machine}.`
-    case 'MachineOffline':
-      return `The machine ${machine} is offline.`
-    case 'ConnectionLost':
-      return `The connection to ${machine} dropped during the request.`
-    default:
-      return `The request through ${machine} failed: ${failure._tag}.`
-  }
-}
 
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
@@ -74,15 +48,68 @@ export async function usableMachine(
 }
 
 /**
+ * The rule of ADR 0051: Wica adds a secret to a request that a machine forwards only when the
+ * person who controls that machine may already use that secret, as the authorization decides. A
+ * person's secret thus goes only through their own machine, an organization's only through the
+ * machine of a member who may use its secrets. `null` when that person may use every secret of
+ * `carried`, which an empty list always is.
+ */
+export async function withheldSecret(
+  deps: { readonly authorization: Pick<Authorization, 'may'> },
+  target: Pick<MachineTarget, 'owner' | 'name'>,
+  carried: readonly SecretRef[],
+): Promise<Result<SecretWithheld | null, StorageUnavailable>> {
+  const controller = asPerson(target.owner)
+  for (const ref of carried) {
+    const may = await deps.authorization.may(controller, 'secret.use', secretResource(ref))
+    if (!may.ok) return fail({ _tag: 'StorageUnavailable', cause: may.failure.cause })
+    if (!may.value) return ok({ _tag: 'SecretWithheld', machine: target.name })
+  }
+  return ok(null)
+}
+
+/**
+ * The identifier of the machine `principal` names by `machine`, its identifier or a name, to send
+ * requests that carry `carried` through: `null` when the principal may use no such machine, or
+ * when it is an endpoint, which forwards nothing; `SecretWithheld` when its person may not use one
+ * of the secrets (ADR 0051). A server or a Connector asks it each time it is given a machine or
+ * changes, even when the machine stays the same.
+ */
+export async function forwardingMachine(
+  deps: { readonly calls: MachineCalls; readonly authorization: Pick<Authorization, 'may'> },
+  principal: MachinePrincipal,
+  machine: string,
+  carried: readonly SecretRef[],
+): Promise<Result<string | null, StorageUnavailable | SecretWithheld>> {
+  const found = await usableTarget(deps, principal, machine)
+  if (!found.ok)
+    return found.failure._tag === 'StorageUnavailable'
+      ? fail({ _tag: 'StorageUnavailable', cause: found.failure.cause })
+      : ok(null)
+  if (found.value.kind !== 'machine') return ok(null)
+  const withheld = await withheldSecret(deps, found.value, carried)
+  if (!withheld.ok) return withheld
+  return withheld.value ? fail(withheld.value) : ok(found.value.id)
+}
+
+/**
  * A fetch that sends each request through the machine of identifier `machineId` for
- * `principal`. Each request asks the authorization again, as each call of a machine's tool does.
- * A machine that is offline, refused or unknown to the principal makes it reject with a
- * `MachineFetchError`; aborting the request's signal stops it on the machine.
+ * `principal`, the requests carrying the secrets of `carried`. Each request asks the authorization
+ * again, as each call of a machine's tool does, and checks again that the machine's person may use
+ * those secrets (ADR 0051), since that right may be lost after the machine was chosen. A machine
+ * that is offline, refused, unknown to the principal or whose person may not use a secret makes it
+ * reject with a `MachineFetchError`, before anything reaches the machine; aborting the request's
+ * signal stops it on the machine.
  */
 export function machineFetch(
-  deps: { readonly calls: MachineCalls; readonly links: MachineLinks },
+  deps: {
+    readonly calls: MachineCalls
+    readonly links: MachineLinks
+    readonly authorization: Pick<Authorization, 'may'>
+  },
   principal: MachinePrincipal,
   machineId: string,
+  carried: readonly SecretRef[] = [],
 ): Fetch {
   return async (input, init) => {
     const request =
@@ -91,6 +118,9 @@ export function machineFetch(
     if (!target.ok) throw new MachineFetchError(target.failure, machineId)
     if (target.value.kind === 'endpoint')
       throw new MachineFetchError({ _tag: 'ForwardingUnavailable' }, machineId)
+    const withheld = await withheldSecret(deps, target.value, carried)
+    if (!withheld.ok) throw new MachineFetchError(withheld.failure, machineId)
+    if (withheld.value) throw new MachineFetchError(withheld.value, target.value.name)
     const forwarded: ForwardRequest = {
       method: request.method,
       url: request.url,

@@ -161,6 +161,11 @@ export type NoSecrets = { readonly _tag: 'NoSecrets' }
 export type UnknownServer = { readonly _tag: 'UnknownServer'; readonly server: string }
 /** The model server's description cannot be used, such as an address that is not http or https. */
 export type InvalidServer = { readonly _tag: 'InvalidServer'; readonly reason: string }
+/**
+ * The server's key would go through a machine whose person may not use it (ADR 0051), so the
+ * server was not added; `reason` names the machine, in words for the person.
+ */
+export type ServerKeyWithheld = { readonly _tag: 'SecretWithheld'; readonly reason: string }
 
 /** A key carried a provider setting the provider does not take, or a value of the wrong form. */
 export type RefusedSetting = {
@@ -195,6 +200,7 @@ export type ModelAccessFailure =
   | NoSecrets
   | UnknownServer
   | InvalidServer
+  | ServerKeyWithheld
 
 /** Who asks for the models, and whose access an agent of theirs would spend. */
 export type ModelsAudience = {

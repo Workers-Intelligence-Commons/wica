@@ -26,8 +26,7 @@ import {
 } from '../wica.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
 import { machineCalls } from '../machines/calls.ts'
-import { machineFetch } from '../machines/forwarding.ts'
-import { usableTarget } from '../machines/mcp.ts'
+import { forwardingMachine, machineFetch } from '../machines/forwarding.ts'
 import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
@@ -38,11 +37,11 @@ import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
-import type { Secrets } from '../secrets/port.ts'
+import type { SecretRef, Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
 import type { GuestsApart } from '../account/port.ts'
-import { fail, ok, type Result } from '../result.ts'
+import type { Result } from '../result.ts'
 
 export type { TokenPrices }
 
@@ -219,6 +218,32 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     mayUse: (machine: Parameters<typeof machineResource>[0]) =>
       authorization.may(principal, 'machine.use', machineResource(machine)),
   })
+  /**
+   * The one way through a machine (ADR 0047), for the model servers and the Connectors: each
+   * request asks the authorization for the person or the agent, and a machine is named once, among
+   * those its namer may use, then kept by its identifier. A request that carries secrets goes only
+   * through the machine of a person who may use them (ADR 0051), which `forwarding.ts` decides.
+   */
+  const reachMachines =
+    machines && calls
+      ? {
+          // The forwarding fetch takes what `fetch` takes, without Bun's extra members.
+          fetch: (principal: Principal, machineId: string, carried?: readonly SecretRef[]) =>
+            machineFetch(
+              { calls, links: machines.links, authorization },
+              machinePrincipal(principal),
+              machineId,
+              carried,
+            ) as typeof fetch,
+          idOf: (principal: Principal, machine: string, carried?: readonly SecretRef[]) =>
+            forwardingMachine(
+              { calls, authorization },
+              machinePrincipal(principal),
+              machine,
+              carried ?? [],
+            ),
+        }
+      : null
   const models = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
@@ -238,25 +263,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     userAgent: `Wica/${WICA_VERSION}`,
     // A model server behind a machine is reached as any action of that machine is: for the
     // person or the agent, as the authorization lets them use it (ADR 0047, 0049).
-    ...(machines && calls
-      ? {
-          // The forwarding fetch takes what `fetch` takes, without Bun's extra members.
-          machineFetch: (principal: Principal, machineId: string) =>
-            machineFetch(
-              { calls, links: machines.links },
-              machinePrincipal(principal),
-              machineId,
-            ) as typeof fetch,
-          // An endpoint forwards nothing, so it is no machine a server can be reached through.
-          machineOf: async (principal: Principal, machine: string) => {
-            const found = await usableTarget({ calls }, machinePrincipal(principal), machine)
-            if (found.ok) return ok(found.value.kind === 'machine' ? found.value.id : null)
-            return found.failure._tag === 'StorageUnavailable'
-              ? fail({ _tag: 'StorageUnavailable' as const, cause: found.failure.cause })
-              : ok(null)
-          },
-        }
-      : {}),
+    ...(reachMachines ? { machineFetch: reachMachines.fetch, machineOf: reachMachines.idOf } : {}),
   })
   const model = (agent: Conversation): ModelPort => {
     const base = models.modelOf(agent)
@@ -322,6 +329,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       late.agents?.mcpNotification(agentId, server, body, notificationId),
     now,
     ...(options.connectors?.fetch ? { fetch: options.connectors.fetch } : {}),
+    ...(reachMachines ? { machines: reachMachines } : {}),
     newId,
   })
   const toolSources = (agent: Conversation): readonly ToolsPort[] => {
@@ -429,7 +437,14 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),
-    ...(options.connectors ? { connectors: options.connectors } : {}),
+    ...(options.connectors || reachMachines
+      ? {
+          connectors: {
+            ...options.connectors,
+            ...(reachMachines ? { machines: reachMachines } : {}),
+          },
+        }
+      : {}),
     ...(options.ownAddress ? { ownAddress: options.ownAddress } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),

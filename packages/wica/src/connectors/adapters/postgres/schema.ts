@@ -10,6 +10,8 @@ export const connectors = pgTable(
     url: text('url').notNull(),
     /** The catalog entry it was made from; `null` for a server added by address. */
     catalogId: text('catalog_id'),
+    /** The machine its requests go through (ADR 0047); `null` when Wica reaches it directly. */
+    machineId: text('machine_id'),
     /** `person:<id>`, `organization:<id>` or `instance`. */
     ownerKey: text('owner_key').notNull(),
     /** `private`, `organization:<id>` or `instance`. */

@@ -41,6 +41,11 @@ export const API_PREFIX = '/api'
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
+ * - `MachineUnreachable` (502): the machine a Connector is reached through is offline, refused to
+ *   forward the request, or could not reach the server; `reason` says which;
+ * - `SecretWithheld` (403): a model server's key or a Connector's credential would go through a
+ *   machine whose person may not use it, so Wica does not send it there; `reason` names the
+ *   machine;
  * - `UnknownProvider` (404): no provider of models has this identifier, or it offers no such way
  *   to connect;
  * - `KeyRefused` (422): the provider of models refused the key when Wica called it once with it;
@@ -93,6 +98,8 @@ export type ApiErrorTag =
   | 'UnknownPairing'
   | 'PairingClosed'
   | 'SignInFailed'
+  | 'MachineUnreachable'
+  | 'SecretWithheld'
   | 'UnknownProvider'
   | 'KeyRefused'
   | 'ProviderUnreachable'
@@ -138,6 +145,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownPairing: 404,
   PairingClosed: 410,
   SignInFailed: 502,
+  MachineUnreachable: 502,
+  SecretWithheld: 403,
   UnknownProvider: 404,
   KeyRefused: 422,
   ProviderUnreachable: 502,
@@ -783,6 +792,11 @@ export type ConnectorView = {
   readonly url: string
   /** The catalog entry it was made from, or `null` for a server added by its address. */
   readonly catalogId: string | null
+  /**
+   * The identifier of the machine every request of the Connector goes through, or `null` when
+   * Wica reaches its server directly.
+   */
+  readonly machine: string | null
   readonly owner: OwnerView
   readonly visibility: VisibilityView
   /** Oldest first. */
@@ -1014,6 +1028,11 @@ export type NewConnectorBody = (
   | { readonly name: string; readonly url: string }
 ) & {
   readonly label?: string
+  /**
+   * A machine to reach the server through, by its identifier or its name, among the machines the
+   * person may use. Wica keeps the machine it names now, by its identifier.
+   */
+  readonly machine?: string
   readonly owner?: OwnerView
   readonly visibility?: VisibilityView
 }
@@ -1028,6 +1047,8 @@ export type ConnectorAccountPatchBody = { readonly label?: string }
 export type ConnectorPatchBody = {
   readonly name?: string
   readonly url?: string
+  /** A machine to go through, as in `NewConnectorBody`, or `null` to reach the server directly. */
+  readonly machine?: string | null
   readonly visibility?: VisibilityView
 }
 

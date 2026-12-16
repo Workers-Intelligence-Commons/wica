@@ -1,0 +1,1 @@
+ALTER TABLE `connectors` ADD `machine_id` text;
