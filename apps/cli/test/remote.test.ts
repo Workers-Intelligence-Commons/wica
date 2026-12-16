@@ -376,7 +376,7 @@ describe('wica machine', () => {
       }),
     ).toBe(1)
     expect(shown.lines).toEqual([
-      `${h.paths.machine.settings} is not valid: folders[0] must be absolute or start with ~/; confirm holds "delete", which is none of read, write, command, process, local-server, forward. Fix it, then start again.`,
+      `${h.paths.machine.settings} is not valid: folders[0] must be absolute or start with ~/; confirm holds "delete", which is none of read, write, command, process, local-server, forward, program. Fix it, then start again.`,
     ])
   }, 20_000)
 })

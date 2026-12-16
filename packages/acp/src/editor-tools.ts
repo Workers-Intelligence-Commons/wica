@@ -14,7 +14,10 @@ import {
 import { Server } from '@modelcontextprotocol/server'
 import type { Turns } from './turns.ts'
 
-/** The name the machine gives these tools: `editor__read_text_file`, and so on. */
+/**
+ * The name of these tools when the editor gives none of its own: `editor__read_text_file`, and so
+ * on.
+ */
 export const EDITOR_TOOLS = 'editor'
 
 export type EditorToolsOptions = {
@@ -27,6 +30,11 @@ export type EditorToolsOptions = {
   readonly cwdOf: (sessionId: string) => string | undefined
   /** The version of Wica the command line carries, which the server reports (ADR 0037). */
   readonly version: string
+  /**
+   * The editor's own name, which the server takes: the machine names the tools after it, and its
+   * settings allow or deny the editor by it (ADR 0053). Absent, `EDITOR_TOOLS`.
+   */
+  readonly name?: string | undefined
 }
 
 type Text = { type: 'text'; text: string }
@@ -180,7 +188,7 @@ function sessionFor(turns: Turns): string | CallResult {
 export function editorToolsServer(options: EditorToolsOptions): Server {
   const offered = TOOLS.filter((tool) => editorOffers(options.capabilities, tool.operation))
   const server = new Server(
-    { name: EDITOR_TOOLS, version: options.version },
+    { name: options.name || EDITOR_TOOLS, version: options.version },
     { capabilities: { tools: {} } },
   )
   server.setRequestHandler('tools/list', async () => ({

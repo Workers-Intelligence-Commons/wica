@@ -66,10 +66,21 @@ async function eventually(check: () => Promise<boolean>) {
   throw new Error('the change never came')
 }
 
+const closed = { policy: closedPolicy, confirm: async () => false }
+
+/**
+ * The guard of a machine whose settings allow the program `editor` alone (ADR 0053), which every
+ * route's `AttachedTools` takes.
+ */
+export const editorAllowed = {
+  policy: { ...closedPolicy, programs: ['editor'] },
+  confirm: async () => false,
+}
+
 const servicesOf = (attached: AttachedTools): MachineServices => ({
-  guard: { policy: closedPolicy, confirm: async () => false },
-  processes: new Processes(),
-  localServers: new LocalServers({ policy: closedPolicy, confirm: async () => false }, () => {
+  guard: closed,
+  processes: new Processes(closed),
+  localServers: new LocalServers(closed, () => {
     throw new Error('no Local server runs in this suite')
   }),
   attached,

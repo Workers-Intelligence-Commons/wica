@@ -67,6 +67,7 @@ export {
   checkDestination,
   checkLocalServer,
   checkPath,
+  checkProgram,
   closedPolicy,
   CONFIRMABLE,
   type ConfirmableAction,

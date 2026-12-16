@@ -20,6 +20,7 @@ export const CONFIRMABLE = [
   'process',
   'local-server',
   'forward',
+  'program',
 ] as const
 export type ConfirmableAction = (typeof CONFIRMABLE)[number]
 
@@ -50,6 +51,10 @@ export type Policy = {
   readonly localServers: readonly string[]
   /** Names of the Local servers the machine never runs. */
   readonly deniedLocalServers: readonly string[]
+  /** Names of the programs whose lent tools the machine passes on to Wica (ADR 0053). */
+  readonly programs: readonly string[]
+  /** Names of the programs whose lent tools the machine never passes on. */
+  readonly deniedPrograms: readonly string[]
   /** Where the machine forwards HTTP requests for Wica (ADR 0047); deny wins over allow. */
   readonly destinations: {
     readonly allow: readonly Destination[]
@@ -65,6 +70,8 @@ export const closedPolicy: Policy = {
   confirm: [],
   localServers: [],
   deniedLocalServers: [],
+  programs: [],
+  deniedPrograms: [],
   destinations: { allow: [], deny: [] },
 }
 
@@ -74,6 +81,7 @@ export type PolicyRefusal =
   | { readonly _tag: 'ReadOnlyFolder'; readonly path: string }
   | { readonly _tag: 'CommandNotAllowed'; readonly command: string; readonly reason: string }
   | { readonly _tag: 'LocalServerNotAllowed'; readonly name: string; readonly reason: string }
+  | { readonly _tag: 'ProgramNotAllowed'; readonly name: string; readonly reason: string }
   | { readonly _tag: 'DestinationNotAllowed'; readonly url: string; readonly reason: string }
 
 /** One value added at the end of a list of settings.json, named by its path of keys. */
@@ -237,6 +245,22 @@ export function checkLocalServer(policy: Policy, server: LocalServerConfig): Dec
       ...(command.kind === 'ask' ? command.allow : []),
     ],
     deny: [{ list: ['deniedLocalServers'], value: server.name }],
+  }
+}
+
+/**
+ * Whether the policy lets the machine pass on to Wica the tools the program named `name` lends it
+ * (ADR 0053). No program is allowed unless the settings name it.
+ */
+export function checkProgram(policy: Policy, name: string): Decision {
+  const refusal = (reason: string): PolicyRefusal => ({ _tag: 'ProgramNotAllowed', name, reason })
+  if (policy.deniedPrograms.includes(name)) return denied(refusal('its name is in deniedPrograms'))
+  if (policy.programs.includes(name)) return allowed
+  return {
+    kind: 'ask',
+    refusal: refusal('its name is not in programs'),
+    allow: [{ list: ['programs'], value: name }],
+    deny: [{ list: ['deniedPrograms'], value: name }],
   }
 }
 

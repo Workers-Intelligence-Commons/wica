@@ -147,6 +147,8 @@ export function describeFailure(failure: ToolFailure): string {
       return `The machine's policy does not allow this command: ${failure.reason}.`
     case 'LocalServerNotAllowed':
       return `The machine's policy does not run the Local server ${failure.name}: ${failure.reason}.`
+    case 'ProgramNotAllowed':
+      return `The machine's policy does not pass on the tools of the program ${failure.name}: ${failure.reason}.`
     case 'DestinationNotAllowed':
       return `The machine's policy does not forward to ${failure.url}: ${failure.reason}.`
     case 'NotConfirmed':

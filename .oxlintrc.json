@@ -13,5 +13,45 @@
       }
     ]
   },
-  "ignorePatterns": ["node_modules", "vendor/**"]
+  "ignorePatterns": ["node_modules", "vendor/**"],
+  "overrides": [
+    {
+      "files": ["packages/machine/src/**"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "ADR 0052: only the forwarding action of a machine reaches the network for Wica."
+          },
+          {
+            "name": "WebSocket",
+            "message": "ADR 0052: only the machine's connection to Wica opens a WebSocket."
+          },
+          {
+            "name": "EventSource",
+            "message": "ADR 0052: only the forwarding action of a machine reaches the network for Wica."
+          },
+          {
+            "name": "XMLHttpRequest",
+            "message": "ADR 0052: only the forwarding action of a machine reaches the network for Wica."
+          },
+          {
+            "name": "Bun",
+            "message": "ADR 0052: Bun's processes, files and sockets would pass by the action that checks them; use the Node modules in the file of the action."
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "packages/machine/src/tools/forward.ts",
+        "packages/machine/src/pairing/pairing.ts",
+        "packages/machine/src/connection/socket.ts"
+      ],
+      "rules": {
+        "no-restricted-globals": "off"
+      }
+    }
+  ]
 }

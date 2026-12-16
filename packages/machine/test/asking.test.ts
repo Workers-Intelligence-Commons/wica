@@ -60,11 +60,11 @@ async function machine(answers: (Answer | null)[], settings = WRITTEN) {
   })
   const services = {
     guard,
-    processes: new Processes(),
+    processes: new Processes(guard),
     localServers: new LocalServers(guard, () => {
       throw new Error('no Local server here')
     }),
-    attached: new AttachedTools(),
+    attached: new AttachedTools(guard),
   }
   const call = async (name: string, input: Record<string, unknown>) => {
     const result = await callMachineTool(services, name, input)

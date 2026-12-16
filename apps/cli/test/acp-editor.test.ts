@@ -1,8 +1,10 @@
 // The editor's files as tools of this machine during a `wica acp` session (ADR 0017): an agent of
 // a real local server calls the editor's tool on the machine, the machine hands the call to the
-// editor's connection over the machine's socket, and a scripted editor answers.
+// editor's connection over the machine's socket, and a scripted editor answers. The machine's
+// settings allow that editor by the name it gives at `initialize` (ADR 0053).
 
 import { afterEach, expect, test } from 'bun:test'
+import { readFile, writeFile } from 'node:fs/promises'
 import * as acp from '@agentclientprotocol/sdk'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { serveEditor, type SessionRecord } from '@workers-intelligence-commons/wica-acp'
@@ -51,7 +53,7 @@ test("an agent of Wica reaches the editor's files through this machine while the
       if (n === 0)
         return callTool('c1', 'machines__call_machine_tool', {
           machine: machineId,
-          tool: 'editor__read_text_file',
+          tool: 'Zed__read_text_file',
           arguments: { path: 'notes.txt' },
         })
       if (n === 1) {
@@ -65,6 +67,8 @@ test("an agent of Wica reaches the editor's files through this machine while the
     },
   })
   cleanups.push(h.stop)
+  const settings = JSON.parse(await readFile(h.paths.machine.settings, 'utf8'))
+  await writeFile(h.paths.machine.settings, JSON.stringify({ ...settings, programs: ['Zed'] }))
   const socket = attachSocketPath(h.paths.localMachineState)
   const machine = await startLocalMachine({
     wica: h.url,
@@ -115,6 +119,7 @@ test("an agent of Wica reaches the editor's files through this machine while the
     .connectWith(streams.editor, async (ctx) => {
       await ctx.request('initialize', {
         protocolVersion: acp.PROTOCOL_VERSION,
+        clientInfo: { name: 'Zed', version: '1.0.0' },
         clientCapabilities: { fs: { readTextFile: true, writeTextFile: false } },
       })
       const { sessionId } = await ctx.request('session/new', {

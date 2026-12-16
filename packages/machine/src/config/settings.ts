@@ -104,6 +104,8 @@ export async function readSettings(
   }
   const localServers = strings(raw.localServers, 'localServers', problems)
   const deniedLocalServers = strings(raw.deniedLocalServers, 'deniedLocalServers', problems)
+  const programs = strings(raw.programs, 'programs', problems)
+  const deniedPrograms = strings(raw.deniedPrograms, 'deniedPrograms', problems)
 
   const deniedFolders: string[] = []
   for (const [i, written] of strings(raw.deniedFolders, 'deniedFolders', problems).entries()) {
@@ -135,6 +137,8 @@ export async function readSettings(
     confirm: confirm as ConfirmableAction[],
     localServers,
     deniedLocalServers,
+    programs,
+    deniedPrograms,
     destinations: { allow: destinations('allow'), deny: destinations('deny') },
   }
   if (problems.length > 0) return fail({ _tag: 'SettingsInvalid', path, problems })

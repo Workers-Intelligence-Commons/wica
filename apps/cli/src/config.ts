@@ -58,8 +58,10 @@ refuse this time, or always refuse. An "always" answer adds its rule to the file
 With no terminal to ask on, the machine refuses.
 The file holds the "folders" it exposes and the "deniedFolders" it never does, the
 "commands" it allows or denies, the "localServers" it runs and the
-"deniedLocalServers" it never does, the "destinations" it sends HTTP requests to
-for Wica, and the actions it asks you to "confirm", for example:
+"deniedLocalServers" it never does, the "programs" whose tools it passes on to
+Wica, such as the editor of wica acp by the name it gives, and the
+"deniedPrograms" whose tools it never does, the "destinations" it sends HTTP
+requests to for Wica, and the actions it asks you to "confirm", for example:
   {"folders": ["~/projects"], "commands": {"allow": ["git *", "ls *"]},
    "destinations": {"allow": ["api.example.com"]}, "confirm": ["write"]}`
 

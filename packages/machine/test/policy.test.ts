@@ -162,6 +162,7 @@ describe('settings', () => {
         commands: { allow: ['git *'] },
         confirm: ['write'],
         localServers: ['git'],
+        programs: ['zed'],
       }),
     )
     expect(await readSettings(file, home)).toEqual({
@@ -176,6 +177,8 @@ describe('settings', () => {
         confirm: ['write'],
         localServers: ['git'],
         deniedLocalServers: [],
+        programs: ['zed'],
+        deniedPrograms: [],
         destinations: { allow: [], deny: [] },
       },
     })
@@ -199,7 +202,7 @@ describe('settings', () => {
         'folders[0] must be absolute or start with ~/',
         'folders[1] must be a path or { "path", "readOnly" }',
         'commands.allow must be a list of strings',
-        'confirm holds "fly", which is none of read, write, command, process, local-server, forward',
+        'confirm holds "fly", which is none of read, write, command, process, local-server, forward, program',
       ],
     })
   })

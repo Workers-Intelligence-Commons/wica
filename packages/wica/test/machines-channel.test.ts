@@ -94,6 +94,14 @@ async function setUp() {
   }
 
   const events: ConnectionEvent[] = []
+  const guard = {
+    policy: {
+      ...closedPolicy,
+      folders: [{ path: realpathSync(tmpdir()), readOnly: true }],
+      commands: { allow: ['echo *'], deny: [] },
+    },
+    confirm: async () => false,
+  }
   const connection = connectMachine({
     statePath: '/dev/null/state.json',
     state: {
@@ -118,15 +126,8 @@ async function setUp() {
     suites: webSuites,
     description,
     services: {
-      guard: {
-        policy: {
-          ...closedPolicy,
-          folders: [{ path: realpathSync(tmpdir()), readOnly: true }],
-          commands: { allow: ['echo *'], deny: [] },
-        },
-        confirm: async () => false,
-      },
-      processes: new Processes(),
+      guard,
+      processes: new Processes(guard),
       localServers: new LocalServers({ policy: closedPolicy, confirm: async () => false }, () => {
         throw new Error('no Local server')
       }),

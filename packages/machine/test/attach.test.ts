@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AttachedTools } from '../src/attach/attached.ts'
-import { attachConformance, type ProgramSide } from '../src/attach/conformance.ts'
+import { attachConformance, editorAllowed, type ProgramSide } from '../src/attach/conformance.ts'
 import { type AttachServer, attachInProcess, attachOverSocket } from '../src/attach/routes.ts'
 import { connectToMachine, listenForTools } from '../src/attach/socket.ts'
 
@@ -37,14 +37,14 @@ function attachWith(route: AttachServer, attached: AttachedTools) {
   }
 }
 
-let inProcess = new AttachedTools()
-let overSocket = new AttachedTools()
+let inProcess = new AttachedTools(editorAllowed)
+let overSocket = new AttachedTools(editorAllowed)
 
 attachConformance({
   'in the same process': {
     attached: () => inProcess,
     open: async () => {
-      inProcess = new AttachedTools()
+      inProcess = new AttachedTools(editorAllowed)
       return {
         attach: attachWith(attachInProcess(inProcess), inProcess),
         close: () => inProcess.detachAll(),
@@ -54,7 +54,7 @@ attachConformance({
   'over the socket': {
     attached: () => overSocket,
     open: async () => {
-      overSocket = new AttachedTools()
+      overSocket = new AttachedTools(editorAllowed)
       const path = join(await tempFolder(), 'tools.sock')
       const listening = await listenForTools(path, overSocket)
       if (!listening.ok) throw new Error(listening.failure._tag)
@@ -71,12 +71,12 @@ attachConformance({
 
 test('a socket only the person can reach, which replaces one a dead machine left', async () => {
   const path = join(await tempFolder(), 'tools.sock')
-  const first = await listenForTools(path, new AttachedTools())
+  const first = await listenForTools(path, new AttachedTools(editorAllowed))
   if (!first.ok) throw new Error(first.failure._tag)
   expect((await stat(path)).mode & 0o777).toBe(0o600)
 
   // A second machine at the same socket is refused while the first one answers.
-  const second = await listenForTools(path, new AttachedTools())
+  const second = await listenForTools(path, new AttachedTools(editorAllowed))
   expect(second.ok ? null : second.failure._tag).toBe('AttachSocketInUse')
   await first.value.close()
 
@@ -93,7 +93,7 @@ test('a socket only the person can reach, which replaces one a dead machine left
   dead.kill('SIGKILL')
   await dead.exited
   await stat(path)
-  const third = await listenForTools(path, new AttachedTools())
+  const third = await listenForTools(path, new AttachedTools(editorAllowed))
   expect(third.ok).toBe(true)
   if (third.ok) await third.value.close()
 })

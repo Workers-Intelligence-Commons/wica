@@ -120,9 +120,9 @@ export async function startMachine(
     ask: options.ask,
     onAddFailure: options.onSettingsFailure,
   })
-  const processes = new Processes()
+  const processes = new Processes(guard)
   const localServers = new LocalServers(guard, stdioLocalServer(policy.value.folders[0]?.path))
-  const attached = new AttachedTools()
+  const attached = new AttachedTools(guard)
   let listening: { close: () => Promise<void> } | null = null
   if (options.attachPath !== undefined) {
     const listened = await listenForTools(options.attachPath, attached)
