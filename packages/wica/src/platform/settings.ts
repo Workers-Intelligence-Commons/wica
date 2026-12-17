@@ -450,7 +450,8 @@ function switchSetting(settings: Settings, name: string): boolean {
  * operator turns on by declaring that this deployment is one (ADR 0050). All are off unless set:
  * `WICA_OFFER_CHATGPT_PLAN` for a person's ChatGPT plan, which OpenAI opens to open-source
  * applications that run where their user is, as Wica does on the person's own computer, and
- * `WICA_OFFER_OPENCODE_GO` for OpenCode Go, which its terms open to coding agents.
+ * `WICA_OFFER_OPENCODE_GO` for OpenCode Go, which its terms open to coding agents that a person
+ * runs for their own use, not for others, as a Wica the person runs for themselves is.
  */
 export function modelWaysSetting(settings: Settings): ModelWays {
   return {

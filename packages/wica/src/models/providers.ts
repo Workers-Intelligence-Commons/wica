@@ -42,7 +42,7 @@ export type ModelWays = {
    * user is: a Wica that a person runs on their own computer.
    */
   readonly chatgptPlan?: boolean
-  /** OpenCode Go, which its terms open to coding agents. */
+  /** OpenCode Go, which its terms open to coding agents that a person runs for their own use. */
   readonly opencodeGo?: boolean
   /** The official instance's OAuth app for Anthropic's linked billing (ADR 0015). */
   readonly linkedBilling?: LinkedBillingApp

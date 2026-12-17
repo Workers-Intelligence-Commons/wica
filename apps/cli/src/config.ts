@@ -83,7 +83,8 @@ WICA_SMTP_PORT, WICA_SMTP_SECURITY, WICA_SMTP_USER, WICA_SMTP_PASSWORD and
 WICA_EMAIL_FROM. Two ways to the providers stay off until you set them to true:
 WICA_OFFER_CHATGPT_PLAN offers your ChatGPT plan, which OpenAI opens to
 open-source applications that run on their user's computer, and
-WICA_OFFER_OPENCODE_GO offers OpenCode Go, which its terms open to coding agents.
+WICA_OFFER_OPENCODE_GO offers OpenCode Go, which its terms open to coding agents
+that a person runs for their own use, not for others.
 
 ${SETTINGS_FILE}`,
   acp: `Usage: wica acp [--server <address>]
