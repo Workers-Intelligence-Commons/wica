@@ -1,6 +1,7 @@
 // A model server's key goes through a machine only for someone who may manage it (ADR 0054):
 // a person's key through that person's machine, an organization's through the machine of a member
-// who manages the organization's secrets, checked when the server is given its machine and again
+// who manages the organization's secrets, the instance's through the machine of one of its
+// administrators, checked when the server is given its machine and again
 // at each request. Wica is assembled as a platform assembles it, with the real authorization and
 // the real forwarding; the machines are in-process links whose forwarding hands each request to a
 // fake model server, and Wica's own way out reaches nothing.
@@ -237,4 +238,23 @@ test("a person who stops managing the organization's secrets stops carrying its 
   t.through.length = 0
   await t.call('ada', model, 'acme')
   expect(t.through).toEqual([])
+})
+
+test("the instance's server key goes only through the machine of someone who administers the instance", async () => {
+  const t = await setUp()
+  const ada = await t.person('ada')
+  await t.person('bob')
+  await t.ports.orgs.setInstanceAdmin('ada', true)
+  const INSTANCE_SERVERS = '/api/models/access/instance/servers'
+  // Bob administers Acme, and so manages Acme's secrets, but not the instance's: the instance's
+  // key does not go through his machine (ADR 0054).
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
+  const refused = await ada('POST', INSTANCE_SERVERS, server('m-bob', 'instance-key'))
+  expect(refused.status).toBe(403)
+  expect(refused.body?.['error']).toBe('SecretWithheld')
+  expect(t.through).toEqual([])
+  // Ada administers the instance: the key goes through her machine.
+  const added = await ada('POST', INSTANCE_SERVERS, server('m-ada', 'instance-key'))
+  expect(added.status).toBe(201)
+  expect(t.through[0]).toBe('m-ada GET /v1/models Bearer instance-key')
 })
