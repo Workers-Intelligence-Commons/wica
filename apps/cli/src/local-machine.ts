@@ -46,6 +46,7 @@ export type LocalMachineOptions = {
   /** Where other processes, such as `wica acp`, attach their tools to the machine. */
   readonly attachPath?: string
   readonly onListenFailure?: StartOptions['onListenFailure']
+  readonly onAttachFolderTightened?: StartOptions['onAttachFolderTightened']
 }
 
 async function approve(wica: string, cookie: string, code: string): Promise<number> {
@@ -130,5 +131,8 @@ export async function startLocalMachine(
     ...(options.onSettingsFailure ? { onSettingsFailure: options.onSettingsFailure } : {}),
     ...(options.attachPath ? { attachPath: options.attachPath } : {}),
     ...(options.onListenFailure ? { onListenFailure: options.onListenFailure } : {}),
+    ...(options.onAttachFolderTightened
+      ? { onAttachFolderTightened: options.onAttachFolderTightened }
+      : {}),
   })
 }

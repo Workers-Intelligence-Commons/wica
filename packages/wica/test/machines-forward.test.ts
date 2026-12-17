@@ -101,8 +101,8 @@ function service(elsewhere = '') {
 }
 
 /**
- * The requests here carry no secret, so the machine's person is never asked whether they may use
- * one (ADR 0051): an authorization that refuses everything shows it.
+ * The requests here carry no secret, so the machine's person is never asked whether they may manage
+ * one (ADR 0054): an authorization that refuses everything shows it.
  */
 const noSecretCarried = { may: async () => ({ ok: true, value: false }) as const }
 

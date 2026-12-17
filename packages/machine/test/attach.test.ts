@@ -1,5 +1,15 @@
 import { afterAll, expect, test } from 'bun:test'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AttachedTools } from '../src/attach/attached.ts'
@@ -102,4 +112,74 @@ test('connecting where no machine runs fails', async () => {
   const path = join(await tempFolder(), 'tools.sock')
   const socket = await connectToMachine(path)
   expect(socket.ok ? null : socket.failure._tag).toBe('AttachFailed')
+})
+
+// The state folder holds the socket, so whoever can enter the folder can reach the machine.
+test('a state folder others can enter is closed to them before the socket listens', async () => {
+  const folder = join(await tempFolder(), 'wica')
+  await mkdir(folder)
+  await chmod(folder, 0o755)
+  const path = join(folder, 'tools.sock')
+  // Whether the socket existed when each tightening was heard.
+  const socketAtNotice: boolean[] = []
+  const tightened: string[] = []
+  const listening = await listenForTools(path, new AttachedTools(editorAllowed), {
+    onFolderTightened: async (tightenedFolder) => {
+      tightened.push(tightenedFolder)
+      socketAtNotice.push(
+        await lstat(path).then(
+          () => true,
+          () => false,
+        ),
+      )
+    },
+  })
+  if (!listening.ok) throw new Error(listening.failure._tag)
+  await listening.value.close()
+  expect((await stat(folder)).mode & 0o777).toBe(0o700)
+  expect(tightened).toEqual([folder])
+  expect(socketAtNotice).toEqual([false])
+})
+
+test('a state folder that is a symbolic link is refused', async () => {
+  const real = join(await tempFolder(), 'real')
+  await mkdir(real, { mode: 0o700 })
+  const link = join(await tempFolder(), 'wica')
+  await symlink(real, link)
+  const listening = await listenForTools(join(link, 'tools.sock'), new AttachedTools(editorAllowed))
+  if (listening.ok) await listening.value.close()
+  expect(listening.ok ? null : listening.failure).toMatchObject({
+    _tag: 'AttachPathUnsafe',
+    path: link,
+    reason: 'symlink',
+  })
+  await expect(lstat(join(real, 'tools.sock'))).rejects.toThrow()
+})
+
+test('a file at the socket path that the machine did not leave is not reused', async () => {
+  const folder = await tempFolder()
+  const path = join(folder, 'tools.sock')
+  await writeFile(path, 'not a socket')
+  const onFile = await listenForTools(path, new AttachedTools(editorAllowed))
+  if (onFile.ok) await onFile.value.close()
+  expect(onFile.ok ? null : onFile.failure).toMatchObject({
+    _tag: 'AttachPathUnsafe',
+    path,
+    reason: 'not-a-socket',
+  })
+  expect(await readFile(path, 'utf8')).toBe('not a socket')
+
+  // A link at the socket path could lead the machine to listen, or delete, elsewhere.
+  await rm(path)
+  const target = join(folder, 'elsewhere')
+  await writeFile(target, 'kept')
+  await symlink(target, path)
+  const onLink = await listenForTools(path, new AttachedTools(editorAllowed))
+  if (onLink.ok) await onLink.value.close()
+  expect(onLink.ok ? null : onLink.failure).toMatchObject({
+    _tag: 'AttachPathUnsafe',
+    path,
+    reason: 'symlink',
+  })
+  expect(await readFile(target, 'utf8')).toBe('kept')
 })

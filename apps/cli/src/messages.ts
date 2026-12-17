@@ -113,9 +113,27 @@ export function settingsWriteFailure(failure: SettingsWriteFailure): string {
 
 /** Why editors cannot add their tools to a machine, which runs without them. */
 export function listenFailure(failure: ListenFailure): string {
-  return failure._tag === 'AttachSocketInUse'
-    ? `Editors cannot add their tools to this machine: another machine of this computer takes them at ${failure.path}.`
-    : `Editors cannot add their tools to this machine: ${failure.path} could not be opened (${causeOf(failure.cause)}).`
+  const cannot = 'Editors cannot add their tools to this machine'
+  switch (failure._tag) {
+    case 'AttachSocketInUse':
+      return `${cannot}: another machine of this computer takes them at ${failure.path}.`
+    case 'AttachSocketFailed':
+      return `${cannot}: ${failure.path} could not be opened (${causeOf(failure.cause)}).`
+    case 'AttachPathUnsafe':
+      return `${cannot}: ${failure.path} ${UNSAFE[failure.reason]}, so another account of this computer could reach or redirect it. Remove it or make it yours, then start again.`
+  }
+}
+
+const UNSAFE: Record<Extract<ListenFailure, { _tag: 'AttachPathUnsafe' }>['reason'], string> = {
+  symlink: 'is a symbolic link',
+  'not-a-folder': 'is not a folder',
+  'not-a-socket': 'is a file the machine did not leave',
+  'other-owner': 'belongs to another account',
+}
+
+/** The folder of the machine's socket was open to other accounts, and now is not. */
+export function attachFolderTightened(folder: string, previousMode: number): string {
+  return `${folder} was open to other accounts of this computer (mode ${previousMode.toString(8).padStart(4, '0')}): it is now yours alone (mode 0700).`
 }
 
 const CLOSE_REASONS: Record<string, string> = {

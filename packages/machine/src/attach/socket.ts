@@ -1,8 +1,9 @@
 // Attaching tools to a machine that runs in another process, over a local socket beside the
-// machine's state. The socket file can be reached only by the person, as the folder of the state.
+// machine's state. The socket file can be reached only by the person, as the folder of the state:
+// before it listens, the machine makes sure that folder is the person's and closed to others.
 // Each connection carries MCP: the attaching program is the server, the machine the client.
 
-import { chmod, rm } from 'node:fs/promises'
+import { chmod, lstat, rm } from 'node:fs/promises'
 import { connect, createServer, type Server as NetServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import {
@@ -73,6 +74,64 @@ export type ListenFailure =
   /** Another running machine already takes tools at this socket. */
   | { readonly _tag: 'AttachSocketInUse'; readonly path: string }
   | { readonly _tag: 'AttachSocketFailed'; readonly path: string; readonly cause: unknown }
+  /**
+   * The folder of the socket, or a file already at the socket's path, could let another account
+   * of this computer reach the machine or redirect it, so the machine does not listen.
+   */
+  | {
+      readonly _tag: 'AttachPathUnsafe'
+      readonly path: string
+      readonly reason: 'symlink' | 'not-a-folder' | 'not-a-socket' | 'other-owner'
+    }
+
+export type ListenOptions = {
+  /** Hears that the folder of the socket was open to others and is now closed to them. */
+  readonly onFolderTightened?: (folder: string, previousMode: number) => void | Promise<void>
+}
+
+type Unsafe = Extract<ListenFailure, { _tag: 'AttachPathUnsafe' }>
+
+/** The file at `path` without following a link, or `null` when there is none. */
+const entry = (path: string) =>
+  lstat(path).catch((error: { code?: string }) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+
+/**
+ * Makes sure only the person can reach the socket at `path`: its folder is theirs, no link, and
+ * closed to others, and what is already at `path` is a socket of theirs. A folder of theirs that
+ * others can enter is closed. Windows has no owner or mode bits to check here, so it is left as
+ * it was.
+ */
+async function secure(path: string, options: ListenOptions): Promise<Unsafe | null> {
+  const uid = process.getuid?.()
+  if (process.platform === 'win32' || uid === undefined) return null
+  const unsafe = (at: string, reason: Unsafe['reason']): Unsafe => ({
+    _tag: 'AttachPathUnsafe',
+    path: at,
+    reason,
+  })
+  const folder = dirname(path)
+  const info = await entry(folder)
+  // A missing folder makes listening fail, as it did before.
+  if (info !== null) {
+    if (info.isSymbolicLink()) return unsafe(folder, 'symlink')
+    if (!info.isDirectory()) return unsafe(folder, 'not-a-folder')
+    if (info.uid !== uid) return unsafe(folder, 'other-owner')
+    if ((info.mode & 0o077) !== 0) {
+      await chmod(folder, 0o700)
+      await options.onFolderTightened?.(folder, info.mode & 0o777)
+    }
+  }
+  const existing = await entry(path)
+  if (existing !== null) {
+    if (existing.isSymbolicLink()) return unsafe(path, 'symlink')
+    if (!existing.isSocket()) return unsafe(path, 'not-a-socket')
+    if (existing.uid !== uid) return unsafe(path, 'other-owner')
+  }
+  return null
+}
 
 const listen = (server: NetServer, path: string) =>
   new Promise<void>((resolve, reject) => {
@@ -96,13 +155,21 @@ const answers = (path: string) =>
 
 /**
  * Takes, at the socket `path`, the tools of the programs that connect to it, for as long as each
- * stays connected. A socket file that no process answers at was left by a machine that died, and is
- * replaced.
+ * stays connected. A socket file of the person that no process answers at was left by a machine
+ * that died, and is replaced; any other file at `path` is left alone and the machine does not
+ * listen.
  */
 export async function listenForTools(
   path: string,
   attached: AttachedTools,
+  options: ListenOptions = {},
 ): Promise<Result<{ readonly close: () => Promise<void> }, ListenFailure>> {
+  try {
+    const unsafe = await secure(path, options)
+    if (unsafe !== null) return fail(unsafe)
+  } catch (cause) {
+    return fail({ _tag: 'AttachSocketFailed', path, cause })
+  }
   const sockets = new Set<Socket>()
   const server = createServer((socket) => {
     sockets.add(socket)

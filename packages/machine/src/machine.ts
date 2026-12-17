@@ -4,7 +4,7 @@
 import { homedir, platform } from 'node:os'
 import type { Transport } from '@modelcontextprotocol/client'
 import { type AttachFailure, type Attachment, AttachedTools } from './attach/attached.ts'
-import { type ListenFailure, listenForTools } from './attach/socket.ts'
+import { type ListenFailure, type ListenOptions, listenForTools } from './attach/socket.ts'
 import { machinePaths } from './config/paths.ts'
 import {
   LiveSettings,
@@ -88,6 +88,8 @@ export type StartOptions = {
   readonly attachPath?: string
   /** Hears that the machine takes no tools at `attachPath`; it runs without the socket. */
   readonly onListenFailure?: (failure: ListenFailure) => void
+  /** Hears that the folder of `attachPath` was open to others and is now closed to them. */
+  readonly onAttachFolderTightened?: ListenOptions['onFolderTightened']
 }
 
 export type RunningMachine = {
@@ -125,7 +127,11 @@ export async function startMachine(
   const attached = new AttachedTools(guard)
   let listening: { close: () => Promise<void> } | null = null
   if (options.attachPath !== undefined) {
-    const listened = await listenForTools(options.attachPath, attached)
+    const listened = await listenForTools(
+      options.attachPath,
+      attached,
+      options.onAttachFolderTightened ? { onFolderTightened: options.onAttachFolderTightened } : {},
+    )
     if (listened.ok) listening = listened.value
     else options.onListenFailure?.(listened.failure)
   }

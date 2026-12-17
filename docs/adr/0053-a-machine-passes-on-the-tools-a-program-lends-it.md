@@ -26,4 +26,4 @@ Once a person allows their editor, an agent can work on files as the editor hold
 
 Until the settings name a program, the machine asks its person about it each time it lends tools, and an answer for always writes the rule that ends these questions.
 
-Any rule a program applies to its own tools still holds, because the machine decides only whether Wica may use them.
+Any rule a program applies to its own tools still holds, because the machine decides only whether Wica may use them. For the same reason, the machine's rules on folders and commands do not limit what those tools do, so a person who allows a program relies on that program's own rules for its files and its terminal.

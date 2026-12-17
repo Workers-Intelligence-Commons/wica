@@ -3,7 +3,7 @@
 // the Connectors and any later use. Who may forward through a machine is decided as for any other
 // action of that machine, by the authorization of the principal; only the machine's settings
 // name the destinations, and the machine checks them. A request that carries a secret goes only
-// through the machine of a person who may already use that secret (ADR 0051): this file holds
+// through the machine of a person who may manage that secret (ADR 0054): this file holds
 // that rule for every use.
 
 import type { ForwardRequest } from '@workers-intelligence-commons/wica-machine/protocol'
@@ -48,11 +48,12 @@ export async function usableMachine(
 }
 
 /**
- * The rule of ADR 0051: Wica adds a secret to a request that a machine forwards only when the
- * person who controls that machine may already use that secret, as the authorization decides. A
- * person's secret thus goes only through their own machine, an organization's only through the
- * machine of a member who may use its secrets. `null` when that person may use every secret of
- * `carried`, which an empty list always is.
+ * The rule of ADR 0054: Wica adds a secret to a request that a machine forwards only when the
+ * person who controls that machine may manage that secret, as the authorization decides, since
+ * that person can read it there. A person's secret thus goes only through their own machine, an
+ * organization's only through the machine of one of its admins, the instance's only through the
+ * machine of one of its admins. `null` when that person may manage every secret of `carried`,
+ * which an empty list always is.
  */
 export async function withheldSecret(
   deps: { readonly authorization: Pick<Authorization, 'may'> },
@@ -61,7 +62,7 @@ export async function withheldSecret(
 ): Promise<Result<SecretWithheld | null, StorageUnavailable>> {
   const controller = asPerson(target.owner)
   for (const ref of carried) {
-    const may = await deps.authorization.may(controller, 'secret.use', secretResource(ref))
+    const may = await deps.authorization.may(controller, 'secret.manage', secretResource(ref))
     if (!may.ok) return fail({ _tag: 'StorageUnavailable', cause: may.failure.cause })
     if (!may.value) return ok({ _tag: 'SecretWithheld', machine: target.name })
   }
@@ -71,8 +72,8 @@ export async function withheldSecret(
 /**
  * The identifier of the machine `principal` names by `machine`, its identifier or a name, to send
  * requests that carry `carried` through: `null` when the principal may use no such machine, or
- * when it is an endpoint, which forwards nothing; `SecretWithheld` when its person may not use one
- * of the secrets (ADR 0051). A server or a Connector asks it each time it is given a machine or
+ * when it is an endpoint, which forwards nothing; `SecretWithheld` when its person may not manage one
+ * of the secrets (ADR 0054). A server or a Connector asks it each time it is given a machine or
  * changes, even when the machine stays the same.
  */
 export async function forwardingMachine(
@@ -95,9 +96,9 @@ export async function forwardingMachine(
 /**
  * A fetch that sends each request through the machine of identifier `machineId` for
  * `principal`, the requests carrying the secrets of `carried`. Each request asks the authorization
- * again, as each call of a machine's tool does, and checks again that the machine's person may use
- * those secrets (ADR 0051), since that right may be lost after the machine was chosen. A machine
- * that is offline, refused, unknown to the principal or whose person may not use a secret makes it
+ * again, as each call of a machine's tool does, and checks again that the machine's person may manage
+ * those secrets (ADR 0054), since that right may be lost after the machine was chosen. A machine
+ * that is offline, refused, unknown to the principal or whose person may not manage a secret makes it
  * reject with a `MachineFetchError`, before anything reaches the machine; aborting the request's
  * signal stops it on the machine.
  */

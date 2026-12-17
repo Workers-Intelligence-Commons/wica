@@ -31,38 +31,15 @@ export type ServeEditorOptions = {
   readonly onAttachFailure?: (failure: AttachFailure) => void
 }
 
-/**
- * `stream` as it is, and the name the editor gives for itself in the `clientInfo` of its
- * `initialize` request, once that request has come in. The name tells editors apart in the
- * machine's settings; it proves nothing (ADR 0053).
- */
-function namedEditor(stream: acp.Stream): { stream: acp.Stream; name: () => string | undefined } {
-  let name: string | undefined
-  const seen = new TransformStream<acp.AnyMessage, acp.AnyMessage>({
-    transform(message, controller) {
-      if (name === undefined && 'method' in message && message.method === 'initialize') {
-        const info = (message.params as { clientInfo?: { name?: unknown } } | undefined)?.clientInfo
-        if (typeof info?.name === 'string' && info.name.trim() !== '') name = info.name
-      }
-      controller.enqueue(message)
-    },
-  })
-  return {
-    stream: { writable: stream.writable, readable: stream.readable.pipeThrough(seen) },
-    name: () => name,
-  }
-}
-
 /** Serves the editor until it closes the connection, then takes its tools off the machine. */
 export async function serveEditor(options: ServeEditorOptions): Promise<void> {
-  const editor = namedEditor(options.stream)
   const { sessions, newSession } = wicaSessions(options)
   const followed = followTurns(sessions)
   const cwds = new Map<string, string>()
   let attaching: ReturnType<AttachServer> | undefined
 
   const connection = acpAgent({
-    sessions: (capabilities) => {
+    sessions: (capabilities, info) => {
       const offers = (['read_text_file', 'write_text_file', 'run_command'] as const).some((op) =>
         editorOffers(capabilities, op),
       )
@@ -74,7 +51,9 @@ export async function serveEditor(options: ServeEditorOptions): Promise<void> {
             turns: followed.turns,
             cwdOf: (sessionId) => cwds.get(sessionId),
             version: options.agentInfo.version,
-            name: editor.name(),
+            // The name the editor gives for itself tells editors apart in the machine's settings;
+            // it proves nothing (ADR 0053). A blank one counts as none.
+            name: info?.name.trim() ? info.name : undefined,
           }),
         )
         void attaching.then((done) => {
@@ -90,7 +69,7 @@ export async function serveEditor(options: ServeEditorOptions): Promise<void> {
     },
     now: options.now,
     agentInfo: options.agentInfo,
-  }).connect(editor.stream)
+  }).connect(options.stream)
 
   await connection.closed
   const attached = await attaching

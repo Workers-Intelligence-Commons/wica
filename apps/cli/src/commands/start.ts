@@ -20,6 +20,7 @@ import { terminalQuestions } from '../confirm.ts'
 import { forgetLocalPairing, startLocalMachine } from '../local-machine.ts'
 import {
   connectionLine,
+  attachFolderTightened,
   listenFailure,
   pairingFailure,
   settingsWriteFailure,
@@ -130,6 +131,8 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
     attachPath: attachSocketPath(paths.localMachineState),
     onListenFailure: (failure: Parameters<typeof listenFailure>[0]) => log(listenFailure(failure)),
+    onAttachFolderTightened: (folder: string, previousMode: number) =>
+      log(attachFolderTightened(folder, previousMode)),
     onEvent: (event: Parameters<typeof connectionLine>[0]) => {
       if (event.type === 'connected') return log(connected)
       const line = connectionLine(event, 'the local server')

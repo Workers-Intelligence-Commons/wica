@@ -98,8 +98,8 @@ export type ModelAccessOptions = {
   /**
    * Sends a model server's requests, which carry the secrets of `carried`, through the machine of
    * identifier `machineId`, never one named so, for `principal` (ADR 0047), which the
-   * authorization lets use that machine or not, and only while the machine's person may use those
-   * secrets (ADR 0051); absent, no server is reached through a machine.
+   * authorization lets use that machine or not, and only while the machine's person may manage those
+   * secrets (ADR 0054); absent, no server is reached through a machine.
    */
   readonly machineFetch?: (
     principal: Principal,
@@ -109,8 +109,8 @@ export type ModelAccessOptions = {
   /**
    * The identifier of the machine `principal` names by `machine`, its identifier or a name, when
    * the authorization lets `principal` use it (ADR 0040, 0047); `null` when it does not, or when
-   * `principal` reaches no such machine; `SecretWithheld` when the machine's person may not use a
-   * secret of `carried` (ADR 0051). Present whenever `machineFetch` is.
+   * `principal` reaches no such machine; `SecretWithheld` when the machine's person may not manage a
+   * secret of `carried` (ADR 0054). Present whenever `machineFetch` is.
    */
   readonly machineOf?: (
     principal: Principal,
@@ -422,7 +422,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
 
   /**
    * How the requests of a model server travel: directly, or through its machine, which carries
-   * the server's key, when it has one, only while its person may use it (ADR 0051).
+   * the server's key, when it has one, only while its person may manage it (ADR 0054).
    */
   function serverFetch(
     server: ModelServer,
@@ -1031,7 +1031,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const keyed = body.key !== undefined
       // The machine is found once, among those the person who adds the server may use, and kept
       // by its identifier: every later call reaches that machine and no other one named so. A key
-      // goes through it only when the machine's person may use the owner's secrets (ADR 0051).
+      // goes through it only when the machine's person may manage the owner's secrets (ADR 0054).
       let machineId: string | null = null
       if (body.machine !== undefined) {
         if (!options.machineFetch || !options.machineOf)

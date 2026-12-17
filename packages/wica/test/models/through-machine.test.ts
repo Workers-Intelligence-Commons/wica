@@ -1,6 +1,6 @@
-// A model server's key goes through a machine only for someone who may already use it (ADR 0051):
+// A model server's key goes through a machine only for someone who may manage it (ADR 0054):
 // a person's key through that person's machine, an organization's through the machine of a member
-// who may use the organization's secrets, checked when the server is given its machine and again
+// who manages the organization's secrets, checked when the server is given its machine and again
 // at each request. Wica is assembled as a platform assembles it, with the real authorization and
 // the real forwarding; the machines are in-process links whose forwarding hands each request to a
 // fake model server, and Wica's own way out reaches nothing.
@@ -183,7 +183,7 @@ const server = (machine: string, key?: string) => ({
 })
 const ACME_SERVERS = '/api/models/access/organizations/acme/servers'
 
-test("an organization's server key is not sent through the machine of a member who may not use the organization's secrets", async () => {
+test("an organization's server key goes only through the machine of someone who manages the organization's secrets", async () => {
   const t = await setUp()
   const ada = await t.person('ada')
   await t.person('vic')
@@ -193,11 +193,18 @@ test("an organization's server key is not sent through the machine of a member w
   expect(refused.body).toEqual({
     error: 'SecretWithheld',
     reason:
-      'Wica does not send this key or sign-in through the machine vic-laptop, because the person whose machine it is may not use it.',
+      'Wica does not send this key or sign-in through the machine vic-laptop, because the person whose machine it is does not manage it.',
   })
   expect(t.through).toEqual([])
-  // Bob, a member, may use Acme's secrets: the key goes through his machine.
+  // Bob, a member, may use Acme's secrets but not manage them: the key does not go through his
+  // machine either (ADR 0054).
   await t.person('bob')
+  const member = await ada('POST', ACME_SERVERS, server('m-bob', 'acme-key'))
+  expect(member.status).toBe(403)
+  expect(member.body?.['error']).toBe('SecretWithheld')
+  expect(t.through).toEqual([])
+  // As an admin of Acme, Bob manages its secrets: the key goes through his machine.
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   const added = await ada('POST', ACME_SERVERS, server('m-bob', 'acme-key'))
   expect(added.status).toBe(201)
   expect(t.through[0]).toBe('m-bob GET /v1/models Bearer acme-key')
@@ -213,18 +220,20 @@ test("a person's own server key goes through their own machine, for them and for
   expect(t.through).toContain('m-ada POST /v1/chat/completions Bearer ada-key')
 })
 
-test("a member who loses the right to the organization's secrets stops carrying its server key at the next request", async () => {
+test("a person who stops managing the organization's secrets stops carrying its server key at the next request", async () => {
   const t = await setUp()
   const ada = await t.person('ada')
   await t.person('bob')
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   const added = await ada('POST', ACME_SERVERS, server('m-bob', 'acme-key'))
   expect(added.status).toBe(201)
   const model = `${added.body?.['id'] as string}/qwen3-coder`
   await t.call('ada', model, 'acme')
   expect(t.through).toContain('m-bob POST /v1/chat/completions Bearer acme-key')
 
-  // Bob becomes a viewer of Acme: his machine stays shared, but no longer carries Acme's key.
-  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'viewer' })
+  // Bob becomes a member of Acme, who uses its secrets without managing them: his machine stays
+  // shared, but no longer carries Acme's key.
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
   t.through.length = 0
   await t.call('ada', model, 'acme')
   expect(t.through).toEqual([])

@@ -335,18 +335,20 @@ test("a Connector's OAuth sign-in and its refresh go through its machine", async
   expect(machinesOf(t.through)).toEqual(['m-ada'])
 })
 
-// A Connector's credential goes through a machine only for someone who may already use it
-// (ADR 0051): checked when the Connector is given its machine or a credential, at each request,
+// A Connector's credential goes through a machine only for someone who may manage it
+// (ADR 0054): checked when the Connector is given its machine or a credential, at each request,
 // and at every change, even one that keeps the machine. Ada's own OAuth tokens through her own
 // laptop are the test above.
 
 const WITHHELD =
-  'Wica does not send this key or sign-in through the machine laptop, because the person whose machine it is may not use it.'
+  'Wica does not send this key or sign-in through the machine laptop, because the person whose machine it is does not manage it.'
 
 /** Ada adds Acme's Connector through Bob's laptop, which Bob shares with Acme, and gives it a key. */
 async function acmeKeyedThroughBob(t: Awaited<ReturnType<typeof setUp>>) {
   const ada = await t.person('ada')
   await t.person('bob')
+  // Bob manages Acme's secrets as its admin, so its credential may go through his machine.
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'admin' })
   t.online('m-bob', 'bob')
   await t.ports.machines.setMachineVisibility('bob', 'm-bob', {
     level: 'organization',
@@ -361,7 +363,7 @@ async function acmeKeyedThroughBob(t: Awaited<ReturnType<typeof setUp>>) {
   expect(added.status).toBe(201)
   const id = added.body?.['id'] as string
   const account = (added.body?.['accounts'] as { id: string }[] | undefined)?.[0]?.id
-  // Bob, a member of Acme, may use its secrets, so the key may go through his laptop.
+  // Bob, an admin of Acme, manages its secrets, so the key may go through his laptop.
   const keyed = await ada('PUT', `/api/connectors/${id}/accounts/${account}/key`, { value: 'k' })
   expect(keyed.status).toBe(200)
   return { ada, id }
@@ -415,8 +417,9 @@ test('a person who loses the right to a secret stops carrying it at the next req
   expect(said(agent.requests()[1])).toContain('found tax')
   expect(t.server.seen.calls).toHaveLength(1)
 
-  // Bob becomes a viewer of Acme, who may not use its secrets; nobody changes the Connector.
-  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'viewer' })
+  // Bob becomes a member of Acme, who uses its secrets without managing them; nobody changes the
+  // Connector.
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
   const before = t.through.length
   await t.wica.agents.send('ada', agent.id, [{ type: 'text', text: 'Again.' }])
   await t.settle()
@@ -428,7 +431,7 @@ test('a person who loses the right to a secret stops carrying it at the next req
 test('a change that keeps the machine checks it again', async () => {
   const t = await setUp(searching, { auth: 'key', key: 'k' })
   const { ada, id } = await acmeKeyedThroughBob(t)
-  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'viewer' })
+  await t.ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
   const renamed = await ada('PATCH', `/api/connectors/${id}`, { name: 'acme-notes' })
   expect(renamed.status).toBe(403)
   expect(renamed.body).toEqual({ error: 'SecretWithheld', reason: WITHHELD })

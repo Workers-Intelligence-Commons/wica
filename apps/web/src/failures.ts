@@ -75,7 +75,7 @@ export function describe(failure: ClientFailure): string {
     case 'SecretWithheld':
       return (
         failure.reason ??
-        'Wica does not send this key or sign-in through this machine, because the person whose machine it is may not use it.'
+        'Wica does not send this key or sign-in through this machine, because the person whose machine it is does not manage it.'
       )
     case 'UnknownProvider':
       return 'This provider does not exist, or cannot be connected this way.'

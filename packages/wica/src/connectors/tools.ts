@@ -6,7 +6,7 @@
 // credential is added at each request by the secrets' authenticated `fetch` (ADR 0013): no agent
 // ever holds it. A Connector kept with a machine sends every request through that machine, the
 // refresh of its tokens included, for the agent as the authorization lets it use the machine
-// (ADR 0047), and with a credential only while the machine's person may use it (ADR 0051).
+// (ADR 0047), and with a credential only while the machine's person may manage it (ADR 0054).
 
 import {
   type JSONRPCMessage,
@@ -233,7 +233,7 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
 
   /**
    * How the requests of `connector` travel for `agent`, carrying `carried`: directly, or through
-   * its machine, which checks at each request that its person may use those secrets (ADR 0051).
+   * its machine, which checks at each request that its person may manage those secrets (ADR 0054).
    */
   const wayOf = (
     agent: Conversation,

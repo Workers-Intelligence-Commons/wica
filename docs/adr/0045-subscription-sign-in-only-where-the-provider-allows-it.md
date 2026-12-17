@@ -1,6 +1,6 @@
 # 0045. Wica offers a subscription sign-in only where the provider's terms allow a third-party application, and no longer signs in to Anthropic subscriptions
 
-Status: enforced, 2026-12-16, by tests that hold that Anthropic offers no sign-in but the official instance's linked billing, that a sign-in of a way the deployment does not offer pays for no call, and that the migration that deletes the Anthropic subscription credentials does so on Postgres, SQLite and D1 while it keeps Anthropic API keys and the other sign-ins. It replaces the sentence of [ADR 0022](0022-bring-your-own-model-access.md) that offers a subscription sign-in for every provider that pi-ai offers.
+Status: enforced, 2026-12-16, by tests that hold that Anthropic offers no sign-in but the official instance's linked billing, that a sign-in of a way the deployment does not offer pays for no call, and that the migration that deletes the Anthropic subscription credentials does so on Postgres, SQLite and D1 while it keeps Anthropic API keys and the other sign-ins. It replaces the sentence of [ADR 0022](0022-bring-your-own-model-access.md) that offers a subscription sign-in for every provider that pi-ai offers. [ADR 0050](0050-models-through-the-sdk-multi-provider-adapter.md) applies this decision provider by provider, and lists the subscription sign-ins that Wica offers with the condition each one carries.
 
 ## Context
 

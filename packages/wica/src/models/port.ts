@@ -162,7 +162,7 @@ export type UnknownServer = { readonly _tag: 'UnknownServer'; readonly server: s
 /** The model server's description cannot be used, such as an address that is not http or https. */
 export type InvalidServer = { readonly _tag: 'InvalidServer'; readonly reason: string }
 /**
- * The server's key would go through a machine whose person may not use it (ADR 0051), so the
+ * The server's key would go through a machine whose person may not manage it (ADR 0054), so the
  * server was not added; `reason` names the machine, in words for the person.
  */
 export type ServerKeyWithheld = { readonly _tag: 'SecretWithheld'; readonly reason: string }

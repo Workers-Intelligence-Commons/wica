@@ -415,7 +415,7 @@ export interface LinkHost {
 
 /**
  * Wica did not send the request, because it carries a secret that the person who controls the
- * machine may not use (ADR 0051). `machine` is the machine's name.
+ * machine may not manage (ADR 0054). `machine` is the machine's name.
  */
 export type SecretWithheld = { readonly _tag: 'SecretWithheld'; readonly machine: string }
 
@@ -455,6 +455,6 @@ function describe(failure: MachineFetchFailure, machine: string): string {
   }
 }
 
-/** Why Wica sends no key or sign-in through `machine` (ADR 0051), in words for the person. */
+/** Why Wica sends no key or sign-in through `machine` (ADR 0054), in words for the person. */
 export const secretWithheldReason = (machine: string): string =>
-  `Wica does not send this key or sign-in through the machine ${machine}, because the person whose machine it is may not use it.`
+  `Wica does not send this key or sign-in through the machine ${machine}, because the person whose machine it is does not manage it.`

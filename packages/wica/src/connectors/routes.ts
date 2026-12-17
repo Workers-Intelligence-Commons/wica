@@ -6,7 +6,7 @@
 // first (ADR 0020), and a secret goes in and never comes back (ADR 0013). A Connector may be
 // reached through a machine its adder may use, which Wica finds once and keeps by its identifier
 // (ADR 0047); it is checked again at every change, with the credentials the Connector's requests
-// would carry through it (ADR 0051).
+// would carry through it (ADR 0054).
 
 import {
   apiPaths,
@@ -277,8 +277,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
   /**
    * The identifier of the machine the principal names, among those it may use, found now: Wica
    * keeps it, and never looks the name up again. The refusal when it names none, or when the
-   * machine's person may not use a secret of `carried`, which the requests would carry through it
-   * (ADR 0051).
+   * machine's person may not manage a secret of `carried`, which the requests would carry through it
+   * (ADR 0054).
    */
   const machineNamed = async (
     c: Context<Env>,
@@ -504,8 +504,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
         : address(patch.url ?? connector.url, wanted !== null)
     if (url === null)
       return refuse(c, 'InvalidRequest', 'This server does not connect this address.')
-    // Every change checks the machine again, the one it keeps included (ADR 0051): the manager
-    // must still be able to use it, and its person the credentials it would carry, which a new
+    // Every change checks the machine again, the one it keeps included (ADR 0054): the manager
+    // must still be able to use it, and its person must manage the credentials it would carry, which a new
     // address drops.
     let machineId: string | null = null
     if (wanted !== null) {

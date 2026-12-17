@@ -25,6 +25,7 @@ import { CLIENT_NAME, SUITES } from '../config.ts'
 import { terminalQuestions } from '../confirm.ts'
 import {
   connectionLine,
+  attachFolderTightened,
   listenFailure,
   pairingFailure,
   settingsWriteFailure,
@@ -237,6 +238,8 @@ export async function machine(
       // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
       attachPath: attachSocketPath(paths.machine.state),
       onListenFailure: (failure) => log(listenFailure(failure)),
+      onAttachFolderTightened: (folder, previousMode) =>
+        log(attachFolderTightened(folder, previousMode)),
       onEvent: (event) => {
         const line = connectionLine(event, wica)
         if (line !== null) log(line)

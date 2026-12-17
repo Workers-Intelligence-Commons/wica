@@ -222,7 +222,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
    * The one way through a machine (ADR 0047), for the model servers and the Connectors: each
    * request asks the authorization for the person or the agent, and a machine is named once, among
    * those its namer may use, then kept by its identifier. A request that carries secrets goes only
-   * through the machine of a person who may use them (ADR 0051), which `forwarding.ts` decides.
+   * through the machine of a person who may manage them (ADR 0054), which `forwarding.ts` decides.
    */
   const reachMachines =
     machines && calls

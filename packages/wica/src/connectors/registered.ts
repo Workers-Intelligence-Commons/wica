@@ -28,7 +28,7 @@ import {
 } from './port.ts'
 
 /**
- * The secrets the requests of `connector` carry for `accounts` (ADR 0051): the credential of each,
+ * The secrets the requests of `connector` carry for `accounts` (ADR 0054): the credential of each,
  * and the client an administrator registered with the Connector's service, which signs the
  * accounts in and refreshes their tokens. None when `accounts` is empty.
  */

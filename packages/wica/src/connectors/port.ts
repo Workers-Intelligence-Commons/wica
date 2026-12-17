@@ -80,7 +80,7 @@ export type Connector = {
 /**
  * How the Connectors reach the machines their requests go through (ADR 0047), for a principal the
  * authorization lets use them or not. A request that carries secrets goes only through the machine
- * of a person who may use them (ADR 0051).
+ * of a person who may manage them (ADR 0054).
  */
 export type ConnectorMachines = {
   /**

@@ -62,8 +62,8 @@ export type ClientMissing = { readonly _tag: 'ClientMissing' }
 export type MachineUnreachable = { readonly _tag: 'MachineUnreachable'; readonly message: string }
 
 /**
- * The Connector goes through a machine whose person may not use the account's credential, so
- * Wica signs nothing in through it (ADR 0051). `message` says so, in words for the person.
+ * The Connector goes through a machine whose person may not manage the account's credential, so
+ * Wica signs nothing in through it (ADR 0054). `message` says so, in words for the person.
  */
 export type Withheld = { readonly _tag: 'SecretWithheld'; readonly message: string }
 
@@ -230,8 +230,8 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
   const clientName = deps.clientName ?? 'Wica'
   /**
    * How the requests of the sign-in of `account` travel: directly, or through the Connector's
-   * machine, which carries the account's new credential only while its person may use it
-   * (ADR 0051).
+   * machine, which carries the account's new credential only while its person may manage it
+   * (ADR 0054).
    */
   const sendFor = (
     connector: Connector,
@@ -249,7 +249,7 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       const send = sendFor(connector, account, principal)
       if (send === null) return fail(noMachine)
       // A sign-in gives the account a credential, so the machine is checked before it starts, even
-      // where no request goes through the machine before the code comes back (ADR 0051).
+      // where no request goes through the machine before the code comes back (ADR 0054).
       if (connector.machineId !== null && deps.machines) {
         const checked = await deps.machines.idOf(
           principal,

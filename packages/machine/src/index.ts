@@ -7,6 +7,7 @@ export {
   attachSocketPath,
   connectToMachine,
   type ListenFailure,
+  type ListenOptions,
   listenForTools,
   SocketTransport,
 } from './attach/socket.ts'

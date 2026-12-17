@@ -12,7 +12,7 @@ Wica and the agent harness never see a machine's settings. An agent therefore as
 
 ### The machine asks on its command line
 
-When a machine receives a request that its settings neither allow nor deny, it asks its person on its command line whether to accept it. The request waits for the answer. The machine asks in the same way before it reads or writes a file, runs a command, starts a Local server or forwards an HTTP request, which are every action of a machine.
+When a machine receives a request that its settings neither allow nor deny, it asks its person on its command line whether to accept it. The request waits for the answer. The machine asks in the same way before each of its actions, which are reading or writing a file, running a command, starting a Local server, forwarding an HTTP request and passing on the tools a program lends it ([ADR 0052](0052-a-machine-has-few-actions-and-every-use-composes-them.md), [ADR 0053](0053-a-machine-passes-on-the-tools-a-program-lends-it.md)).
 
 ### The person answers for this time or for always
 
