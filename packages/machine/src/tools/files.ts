@@ -3,9 +3,11 @@
 
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { homedir } from 'node:os'
 import { checkPath } from '../policy/policy.ts'
+import { writtenPath } from '../config/settings.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { confirmed, type Guard, type ToolFailure, type ToolOutcome } from './outcome.ts'
+import { authorize, type Guard, type ToolFailure, type ToolOutcome } from './outcome.ts'
 
 /** Real path of the closest existing ancestor, with the rest of the path appended. */
 async function realExisting(path: string): Promise<string> {
@@ -19,21 +21,27 @@ async function realExisting(path: string): Promise<string> {
 }
 
 /**
- * The real path the policy allows for `path`. A relative path is relative to the first exposed
- * folder, which is the machine's working folder.
+ * The real path of `path`, once the policy, the person's answer or their confirmation lets
+ * `access` happen there; `summary` says what the action does at that path, for the person. A
+ * relative path is relative to the first exposed folder, which is the machine's working folder.
  */
 export async function allowedPath(
   guard: Guard,
   path: string,
   access: 'read' | 'write',
+  summary: (real: string) => string,
+  /** Whether an allowed access still asks the confirmation the settings require for it. */
+  confirmAllowed = true,
 ): Promise<Result<string, ToolFailure>> {
   const base = guard.policy.folders[0]?.path
   if (!isAbsolute(path) && base === undefined) {
     return fail({ _tag: 'OutsideFolders', path })
   }
   const real = await realExisting(isAbsolute(path) ? resolve(path) : resolve(base as string, path))
-  const allowed = checkPath(guard.policy, real, access)
-  return allowed.ok ? ok(real) : allowed
+  const decision = checkPath(guard.policy, real, access, writtenPath(real, guard.home ?? homedir()))
+  if (decision.kind === 'allow' && !confirmAllowed) return ok(real)
+  const authorized = await authorize(guard, decision, access, summary(real))
+  return authorized.ok ? ok(real) : authorized
 }
 
 const failed = (error: unknown): { ok: false; failure: ToolFailure } => {
@@ -48,10 +56,8 @@ export async function readTextFile(
   guard: Guard,
   input: { path: string; offset?: number | undefined; limit?: number | undefined },
 ): Promise<ToolOutcome> {
-  const path = await allowedPath(guard, input.path, 'read')
+  const path = await allowedPath(guard, input.path, 'read', (real) => `read ${real}`)
   if (!path.ok) return path
-  const asked = await confirmed(guard, 'read', `read ${path.value}`)
-  if (!asked.ok) return asked
   try {
     const text = await readFile(path.value, 'utf8')
     if (input.offset === undefined && input.limit === undefined) return ok(text)
@@ -66,10 +72,8 @@ export async function readTextFile(
 }
 
 export async function listFolder(guard: Guard, input: { path: string }): Promise<ToolOutcome> {
-  const path = await allowedPath(guard, input.path, 'read')
+  const path = await allowedPath(guard, input.path, 'read', (real) => `list ${real}`)
   if (!path.ok) return path
-  const asked = await confirmed(guard, 'read', `list ${path.value}`)
-  if (!asked.ok) return asked
   try {
     const entries = await readdir(path.value, { withFileTypes: true })
     return ok(
@@ -87,14 +91,13 @@ export async function writeTextFile(
   guard: Guard,
   input: { path: string; content: string },
 ): Promise<ToolOutcome> {
-  const path = await allowedPath(guard, input.path, 'write')
-  if (!path.ok) return path
-  const asked = await confirmed(
+  const path = await allowedPath(
     guard,
+    input.path,
     'write',
-    `write ${input.content.length} characters to ${path.value}`,
+    (real) => `write ${input.content.length} characters to ${real}`,
   )
-  if (!asked.ok) return asked
+  if (!path.ok) return path
   try {
     await mkdir(dirname(path.value), { recursive: true })
     await writeFile(path.value, input.content, 'utf8')
@@ -112,10 +115,10 @@ export async function editTextFile(
   guard: Guard,
   input: { path: string; oldText: string; newText: string; all?: boolean | undefined },
 ): Promise<ToolOutcome> {
-  const path = await allowedPath(guard, input.path, 'write')
-  if (!path.ok) return path
   if (input.oldText === '')
     return fail({ _tag: 'InvalidInput', message: 'the text to replace is empty' })
+  const path = await allowedPath(guard, input.path, 'write', (real) => `edit ${real}`)
+  if (!path.ok) return path
   let text: string
   try {
     text = await readFile(path.value, 'utf8')
@@ -130,8 +133,6 @@ export async function editTextFile(
       message: `the text to replace occurs ${count} times in ${path.value}; give more context or set "all"`,
     })
   }
-  const asked = await confirmed(guard, 'write', `edit ${path.value}`)
-  if (!asked.ok) return asked
   try {
     await writeFile(path.value, text.split(input.oldText).join(input.newText), 'utf8')
     return ok(`Edited: ${path.value} (${count} replacement${count === 1 ? '' : 's'})`)

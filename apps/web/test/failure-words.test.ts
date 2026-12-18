@@ -68,3 +68,80 @@ describe('a sign-in to a provider that did not finish', () => {
     )
   })
 })
+
+describe('the page a provider sends the browser back to', () => {
+  const openai = { id: 'openai', name: 'OpenAI' }
+
+  test('says the provider is connected, and that the page can be closed', async () => {
+    const { signInBackWords } = await import('../src/failures.ts')
+    const words = signInBackWords({ provider: openai, end: { type: 'done' } })
+    expect(words.title).toBe('OpenAI is connected')
+    expect(words.next).toBe('You can close this page and go back to Wica.')
+    expect(words.failed).toBe(false)
+  })
+
+  test('says the person refused, apart from the provider refusing', async () => {
+    const { signInBackWords } = await import('../src/failures.ts')
+    for (const reason of [
+      'You did not allow Wica to use ChatGPT.',
+      'Claude did not link your organization: access_denied.',
+    ]) {
+      const words = signInBackWords({
+        provider: openai,
+        end: { type: 'failed', code: 'refused', reason },
+      })
+      expect(words.title).toBe('You did not connect OpenAI')
+      expect(words.failed).toBe(true)
+    }
+  })
+
+  test('says that ChatGPT refusing the code most often means no paid plan, and points to an API key, in the window too', async () => {
+    const { signInBackWords, signInReason } = await import('../src/failures.ts')
+    const reason = 'ChatGPT refused the code: invalid_grant: Invalid authorization code.'
+    const words = signInBackWords({
+      provider: openai,
+      end: { type: 'failed', code: 'refused', reason },
+    })
+    expect(words.title).toBe('OpenAI is not connected')
+    expect(words.said).toContain('no paid ChatGPT plan that lets other apps use it')
+    expect(words.next).toContain('API key')
+    // The Wica window gives the same reason, and the same other way.
+    expect(signInReason(reason)).toStartWith(words.said)
+    expect(signInReason(reason)).toContain('OpenAI API key instead')
+  })
+
+  test("gives the provider's reason in plain words, never its code", async () => {
+    const { signInBackWords } = await import('../src/failures.ts')
+    const plain = signInBackWords({
+      provider: openai,
+      end: {
+        type: 'failed',
+        code: 'refused',
+        reason:
+          'ChatGPT did not allow Wica to use your plan. Sign in again and allow it, or use an API key.',
+      },
+    })
+    expect(plain.said).toBe(
+      'ChatGPT did not allow Wica to use your plan. Sign in again and allow it, or use an API key.',
+    )
+    const technical = signInBackWords({
+      provider: { id: 'openrouter', name: 'OpenRouter' },
+      end: { type: 'failed', code: 'refused', reason: 'OpenRouter refused the code: status 403.' },
+    })
+    expect(technical.said).toBe('The provider did not accept the sign-in.')
+  })
+
+  test('says a sign-in Wica no longer knows has ended, and one still running is finishing', async () => {
+    const { signInBackWords } = await import('../src/failures.ts')
+    expect(signInBackWords(null).title).toBe('This sign-in has ended')
+    expect(
+      signInBackWords({
+        provider: openai,
+        end: { type: 'failed', code: 'expired', reason: 'The sign-in ended.' },
+      }).title,
+    ).toBe('This sign-in has ended')
+    const finishing = signInBackWords({ provider: openai, end: null })
+    expect(finishing.title).toBe('Wica is still finishing')
+    expect(finishing.next).toContain('Wica window')
+  })
+})

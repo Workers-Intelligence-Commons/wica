@@ -7,13 +7,13 @@ import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness
 import type { Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Conversation, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
-import type { Provider } from '@earendil-works/pi-ai'
-import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
 import { createModelAccess } from '../models/access.ts'
-import { remoteSignInsOnly } from '../models/pi.ts'
+import { type ModelWays, offeredProviders } from '../models/providers.ts'
+import { WICA_VERSION } from '../version.ts'
 import type { InstanceModel } from '../models/port.ts'
 import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
+import type { Principal } from '../auth/port.ts'
 import type { AuthPages } from '../auth/pages.ts'
 import type { AuthMode } from '../auth/routes.ts'
 import type { Consents } from '../consent/port.ts'
@@ -26,6 +26,7 @@ import {
 } from '../wica.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
 import { machineCalls } from '../machines/calls.ts'
+import { forwardingMachine, machineFetch } from '../machines/forwarding.ts'
 import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
@@ -36,7 +37,7 @@ import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
-import type { Secrets } from '../secrets/port.ts'
+import type { SecretRef, Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
 import type { GuestsApart } from '../account/port.ts'
@@ -62,7 +63,8 @@ export type QuotaSettings =
       readonly dailyWakes: number
       /**
        * What the instance's own model costs, in US dollars per million tokens of each kind. The
-       * providers' models cost what pi-ai's catalog says, and the Test provider nothing.
+       * providers' models cost what their descriptions say (ADR 0050), the model servers and the
+       * Test provider nothing.
        */
       readonly prices: TokenPrices
       readonly period?: QuotaPeriod
@@ -85,14 +87,14 @@ export type AssembleWicaOptions = {
    */
   readonly defaultModel?: InstanceModel
   /**
-   * The providers whose models an agent can name as `<provider>/<model>`, called with the access
-   * its payer, otherwise the instance, connected. pi-ai's built-in providers when absent, offering
-   * only the sign-ins that work from a server.
+   * The ways to the providers that this deployment turns on, each for a condition of the
+   * provider's terms that the operator declares it meets (ADR 0050); none when absent.
    */
-  readonly providers?: readonly Provider[]
+  readonly modelWays?: ModelWays
   /**
-   * Sends the requests of the providers' calls, such as a `fetch` that reaches only public
-   * addresses where a key's settings could name a private one; the global `fetch` when absent.
+   * Sends the requests of the providers' calls and their sign-ins, and those of the model servers
+   * reached directly, such as a `fetch` that reaches only public addresses where a person could
+   * name a private one (ADR 0049); the global `fetch` when absent.
    */
   readonly modelFetch?: typeof fetch
   /** How the Test provider streams its replies. */
@@ -133,6 +135,8 @@ export type AssembleWicaOptions = {
   readonly newId?: () => string
   /** The interface's public address, its origin and base path (ADR 0041). */
   readonly interfaceAddress?: string
+  /** Wica's own origin as its deployment configures or binds it; the request's when absent. */
+  readonly ownAddress?: (request: Request) => string
   /** The network address a request came from, as the platform's proxy tells it. */
   readonly clientAddress?: (request: Request) => string | undefined
   /**
@@ -191,17 +195,75 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   // reads the store, and a background call's outcome wakes its agent.
   const late: { agents?: Agents; store?: Parameters<typeof budgetPath>[0] } = {}
 
+  const machines = options.machines
+  const calls = machines
+    ? machineCalls({
+        store: ports.machines,
+        links: machines.links,
+        now,
+        // A person reaches the machines shared with their organizations.
+        organizationsOf: async (personId) => {
+          const viewer = await ports.orgs.viewer(personId)
+          return viewer.ok
+            ? { ok: true, value: [...viewer.value.organizations.keys()] }
+            : { ok: false, failure: { _tag: 'StorageUnavailable', cause: viewer.failure } }
+        },
+      })
+    : null
+  const { authorization } = ports
+  const send = options.modelFetch
+  /** A person or an agent as the machines see it: they use a machine the authorization allows. */
+  const machinePrincipal = (principal: Principal) => ({
+    owner: principal.personId,
+    mayUse: (machine: Parameters<typeof machineResource>[0]) =>
+      authorization.may(principal, 'machine.use', machineResource(machine)),
+  })
+  /**
+   * The one way through a machine (ADR 0047), for the model servers and the Connectors: each
+   * request asks the authorization for the person or the agent, and a machine is named once, among
+   * those its namer may use, then kept by its identifier. A request that carries secrets goes only
+   * through the machine of a person who may manage them (ADR 0054), which `forwarding.ts` decides.
+   */
+  const reachMachines =
+    machines && calls
+      ? {
+          // The forwarding fetch takes what `fetch` takes, without Bun's extra members.
+          fetch: (principal: Principal, machineId: string, carried?: readonly SecretRef[]) =>
+            machineFetch(
+              { calls, links: machines.links, authorization },
+              machinePrincipal(principal),
+              machineId,
+              carried,
+            ) as typeof fetch,
+          idOf: (principal: Principal, machine: string, carried?: readonly SecretRef[]) =>
+            forwardingMachine(
+              { calls, authorization },
+              machinePrincipal(principal),
+              machine,
+              carried ?? [],
+            ),
+        }
+      : null
   const models = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
-    providers: options.providers ?? remoteSignInsOnly(builtinProviders()),
+    providers: offeredProviders({
+      ways: options.modelWays ?? {},
+      fetch: send ?? fetch,
+      now,
+    }),
     now,
     newId,
     ...(options.defaultModel ? { instanceModel: options.defaultModel } : {}),
     ...(settings.kind === 'caps' ? { instancePrices: settings.prices } : {}),
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.testModels ? { testModels: options.testModels } : {}),
-    ...(options.modelFetch ? { fetch: options.modelFetch } : {}),
+    ...(send ? { fetch: send } : {}),
+    // A provider that asks a coding agent to name itself, as OpenCode Go does, reads this.
+    userAgent: `Wica/${WICA_VERSION}`,
+    // A model server behind a machine is reached as any action of that machine is: for the
+    // person or the agent, as the authorization lets them use it (ADR 0047, 0049).
+    ...(reachMachines ? { machineFetch: reachMachines.fetch, machineOf: reachMachines.idOf } : {}),
   })
   const model = (agent: Conversation): ModelPort => {
     const base = models.modelOf(agent)
@@ -219,22 +281,6 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     })
   }
 
-  const machines = options.machines
-  const calls = machines
-    ? machineCalls({
-        store: ports.machines,
-        links: machines.links,
-        now,
-        // A person reaches the machines shared with their organizations.
-        organizationsOf: async (personId) => {
-          const viewer = await ports.orgs.viewer(personId)
-          return viewer.ok
-            ? { ok: true, value: [...viewer.value.organizations.keys()] }
-            : { ok: false, failure: { _tag: 'StorageUnavailable', cause: viewer.failure } }
-        },
-      })
-    : null
-  const { authorization } = ports
   /** Names this process when it holds an agent or a background call. */
   const holder = newId()
   // Kept in the storage, so a call that a restart of Wica interrupted is taken up again below.
@@ -283,6 +329,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       late.agents?.mcpNotification(agentId, server, body, notificationId),
     now,
     ...(options.connectors?.fetch ? { fetch: options.connectors.fetch } : {}),
+    ...(reachMachines ? { machines: reachMachines } : {}),
     newId,
   })
   const toolSources = (agent: Conversation): readonly ToolsPort[] => {
@@ -390,7 +437,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),
-    ...(options.connectors ? { connectors: options.connectors } : {}),
+    ...(options.connectors || reachMachines
+      ? {
+          connectors: {
+            ...options.connectors,
+            ...(reachMachines ? { machines: reachMachines } : {}),
+          },
+        }
+      : {}),
+    ...(options.ownAddress ? { ownAddress: options.ownAddress } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),

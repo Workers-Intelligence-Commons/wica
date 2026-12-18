@@ -1,41 +1,39 @@
-// The list of providers in Settings, and what the key window says when a key did not connect.
+// The model servers in Settings, and what the key window says when a key did not connect.
 
 import { describe, expect, test } from 'bun:test'
-import type { ProviderAccessView } from '@workers-intelligence-commons/wica-client'
+import type { MachineView } from '@workers-intelligence-commons/wica-client'
 
 // oxlint-disable-next-line import/no-unassigned-import
 import './web-build.ts'
 
-const { keyFailure, providerGroups } = await import('../src/settings/Models.tsx')
+const { keyFailure, serverFailure, serverLine } = await import('../src/settings/Models.tsx')
 
-const provider = (id: string, connection: ProviderAccessView['connection'] = null) =>
-  ({
-    id,
-    name: id === 'test' ? 'Test' : id.toUpperCase(),
-    apiKey: { name: 'KEY', settings: [] },
-    signIn: null,
-    connection,
-  }) as unknown as ProviderAccessView
+describe('a model server', () => {
+  const server = {
+    id: 'server-1',
+    name: 'Llama',
+    baseUrl: 'http://100.80.210.91:8080/v1',
+    api: 'chat-completions',
+    machine: 'm1',
+    key: true,
+    since: '2026-12-16T00:00:00Z',
+  } as const
+  const laptop = { id: 'm1', name: 'laptop' } as unknown as MachineView
 
-describe('the list of providers', () => {
-  const all = [
-    provider('minimax-cn'),
-    provider('openai'),
-    provider('test', { kind: 'always' } as ProviderAccessView['connection']),
-    provider('groq', { kind: 'key', since: '2026-12-01' } as ProviderAccessView['connection']),
-    provider('anthropic'),
-  ]
-
-  test('shows those connected, then the known ones and Test, and folds the others', () => {
-    const { first, rest } = providerGroups(all, '')
-    expect(first.map((p) => p.id)).toEqual(['groq', 'openai', 'anthropic', 'test'])
-    expect(rest.map((p) => p.id)).toEqual(['minimax-cn'])
+  test('says where it is and the path Wica takes to it', () => {
+    expect(serverLine(server, [laptop])).toBe(
+      'http://100.80.210.91:8080/v1, reached through laptop, with a key.',
+    )
+    expect(serverLine({ ...server, machine: null, key: false }, [])).toBe(
+      'http://100.80.210.91:8080/v1, reached directly.',
+    )
   })
 
-  test('a search shows every match, folded or not', () => {
-    const { first, rest } = providerGroups(all, 'mini')
-    expect(first.map((p) => p.id)).toEqual(['minimax-cn'])
-    expect(rest).toEqual([])
+  test('says why it was not added, naming the machine that could not reach it', () => {
+    expect(serverFailure('ProviderUnreachable', 'laptop')).toContain('laptop could not reach')
+    expect(serverFailure('ProviderUnreachable')).toContain('Wica could not reach')
+    expect(serverFailure('KeyRefused')).toBe('The server refused this key.')
+    expect(serverFailure('StorageUnavailable')).toBeNull()
   })
 })
 

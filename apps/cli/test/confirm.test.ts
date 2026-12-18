@@ -2,7 +2,12 @@
 
 import { expect, test } from 'bun:test'
 import { PassThrough } from 'node:stream'
-import { type Terminal, terminalConfirm } from '../src/confirm.ts'
+import {
+  controllingTerminal,
+  type Terminal,
+  terminalConfirm,
+  terminalQuestions,
+} from '../src/confirm.ts'
 
 /** A terminal where the person types `typed`, and what the question wrote on it. */
 function scriptedTerminal(typed: string) {
@@ -39,4 +44,62 @@ test('two questions are asked one after the other', async () => {
     confirm({ action: 'write', summary: 'edit b' }),
   ])
   expect(both).toEqual([true, false])
+})
+
+// ADR 0048: about a request the settings do not decide, the person gives one of four answers.
+const question = {
+  action: 'read' as const,
+  summary: 'read /home/ada/notes.md',
+  always: [{ list: ['folders'], value: { path: '~/notes.md', readOnly: true } }],
+  never: [{ list: ['deniedFolders'], value: '~/notes.md' }],
+}
+
+test('each of the four answers is read from what the person types', async () => {
+  for (const [typed, answer] of [
+    ['y', 'once'],
+    ['a', 'always'],
+    ['always', 'always'],
+    ['n', 'not-now'],
+    ['', 'not-now'],
+    ['d', 'never'],
+    ['never', 'never'],
+    ['maybe', 'not-now'],
+  ] as const) {
+    const { ask } = terminalQuestions(() => scriptedTerminal(typed).terminal)
+    expect([typed, await ask(question)]).toEqual([typed, answer])
+  }
+})
+
+test('the question shows the rule each "always" answer adds to the settings', async () => {
+  const { terminal, shown } = scriptedTerminal('n')
+  await terminalQuestions(() => terminal).ask(question)
+  const text = shown.join('')
+  expect(text).toContain('read /home/ada/notes.md')
+  expect(text).toContain('{"path":"~/notes.md","readOnly":true} to "folders"')
+  expect(text).toContain('"~/notes.md" to "deniedFolders"')
+})
+
+test('without a terminal, nobody answers, so the machine refuses as its settings would', async () => {
+  expect(await terminalQuestions(() => null).ask(question)).toBeNull()
+})
+
+test('questions and confirmations wait for one another', async () => {
+  const typed = ['a', 'yes']
+  const { ask, confirm } = terminalQuestions(() => scriptedTerminal(typed.shift() ?? '').terminal)
+  expect(
+    await Promise.all([ask(question), confirm({ action: 'write', summary: 'edit a' })]),
+  ).toEqual(['always', true])
+})
+
+test('a process with no terminal it can open has none to ask on, and nothing fails later', async () => {
+  const errors: unknown[] = []
+  const note = (e: unknown) => errors.push(e)
+  process.on('uncaughtException', note)
+  try {
+    expect(controllingTerminal('/nonexistent/tty')).toBeNull()
+    await Bun.sleep(50)
+  } finally {
+    process.off('uncaughtException', note)
+  }
+  expect(errors).toEqual([])
 })

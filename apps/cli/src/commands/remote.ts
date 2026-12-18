@@ -22,11 +22,13 @@ import {
 } from '@workers-intelligence-commons/wica-oauth-client'
 import { openBrowser } from '../browser.ts'
 import { CLIENT_NAME, SUITES } from '../config.ts'
-import { terminalConfirm } from '../confirm.ts'
+import { terminalQuestions } from '../confirm.ts'
 import {
   connectionLine,
+  attachFolderTightened,
   listenFailure,
   pairingFailure,
+  settingsWriteFailure,
   signInFailure,
   startFailure,
 } from '../messages.ts'
@@ -145,12 +147,16 @@ export async function login(
 async function settingsNote(paths: CliPaths, home: string): Promise<string | null> {
   const policy = await readSettings(paths.machine.settings, home)
   if (!policy.ok) return startFailure(policy.failure)
-  const { folders, commands, localServers } = policy.value
-  if (folders.length > 0 || commands.allow.length > 0 || localServers.length > 0) return null
+  const { folders, commands, localServers, destinations } = policy.value
+  const allows =
+    folders.length + commands.allow.length + localServers.length + destinations.allow.length
+  if (allows > 0) return null
   return (
-    `This machine offers Wica nothing until ${paths.machine.settings} names what it may use: ` +
-    `"folders" it exposes, "commands" it allows, the actions it asks you to "confirm", and the ` +
-    `"localServers" it runs. For example: {"folders": ["~/projects"]}. See: wica help machine`
+    `${paths.machine.settings} allows nothing yet, so this machine asks you on its terminal ` +
+    `about each request from Wica, and refuses when no one is there to answer. Name there the ` +
+    `"folders" it exposes, the "commands" it allows, the "localServers" it runs and the ` +
+    `"destinations" it sends HTTP requests to. For example: {"folders": ["~/projects"]}. ` +
+    `See: wica help machine`
   )
 }
 
@@ -227,10 +233,13 @@ export async function machine(
       home: options.home,
       suites: SUITES,
       keychain: options.keychain === undefined ? systemKeychain() : options.keychain,
-      confirm: terminalConfirm(),
+      ...terminalQuestions(),
+      onSettingsFailure: (failure) => log(settingsWriteFailure(failure)),
       // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
       attachPath: attachSocketPath(paths.machine.state),
       onListenFailure: (failure) => log(listenFailure(failure)),
+      onAttachFolderTightened: (folder, previousMode) =>
+        log(attachFolderTightened(folder, previousMode)),
       onEvent: (event) => {
         const line = connectionLine(event, wica)
         if (line !== null) log(line)

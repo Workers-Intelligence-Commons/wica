@@ -2,9 +2,16 @@
 // Object. The Worker routes a machine's connection to the object named by the machine's
 // identifier, and any Worker or object reaches the machine through that object.
 
+import {
+  ForwardBodyError,
+  type ForwardFailure,
+  type ForwardHead,
+  type ForwardResponseHead,
+} from '@workers-intelligence-commons/wica-machine/protocol'
 import { fail, ok, type Result } from '../../../result.ts'
-import type { LinkFailure, MachineLinks, ToolResult } from '../../port.ts'
+import type { ForwardLinkFailure, LinkFailure, MachineLinks, ToolResult } from '../../port.ts'
 import type { InProcessLinks } from '../in-process/links.ts'
+import { bodyOf, bodyRecords, FAIL, HEAD, jsonRecord, readJson, recordReader } from './records.ts'
 
 /**
  * The Durable Object of each machine, as the composition root reaches it through its namespace,
@@ -104,6 +111,52 @@ export function durableObjectLinks(objects: MachineObjects): MachineLinks {
         return fail({ _tag: 'LinkUnavailable', cause })
       }
     },
+    async forward(machineId, request, signal) {
+      const { body, ...head } = request
+      const first = jsonRecord(HEAD, { head, body: body !== null } satisfies ForwardStart)
+      const sent = body === null ? first : bodyRecords(body, (error) => messageOf(error), first)
+      let response: Response
+      try {
+        response = await objects.get(machineId).fetch(
+          new Request(linkUrl('forward', machineId), {
+            method: 'POST',
+            body: sent as BodyInit,
+            ...(body === null ? {} : ({ duplex: 'half' } as RequestInit)),
+            ...(signal ? { signal } : {}),
+          }),
+        )
+        if (!response.ok || response.body === null)
+          throw new Error(`the machine's object answered ${response.status}`)
+      } catch (cause) {
+        return fail(
+          signal?.aborted ? { _tag: 'ConnectionLost', cause } : { _tag: 'LinkUnavailable', cause },
+        )
+      }
+      const records = recordReader(response.body)
+      const opening = await records.next().catch(() => null)
+      if (opening?.type === FAIL) return fail(readJson(opening) as ForwardLinkFailure)
+      if (opening?.type !== HEAD) {
+        await records.cancel().catch(() => undefined)
+        return fail({
+          _tag: 'ConnectionLost',
+          cause: new Error("the machine's object ended its answer early"),
+        })
+      }
+      const answered = readJson(opening) as ForwardResponseHead
+      return ok({
+        ...answered,
+        body: bodyOf(
+          records,
+          (failure) =>
+            new ForwardBodyError(
+              (failure as ForwardFailure | null) ?? {
+                _tag: 'ConnectionLost',
+                cause: new Error("the machine's object cut the body"),
+              },
+            ),
+        ),
+      })
+    },
     async pushLocalServers(machineId, servers) {
       const answer = await ask('local-servers', machineId, { servers })
       return answer.ok ? ok(undefined) : answer
@@ -113,6 +166,56 @@ export function durableObjectLinks(objects: MachineObjects): MachineLinks {
       return answer.ok ? ok(undefined) : answer
     },
   }
+}
+
+/** The first record of a forwarded request: its head, and whether a body follows. */
+type ForwardStart = { readonly head: ForwardHead; readonly body: boolean }
+
+/** A failure as JSON carries it: its cause as a message. */
+const plain = (failure: ForwardLinkFailure): ForwardLinkFailure =>
+  'cause' in failure ? { ...failure, cause: messageOf(failure.cause) } : failure
+
+/** Answers a forwarded request inside the machine's object (ADR 0047). */
+async function receiveForward(
+  request: Request,
+  machineId: string,
+  local: InProcessLinks,
+): Promise<Response> {
+  if (request.body === null) return new Response(null, { status: 400 })
+  const records = recordReader(request.body)
+  const opening = await records.next().catch(() => null)
+  if (opening?.type !== HEAD) return new Response(null, { status: 400 })
+  const start = readJson(opening) as ForwardStart
+  const body = start.body
+    ? bodyOf(records, (failure) => new Error(String(failure ?? 'the request body was cut')))
+    : null
+  // The answer starts at once, as a call's does: the caller's abort reaches the object's request
+  // only once its answer has started.
+  const stream = new TransformStream<Uint8Array, Uint8Array>()
+  void (async () => {
+    const answer = await local.forward(machineId, { ...start.head, body }, request.signal)
+    const answered = answer.ok
+      ? bodyRecords(
+          answer.value.body,
+          (error) =>
+            plain(
+              error instanceof ForwardBodyError
+                ? error.failure
+                : { _tag: 'ConnectionLost', cause: error },
+            ),
+          jsonRecord(HEAD, {
+            status: answer.value.status,
+            statusText: answer.value.statusText,
+            headers: answer.value.headers,
+          } satisfies ForwardResponseHead),
+        )
+      : new Blob([jsonRecord(FAIL, plain(answer.failure))]).stream()
+    // Cancelling the answer, as a caller that stops reading does, cancels the records.
+    await answered.pipeTo(stream.writable).catch(() => undefined)
+  })()
+  return new Response(stream.readable, {
+    headers: { 'content-type': 'application/octet-stream' },
+  })
 }
 
 const json = (value: unknown) =>
@@ -133,6 +236,7 @@ export async function receiveLinkRequest(
   const url = new URL(request.url)
   const machineId = url.searchParams.get('machine')
   const op = url.pathname.slice('/link/'.length)
+  if (op === 'forward' && machineId !== null) return receiveForward(request, machineId, local)
   let body: Record<string, unknown>
   try {
     body = (await request.json()) as Record<string, unknown>

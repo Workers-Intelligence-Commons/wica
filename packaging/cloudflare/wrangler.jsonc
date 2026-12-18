@@ -54,7 +54,8 @@
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   // Set WICA_API_KEY, WICA_ACCOUNTS_SECRET, WICA_MASTER_KEY and the sign-in clients' secrets as
   // secrets, never here. The other settings of packaging/docker/.env.example apply here too, except
-  // LDAP and SAML, and WICA_MACHINE_SUITE names only a suite of WebCrypto.
+  // LDAP and SAML, Anthropic's linked billing, which the official instance offers from its own
+  // servers, and WICA_MACHINE_SUITE names only a suite of WebCrypto.
   "vars": {
     // Wica's public address, from which the accounts' emails make their links.
     "WICA_URL": "",
@@ -64,6 +65,11 @@
     "WICA_MODEL_URL": "",
     "WICA_MODEL": "",
     "WICA_DAILY_WAKES": "100",
+    // Ways a provider opens only to a kind of application, off unless "true" (ADR 0050): a
+    // person's ChatGPT plan, for an open-source application running where its user is, and
+    // OpenCode Go, for coding agents.
+    "WICA_OFFER_CHATGPT_PLAN": "",
+    "WICA_OFFER_OPENCODE_GO": "",
     // The address Wica's emails come from, such as "Wica <wica@example.org>".
     "WICA_EMAIL_FROM": "",
   },

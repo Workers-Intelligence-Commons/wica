@@ -16,9 +16,16 @@ import {
 import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-machine/protocol'
 import { openBrowser } from '../browser.ts'
 import { readLocalServerSettings, SUITES } from '../config.ts'
-import { terminalConfirm } from '../confirm.ts'
+import { terminalQuestions } from '../confirm.ts'
 import { forgetLocalPairing, startLocalMachine } from '../local-machine.ts'
-import { connectionLine, listenFailure, pairingFailure, startFailure } from '../messages.ts'
+import {
+  connectionLine,
+  attachFolderTightened,
+  listenFailure,
+  pairingFailure,
+  settingsWriteFailure,
+  startFailure,
+} from '../messages.ts'
 import {
   localServer,
   localMasterKey,
@@ -91,6 +98,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     db: database.db,
     launchToken,
     ...(settings.model ? { model: defaultModel(settings.model) } : {}),
+    modelWays: settings.modelWays,
     suites: SUITES,
     suite: settings.suite,
     web: settings.web,
@@ -117,10 +125,14 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     suites: SUITES,
     env: options.env,
     home: options.home,
-    confirm: terminalConfirm(),
+    ...terminalQuestions(),
+    onSettingsFailure: (failure: Parameters<typeof settingsWriteFailure>[0]) =>
+      log(settingsWriteFailure(failure)),
     // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).
     attachPath: attachSocketPath(paths.localMachineState),
     onListenFailure: (failure: Parameters<typeof listenFailure>[0]) => log(listenFailure(failure)),
+    onAttachFolderTightened: (folder: string, previousMode: number) =>
+      log(attachFolderTightened(folder, previousMode)),
     onEvent: (event: Parameters<typeof connectionLine>[0]) => {
       if (event.type === 'connected') return log(connected)
       const line = connectionLine(event, 'the local server')

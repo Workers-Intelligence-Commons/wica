@@ -4,14 +4,16 @@
 
 import { type KeyRef, type MachineState, writeState } from '../config/state.ts'
 import type { KeyStore } from '../keys/port.ts'
-import { fromBase64Url, randomBytes, toBase64Url } from '../protocol/bytes.ts'
+import { randomBytes, toBase64Url } from '../protocol/bytes.ts'
 import { connectTranscript, rotationMessage, sealedChannel } from '../protocol/channel.ts'
+import { type ForwardHandler, ForwardResponder } from '../protocol/forwarding.ts'
 import {
   type Frame,
   type MachineDescription,
-  PROTOCOL_VERSION,
+  PROTOCOL_VERSIONS,
   REFUSAL_CODE,
   type RefusalReason,
+  subprotocol,
 } from '../protocol/frames.ts'
 import { PROTOCOL_ERROR, Wire, WireTransport } from '../protocol/wire.ts'
 import { fail, ok, type Result } from '../result.ts'
@@ -50,6 +52,8 @@ export type ConnectionOptions = {
   readonly suites: readonly Suite[]
   readonly description: MachineDescription
   readonly services: MachineServices
+  /** Sends the HTTP requests Wica asks the machine to forward (ADR 0047). */
+  readonly forward: ForwardHandler
   readonly openSocket?: OpenSocket
   readonly onEvent?: (event: ConnectionEvent) => void
   /** First wait before a new attempt, doubled at each failure up to `maxDelayMs`. */
@@ -67,7 +71,12 @@ export interface MachineConnection {
 }
 
 /** Reasons after which opening the connection again cannot succeed. */
-const FINAL_REFUSALS: readonly RefusalReason[] = ['unknown-machine', 'version', 'suite-unavailable']
+const FINAL_REFUSALS: readonly RefusalReason[] = [
+  'unknown-machine',
+  'update-machine',
+  'update-wica',
+  'suite-unavailable',
+]
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -110,65 +119,88 @@ class Connection implements MachineConnection {
     if (this.#stopped) return
     let phase: 'challenge' | 'welcome' | 'ready' = 'challenge'
     let transport: WireTransport | null = null
+    let forwarding: ForwardResponder | null = null
     const openSocket = this.#options.openSocket ?? openWebSocket
-    const socket = openSocket(connectUrl(this.#state.wica, this.#state.machineId), {
-      open: () => {},
-      text: (text) => wire.receive(text),
-      close: (code, reason) => wire.closedBySocket(code, reason),
-    })
-    const wire: Wire = new Wire(socket, {
-      frame: (frame) => {
-        if (phase === 'challenge' && frame.t === 'challenge') {
-          phase = 'welcome'
-          void this.#answer(wire, frame).catch((error) =>
-            wire.close(PROTOCOL_ERROR, messageOf(error)),
-          )
-        } else if (phase === 'welcome' && frame.t === 'welcome') {
-          phase = 'ready'
-          transport = new WireTransport(wire)
-          void this.#welcome(wire, transport, frame)
-        } else if (phase === 'ready' && frame.t === 'mcp') {
-          transport?.deliver(frame.message)
-        } else if (phase === 'ready' && frame.t === 'local-servers') {
-          void this.#options.services.localServers.update(frame.localServers)
-        } else if (phase === 'ready' && (frame.t === 'rotated' || frame.t === 'rotation-refused')) {
-          this.#rotation?.(frame)
-        } else {
-          wire.close(PROTOCOL_ERROR, `unexpected ${frame.t} frame`)
-        }
+    // The versions the machine speaks travel as subprotocols, before any frame (ADR 0046).
+    const socket = openSocket(
+      connectUrl(this.#state.wica, this.#state.machineId),
+      PROTOCOL_VERSIONS.map(subprotocol),
+      {
+        open: () => {},
+        bytes: (bytes) => wire.receive(bytes),
+        close: (code, reason) => wire.closedBySocket(code, reason),
       },
-      closed: (code, reason) => {
-        transport?.ended()
-        this.#rotation?.(null)
-        if (this.#wire === wire) {
-          this.#wire = null
-          this.#ready = false
-        }
-        void this.#closed(code, reason)
+    )
+    const wire: Wire = new Wire(
+      socket,
+      {
+        frame: (frame) => {
+          if (phase === 'challenge' && frame.t === 'challenge') {
+            phase = 'welcome'
+            void this.#answer(wire, frame).catch((error) =>
+              wire.close(PROTOCOL_ERROR, messageOf(error)),
+            )
+          } else if (phase === 'welcome' && frame.t === 'welcome') {
+            phase = 'ready'
+            transport = new WireTransport(wire)
+            forwarding = new ForwardResponder(
+              (message) => wire.send({ t: 'forward', message }),
+              this.#options.forward,
+            )
+            void this.#welcome(wire, transport, frame)
+          } else if (phase === 'ready' && frame.t === 'mcp') {
+            transport?.deliver(frame.message)
+          } else if (phase === 'ready' && frame.t === 'forward') {
+            forwarding?.receive(frame.message)
+          } else if (phase === 'ready' && frame.t === 'local-servers') {
+            void this.#options.services.localServers.update(frame.localServers)
+          } else if (
+            phase === 'ready' &&
+            (frame.t === 'rotated' || frame.t === 'rotation-refused')
+          ) {
+            this.#rotation?.(frame)
+          } else {
+            wire.close(PROTOCOL_ERROR, `unexpected ${frame.t} frame`)
+          }
+        },
+        closed: (code, reason) => {
+          transport?.ended()
+          forwarding?.lost()
+          this.#rotation?.(null)
+          if (this.#wire === wire) {
+            this.#wire = null
+            this.#ready = false
+          }
+          void this.#closed(code, reason)
+        },
       },
-    })
+      { accepted: PROTOCOL_VERSIONS },
+    )
     this.#wire = wire
   }
 
   async #answer(wire: Wire, challenge: Extract<Frame, { t: 'challenge' }>) {
-    if (challenge.v !== PROTOCOL_VERSION) return wire.close(REFUSAL_CODE, 'version')
+    const version = wire.version
+    if (version === null) return wire.close(PROTOCOL_ERROR, 'no protocol version')
     const key = this.#state.key
     const suite = this.#suite(key.suite)
     const privateKey = await this.#privateKey(key)
     if (suite === undefined || privateKey === null) {
       return wire.close(PROTOCOL_ERROR, 'the machine cannot use its key')
     }
-    let answer: string | null = null
+    let answer: Uint8Array | null = null
     let secret: Uint8Array<ArrayBuffer> | null = null
     if (challenge.exchange && challenge.exchange.id === suite.exchange.id) {
-      const offer = fromBase64Url(challenge.exchange.offer)
-      const answered = offer === null ? null : await suite.exchange.answer(offer)
-      if (answered?.ok) {
-        answer = toBase64Url(answered.value.answer)
+      const answered = await suite.exchange.answer(
+        new Uint8Array(challenge.exchange.offer) as Uint8Array<ArrayBuffer>,
+      )
+      if (answered.ok) {
+        answer = answered.value.answer
         secret = answered.value.secret
       }
     }
     const transcript = connectTranscript({
+      version,
       nonce: challenge.nonce,
       suite: challenge.suite,
       offer: challenge.exchange?.offer ?? null,
@@ -187,7 +219,7 @@ class Connection implements MachineConnection {
       bootId: this.#bootId,
       description: this.#options.description,
       ...(answer === null ? {} : { exchange: { answer } }),
-      signature: toBase64Url(signature.value),
+      signature: signature.value,
     })
     if (channel !== null) wire.useChannel(channel)
     await sent
@@ -270,7 +302,7 @@ class Connection implements MachineConnection {
       await store.remove(next.id)
       return fail({ _tag: 'StateUnwritable', cause: pending.failure })
     }
-    const publicKey = toBase64Url(pair.value.publicKey)
+    const publicKey = pair.value.publicKey
     const signature = await currentSuite.sign(
       currentKey,
       rotationMessage(this.#state.machineId, suiteId, publicKey),
@@ -286,7 +318,7 @@ class Connection implements MachineConnection {
       t: 'rotate',
       suite: suiteId,
       publicKey,
-      signature: toBase64Url(signature.value),
+      signature: signature.value,
     })
     const frame = await answer
     this.#rotation = null

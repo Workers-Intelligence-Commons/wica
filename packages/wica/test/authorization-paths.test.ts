@@ -78,10 +78,22 @@ function filled(path: string): string {
     .replace(':stream', encodeURIComponent(indexStream('local')))
 }
 
+/**
+ * The routes no session reaches, each for its reason. A provider sends the browser back to the
+ * model sign-in's page on 127.0.0.1, where the session's cookie of `localhost` does not go: the
+ * state proves the sign-in, which asks the authorization again before it keeps anything. The page
+ * the browser goes on to asks how that sign-in ended, with the same state.
+ */
+const OPEN_ROUTES = ['GET /api/models/sign-ins/callback', 'GET /api/models/sign-ins/back']
+
 describe('a server whose authorization refuses everything', () => {
   test('refuses every route of the API and of the administration, after asking', async () => {
     const routes = wica.app.routes.filter(
-      (r) => r.path.startsWith('/api/') && r.method !== 'ALL' && !r.path.endsWith('*'),
+      (r) =>
+        r.path.startsWith('/api/') &&
+        r.method !== 'ALL' &&
+        !r.path.endsWith('*') &&
+        !OPEN_ROUTES.includes(`${r.method} ${r.path}`),
     )
     // The walk covers what the API serves, not a list that could fall behind it.
     expect(routes.length).toBeGreaterThan(40)

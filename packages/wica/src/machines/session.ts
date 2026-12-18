@@ -5,11 +5,11 @@
 import { Client } from '@modelcontextprotocol/client'
 import {
   connectTranscript,
+  ForwardRequester,
   type Frame,
   type FrameSocket,
   fromBase64Url,
   PROTOCOL_ERROR,
-  PROTOCOL_VERSION,
   randomBytes,
   REFUSAL_CODE,
   type RefusalReason,
@@ -31,6 +31,11 @@ import type {
 } from './port.ts'
 
 export type SessionOptions = {
+  /**
+   * The protocol version agreed when the socket opened (ADR 0046), from the versions the machine
+   * offered; the route refuses a machine that shares none before it starts a session.
+   */
+  readonly version: number
   readonly store: MachineStore
   /** Where the session hands the machine's connection once the machine proved itself. */
   readonly host: LinkHost
@@ -51,7 +56,7 @@ export type SessionOptions = {
 
 /** What the transport that holds the socket hands to the session. */
 export type SessionInput = {
-  readonly receive: (text: string) => void
+  readonly receive: (bytes: Uint8Array<ArrayBuffer>) => void
   readonly closed: (code: number, reason: string) => void
 }
 
@@ -62,54 +67,64 @@ const HANDSHAKE_TIMEOUT_MS = 30_000
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+/** A copy of `view` over its own buffer, as WebCrypto's types want it. */
+const bytes = (view: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(view)
+
 /** Starts the session of a machine that just opened `socket`, by sending the challenge. */
 export function acceptMachine(socket: FrameSocket, options: SessionOptions): SessionInput {
-  const nonce = toBase64Url(randomBytes(32))
+  const nonce = randomBytes(32)
   let offer: ExchangeOffer | null = null
-  let offerText: string | null = null
+  let offerBytes: Uint8Array | null = null
   let phase: 'challenge' | 'proof' | 'ready' = 'challenge'
   let machine: Machine | null = null
   let transport: WireTransport | null = null
   let link: MachineConnection | null = null
+  const forwarding = new ForwardRequester((message) => wire.send({ t: 'forward', message }))
 
   const refuse = (reason: RefusalReason) => wire.close(REFUSAL_CODE, reason)
 
-  const wire: Wire = new Wire(socket, {
-    frame: (frame) => {
-      if (phase === 'proof' && frame.t === 'proof') {
-        phase = 'ready'
+  const wire: Wire = new Wire(
+    socket,
+    {
+      frame: (frame) => {
+        if (phase === 'proof' && frame.t === 'proof') {
+          phase = 'ready'
+          clearTimeout(handshakeTimer)
+          void welcome(frame).catch((error) => wire.close(PROTOCOL_ERROR, messageOf(error)))
+        } else if (phase === 'ready' && frame.t === 'mcp') {
+          transport?.deliver(frame.message)
+        } else if (phase === 'ready' && frame.t === 'forward') {
+          forwarding.receive(frame.message)
+        } else if (phase === 'ready' && frame.t === 'rotate' && link !== null) {
+          void rotate(frame)
+        } else {
+          wire.close(PROTOCOL_ERROR, `unexpected ${frame.t} frame`)
+        }
+      },
+      closed: (code, reason) => {
         clearTimeout(handshakeTimer)
-        void welcome(frame).catch((error) => wire.close(PROTOCOL_ERROR, messageOf(error)))
-      } else if (phase === 'ready' && frame.t === 'mcp') {
-        transport?.deliver(frame.message)
-      } else if (phase === 'ready' && frame.t === 'rotate' && link !== null) {
-        void rotate(frame)
-      } else {
-        wire.close(PROTOCOL_ERROR, `unexpected ${frame.t} frame`)
-      }
+        transport?.ended()
+        forwarding.lost(new Error(`the connection closed (${code} ${reason})`))
+        if (link) options.host.detach(link)
+      },
     },
-    closed: () => {
-      clearTimeout(handshakeTimer)
-      transport?.ended()
-      if (link) options.host.detach(link)
-    },
-  })
+    { agreed: options.version },
+  )
 
   async function challenge() {
     const offered = await options.suite.exchange.offer()
     if (offered.ok) {
       offer = offered.value
-      offerText = toBase64Url(offered.value.offer)
+      offerBytes = offered.value.offer
     }
     phase = 'proof'
     await wire.send({
       t: 'challenge',
-      v: PROTOCOL_VERSION,
       nonce,
       suite: options.suite.id,
-      ...(offerText === null
+      ...(offerBytes === null
         ? {}
-        : { exchange: { id: options.suite.exchange.id, offer: offerText } }),
+        : { exchange: { id: options.suite.exchange.id, offer: offerBytes } }),
     })
   }
 
@@ -124,18 +139,18 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
     if (suite === undefined) return refuse('suite-unavailable')
     const answer = proof.exchange?.answer ?? null
     const transcript = connectTranscript({
+      version: options.version,
       nonce,
       suite: options.suite.id,
-      offer: offerText,
+      offer: offerBytes,
       machineId: proof.machineId,
       bootId: proof.bootId,
       description: proof.description,
       answer,
     })
     const publicKey = fromBase64Url(machine.publicKey)
-    const signature = fromBase64Url(proof.signature)
-    if (publicKey === null || signature === null) return refuse('bad-signature')
-    const verified = await suite.verify(publicKey, transcript, signature)
+    if (publicKey === null) return refuse('bad-signature')
+    const verified = await suite.verify(publicKey, transcript, bytes(proof.signature))
     if (!verified.ok) {
       return refuse(
         verified.failure._tag === 'SuiteUnavailable' ? 'suite-unavailable' : 'bad-signature',
@@ -145,9 +160,8 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
 
     let channel = null
     if (offer !== null && answer !== null) {
-      const answerBytes = fromBase64Url(answer)
-      const secret = answerBytes === null ? null : await offer.accept(answerBytes)
-      if (secret === null || !secret.ok) return refuse('malformed')
+      const secret = await offer.accept(bytes(answer))
+      if (!secret.ok) return refuse('malformed')
       channel = await sealedChannel(secret.value, transcript, 'server')
     }
     const recorded = await options.store.recordConnection({
@@ -184,6 +198,7 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
         )
         return result as ToolResult
       },
+      forward: (request, signal) => forwarding.forward(request, signal),
       pushLocalServers: (localServers) => void wire.send({ t: 'local-servers', localServers }),
       close: () => wire.close(1000, 'superseded'),
     }
@@ -198,13 +213,11 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
     const nextSuite = options.suites.find((s) => s.id === frame.suite)
     if (currentSuite === undefined || nextSuite === undefined) return refused('suite-unavailable')
     const publicKey = fromBase64Url(current.publicKey)
-    const signature = fromBase64Url(frame.signature)
-    const next = fromBase64Url(frame.publicKey)
-    if (publicKey === null || signature === null || next === null) return refused('bad-signature')
+    if (publicKey === null) return refused('bad-signature')
     const verified = await currentSuite.verify(
       publicKey,
       rotationMessage(current.id, frame.suite, frame.publicKey),
-      signature,
+      bytes(frame.signature),
     )
     if (!verified.ok && verified.failure._tag === 'SuiteUnavailable')
       return refused('suite-unavailable')
@@ -213,7 +226,7 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
       id: current.id,
       from: current.publicKey,
       suite: frame.suite,
-      publicKey: frame.publicKey,
+      publicKey: toBase64Url(frame.publicKey),
     })
     if (!rotated.ok) {
       return refused(
@@ -231,7 +244,7 @@ export function acceptMachine(socket: FrameSocket, options: SessionOptions): Ses
   )
   void challenge().catch((error) => wire.close(PROTOCOL_ERROR, messageOf(error)))
   return {
-    receive: (text) => wire.receive(text),
+    receive: (received) => wire.receive(received),
     closed: (code, reason) => wire.closedBySocket(code, reason),
   }
 }

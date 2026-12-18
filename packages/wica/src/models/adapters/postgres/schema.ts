@@ -1,6 +1,9 @@
 import { boolean, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core'
 
-/** A sign-in to a provider of models in progress, and the person's answer to its prompt. */
+/**
+ * A sign-in to a provider of models, the person's answer to its prompt, and how it ended, kept until
+ * it expires.
+ */
 export const modelSignIns = pgTable('model_sign_ins', {
   id: text('id').primaryKey(),
   ownerKey: text('owner_key').notNull(),
@@ -8,6 +11,8 @@ export const modelSignIns = pgTable('model_sign_ins', {
   personId: text('person_id').notNull(),
   waiting: boolean('waiting').notNull(),
   answer: text('answer'),
+  /** How it ended, once it did: the page the browser comes back to reads it. */
+  ended: text('ended'),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
 })
@@ -27,4 +32,15 @@ export const modelWarnings = pgTable(
 export const modelInstallation = pgTable('model_installation', {
   key: text('key').primaryKey(),
   id: text('id').notNull(),
+})
+
+/** The model servers an owner added (ADR 0049). */
+export const modelServers = pgTable('model_servers', {
+  id: text('id').primaryKey(),
+  ownerKey: text('owner_key').notNull(),
+  name: text('name').notNull(),
+  baseUrl: text('base_url').notNull(),
+  api: text('api').notNull(),
+  machineId: text('machine_id'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
 })

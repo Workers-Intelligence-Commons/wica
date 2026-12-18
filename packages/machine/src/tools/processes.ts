@@ -1,11 +1,16 @@
-// The processes the machine runs: a command awaited to its end, and long processes kept as tasks in
+// The commands the machine runs: a command awaited to its end, and long processes kept as tasks in
 // the sense of the MCP Tasks extension, with an identifier, a state, and output read from a
 // position. Tasks live in this process only: when the machine restarts, they are gone.
+//
+// This is the one place that runs a command, so it is the one place that checks it against the
+// machine's settings, whoever asks (ADR 0052).
 
 import { type ChildProcess, spawn } from 'node:child_process'
+import { checkCommand } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { ProcessTask, TaskStatus } from '../protocol/tools.ts'
-import type { ToolFailure } from './outcome.ts'
+import { allowedPath } from './files.ts'
+import { authorize, type Guard, type ToolFailure } from './outcome.ts'
 
 export type { ProcessTask, TaskStatus }
 
@@ -37,13 +42,13 @@ function stopGroup(child: ChildProcess, graceMs: number): void {
 }
 
 /** Runs a command through the shell and returns its output and exit code once it ends. */
-export function runCommand(
+function runCommand(
   command: string,
   cwd: string,
   options: {
     readonly timeoutMs: number
     readonly maxOutput: number
-    readonly signal?: AbortSignal
+    readonly signal?: AbortSignal | undefined
   },
 ): Promise<Result<string, ToolFailure>> {
   return new Promise((resolve) => {
@@ -92,17 +97,76 @@ type Running = {
   waiters: Set<() => void>
 }
 
-/** The long processes of the machine, each a task whose output is read from a position. */
+/**
+ * The commands of the machine: each one runs once the settings, the person's answer or their
+ * confirmation let it run in its working folder, and a long one stays a task whose output is read
+ * from a position.
+ */
 export class Processes {
+  readonly #guard: Guard
   readonly #tasks = new Map<string, Running>()
   readonly #retain: number
 
   /** `retain` is how many characters of output each task keeps; older output is dropped. */
-  constructor(options: { readonly retain?: number } = {}) {
+  constructor(guard: Guard, options: { readonly retain?: number } = {}) {
+    this.#guard = guard
     this.#retain = options.retain ?? 1_000_000
   }
 
-  start(command: string, cwd: string): ProcessTask {
+  /**
+   * The real working folder of `command`, once the settings let it run there: a command they deny
+   * is refused, one they do not decide is asked about, and an allowed one is confirmed when they
+   * say so. `cwd` is relative to the machine's working folder; absent, it is that folder.
+   */
+  async #allowed(
+    command: string,
+    cwd: string | undefined,
+    action: 'command' | 'process',
+  ): Promise<Result<string, ToolFailure>> {
+    const decision = checkCommand(this.#guard.policy, command)
+    if (decision.kind === 'deny') return fail(decision.refusal)
+    const verb = action === 'command' ? 'run' : 'start'
+    // The command's own question or confirmation covers its working folder.
+    const folder = await allowedPath(
+      this.#guard,
+      cwd ?? '.',
+      'read',
+      (real) => `${verb} "${command}" in ${real}`,
+      false,
+    )
+    if (!folder.ok) return folder
+    const asked = await authorize(
+      this.#guard,
+      decision,
+      action,
+      `${verb} "${command}" in ${folder.value}`,
+    )
+    return asked.ok ? folder : asked
+  }
+
+  /** Runs `command` in `cwd` and returns its output and exit code once it ends. */
+  async run(
+    command: string,
+    cwd: string | undefined,
+    options: {
+      readonly timeoutMs: number
+      readonly maxOutput: number
+      readonly signal?: AbortSignal | undefined
+    },
+  ): Promise<Result<string, ToolFailure>> {
+    const folder = await this.#allowed(command, cwd, 'command')
+    if (!folder.ok) return folder
+    return runCommand(command, folder.value, options)
+  }
+
+  /** Starts `command` in `cwd` as a task. */
+  async start(command: string, cwd: string | undefined): Promise<Result<ProcessTask, ToolFailure>> {
+    const folder = await this.#allowed(command, cwd, 'process')
+    if (!folder.ok) return folder
+    return ok(this.#spawn(command, folder.value))
+  }
+
+  #spawn(command: string, cwd: string): ProcessTask {
     const taskId = crypto.randomUUID()
     const child = shell(command, cwd)
     const running: Running = {

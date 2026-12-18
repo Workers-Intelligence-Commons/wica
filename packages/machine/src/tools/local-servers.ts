@@ -1,12 +1,16 @@
 // The Local servers of the machine: MCP servers whose configuration Wica holds and which run on
-// this machine only, when its policy accepts them. A server starts at its first use.
+// this machine only, when its policy accepts them. A server starts at its first use; one the
+// policy neither accepts nor refuses starts once its person accepts it then (ADR 0048).
+//
+// This is the one place that starts a Local server and calls its tools, so it is the one place
+// that checks them against the machine's settings, at each use (ADR 0052).
 
 import { Client, type Transport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
-import { checkLocalServer, type Policy } from '../policy/policy.ts'
+import { checkLocalServer, commandLine } from '../policy/policy.ts'
 import type { LocalServerConfig } from '../protocol/frames.ts'
 import { fail, ok, type Result } from '../result.ts'
-import type { ToolFailure } from './outcome.ts'
+import { authorize, confirmed, describeFailure, type Guard, type ToolFailure } from './outcome.ts'
 
 /** Starts a Local server and returns the transport to it. */
 export type OpenLocalServer = (config: LocalServerConfig) => Transport
@@ -30,13 +34,25 @@ export type LocalTool = {
 
 export type LocalServersStatus = {
   readonly accepted: readonly string[]
+  /** The servers the settings do not decide: the machine asks its person at their first use. */
+  readonly undecided: readonly string[]
   readonly refused: readonly { readonly name: string; readonly reason: string }[]
 }
 
 /** A Local server's tool is named `<server>__<tool>` among the machine's tools. */
 export const SEPARATOR = '__'
 
-type Entry = { config: LocalServerConfig; client: Promise<Client> | null }
+type Entry = {
+  config: LocalServerConfig
+  client: Promise<Client> | null
+  /**
+   * Whether the person's answer let it run in this run, though the settings do not decide it; a
+   * rule that denies it still wins.
+   */
+  accepted: boolean
+  /** The question to the person while it is asked. */
+  asking: Promise<Result<void, ToolFailure>> | null
+}
 
 const sameConfig = (a: LocalServerConfig, b: LocalServerConfig) =>
   a.command === b.command &&
@@ -46,50 +62,89 @@ const sameConfig = (a: LocalServerConfig, b: LocalServerConfig) =>
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export class LocalServers {
-  readonly #policy: Policy
+  readonly #guard: Guard
   readonly #open: OpenLocalServer
   readonly #servers = new Map<string, Entry>()
   #refused: { name: string; reason: string }[] = []
 
-  constructor(policy: Policy, open: OpenLocalServer) {
-    this.#policy = policy
+  constructor(guard: Guard, open: OpenLocalServer) {
+    this.#guard = guard
     this.#open = open
   }
 
   /**
-   * Takes the configurations Wica holds. The policy decides which ones run; a server whose
-   * configuration changed or went away is stopped.
+   * Takes the configurations Wica holds. The policy decides which ones run, and which wait for
+   * their person's answer; a server whose configuration changed or went away is stopped.
    */
   async update(configs: readonly LocalServerConfig[]): Promise<LocalServersStatus> {
-    const accepted = new Map<string, LocalServerConfig>()
+    const kept = new Map<string, LocalServerConfig>()
     const refused: { name: string; reason: string }[] = []
     for (const config of configs) {
-      const decision = checkLocalServer(this.#policy, config)
-      if (decision.ok) accepted.set(config.name, config)
+      const decision = checkLocalServer(this.#guard.policy, config)
+      if (decision.kind !== 'deny') kept.set(config.name, config)
       else {
         refused.push({
           name: config.name,
           reason:
-            decision.failure._tag === 'LocalServerNotAllowed' ? decision.failure.reason : 'refused',
+            decision.refusal._tag === 'LocalServerNotAllowed' ? decision.refusal.reason : 'refused',
         })
       }
     }
     for (const [name, entry] of this.#servers) {
-      const next = accepted.get(name)
+      const next = kept.get(name)
       if (next === undefined || !sameConfig(next, entry.config)) {
         this.#servers.delete(name)
         await this.#closeEntry(entry)
       }
     }
-    for (const [name, config] of accepted) {
-      if (!this.#servers.has(name)) this.#servers.set(name, { config, client: null })
+    for (const [name, config] of kept) {
+      if (!this.#servers.has(name))
+        this.#servers.set(name, { config, client: null, accepted: false, asking: null })
     }
     this.#refused = refused
     return this.status()
   }
 
   status(): LocalServersStatus {
-    return { accepted: [...this.#servers.keys()], refused: this.#refused }
+    const entries = [...this.#servers]
+    const decided = (e: Entry) =>
+      e.accepted || checkLocalServer(this.#guard.policy, e.config).kind === 'allow'
+    return {
+      accepted: entries.filter(([, e]) => decided(e)).map(([name]) => name),
+      undecided: entries.filter(([, e]) => !decided(e)).map(([name]) => name),
+      refused: this.#refused,
+    }
+  }
+
+  /**
+   * Whether `entry` may be used now, by the settings as they are now: a server they deny is
+   * refused, even one allowed before; one they do not decide is asked about once in this run, and
+   * the answer covers this use. A `call` of an allowed server still asks the confirmation the
+   * settings require for it; listing its tools, which starts it, does not.
+   */
+  async #allowed(
+    entry: Entry,
+    use: { readonly kind: 'list' } | { readonly kind: 'call'; readonly tool: string },
+  ): Promise<Result<void, ToolFailure>> {
+    const decision = checkLocalServer(this.#guard.policy, entry.config)
+    if (decision.kind === 'deny') return fail(decision.refusal)
+    if (decision.kind === 'allow' || entry.accepted)
+      return use.kind === 'call'
+        ? confirmed(this.#guard, 'local-server', `call ${use.tool}`)
+        : ok(undefined)
+    if (entry.asking === null) {
+      const summary = `start the Local server ${entry.config.name}: ${commandLine(entry.config)}`
+      const asking = (async () => {
+        const answered = await authorize(this.#guard, decision, 'local-server', summary)
+        if (answered.ok) entry.accepted = true
+        return answered
+      })()
+      entry.asking = asking
+      void asking.finally(() => {
+        if (entry.asking === asking) entry.asking = null
+      })
+    }
+    return entry.asking
   }
 
   #client(entry: Entry): Promise<Client> {
@@ -116,15 +171,24 @@ export class LocalServers {
     await client?.close().catch(() => undefined)
   }
 
-  /** The tools of every accepted server; a server that cannot start is listed as unavailable. */
+  /**
+   * The tools of every accepted server. A server whose person refused it, or that nobody could
+   * ask about, is listed as refused, like one the settings refuse (ADR 0048); a server that
+   * cannot start is listed as unavailable.
+   */
   async listTools(): Promise<{
     tools: LocalTool[]
+    refused: { name: string; reason: string }[]
     unavailable: { name: string; message: string }[]
   }> {
     const tools: LocalTool[] = []
+    const refused: { name: string; reason: string }[] = []
     const unavailable: { name: string; message: string }[] = []
     await Promise.all(
       [...this.#servers].map(async ([name, entry]) => {
+        const accepted = await this.#allowed(entry, { kind: 'list' })
+        if (!accepted.ok)
+          return void refused.push({ name, reason: describeFailure(accepted.failure) })
         try {
           const listed = await (await this.#client(entry)).listTools()
           for (const tool of listed.tools) {
@@ -142,7 +206,11 @@ export class LocalServers {
         }
       }),
     )
-    return { tools: tools.toSorted((a, b) => a.name.localeCompare(b.name)), unavailable }
+    return {
+      tools: tools.toSorted((a, b) => a.name.localeCompare(b.name)),
+      refused,
+      unavailable,
+    }
   }
 
   /** Calls `<server>__<tool>` and returns the server's result as it gave it. */
@@ -159,6 +227,8 @@ export class LocalServers {
       if (refused) return fail({ _tag: 'LocalServerNotAllowed', name, reason: refused.reason })
       return fail({ _tag: 'NotFound', what: `the Local server tool ${tool}` })
     }
+    const accepted = await this.#allowed(entry, { kind: 'call', tool })
+    if (!accepted.ok) return accepted
     try {
       const client = await this.#client(entry)
       const result = await client.callTool(

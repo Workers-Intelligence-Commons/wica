@@ -7,6 +7,7 @@ import { createContext, useContext } from 'react'
 import { LinkButton } from './Link.tsx'
 import { useRoute } from './navigation.ts'
 import { Consent, Pair, SignInCode } from './screens/Approvals.tsx'
+import { SignInBack } from './screens/SignInBack.tsx'
 import { ConversationScreen, NewConversation } from './screens/ConversationScreen.tsx'
 import { Settings } from './screens/Settings.tsx'
 import { ResetPassword } from './screens/SignIn.tsx'
@@ -99,6 +100,11 @@ export function SignInCodePage() {
   ) : (
     <NotFoundPage />
   )
+}
+
+export function ModelSignInPage() {
+  const route = useRoute()
+  return route.page === 'model-sign-in' ? <SignInBack state={route.state} /> : <NotFoundPage />
 }
 
 export function NotFoundPage() {

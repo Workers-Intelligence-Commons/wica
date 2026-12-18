@@ -1,13 +1,15 @@
 // Connectors (ADR 0024): services whose tools agents use, from Wica's catalog or a server's
 // address, each with one account or more. The same section serves the person, an organization
 // and this Wica; the person also sees what their organizations and this Wica share with them
-// (ADR 0028).
+// (ADR 0028). Wica reaches each one directly or through one of the person's machines (ADR 0047),
+// and its card says which.
 
 import type {
   AccountView,
   CatalogEntryView,
   ConnectorAccountView,
   ConnectorView,
+  MachineView,
   VisibilityView,
 } from '@workers-intelligence-commons/wica-client'
 import {
@@ -69,8 +71,11 @@ export function signInOutcome(search: string): string | null {
   if (query.has('connected')) return 'Signed in.'
   const error = query.get('error')
   if (error === null) return null
-  return error === 'UnknownSignIn'
-    ? 'This sign-in expired or was already used. Sign in again.'
+  if (error === 'UnknownSignIn') return 'This sign-in expired or was already used. Sign in again.'
+  if (error === 'SecretWithheld')
+    return 'The person whose machine this service goes through may not use this sign-in. Choose another machine, or reach the service directly.'
+  return error === 'MachineUnreachable'
+    ? 'The machine this service goes through could not reach it. Check that the machine is online, then sign in again.'
     : 'The service refused the sign-in. Try again, or check the account on its side.'
 }
 
@@ -93,6 +98,48 @@ export function sharedText(connector: ConnectorView, account: AccountView): stri
     visibility.organizationId
   return `Shared with the members of ${name}`
 }
+
+/**
+ * The way Wica reaches a Connector's server, as its card says it: directly, or through a machine,
+ * named when the person sees it, and said offline when it is.
+ */
+export function pathText(connector: ConnectorView, machines: readonly MachineView[]): string {
+  if (connector.machine === null) return 'Reached directly.'
+  const machine = machines.find((m) => m.id === connector.machine)
+  if (machine === undefined) return 'Reached through a machine you cannot use.'
+  return machine.online
+    ? `Reached through ${machine.name}.`
+    : `Reached through ${machine.name}, which is offline: its tools wait until it is back.`
+}
+
+/** The value of the choice "Wica reaches it" that means no machine. */
+const DIRECT = ''
+
+/** The choice between reaching a server directly and through one of the person's machines. */
+function PathChoice(props: {
+  readonly machines: readonly MachineView[]
+  readonly value: string
+  readonly onChange: (value: string) => void
+}) {
+  return (
+    <Choice
+      label="Wica reaches it"
+      hint="Through a machine when the server is on a network only that machine reaches."
+      options={[
+        { value: DIRECT, label: 'Directly' },
+        ...props.machines.map((m) => ({ value: m.id, label: `Through ${m.name}` })),
+      ]}
+      value={props.value}
+      onChange={props.onChange}
+    />
+  )
+}
+
+/** Why Wica did not take an address, for the way the person chose. */
+const addressRefused = (throughMachine: boolean) =>
+  throughMachine
+    ? 'Wica cannot use this address. It starts with http:// or https://.'
+    : 'Wica cannot connect to this address. Use a public address that starts with https://.'
 
 /** A choice of the window "Who can use it", one value for each visibility it offers. */
 const ONLY_YOU = 'private'
@@ -117,6 +164,8 @@ export function Connectors(props: {
   const { scope, account } = props
   const client = useWicaClient()
   const connectors = useResource((c) => c.connectors())
+  const machines = useResource((c) => c.machines())
+  const machineList = machines.state === 'ready' ? machines.value.machines : []
   const catalog = useConnectorCatalog()
   const clients = useResource((c) =>
     scope.kind === 'instance'
@@ -128,7 +177,7 @@ export function Connectors(props: {
   const outcome = signInOutcome(typeof location === 'undefined' ? '' : location.search)
 
   const reload = async () => {
-    await Promise.all([connectors.reload(), catalog.reload(), clients.reload()])
+    await Promise.all([connectors.reload(), catalog.reload(), clients.reload(), machines.reload()])
   }
   const changes = useChanges(reload, organization)
   const [window, setWindow] = useState<ConnectorWindowState | null>(null)
@@ -188,6 +237,7 @@ export function Connectors(props: {
               key={connector.id}
               connector={connector}
               entry={entryOf(connector)}
+              path={pathText(connector, machineList)}
               from={mine ? sharedText(connector, account) : fromText(connector.owner, account)}
               manage={mine && connector.manage && canManage}
               busy={changes.busy}
@@ -204,10 +254,12 @@ export function Connectors(props: {
                             },
                           ]
                         : []),
-                      ...(connector.catalogId === null
+                      ...(connector.catalogId === null ||
+                      machineList.length > 0 ||
+                      connector.machine !== null
                         ? [
                             {
-                              label: 'Change the address',
+                              label: 'Change how Wica reaches it',
                               onPress: () => setWindow({ kind: 'address', connector }),
                             },
                           ]
@@ -290,7 +342,12 @@ export function Connectors(props: {
       ) : null}
       {canManage ? (
         <Fold title="Advanced">
-          <ByAddress scope={scope} reload={reload} organization={organization} />
+          <ByAddress
+            scope={scope}
+            machines={machineList}
+            reload={reload}
+            organization={organization}
+          />
           {scope.kind === 'instance' &&
           clients.state === 'ready' &&
           clients.value.clients.length > 0 ? (
@@ -314,6 +371,7 @@ export function Connectors(props: {
           entry={entryOf(window.connector)}
           service={serviceName(window.connector)}
           account={account}
+          machines={machineList}
           organization={organization}
           onClose={() => setWindow(null)}
           onDone={async (next) => {
@@ -463,6 +521,8 @@ export function accountStatus(
 function ConnectorCard(props: {
   readonly connector: ConnectorView
   readonly entry: CatalogEntryView | undefined
+  /** The way Wica reaches its server, as `pathText` says it. */
+  readonly path: string
   readonly from: string | null
   readonly manage: boolean
   readonly busy: boolean
@@ -533,6 +593,7 @@ function ConnectorCard(props: {
         <Menu label={`More for ${name}`} items={cardItems} />
       </Row>
       {entry === undefined ? <Ledger style={styles.address}>{connector.url}</Ledger> : null}
+      <Help>{props.path}</Help>
       {single ? null : connector.accounts.map((account) => accountLine(account, props.manage))}
     </WebView>
   )
@@ -553,6 +614,8 @@ export function ConnectorWindow(props: {
   readonly entry: CatalogEntryView | undefined
   readonly service: string
   readonly account: AccountView
+  /** The machines the person may use, which a Connector can be reached through. */
+  readonly machines?: readonly MachineView[]
   readonly organization: string | undefined
   readonly onClose: () => void
   readonly onDone: (next: ConnectorWindowState | null) => Promise<void>
@@ -572,6 +635,9 @@ export function ConnectorWindow(props: {
         : '',
   )
   const [visibility, setVisibility] = useState(visibilityValue(connector.visibility))
+  const machines = props.machines ?? []
+  const [machine, setMachine] = useState(connector.machine ?? DIRECT)
+  const byAddress = connector.catalogId === null
   const nameFailure = (failure: { _tag: string }) =>
     failure._tag === 'NameTaken'
       ? taken(value.trim())
@@ -614,11 +680,13 @@ export function ConnectorWindow(props: {
       }
       case 'address': {
         const moved = await changes.run(
-          () => client.updateConnector(connector.id, { url: trimmed }),
+          () =>
+            client.updateConnector(connector.id, {
+              ...(byAddress ? { url: trimmed } : {}),
+              machine: machine === DIRECT ? null : machine,
+            }),
           (failure) =>
-            failure._tag === 'InvalidRequest'
-              ? 'Wica cannot connect to this address. Use a public address that starts with https://.'
-              : null,
+            failure._tag === 'InvalidRequest' ? addressRefused(machine !== DIRECT) : null,
         )
         if (moved !== null) await props.onDone(null)
         return
@@ -640,7 +708,7 @@ export function ConnectorWindow(props: {
         : window.kind === 'rename'
           ? `Rename “${window.account.label}”`
           : window.kind === 'address'
-            ? `Change the address of ${service}`
+            ? `How Wica reaches ${service}`
             : 'Who can use it'
   const field =
     window.kind === 'account' || window.kind === 'rename' ? (
@@ -668,14 +736,29 @@ export function ConnectorWindow(props: {
         ) : null}
       </>
     ) : window.kind === 'address' ? (
-      <TextInput
-        label="Address"
-        type="url"
-        hint="The server's address, starting with https://."
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        {...submitOnEnter(() => void save())}
-      />
+      <>
+        {byAddress ? (
+          <TextInput
+            label="Address"
+            type="url"
+            hint="The server's address. A new address signs every account out."
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            {...submitOnEnter(() => void save())}
+          />
+        ) : null}
+        {machines.length > 0 || connector.machine !== null ? (
+          <PathChoice
+            machines={
+              connector.machine === null || machines.some((m) => m.id === connector.machine)
+                ? machines
+                : [...machines, { id: connector.machine, name: 'its machine' } as MachineView]
+            }
+            value={machine}
+            onChange={setMachine}
+          />
+        ) : null}
+      </>
     ) : (
       <Choice
         label="Who can use it"
@@ -717,6 +800,7 @@ export function ConnectorWindow(props: {
 /** A server added by its address, folded until the person opens it. */
 function ByAddress(props: {
   readonly scope: Scope
+  readonly machines: readonly MachineView[]
   readonly reload: () => Promise<void>
   readonly organization: string | undefined
 }) {
@@ -724,6 +808,7 @@ function ByAddress(props: {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
+  const [machine, setMachine] = useState(DIRECT)
   const changes = useChanges(props.reload, props.organization)
   const add = async () => {
     if (changes.busy) return
@@ -733,18 +818,20 @@ function ByAddress(props: {
         client.addConnector({
           name: name.trim(),
           url: url.trim(),
+          ...(machine === DIRECT ? {} : { machine }),
           ...(props.scope.kind === 'person' ? {} : { owner: ownerOf(props.scope) }),
         }),
       (failure) =>
         failure._tag === 'NameTaken'
           ? taken(name.trim())
           : failure._tag === 'InvalidRequest'
-            ? 'Wica cannot connect to this address. Use a public address that starts with https://.'
+            ? addressRefused(machine !== DIRECT)
             : null,
     )
     if (added === null) return
     setName('')
     setUrl('')
+    setMachine(DIRECT)
   }
   if (!open)
     return (
@@ -765,11 +852,18 @@ function ByAddress(props: {
       <TextInput
         label="Address"
         type="url"
-        hint="The server's address, starting with https://."
+        hint={
+          machine === DIRECT
+            ? "The server's address, starting with https://."
+            : "The server's address as the machine reaches it, such as http://127.0.0.1:8000/mcp."
+        }
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         {...submitOnEnter(() => void add())}
       />
+      {props.machines.length === 0 ? null : (
+        <PathChoice machines={props.machines} value={machine} onChange={setMachine} />
+      )}
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
         <Button variant="primary" disabled={changes.busy} onClick={() => void add()} label="Add" />

@@ -25,6 +25,7 @@ const account = (
 const connector = (fields: Partial<Connector> & Pick<Connector, 'id' | 'name'>): Connector => ({
   url: `https://${fields.name}.example/mcp`,
   catalogId: null,
+  machineId: null,
   placement: { owner: { kind: 'person', personId: 'ada' }, visibility: { level: 'private' } },
   accounts: [account({ id: fields.id, connectorId: fields.id, label: fields.name })],
   createdBy: 'ada',
@@ -213,6 +214,22 @@ export function connectorStoreConformance(databases: ConformanceDatabases): void
         })
         expect(changed).toEqual(expected)
         expect(await store.get('c1')).toEqual({ ok: true, value: expected })
+        await close()
+      })
+
+      test('keeps the machine a Connector is reached through, by its identifier, until a patch changes or drops it', async () => {
+        const { store, close } = await open()
+        const notes = connector({ id: 'c1', name: 'notes', machineId: 'm-laptop' })
+        expect(await store.create(notes)).toEqual({ ok: true, value: notes })
+        expect(value(await store.get('c1'))?.machineId).toBe('m-laptop')
+        // A patch that does not name the machine keeps it.
+        expect(value(await store.update('c1', { name: 'notebook' }, t1)).machineId).toBe('m-laptop')
+        expect(value(await store.update('c1', { machineId: 'm-desk' }, t1)).machineId).toBe(
+          'm-desk',
+        )
+        expect(value(await store.get('c1'))?.machineId).toBe('m-desk')
+        expect(value(await store.update('c1', { machineId: null }, t1)).machineId).toBeNull()
+        expect(value(await store.get('c1'))?.machineId).toBeNull()
         await close()
       })
 

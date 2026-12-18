@@ -26,6 +26,7 @@ import {
   channelsSetting,
   dailyWakesSetting,
   defaultModelSetting,
+  modelWaysSetting,
   cloudflareEmailSetting,
   embeddingsSetting,
   instanceSetting,
@@ -218,6 +219,7 @@ export class PersonObject {
       personId: person,
       auth: authMode(env),
       ...(model ? { model: defaultModel(model) } : {}),
+      modelWays: modelWaysSetting(settings),
       dailyWakes: dailyWakesSetting(settings),
       prices: pricesSetting(settings),
       channels: channelsSetting(settings, now, emailOf(env)),
@@ -232,6 +234,7 @@ export class PersonObject {
         else await this.#state.storage.setAlarm(at)
       },
       machines: machineObjects(env),
+      ...(env.WICA_URL ? { publicAddress: env.WICA_URL } : {}),
       // A guest who signs in brings their conversations from the guest's own object.
       forward: (otherId, request) => toPerson(env, otherId, request),
     })

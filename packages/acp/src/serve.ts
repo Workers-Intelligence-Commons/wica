@@ -39,7 +39,7 @@ export async function serveEditor(options: ServeEditorOptions): Promise<void> {
   let attaching: ReturnType<AttachServer> | undefined
 
   const connection = acpAgent({
-    sessions: (capabilities) => {
+    sessions: (capabilities, info) => {
       const offers = (['read_text_file', 'write_text_file', 'run_command'] as const).some((op) =>
         editorOffers(capabilities, op),
       )
@@ -51,6 +51,9 @@ export async function serveEditor(options: ServeEditorOptions): Promise<void> {
             turns: followed.turns,
             cwdOf: (sessionId) => cwds.get(sessionId),
             version: options.agentInfo.version,
+            // The name the editor gives for itself tells editors apart in the machine's settings;
+            // it proves nothing (ADR 0053). A blank one counts as none.
+            name: info?.name.trim() ? info.name : undefined,
           }),
         )
         void attaching.then((done) => {

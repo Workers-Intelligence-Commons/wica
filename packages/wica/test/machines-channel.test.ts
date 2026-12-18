@@ -1,20 +1,23 @@
 // The session between Wica and a machine over an in-memory socket, so that the test sees every
-// text that crosses it.
+// frame that crosses it.
 
 import { afterEach, expect, test } from 'bun:test'
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import {
+  closedPolicy,
   connectMachine,
   type ConnectionEvent,
   LocalServers,
   Processes,
 } from '@workers-intelligence-commons/wica-machine'
 import type { FrameSocket, SocketEvents } from '@workers-intelligence-commons/wica-machine'
+import { decodeFrame, PROTOCOL_VERSIONS } from '@workers-intelligence-commons/wica-machine/protocol'
 import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { acceptMachine } from '../src/machines/session.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
+import { ok } from '../src/result.ts'
 import { description } from './fixtures/machines.ts'
 import { databases } from './storage.ts'
 
@@ -47,15 +50,19 @@ async function setUp() {
   })
   await store.approvePairing({ code: 'AAAA-AAAA', owner: 'ada', machineId: 'm1', now })
   const links = inProcessLinks()
-  const wire: { from: 'server' | 'machine'; text: string }[] = []
+  const wire: { from: 'server' | 'machine'; bytes: Uint8Array<ArrayBuffer> }[] = []
 
-  const openSocket = (_url: string, events: SocketEvents): FrameSocket => {
+  const openSocket = (
+    _url: string,
+    _protocols: readonly string[],
+    events: SocketEvents,
+  ): FrameSocket => {
     let open = true
     const wicaSide = acceptMachine(
       {
-        send: (text) => {
-          wire.push({ from: 'server', text })
-          if (open) queueMicrotask(() => events.text(text))
+        send: (bytes) => {
+          wire.push({ from: 'server', bytes })
+          if (open) queueMicrotask(() => events.bytes(bytes))
         },
         close: (code, reason) => {
           if (!open) return
@@ -64,6 +71,7 @@ async function setUp() {
         },
       },
       {
+        version: PROTOCOL_VERSIONS[0] as number,
         store,
         host: links,
         suites: webSuites,
@@ -73,9 +81,9 @@ async function setUp() {
       },
     )
     return {
-      send: (text) => {
-        wire.push({ from: 'machine', text })
-        if (open) queueMicrotask(() => wicaSide.receive(text))
+      send: (bytes) => {
+        wire.push({ from: 'machine', bytes })
+        if (open) queueMicrotask(() => wicaSide.receive(bytes))
       },
       close: (code, reason) => {
         if (!open) return
@@ -86,6 +94,14 @@ async function setUp() {
   }
 
   const events: ConnectionEvent[] = []
+  const guard = {
+    policy: {
+      ...closedPolicy,
+      folders: [{ path: realpathSync(tmpdir()), readOnly: true }],
+      commands: { allow: ['echo *'], deny: [] },
+    },
+    confirm: async () => false,
+  }
   const connection = connectMachine({
     statePath: '/dev/null/state.json',
     state: {
@@ -110,23 +126,20 @@ async function setUp() {
     suites: webSuites,
     description,
     services: {
-      guard: {
-        policy: {
-          folders: [{ path: realpathSync(tmpdir()), readOnly: true }],
-          commands: { allow: ['echo *'], deny: [] },
-          confirm: [],
-          localServers: [],
-        },
-        confirm: async () => false,
-      },
-      processes: new Processes(),
-      localServers: new LocalServers(
-        { folders: [], commands: { allow: [], deny: [] }, confirm: [], localServers: [] },
-        () => {
-          throw new Error('no Local server')
-        },
-      ),
+      guard,
+      processes: new Processes(guard),
+      localServers: new LocalServers({ policy: closedPolicy, confirm: async () => false }, () => {
+        throw new Error('no Local server')
+      }),
     },
+    // The machine answers each forwarded request with its own body.
+    forward: async (request) =>
+      ok({
+        status: 200,
+        statusText: 'OK',
+        headers: [],
+        body: request.body ?? new Response('').body!,
+      }),
     openSocket,
     onEvent: (e) => events.push(e),
   })
@@ -135,22 +148,36 @@ async function setUp() {
   return { links, wire }
 }
 
-test('after the proof, every frame is sealed: no tool call or result crosses the socket in the clear', async () => {
+/** Whether `bytes` hold `marker` as UTF-8 anywhere. */
+const holds = (bytes: Uint8Array, marker: string) =>
+  Buffer.from(bytes).includes(Buffer.from(marker, 'utf8'))
+
+test('after the proof, every frame is sealed: no tool call, result or forwarded body crosses the socket in the clear', async () => {
   const { links, wire } = await setUp()
   const link = links.connection('m1')
   if (!link) throw new Error('not connected')
   const result = await link.call('run_command', { command: 'echo secret-marker' })
   expect(JSON.stringify(result)).toContain('secret-marker')
+  const forwarded = await link.forward({
+    method: 'POST',
+    url: 'http://service.test/',
+    headers: [['x-header', 'header-marker']],
+    redirect: 'follow',
+    body: new Response('body-marker').body,
+  })
+  if (!forwarded.ok) throw new Error(`the request failed: ${forwarded.failure._tag}`)
+  expect(await new Response(forwarded.value.body).text()).toBe('body-marker')
 
-  const kinds = wire.slice(0, 2).map((w) => [w.from, (JSON.parse(w.text) as { t: string }).t])
+  const kinds = wire.slice(0, 2).map((w) => [w.from, decodeFrame(w.bytes)?.frame.t])
   expect(kinds).toEqual([
     ['server', 'challenge'],
     ['machine', 'proof'],
   ])
   const later = wire.slice(2)
   expect(later.length).toBeGreaterThan(4)
-  for (const { text } of later) {
-    expect(text).not.toContain('secret-marker')
-    expect(text).toMatch(/^[A-Za-z0-9_-]+$/)
+  for (const { bytes } of later) {
+    expect(decodeFrame(bytes)).toBeNull()
+    for (const marker of ['secret-marker', 'header-marker', 'body-marker'])
+      expect(holds(bytes, marker)).toBe(false)
   }
 })

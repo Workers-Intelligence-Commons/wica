@@ -3,6 +3,7 @@
 // streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
 // machine's own Durable Object, through which the Worker and the people's objects reach it.
 
+import type { ModelWays } from '../models/providers.ts'
 import type { InstanceModel } from '../models/port.ts'
 import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { Hono } from 'hono'
@@ -122,6 +123,8 @@ export type PersonAgentsOptions = {
   readonly auth: AuthMode
   /** The model of every agent that names none; absent, such an agent calls the Test provider. */
   readonly model?: InstanceModel
+  /** The ways to the providers this deployment turns on (ADR 0050); none when absent. */
+  readonly modelWays?: ModelWays
   /** Wake-ups an agent may take per day when it has no limit of its own. */
   readonly dailyWakes: number
   /** What tokens cost, in the unit the caps count. */
@@ -147,6 +150,8 @@ export type PersonAgentsOptions = {
    * conversations; absent, they stay with the guest.
    */
   readonly forward?: (personId: string, request: Request) => Promise<Response>
+  /** Wica's public address, such as `https://wica.app`; absent, the origin each request names. */
+  readonly publicAddress?: string
 }
 
 /** Asks the object of `ownerId` to do what `path` names, through `forward`. */
@@ -233,6 +238,7 @@ export function personAgents(options: PersonAgentsOptions): {
     auth: { mode: options.auth },
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
+    ...(options.modelWays ? { modelWays: options.modelWays } : {}),
     quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
     ...(options.channels ? { channels: options.channels } : {}),
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),
@@ -248,6 +254,7 @@ export function personAgents(options: PersonAgentsOptions): {
       : {}),
     // Cloudflare names the address a request came from.
     clientAddress: (request) => request.headers.get('cf-connecting-ip') ?? undefined,
+    ...(options.publicAddress ? { ownAddress: () => options.publicAddress as string } : {}),
     // The agents reach the person's machines through each machine's object.
     ...(options.machines
       ? {

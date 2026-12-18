@@ -21,6 +21,7 @@ import {
   type MasterKey,
   type SqliteSyncDatabase,
 } from '@workers-intelligence-commons/wica'
+import type { ModelWays } from '@workers-intelligence-commons/wica/platform/settings'
 import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
 import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
 import {
@@ -201,6 +202,8 @@ export type LocalServerOptions = {
    */
   readonly interfaceAddress?: string
   readonly now?: () => Date
+  /** The ways to the providers the person turned on (ADR 0050); none when absent. */
+  readonly modelWays?: ModelWays
 }
 
 export type LocalServer = {
@@ -221,9 +224,12 @@ export function localServer(options: LocalServerOptions): LocalServer {
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
+    // `serveLoopback` binds the server on 127.0.0.1 alone; the request gives only its port.
+    ownAddress: (request) => `http://127.0.0.1:${new URL(request.url).port}`,
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
+    ...(options.modelWays ? { modelWays: options.modelWays } : {}),
     // A single-person instance has no quota (ADR 0003).
     quotas: { kind: 'none' },
     channels: [ntfyChannel(), ...(options.email ? [emailChannel({ sender: options.email })] : [])],

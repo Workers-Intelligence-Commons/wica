@@ -57,6 +57,9 @@ function laptop(answer: (tool: string) => Promise<ToolResult>) {
       received.push({ tool, input })
       return answer(tool)
     },
+    // These tests forward nothing through the machine.
+    forward: async () =>
+      ({ ok: false, failure: { _tag: 'Failed', message: 'no forwarding here' } }) as const,
     pushLocalServers: () => undefined,
     close: () => undefined,
   }

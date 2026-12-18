@@ -133,7 +133,7 @@ export type MachinesToolDeps = {
  */
 export async function usableTarget(
   deps: Pick<MachinesToolDeps, 'calls'>,
-  context: MachinesMcpContext,
+  context: Pick<MachinesMcpContext, 'owner' | 'mayUse'>,
   machine: string,
 ): Promise<Result<MachineTarget, CallFailure>> {
   const found = await deps.calls.find(context.owner, machine)

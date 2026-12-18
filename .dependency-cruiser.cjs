@@ -8,6 +8,8 @@ const adapterUsers = [
   `${wicaSrc}[^/]+/conformance[.]ts$`,
 ]
 
+const machineKeys = '^packages/machine/src/keys/'
+
 module.exports = {
   forbidden: [
     {
@@ -58,6 +60,69 @@ module.exports = {
         pathNot: '(^|/)(node|conformance)[.]ts$',
       },
       to: { dependencyTypes: ['core'] },
+    },
+    // ADR 0052: each action of a machine is carried out, and checked against the machine's
+    // settings, in one file. Only that file spawns processes, touches the file system for an
+    // agent, or opens network connections; the other files allowed below do so for the machine
+    // itself, never for a request of Wica.
+    {
+      name: 'machine-processes-in-their-action',
+      comment:
+        'ADR 0052: only the commands action spawns processes, besides the keychain adapter, which runs the system keychain to keep the machine key.',
+      severity: 'error',
+      from: {
+        path: '^packages/machine/src/',
+        pathNot: [
+          '^packages/machine/src/tools/processes[.]ts$',
+          `${machineKeys}adapters/keychain[.]ts$`,
+        ],
+      },
+      to: { dependencyTypes: ['core'], path: '^(child_process|cluster|worker_threads)$' },
+    },
+    {
+      name: 'machine-local-servers-in-their-action',
+      comment: 'ADR 0052: only the Local servers action starts an MCP server as a process.',
+      severity: 'error',
+      from: {
+        path: '^packages/machine/src/',
+        pathNot: '^packages/machine/src/tools/local-servers[.]ts$',
+      },
+      to: { path: '@modelcontextprotocol/client/.*stdio' },
+    },
+    {
+      name: 'machine-files-in-their-action',
+      comment:
+        "ADR 0052: only the files action touches the file system for an agent. The machine's own files are allowed: its settings and state, its key file, the socket where programs lend tools, and the check of which programs it can describe.",
+      severity: 'error',
+      from: {
+        path: '^packages/machine/src/',
+        pathNot: [
+          '^packages/machine/src/tools/files[.]ts$',
+          '^packages/machine/src/config/(settings|state)[.]ts$',
+          `${machineKeys}adapters/file[.]ts$`,
+          '^packages/machine/src/attach/socket[.]ts$',
+          '^packages/machine/src/tools/description[.]ts$',
+        ],
+      },
+      to: { dependencyTypes: ['core'], path: '^fs(/promises)?$' },
+    },
+    {
+      name: 'machine-network-in-their-action',
+      comment:
+        'ADR 0052: only the forwarding action reaches the network for Wica. Also allowed: the local socket of the programs that lend tools (ADR 0053), and the local callback of pairing (ADR 0012).',
+      severity: 'error',
+      from: {
+        path: '^packages/machine/src/',
+        pathNot: [
+          '^packages/machine/src/tools/forward[.]ts$',
+          '^packages/machine/src/attach/socket[.]ts$',
+          '^packages/machine/src/pairing/pairing[.]ts$',
+        ],
+      },
+      to: {
+        dependencyTypes: ['core'],
+        path: '^(net|http|https|http2|tls|dgram|dns(/promises)?)$',
+      },
     },
     {
       name: 'no-cycle',

@@ -4,9 +4,14 @@
 import { homedir, platform } from 'node:os'
 import type { Transport } from '@modelcontextprotocol/client'
 import { type AttachFailure, type Attachment, AttachedTools } from './attach/attached.ts'
-import { type ListenFailure, listenForTools } from './attach/socket.ts'
+import { type ListenFailure, type ListenOptions, listenForTools } from './attach/socket.ts'
 import { machinePaths } from './config/paths.ts'
-import { readSettings, type SettingsFailure } from './config/settings.ts'
+import {
+  LiveSettings,
+  readSettings,
+  type SettingsFailure,
+  type SettingsWriteFailure,
+} from './config/settings.ts'
 import { readState, type StateFailure } from './config/state.ts'
 import {
   type ConnectionEvent,
@@ -20,8 +25,9 @@ import type { KeyStore } from './keys/port.ts'
 import { fail, ok, type Result } from './result.ts'
 import type { Suite } from './suites/port.ts'
 import { describeMachine } from './tools/description.ts'
+import { type ForwarderOptions, httpForwarder } from './tools/forward.ts'
 import { LocalServers, stdioLocalServer } from './tools/local-servers.ts'
-import { type Confirm, noOneToConfirm } from './tools/outcome.ts'
+import { type Ask, type Confirm, settingsGuard } from './tools/outcome.ts'
 import { Processes } from './tools/processes.ts'
 
 /** The system keychain of this platform, or `null` when the machine knows none for it. */
@@ -63,6 +69,15 @@ export type StartOptions = {
   readonly statePath?: string
   readonly suites: readonly Suite[]
   readonly confirm?: Confirm
+  /**
+   * Asks the person about a request the settings neither allow nor deny (ADR 0048); absent,
+   * nobody is asked and such a request is refused.
+   */
+  readonly ask?: Ask
+  /** Hears that the rule of an "always" answer could not be added to settings.json. */
+  readonly onSettingsFailure?: (failure: SettingsWriteFailure) => void
+  /** How forwarded requests resolve names and reach destinations; the system's by default. */
+  readonly forwarding?: ForwarderOptions
   readonly keychain?: KeyStore | null
   readonly openSocket?: OpenSocket
   readonly onEvent?: (event: ConnectionEvent) => void
@@ -73,6 +88,8 @@ export type StartOptions = {
   readonly attachPath?: string
   /** Hears that the machine takes no tools at `attachPath`; it runs without the socket. */
   readonly onListenFailure?: (failure: ListenFailure) => void
+  /** Hears that the folder of `attachPath` was open to others and is now closed to them. */
+  readonly onAttachFolderTightened?: ListenOptions['onFolderTightened']
 }
 
 export type RunningMachine = {
@@ -99,15 +116,22 @@ export async function startMachine(
   if (!state.ok) return state
   if (state.value === null) return fail({ _tag: 'NotPaired' })
 
-  const processes = new Processes()
-  const localServers = new LocalServers(
-    policy.value,
-    stdioLocalServer(policy.value.folders[0]?.path),
-  )
-  const attached = new AttachedTools()
+  const settings = new LiveSettings(paths.settings, home, policy.value)
+  const guard = settingsGuard(settings, {
+    confirm: options.confirm,
+    ask: options.ask,
+    onAddFailure: options.onSettingsFailure,
+  })
+  const processes = new Processes(guard)
+  const localServers = new LocalServers(guard, stdioLocalServer(policy.value.folders[0]?.path))
+  const attached = new AttachedTools(guard)
   let listening: { close: () => Promise<void> } | null = null
   if (options.attachPath !== undefined) {
-    const listened = await listenForTools(options.attachPath, attached)
+    const listened = await listenForTools(
+      options.attachPath,
+      attached,
+      options.onAttachFolderTightened ? { onFolderTightened: options.onAttachFolderTightened } : {},
+    )
     if (listened.ok) listening = listened.value
     else options.onListenFailure?.(listened.failure)
   }
@@ -120,12 +144,8 @@ export async function startMachine(
     ).byKind,
     suites: options.suites,
     description: await describeMachine(),
-    services: {
-      guard: { policy: policy.value, confirm: options.confirm ?? noOneToConfirm },
-      processes,
-      localServers,
-      attached,
-    },
+    services: { guard, processes, localServers, attached },
+    forward: httpForwarder(guard, options.forwarding),
     ...(options.openSocket ? { openSocket: options.openSocket } : {}),
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
   })

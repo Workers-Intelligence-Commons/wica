@@ -3,7 +3,8 @@
 // its server (ADR 0024), whose credentials the secrets module holds (ADR 0013), and whose tools
 // reach the agents the authorization allows (ADR 0020).
 
-import { placed, type Resource } from '../authz/port.ts'
+import { placed, type Principal, type Resource } from '../authz/port.ts'
+import { MachineFetchError, type SecretWithheld } from '../machines/port.ts'
 import type { SecretRef } from '../secrets/port.ts'
 import type { Audience, Placement, Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
@@ -60,6 +61,12 @@ export type Connector = {
   readonly url: string
   /** The catalog entry it was made from (`catalog.ts`), or `null` for a server added by address. */
   readonly catalogId: string | null
+  /**
+   * The machine every HTTP request of the Connector goes through (ADR 0047), by its identifier,
+   * never its name: the one its adder named among the machines they may use. `null` when Wica
+   * reaches the server directly.
+   */
+  readonly machineId: string | null
   readonly placement: Placement
   /** One account or more, oldest first. */
   readonly accounts: readonly ConnectorAccount[]
@@ -68,6 +75,44 @@ export type Connector = {
   readonly createdAt: Date
   /** Changes at every write of the Connector itself, such as a new address. */
   readonly updatedAt: Date
+}
+
+/**
+ * How the Connectors reach the machines their requests go through (ADR 0047), for a principal the
+ * authorization lets use them or not. A request that carries secrets goes only through the machine
+ * of a person who may manage them (ADR 0054).
+ */
+export type ConnectorMachines = {
+  /**
+   * Sends requests that carry the secrets of `carried` through the machine of identifier
+   * `machineId`, never one named so, for `principal`. Each request asks the authorization again,
+   * for the principal and for the machine's person; a refusal or an offline machine rejects with a
+   * `MachineFetchError`.
+   */
+  readonly fetch: (
+    principal: Principal,
+    machineId: string,
+    carried?: readonly SecretRef[],
+  ) => typeof fetch
+  /**
+   * The identifier of the machine `principal` names by `machine`, its identifier or a name, when
+   * `principal` may use it and it forwards requests; `null` otherwise; `SecretWithheld` when the
+   * machine's person may not use one of the secrets of `carried`.
+   */
+  readonly idOf: (
+    principal: Principal,
+    machine: string,
+    carried?: readonly SecretRef[],
+  ) => Promise<Result<string | null, StorageUnavailable | SecretWithheld>>
+}
+
+/** The failure of a machine that a request went through, in `error` or among its causes. */
+export function machineFailureOf(error: unknown): MachineFetchError | null {
+  for (let at = error, depth = 0; at instanceof Error && depth < 8; depth++) {
+    if (at instanceof MachineFetchError) return at
+    at = at.cause
+  }
+  return null
 }
 
 /** A Connector as the authorization sees it: its owner and its visibility. */
@@ -90,6 +135,8 @@ export function credentialRef(
 export type ConnectorPatch = {
   readonly name?: string
   readonly url?: string
+  /** The machine to go through, by its identifier, or `null` to reach the server directly. */
+  readonly machineId?: string | null
   readonly visibility?: Visibility
 }
 

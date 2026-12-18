@@ -1,10 +1,16 @@
-// How the person at this computer confirms what an agent asks the machine to do, when their
-// settings say an action needs it: a question on the terminal that started the command.
+// How the person at this computer answers what an agent asks the machine to do: they confirm the
+// actions their settings say to confirm, and decide on the requests their settings neither allow
+// nor deny (ADR 0048), by a question on the terminal that started the command.
 
-import { createReadStream, createWriteStream } from 'node:fs'
+import { closeSync, createReadStream, createWriteStream, openSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
-import type { Confirm } from '@workers-intelligence-commons/wica-machine'
+import type {
+  Answer,
+  Ask,
+  Confirm,
+  SettingsAddition,
+} from '@workers-intelligence-commons/wica-machine'
 
 /** A terminal to ask on, which the question closes once answered. */
 export type Terminal = { readonly input: Readable; readonly output: Writable; close(): void }
@@ -13,10 +19,17 @@ export type Terminal = { readonly input: Readable; readonly output: Writable; cl
  * The controlling terminal of the process, even when its standard input and output carry
  * something else, as with `wica acp`; `null` when it has none.
  */
-export function controllingTerminal(): Terminal | null {
+export function controllingTerminal(path = '/dev/tty'): Terminal | null {
   if (process.platform === 'win32') return null
-  const input = createReadStream('/dev/tty')
-  const output = createWriteStream('/dev/tty')
+  // A process started without a terminal cannot open it: checked here, so that no stream fails
+  // later with an error nobody listens to.
+  try {
+    closeSync(openSync(path, 'r+'))
+  } catch {
+    return null
+  }
+  const input = createReadStream(path)
+  const output = createWriteStream(path)
   return {
     input,
     output,
@@ -45,27 +58,71 @@ function answer(terminal: Terminal, question: string): Promise<string | null> {
   })
 }
 
+/** What an "always" answer adds, as the question shows it. */
+const additions = (added: readonly SettingsAddition[]) =>
+  added.map((a) => `${JSON.stringify(a.value)} to "${a.list.join('.')}"`).join(' and ')
+
+const ANSWERS: Readonly<Record<string, Answer>> = {
+  y: 'once',
+  yes: 'once',
+  a: 'always',
+  always: 'always',
+  n: 'not-now',
+  no: 'not-now',
+  '': 'not-now',
+  d: 'never',
+  never: 'never',
+}
+
 /**
- * Asks on the terminal `open` gives, one question at a time, and takes only "y" or "yes" as a
- * yes. Without a terminal, every action that needs a confirmation is refused.
+ * The questions of the terminal `open` gives, asked one at a time, whichever kind. Without a
+ * terminal, every action that needs a confirmation and every undecided request is refused.
  */
-export function terminalConfirm(open: () => Terminal | null = controllingTerminal): Confirm {
+export function terminalQuestions(open: () => Terminal | null = controllingTerminal): {
+  readonly confirm: Confirm
+  readonly ask: Ask
+} {
   let queue: Promise<unknown> = Promise.resolve()
-  return (request) => {
+  /** `read` of the line typed, or `nobody` when no terminal can be asked. */
+  const question = <T>(text: string, read: (line: string | null) => T, nobody: T): Promise<T> => {
     const asked = queue.then(async () => {
       const terminal = open()
-      if (terminal === null) return false
+      if (terminal === null) return nobody
       try {
-        const line = await answer(
-          terminal,
-          `An agent asks this machine to ${request.summary}.\nAllow it? [y/N] `,
-        )
-        return line !== null && /^\s*y(es)?\s*$/i.test(line)
+        return read(await answer(terminal, text))
       } finally {
         terminal.close()
       }
     })
-    queue = asked.catch(() => false)
-    return asked.catch(() => false)
+    queue = asked.catch(() => nobody)
+    return asked.catch(() => nobody)
+  }
+  return {
+    // Only "y" or "yes" is a yes.
+    confirm: (request) =>
+      question(
+        `An agent asks this machine to ${request.summary}.\nAllow it? [y/N] `,
+        (line) => line !== null && /^\s*y(es)?\s*$/i.test(line),
+        false,
+      ),
+    // Anything but the four answers refuses this time.
+    ask: (request) =>
+      question<Answer | null>(
+        [
+          `An agent asks this machine to ${request.summary}.`,
+          'Your settings neither allow nor deny it.',
+          '  y  accept this time',
+          `  a  always accept: adds ${additions(request.always)} in settings.json`,
+          '  n  refuse this time',
+          `  d  always refuse: adds ${additions(request.never)} in settings.json`,
+          'Your answer? [y/a/N/d] ',
+        ].join('\n'),
+        (line) => (line === null ? 'not-now' : (ANSWERS[line.trim().toLowerCase()] ?? 'not-now')),
+        null,
+      ),
   }
 }
+
+/** The confirmations of `terminalQuestions` alone. */
+export const terminalConfirm = (open: () => Terminal | null = controllingTerminal): Confirm =>
+  terminalQuestions(open).confirm

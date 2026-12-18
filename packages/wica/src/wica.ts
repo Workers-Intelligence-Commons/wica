@@ -31,7 +31,7 @@ import { type Authorization, guestIdOf, isGuest, placed, type RuleStore } from '
 import type { QuotaStore } from './quotas/port.ts'
 import { createQuotas } from './quotas/quotas.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
-import type { ConnectorStore } from './connectors/port.ts'
+import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
 import type { SkillStore } from './skills/port.ts'
 import { skillRoutes } from './skills/routes.ts'
 import type { GuestsApart } from './account/port.ts'
@@ -42,6 +42,7 @@ import { connectorRoutes } from './connectors/routes.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import type { ModelAccess, ModelAccessStore } from './models/port.ts'
 import { modelRoutes } from './models/routes.ts'
+import { CHATGPT_CALLBACK_PATH } from './models/sign-ins/chatgpt.ts'
 import { machineCalls } from './machines/calls.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
 import { MACHINES_SERVER } from './machines/tools.ts'
@@ -77,6 +78,8 @@ export type ConnectorsOptions = {
   readonly allow?: (url: URL) => boolean
   /** Reaches the servers and their authorization servers; the global `fetch` when absent. */
   readonly fetch?: typeof fetch
+  /** Reaches the servers of the Connectors behind a machine (ADR 0047); absent, none is. */
+  readonly machines?: ConnectorMachines
 }
 
 /**
@@ -132,6 +135,14 @@ export type WicaOptions = {
    */
   readonly interfaceAddress?: string
   /**
+   * Wica's own origin as its deployment configures it, or as the address its server is bound
+   * on, such as `https://wica.app` or `http://127.0.0.1:3000`. A provider's sign-in sends the
+   * browser back there, and ChatGPT's runs only when it is a loopback address (ADR 0050). Absent,
+   * the origin the request names, which its `Host` header writes: a deployment people reach over
+   * a network sets it.
+   */
+  readonly ownAddress?: (request: Request) => string
+  /**
    * The network address a request came from, as the platform's proxy tells it. A guest's messages
    * count under its key and under its browser's fingerprint and this address, so new guest keys
    * do not give a browser more messages; absent, the fingerprint alone counts.
@@ -160,6 +171,7 @@ export function createWica({
   connectors,
   clientAddress,
   guestsApart,
+  ownAddress,
   interfaceAddress = '',
 }: WicaOptions): Hono {
   const pages = interfacePagesAt(interfaceAddress)
@@ -278,6 +290,7 @@ export function createWica({
         reservedNames: [MACHINES_SERVER],
         settingsPage: pages.connectors,
         ...(connectors?.allow ? { allow: connectors.allow } : {}),
+        ...(connectors?.machines ? { machines: connectors.machines } : {}),
         ...(secrets
           ? {
               secrets,
@@ -286,14 +299,29 @@ export function createWica({
                 secrets,
                 now,
                 ...(connectors?.fetch ? { fetch: connectors.fetch } : {}),
+                ...(connectors?.machines ? { machines: connectors.machines } : {}),
               }),
             }
           : {}),
       }),
     )
+    // ChatGPT's sign-in comes back on the path OpenAI's own client uses, and lands where the
+    // other providers' sign-ins come back.
+    app.get(CHATGPT_CALLBACK_PATH, (c) => {
+      const to = new URL(c.req.url)
+      to.pathname = '/api/models/sign-ins/callback'
+      return app.fetch(new Request(to.href, c.req.raw), c.env)
+    })
     app.route(
       '/api/models',
-      modelRoutes({ authenticator, authorization, access: agents.models, orgs: ports.orgs }),
+      modelRoutes({
+        authenticator,
+        authorization,
+        access: agents.models,
+        orgs: ports.orgs,
+        ...(ownAddress ? { ownAddress } : {}),
+        backPage: pages.modelSignIn,
+      }),
     )
     app.route(
       '/api/me',

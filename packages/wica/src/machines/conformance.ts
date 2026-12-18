@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { createMcpHandler, Server } from '@modelcontextprotocol/server'
-import { ok } from '../result.ts'
+import type { ForwardHead } from '@workers-intelligence-commons/wica-machine/protocol'
+import { fail, ok, type Result } from '../result.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { durableObjectLinks, receiveLinkRequest } from './adapters/durable-object/links.ts'
 import { httpLinks } from './adapters/http/links.ts'
@@ -10,6 +11,9 @@ import { type PostgresNotifications, postgresLinks } from './adapters/postgres-n
 import { sqliteMachineStore } from './adapters/sqlite/store.ts'
 import type {
   BackgroundCall,
+  ForwardFailure,
+  ForwardRequest,
+  ForwardResponse,
   LinkHost,
   LocalServerConfig,
   MachineConnection,
@@ -482,17 +486,32 @@ export function machineStoreConformance(databases: ConformanceDatabases): void {
   }
 }
 
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
 /**
  * A machine as the links see it: `echo` answers its input, `slow` runs until `release` or until
- * its call is aborted, and `big` answers a large text.
+ * its call is aborted, and `big` answers a large text. Requests it forwards (ADR 0047) go by
+ * their path: `/echo` answers the request's body and head, `/stream` sends `one`, then `two` once
+ * `releaseStreams` is called, `/big?bytes=n` sends n bytes, `/refuse` is refused by its settings,
+ * and `/hang` never answers.
  */
-class FakeMachine {
+export class FakeMachine {
   readonly calls: { tool: string; input: Record<string, unknown> }[] = []
   readonly pushes: (readonly LocalServerConfig[])[] = []
   aborted = 0
   closed = false
   readonly #running = new Set<(error: Error) => void>()
   readonly #waiting = new Set<() => void>()
+  /** The heads of the requests it was asked to forward. */
+  readonly forwards: ForwardHead[] = []
+  /** How many forwarded requests were aborted or had their response cancelled. */
+  forwardsStopped = 0
+  /** The bytes `/big` sent so far. */
+  bigSent = 0
+  readonly #streams = new Set<(error: Error) => void>()
+  #streamsReleased = false
+  readonly #streamReleases = new Set<() => void>()
 
   readonly id: string
 
@@ -533,14 +552,132 @@ class FakeMachine {
     })
   }
 
+  /** Lets every `/stream` response send its second chunk and end. */
+  releaseStreams(): void {
+    this.#streamsReleased = true
+    for (const release of this.#streamReleases) release()
+  }
+
+  forward(
+    request: ForwardRequest,
+    signal?: AbortSignal,
+  ): Promise<Result<ForwardResponse, ForwardFailure>> {
+    const { body, ...head } = request
+    this.forwards.push(head)
+    const url = new URL(head.url)
+    const stopped = () => this.forwardsStopped++
+    if (url.pathname === '/refuse') {
+      return Promise.resolve(
+        fail({ _tag: 'Refused', reason: 'DestinationNotAllowed', message: 'not in the settings' }),
+      )
+    }
+    if (url.pathname === '/hang') {
+      return new Promise((resolve) => {
+        const lost = (cause: Error) => {
+          this.#running.delete(lost)
+          resolve(fail({ _tag: 'ConnectionLost', cause }))
+        }
+        this.#running.add(lost)
+        signal?.addEventListener('abort', () => {
+          stopped()
+          lost(new Error('aborted'))
+        })
+      })
+    }
+    const respond = (
+      headers: [string, string][],
+      source: UnderlyingDefaultSource<Uint8Array>,
+    ): Promise<Result<ForwardResponse, ForwardFailure>> => {
+      let fault: ((error: Error) => void) | null = null
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          start: (controller) => {
+            fault = (error) => {
+              this.#streams.delete(fault as (error: Error) => void)
+              controller.error(error)
+            }
+            this.#streams.add(fault)
+            signal?.addEventListener('abort', () => {
+              stopped()
+              fault?.(new Error('aborted'))
+            })
+            return source.start?.(controller)
+          },
+          pull: (controller) => source.pull?.(controller),
+          cancel: () => {
+            stopped()
+            this.#streams.delete(fault as (error: Error) => void)
+          },
+        },
+        { highWaterMark: 0 },
+      )
+      return Promise.resolve(ok({ status: 200, statusText: 'OK', headers, body: stream }))
+    }
+    if (url.pathname === '/echo') {
+      const reader = body?.getReader()
+      return respond(
+        [
+          ['x-method', head.method],
+          ['x-request-headers', JSON.stringify(head.headers)],
+          ['set-cookie', 'a=1'],
+          ['set-cookie', 'b=2'],
+        ],
+        {
+          async pull(controller) {
+            const read = reader ? await reader.read() : { done: true as const, value: undefined }
+            if (read.done) controller.close()
+            else controller.enqueue(read.value)
+          },
+        },
+      )
+    }
+    if (url.pathname === '/stream') {
+      let step = 0
+      return respond([['content-type', 'text/event-stream']], {
+        pull: async (controller) => {
+          if (step === 0) {
+            step = 1
+            return controller.enqueue(encoder.encode('one'))
+          }
+          if (step === 1) {
+            if (!this.#streamsReleased)
+              await new Promise<void>((resolve) => {
+                const release = () => {
+                  this.#streamReleases.delete(release)
+                  resolve()
+                }
+                this.#streamReleases.add(release)
+              })
+            step = 2
+            return controller.enqueue(encoder.encode('two'))
+          }
+          controller.close()
+        },
+      })
+    }
+    if (url.pathname === '/big') {
+      const total = Number(url.searchParams.get('bytes'))
+      return respond([['content-type', 'application/octet-stream']], {
+        pull: (controller) => {
+          if (this.bigSent >= total) return controller.close()
+          const size = Math.min(64 * 1024, total - this.bigSent)
+          controller.enqueue(Uint8Array.from({ length: size }, (_, i) => (this.bigSent + i) % 251))
+          this.bigSent += size
+        },
+      })
+    }
+    return Promise.resolve(fail({ _tag: 'Failed', message: `no fake service at ${url.pathname}` }))
+  }
+
   /** Whether a `slow` call is running. */
   get busy(): boolean {
     return this.#waiting.size > 0
   }
 
-  /** Fails every running call, as a socket that drops does. */
+  /** Fails every running call and forwarded response, as a socket that drops does. */
   drop(): void {
     for (const lost of this.#running) lost(new Error('the connection dropped'))
+    for (const fault of this.#streams) fault(new Error('the connection dropped'))
   }
 
   /** The machine's connection over a socket, which `host` holds. */
@@ -549,6 +686,7 @@ class FakeMachine {
       machineId: this.id,
       owner: 'ada',
       call: (tool, input, signal) => this.run(tool, input, signal),
+      forward: (request, signal) => this.forward(request, signal),
       pushLocalServers: (servers) => void this.pushes.push(servers),
       close: () => {
         this.closed = true
@@ -562,15 +700,23 @@ class FakeMachine {
 const BIG_LINE = 'é✓ "quoted" \n'
 
 /** One adapter's links, and the way a machine connects to them. */
-type LinksWorld = {
+export type LinksWorld = {
   /** The links Wica calls through, from wherever the adapter puts the caller. */
   readonly links: MachineLinks
   /** Connects `machine`, as its socket arriving or its server starting would. */
-  connect(machine: FakeMachine): void
+  connect(machine: FakeMachine): Promise<void> | void
   /** Drops `machine`'s connection, failing its running calls. */
   drop(machine: FakeMachine): void
-  /** Whether the machine keeps a connection that carries Local servers and can be closed. */
+  /**
+   * Whether the machine keeps a connection that carries Local servers and forwarded requests
+   * (ADR 0047), and can be closed.
+   */
   readonly sockets: boolean
+  /**
+   * The bytes of a response that the world's own transport reads ahead of its reader, apart from
+   * the adapter, such as a client that buffers what a server sends: 0 when there is none.
+   */
+  readonly readAhead?: number
   close(): Promise<void>
 }
 
@@ -583,6 +729,49 @@ async function eventually(check: () => Promise<boolean> | boolean, what: string)
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** Forwards a request to `path` of a service through machine `m1` of `world`. */
+const forwardTo = (
+  world: LinksWorld,
+  path: string,
+  init: {
+    method?: string
+    headers?: [string, string][]
+    body?: Uint8Array
+    signal?: AbortSignal
+  } = {},
+) =>
+  world.links.forward(
+    'm1',
+    {
+      method: init.method ?? 'GET',
+      url: `http://service.test${path}`,
+      headers: init.headers ?? [],
+      redirect: 'follow',
+      body: init.body === undefined ? null : chunked(init.body),
+    },
+    init.signal,
+  )
+
+/** Connects `machine` and waits until the links see it, since forwarding waits for no machine. */
+async function connected(world: LinksWorld, machine: FakeMachine) {
+  await world.connect(machine)
+  await eventually(() => isOnline(world.links, machine.id, true), `${machine.id} online`)
+}
+
+/** `bytes` as a stream of pieces of uneven sizes, as a body arrives. */
+const chunked = (bytes: Uint8Array) =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let from = 0; from < bytes.length; from += 10_007)
+        controller.enqueue(bytes.slice(from, from + 10_007))
+      controller.close()
+    },
+  })
+
+async function bytesOf(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
 
 const soon = (ms: number) => new Date(Date.now() + ms)
 
@@ -674,9 +863,13 @@ const tagOf = (result: { ok: boolean; failure?: { _tag: string } }) =>
 const textOf = (result: { ok: boolean; value?: ToolResult }) =>
   result.ok ? ((result.value?.content[0] as { text?: string } | undefined)?.text ?? null) : null
 
-/** Runs the behavior `MachineLinks` promises against every adapter of the port. */
+/**
+ * Runs the behavior `MachineLinks` promises against every adapter of the port; `remote` adds the
+ * adapters that run apart from the suite, such as a Durable Object in Miniflare.
+ */
 export function machineLinksConformance(
   postgres: () => Promise<{ pg: PostgresNotifications; close: () => Promise<void> }>,
+  remote: Readonly<Record<string, () => Promise<LinksWorld>>> = {},
 ): void {
   const adapters: Record<string, () => Promise<LinksWorld>> = {
     'in-process': async () => {
@@ -712,6 +905,7 @@ export function machineLinksConformance(
       )
     },
     'HTTP endpoint': async () => httpWorld(),
+    ...remote,
   }
 
   for (const [name, open] of Object.entries(adapters)) {
@@ -719,7 +913,7 @@ export function machineLinksConformance(
       test('a call reaches the connected machine and brings back its result', async () => {
         const world = await open()
         const machine = new FakeMachine('m1')
-        world.connect(machine)
+        await world.connect(machine)
         await eventually(() => isOnline(world.links, 'm1', true), 'm1 online')
         const result = await world.links.call('m1', {
           tool: 'echo',
@@ -748,7 +942,7 @@ export function machineLinksConformance(
         const call = world.links.call('m1', { tool: 'echo', input: { n: 1 }, wait: soon(2000) })
         await sleep(30)
         expect(machine.calls).toEqual([])
-        world.connect(machine)
+        await world.connect(machine)
         expect(tagOf(await call)).toBe('ok')
         expect(machine.calls).toEqual([{ tool: 'echo', input: { n: 1 } }])
         await world.close()
@@ -774,7 +968,7 @@ export function machineLinksConformance(
         await sleep(20)
         controller.abort()
         expect(tagOf(await call)).toBe('DeadlineExceeded')
-        world.connect(machine)
+        await world.connect(machine)
         await sleep(50)
         expect(machine.calls).toEqual([])
         await world.close()
@@ -783,7 +977,7 @@ export function machineLinksConformance(
       test('aborting a running call ends it with ConnectionLost', async () => {
         const world = await open()
         const machine = new FakeMachine('m1')
-        world.connect(machine)
+        await world.connect(machine)
         const controller = new AbortController()
         const call = world.links.call('m1', {
           tool: 'slow',
@@ -801,7 +995,7 @@ export function machineLinksConformance(
       test('a connection that drops during a call ends it with ConnectionLost', async () => {
         const world = await open()
         const machine = new FakeMachine('m1')
-        world.connect(machine)
+        await world.connect(machine)
         const call = world.links.call('m1', { tool: 'slow', input: {}, wait: soon(2000) })
         await eventually(() => machine.busy, 'the slow call')
         world.drop(machine)
@@ -813,7 +1007,7 @@ export function machineLinksConformance(
       test('large inputs and results cross whole', async () => {
         const world = await open()
         const machine = new FakeMachine('m1')
-        world.connect(machine)
+        await world.connect(machine)
         const content = 'ligne “é” ✓\n'.repeat(20_000)
         const result = await world.links.call('m1', {
           tool: 'big',
@@ -829,8 +1023,8 @@ export function machineLinksConformance(
         const world = await open()
         const first = new FakeMachine('m1')
         const second = new FakeMachine('m2')
-        world.connect(first)
-        world.connect(second)
+        await world.connect(first)
+        await world.connect(second)
         const [a, b] = await Promise.all([
           world.links.call('m1', { tool: 'echo', input: { to: 1 }, wait: soon(2000) }),
           world.links.call('m2', { tool: 'echo', input: { to: 2 }, wait: soon(2000) }),
@@ -847,7 +1041,7 @@ export function machineLinksConformance(
         expect(await world.links.pushLocalServers('m1', servers)).toEqual(ok(undefined))
         expect(await world.links.disconnect('m1')).toEqual(ok(undefined))
         const machine = new FakeMachine('m1')
-        world.connect(machine)
+        await world.connect(machine)
         await eventually(() => isOnline(world.links, 'm1', true), 'm1 online')
         expect(await world.links.pushLocalServers('m1', servers)).toEqual(ok(undefined))
         expect(await world.links.disconnect('m1')).toEqual(ok(undefined))
@@ -864,14 +1058,147 @@ export function machineLinksConformance(
         if (world.sockets) {
           const older = new FakeMachine('m1')
           const newer = new FakeMachine('m1')
-          world.connect(older)
-          world.connect(newer)
-          expect(older.closed).toBe(true)
+          await world.connect(older)
+          await world.connect(newer)
+          await eventually(() => older.closed, 'the older connection closed')
           const result = await world.links.call('m1', { tool: 'echo', input: {}, wait: soon(2000) })
           expect(tagOf(result)).toBe('ok')
           expect(older.calls).toEqual([])
           expect(newer.calls.length).toBe(1)
         }
+        await world.close()
+      })
+
+      // ADR 0047: every adapter of the link carries the requests a machine forwards.
+
+      test('a forwarded request reaches the machine, and its response comes back as the machine gave it', async () => {
+        const world = await open()
+        const machine = new FakeMachine('m1')
+        await connected(world, machine)
+        if (!world.sockets) {
+          // An endpoint is an MCP server, not a machine: it forwards nothing.
+          expect(tagOf(await forwardTo(world, '/echo'))).toBe('ForwardingUnavailable')
+          return world.close()
+        }
+        const body = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 256)
+        const headers: [string, string][] = [
+          ['content-type', 'application/octet-stream'],
+          ['x-twice', '1'],
+          ['x-twice', '2'],
+        ]
+        const answer = await forwardTo(world, '/echo', { method: 'POST', headers, body })
+        if (!answer.ok) throw new Error(`the request failed: ${answer.failure._tag}`)
+        expect(answer.value.status).toBe(200)
+        expect(answer.value.headers.filter(([header]) => header === 'set-cookie')).toEqual([
+          ['set-cookie', 'a=1'],
+          ['set-cookie', 'b=2'],
+        ])
+        expect(await bytesOf(answer.value.body)).toEqual(body)
+        expect(machine.forwards).toEqual([
+          { method: 'POST', url: 'http://service.test/echo', headers, redirect: 'follow' },
+        ])
+        await world.close()
+      })
+
+      test('a forwarded response streams as the machine sends it', async () => {
+        const world = await open()
+        if (!world.sockets) return world.close()
+        const machine = new FakeMachine('m1')
+        await connected(world, machine)
+        const answer = await forwardTo(world, '/stream')
+        if (!answer.ok) throw new Error(`the request failed: ${answer.failure._tag}`)
+        const reader = answer.value.body.getReader()
+        // The first part arrives while the machine still holds the second.
+        expect(decoder.decode((await reader.read()).value)).toBe('one')
+        machine.releaseStreams()
+        expect(decoder.decode((await reader.read()).value)).toBe('two')
+        expect((await reader.read()).done).toBe(true)
+        await world.close()
+      })
+
+      test('requests forwarded at the same time do not wait for one another', async () => {
+        const world = await open()
+        if (!world.sockets) return world.close()
+        const machine = new FakeMachine('m1')
+        await connected(world, machine)
+        const total = 8 * 1024 * 1024 + 2 * (world.readAhead ?? 0)
+        const unread = await forwardTo(world, `/big?bytes=${total}`)
+        const held = await forwardTo(world, '/stream')
+        if (!unread.ok || !held.ok) throw new Error('a request failed')
+        const answer = await forwardTo(world, '/echo', {
+          method: 'POST',
+          body: encoder.encode('still answered'),
+        })
+        if (!answer.ok) throw new Error(`the request failed: ${answer.failure._tag}`)
+        expect(decoder.decode(await bytesOf(answer.value.body))).toBe('still answered')
+        // A response nobody reads holds only what its reader let the machine send ahead.
+        await sleep(100)
+        expect(machine.bigSent).toBeLessThan(total / 2)
+        expect((await bytesOf(unread.value.body)).length).toBe(total)
+        machine.releaseStreams()
+        expect(decoder.decode(await bytesOf(held.value.body))).toBe('onetwo')
+        await world.close()
+      })
+
+      test('aborting a forwarded request, or cancelling its body, stops it on the machine', async () => {
+        const world = await open()
+        if (!world.sockets) return world.close()
+        const machine = new FakeMachine('m1')
+        await connected(world, machine)
+        const controller = new AbortController()
+        const hanging = forwardTo(world, '/hang', { signal: controller.signal })
+        await eventually(() => machine.forwards.length === 1, 'the request on the machine')
+        controller.abort()
+        expect(tagOf(await hanging)).toBe('ConnectionLost')
+        await eventually(() => machine.forwardsStopped === 1, 'the abort on the machine')
+        const streaming = await forwardTo(world, '/stream')
+        if (!streaming.ok) throw new Error('the request failed')
+        const reader = streaming.value.body.getReader()
+        await reader.read()
+        await reader.cancel()
+        await eventually(() => machine.forwardsStopped === 2, 'the cancel on the machine')
+        await world.close()
+      })
+
+      test("the machine's refusal reaches Wica as it gave it", async () => {
+        const world = await open()
+        if (!world.sockets) return world.close()
+        await connected(world, new FakeMachine('m1'))
+        expect(await forwardTo(world, '/refuse')).toEqual({
+          ok: false,
+          failure: {
+            _tag: 'Refused',
+            reason: 'DestinationNotAllowed',
+            message: 'not in the settings',
+          },
+        })
+        await world.close()
+      })
+
+      test('forwarding through a machine not connected fails at once with MachineOffline', async () => {
+        const world = await open()
+        if (!world.sockets) return world.close()
+        expect(tagOf(await forwardTo(world, '/echo'))).toBe('MachineOffline')
+        await world.close()
+      })
+
+      test('a connection that drops while a response streams breaks its body', async () => {
+        const world = await open()
+        if (!world.sockets) return world.close()
+        const machine = new FakeMachine('m1')
+        await connected(world, machine)
+        const answer = await forwardTo(world, '/stream')
+        if (!answer.ok) throw new Error('the request failed')
+        const reader = answer.value.body.getReader()
+        await reader.read()
+        world.drop(machine)
+        // A body cut short never reads as whole.
+        expect(
+          await reader.read().then(
+            () => 'read',
+            () => 'broken',
+          ),
+        ).toBe('broken')
         await world.close()
       })
     })

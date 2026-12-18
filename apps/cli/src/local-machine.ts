@@ -40,9 +40,13 @@ export type LocalMachineOptions = {
   readonly onEvent?: StartOptions['onEvent']
   /** Asks the person to confirm the actions their settings name. */
   readonly confirm?: StartOptions['confirm']
+  /** Asks the person about the requests their settings neither allow nor deny (ADR 0048). */
+  readonly ask?: StartOptions['ask']
+  readonly onSettingsFailure?: StartOptions['onSettingsFailure']
   /** Where other processes, such as `wica acp`, attach their tools to the machine. */
   readonly attachPath?: string
   readonly onListenFailure?: StartOptions['onListenFailure']
+  readonly onAttachFolderTightened?: StartOptions['onAttachFolderTightened']
 }
 
 async function approve(wica: string, cookie: string, code: string): Promise<number> {
@@ -123,7 +127,12 @@ export async function startLocalMachine(
     keychain: options.keychain,
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.confirm ? { confirm: options.confirm } : {}),
+    ...(options.ask ? { ask: options.ask } : {}),
+    ...(options.onSettingsFailure ? { onSettingsFailure: options.onSettingsFailure } : {}),
     ...(options.attachPath ? { attachPath: options.attachPath } : {}),
     ...(options.onListenFailure ? { onListenFailure: options.onListenFailure } : {}),
+    ...(options.onAttachFolderTightened
+      ? { onAttachFolderTightened: options.onAttachFolderTightened }
+      : {}),
   })
 }

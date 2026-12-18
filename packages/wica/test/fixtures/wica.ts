@@ -15,8 +15,8 @@ import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
 import { inProcessLinks } from '../../src/platform/process.ts'
 import { emailChannel } from '../../src/platform/notifications.ts'
 import type { Email } from '../../src/email/port.ts'
-import type { Provider } from '@earendil-works/pi-ai'
-import { createModelAccess } from '../../src/models/access.ts'
+import { createModelAccess, type ModelAccessOptions } from '../../src/models/access.ts'
+import { type ModelWays, offeredProviders } from '../../src/models/providers.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
@@ -45,12 +45,21 @@ export type WicaExtras = {
    * address waits for its confirmation; absent, an email channel that sends nothing and asks none.
    */
   readonly outbox?: Email[]
-  /** The providers of models people connect; none when absent. */
-  readonly providers?: readonly Provider[]
+  /**
+   * The providers of models people connect, reached through `fetch`, with the ways `ways` turns
+   * on, and model servers behind a machine through `machineFetch`; none when absent.
+   */
+  readonly models?: {
+    readonly fetch: typeof fetch
+    readonly ways?: ModelWays
+    readonly machineFetch?: ModelAccessOptions['machineFetch']
+  }
   /** Wica's clock; the real one when absent. */
   readonly now?: () => Date
   /** The interface's address, when it lives elsewhere than the root of Wica's own origin (ADR 0041). */
   readonly interfaceAddress?: string
+  /** Wica's own origin as a deployment sets it; absent, the request's. */
+  readonly ownAddress?: string
 }
 
 /** Machine endpoints over links in this process, without a check of their own on the person. */
@@ -134,7 +143,11 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
   const models = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
-    providers: extras.providers ?? [],
+    providers: extras.models
+      ? offeredProviders({ ways: extras.models.ways ?? {}, fetch: extras.models.fetch, now })
+      : [],
+    ...(extras.models ? { fetch: extras.models.fetch } : {}),
+    ...(extras.models?.machineFetch ? { machineFetch: extras.models.machineFetch } : {}),
     now,
     newId: () => `sign-in${++ids}`,
     // A sign-in looks for the person's answer often, so a test does not wait.
@@ -149,6 +162,7 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
     auth: { mode: { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' } },
     ...(machines ? { machines } : {}),
     ...(extras.interfaceAddress ? { interfaceAddress: extras.interfaceAddress } : {}),
+    ...(extras.ownAddress ? { ownAddress: () => extras.ownAddress as string } : {}),
     now,
     agents: {
       agents: runtime.agents,

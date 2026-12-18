@@ -41,6 +41,11 @@ export const API_PREFIX = '/api'
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
+ * - `MachineUnreachable` (502): the machine a Connector is reached through is offline, refused to
+ *   forward the request, or could not reach the server; `reason` says which;
+ * - `SecretWithheld` (403): a model server's key or a Connector's credential would go through a
+ *   machine whose person may not use it, so Wica does not send it there; `reason` names the
+ *   machine;
  * - `UnknownProvider` (404): no provider of models has this identifier, or it offers no such way
  *   to connect;
  * - `KeyRefused` (422): the provider of models refused the key when Wica called it once with it;
@@ -48,6 +53,7 @@ export const API_PREFIX = '/api'
  *   side, so Wica could not check the key and did not keep it;
  * - `UnknownSignIn` (404): no sign-in to a provider of models that the person started waits for
  *   an answer under this identifier;
+ * - `UnknownServer` (404): the level has no model server with this identifier;
  * - `InTrash` (409): the conversation is in the trash, and takes no input until it is restored;
  * - `NotInTrash` (409): only a conversation in the trash can be erased at once;
  * - `SignInAgain` (403): the action needs a sign-in of the last minutes, such as deleting the
@@ -92,10 +98,13 @@ export type ApiErrorTag =
   | 'UnknownPairing'
   | 'PairingClosed'
   | 'SignInFailed'
+  | 'MachineUnreachable'
+  | 'SecretWithheld'
   | 'UnknownProvider'
   | 'KeyRefused'
   | 'ProviderUnreachable'
   | 'UnknownSignIn'
+  | 'UnknownServer'
   | 'InTrash'
   | 'NotInTrash'
   | 'SignInAgain'
@@ -136,10 +145,13 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownPairing: 404,
   PairingClosed: 410,
   SignInFailed: 502,
+  MachineUnreachable: 502,
+  SecretWithheld: 403,
   UnknownProvider: 404,
   KeyRefused: 422,
   ProviderUnreachable: 502,
   UnknownSignIn: 404,
+  UnknownServer: 404,
   InTrash: 409,
   NotInTrash: 409,
   SignInAgain: 403,
@@ -364,20 +376,55 @@ export type ProviderAccessView = ModelProviderView & {
     readonly settings: readonly ProviderSettingView[]
   } | null
   /**
-   * Present when the provider offers a sign-in, with its name; `subscription` when it opens a
-   * subscription, such as Claude Pro or ChatGPT Plus.
+   * Present when the provider offers a sign-in, the way people prefer to an API key (ADR 0050),
+   * with its name; `subscription` when it opens a subscription, such as a ChatGPT plan.
    */
   readonly signIn: { readonly name: string; readonly subscription: boolean } | null
   readonly connection: ModelConnectionView
 }
 
+/** The API a model server speaks (ADR 0049, 0050). */
+export type ModelServerApi = 'chat-completions' | 'responses'
+
 /**
- * The providers at one level of access. `notice` asks the person to check that their use respects
- * the provider's terms; the interface shows it wherever someone connects a provider.
+ * A model server a level added (ADR 0049): its models are named `<id>/<model>`. Wica reaches it
+ * directly, or through `machine`, the identifier of a machine that forwards its requests (ADR
+ * 0047). `key` says whether Wica sends a key with each request.
+ */
+export type ModelServerView = {
+  readonly id: string
+  readonly name: string
+  readonly baseUrl: string
+  readonly api: ModelServerApi
+  readonly machine: string | null
+  readonly key: boolean
+  /** An ISO 8601 date: when it was added. */
+  readonly since: string
+}
+
+/**
+ * The providers at one level of access, in the order people prefer them (ADR 0050), and the
+ * model servers it added. `notice` asks the person to check that their use respects the
+ * provider's terms; the interface shows it wherever someone connects a provider.
  */
 export type ModelAccessView = {
   readonly notice: string
   readonly providers: readonly ProviderAccessView[]
+  readonly servers: readonly ModelServerView[]
+}
+
+/**
+ * A model server to add: a name for people, the base address of its API, such as
+ * `http://127.0.0.1:8080/v1`, the API it speaks, the machine that reaches it if any, by its
+ * identifier or by a name the person who adds it gives a machine they may use, which Wica keeps
+ * by identifier, and the key it asks for if any, which Wica keeps encrypted and never sends back.
+ */
+export type ModelServerBody = {
+  readonly name: string
+  readonly baseUrl: string
+  readonly api: ModelServerApi
+  readonly machine?: string
+  readonly key?: string
 }
 
 /**
@@ -452,6 +499,20 @@ export type ModelSignInFailure =
   | 'refused'
   | 'forbidden'
   | 'storage-unavailable'
+
+/** How a model sign-in ended: the last event of its stream, without what only the window needs. */
+export type ModelSignInEnd =
+  | { readonly type: 'done' }
+  | { readonly type: 'failed'; readonly code: ModelSignInFailure; readonly reason: string }
+
+/**
+ * What became of a sign-in, for the page the provider sends the browser back to. `end` is `null`
+ * while Wica still finishes it.
+ */
+export type ModelSignInBack = {
+  readonly provider: { readonly id: string; readonly name: string }
+  readonly end: ModelSignInEnd | null
+}
 
 /** A text the person accepts, at the version they read. */
 export type ConsentTextView = {
@@ -731,6 +792,11 @@ export type ConnectorView = {
   readonly url: string
   /** The catalog entry it was made from, or `null` for a server added by its address. */
   readonly catalogId: string | null
+  /**
+   * The identifier of the machine every request of the Connector goes through, or `null` when
+   * Wica reaches its server directly.
+   */
+  readonly machine: string | null
   readonly owner: OwnerView
   readonly visibility: VisibilityView
   /** Oldest first. */
@@ -962,6 +1028,11 @@ export type NewConnectorBody = (
   | { readonly name: string; readonly url: string }
 ) & {
   readonly label?: string
+  /**
+   * A machine to reach the server through, by its identifier or its name, among the machines the
+   * person may use. Wica keeps the machine it names now, by its identifier.
+   */
+  readonly machine?: string
   readonly owner?: OwnerView
   readonly visibility?: VisibilityView
 }
@@ -976,6 +1047,8 @@ export type ConnectorAccountPatchBody = { readonly label?: string }
 export type ConnectorPatchBody = {
   readonly name?: string
   readonly url?: string
+  /** A machine to go through, as in `NewConnectorBody`, or `null` to reach the server directly. */
+  readonly machine?: string | null
   readonly visibility?: VisibilityView
 }
 
@@ -1147,6 +1220,11 @@ export const interfacePages = {
    * into the program, or `?error=` when the person refused.
    */
   signInCode: '/sign-in/code',
+  /**
+   * Where the browser lands after a model provider's sign-in, which receives `?state=`, the
+   * sign-in's state: the page asks Wica how the sign-in ended.
+   */
+  modelSignIn: '/sign-in/model',
   /** The Connectors, after a sign-in: `?connected=<id>`, or `?error=<tag>`. */
   connectors: '/settings/connectors',
   /** The notifications, after an address is confirmed: `?confirmed=<target>`, or `?error=<tag>`. */
@@ -1255,6 +1333,16 @@ export const apiPaths = {
   /** Starts a provider's sign-in; the answer is a stream of server-sent `ModelSignInEvent`s. */
   modelSignIn: (provider: string, owner: ModelAccessOwner = { kind: 'person' }) =>
     `${API_PREFIX}${modelAccessOf(owner)}/${segment(provider)}/sign-in`,
+  /** The model servers of one level, where a manager adds one. */
+  modelServers: (owner: ModelAccessOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${modelAccessOf(owner)}/servers`,
+  modelServer: (serverId: string, owner: ModelAccessOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${modelAccessOf(owner)}/servers/${segment(serverId)}`,
+  /** Where a provider sends the browser back after a sign-in that Wica started. */
+  modelSignInCallback: () => `${API_PREFIX}/models/sign-ins/callback`,
+  /** How the sign-in whose state is `state` ended, which the state alone proves. */
+  modelSignInBack: (state: string) =>
+    `${API_PREFIX}/models/sign-ins/back?state=${encodeURIComponent(state)}`,
   modelSignInAnswer: (signInId: string) =>
     `${API_PREFIX}/models/sign-ins/${segment(signInId)}/answer`,
   connectors: () => `${API_PREFIX}/connectors`,

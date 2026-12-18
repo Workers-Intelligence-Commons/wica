@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresModelAccessStore } from './adapters/postgres/store.ts'
 import { sqliteModelAccessStore } from './adapters/sqlite/store.ts'
-import type { ModelAccessStore, PendingModelSignIn } from './port.ts'
+import type { ModelAccessStore, ModelServer, PendingModelSignIn } from './port.ts'
 
 type OpenStore = () => Promise<{ store: ModelAccessStore; close: () => Promise<void> }>
 
@@ -15,6 +15,16 @@ const signIn = (id: string, expiresMinute = 10): PendingModelSignIn => ({
   personId: 'ada',
   createdAt: t(0),
   expiresAt: t(expiresMinute),
+})
+
+const server = (id: string, ownerKey = 'person:ada', minute = 0): ModelServer => ({
+  id,
+  ownerKey,
+  name: 'Llama on the desk',
+  baseUrl: 'http://100.80.210.91:8080/v1',
+  api: 'chat-completions',
+  machineId: 'laptop',
+  createdAt: t(minute),
 })
 
 /** Runs the behavior `ModelAccessStore` promises against every adapter of the port. */
@@ -82,6 +92,23 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
         await close()
       })
 
+      test('keeps how a sign-in ended until it expires, and takes no answer once it ended', async () => {
+        const { store, close } = await open()
+        await store.openSignIn(signIn('s1'))
+        await store.ask('s1')
+        expect(await store.signInEnd('s1', t(1))).toEqual({ ok: true, value: null })
+        expect(await store.endSignIn('s1', '{"type":"done"}')).toEqual({
+          ok: true,
+          value: undefined,
+        })
+        expect(await store.signInEnd('s1', t(1))).toEqual({ ok: true, value: '{"type":"done"}' })
+        expect(await store.signIn('s1', t(1))).toEqual({ ok: true, value: signIn('s1') })
+        expect(await store.reply('s1', 'ada', 'late', t(1))).toEqual({ ok: true, value: false })
+        expect(await store.signInEnd('s1', t(10))).toEqual({ ok: true, value: null })
+        expect(await store.signInEnd('nothing', t(1))).toEqual({ ok: true, value: null })
+        await close()
+      })
+
       test('refuses the answer to an expired sign-in', async () => {
         const { store, close } = await open()
         await store.openSignIn(signIn('s1', 2))
@@ -136,6 +163,60 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
         expect(await store.markWarned('person:bob', 'openai', t(2))).toEqual({
           ok: true,
           value: false,
+        })
+        await close()
+      })
+
+      test("keeps an owner's model servers, oldest first, and removes only the owner's", async () => {
+        const { store, close } = await open()
+        const direct: ModelServer = {
+          ...server('server-b', 'person:ada', 1),
+          api: 'responses',
+          machineId: null,
+        }
+        await store.putServer(direct)
+        await store.putServer(server('server-a'))
+        await store.putServer(server('server-c', 'organization:acme'))
+        expect(await store.servers('person:ada')).toEqual({
+          ok: true,
+          value: [server('server-a'), direct],
+        })
+        expect(await store.server('server-b')).toEqual({ ok: true, value: direct })
+        expect(await store.server('server-z')).toEqual({ ok: true, value: null })
+        // Put again, a server takes its new description.
+        await store.putServer({ ...direct, name: 'Renamed' })
+        expect(await store.server('server-b')).toEqual({
+          ok: true,
+          value: { ...direct, name: 'Renamed' },
+        })
+        expect(await store.removeServer('person:bob', 'server-a')).toEqual({
+          ok: true,
+          value: false,
+        })
+        expect(await store.removeServer('person:ada', 'server-a')).toEqual({
+          ok: true,
+          value: true,
+        })
+        expect(await store.removeServer('person:ada', 'server-a')).toEqual({
+          ok: true,
+          value: false,
+        })
+        expect(await store.servers('person:ada')).toEqual({
+          ok: true,
+          value: [{ ...direct, name: 'Renamed' }],
+        })
+        await close()
+      })
+
+      test("forgets the servers of the person's access and keeps the others'", async () => {
+        const { store, close } = await open()
+        await store.putServer(server('server-a'))
+        await store.putServer(server('server-c', 'organization:acme'))
+        await store.forget('ada', 'person:ada')
+        expect(await store.servers('person:ada')).toEqual({ ok: true, value: [] })
+        expect(await store.servers('organization:acme')).toEqual({
+          ok: true,
+          value: [server('server-c', 'organization:acme')],
         })
         await close()
       })

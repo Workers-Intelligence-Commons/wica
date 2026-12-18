@@ -372,8 +372,12 @@ describe('offline machines', () => {
       suites: webSuites,
       keychain: null,
       // The address names a machine Wica would route elsewhere, such as to another object.
-      openSocket: (url, socketEvents) =>
-        openWebSocket(url.replace(/connect\/[^/]+$/, 'connect/someone-else'), socketEvents),
+      openSocket: (url, protocols, socketEvents) =>
+        openWebSocket(
+          url.replace(/connect\/[^/]+$/, 'connect/someone-else'),
+          protocols,
+          socketEvents,
+        ),
       onEvent: (event) => events.push(event),
     })
     if (!started.ok) throw new Error(`the machine did not start: ${started.failure._tag}`)

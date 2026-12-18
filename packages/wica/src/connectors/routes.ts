@@ -3,7 +3,10 @@
 // organization's from the catalog or by address, adds accounts to them, signs each account in
 // with OAuth or a key, and removes them (ADR 0024). The administrators of this Wica give the
 // clients of the services that accept only a registered one. Every route asks the authorization
-// first (ADR 0020), and a secret goes in and never comes back (ADR 0013).
+// first (ADR 0020), and a secret goes in and never comes back (ADR 0013). A Connector may be
+// reached through a machine its adder may use, which Wica finds once and keeps by its identifier
+// (ADR 0047); it is checked again at every change, with the credentials the Connector's requests
+// would carry through it (ADR 0054).
 
 import {
   apiPaths,
@@ -32,7 +35,8 @@ import {
   refuse,
 } from '../authz/port.ts'
 import { type OrgStore, ownVisibility, type Placement } from '../orgs/port.ts'
-import type { Secrets } from '../secrets/port.ts'
+import type { SecretRef, Secrets } from '../secrets/port.ts'
+import { secretWithheldReason } from '../machines/port.ts'
 import {
   type CatalogEntry,
   catalogEntry,
@@ -46,6 +50,7 @@ import {
   CONNECTOR_NAME,
   type Connector,
   type ConnectorAccount,
+  type ConnectorMachines,
   type ConnectorStore,
   type ConnectorStoreFailure,
   connectorResource,
@@ -53,7 +58,13 @@ import {
   type LabelTaken,
   type LastAccount,
 } from './port.ts'
-import { clientMaterial, registeredClientRef, registeredServices } from './registered.ts'
+import {
+  carriedSecrets,
+  clientMaterial,
+  credentialed,
+  registeredClientRef,
+  registeredServices,
+} from './registered.ts'
 import type { ConnectorSignIn } from './sign-in.ts'
 
 /** Where the person lands after a sign-in, in Wica's interface. */
@@ -69,8 +80,14 @@ export type ConnectorRoutesOptions = {
   readonly signIn?: ConnectorSignIn
   readonly now: () => Date
   readonly newId: () => string
-  /** Which server addresses people may connect; only `https:` ones when absent. */
+  /**
+   * Which server addresses people may connect directly; only `https:` ones when absent. A server
+   * reached through a machine may have any `http:` or `https:` address, since the machine's
+   * settings decide where it forwards (ADR 0047).
+   */
   readonly allow?: (url: URL) => boolean
+  /** Reaches the machines a Connector may go through; absent, none may. */
+  readonly machines?: Pick<ConnectorMachines, 'idOf'>
   /**
    * Names no Connector may take: the prefixes of Wica's own tool sources, whose tools the
    * Connector's first account would pass for, permission rules included.
@@ -109,15 +126,21 @@ type NewConnector = {
   readonly server: { readonly entry: CatalogEntry } | { readonly url: string }
   readonly name: string
   readonly label: string
+  /** The machine to go through, as the person named it. */
+  readonly machine?: string
   readonly owner?: OwnerView
   readonly visibility?: VisibilityView
 }
+
+const isMachine = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '' && value.length <= 200
 
 /** The new Connector, `null` for a body of the wrong shape, or `'unknown'` for an unknown entry. */
 function readNew(value: unknown): NewConnector | null | 'unknown' {
   if (!isRecord(value)) return null
   if (value.name !== undefined && !isName(value.name)) return null
   if (value.label !== undefined && !isName(value.label)) return null
+  if (value.machine !== undefined && !isMachine(value.machine)) return null
   const owner = value.owner === undefined ? undefined : readOwner(value.owner)
   const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
   if (owner === null || visibility === null) return null
@@ -138,6 +161,7 @@ function readNew(value: unknown): NewConnector | null | 'unknown' {
     server,
     name,
     label: (value.label as string | undefined) ?? name,
+    ...(value.machine === undefined ? {} : { machine: value.machine as string }),
     ...(owner ? { owner } : {}),
     ...(visibility ? { visibility } : {}),
   }
@@ -147,11 +171,14 @@ function readPatch(value: unknown): ConnectorPatchBody | null {
   if (!isRecord(value)) return null
   if (value.name !== undefined && !isName(value.name)) return null
   if (value.url !== undefined && typeof value.url !== 'string') return null
+  if (value.machine !== undefined && value.machine !== null && !isMachine(value.machine))
+    return null
   const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
   if (visibility === null) return null
   return {
     ...(value.name === undefined ? {} : { name: value.name as string }),
     ...(value.url === undefined ? {} : { url: value.url as string }),
+    ...(value.machine === undefined ? {} : { machine: value.machine as string | null }),
     ...(visibility ? { visibility } : {}),
   }
 }
@@ -174,6 +201,7 @@ export const connectorView = (connector: Connector, manage: boolean): ConnectorV
   name: connector.name,
   url: connector.url,
   catalogId: connector.catalogId,
+  machine: connector.machineId,
   owner: ownerView(connector.placement.owner),
   visibility: connector.placement.visibility,
   accounts: connector.accounts.map(accountView),
@@ -232,14 +260,40 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     placementRefusal,
   } = gate(authorization, orgs)
 
-  /** The address, when people may connect it. */
-  const address = (text: string): string | null => {
+  /**
+   * The address, when people may connect it: directly, as this Wica allows, or through a machine,
+   * whose settings decide.
+   */
+  const address = (text: string, throughMachine: boolean): string | null => {
     try {
       const url = new URL(text)
-      return allow(url) ? url.href : null
+      const web = url.protocol === 'https:' || url.protocol === 'http:'
+      return (throughMachine ? web : allow(url)) ? url.href : null
     } catch {
       return null
     }
+  }
+
+  /**
+   * The identifier of the machine the principal names, among those it may use, found now: Wica
+   * keeps it, and never looks the name up again. The refusal when it names none, or when the
+   * machine's person may not manage a secret of `carried`, which the requests would carry through it
+   * (ADR 0054).
+   */
+  const machineNamed = async (
+    c: Context<Env>,
+    machine: string,
+    carried: readonly SecretRef[],
+  ): Promise<string | Response> => {
+    const refused = () =>
+      refuse(c, 'UnknownMachine', `You have no machine ${machine} that you may use.`)
+    if (!options.machines) return refused()
+    const found = await options.machines.idOf(c.var.principal, machine.trim(), carried)
+    if (!found.ok)
+      return found.failure._tag === 'SecretWithheld'
+        ? refuse(c, 'SecretWithheld', secretWithheldReason(found.failure.machine))
+        : refuse(c, 'StorageUnavailable')
+    return found.value ?? refused()
   }
 
   /**
@@ -363,7 +417,18 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     const owner = ownerFromView(given.owner ?? { kind: 'person', id: c.var.person })
     const creating = await deny(c, 'connector.manage', ownerResource(owner))
     if (creating) return creating
-    const url = address('entry' in given.server ? given.server.entry.url : given.server.url)
+    let machineId: string | null = null
+    // A new Connector's account holds no credential yet: its key or its sign-in checks the
+    // machine again.
+    if (given.machine !== undefined) {
+      const found = await machineNamed(c, given.machine, [])
+      if (found instanceof Response) return found
+      machineId = found
+    }
+    const url = address(
+      'entry' in given.server ? given.server.entry.url : given.server.url,
+      machineId !== null,
+    )
     if (url === null)
       return refuse(c, 'InvalidRequest', 'This server does not connect this address.')
     const placement: Placement = { owner, visibility: given.visibility ?? ownVisibility(owner) }
@@ -377,6 +442,7 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
       name: given.name,
       url,
       catalogId,
+      machineId,
       placement,
       accounts: [
         {
@@ -412,8 +478,12 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (!signIn || state === undefined || code === undefined)
       return back(`error=${encodeURIComponent(c.req.query('error') ?? 'InvalidRequest')}`)
     // The rights are read again: they may have changed while the person was away.
-    const done = await signIn.finish(state, c.var.person, code, c.req.query('iss') ?? null, (it) =>
-      may(c, 'connector.manage', connectorResource(it)),
+    const done = await signIn.finish(
+      state,
+      c.var.principal,
+      code,
+      c.req.query('iss') ?? null,
+      (it) => may(c, 'connector.manage', connectorResource(it)),
     )
     if (!done.ok) return back(`error=${done.failure._tag}`)
     return back(`connected=${encodeURIComponent(done.value.connectorId)}`)
@@ -426,11 +496,27 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (patch === null) return refuse(c, 'InvalidRequest')
     if (patch.name !== undefined && reserved.has(patch.name))
       return refuse(c, 'NameTaken', RESERVED)
-    const url = patch.url === undefined ? undefined : address(patch.url)
+    const wanted = patch.machine === undefined ? connector.machineId : patch.machine
+    // The address it keeps or gets must suit the way Wica reaches it from now on.
+    const url =
+      patch.url === undefined && wanted === connector.machineId
+        ? connector.url
+        : address(patch.url ?? connector.url, wanted !== null)
     if (url === null)
       return refuse(c, 'InvalidRequest', 'This server does not connect this address.')
+    // Every change checks the machine again, the one it keeps included (ADR 0054): the manager
+    // must still be able to use it, and its person must manage the credentials it would carry, which a new
+    // address drops.
+    let machineId: string | null = null
+    if (wanted !== null) {
+      const carried =
+        url === connector.url ? carriedSecrets(connector, credentialed(connector)) : []
+      const found = await machineNamed(c, wanted, carried)
+      if (found instanceof Response) return found
+      machineId = found
+    }
     // A service from the catalog stays at its official server (ADR 0024).
-    if (connector.catalogId !== null && url !== undefined && url !== connector.url)
+    if (connector.catalogId !== null && url !== connector.url)
       return refuse(c, 'InvalidRequest', 'A known service keeps its own address.')
     if (patch.visibility) {
       const placed = await placementRefusal(c, 'connector', connector.id, {
@@ -441,7 +527,7 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     }
     // A credential belongs to the server it was given for: a new address drops every one. A
     // failure part way leaves accounts whose credential is gone, which ask for a sign-in at use.
-    const moved = url !== undefined && url !== connector.url
+    const moved = url !== connector.url
     if (moved && !(await forget(connector, connector.accounts)))
       return refuse(c, 'StorageUnavailable')
     const at = now()
@@ -449,7 +535,8 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
       connector.id,
       {
         ...(patch.name === undefined ? {} : { name: patch.name }),
-        ...(url === undefined ? {} : { url }),
+        ...(moved ? { url } : {}),
+        ...(machineId === connector.machineId ? {} : { machineId }),
         ...(patch.visibility ? { visibility: patch.visibility } : {}),
       },
       at,
@@ -524,13 +611,17 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     if (entry && !entry.signIn.includes('oauth') && !signsInRegistered(entry))
       return refuse(c, 'NotOffered', 'This service does not offer this sign-in to Wica.')
     const redirectUrl = new URL(apiPaths.connectorCallback(), c.req.url).href
-    const started = await signIn.start(found.connector, found.account, c.var.person, redirectUrl)
+    const started = await signIn.start(found.connector, found.account, c.var.principal, redirectUrl)
     if (started.ok) return c.json(started.value)
     switch (started.failure._tag) {
       case 'StorageUnavailable':
         return refuse(c, 'StorageUnavailable')
       case 'ClientMissing':
         return refuse(c, 'NotOffered', UNAVAILABLE)
+      case 'MachineUnreachable':
+        return refuse(c, 'MachineUnreachable', started.failure.message)
+      case 'SecretWithheld':
+        return refuse(c, 'SecretWithheld', started.failure.message)
       default:
         return refuse(c, 'SignInFailed', started.failure._tag)
     }
@@ -547,6 +638,12 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Env> {
     const value = isRecord(given) ? given.value : undefined
     if (typeof value !== 'string' || value === '' || value.length > KEY_MAX)
       return refuse(c, 'InvalidRequest')
+    // The key will go through the Connector's machine, whose person must be able to use it.
+    if (found.connector.machineId !== null) {
+      const carried = carriedSecrets(found.connector, [found.account])
+      const checked = await machineNamed(c, found.connector.machineId, carried)
+      if (checked instanceof Response) return checked
+    }
     const ref = credentialRef(found.connector, found.account)
     const written = await secrets.write(ref, { kind: 'key', key: value })
     if (!written.ok) return refuse(c, 'StorageUnavailable')

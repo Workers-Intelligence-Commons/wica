@@ -108,8 +108,13 @@ function Session(props: { readonly page: ReactNode }) {
       </View>
     )
   // A reset link opens the same page whether a session is open or not, and so does the code to
-  // paste, which is the application's.
-  if (route.page === 'reset-password' || route.page === 'sign-in-code')
+  // paste, which is the application's, and the page a model provider sends the browser back to,
+  // which may come on another address than the session's, such as 127.0.0.1.
+  if (
+    route.page === 'reset-password' ||
+    route.page === 'sign-in-code' ||
+    route.page === 'model-sign-in'
+  )
     return (
       <>
         <PageTitle route={route} />

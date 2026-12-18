@@ -1,6 +1,6 @@
 # 0022. Each person, organization and instance brings its own model access
 
-Status: accepted, 2026-12-08
+Status: accepted, 2026-12-08. Its sentence that offers a subscription sign-in for every provider that pi-ai offers, in the section "Everyone connects their own access to models", is replaced by [ADR 0045](0045-subscription-sign-in-only-where-the-provider-allows-it.md), where Wica offers a subscription sign-in only where the provider's terms allow a third-party application, and none to Anthropic subscriptions.
 
 ## Context
 

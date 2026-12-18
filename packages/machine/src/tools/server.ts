@@ -1,23 +1,21 @@
 // The MCP server a machine offers Wica: its file and terminal tools, its processes as tasks, and
-// the tools of its Local servers and of the programs attached to it. Every call goes through the
-// machine's policy and confirmations.
+// the tools of its Local servers and of the programs attached to it. It reads each call and hands
+// it to the code of its action, which checks it against the machine's settings (ADR 0052).
 
 import { Server } from '@modelcontextprotocol/server'
 import type { AttachedTools } from '../attach/attached.ts'
 import { fail, ok } from '../result.ts'
-import { allowedPath, editTextFile, listFolder, readTextFile, writeTextFile } from './files.ts'
+import { editTextFile, listFolder, readTextFile, writeTextFile } from './files.ts'
 import type { LocalServers } from './local-servers.ts'
 import {
   args,
-  confirmed,
   describeFailure,
   type Guard,
   InvalidInput,
   type ToolFailure,
   type ToolOutcome,
 } from './outcome.ts'
-import { type Processes, runCommand } from './processes.ts'
-import { checkCommand } from '../policy/policy.ts'
+import type { Processes } from './processes.ts'
 import { FAILURE_META, MACHINE_TOOLS } from '../protocol/tools.ts'
 
 export type MachineServices = {
@@ -41,10 +39,6 @@ const asResult = (outcome: ToolOutcome): CallResult =>
       }
 
 const json = (value: unknown): ToolOutcome => ok(JSON.stringify(value, null, 2))
-
-async function workingFolder(guard: Guard, cwd: string | undefined) {
-  return allowedPath(guard, cwd ?? '.', 'read')
-}
 
 const MAX_WAIT_MS = 30_000
 
@@ -82,31 +76,17 @@ export async function callMachineTool(
             all: a.optionalBoolean('all'),
           }),
         )
-      case 'run_command': {
-        const command = a.string('command')
-        const allowed = checkCommand(guard.policy, command)
-        if (!allowed.ok) return asResult(allowed)
-        const cwd = await workingFolder(guard, a.optionalString('cwd'))
-        if (!cwd.ok) return asResult(cwd)
-        const asked = await confirmed(guard, 'command', `run "${command}" in ${cwd.value}`)
-        if (!asked.ok) return asResult(asked)
+      case 'run_command':
         return asResult(
-          await runCommand(command, cwd.value, {
+          await processes.run(a.string('command'), a.optionalString('cwd'), {
             timeoutMs: a.optionalNumber('timeout_ms') ?? 120_000,
             maxOutput: 100_000,
-            ...(signal ? { signal } : {}),
+            signal,
           }),
         )
-      }
       case 'start_process': {
-        const command = a.string('command')
-        const allowed = checkCommand(guard.policy, command)
-        if (!allowed.ok) return asResult(allowed)
-        const cwd = await workingFolder(guard, a.optionalString('cwd'))
-        if (!cwd.ok) return asResult(cwd)
-        const asked = await confirmed(guard, 'process', `start "${command}" in ${cwd.value}`)
-        if (!asked.ok) return asResult(asked)
-        return asResult(json(processes.start(command, cwd.value)))
+        const started = await processes.start(a.string('command'), a.optionalString('cwd'))
+        return asResult(started.ok ? json(started.value) : started)
       }
       case 'read_process': {
         const wait = Math.min(a.optionalNumber('wait_ms') ?? 0, MAX_WAIT_MS)
@@ -125,19 +105,18 @@ export async function callMachineTool(
         return asResult(json(processes.list()))
       case 'list_local_tools': {
         const local = await localServers.listTools()
-        const added = (await attached?.listTools()) ?? { tools: [], unavailable: [] }
+        const added = (await attached?.listTools()) ?? { tools: [], refused: [], unavailable: [] }
         return asResult(
           json({
             tools: [...added.tools, ...local.tools],
-            refused: localServers.status().refused,
+            refused: [...localServers.status().refused, ...local.refused, ...added.refused],
             unavailable: [...added.unavailable, ...local.unavailable],
           }),
         )
       }
       case 'call_local_tool': {
         const tool = a.string('tool')
-        const asked = await confirmed(guard, 'local-server', `call ${tool}`)
-        if (!asked.ok) return asResult(asked)
+        // Each of them checks its own tools against the settings (ADR 0052, ADR 0053).
         const toolInput = a.optionalObject('arguments') ?? {}
         // An attached program's tools come before a Local server of the same name.
         const called = attached?.holds(tool)

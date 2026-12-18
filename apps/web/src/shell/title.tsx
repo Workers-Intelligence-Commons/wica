@@ -29,6 +29,8 @@ export function pageName(route: Route, names: RoomNames = () => undefined): stri
     case 'sign-in':
     case 'sign-in-code':
       return 'Sign in'
+    case 'model-sign-in':
+      return 'Model sign-in'
     case 'reset-password':
       return 'New password'
     case 'pair':

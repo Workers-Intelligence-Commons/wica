@@ -1,0 +1,1 @@
+ALTER TABLE "model_sign_ins" ADD COLUMN "ended" text;
