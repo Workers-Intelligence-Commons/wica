@@ -23,6 +23,7 @@ test('by default, every provider takes a key, OpenRouter a sign-in, and no condi
     { id: 'anthropic', signIn: null, conditions: [] },
     { id: 'google', signIn: null, conditions: [] },
     { id: 'xai', signIn: null, conditions: [] },
+    { id: 'mistral', signIn: null, conditions: [] },
     { id: 'openrouter', signIn: 'api-key', conditions: [] },
   ])
 })
@@ -34,6 +35,7 @@ test('the ways a deployment turns on take their place in the order, with their c
     { id: 'anthropic', signIn: 'linked-billing', conditions: [] },
     { id: 'google', signIn: null, conditions: [] },
     { id: 'xai', signIn: null, conditions: [] },
+    { id: 'mistral', signIn: null, conditions: [] },
     { id: 'opencode-go', signIn: null, conditions: ['coding-agent'] },
     { id: 'openrouter', signIn: 'api-key', conditions: [] },
   ])

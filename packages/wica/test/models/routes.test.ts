@@ -192,6 +192,7 @@ describe('access to models through the client', () => {
       ['anthropic', null, 'Anthropic API key'],
       ['google', null, 'Google Gemini API key'],
       ['xai', null, 'xAI API key'],
+      ['mistral', null, 'Mistral API key'],
       // OpenCode Go is offered only where the deployment turned it on.
       ['openrouter', 'Sign in with OpenRouter', 'OpenRouter API key'],
       ['test', null, null],
