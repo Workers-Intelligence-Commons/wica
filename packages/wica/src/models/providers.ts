@@ -8,6 +8,7 @@ import {
   anthropic,
   type ConditionId,
   google,
+  mistral,
   openai,
   opencodeGo,
   openrouter,
@@ -76,6 +77,7 @@ export function offeredProviders(options: OfferedProvidersOptions): OfferedProvi
     },
     { provider: google, logo: 'gemini', signIn: null, apiKey: true, conditionsMet: [] },
     { provider: xai, logo: 'xai', signIn: null, apiKey: true, conditionsMet: [] },
+    { provider: mistral, logo: 'mistral', signIn: null, apiKey: true, conditionsMet: [] },
   ]
   if (ways.opencodeGo)
     offered.push({

@@ -6,6 +6,7 @@ export const KEY_PAGES: Readonly<Record<string, string>> = {
   anthropic: 'https://platform.claude.com/settings/keys',
   google: 'https://aistudio.google.com/apikey',
   xai: 'https://console.x.ai',
+  mistral: 'https://console.mistral.ai/api-keys',
   'opencode-go': 'https://opencode.ai/auth',
   openrouter: 'https://openrouter.ai/keys',
 }
