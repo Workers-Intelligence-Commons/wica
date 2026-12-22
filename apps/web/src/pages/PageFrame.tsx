@@ -21,6 +21,7 @@ import {
 import type { PageAddresses, PageAnswer } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { reveal } from '../conversation/in-sight.ts'
 import { Approval, type CallDecision } from '../conversation/Question.tsx'
 import { describe } from '../failures.ts'
 import { basePath } from '../navigation.ts'
@@ -248,6 +249,12 @@ export function PageFrame(props: {
   readonly page: ShownPage
   /** The Wicamarade whose call showed the page. */
   readonly maker: string
+  /**
+   * Whether the page is the newest thing in the conversation: the room then brings its top into
+   * view once it is drawn, so that the person finds who made it and "Let it run" and not the empty
+   * end of a frame taller than their screen.
+   */
+  readonly newest?: boolean
 }) {
   const { conversationId, page, maker } = props
   const client = useWicaClient()
@@ -258,6 +265,7 @@ export function PageFrame(props: {
   const [closed, setClosed] = useState(false)
   const [height, setHeight] = useState(FIRST_HEIGHT)
   const [asking, setAsking] = useState<Asking | null>(null)
+  const sheet = useRef<HTMLElement | null>(null)
   const holder = useRef<HTMLElement | null>(null)
   const frame = useRef<HTMLIFrameElement | null>(null)
   const shown = useRef<Page | null>(null)
@@ -400,6 +408,16 @@ export function PageFrame(props: {
     if (frame.current !== null) frame.current.style.height = `${height}px`
   }, [height])
 
+  // Once the newest page is drawn, its top comes into view, once.
+  const brought = useRef(false)
+  // It waits for the frame itself, which makes the sheet as tall as it will be.
+  const ready = loaded.state === 'ready' && closes !== null
+  useEffect(() => {
+    if (!ready || props.newest !== true || brought.current) return
+    brought.current = true
+    reveal(sheet.current)
+  }, [ready, props.newest])
+
   // New data from the Wicamarade reaches the page as a new result.
   useEffect(() => {
     if (data !== null) shown.current?.showResult({ content: [], structuredContent: data } as never)
@@ -413,7 +431,7 @@ export function PageFrame(props: {
       </WebView>
     )
   return (
-    <WebView style={classes('wica-page')}>
+    <WebView ref={sheet as never} style={classes('wica-page')}>
       <WebView style={classes('wica-page-edge')}>
         <WebText style={classes('wica-page-by')}>
           {page.kind === 'agent' ? `Page made by ${by}` : `Page from ${by}`}

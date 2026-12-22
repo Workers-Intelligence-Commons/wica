@@ -218,12 +218,25 @@ describe.each([360, 1440])('at %ipx', (width) => {
   })
 
   test('a page the Wicamarade wrote shows in the same frame, with its data, and sends what the person ticked', async () => {
+    // A phone's height, where the frame is taller than what the room shows.
+    await page.setViewportSize({ width, height: 740 })
     const made = await api(page, 'POST', '/api/agents', { name: 'Lists' })
     await page.goto(`${wica.interface}/a/${made.body.id}`)
     await say(page, 'Show me a page')
     const sheet = page.locator('.wica-page').first()
     await sheet.getByText('Page made by Lists').waitFor()
-    await sheet.getByRole('button', { name: 'Let it run' }).click()
+    // A page that arrives shows who made it and "Let it run" as it is drawn, with no scrolling up
+    // to find them above the empty end of the frame.
+    const run = sheet.getByRole('button', { name: 'Let it run' })
+    await run.waitFor()
+    const reachable = () =>
+      run.evaluate((button) => {
+        const { x, y, width: wide, height: high } = button.getBoundingClientRect()
+        const hit = document.elementFromPoint(x + wide / 2, y + high / 2)
+        return y >= 0 && y + high <= innerHeight && hit !== null && button.contains(hit)
+      })
+    expect(await settledOn(reachable, (v) => v)).toBe(true)
+    await run.click()
     const frame = page.frameLocator('iframe.wica-page-frame').first()
     await frame.getByLabel('bread').check()
     await frame.getByRole('button', { name: 'Send what is ticked' }).click()

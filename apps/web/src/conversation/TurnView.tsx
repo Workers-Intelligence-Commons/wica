@@ -152,6 +152,7 @@ export function TurnView(props: {
                 conversationId={props.conversationId}
                 page={shown}
                 maker={props.replier}
+                newest={turn.newest}
               />,
             ]
       })}
