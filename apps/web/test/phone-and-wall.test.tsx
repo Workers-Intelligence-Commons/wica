@@ -189,6 +189,44 @@ describe('Wica on a phone', () => {
     expect(waitingElsewhere(new Map(), 'chat', ['chat'])).toBe(0)
   })
 
+  test('makes a Wicamarade that works in a channel work in its own row, which says what it does', () => {
+    const { seat: _seat, ...base } = seat('kitchen')
+    const idle = {
+      ...base,
+      presence: 'idle' as const,
+      crab: 'rest' as const,
+      requests: [] as never,
+    }
+    const there = {
+      ...seat('kitchen'),
+      presence: 'working' as const,
+      crab: 'working' as const,
+      doing: 'Searching Notion for “box 7”…',
+      requests: [] as never,
+    }
+    const seen = withSeatsWaiting(
+      new Map<string, RoomState>([
+        ['cook', idle],
+        ['kitchen:cook', there],
+      ]),
+    )
+    expect(seen.get('cook')).toMatchObject({
+      presence: 'working',
+      doing: 'Searching Notion for “box 7”…',
+    })
+    expect(rowLine(seen.get('cook'), 'working', false)).toBe('Searching Notion for “box 7”…')
+    // What it does in its own room comes first.
+    const busy = { ...idle, presence: 'working' as const, doing: 'Reading its notes…' }
+    expect(
+      withSeatsWaiting(
+        new Map<string, RoomState>([
+          ['cook', busy],
+          ['kitchen:cook', there],
+        ]),
+      ).get('cook')?.doing,
+    ).toBe('Reading its notes…')
+  })
+
   test('makes a Wicamarade that asks in a channel wait in its own row, which leads to that channel', () => {
     const { seat: _seat, ...asking } = seat('kitchen')
     const own = {

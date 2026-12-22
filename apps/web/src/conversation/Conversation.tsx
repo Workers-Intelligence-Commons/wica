@@ -63,9 +63,10 @@ import { RequestPointer } from './Pointer.tsx'
 import { ReadOnlyRequest, RequestSheet } from './RequestSheet.tsx'
 import { callDetails, replyCalls } from './stats.ts'
 import { TurnView } from './TurnView.tsx'
+import { type Block, type SeatFeed, seatedTurns } from './channel-turns.ts'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
 import { stoppedWords } from './step-words.ts'
-import { conversationView, type Entry, heldBehindRequest, isRequest, type Request } from './view.ts'
+import { conversationView, type Entry, heldBehindRequest, isRequest } from './view.ts'
 import { type Pinnable, useFolds } from './folds.ts'
 import { beganAt, EarlierConversations } from './Earlier.tsx'
 import { Shore } from './Shore.tsx'
@@ -111,11 +112,11 @@ export function Conversation(props: {
   readonly onRestart?: () => Promise<unknown>
   readonly placeholder?: string
   /**
-   * What the Wicamarades of a channel ask the person in their own seats (ADR 0057), which the
-   * channel's conversation does not hold: each is shown under its Wicamarade's crab, as a room
-   * shows what its Wicamarade asks.
+   * What the Wicamarades of a channel hold in their own seats (ADR 0057), which the channel's own
+   * conversation does not: each turn of a seat is drawn where it happened, under its Wicamarade's
+   * crab, as a room draws a turn. `loading`: some seat was not read yet.
    */
-  readonly asked?: readonly SeatAsk[]
+  readonly seats?: { readonly feeds: readonly SeatFeed[]; readonly loading: boolean }
   /**
    * Set when Wica would refuse every message, every change and every answer of the person here, as
    * for a Viewer: `words` say why in place of the composer, which the room does not draw, and a
@@ -146,15 +147,24 @@ export function Conversation(props: {
   const [again, setAgain] = useState<string | null>(null)
   const paused = props.stopped === true
   useHasMessageField(props.onlyReads === undefined)
-  const asked = props.asked ?? []
-  const asking = asked.length > 0
+  const feeds = props.seats?.feeds
+  const own = useMemo(
+    () => conversationView(conversation.items, conversation.live),
+    [conversation.items, conversation.live],
+  )
+  // A channel draws the work of each seat among its own messages.
+  const seated = useMemo(
+    () => (feeds === undefined ? null : seatedTurns(own, conversation.items, feeds)),
+    [own, conversation.items, feeds],
+  )
   const view = useMemo(() => {
-    const now = conversationView(conversation.items, conversation.live)
     // A Wicamarade stopped until it is started again does nothing, whatever its journal ends on.
-    const calm = paused ? { ...now, working: false, doing: null, awaited: [] } : now
-    // A channel whose Wicamarade asks the person is not thinking: it waits for them.
-    return asking ? { ...calm, working: false, doing: null, waiting: true } : calm
-  }, [conversation.items, conversation.live, paused, asking])
+    const calm = paused ? { ...own, working: false, doing: null, awaited: [] } : own
+    // A channel works when a Wicamarade of it does, and waits when one asks the person.
+    return seated === null
+      ? calm
+      : { ...calm, working: seated.working, doing: null, waiting: seated.waiting }
+  }, [own, paused, seated])
   // What the Wicamarade just did may have changed how Wica looks, such as the dark theme.
   const { working } = view
   useEffect(() => {
@@ -169,9 +179,17 @@ export function Conversation(props: {
   useEffect(() => {
     if (!conversation.isLoading) keepSent(id, unread)
   }, [id, unread, conversation.isLoading])
-  const turns = useMemo(() => turnsOf(view), [view])
+  /** The turns to draw, each with the seat it is of in a channel. */
+  const blocks = useMemo(
+    (): readonly Block[] => seated?.blocks ?? turnsOf(view).map((turn) => ({ turn, of: null })),
+    [seated, view],
+  )
+  const turns = useMemo(() => blocks.map((block) => block.turn), [blocks])
   const held = useMemo(() => heldBehindRequest(view.entries), [view.entries])
-  const times = useMemo(() => timesOf(conversation.items, turns), [conversation.items, turns])
+  const times = useMemo(
+    () => seated?.times ?? timesOf(conversation.items, turns),
+    [seated, conversation.items, turns],
+  )
   const calls = useMemo(() => replyCalls(conversation.items), [conversation.items])
   /** The versions of each message that has several, by the message's item. */
   const versions = useMemo(() => {
@@ -193,7 +211,9 @@ export function Conversation(props: {
   // Only the entries that appear while the page is open arrive pasted.
   const initial = useRef<Set<string> | null>(null)
   const box = useRef<unknown>(null)
-  const end = useEndInSight(box, !conversation.isLoading, editing !== null)
+  // A channel is read once its seats are too, so that nothing of it arrives after the rest.
+  const loading = conversation.isLoading || props.seats?.loading === true
+  const end = useEndInSight(box, !loading, editing !== null)
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>
@@ -211,8 +231,8 @@ export function Conversation(props: {
     [turns],
   )
   const folds = useFolds(box, running)
-  if (initial.current === null && !conversation.isLoading)
-    initial.current = new Set(view.entries.map((e) => e.key))
+  if (initial.current === null && !loading)
+    initial.current = new Set(seated?.keys ?? view.entries.map((e) => e.key))
   // The person's own message was pasted when they sent it, before the conversation held it.
   const entering = (entry: Entry) =>
     entry.type !== 'person' && initial.current !== null && !initial.current.has(entry.key)
@@ -233,9 +253,8 @@ export function Conversation(props: {
   // A room whose messages were never read here still opens while Wica is out of reach: it says so,
   // and keeps its field, which stays the same one once the messages come.
   const away = useRef(false)
-  away.current = conversation.isLoading && (away.current || connection === 'lost')
-  if (conversation.isLoading && !away.current)
-    return <Skeleton lines={8} label="Loading the conversation" />
+  away.current = loading && (away.current || connection === 'lost')
+  if (loading && !away.current) return <Skeleton lines={8} label="Loading the conversation" />
 
   const providerName = providerOf(models, props.conversation.model)
   /** The failure the conversation stopped on, whose sheet holds the cause and what fixes it. */
@@ -283,6 +302,8 @@ export function Conversation(props: {
     ) : null
 
   const stop = async () => (await interrupt.run(id)).ok
+  /** Stops one Wicamarade of a channel, whatever the others do. */
+  const stopSeat = async (seat: string) => (await interrupt.run(seat)).ok
 
   /** The versions control under a message that has several. */
   const versionsUnder = (entry: Entry): ReactNode => {
@@ -297,9 +318,12 @@ export function Conversation(props: {
     )
   }
 
-  /** One entry, in a box the page finds by its key. `midway`: the work goes on after this reply. */
-  const draw = (entry: Entry, midway: boolean): ReactNode => {
-    if (entry.type === 'person' && editing === entry.key)
+  /**
+   * One entry, in a box the page finds by its key. `midway`: the work goes on after this reply.
+   * `of`: the seat of a channel the entry is in, whose Wicamarade it is from.
+   */
+  const draw = (entry: Entry, midway: boolean, of?: SeatFeed): ReactNode => {
+    if (of === undefined && entry.type === 'person' && editing === entry.key)
       return (
         <EditMessage
           key={entry.key}
@@ -315,7 +339,7 @@ export function Conversation(props: {
           }}
         />
       )
-    if (failed?.type === 'failure' && entry.key === failed.key && !paused)
+    if (of === undefined && failed?.type === 'failure' && entry.key === failed.key && !paused)
       return (
         <WebView key={entry.key} style={classes('wica-stopped-here')}>
           <FailureSheet
@@ -337,16 +361,18 @@ export function Conversation(props: {
       >
         <EntryView
           entry={entry}
-          conversationId={id}
-          replier={props.replier}
+          conversationId={of?.seat ?? id}
+          replier={of?.name ?? props.replier}
+          // In a channel, a reply says whose it is, since its crab alone does not.
+          says={of !== undefined}
           provider={providerName}
           senderName={senderName}
           readsFor={props.onlyReads?.organization}
           // A step of the work arrives with its row.
           entering={!midway && entering(entry)}
-          versions={versionsUnder(entry)}
+          versions={of === undefined ? versionsUnder(entry) : null}
           actions={
-            entry.type === 'assistant' ? (
+            of !== undefined ? null : entry.type === 'assistant' ? (
               <ReplyFooter actions={actionsOf(entry)} details={details(entry)} />
             ) : entry.type === 'failure' ? (
               <ReplyFooter
@@ -409,60 +435,78 @@ export function Conversation(props: {
             )}
           />
         ) : null}
-        {turns.map((turn) => (
-          <Fragment key={turn.key}>
-            {turn.start === null ? null : (
-              <WebView style={classes(turn.newest ? 'wica-now' : 'wica-past')}>
-                {turn.start.type === 'agent' && senderName(turn.start.from) !== null ? (
-                  <TurnBox figure={<LiveCrab id={turn.start.from} size={78} />}>
-                    {draw(turn.start, false)}
-                  </TurnBox>
-                ) : (
-                  draw(turn.start, false)
-                )}
-                {held.has(turn.start.key) ? (
-                  <WebText role="status" style={classes('wica-not-read')}>
-                    {`Sent. ${props.replier} reads it once you answer above.`}
-                  </WebText>
-                ) : null}
-              </WebView>
-            )}
-            {says(turn) ? (
-              <WebView
-                dataSet={{ turn: turn.key }}
-                style={classes(turn.newest ? 'wica-now' : 'wica-past')}
-              >
-                <TurnView
-                  turn={turn}
-                  folds={folds}
-                  view={view}
-                  times={times}
-                  conversationId={id}
-                  crab={props.crab}
-                  // A Wicamarade on a break or asleep stands at the shore, under the conversation.
-                  state={turn.newest && !paused && !asleep ? crabStateOf(view, false) : 'rest'}
-                  replier={props.replier}
-                  provider={providerName}
-                  draw={draw}
-                  entering={entering}
-                  isRoom={(room) => everyone.some((a) => a.id === room)}
-                  senderName={senderName}
-                  stop={<StopButton replier={props.replier} onStop={stop} />}
-                  awaiting={
-                    turn.newest && view.awaited.length > 0 ? (
-                      <Awaiting
-                        conversationId={id}
-                        replier={props.replier}
-                        awaited={view.awaited}
-                        onStop={stop}
+        {blocks.map(({ turn, of }, at) => {
+          // What goes on or waits is the newest, whichever seat it is in.
+          const now = seated === null ? turn.newest : at === blocks.length - 1 || turn.running
+          return (
+            <Fragment key={turn.key}>
+              {turn.start === null ? null : (
+                <WebView style={classes(now ? 'wica-now' : 'wica-past')}>
+                  {turn.start.type === 'agent' && senderName(turn.start.from) !== null ? (
+                    <TurnBox figure={<LiveCrab id={turn.start.from} size={78} />}>
+                      {draw(turn.start, false)}
+                    </TurnBox>
+                  ) : (
+                    draw(turn.start, false)
+                  )}
+                  {held.has(turn.start.key) ? (
+                    <WebText role="status" style={classes('wica-not-read')}>
+                      {`Sent. ${props.replier} reads it once you answer above.`}
+                    </WebText>
+                  ) : null}
+                </WebView>
+              )}
+              {says(turn) ? (
+                <WebView
+                  dataSet={{ turn: turn.key }}
+                  style={classes(now ? 'wica-now' : 'wica-past')}
+                >
+                  <TurnView
+                    turn={turn}
+                    folds={folds}
+                    view={of?.view ?? view}
+                    times={times}
+                    conversationId={of?.feed.seat ?? id}
+                    crab={of?.feed.agent ?? props.crab}
+                    {...(of === null ? {} : { named: of.feed.name })}
+                    // A Wicamarade on a break or asleep stands at the shore, under the conversation.
+                    state={
+                      of !== null
+                        ? turn.newest
+                          ? crabStateOf(of.view, false)
+                          : 'rest'
+                        : turn.newest && !paused && !asleep
+                          ? crabStateOf(view, false)
+                          : 'rest'
+                    }
+                    replier={of?.feed.name ?? props.replier}
+                    provider={providerName}
+                    draw={(entry, midway) => draw(entry, midway, of?.feed)}
+                    entering={entering}
+                    isRoom={(room) => everyone.some((a) => a.id === room)}
+                    senderName={senderName}
+                    stop={
+                      <StopButton
+                        replier={of?.feed.name ?? props.replier}
+                        onStop={of === null ? stop : () => stopSeat(of.feed.seat)}
                       />
-                    ) : null
-                  }
-                />
-              </WebView>
-            ) : null}
-          </Fragment>
-        ))}
+                    }
+                    awaiting={
+                      turn.newest && (of?.view ?? view).awaited.length > 0 ? (
+                        <Awaiting
+                          conversationId={of?.feed.seat ?? id}
+                          replier={of?.feed.name ?? props.replier}
+                          awaited={(of?.view ?? view).awaited}
+                          onStop={of === null ? stop : () => stopSeat(of.feed.seat)}
+                        />
+                      ) : null
+                    }
+                  />
+                </WebView>
+              ) : null}
+            </Fragment>
+          )
+        })}
         {unread.map((message) => (
           <WebView key={message.id} style={classes('wica-now')}>
             <Message from="user" labelHidden entering>
@@ -477,17 +521,6 @@ export function Conversation(props: {
                     : `Sent. ${props.replier} reads it right after this.`}
               </WebText>
             ) : null}
-          </WebView>
-        ))}
-        {asked.map(({ seat, agent, name, request }) => (
-          <WebView
-            key={`${seat}:${request.key}`}
-            dataSet={{ explain: 'request' }}
-            style={classes('wica-now')}
-          >
-            <TurnBox figure={<LiveCrab id={agent} size={78} />}>
-              <RequestSheet conversationId={seat} from={`${name} asks you`} request={request} />
-            </TurnBox>
           </WebView>
         ))}
       </MessageList>
@@ -522,7 +555,7 @@ export function Conversation(props: {
             draft={id}
             focus="keyboard"
             {...(question ||
-            [...view.entries, ...asked.map(({ request }) => request)].some(
+            [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
               (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
             )
               ? { placeholder: 'Or answer in your own words' }
@@ -609,15 +642,6 @@ function EditMessage(props: {
   )
 }
 
-/** A request that a Wicamarade makes in its seat of a channel, and the seat that holds it. */
-export type SeatAsk = {
-  readonly seat: string
-  /** The Wicamarade that asks. */
-  readonly agent: string
-  readonly name: string
-  readonly request: Request
-}
-
 export function EntryView(props: {
   readonly entry: Entry
   /** The conversation the entry is in. */
@@ -634,6 +658,8 @@ export function EntryView(props: {
   readonly versions?: ReactNode
   /** The organization whose admin answers what waits, when the person may only read it. */
   readonly readsFor?: string | undefined
+  /** In a channel, where the crab alone does not tell whose a reply is: the reply says it. */
+  readonly says?: boolean
 }) {
   const { entry, entering, actions } = props
   const asks = `${props.replier} asks you`
@@ -665,8 +691,8 @@ export function EntryView(props: {
       return (
         <Message
           from="assistant"
-          label={props.replier}
-          labelHidden
+          label={props.says === true ? `${props.replier} says` : props.replier}
+          labelHidden={props.says !== true}
           streaming={entry.streaming}
           entering={entering}
           actions={entry.streaming ? null : actions}

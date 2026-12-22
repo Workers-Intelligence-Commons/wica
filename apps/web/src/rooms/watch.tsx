@@ -175,8 +175,8 @@ function Watcher(props: {
 }
 
 /**
- * Follows one seat of a channel: the only thing of it that reaches the person is what the
- * Wicamarade asks there, which no room of the Wicamarade shows.
+ * Follows one seat of a channel: what the Wicamarade asks there, which no room of it shows, and
+ * what it does there, which its row and its door say as they do for its own room.
  */
 function SeatWatcher(props: {
   readonly channel: string
@@ -188,20 +188,25 @@ function SeatWatcher(props: {
   const { channel, agent, report } = props
   const id = seatId(channel, agent)
   const conversation = useConversation(id)
-  const asked = useMemo(
-    () => conversationView(conversation.items, conversation.live).entries.filter(isRequest),
+  const view = useMemo(
+    () => conversationView(conversation.items, conversation.live),
     [conversation.items, conversation.live],
   )
   // What the person may not answer is not asked of them.
-  const requests = props.reads ? [] : asked
+  const requests = useMemo(
+    () => (props.reads ? [] : view.entries.filter(isRequest)),
+    [view.entries, props.reads],
+  )
   const ready = !conversation.isLoading
-  const key = JSON.stringify(requests)
+  const waits = requests.length > 0
+  const doing = waits ? null : view.doing
+  const key = JSON.stringify([requests, doing, view.working])
   useEffect(() => {
     if (!ready) return
     report(id, {
-      presence: requests.length > 0 ? 'waiting' : 'idle',
-      crab: requests.length > 0 ? 'waiting' : 'rest',
-      doing: null,
+      presence: waits ? 'waiting' : view.working ? 'working' : 'idle',
+      crab: waits ? 'waiting' : crabStateOf(view, false),
+      doing,
       unread: 0,
       requests,
       lastReply: null,
@@ -209,7 +214,7 @@ function SeatWatcher(props: {
       tools: [],
       seat: { channel, agent },
     })
-    // `key` holds every value of the requests.
+    // `key` holds every value of the state.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ready, report, id, channel, agent])
   useEffect(() => () => report(id, null), [report, id])
@@ -331,50 +336,44 @@ export function RoomsProvider(props: {
   )
 }
 
-/** The states, where a Wicamarade that asks in a channel waits as it does for its own room. */
+/**
+ * The states, where a Wicamarade that asks in a channel waits as it does for its own room, and one
+ * that works in a channel works there too: its row and its door say what it does, wherever.
+ */
 export function withSeatsWaiting(
   states: ReadonlyMap<string, RoomState>,
   channels: readonly { readonly id: string; readonly title: string }[] = [],
 ): ReadonlyMap<string, RoomState> {
   /** The channel where each Wicamarade asks, the first one when it asks in several. */
   const asking = new Map<string, { channel: string; title: string }>()
-  for (const state of states.values())
-    if (state.seat !== undefined && state.requests.length > 0 && !asking.has(state.seat.agent)) {
-      const { channel } = state.seat
-      asking.set(state.seat.agent, {
+  /** What each Wicamarade does in a channel, the first one when it works in several. */
+  const working = new Map<string, RoomState>()
+  for (const state of states.values()) {
+    if (state.seat === undefined) continue
+    const { agent, channel } = state.seat
+    if (state.requests.length > 0 && !asking.has(agent))
+      asking.set(agent, {
         channel,
         title: channels.find((c) => c.id === channel)?.title || 'Untitled',
       })
-    }
-  if (asking.size === 0) return states
+    else if (state.presence === 'working' && !working.has(agent)) working.set(agent, state)
+  }
+  if (asking.size === 0 && working.size === 0) return states
   return new Map(
-    [...states].map(([id, state]) => {
+    [...states].map(([id, state]): [string, RoomState] => {
+      if (state.seat !== undefined) return [id, state]
       const channel = asking.get(id)
-      return [
-        id,
-        channel !== undefined && state.seat === undefined && state.presence !== 'waiting'
-          ? {
-              ...state,
-              presence: 'waiting' as const,
-              crab: 'waiting' as const,
-              doing: null,
-              asksIn: channel,
-            }
-          : state,
-      ]
+      if (channel !== undefined && state.presence !== 'waiting')
+        return [
+          id,
+          { ...state, presence: 'waiting', crab: 'waiting', doing: null, asksIn: channel },
+        ]
+      const there = working.get(id)
+      // What it asks or does in its own room comes before what it does in a channel.
+      return there !== undefined && state.presence === 'idle'
+        ? [id, { ...state, presence: 'working', crab: there.crab, doing: there.doing }]
+        : [id, state]
     }),
-  )
-}
-
-/** What the Wicamarades of the channel `channelId` ask in it, with the seat each one is asked in. */
-export function seatRequests(
-  states: ReadonlyMap<string, RoomState>,
-  channelId: string,
-): readonly { readonly seat: string; readonly agent: string; readonly request: Request }[] {
-  return [...states].flatMap(([seat, state]) =>
-    state.seat?.channel === channelId
-      ? state.requests.map((request) => ({ seat, agent: state.seat!.agent, request }))
-      : [],
   )
 }
 

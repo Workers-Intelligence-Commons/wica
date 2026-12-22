@@ -151,6 +151,93 @@ describe('a channel', () => {
     })
 })
 
+/** The turn that holds a Wicamarade's crab, its line of work and what it said, by its name. */
+const turnOf = (page: Page, name: string) =>
+  page.locator('.wic-turn', { has: page.locator('.wic-work-title', { hasText: `${name}:` }) })
+
+describe('the work of a Wicamarade in a channel', () => {
+  // A Wica of its own whose steps take time, so that the work can be seen, and stopped, while it
+  // goes on.
+  let slow: Awaited<ReturnType<typeof startDemoWica>>
+  beforeAll(async () => {
+    slow = await startDemoWica('single-person', 0, { delayMs: 40 })
+  })
+  afterAll(async () => {
+    await slow?.stop()
+  })
+
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`shows as a turn under its crab, with its name, its steps and its closed line, then its reply, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids } = await twoWicamarades(width, dark, wica)
+      const [, cook] = names
+      const channel = await api(page, 'POST', '/api/channels', {
+        name: `Boxes ${cook}`,
+        agents: ids,
+      })
+      await page.goto(`${wica.url}/c/${channel.id}`)
+      await say(page, `${cook}, sort the dozens of boxes`)
+      await said(page, cook, 'All thirty boxes are sorted.').waitFor()
+      const turn = turnOf(page, cook)
+      // Its crab stands beside it and its closed line says who worked, for how long and what it did.
+      expect(await turn.locator('.wic-turn-figure').count()).toBe(1)
+      const line = turn.locator('.wic-work-line')
+      expect(await line.textContent()).toMatch(new RegExp(`^${cook}: Worked for .*30 searches$`))
+      expect(await line.getAttribute('aria-expanded')).toBe('false')
+      // The line comes before the reply, as in a room, and opens onto the steps.
+      const order = await turn.evaluate((element) => {
+        const all = [...element.querySelectorAll('.wic-work, .wic-message-assistant')]
+        return all.map((one) => (one.classList.contains('wic-work') ? 'work' : 'reply'))
+      })
+      expect(order).toEqual(['work', 'reply'])
+      await line.click()
+      await turn.getByText('Searched Notion for “box 30”').first().waitFor()
+      // The reply is the turn's answer: the channel does not say it a second time.
+      expect(await page.getByText('All thirty boxes are sorted.').count()).toBe(1)
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
+
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`shows its live line with its name while it works, says it on its row, and keeps what a stop cut, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids } = await twoWicamarades(width, dark, slow)
+      const [, cook] = names
+      const channel = await api(page, 'POST', '/api/channels', {
+        name: `Slow ${cook}`,
+        agents: ids,
+      })
+      await page.goto(`${slow.url}/c/${channel.id}`)
+      await say(page, `${cook}, sort the dozens of boxes`)
+      const turn = turnOf(page, cook)
+      // While it works: its crab, its name on the live line, and the button that stops it.
+      await turn
+        .locator('.wic-work-title', { hasText: `${cook}: ` })
+        .first()
+        .waitFor()
+      await page.getByRole('button', { name: `Stop ${cook}` }).waitFor()
+      expect(await turn.locator('.wic-turn-figure').count()).toBe(1)
+      // Its row says what it does, from anywhere.
+      await page.goto(slow.url)
+      await page
+        .getByRole('link', { name: new RegExp(`^${cook}, (Searching|Thinking|Using)`) })
+        .first()
+        .waitFor()
+      await page.goto(`${slow.url}/c/${channel.id}`)
+      await page.getByRole('button', { name: `Stop ${cook}` }).click()
+      // What it did stays, with who stopped it, once, and nothing of a reply it never gave.
+      const stopped = turnOf(page, cook).locator('.wic-work-line')
+      await stopped.getByText(`${cook}: Stopped by you`).waitFor()
+      expect(await stopped.textContent()).toMatch(/\d search(es)?$/u)
+      // The stop is said once on the closed line, not again as a sentence under it.
+      expect(await page.getByText('Stopped by you.', { exact: true }).count()).toBe(0)
+      expect(await page.getByText(`${cook}: Stopped by you`).count()).toBe(1)
+      expect(await page.locator('.wic-message-assistant').count()).toBe(0)
+      await page.reload()
+      await page.getByText(`${cook}: Stopped by you`).waitFor()
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
+})
+
 describe('a Wicamarade of a channel that asks the person', () => {
   // Its own Wica, so that what the other tests leave waiting does not count here.
   let quiet: Awaited<ReturnType<typeof startDemoWica>>

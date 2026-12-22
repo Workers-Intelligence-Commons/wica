@@ -267,6 +267,12 @@ export function timesOf(items: readonly Item[], turns: readonly Turn[]): Times {
   return { turns: total, steps }
 }
 
+/** The durations of both, for turns and steps that have different keys. */
+export const mergeTimes = (a: Times, b: Times): Times => ({
+  turns: new Map([...a.turns, ...b.turns]),
+  steps: new Map([...a.steps, ...b.steps]),
+})
+
 /** The words of a step that only show once it is open, for the room's search. */
 export const hiddenWords = (step: Step): string => {
   switch (step.type) {

@@ -62,6 +62,11 @@ export function TurnView(props: {
   /** What its crab does. */
   readonly state: State
   readonly replier: string
+  /**
+   * In a channel, the name of the Wicamarade the turn is of: the line of its work says it, since
+   * the crab alone does not tell whose it is.
+   */
+  readonly named?: string
   readonly provider?: string | undefined
   /** Draws an entry that is not a step: a reply, a request, a failure. */
   readonly draw: (entry: Entry, midway: boolean) => ReactNode
@@ -103,7 +108,11 @@ export function TurnView(props: {
       }
     />
   ))
-  const line = workLine(turn, view, props.times, props.senderName)
+  const worked = workLine(turn, view, props.times, props.senderName)
+  const line = {
+    ...worked,
+    title: props.named === undefined ? worked.title : `${props.named}: ${worked.title}`,
+  }
   const open =
     turn.steps.some((step) => sought(hiddenWords(step))) ||
     folds.isOpen(turn.key, opensByItself(turn, view))

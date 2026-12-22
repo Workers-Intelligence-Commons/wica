@@ -4,10 +4,15 @@
 // let them go on, and only the person's button does. The menu changes who is there, the host, the
 // name and where the channel stands in the person's list.
 
-import type { AgentRow, ConversationView } from '@workers-intelligence-commons/wica-client'
+import {
+  type AgentRow,
+  type ConversationView,
+  seatId,
+} from '@workers-intelligence-commons/wica-client'
 import {
   useAgents,
   useChannels,
+  useConversation,
   useModels,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
@@ -18,11 +23,11 @@ import {
   Select,
   TextInput,
 } from '@workers-intelligence-commons/components'
-import { useEffect, useState } from 'react'
-import { Conversation, type SeatAsk } from '../conversation/Conversation.tsx'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { SeatFeed } from '../conversation/channel-turns.ts'
+import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
 import { navigate, pathOf } from '../navigation.ts'
-import { seatRequests, useRoomStates } from '../rooms/watch.tsx'
 import { ArrangeRows } from '../rooms/Arrange.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Room } from '../rooms/Room.tsx'
@@ -46,15 +51,7 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
   const inIt = row?.members ?? info.members ?? []
   const host = row?.host ?? info.host ?? null
   const held = row?.held ?? info.held ?? false
-  const states = useRoomStates()
-  const asked: readonly SeatAsk[] = seatRequests(states, info.id).map(
-    ({ seat, agent, request }) => ({
-      seat,
-      agent,
-      name: agents.find((a) => a.id === agent)?.name ?? 'A Wicamarade',
-      request,
-    }),
-  )
+  const { readers, ...seats } = useSeatFeeds(info.id, inIt)
   const hostName = host === null ? null : (agents.find((a) => a.id === host)?.name ?? null)
   return (
     <Room
@@ -105,13 +102,14 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
         </Menu>
       }
     >
+      {readers}
       {held ? <HeldSheet id={info.id} members={inIt} /> : null}
       <Conversation
         conversation={info}
         models={models}
         replier={name}
         crab={null}
-        asked={asked}
+        seats={seats}
         placeholder={hostName ? `Write to everyone, or name one` : 'Write to everyone'}
       />
       <Members
@@ -265,5 +263,76 @@ export function NewChannel(props: {
         </Row>
       </Stack>
     </Dialog>
+  )
+}
+
+/** What one seat of a channel holds, as the channel's screen reads it. */
+type Read = {
+  readonly items: SeatFeed['items']
+  readonly live: SeatFeed['live']
+}
+
+/** Reads one seat and says what it holds; `null` while it is not read yet. */
+function SeatReader(props: {
+  readonly seat: string
+  readonly onRead: (seat: string, read: Read | null) => void
+}) {
+  const { seat, onRead } = props
+  const conversation = useConversation(seat)
+  // A seat the person may not read holds nothing for them: it is read, empty.
+  const ready = !conversation.isLoading || conversation.status === 'forbidden'
+  useEffect(() => {
+    onRead(seat, ready ? { items: conversation.items, live: conversation.live } : null)
+  }, [seat, onRead, ready, conversation.items, conversation.live])
+  useEffect(() => () => onRead(seat, null), [seat, onRead])
+  return null
+}
+
+/**
+ * What the Wicamarades of a channel hold in their seats, to draw their work in the channel (ADR
+ * 0057); the readers it returns are drawn beside the channel, to read them.
+ */
+function useSeatFeeds(channel: string, members: readonly string[]) {
+  const { agents } = useAgents()
+  const [read, setRead] = useState<ReadonlyMap<string, Read | null>>(new Map())
+  const onRead = useCallback(
+    (seat: string, held: Read | null) =>
+      setRead((before) => {
+        if (before.get(seat) === held || (held === null && !before.has(seat))) return before
+        const next = new Map(before)
+        if (held === null) next.delete(seat)
+        else next.set(seat, held)
+        return next
+      }),
+    [],
+  )
+  // The list is as long-lived as the members it holds, not as the array that carries them.
+  const who = members.join(' ')
+  const seats = useMemo(
+    () =>
+      who
+        .split(' ')
+        .flatMap((agent) => (agent === '' ? [] : [{ agent, seat: seatId(channel, agent) }])),
+    [channel, who],
+  )
+  return useMemo(
+    () => ({
+      feeds: seats.flatMap(({ agent, seat }): SeatFeed[] => {
+        const held = read.get(seat)
+        return held === undefined || held === null
+          ? []
+          : [
+              {
+                seat,
+                agent,
+                name: agents.find((a) => a.id === agent)?.name ?? 'A Wicamarade',
+                ...held,
+              },
+            ]
+      }),
+      loading: seats.some(({ seat }) => !read.has(seat)),
+      readers: seats.map(({ seat }) => <SeatReader key={seat} seat={seat} onRead={onRead} />),
+    }),
+    [seats, read, agents, onRead],
   )
 }
