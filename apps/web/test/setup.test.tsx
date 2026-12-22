@@ -85,6 +85,8 @@ const provider = (
   ...given,
 })
 
+const ids = (list: readonly ProviderAccessView[]) => list.map((p) => p.id)
+
 describe('the providers setup offers', () => {
   // In the order Wica lists them (ADR 0050), as a Wica that offers every sign-in gives them.
   const every = [
@@ -100,7 +102,6 @@ describe('the providers setup offers', () => {
     provider('test', { apiKey: null, connection: { kind: 'always' } }),
     provider('wica', { apiKey: null, connection: { kind: 'always' } }),
   ]
-  const ids = (list: readonly ProviderAccessView[]) => list.map((p) => p.id)
 
   test('are ChatGPT, OpenRouter and Anthropic first, then those with a key, and OpenCode Go apart', () => {
     const { first, keys, apart } = setup.setupProviders(every)

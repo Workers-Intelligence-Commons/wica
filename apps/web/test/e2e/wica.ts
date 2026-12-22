@@ -115,9 +115,11 @@ function pretendOpenRouter(rest: typeof fetch): typeof fetch {
 export const PRETEND_REPLY =
   'Thank you, that helps. From what you tell me, a Wicamarade could keep your paperwork in order: it would read the letters you get, and remind you of what is due. Shall I make it?'
 
+/** One event of a streamed answer. */
+const chunk = (body: object) => `data: ${JSON.stringify(body)}\n\n`
+
 /** A streamed answer of Chat Completions that says `text`, a few words at a time. */
 function pretendReply(text: string): Response {
-  const chunk = (body: object) => `data: ${JSON.stringify(body)}\n\n`
   const words = text.split(/(?<=\s)/u)
   const lines = [
     ...words.map((word) =>
