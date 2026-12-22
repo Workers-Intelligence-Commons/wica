@@ -88,10 +88,12 @@ const placed = (
   owner: Owner,
   visibility: Visibility,
   id = `${kind}-1`,
+  madeFor?: string,
 ): Resource => ({
   kind,
   id,
   placement: { owner, visibility } satisfies Placement,
+  ...(madeFor === undefined ? {} : { madeFor }),
 })
 
 /** Every kind of resource that has an owner and a visibility, but conversations, never shared. */
@@ -444,6 +446,36 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         expect(
           await may(g, 'conversation.see', placed('conversation', byPerson('bob'), toAll)),
         ).toBe(false)
+        await close()
+      })
+
+      test('a viewer of an organization reads what they made for it, and writes in it again as a member', async () => {
+        const { may, answers, orgs, close } = await world(open)
+        const actions = [
+          'conversation.see',
+          'conversation.talk',
+          'conversation.manage',
+          'agent.manage',
+          'agent.tools',
+        ] as const
+        const made = placed('conversation', byPerson('bob'), privately, 'agent-1', 'acme')
+        const elsewhere = placed('conversation', byPerson('bob'), privately, 'agent-2', 'beta')
+        const hers = placed('conversation', byPerson('bob'), privately, 'agent-3')
+        const bob = [person('bob'), agentOf('bob')]
+        const asked = async (resource: Resource) =>
+          await Promise.all(actions.map((action) => answers(bob, action, resource)))
+        const everything = actions.map(() => [true, true])
+        const reading = actions.map((_, i) => (i === 0 ? [true, true] : [false, false]))
+        expect(await asked(made)).toEqual(everything)
+        await orgs.setMember('acme', { personId: 'bob', role: 'viewer' })
+        expect(await asked(made)).toEqual(reading)
+        // What is made for no organization, or for one where they are no viewer, stays theirs.
+        expect(await asked(elsewhere)).toEqual(everything)
+        expect(await asked(hers)).toEqual(everything)
+        // Another person's rights are theirs alone.
+        expect(await may(person('ada'), 'conversation.see', made)).toBe(false)
+        await orgs.setMember('acme', { personId: 'bob', role: 'member' })
+        expect(await asked(made)).toEqual(everything)
         await close()
       })
 

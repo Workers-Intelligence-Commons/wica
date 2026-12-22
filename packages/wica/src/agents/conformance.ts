@@ -535,6 +535,29 @@ export function agentStoreConformance(
         await close()
       })
 
+      test('leaves out the timers of the agents asked to wait, however many, and keeps them', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(agent({ id: 'a2', title: 'Other' })))
+        value(await store.setTimer(timer({ nextAt: at(10) })))
+        value(await store.setTimer(timer({ id: 't2', agentId: 'a2', nextAt: at(20) })))
+        const dueIds = async (waiting?: readonly string[]) =>
+          value(await store.dueTimers(at(30), 10, waiting)).map((t) => `${t.agentId}/${t.id}`)
+        expect(await dueIds()).toEqual(['a1/t1', 'a2/t2'])
+        expect(await dueIds([])).toEqual(['a1/t1', 'a2/t2'])
+        expect(await dueIds(['a1'])).toEqual(['a2/t2'])
+        expect(await dueIds(['a1', 'a2'])).toEqual([])
+        expect(value(await store.nextTimerAt(['a1']))).toEqual(at(20))
+        expect(value(await store.nextTimerAt(['a1', 'a2']))).toBeNull()
+        // A long list does not stop the search, and what waited is still there, unchanged.
+        const many = [...Array.from({ length: 300 }, (_, i) => `nobody-${i}`), 'a2']
+        expect(await dueIds(many)).toEqual(['a1/t1'])
+        expect(value(await store.timersOf('a1')).map((t) => [t.id, t.nextAt])).toEqual([
+          ['t1', at(10)],
+        ])
+        await close()
+      })
+
       test("erases conversations with everything they hold, and the person's settings apart", async () => {
         const { value: store, log, close } = await open()
         value(await store.createConversation(agent({ webhookToken: 'hook' })))

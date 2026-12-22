@@ -87,13 +87,31 @@ export type Resource =
   | { readonly kind: 'instance' }
   | { readonly kind: 'organization'; readonly id: string }
   | { readonly kind: 'person'; readonly id: string }
-  | { readonly kind: PlacedKind; readonly id: string; readonly placement: Placement }
+  | {
+      readonly kind: PlacedKind
+      readonly id: string
+      readonly placement: Placement
+      /**
+       * The organization the resource is made for, when it is, though it belongs to a person
+       * (ADR 0040): a conversation that spends for it.
+       */
+      readonly madeFor?: string
+    }
 
-/** The one builder of a placed resource: a resource of `kind` and `id` at `placement`. */
-export const placed = (kind: PlacedKind, id: string, placement: Placement): Resource => ({
+/**
+ * The one builder of a placed resource: a resource of `kind` and `id` at `placement`, made for
+ * the organization `madeFor` when it is.
+ */
+export const placed = (
+  kind: PlacedKind,
+  id: string,
+  placement: Placement,
+  madeFor?: string | null,
+): Resource => ({
   kind,
   id,
   placement,
+  ...(madeFor ? { madeFor } : {}),
 })
 
 /** The level an owner stands for, on which creating and administering what it owns is asked. */

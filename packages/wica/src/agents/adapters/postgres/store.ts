@@ -8,6 +8,7 @@ import {
   isNull,
   lte,
   notExists,
+  notInArray,
   or,
   sql,
 } from 'drizzle-orm'
@@ -74,6 +75,12 @@ const rowColumns = {
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
+
+/** A timer of an agent that is not waiting for another reason. */
+const notWaiting = (waiting: readonly string[] | undefined) =>
+  waiting === undefined || waiting.length === 0
+    ? undefined
+    : notInArray(agentTimers.agentId, [...waiting])
 
 /** A timer whose conversation is not in the trash, where its timers wait. */
 const notTrashed = (tx: Tx) =>
@@ -566,12 +573,12 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
-    async dueTimers(now, limit) {
+    async dueTimers(now, limit, waiting) {
       try {
         const rows = await db
           .select()
           .from(agentTimers)
-          .where(and(lte(agentTimers.nextAt, now), notTrashed(db)))
+          .where(and(lte(agentTimers.nextAt, now), notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt), asc(agentTimers.agentId), asc(agentTimers.id))
           .limit(limit)
 
@@ -580,12 +587,12 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
-    async nextTimerAt() {
+    async nextTimerAt(waiting) {
       try {
         const [row] = await db
           .select({ nextAt: agentTimers.nextAt })
           .from(agentTimers)
-          .where(notTrashed(db))
+          .where(and(notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt))
           .limit(1)
 
