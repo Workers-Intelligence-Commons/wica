@@ -117,8 +117,10 @@ export function MessageComposer(props: {
     // After the page that closes a dialog gave the focus back to the dialog's button.
     const frame = requestAnimationFrame(() => {
       const element = field()
-      element?.focus({ preventScroll: true })
-      element?.setSelectionRange(element.value.length, element.value.length)
+      // A field the person reached first keeps the caret or the selection they made there.
+      if (element === null || element === document.activeElement) return
+      element.focus({ preventScroll: true })
+      element.setSelectionRange(element.value.length, element.value.length)
     })
     return () => cancelAnimationFrame(frame)
   }, [focus])

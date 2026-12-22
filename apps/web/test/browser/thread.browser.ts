@@ -266,6 +266,49 @@ const idle = (page: Page, label = 'Show the version before') =>
 const shown = (locator: ReturnType<Page['locator']>) =>
   locator.evaluate((e) => Number(getComputedStyle(e).opacity) > 0.5)
 
+describe('an edit', () => {
+  test('keeps the text the person selected as the edit box opened, at 1440 px', async () => {
+    const { context, page } = await room('Seeds', 1440, false)
+    await say(page, 'tomatoes')
+    await reply(page, 'You said: tomatoes').waitFor()
+    // The frames of the page wait until the person has selected the text, as on a busy computer,
+    // where the box opens a frame after the person reached it.
+    await page.evaluate(() => {
+      const real = { request: requestAnimationFrame, cancel: cancelAnimationFrame }
+      const held = new Map<number, FrameRequestCallback>()
+      let next = 1_000_000
+      window.requestAnimationFrame = (frame) => {
+        held.set(++next, frame)
+        return next
+      }
+      window.cancelAnimationFrame = (id) => {
+        if (typeof id === 'number') held.delete(id)
+      }
+      Object.assign(window, {
+        release: () =>
+          new Promise<void>((done) => {
+            window.requestAnimationFrame = real.request
+            window.cancelAnimationFrame = real.cancel
+            for (const frame of held.values()) real.request(frame)
+            real.request(() => real.request(() => done()))
+          }),
+      })
+    })
+    await page.locator('.wic-message-user', { hasText: 'tomatoes' }).hover()
+    await page.getByRole('button', { name: 'Edit this message' }).click()
+    const field = page.locator('.wica-edit textarea')
+    await field.waitFor()
+    await field.evaluate((element: HTMLTextAreaElement) => {
+      element.focus()
+      element.select()
+    })
+    await page.evaluate(() => (window as unknown as { release: () => Promise<void> }).release())
+    await page.keyboard.insertText('chillies')
+    expect(await field.inputValue()).toBe('chillies')
+    await context.close()
+  })
+})
+
 describe('the versions of a message', () => {
   test('show on pointing at it, and the mouse goes back to the first version, at 1440 px', async () => {
     const { context, page, versions } = await edited(1440, false)
