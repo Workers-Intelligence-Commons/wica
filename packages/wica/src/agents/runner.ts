@@ -89,7 +89,7 @@ export type RunnerDeps = {
     hear?: (event: ModelEvent) => void,
   ) => Promise<Harness>
   /** The model that writes the summary of a compaction the agent asked for. */
-  readonly model: (agent: Conversation) => ModelPort
+  readonly model: (agent: Conversation) => Promise<ModelPort>
   readonly notifier: Notifier
   /** Counts wake-ups against each agent's daily limit; without it, there is no limit. */
   readonly quotas?: Pick<Quotas, 'takeWake'>
@@ -417,9 +417,8 @@ export function createRunner(deps: RunnerDeps): Runner {
       conversationId: agent.id,
       at,
     })
-    const answer = await Effect.runPromise(
-      Effect.result(Stream.runCollect(deps.model(agent).stream(request))),
-    )
+    const model = await deps.model(agent)
+    const answer = await Effect.runPromise(Effect.result(Stream.runCollect(model.stream(request))))
     if (answer._tag === 'Failure') {
       return { text: `The compaction failed: ${String(answer.failure._tag)}.`, isError: true }
     }

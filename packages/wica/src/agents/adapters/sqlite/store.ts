@@ -58,6 +58,7 @@ const rowColumns = {
   title: conversations.title,
   instructions: conversations.instructions,
   model: conversations.model,
+  reasoning: conversations.reasoning,
   toolMode: conversations.toolMode,
   stopped: conversations.stopped,
   webhookToken: conversations.webhookToken,

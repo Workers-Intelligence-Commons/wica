@@ -23,6 +23,7 @@ export const agentView = (agent: Conversation): AgentView => ({
   name: agent.title,
   instructions: agent.instructions,
   model: agent.model,
+  reasoning: agent.reasoning,
   organizationId: agent.organizationId,
   toolMode: agent.toolMode,
   stopped: agent.stopped,
@@ -59,6 +60,7 @@ export const conversationView = (conversation: Conversation): ConversationView =
   agent: conversation.agent,
   organizationId: conversation.organizationId,
   model: conversation.model,
+  reasoning: conversation.reasoning,
   stopped: conversation.stopped,
   ...arrangedOf(conversation),
   ...(conversation.place?.kind === 'channel'

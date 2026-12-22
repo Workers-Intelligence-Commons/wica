@@ -5,7 +5,7 @@
 
 import type { ConnectorClients } from '../connectors/catalog.ts'
 import type { ModelWays } from '../models/providers.ts'
-import type { InstanceModel } from '../models/port.ts'
+import type { InstanceModel, ModelChoice } from '../models/port.ts'
 import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
@@ -122,8 +122,10 @@ export type PersonAgentsOptions = {
   readonly personId: string
   /** The same mode as the Worker's, so the object authenticates requests as the Worker did. */
   readonly auth: AuthMode
-  /** The model of every agent that names none; absent, such an agent calls the Test provider. */
+  /** The instance's own model, which the instance's access reaches; absent, it has none. */
   readonly model?: InstanceModel
+  /** The model the instance uses by default (ADR 0065); absent, it sets none. */
+  readonly instanceDefault?: ModelChoice
   /** The ways to the providers this deployment turns on (ADR 0050); none when absent. */
   readonly modelWays?: ModelWays
   /** The clients registered with the vendors of Connectors, from the settings (ADR 0064). */
@@ -254,6 +256,7 @@ export function personAgents(options: PersonAgentsOptions): {
     auth: { mode: options.auth },
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
+    ...(options.instanceDefault ? { instanceDefault: options.instanceDefault } : {}),
     ...(options.modelWays ? { modelWays: options.modelWays } : {}),
     ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
     quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },

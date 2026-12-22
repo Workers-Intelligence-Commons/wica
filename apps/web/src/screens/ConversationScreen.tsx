@@ -61,6 +61,7 @@ export function listedConversation(
     agent: agent?.kind ?? null,
     organizationId: row.organizationId,
     model: row.model,
+    reasoning: row.reasoning ?? null,
     stopped: row.stopped,
     journal: row.journal ?? id,
     earlier: row.earlier ?? [],

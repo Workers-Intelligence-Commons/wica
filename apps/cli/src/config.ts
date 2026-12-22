@@ -9,6 +9,7 @@ import type {
   ModelWays,
 } from '@workers-intelligence-commons/wica/platform/settings'
 import {
+  defaultChoiceSetting,
   defaultModelSetting,
   connectorClientsSetting,
   modelWaysSetting,
@@ -80,6 +81,8 @@ A second wica start while one runs prints its address and opens it again.
   --no-browser    prints the address to open instead of opening it
 
 The local server reads WICA_MODEL_URL, WICA_MODEL and WICA_API_KEY for its model,
+WICA_DEFAULT_MODEL and WICA_DEFAULT_REASONING for the model a Wicamarade uses
+when neither it nor you set one,
 WICA_MACHINE_SUITE for the suite of new machine keys, WICA_WEB for the folder
 of the interface's web build, and for email notifications WICA_SMTP_HOST,
 WICA_SMTP_PORT, WICA_SMTP_SECURITY, WICA_SMTP_USER, WICA_SMTP_PASSWORD and
@@ -284,8 +287,10 @@ export function readCommand(args: readonly string[]): Command {
 }
 
 export type LocalServerSettings = {
-  /** Absent, agents tell the person that no model is configured. */
+  /** The instance's own model, which the instance's access reaches; `null` for none. */
   readonly model: DefaultModelOptions | null
+  /** The model the instance uses by default (ADR 0065); `null` when it sets none. */
+  readonly defaultChoice: ReturnType<typeof defaultChoiceSetting>
   readonly suite: Suite
   /** The folder of the interface's web build, or the build a compiled `wica` carries. */
   readonly web: string | EmbeddedFiles
@@ -309,11 +314,13 @@ export function readLocalServerSettings(
     )
   let smtp: SmtpOptions | null
   let model: DefaultModelOptions | null
+  let defaultChoice: ReturnType<typeof defaultChoiceSetting>
   let modelWays: ModelWays
   let connectorClients: ConnectorClients
   try {
     smtp = smtpSetting(env)
     model = defaultModelSetting(env)
+    defaultChoice = defaultChoiceSetting(env)
     modelWays = modelWaysSetting(env)
     connectorClients = connectorClientsSetting(env)
   } catch (error) {
@@ -321,6 +328,7 @@ export function readLocalServerSettings(
   }
   return {
     model,
+    defaultChoice,
     suite,
     web:
       env.WICA_WEB ||

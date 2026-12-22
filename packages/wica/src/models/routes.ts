@@ -93,6 +93,8 @@ export function modelRoutes(options: ModelRoutesOptions): Hono<AuthorizedEnv> {
       owner: ownerOf({ organization }),
     })
     app.get(path, serve('list_model_access', 200, as))
+    app.get(`${path}/default`, serve('read_default_model', 200, as))
+    app.put(`${path}/default`, serve('set_default_model', 200, as))
     app.put(
       `${path}/:provider/key`,
       serve('connect_model_key', 200, (sent) => {

@@ -22,6 +22,8 @@ export const conversations = sqliteTable(
     title: text('title').notNull(),
     instructions: text('instructions').notNull(),
     model: text('model'),
+    /** The thinking level that goes with `model` (ADR 0065); `null` leaves it to the provider. */
+    reasoning: text('reasoning'),
     toolMode: text('tool_mode').notNull(),
     stopped: boolean('stopped').notNull(),
     webhookToken: text('webhook_token'),

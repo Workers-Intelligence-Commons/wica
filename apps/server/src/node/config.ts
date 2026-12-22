@@ -3,6 +3,7 @@
 
 import {
   dailyWakesSetting,
+  defaultChoiceSetting,
   defaultModelSetting,
 } from '@workers-intelligence-commons/wica/platform/settings'
 
@@ -13,12 +14,14 @@ export type NodeConfig = {
   readonly publicUrl: string
   /** Better Auth's signing secret; absent, Wica's own accounts are off. */
   readonly accountsSecret: string | null
-  /** The model of every agent that names none; absent, such an agent calls the Test provider. */
+  /** The instance's own model, which the instance's access reaches; `null` for none. */
   readonly model: {
     readonly baseUrl: string
     readonly model: string
     readonly apiKey?: string
   } | null
+  /** The model the instance uses by default (ADR 0065); absent when it sets none. */
+  readonly defaultChoice?: NonNullable<ReturnType<typeof defaultChoiceSetting>>
   /** Wake-ups an agent may take per day when it has no limit of its own. */
   readonly dailyWakes: number
   /** The folder of Wica's Postgres migrations. */
@@ -49,12 +52,14 @@ export function readConfig(env: Record<string, string | undefined>): NodeConfig 
       throw new Error(`${name} must be a whole number`)
     return parsed
   }
+  const choice = defaultChoiceSetting(env)
   return {
     databaseUrl: required('DATABASE_URL'),
     port: number('PORT', 3000),
     publicUrl: required('WICA_URL'),
     accountsSecret: env.WICA_ACCOUNTS_SECRET || null,
     model: defaultModelSetting(env),
+    ...(choice ? { defaultChoice: choice } : {}),
     dailyWakes: dailyWakesSetting(env),
     migrations: env.WICA_MIGRATIONS || '/app/migrations',
     testMode: env.WICA_TEST_MODE === '1',

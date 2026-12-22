@@ -44,3 +44,11 @@ export const modelServers = pgTable('model_servers', {
   machineId: text('machine_id'),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull(),
 })
+
+/** The model an owner uses by default, with its thinking level (ADR 0065): one row per owner. */
+export const modelDefaults = pgTable('model_defaults', {
+  ownerKey: text('owner_key').primaryKey(),
+  model: text('model').notNull(),
+  /** `null` leaves the level to the provider. */
+  reasoning: text('reasoning'),
+})

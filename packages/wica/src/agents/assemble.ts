@@ -8,12 +8,14 @@ import {
   type Harness,
   type Item,
   type ModelEvent,
+  ModelFailed,
   type ModelPort,
   type PermissionAnswer,
   type PermissionRequest,
   type PermissionsPort,
   PermissionsFailed,
   type PromiseJournal,
+  type ReasoningLevel,
   ToolFailed,
   type ToolRun,
   type ToolsPort,
@@ -37,7 +39,7 @@ import { AGENT_TOOL_META, isOwnTool } from '../services/port.ts'
 import { passes } from './pass.ts'
 import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
-import { withSenderReasoning } from './reasoning.ts'
+import { withDefaultReasoning, withSenderReasoning } from './reasoning.ts'
 import type { Notifier } from './notifier.ts'
 import {
   type AgentStore,
@@ -48,6 +50,11 @@ import {
 } from './port.ts'
 import { agentTools } from './tools.ts'
 
+/** The model a conversation uses and its thinking level, or why it could not be chosen. */
+export type UsedModel =
+  | { readonly model: string; readonly reasoning: ReasoningLevel | null }
+  | { readonly unavailable: string }
+
 export type AssembleDeps = {
   readonly store: AgentStore
   /** Every journal under its own identifier, for the earlier conversations of a thread. */
@@ -56,6 +63,11 @@ export type AssembleDeps = {
   readonly embeddings?: Embeddings
   /** The model an agent calls, with its person's credential and the quotas already around it. */
   readonly model: (agent: Conversation) => ModelPort
+  /**
+   * The model and thinking level an agent uses when its person's message names none, which the
+   * levels of ADR 0065 choose, read before each turn; absent, the agent's own, as it names it.
+   */
+  readonly chosen?: (agent: Conversation) => Promise<UsedModel>
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
   readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
   /**
@@ -144,6 +156,13 @@ export function gatedTools(
       Effect.flatMap(check, (yes) => (yes ? tools.run(request) : Effect.succeed(REFUSED))),
   }
 }
+
+/** A model whose every call fails with `reason`, for when Wica could not choose one; it may next time. */
+const unavailableModel = (reason: string): ModelPort => ({
+  contextSize: 128_000,
+  reasoningLevels: [],
+  stream: () => Stream.fail(new ModelFailed({ message: reason, retryable: true })),
+})
 
 /** `model`, with each event of its responses told to `hear` as it arrives. */
 const heard = (model: ModelPort, hear: (event: ModelEvent) => void): ModelPort => ({
@@ -265,10 +284,20 @@ export function assemble(deps: AssembleDeps): {
     journal: PromiseJournal,
     hear?: (event: ModelEvent) => void,
   ) => Promise<Harness>
-  readonly model: (agent: Conversation) => ModelPort
+  readonly model: (agent: Conversation) => Promise<ModelPort>
 } {
-  const model = (agent: Conversation) =>
-    withPinnedMemory(deps.model(agent), () => deps.generalNote(selfOf(agent)))
+  /** The model the agent uses now, with the thinking level that goes with it (ADR 0065). */
+  const used = async (agent: Conversation): Promise<ModelPort> => {
+    if (!deps.chosen) return withDefaultReasoning(deps.model(agent), agent.reasoning)
+    const chosen = await deps.chosen(agent)
+    if ('unavailable' in chosen) return unavailableModel(chosen.unavailable)
+    const port = deps.model(
+      chosen.model === agent.model ? agent : { ...agent, model: chosen.model },
+    )
+    return withDefaultReasoning(port, chosen.reasoning)
+  }
+  const model = async (agent: Conversation) =>
+    withPinnedMemory(await used(agent), () => deps.generalNote(selfOf(agent)))
 
   return {
     model,
@@ -294,10 +323,10 @@ export function assemble(deps: AssembleDeps): {
       const checked = (port: ToolsPort) =>
         deps.services ? deps.services.checked(agent, journal, port) : port
       const instructions = [deps.instructions, agent.instructions].filter(Boolean).join('\n\n')
+      const port = await model(agent)
       return createHarness({
-        model: withSenderReasoning(
-          hear === undefined ? model(agent) : heard(model(agent), hear),
-          () => readJournal(agent.id),
+        model: withSenderReasoning(hear === undefined ? port : heard(port, hear), () =>
+          readJournal(agent.id),
         ),
         tools: checked(tools),
         permissions: permissionsOf(deps, agent, readJournal),

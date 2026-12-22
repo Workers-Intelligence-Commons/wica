@@ -169,6 +169,8 @@ describe('a toast', () => {
 describe('the model icon of the composer', () => {
   const models: ModelsView = {
     default: 'test/replies',
+    defaultReasoning: null,
+    defaultLevel: 'test',
     models: [
       {
         id: 'test/replies',

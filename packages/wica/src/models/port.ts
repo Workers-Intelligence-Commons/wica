@@ -6,6 +6,7 @@
 
 import type {
   ModelAccessView,
+  ModelChoiceLevel,
   ModelConnectedView,
   ModelServerApi,
   ModelServerBody,
@@ -14,7 +15,7 @@ import type {
   ModelSignInEvent,
   ModelsView,
 } from '@workers-intelligence-commons/wica-client/api'
-import type { ModelPort } from '@workers-intelligence-commons/harness'
+import type { ModelPort, ReasoningLevel } from '@workers-intelligence-commons/harness'
 import type { Conversation } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import type { Result } from '../result.ts'
@@ -88,6 +89,21 @@ export type ModelServer = {
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
 /**
+ * A model used by default, with its thinking level (ADR 0065): `reasoning` is `null` to leave the
+ * level to the provider.
+ */
+export type ModelChoice = {
+  /** `<provider>/<model>`, as the models module names it. */
+  readonly model: string
+  readonly reasoning: ReasoningLevel | null
+}
+
+export type { ModelChoiceLevel }
+
+/** The model a conversation uses, and the level that chose it (ADR 0065). */
+export type ChosenModel = ModelChoice & { readonly level: ModelChoiceLevel }
+
+/**
  * Storage of the sign-ins in progress and of the subscription warnings given. A sign-in's prompt
  * and answer go through it because the person's answer may reach another process than the one
  * that runs the sign-in. On failure nothing has changed.
@@ -142,9 +158,16 @@ export interface ModelAccessStore {
   servers(ownerKey: string): Promise<Result<readonly ModelServer[], StorageUnavailable>>
   /** Removes the owner's server: `false` when the owner has no server with this identifier. */
   removeServer(ownerKey: string, id: string): Promise<Result<boolean, StorageUnavailable>>
+  /** The model `ownerKey` set as its default (ADR 0065), or `null` when it set none. */
+  defaultModel(ownerKey: string): Promise<Result<ModelChoice | null, StorageUnavailable>>
+  /** Sets the model `ownerKey` uses by default, replacing its earlier one; `null` sets none. */
+  setDefaultModel(
+    ownerKey: string,
+    choice: ModelChoice | null,
+  ): Promise<Result<void, StorageUnavailable>>
   /**
-   * Forgets the sign-ins the person started, and the warnings given to and the servers added by
-   * the owner `ownerKey`, as when the person deletes their account (ADR 0027).
+   * Forgets the sign-ins the person started, and the warnings given to, the servers added by and
+   * the default model of the owner `ownerKey`, as when the person deletes their account (ADR 0027).
    */
   forget(personId: string, ownerKey: string): Promise<Result<void, StorageUnavailable>>
 }
@@ -216,9 +239,30 @@ export type ModelsAudience = {
 export interface ModelAccess {
   /**
    * The models the audience's access reaches, and the instance's, then the Test provider's: those
-   * the principal may use, so an empty list means it may use none.
+   * the principal may use, so an empty list means it may use none; and the model a Wicamarade of
+   * the audience that names none uses (ADR 0065).
    */
   models(audience: ModelsAudience): Promise<Result<ModelsView, ModelAccessFailure>>
+  /**
+   * The model the conversation uses, with its thinking level (ADR 0065): the one it names, else
+   * the nearest level's, else a model its payer's access reaches, else the Test provider's. Read
+   * again before each turn, so a change at any level holds from the next one.
+   */
+  chosen(
+    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning'>,
+  ): Promise<Result<ChosenModel, ModelAccessFailure>>
+  /** The model the instance uses by default, a setting of the server; `null` when it sets none. */
+  instanceDefault(): ModelChoice | null
+  /** The model a person or an organization set as its default, or `null`. */
+  defaultModel(owner: Owner): Promise<Result<ModelChoice | null, StorageUnavailable>>
+  /**
+   * Sets the model `owner` uses by default, or none with `null`. Callers ask the authorization
+   * first, and check that the owner's access reaches the model.
+   */
+  setDefaultModel(
+    owner: Owner,
+    choice: ModelChoice | null,
+  ): Promise<Result<void, StorageUnavailable>>
   /** Whether `model`, `<provider>/<model>`, is among those `models` gives the agent's payer. */
   reaches(
     agent: Pick<Conversation, 'id' | 'owner' | 'organizationId'>,

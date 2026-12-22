@@ -16,7 +16,7 @@ import type { Conversation, Agents, Embeddings, NotificationChannel } from '../a
 import { createModelAccess } from '../models/access.ts'
 import { type ModelWays, offeredProviders } from '../models/providers.ts'
 import { WICA_VERSION } from '../version.ts'
-import type { InstanceModel } from '../models/port.ts'
+import type { InstanceModel, ModelChoice } from '../models/port.ts'
 import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
 import type { Principal } from '../auth/port.ts'
@@ -94,11 +94,13 @@ export type AssembleWicaOptions = {
   readonly upgradeWebSocket: UpgradeWebSocket
   readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
   readonly now: () => Date
-  /**
-   * The model of every agent that names none: the operator's. Absent, such an agent calls the
-   * Test provider, whose replies are written in advance.
-   */
+  /** The instance's own model, which the instance's access reaches; absent, it has none. */
   readonly defaultModel?: InstanceModel
+  /**
+   * The model the instance uses by default (ADR 0065), which whoever runs the server sets;
+   * absent, the instance sets none.
+   */
+  readonly instanceDefault?: ModelChoice
   /**
    * The ways to the providers that this deployment turns on, each for a condition of the
    * provider's terms that the operator declares it meets (ADR 0050); none when absent.
@@ -283,6 +285,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     now,
     newId,
     ...(options.defaultModel ? { instanceModel: options.defaultModel } : {}),
+    ...(options.instanceDefault ? { instanceDefault: options.instanceDefault } : {}),
     ...(settings.kind === 'caps' ? { instancePrices: settings.prices } : {}),
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.testModels ? { testModels: options.testModels } : {}),
@@ -405,6 +408,13 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     wake: options.wake,
     model,
+    // Read before each turn, so that a change at any level holds from the next one (ADR 0065).
+    chosenModel: async (agent) => {
+      const chosen = await models.chosen(agent)
+      return chosen.ok
+        ? { model: chosen.value.model, reasoning: chosen.value.reasoning }
+        : { unavailable: 'Wica could not tell which model to use. It tries again next time.' }
+    },
     toolSources,
     ...(options.wicaRules ? { wicaRules: options.wicaRules } : {}),
     // An agent made before notes keeps its pinned memory as its general note (ADR 0058).

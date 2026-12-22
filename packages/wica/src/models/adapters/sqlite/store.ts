@@ -3,11 +3,19 @@ import { fail, ok, type Result } from '../../../result.ts'
 import type { SqliteDatabase } from '../../../storage.ts'
 import type {
   ModelAccessStore,
+  ModelChoice,
   ModelServer,
   PendingModelSignIn,
   StorageUnavailable,
 } from '../../port.ts'
-import { modelInstallation, modelServers, modelSignIns, modelWarnings } from './schema.ts'
+import {
+  modelDefaults,
+  modelInstallation,
+  modelServers,
+  modelSignIns,
+  modelWarnings,
+} from './schema.ts'
+import { reasoningOf } from '../../choice.ts'
 
 async function attempt<A>(run: () => Promise<A>): Promise<Result<A, StorageUnavailable>> {
   try {
@@ -96,6 +104,29 @@ export function sqliteModelAccessStore(db: SqliteDatabase): ModelAccessStore {
         await db.delete(modelSignIns).where(eq(modelSignIns.personId, personId))
         await db.delete(modelWarnings).where(eq(modelWarnings.ownerKey, ownerKey))
         await db.delete(modelServers).where(eq(modelServers.ownerKey, ownerKey))
+        await db.delete(modelDefaults).where(eq(modelDefaults.ownerKey, ownerKey))
+      }),
+    defaultModel: (ownerKey) =>
+      attempt(async (): Promise<ModelChoice | null> => {
+        const [row] = await db
+          .select()
+          .from(modelDefaults)
+          .where(eq(modelDefaults.ownerKey, ownerKey))
+        return row === undefined
+          ? null
+          : { model: row.model, reasoning: reasoningOf(row.reasoning) }
+      }),
+    setDefaultModel: (ownerKey, choice) =>
+      attempt(async () => {
+        if (choice === null) {
+          await db.delete(modelDefaults).where(eq(modelDefaults.ownerKey, ownerKey))
+          return
+        }
+        const set = { model: choice.model, reasoning: choice.reasoning }
+        await db
+          .insert(modelDefaults)
+          .values({ ownerKey, ...set })
+          .onConflictDoUpdate({ target: modelDefaults.ownerKey, set })
       }),
     putServer: (added) =>
       attempt(async () => {

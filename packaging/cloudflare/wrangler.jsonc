@@ -66,6 +66,10 @@
     "WICA_INTERFACE_URL": "",
     "WICA_MODEL_URL": "",
     "WICA_MODEL": "",
+    // The model a Wicamarade uses when neither it, its person nor its organization sets one, as
+    // <provider>/<model>, with its thinking level (ADR 0065); empty, the instance sets none.
+    "WICA_DEFAULT_MODEL": "",
+    "WICA_DEFAULT_REASONING": "",
     "WICA_DAILY_WAKES": "100",
     // Ways a provider opens only to a kind of application, off unless "true" (ADR 0050): a
     // person's ChatGPT plan, for an open-source application running where its user is, and

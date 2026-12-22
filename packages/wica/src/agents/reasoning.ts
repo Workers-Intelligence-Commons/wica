@@ -57,3 +57,22 @@ export function withSenderReasoning(
       ),
   }
 }
+
+/**
+ * `model`, thinking at `level` when the request names no level, as for a message that chose none:
+ * the level that goes with the model the conversation uses (ADR 0065), mapped to the closest one
+ * the model takes. `null` leaves the request as it is.
+ */
+export function withDefaultReasoning(model: ModelPort, level: ReasoningLevel | null): ModelPort {
+  if (level === null || model.reasoningLevels.length === 0) return model
+  const closestLevel = closest(level, model.reasoningLevels)
+  return {
+    ...model,
+    stream: (request) =>
+      model.stream(
+        request.reasoning === undefined && closestLevel !== undefined
+          ? { ...request, reasoning: closestLevel }
+          : request,
+      ),
+  }
+}

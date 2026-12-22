@@ -243,6 +243,8 @@ export type AgentView = Arranged & {
    */
   readonly instructions: string
   readonly model: string | null
+  /** The thinking level that goes with `model` (ADR 0065); `null`, the provider chooses. */
+  readonly reasoning: ReasoningLevel | null
   readonly organizationId: string | null
   readonly toolMode: ToolMode
   readonly stopped: boolean
@@ -293,6 +295,8 @@ export type ConversationView = Arranged & {
   readonly agent: 'agent' | 'channel' | 'seat' | null
   readonly organizationId: string | null
   readonly model: string | null
+  /** The thinking level that goes with `model` (ADR 0065); `null`, the provider chooses. */
+  readonly reasoning: ReasoningLevel | null
   readonly stopped: boolean
   /** A channel's agents, by identifier, in the order they joined. */
   readonly members?: readonly string[]
@@ -409,8 +413,52 @@ export type ModelView = {
   readonly access: ModelAccessLevel
 }
 
-/** The models the caller's access reaches, and the one an agent that names none calls. */
-export type ModelsView = { readonly default: string; readonly models: readonly ModelView[] }
+/**
+ * Where the model a Wicamarade uses comes from (ADR 0065), nearest first: its own, the person's or
+ * the organization's, the instance's, one the payer's access reaches, or the Test provider.
+ */
+export type ModelChoiceLevel =
+  | 'wicamarade'
+  | 'person'
+  | 'organization'
+  | 'instance'
+  | 'reachable'
+  | 'test'
+
+/** The models the caller's access reaches, and the one a Wicamarade that names none uses. */
+export type ModelsView = {
+  readonly default: string
+  /** The thinking level that goes with `default`; `null` leaves it to the provider. */
+  readonly defaultReasoning: ReasoningLevel | null
+  /** The level that chose `default`. */
+  readonly defaultLevel: ModelChoiceLevel
+  readonly models: readonly ModelView[]
+}
+
+/** A model used by default, with its thinking level (ADR 0065). */
+export type ModelChoiceView = {
+  readonly model: string
+  readonly reasoning: ReasoningLevel | null
+}
+
+/**
+ * The model a person or an organization sets as its default, with its thinking level, `default`
+ * leaving the level to the provider; without `model`, it sets none.
+ */
+export type DefaultModelBody = {
+  readonly model?: string
+  readonly reasoning?: ReasoningLevel | 'default'
+}
+
+/**
+ * The model a person or an organization uses by default, as Settings shows it: its own, `null`
+ * when it sets none, and what its Wicamarades use without one, which the levels above it decide.
+ */
+export type DefaultModelView = {
+  readonly own: ModelChoiceView | null
+  readonly instance: ModelChoiceView | null
+  readonly used: ModelChoiceView & { readonly level: ModelChoiceLevel }
+}
 
 /**
  * Whose access to models a settings page shows and changes: the person's own, an
@@ -1022,6 +1070,12 @@ export type NewAgentBody = {
 export type AgentPatchBody = {
   readonly name?: string
   readonly stopped?: boolean
+  /**
+   * The model the agent uses from its next model call (ADR 0065), with its thinking level,
+   * `default` leaving the level to the provider, as when `reasoning` is absent.
+   */
+  readonly model?: string
+  readonly reasoning?: ReasoningLevel | 'default'
 }
 
 /**
@@ -1432,6 +1486,8 @@ export type IndexAgent = Arranged & {
   readonly kind: 'agent'
   readonly name: string
   readonly model: string | null
+  /** The thinking level that goes with `model` (ADR 0065); absent, the provider chooses. */
+  readonly reasoning?: ReasoningLevel
   readonly organizationId: string | null
   readonly stopped: boolean
   readonly hasWebhook: boolean
@@ -1519,6 +1575,8 @@ export type IndexConversation = Arranged & {
   readonly title: string
   readonly organizationId: string | null
   readonly model: string | null
+  /** The thinking level that goes with `model` (ADR 0065); absent, the provider chooses. */
+  readonly reasoning?: ReasoningLevel
   readonly stopped: boolean
   /** The journal to show, as `journalId` names it; absent from entries written before rewrites. */
   readonly journal?: string
@@ -1773,6 +1831,9 @@ export const apiPaths = {
   /** Starts a provider's sign-in; the answer is a stream of server-sent `ModelSignInEvent`s. */
   modelSignIn: (provider: string, owner: ModelAccessOwner = { kind: 'person' }) =>
     `${API_PREFIX}${modelAccessOf(owner)}/${segment(provider)}/sign-in`,
+  /** The model a level uses by default (ADR 0065): the person's, by default. */
+  defaultModel: (owner: ModelAccessOwner = { kind: 'person' }) =>
+    `${API_PREFIX}${modelAccessOf(owner)}/default`,
   /** The model servers of one level, where a manager adds one. */
   modelServers: (owner: ModelAccessOwner = { kind: 'person' }) =>
     `${API_PREFIX}${modelAccessOf(owner)}/servers`,

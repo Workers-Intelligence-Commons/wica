@@ -36,6 +36,9 @@ const TEXT_MAX = 100_000
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim() !== '' && value.length <= NAME_MAX
 
+const isLevelOrDefault = (value: unknown) =>
+  value === 'default' || (REASONING_LEVELS as readonly unknown[]).includes(value)
+
 const isText = (value: unknown, max = TEXT_MAX): value is string =>
   typeof value === 'string' && value.length <= max
 
@@ -112,10 +115,20 @@ export function readPatch(body: unknown): AgentPatchBody | null {
   if (!isRecord(body)) return null
   if (!optional(body, 'name', isName) || !optional(body, 'stopped', (v) => typeof v === 'boolean'))
     return null
-  if (body.name === undefined && body.stopped === undefined) return null
+  // A level comes with the model it goes with (ADR 0065); `default` leaves it to the provider.
+  if (!optional(body, 'model', isName) || !optional(body, 'reasoning', isLevelOrDefault))
+    return null
+  if (body.reasoning !== undefined && body.model === undefined) return null
+  if (body.name === undefined && body.stopped === undefined && body.model === undefined) return null
   return {
     ...(body.name === undefined ? {} : { name: (body.name as string).trim() }),
     ...(body.stopped === undefined ? {} : { stopped: body.stopped as boolean }),
+    ...(body.model === undefined
+      ? {}
+      : {
+          model: (body.model as string).trim(),
+          reasoning: (body.reasoning ?? 'default') as ReasoningLevel | 'default',
+        }),
   }
 }
 

@@ -221,6 +221,32 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
         await close()
       })
 
+      test("keeps each owner's default model and thinking level, replaced or removed (ADR 0065)", async () => {
+        const { store, close } = await open()
+        expect(await store.defaultModel('person:ada')).toEqual({ ok: true, value: null })
+        const qwen = { model: 'openrouter/qwen/qwen4-35b-a3b', reasoning: 'medium' } as const
+        await store.setDefaultModel('person:ada', qwen)
+        await store.setDefaultModel('organization:acme', { model: 'test/replies', reasoning: null })
+        expect(await store.defaultModel('person:ada')).toEqual({ ok: true, value: qwen })
+        await store.setDefaultModel('person:ada', { model: 'test/tools', reasoning: 'high' })
+        expect(await store.defaultModel('person:ada')).toEqual({
+          ok: true,
+          value: { model: 'test/tools', reasoning: 'high' },
+        })
+        expect(await store.defaultModel('organization:acme')).toEqual({
+          ok: true,
+          value: { model: 'test/replies', reasoning: null },
+        })
+        await store.setDefaultModel('organization:acme', null)
+        expect(await store.defaultModel('organization:acme')).toEqual({ ok: true, value: null })
+        // Deleting the person's account forgets their default, and no one else's.
+        await store.setDefaultModel('person:bob', qwen)
+        await store.forget('ada', 'person:ada')
+        expect(await store.defaultModel('person:ada')).toEqual({ ok: true, value: null })
+        expect(await store.defaultModel('person:bob')).toEqual({ ok: true, value: qwen })
+        await close()
+      })
+
       test('fails with StorageUnavailable when the database is gone', async () => {
         const { store, close } = await open()
         await close()

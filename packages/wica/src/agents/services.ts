@@ -584,18 +584,38 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'change_agent',
       kind: 'change',
       right: onAgent('conversation.manage'),
+      // An agent changes its own model only as any other change: its person decides.
       own: async (call, input) =>
-        input.stopped === undefined && (await itself('agent')(call, input)),
-      description: 'Rename an agent, stop it, or start it again.',
+        input.stopped === undefined &&
+        input.model === undefined &&
+        (await itself('agent')(call, input)),
+      description:
+        'Rename an agent, stop it, start it again, or set the model and thinking level it uses from now on.',
       input: object({
         agent: AGENT,
         name: text('Its new name.'),
         stopped: flag('true to stop it, false to start it again.'),
+        model: MODEL,
+        reasoning: oneOf(
+          [...REASONING_LEVELS, 'default'],
+          'How much the model thinks; default leaves it to the provider. Only with model.',
+        ),
       }),
       run: withAgent('conversation.manage', async (agent, _call, input) => {
         const patch = readPatch(input)
         if (patch === null) return invalid()
-        const { name: title, stopped } = patch
+        const { name: title, stopped, model, reasoning } = patch
+        if (model !== undefined) {
+          const refused = await unreachable(agent, model)
+          if (refused) return refused
+          const set = await agents.setModel(
+            agent.owner,
+            agent.id,
+            model,
+            reasoning === undefined || reasoning === 'default' ? null : reasoning,
+          )
+          if (!set.ok) return agentRefusal(set.failure)
+        }
         return change(agent, { title, stopped }, agentView)
       }),
     },
