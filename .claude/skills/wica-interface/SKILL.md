@@ -191,16 +191,16 @@ In an organization, what a person may do depends on their role. An action Wica w
 Test: go through the hall, a new question and every section of the settings as each role. An offered action that Wica refuses because of the role fails, and so does a refusal that shows nothing.
 From: a viewer was offered a question that vanished without a word, and a Wicamarade that Wica refused with a false reason.
 
-## The house crab: mute, and only where it helps
+## The house crab: it speaks, and only where it helps
 
-The house crab is Wica's own crab, a relaxed jazzman with dark glasses, content, mute and not deaf. It is drawn by `packages/crab` with the house option.
+The house crab is Wica's own crab, a relaxed jazzman with dark glasses, content. It is drawn by `packages/crab` with the house option.
 
-It appears in four places: setup, empty rooms, errors that block, and next to an element of the interface when the person asks what that element is. When the person asks what something is, the crab explains the very button they touched, beside it and never over it; a button without an explanation of its own is explained by its own words, never by those of the region around it. It never speaks, so no speech bubble and no quoted sentence is ever given to it. It holds its text up on a paper card instead.
+It appears in four places: setup, empty rooms, errors that block, and next to an element of the interface when the person asks what that element is. When the person asks what something is, the crab explains the very button they touched, beside it and never over it; a button without an explanation of its own is explained by its own words, never by those of the region around it. It speaks: it leads setup and explains the elements of the interface, and its text is shown on a paper card it holds.
 
 Setup is full screen, without rail or sidebar, in three steps: connect a model, connect tools, meet the first Wicamarade. The person may press "Next" on every step without choosing anything, and each choice is found again in Settings. Only the last step, which asks for a name, also has a "Skip": beside a "Next" that does the same, it would be a second button to understand. On each step the house crab walks over the screen holding up the step's text on its card, which is the focal point. The choices of the step, for example the tools to connect, are pieces of paper laid around it, the progress is three stones, and the only red button is "Next". After the third step, the person enters the room of their first Wicamarade, which explains itself.
 
-Tests: (1) On a setup step, the card the crab holds is the focal point by the focal point test. (2) Search the screen for a bubble or a quotation attributed to the house crab, and any hit fails. (3) Setup shows no rail and no sidebar. (4) If the house crab shows anywhere other than the four places above, it fails.
-From: "onboarding: full screen, with the house crab moving over the screen and holding up its text on a paper card it holds, not a speech bubble"; the crab is "mute, a relaxed jazzman, content, not deaf"; it appears in setup, empty rooms, blocking errors, and to explain an element when the person asks.
+Tests: (1) On a setup step, the card the crab holds is the focal point by the focal point test. (2) Setup shows no rail and no sidebar. (3) If the house crab shows anywhere other than the four places above, it fails.
+From: "onboarding: full screen, with the house crab moving over the screen and holding up its text on a paper card it holds, not a speech bubble"; the crab is "a relaxed jazzman, content"; the owner refused that it be mute: "it is not mute, it speaks, it is the one that does the onboarding, that explains elements of the interface; text is text"; it appears in setup, empty rooms, blocking errors, and to explain an element when the person asks.
 
 ## The Wicamarades' crabs and their presence
 
