@@ -202,6 +202,10 @@ export function pageServices(options: PageServicesOptions): readonly Service[] {
         if (found instanceof Refusal) return found
         const { conversation, display, apps } = found
         if (request.method === 'tools/call') {
+          // A tool the server does not offer to its pages is refused before the rules, so the
+          // person is never asked about a call that could not run.
+          const offered = await apps.offers(request.params.name)
+          if (offered !== true) return { failure: offered }
           const asked = request.params.arguments ?? {}
           const tool = connectorToolName(apps.prefix, request.params.name)
           const answer = await options.decide(conversation, {

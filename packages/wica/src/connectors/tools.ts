@@ -112,6 +112,8 @@ export type AccountApps = {
   readonly prefix: string
   readonly connector: Pick<Connector, 'id' | 'name'>
   readonly readPage: (uri: string) => ReturnType<McpApps['readPage']>
+  /** Whether the server offers `tool` to its pages: `true`, or why not; nothing reaches it. */
+  readonly offers: (tool: string) => ReturnType<McpApps['offers']>
   readonly forward: (
     request: Parameters<McpApps['forward']>[1],
     signal?: AbortSignal,
@@ -450,6 +452,7 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
         prefix,
         connector: { id: connector.id, name: connector.name },
         readPage: (uri) => tools.apps.readPage(prefix, uri),
+        offers: (tool) => tools.apps.offers(prefix, tool),
         forward: (request, signal) => tools.apps.forward(prefix, request, signal),
       }
     },

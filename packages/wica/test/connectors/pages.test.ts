@@ -232,6 +232,23 @@ test('a page reaches only the account that brought it, and only the tools its se
   await t.close()
 })
 
+test('a page never asks the person about a tool its server does not offer to pages', async () => {
+  const t = await setUp(showsWeek)
+  // The rules leave every other call to the person, so only the offer can refuse it first.
+  const ada = await t.person('ada', weekOnly)
+  const agent = await t.agentWithPage('ada', ada)
+  const path = `/api/conversations/${agent}/pages/week/requests`
+  const asked = await ada('POST', path, {
+    request: { method: 'tools/call', params: { name: 'clear_week' } },
+  })
+  expect(asked.body).toEqual({
+    failure: expect.objectContaining({ _tag: 'NotOfferedToPages', tool: 'clear_week' }),
+  })
+  expect(t.servers.calls('calendar')).toEqual(['show_week'])
+  await t.wica.close()
+  await t.close()
+})
+
 test('a page sends its Wicamarade a message, which reaches it as words of the page, not of the person', async () => {
   const t = await setUp(showsWeek)
   const ada = await t.person('ada', weekOnly)
