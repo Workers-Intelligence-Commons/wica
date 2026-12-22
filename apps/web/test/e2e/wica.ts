@@ -32,6 +32,7 @@ import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-mach
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { upgradeWebSocket, websocket } from 'hono/bun'
+import { appsServers } from '../../../../packages/wica/test/connectors/apps-server.ts'
 import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/fake-server.ts'
 import { demoModel, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
 
@@ -185,6 +186,15 @@ export async function startDemoWica(
       : { kind: 'self-hosted' }
   const machineLinks = inProcessLinks()
   const notion = pretendNotion(() => origin)
+  // A pretend calendar whose tool brings a page, and a mail server, to try the closed frame (ADR
+  // 0059) as a Connector a person adds at https://calendar.test/mcp; nothing leaves the computer.
+  const apps = appsServers()
+  const connectorsFetch = ((input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input)
+    return /^https:\/\/(calendar|mail)\.test\//u.test(url)
+      ? apps.fetch(input, init)
+      : notion.fetch(input, init)
+  }) as typeof fetch
   const secrets = createSecrets({
     store: ports.secrets,
     masterKey: environmentMasterKey({ current: MASTER_KEY }),
@@ -218,7 +228,7 @@ export async function startDemoWica(
     quotas: { kind: 'none' },
     toolSources: () => [demoTools(options.delayMs)],
     wicaRules: openTools.map(({ name }) => ({ name, tool: name, answer: 'allow' as const })),
-    connectors: { fetch: notion.fetch },
+    connectors: { fetch: connectorsFetch },
     machines: {
       links: machineLinks,
       routes: { host: machineLinks, suites: webSuites, suite: defaultSuite },
@@ -240,6 +250,8 @@ export async function startDemoWica(
     /** The interface's home page, on the origin that serves it. */
     interface: `${interfaceOrigin}${web.base}`,
     launch: `${origin}/auth/launch?token=${LAUNCH_TOKEN}`,
+    /** The tool calls that reached the pretend calendar and mail server, by server. */
+    appsCalls: apps.calls,
     stop: async () => {
       await pages?.stop(true)
       await server.stop(true)

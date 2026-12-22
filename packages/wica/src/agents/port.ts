@@ -194,6 +194,8 @@ export type WakeSource =
   | { readonly kind: 'deadline' }
   | { readonly kind: 'webhook' }
   | { readonly kind: 'mcp'; readonly server: string }
+  /** A page the agent showed, after the person acted in it (ADR 0059); `callId` showed it. */
+  | { readonly kind: 'page'; readonly callId: string }
   | { readonly kind: 'agent'; readonly agentId: string }
   /**
    * A program the person connected, under the name they know it by; `null` when it has none. The
@@ -919,6 +921,16 @@ export interface Agents {
     server: string,
     body: string,
     notificationId: string,
+  ): Promise<Result<void, AgentFailure>>
+  /**
+   * A message of a page the agent showed with the call `callId`, sent as the person acted in it
+   * (ADR 0059); `key` names it, so a message sent again reaches the agent once.
+   */
+  pageMessage(
+    agentId: string,
+    callId: string,
+    text: string,
+    key: string,
   ): Promise<Result<void, AgentFailure>>
   /** The end of a background call the agent made, such as one on a machine. */
   backgroundOutcome(

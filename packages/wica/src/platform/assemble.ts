@@ -8,7 +8,9 @@ import {
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
+import { Effect, Result as Outcome } from 'effect'
 import type { Hono } from 'hono'
+import { isPublic } from './public-fetch.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Conversation, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
 import { createModelAccess } from '../models/access.ts'
@@ -39,7 +41,7 @@ import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
 import type { MachineSockets } from '../machines/routes.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
-import { toolsFor } from '../agents/assemble.ts'
+import { rulesOf, toolsFor } from '../agents/assemble.ts'
 import { asAgent, rightsOf } from '../authz/port.ts'
 import { withEarlierPrograms } from '../auth/programs.ts'
 import { agentSkills } from '../skills/tools.ts'
@@ -503,14 +505,24 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),
-    ...(options.connectors || reachMachines
-      ? {
-          connectors: {
-            ...options.connectors,
-            ...(reachMachines ? { machines: reachMachines } : {}),
-          },
-        }
-      : {}),
+    connectors: {
+      ...options.connectors,
+      ...(reachMachines ? { machines: reachMachines } : {}),
+      // A page of a Connector reaches the account that brought it, as its agent's rules allow.
+      pages: {
+        connectors,
+        isPublic,
+        async decide(agent, request) {
+          if (!late.store) throw new Error('the agents are not built yet')
+          const rules = rulesOf(
+            { store: late.store, wicaRules: options.wicaRules ?? [], rules: ports.rules },
+            agent,
+          )
+          const answer = await Effect.runPromise(Effect.result(rules.check(request)))
+          return Outcome.isSuccess(answer) ? answer.success : null
+        },
+      },
+    },
     ...(options.ownAddress ? { ownAddress: options.ownAddress } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),

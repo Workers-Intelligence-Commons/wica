@@ -23,6 +23,7 @@ import { createQuotas } from './quotas/quotas.ts'
 import { type Conversation, currentJournal } from './agents/port.ts'
 import { asAgent, cascade, guestIdOf, isGuest, type Principal, rightsOf } from './authz/port.ts'
 import { connectorServices } from './connectors/services.ts'
+import { pageServices } from './connectors/pages.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import { machineServices } from './machines/services.ts'
 import { MACHINES_SERVER } from './machines/tools.ts'
@@ -153,6 +154,37 @@ export const knownOf = ({ secrets, ports }: Pick<WicaOptions, 'secrets' | 'ports
 /** The streams' log as readers outside Wica read it, without what Wica hides in calls. */
 export const shownOf = (options: WicaOptions, agents: NonNullable<WicaOptions['agents']>) =>
   shownLog(agents.log, { find: (id) => agents.agents.find(id), knownTo: knownOf(options) })
+
+/** What a Wica without Connector pages reaches: no account, so it shows and passes on nothing. */
+const NO_PAGES: NonNullable<NonNullable<WicaOptions['connectors']>['pages']> = {
+  connectors: { appsOf: async () => null },
+  decide: async () => null,
+  isPublic: () => false,
+}
+
+/** The services of the pages of Connectors (ADR 0059), over the conversations' journals. */
+function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']>) {
+  const rights = rightsOf(options.ports.authorization, options.ports.orgs)
+  return pageServices({
+    ...(options.connectors?.pages ?? NO_PAGES),
+    conversationOf: (call, id, action) =>
+      reachOf(agents.agents, rights)(call.principal, id, action),
+    async itemsOf(journal) {
+      const entries = await agents.log.snapshot(conversationStream(journal))
+      if (!entries.ok) return null
+      return entries.value.entries
+        .map(({ value }) => value as unknown as { seq: number; item: Item })
+        .toSorted((a, b) => a.seq - b.seq)
+        .map(({ item }) => item)
+    },
+    own: options.interfaceAddress === undefined ? [] : [options.interfaceAddress],
+    async message(conversation, callId, text, key) {
+      const sent = await agents.agents.pageMessage(conversation.id, callId, text, key)
+      return sent.ok
+    },
+    now: options.now,
+  })
+}
 
 export function wicaServices(options: WicaOptions): Services {
   const { ports, auth, agents, machines, now, secrets, connectors } = options
@@ -322,6 +354,7 @@ export function wicaServices(options: WicaOptions): Services {
         ...(secrets ? { secrets } : {}),
         ...(options.consents ? { consents: options.consents } : {}),
       }),
+      ...pagesOf(options, agents),
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),
         conversationOf: (call, id, action) =>

@@ -224,6 +224,50 @@ function turnStep(request: ModelRequest): AssistantPart[] | null {
 }
 
 /** A reply with every piece of Markdown the interface draws. */
+/**
+ * A page the demonstration Wicamarade writes: a list it receives as its data, whose ticks it sends
+ * back as a message, through MCP Apps as any page speaks it.
+ */
+export const LIST_PAGE = `<!doctype html>
+<html><body style="font-family: sans-serif; margin: 12px">
+<ul id="items"></ul>
+<button id="done">Send what is ticked</button>
+<p id="said"></p>
+<script>
+let next = 0
+const waiting = new Map()
+const rpc = (method, params) => new Promise((resolve, reject) => {
+  const id = ++next
+  waiting.set(id, { resolve, reject })
+  parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*')
+})
+addEventListener('message', (event) => {
+  if (event.source !== parent) return
+  const message = event.data
+  if (message.id !== undefined && waiting.has(message.id)) {
+    const { resolve, reject } = waiting.get(message.id)
+    waiting.delete(message.id)
+    message.error ? reject(message.error) : resolve(message.result)
+  } else if (message.id !== undefined && message.method) {
+    parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*')
+  } else if (message.method === 'ui/notifications/tool-result') {
+    const items = message.params?.structuredContent?.items ?? []
+    document.getElementById('items').innerHTML = items
+      .map((item) => '<li><label><input type="checkbox" value="' + item + '"> ' + item + '</label></li>')
+      .join('')
+  }
+})
+document.getElementById('done').onclick = () => {
+  const ticked = [...document.querySelectorAll('input:checked')].map((box) => box.value)
+  rpc('ui/message', { role: 'user', content: [{ type: 'text', text: 'Ticked: ' + ticked.join(', ') }] })
+    .then(() => { document.getElementById('said').textContent = 'Sent.' })
+    .catch((error) => { document.getElementById('said').textContent = 'Refused: ' + error.message })
+}
+rpc('ui/initialize', { appInfo: { name: 'list', version: '1' }, appCapabilities: {}, protocolVersion: '2026-01-26' })
+  .then(() => parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*'))
+</script>
+</body></html>`
+
 export const MARKDOWN_REPLY = [
   '# A short guide',
   'Here is **bold**, *italic*, ~~struck~~, `inline code` and a [link](https://example.org).',
@@ -326,6 +370,27 @@ function respond(request: ModelRequest): AssistantPart[] {
     return [
       { type: 'text', text: 'I will book a room.' },
       { type: 'tool_call', callId, tool: bookRoomTool.name, input: {} },
+    ]
+  // A Connector's page: the pretend calendar's week (test/e2e/wica.ts).
+  if (/\bmy calendar\b/iu.test(words))
+    return [
+      { type: 'text', text: 'Here is your week.' },
+      { type: 'tool_call', callId, tool: 'calendar__show_week', input: { week: 1 } },
+    ]
+  // A page the Wicamarade writes itself (ADR 0059).
+  if (/\bshow me a page\b/iu.test(words))
+    return [
+      { type: 'text', text: 'Here is a list to tick.' },
+      {
+        type: 'tool_call',
+        callId,
+        tool: 'show_page',
+        input: {
+          html: LIST_PAGE,
+          text: 'A list to tick: bread, eggs.',
+          data: { items: ['bread', 'eggs'] },
+        },
+      },
     ]
   if (/\bmarkdown\b/iu.test(words)) return [{ type: 'text', text: MARKDOWN_REPLY }]
   if (/\bwide\b/iu.test(words)) return [{ type: 'text', text: WIDE_REPLY }]

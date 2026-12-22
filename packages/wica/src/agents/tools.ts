@@ -9,6 +9,12 @@ import type {
   ToolRun,
   ToolSpec,
 } from '@workers-intelligence-commons/harness'
+import {
+  type AgentPageData,
+  type AgentPageDisplay,
+  SHOW_PAGE,
+  UPDATE_PAGE,
+} from '@workers-intelligence-commons/wica-client/api'
 import { AGENT_TOOL_META } from '../services/port.ts'
 import type { AgentStore, Conversation, Embeddings, Urgency } from './port.ts'
 import { itemText, searchable, searchItems } from './history.ts'
@@ -25,6 +31,8 @@ export const LIST_TIMERS = 'list_timers'
 export const CANCEL_TIMER = 'cancel_timer'
 export const SEARCH_CONVERSATIONS = 'search_conversations'
 export const READ_CONVERSATION = 'read_conversation'
+/** Characters of a page an agent writes at most (ADR 0059). */
+export const PAGE_MAX = 200_000
 /** The names these two tools had before ADR 0023, which conversations opened earlier still list. */
 const SEARCH_THREADS = 'search_threads'
 const READ_THREAD = 'read_thread'
@@ -109,6 +117,29 @@ const SPECS: Record<string, ToolSpec> = {
     false,
   ),
   [LIST_TIMERS]: spec(LIST_TIMERS, 'List your timers.', {}, [], true),
+  // A page the agent writes shows in Wica's closed frame (ADR 0059): it reaches no address, so it
+  // holds everything it needs, and it speaks MCP Apps to send a message or receive its data.
+  [SHOW_PAGE]: spec(
+    SHOW_PAGE,
+    'Show the person a page you write in HTML, with a little JavaScript if it needs some, for what text shows badly, such as a table to tick. The page reaches no address: put every style, script and picture in it. It receives `data` as the structuredContent of its tool result, through the MCP Apps protocol, and may send you one message each time the person acts in it. Also give `text`, which says the same thing in words, for the places that show no page.',
+    {
+      html: { type: 'string', description: 'The whole page, in HTML.' },
+      text: { type: 'string', description: 'What the page shows, in words.' },
+      data: { type: 'object', description: 'The data the page starts with.' },
+    },
+    ['html', 'text'],
+    false,
+  ),
+  [UPDATE_PAGE]: spec(
+    UPDATE_PAGE,
+    'Give new data to a page you showed, which receives it as a new tool result.',
+    {
+      page: { type: 'string', description: 'The id of the show_page call that showed it.' },
+      data: { type: 'object', description: 'The new data.' },
+    },
+    ['page', 'data'],
+    false,
+  ),
   [CANCEL_TIMER]: spec(
     CANCEL_TIMER,
     'Cancel one of your timers.',
@@ -136,7 +167,7 @@ const SPECS: Record<string, ToolSpec> = {
 
 /** The tools a conversation lists: without agent, no memory, no timer and no notification. */
 export function agentToolNames(agent: Conversation['agent']): readonly string[] {
-  const own = [SEARCH_HISTORY, COMPACT]
+  const own = [SEARCH_HISTORY, COMPACT, SHOW_PAGE, UPDATE_PAGE]
   if (agent === null) return own
   return [
     ...own,
@@ -167,6 +198,8 @@ export type AgentToolsDeps = {
 }
 
 type Input = Record<string, unknown>
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
 const str = (input: Input, key: string): string | undefined =>
   typeof input[key] === 'string' ? (input[key] as string) : undefined
 const num = (input: Input, key: string): number | undefined =>
@@ -319,6 +352,30 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         )
           return done('The person has no conversation without agent with this identifier.', true)
         return done(transcript(await deps.readJournal(id)) || 'The conversation is empty.')
+      }
+      case SHOW_PAGE: {
+        const html = str(input, 'html') ?? ''
+        const text = str(input, 'text') ?? ''
+        if (html === '' || text === '') return done('Give both the page and its text.', true)
+        if (html.length > PAGE_MAX)
+          return done(`The page is longer than ${PAGE_MAX} characters: make it shorter.`, true)
+        const data = isObject(input.data) ? input.data : undefined
+        const display: AgentPageDisplay = { type: 'wica_page', html, ...(data ? { data } : {}) }
+        return { type: 'done', output: [{ type: 'text', text }], display }
+      }
+      case UPDATE_PAGE: {
+        const page = str(input, 'page') ?? ''
+        if (!isObject(input.data)) return done('Give the new data as an object.', true)
+        const shown = (await deps.readJournal(agent.id)).some(
+          (item) => item.kind === 'tool_call' && item.callId === page && item.tool === SHOW_PAGE,
+        )
+        if (!shown) return done(`No page was shown by a call ${page}.`, true)
+        const display: AgentPageData = { type: 'wica_page_data', page, data: input.data }
+        return {
+          type: 'done',
+          output: [{ type: 'text', text: 'The page has its new data.' }],
+          display,
+        }
       }
       default:
         return done(`There is no tool named ${request.tool}.`, true)

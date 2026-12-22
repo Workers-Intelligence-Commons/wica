@@ -59,6 +59,7 @@ import {
   backgroundOutcomeWake,
   deadlineWake,
   mcpWake,
+  pageWake,
   permissionDecision,
   isSent,
   messageWake,
@@ -1208,6 +1209,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (agent.value === null)
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
       return wakeAgent(agent.value, mcpWake(server, body, notificationId))
+    },
+    async pageMessage(agentId, callId, body, key) {
+      const agent = await store.conversation(agentId)
+      if (!agent.ok) return agent
+      if (agent.value === null)
+        return fail({ _tag: 'UnknownConversation', conversationId: agentId })
+      return wakeAgent(agent.value, pageWake(callId, body, key))
     },
     async backgroundOutcome(agentId, callId, output, isError) {
       const agent = await store.conversation(agentId)

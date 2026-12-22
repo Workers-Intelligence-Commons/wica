@@ -64,6 +64,8 @@ import './styles.css'
 import './shell.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './house.css'
+// oxlint-disable-next-line import/no-unassigned-import
+import './pages/page.css'
 
 /**
  * The device's copy of the streams, from which a reloaded page resumes and which stays readable
