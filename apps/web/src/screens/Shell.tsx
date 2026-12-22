@@ -48,11 +48,21 @@ const toComposer = () =>
 /** Past the rail and the list of rooms, to the conversation of a room that has no message field. */
 const toConversation = () => document.querySelector<HTMLElement>('.wica-main [role="log"]')?.focus()
 
-/** Past the rail and the list of rooms, to the request or the failure the hall leads with. */
-const toWhatWaits = () =>
-  document
-    .querySelector<HTMLElement>('.wica-main .wica-focal :is(button, a[href], input, textarea)')
-    ?.focus()
+/**
+ * Past the rail and the list of rooms, to the request or the failure the hall leads with: its first
+ * control a person can use. While its controls wait, such as a request whose answers Wica still
+ * checks, the sheet itself takes the focus, and Tab goes on into it.
+ */
+function toWhatWaits() {
+  const focal = document.querySelector<HTMLElement>('.wica-main .wica-focal')
+  if (focal === null) return
+  const control = [...focal.querySelectorAll<HTMLElement>('button, a[href], input, textarea')].find(
+    (element) => !element.matches(':disabled'),
+  )
+  if (control !== undefined) return control.focus()
+  focal.tabIndex = -1
+  focal.focus()
+}
 
 /**
  * The way past the lists, for a keyboard: to the message field of a room, or to its conversation

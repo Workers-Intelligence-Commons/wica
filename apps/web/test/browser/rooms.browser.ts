@@ -516,6 +516,35 @@ describe('the keyboard alone in the hall', () => {
     })
 })
 
+describe('the keyboard alone in the hall, before what waits is ready', () => {
+  test('reaches the request whose answers Wica still checks, at 1440 pixels', async () => {
+    const { context, page } = await open(1440, 740)
+    const id = await newRoom(page, 'Hall keys early')
+    await say(page, 'Use the tool')
+    await page.locator('.wic-question', { hasText: 'May it use the tool' }).waitFor()
+    await page.goto(wica.url)
+    await page.locator('.wica-focal .wic-question').waitFor()
+    // While Wica checks what a request allows, its answers wait, disabled; a busy computer makes
+    // that moment long enough for a person to press the way past the lists.
+    await page.evaluate(() => {
+      for (const button of document.querySelectorAll<HTMLButtonElement>('.wica-focal button'))
+        button.disabled = true
+    })
+    await page.keyboard.press('Tab')
+    expect(
+      await page.evaluate(() => (document.activeElement as HTMLElement).textContent?.trim()),
+    ).toBe('Go to what waits for you')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => document.activeElement?.closest('.wica-main .wica-focal') != null,
+    )
+    await page.goto(`${wica.url}/a/${id}`)
+    await page.getByRole('button', { name: 'Refuse', exact: true }).click()
+    await page.locator('.wic-question').waitFor({ state: 'detached' })
+    await context.close()
+  })
+})
+
 describe('a request of a Wicamarade', () => {
   for (const width of [1280, 360])
     test(`is whole in sight, and one click refuses it, at ${width} pixels`, async () => {
