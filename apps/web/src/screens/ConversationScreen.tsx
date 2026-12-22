@@ -30,6 +30,7 @@ import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
+import { onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Room } from '../rooms/Room.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
@@ -127,6 +128,8 @@ function WithAgent(props: { readonly info: ConversationView }) {
   const stopped = agent?.stopped ?? info.stopped
   const setStopped = (value: boolean) => update.run(info.id, { stopped: value })
   const name = agent?.name ?? info.title
+  // A Viewer of the organization it works for reads it: Wica would refuse all that follows.
+  const reads = useOnlyReadsFor(info.organizationId)
   const [tools, setTools] = useState(false)
   useEffect(() => {
     if (update.failure) notice({ text: describe(update.failure), warn: true })
@@ -148,56 +151,58 @@ function WithAgent(props: { readonly info: ConversationView }) {
       actions={
         // The wall keeps the search alone; what the person does only sometimes waits here, in
         // words, and the trash stands last, apart from the others.
-        <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
-          {(close) => (
-            <>
-              <MenuRow
-                icon="plug"
-                label={tools ? 'Close your tools' : 'Give it a tool'}
-                onPress={() => {
-                  setTools(!tools)
-                  close()
-                }}
-              />
-              <Rename
-                row
-                label="Name of the Wicamarade"
-                icon="Rename it"
-                value={name}
-                save={async (value) => {
-                  const renamed = await update.run(info.id, { name: value })
-                  return renamed.ok ? null : describe(renamed.failure)
-                }}
-              />
-              <MenuRow
-                icon="gear"
-                label="Its settings"
-                onPress={() => {
-                  close()
-                  navigate({
-                    page: 'settings',
-                    place: { group: 'you', section: 'wicamarades' },
-                    agentId: info.id,
-                  })
-                }}
-              />
-              {stopped ? null : (
+        reads !== null ? null : (
+          <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+            {(close) => (
+              <>
                 <MenuRow
-                  icon="stop"
-                  label="Pause it until you resume it"
-                  disabled={update.pending > 0}
+                  icon="plug"
+                  label={tools ? 'Close your tools' : 'Give it a tool'}
                   onPress={() => {
-                    void setStopped(true)
+                    setTools(!tools)
                     close()
                   }}
                 />
-              )}
-              <ArrangeRows id={info.id} arranged={agent ?? info} close={close} />
-              <MenuRule />
-              <DeleteButton row close={close} id={info.id} name={name} />
-            </>
-          )}
-        </Menu>
+                <Rename
+                  row
+                  label="Name of the Wicamarade"
+                  icon="Rename it"
+                  value={name}
+                  save={async (value) => {
+                    const renamed = await update.run(info.id, { name: value })
+                    return renamed.ok ? null : describe(renamed.failure)
+                  }}
+                />
+                <MenuRow
+                  icon="gear"
+                  label="Its settings"
+                  onPress={() => {
+                    close()
+                    navigate({
+                      page: 'settings',
+                      place: { group: 'you', section: 'wicamarades' },
+                      agentId: info.id,
+                    })
+                  }}
+                />
+                {stopped ? null : (
+                  <MenuRow
+                    icon="stop"
+                    label="Pause it until you resume it"
+                    disabled={update.pending > 0}
+                    onPress={() => {
+                      void setStopped(true)
+                      close()
+                    }}
+                  />
+                )}
+                <ArrangeRows id={info.id} arranged={agent ?? info} close={close} />
+                <MenuRule />
+                <DeleteButton row close={close} id={info.id} name={name} />
+              </>
+            )}
+          </Menu>
+        )
       }
     >
       <Conversation
@@ -208,6 +213,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
         stopped={stopped}
         onRestart={() => setStopped(false)}
         placeholder={`Write to ${name}`}
+        {...(reads === null ? {} : { onlyReads: onlyReadsWords(reads.name, name) })}
       />
     </Room>
   )
@@ -226,6 +232,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
   const title =
     renamed || conversations.find((c) => c.id === info.id)?.title || info.title || 'Quick question'
   const place = pathOf({ page: 'conversation', conversationId: info.id })
+  const reads = useOnlyReadsFor(info.organizationId)
   return (
     <Room
       title={title}
@@ -237,7 +244,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
           : backRoomViews({ conversationId: info.id, agentId: null, title, replier: 'Wica', place })
       }
       actions={
-        guest ? null : (
+        guest || reads !== null ? null : (
           <Menu label={`Actions for ${title}`} tip="down" explain="room-menu">
             {(close) => (
               <>
@@ -280,6 +287,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
         replier="Wica"
         crab={null}
         placeholder="Write a reply"
+        {...(reads === null ? {} : { onlyReads: onlyReadsWords(reads.name, title) })}
       />
       <NewAgent
         open={giving}

@@ -123,6 +123,42 @@ describe('a viewer', () => {
     })
 })
 
+describe('a viewer in the room of the Wicamarade they made for the organization', () => {
+  for (const width of [1280, 360])
+    test(`reads it, is offered no writing, and is told why, at ${width} pixels`, async () => {
+      const member = await open('member', width)
+      const name = `Ops ${width}`
+      const made = await api(member.page, 'POST', '/api/agents', { name, organizationId: 'coop' })
+      expect(made.status).toBeLessThan(300)
+      const owner = await open('owner', 1280)
+      const members = (await api(owner.page, 'GET', '/api/admin/organizations/coop')).body.members
+      const id = members.find((m: { name: string }) => m.name === 'member').personId
+      const role = (to: string) =>
+        api(owner.page, 'PUT', `/api/admin/organizations/coop/members/${id}`, { role: to })
+      expect((await role('viewer')).status).toBeLessThan(300)
+      try {
+        await member.page.goto(`${wica.url}/a/${made.body.id}`)
+        await member.page
+          .getByText(
+            `Your role in ${NAME} lets you read ${name}. An admin of it can change your role.`,
+          )
+          .waitFor()
+        // Nothing here invites what Wica would refuse.
+        expect(await member.page.locator('.wic-composer').count()).toBe(0)
+        expect(await member.page.getByRole('textbox', { name: 'Message' }).count()).toBe(0)
+        expect(await member.page.getByRole('button', { name: `Actions for ${name}` }).count()).toBe(
+          0,
+        )
+        expect(await member.page.getByText('Say hello below').count()).toBe(0)
+        expect(await member.page.getByText('You may not do this.').count()).toBe(0)
+      } finally {
+        expect((await role('member')).status).toBeLessThan(300)
+        await owner.context.close()
+        await member.context.close()
+      }
+    })
+})
+
 describe('a message Wica refuses', () => {
   test('stays in its field, and the page says why', async () => {
     const { context, page } = await open('member', 1280)

@@ -115,6 +115,11 @@ export function Conversation(props: {
    * shows what its Wicamarade asks.
    */
   readonly asked?: readonly SeatAsk[]
+  /**
+   * The sentence that says why the person cannot write here, when Wica would refuse every message
+   * and every change: the room then has no composer and offers no edit.
+   */
+  readonly onlyReads?: string
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
@@ -254,7 +259,7 @@ export function Conversation(props: {
   }
 
   const actionsOf = (entry: Entry): ReactNode =>
-    entry.type === 'person' && entry.files.length === 0 ? (
+    props.onlyReads !== undefined ? null : entry.type === 'person' && entry.files.length === 0 ? (
       <IconButton
         icon="pencil-simple"
         label="Edit this message"
@@ -371,7 +376,11 @@ export function Conversation(props: {
             The messages of this room are not on this device yet. They show as soon as Wica answers.
           </Help>
         ) : view.entries.length === 0 && unread.length === 0 && thread.earlier.length === 0 ? (
-          <HouseCrab>{emptyCard(props.crab === null ? null : props.replier)}</HouseCrab>
+          <HouseCrab>
+            {props.onlyReads === undefined
+              ? emptyCard(props.crab === null ? null : props.replier)
+              : 'Nothing was said here yet.'}
+          </HouseCrab>
         ) : null}
         {thread.earlier.length > 0 ? (
           <EarlierConversations
@@ -489,44 +498,50 @@ export function Conversation(props: {
           {...(paused && props.onRestart ? { onResume: () => void props.onRestart?.() } : {})}
         />
       ) : null}
-      <WebView
-        style={classes(
-          view.waiting || view.resumable ? 'wica-composer wica-composer-quiet' : 'wica-composer',
-        )}
-      >
-        <MessageComposer
-          models={props.models}
-          choice={choice}
-          draft={id}
-          focus="keyboard"
-          {...(question ||
-          view.entries.some(
-            (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
-          )
-            ? { placeholder: 'Or answer in your own words' }
-            : props.placeholder === undefined
-              ? {}
-              : { placeholder: props.placeholder })}
-          onSend={async (text) => {
-            // The composer keeps the text when the promise rejects.
-            if (question?.type === 'question') {
-              const { callId } = question
-              const given = await answer.run(id, { callId, answer: { kind: 'text', text } })
-              if (!given.ok) throw new Error(describe(given.failure))
-            } else {
-              const { model, reasoning } = sentChoice(choice)
-              const after = conversation.items.at(-1)?.id ?? null
-              const taken = await send.run(text, reasoning, model)
-              if (!taken.ok) throw new Error(describe(taken.failure))
-              setSent((before) => [
-                ...before,
-                { id: taken.value.id, text, after, journal: thread.journal },
-              ])
-            }
-            end.toEnd()
-          }}
-        />
-      </WebView>
+      {props.onlyReads !== undefined ? (
+        <WebView style={classes('wica-composer wica-composer-quiet')}>
+          <WebText style={classes('wica-reads')}>{props.onlyReads}</WebText>
+        </WebView>
+      ) : (
+        <WebView
+          style={classes(
+            view.waiting || view.resumable ? 'wica-composer wica-composer-quiet' : 'wica-composer',
+          )}
+        >
+          <MessageComposer
+            models={props.models}
+            choice={choice}
+            draft={id}
+            focus="keyboard"
+            {...(question ||
+            view.entries.some(
+              (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
+            )
+              ? { placeholder: 'Or answer in your own words' }
+              : props.placeholder === undefined
+                ? {}
+                : { placeholder: props.placeholder })}
+            onSend={async (text) => {
+              // The composer keeps the text when the promise rejects.
+              if (question?.type === 'question') {
+                const { callId } = question
+                const given = await answer.run(id, { callId, answer: { kind: 'text', text } })
+                if (!given.ok) throw new Error(describe(given.failure))
+              } else {
+                const { model, reasoning } = sentChoice(choice)
+                const after = conversation.items.at(-1)?.id ?? null
+                const taken = await send.run(text, reasoning, model)
+                if (!taken.ok) throw new Error(describe(taken.failure))
+                setSent((before) => [
+                  ...before,
+                  { id: taken.value.id, text, after, journal: thread.journal },
+                ])
+              }
+              end.toEnd()
+            }}
+          />
+        </WebView>
+      )}
     </View>
   )
 }

@@ -2063,6 +2063,15 @@
   line-height: 26px;
   color: var(--ink);
 }
+/* What a room says in the composer's place when the person may only read it. */
+#root .wica-reads {
+  flex-shrink: 0;
+  padding: var(--space-4);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink);
+}
 #root .wica-focal .wic-question-text {
   font-size: 24px;
   line-height: 36px;
