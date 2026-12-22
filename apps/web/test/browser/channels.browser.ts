@@ -123,6 +123,9 @@ describe('a channel', () => {
       await said(page, cook, `You said: ${cook}, what do you need`).waitFor()
       // Nobody else answered: one reply for each message.
       expect(await page.locator('.wic-message-assistant').count()).toBe(2)
+      // The sentence under the channel's name explains, so it is not set in italic.
+      const about = page.getByText(`With ${gardener} and ${cook}.`)
+      expect(await about.evaluate((e) => getComputedStyle(e).fontStyle)).toBe('normal')
       expect(await problems(page)).toEqual([])
       await context.close()
     })

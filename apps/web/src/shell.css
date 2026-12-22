@@ -1307,13 +1307,13 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+/* A sentence that explains is set in the reading face at the ink of the page, not in italic. */
 #root .wica-wall-about {
   margin-top: var(--space-1);
   font-family: var(--font-serif);
-  font-style: italic;
   font-size: 16px;
   line-height: 22px;
-  color: var(--ink-muted);
+  color: var(--ink);
   overflow: hidden;
   overflow-wrap: anywhere;
   display: -webkit-box;
