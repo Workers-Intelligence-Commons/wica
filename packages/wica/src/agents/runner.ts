@@ -300,6 +300,8 @@ export function createRunner(deps: RunnerDeps): Runner {
   /** What stops the step each agent runs here, as whoever asks for the stop. */
   const running = new Map<string, (by: Stopper) => void>()
   const draining = new Set<string>()
+  /** The agents whose drain was asked for while this process drained them already. */
+  const again = new Set<string>()
   /** The queued wake-ups already counted against their daily limit, by agent and position. */
   const charged = new Set<string>()
 
@@ -677,11 +679,16 @@ export function createRunner(deps: RunnerDeps): Runner {
   }
 
   async function drain(agentId: string): Promise<void> {
-    // This process already runs the agent: its loop takes what was just queued.
-    if (draining.has(agentId)) return
+    // This process already runs the agent: its loop takes what was just queued, and goes round once
+    // more when it was about to end.
+    if (draining.has(agentId)) {
+      again.add(agentId)
+      return
+    }
     draining.add(agentId)
     try {
       for (;;) {
+        again.delete(agentId)
         const claimed = await deps.store.claim(agentId, deps.holder, deps.now(), lease())
         if (!claimed.ok) return
         let outcome: 'idle' | 'blocked'
@@ -694,12 +701,15 @@ export function createRunner(deps: RunnerDeps): Runner {
         // A wake-up queued after the queue looked empty, and before the claim was released.
         const queue = await deps.store.queued(agentId)
         const found = await deps.store.conversation(agentId)
+        // A wake-up queued while these were read: its drain found this loop and left it the work.
+        if (again.has(agentId)) continue
         if (!queue.ok || queue.value.length === 0) return
         if (!found.ok || found.value === null || found.value.stopped) return
         if (found.value.deletedAt !== null) return
       }
     } finally {
       draining.delete(agentId)
+      again.delete(agentId)
     }
   }
 

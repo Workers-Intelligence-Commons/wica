@@ -207,6 +207,46 @@ describe('an agent', () => {
     await fx.close()
   })
 
+  test('answers a message that arrives while its queue is closing, without waiting for a tick', async () => {
+    // The message lands after the queue was read empty and before the run that read it ends, the
+    // moment an edit sent right after a reply often reaches.
+    let agentId = ''
+    let armed = false
+    let closing = false
+    let fx: Awaited<ReturnType<typeof agentsFixture>>
+    fx = await agentsFixture({
+      script: (request) => reply(`seen: ${lastText(request)}`),
+      store: (store) => ({
+        ...store,
+        async queued(id) {
+          const found = await store.queued(id)
+          if (armed && id === agentId && found.ok && found.value.length === 0) closing = true
+          return found
+        },
+        async conversation(id) {
+          if (closing && id === agentId) {
+            armed = false
+            closing = false
+            value(await fx.agents.send('ada', agentId, say('and this')))
+          }
+          return store.conversation(id)
+        },
+      }),
+    })
+    agentId = value(await fx.agents.create('ada', { name: 'Research' })).id
+    armed = true
+    value(await fx.agents.send('ada', agentId, say('first')))
+    await fx.settle()
+    expect(texts(await fx.items(agentId))).toEqual([
+      'person: first',
+      'assistant: seen: first',
+      'person: and this',
+      'assistant: seen: and this',
+    ])
+    expect(value(await fx.store.queued(agentId))).toEqual([])
+    await fx.close()
+  })
+
   test('stops its work when the person presses stop', async () => {
     let agentId = ''
     let fx: Awaited<ReturnType<typeof agentsFixture>>
