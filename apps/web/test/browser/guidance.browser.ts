@@ -274,6 +274,8 @@ describe('a rule for a tool', () => {
 describe('a tablet', () => {
   test('folds the rooms into a narrow column, and each still opens in one click', async () => {
     const { context, page } = await open(768)
+    // The page may still be drawing when it has opened: the column is measured once it is there.
+    await page.getByRole('main').waitFor()
     const main = (await page.getByRole('main').boundingBox())!
     expect(main.width).toBeGreaterThanOrEqual(580)
     await page
