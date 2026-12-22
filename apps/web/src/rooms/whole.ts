@@ -227,6 +227,24 @@ function sectionOf(item: Item, replier: string, toolOf: (callId: string) => stri
   }
 }
 
+/**
+ * What the whole conversation used, in a sentence, or `null` when its provider counted nothing,
+ * as the Test provider. Every response counts, a failed one and a summary too: each cost what it
+ * used. The provider counts text in units of a few letters, which the screen calls units.
+ */
+export function usedInAll(items: readonly Item[]): string | null {
+  let read = 0
+  let wrote = 0
+  for (const item of items) {
+    const usage = 'usage' in item ? item.usage : undefined
+    if (usage === undefined) continue
+    read += usage.input + usage.cacheRead + usage.cacheWrite
+    wrote += usage.output
+  }
+  if (read + wrote === 0) return null
+  return `${count.format(read + wrote)} units used in all: ${count.format(read)} read and ${count.format(wrote)} written.`
+}
+
 /** The whole conversation, from everything its journal holds. */
 export function wholeConversation(conversation: {
   readonly title: string

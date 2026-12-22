@@ -96,10 +96,10 @@ describe('a room', () => {
       render: () => 'notices',
     },
     {
-      id: 'markdown',
+      id: 'transcript',
       icon: 'markdown-logo',
       label: 'As Markdown',
-      word: 'Full text',
+      word: 'Transcript',
       render: () => 'text',
     },
   ] as const
@@ -128,11 +128,27 @@ describe('a room', () => {
       replier: 'Papers',
       place: '/c/c1',
     }).map((view) => view.id)
-    expect(ids).toEqual(['told', 'texts', 'machines', 'markdown'])
+    expect(ids).toEqual(['told', 'notes', 'machines', 'transcript'])
+  })
+
+  test('names its tabs for what they hold: the notes the Wicamarade keeps, and the transcript', () => {
+    const named = backRoomViews({
+      conversationId: 'c1',
+      agentId: 'c1',
+      title: 'Papers',
+      replier: 'Basil',
+      place: '/c/c1',
+    }).map((view) => [view.word, view.label])
+    expect(named).toEqual([
+      ['Notices', 'What Wica told you here'],
+      ['Notes', 'What Basil keeps in its notes'],
+      ['Machines', 'Machines'],
+      ['Transcript', 'The whole conversation, to copy or download'],
+    ])
   })
 
   test('opens its dock on the view used last, or on the first one', () => {
-    expect(openingView(views, 'markdown')).toBe('markdown')
+    expect(openingView(views, 'transcript')).toBe('transcript')
     expect(openingView(views, 'machines')).toBe('told')
     expect(openingView(views, null)).toBe('told')
     expect(openingView([], null)).toBeNull()

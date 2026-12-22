@@ -2031,6 +2031,12 @@ export type PageAnswer =
 export const SHOW_PAGE = 'show_page'
 export const UPDATE_PAGE = 'update_page'
 
+/**
+ * The tool by which an agent in a channel chooses not to answer the message of another agent: what
+ * it writes in that turn is posted nowhere (ADR 0057).
+ */
+export const STAY_SILENT = 'stay_silent'
+
 /** The `display` of a call to `show_page`: the page the agent wrote, and the data it starts with. */
 export type AgentPageDisplay = {
   readonly type: 'wica_page'

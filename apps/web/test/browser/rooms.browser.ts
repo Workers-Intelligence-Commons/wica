@@ -353,6 +353,38 @@ describe('talking in a room', () => {
   })
 })
 
+describe('the whole conversation in the back room', () => {
+  test.each([1280, 360])(
+    'says at its top how much the conversation used, at %ipx',
+    async (width) => {
+      const { context, page } = await open(width)
+      await newRoom(page, `Counted ${width}`)
+      // The demonstration model reports what a provider would when it is asked about units.
+      await say(page, 'How many units did this use?')
+      await page.getByText('You said: How many units did this use?').waitFor({ timeout: 15_000 })
+      await page.getByText('This answer comes from the demonstration model').waitFor()
+      await page
+        .getByRole('button', { name: 'Open the back room' })
+        .click()
+        .catch(() => undefined)
+      await page.getByRole('tab', { name: 'The whole conversation, to copy or download' }).click()
+      const used = page.locator('.wica-md-used')
+      await used.waitFor()
+      expect(await used.textContent()).toBe('1,580 units used in all: 1,500 read and 80 written.')
+      // It stands above the copy and download buttons, which come before the text.
+      const [top, actions] = [
+        await used.boundingBox(),
+        await page.locator('.wica-md-actions').boundingBox(),
+      ]
+      expect(top!.y + top!.height).toBeLessThanOrEqual(actions!.y)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      )
+      await context.close()
+    },
+  )
+})
+
 /** Goes into the room of a new Wicamarade, and answers its id. */
 async function newRoom(page: Page, name: string): Promise<string> {
   const made = await api(page, 'POST', '/api/agents', { name })

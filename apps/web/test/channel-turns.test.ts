@@ -203,6 +203,42 @@ describe('the work of a Wicamarade in a channel', () => {
     expect(blocks.map((b) => b.of)).toEqual([null])
   })
 
+  test('shows a choice not to answer another Wicamarade as its work, with nothing said', () => {
+    const garden = `${CHANNEL}:garden`
+    const thanks = posted(garden, 'g1', 3, 'Thanks, Cook!')
+    const cook = feed('cook', 'Cook', [
+      woken('channel:m1', 1, 'm1', 'Cook, sort the boxes'),
+      item('t1', 2, { kind: 'text', text: 'Sorted.' }),
+      item('channel:said', 4, {
+        kind: 'agent_message',
+        agent: 'garden',
+        trust: 'known',
+        parts: [{ type: 'text', text: 'Thanks, Cook!' }],
+        meta: { wake: { kind: 'agent', agentId: 'garden', said: thanks.id } },
+      }),
+      item('call-q', 5, { kind: 'tool_call', callId: 'q', tool: 'stay_silent', input: {} }),
+      item('result-q', 6, {
+        kind: 'tool_result',
+        callId: 'q',
+        output: [{ type: 'text', text: 'You stay silent.' }],
+      }),
+      item('t2', 7, { kind: 'text', text: 'You are welcome.' }),
+    ])
+    const { blocks, working } = draw(
+      [person('m1', 0, 'Cook, sort the boxes'), posted(seat, 't1', 2, 'Sorted.'), thanks],
+      [cook],
+    )
+    // Its choice is a step of its last turn, after the thanks; what it wrote then was posted nowhere.
+    const last = blocks.at(-1)!
+    expect(last.of?.feed.name).toBe('Cook')
+    expect(last.turn.steps.map((s) => s.type)).toEqual(['tool'])
+    expect(last.turn.answer).toEqual([])
+    expect(answers(blocks)).toEqual(['Sorted.'])
+    // The thanks it chose not to answer stays in the channel, as Garden said it.
+    expect(blocks.some((b) => b.of === null && b.turn.start?.key === thanks.id)).toBe(true)
+    expect(working).toBe(false)
+  })
+
   test('keeps the entries of two seats apart, though their journals reuse the same identifiers', () => {
     const { blocks, keys } = draw(
       [person('m1', 0, 'Both, sort')],

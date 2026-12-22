@@ -6,7 +6,7 @@
 // person lets them go on.
 
 import { type Item, type Part, replay, type Trust } from '@workers-intelligence-commons/harness'
-import { SAID_IN_CHANNEL_META } from '@workers-intelligence-commons/wica-client/api'
+import { SAID_IN_CHANNEL_META, STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok, type Result } from '../result.ts'
 import {
@@ -18,6 +18,7 @@ import {
   type Place,
   type Wake,
 } from './port.ts'
+import { choseSilence, turnStart } from './silence.ts'
 import { WAKE_META } from './wakes.ts'
 
 /** How many replies agents give one another in a channel before the person must let them go on. */
@@ -102,16 +103,16 @@ const textOf = (parts: readonly Part[]) =>
     .join('')
     .trim()
 
-/** The text of a seat's reply: the texts the agent wrote since what started its turn. */
+/**
+ * The text of a seat's reply: the texts the agent wrote since what started its turn, or none
+ * when it chose not to answer.
+ */
 export function replyOf(
   items: readonly Item[],
 ): { readonly id: string; readonly text: string } | null {
-  const start = items.findLastIndex(
-    (item) =>
-      item.kind === 'message' ||
-      item.kind === 'agent_message' ||
-      (item.kind === 'context' && item.defer !== true),
-  )
+  // An agent that chose not to answer another agent says nothing in the channel.
+  if (choseSilence(items)) return null
+  const start = turnStart(items)
   const texts = items.slice(start + 1).filter((item) => item.kind === 'text')
   const last = texts.at(-1)
   if (last === undefined) return null
@@ -258,6 +259,7 @@ export function createChannels(deps: ChannelsDeps) {
         ? `This is your conversation with the agent ${others.join(', ')}, which the person can read and write in. What you write here is read by both.`
         : `You are in the channel "${channel.title}" with the person and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
       'A message that names you, or one that names nobody when you are the host, is for you to answer. Name an agent to ask it something. You read the others, never their reasoning or their tools.',
+      `You may leave a message of another agent unanswered, for example a thanks or a goodbye: call ${STAY_SILENT}. Nothing of yours is then posted, and the exchange ends there without the person having to step in.`,
       ...(past === '' ? [] : [`What was said before you came:\n\n${past}`]),
     ].join('\n\n')
     const told = await deps.wake(seat.value, {

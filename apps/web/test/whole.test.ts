@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/wica-client'
-import { wholeConversation } from '../src/rooms/whole.ts'
+import { usedInAll, wholeConversation } from '../src/rooms/whole.ts'
 
 const at = '2026-12-05T10:00:00.000Z'
 const say = (text: string) => [{ type: 'text' as const, text }]
@@ -166,5 +166,46 @@ describe('the whole conversation', () => {
     const text = write([{ id: 'm', at, kind: 'message', parts: [file] }])
     expect(text).toContain('image/png')
     expect(text).not.toContain('AAAA')
+  })
+})
+
+const counted = (id: string, usage: { input: number; output: number; cacheRead: number }) =>
+  ({ id, at, kind: 'text', text: 'ok', usage: { ...usage, cacheWrite: 0 } }) as Item
+
+describe('what the whole conversation used', () => {
+  test('adds up what every response read and wrote, the cache included, in one sentence', () => {
+    const items: Item[] = [
+      counted('a', { input: 1200, output: 80, cacheRead: 300 }),
+      { id: 'm', at, kind: 'message', parts: say('Again') },
+      counted('b', { input: 10, output: 20, cacheRead: 1000 }),
+    ]
+    expect(usedInAll(items)).toBe('2,610 units used in all: 2,510 read and 100 written.')
+  })
+
+  test('counts what a failed response and a summary used too', () => {
+    const items = [
+      {
+        id: 'f',
+        at,
+        kind: 'model_failed',
+        error: 'cut',
+        usage: { input: 100, output: 0, cacheRead: 0, cacheWrite: 0 },
+      },
+      {
+        id: 'c',
+        at,
+        kind: 'compacted',
+        from: 'a',
+        to: 'b',
+        summary: 's',
+        usage: { input: 50, output: 25, cacheRead: 0, cacheWrite: 0 },
+      },
+    ] as Item[]
+    expect(usedInAll(items)).toBe('175 units used in all: 150 read and 25 written.')
+  })
+
+  test('says nothing when the provider counted nothing', () => {
+    expect(usedInAll([counted('a', { input: 0, output: 0, cacheRead: 0 })])).toBeNull()
+    expect(usedInAll([])).toBeNull()
   })
 })

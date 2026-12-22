@@ -6,6 +6,7 @@
 // views it reads: the screen reads the seats and draws what this says.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
+import { STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
 import { mergeTimes, timesOf, type Times, type Turn, turnsOf } from './turns.ts'
 import { type ConversationView, conversationView, type Entry } from './view.ts'
 
@@ -48,6 +49,18 @@ const saidOf = (item: Item | undefined): string | undefined =>
 const worked = (turn: Turn) =>
   turn.running ||
   turn.steps.length + turn.requests.length + turn.answer.length + turn.ends.length > 0
+
+/**
+ * The turn as the channel shows it when the Wicamarade chose not to answer another one: its choice
+ * stays among its steps, and what it wrote in that turn, posted nowhere, is not drawn (ADR 0057).
+ */
+function withSilence(turn: Turn): Turn {
+  const silent =
+    turn.start?.type === 'agent' &&
+    turn.steps.some((step) => step.type === 'tool' && step.tool === STAY_SILENT)
+  if (!silent) return turn
+  return { ...turn, steps: turn.steps.filter((step) => step.type !== 'assistant'), answer: [] }
+}
 
 /** The same entries under keys of the seat's own. */
 const rekeyed = (view: ConversationView, seat: string): ConversationView => ({
@@ -99,12 +112,13 @@ function seatTurns(
     if (said !== undefined && !inChannel.has(said)) return []
     if (!worked(turn)) return []
     const end = (starts[i + 1] ?? feed.items.length) - 1
-    const reply = [...before.steps, ...before.answer].findLast(
+    const quiet = withSilence(before)
+    const reply = [...quiet.steps, ...quiet.answer].findLast(
       (entry) => entry.type === 'assistant' && !entry.streaming,
     )
     return [
       {
-        turn: { ...turn, start: null },
+        turn: { ...withSilence(turn), start: null },
         at: turn.running ? Number.POSITIVE_INFINITY : at(end),
         posted: reply === undefined ? null : `said:${feed.seat}:${reply.key}`,
       },

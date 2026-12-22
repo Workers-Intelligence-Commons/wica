@@ -18,15 +18,25 @@
 /* ---------- Setup: the crab with its card, the papers of the step, the stones and the buttons. */
 #root .wica-setup {
   position: relative;
-  display: grid;
-  /* The stage is the height of the screen and scrolls down inside it, never across, so that its
-     way on stays stuck to the bottom of the screen. */
-  grid-template-rows: auto auto 1fr auto;
+  display: flex;
+  flex-direction: column;
+  /* The screen is the height of the window and does not scroll itself: the stage scrolls down
+     inside it, never across, and the foot under it stays at the bottom of the window. */
   width: 100%;
   height: 100dvh;
-  overflow-x: hidden;
+  overflow: hidden;
   background: var(--paper);
   isolation: isolate;
+}
+/* Everything above the foot: the logo and the step. It ends where the foot begins, so the foot
+   never covers its last paper. */
+#root .wica-setup-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 #root .wica-setup-head {
   display: flex;
@@ -40,6 +50,7 @@
   justify-content: center;
   gap: var(--space-12);
   /* As tall as its papers, so the stage scrolls rather than cutting them off. */
+  flex: 1 0 auto;
   min-height: min-content;
   padding: 0 var(--space-8);
 }
@@ -224,11 +235,9 @@
 }
 
 /* The progress, the note on where to find this again, Skip and Next. */
-/* The way on stays in sight while the stage scrolls under it. */
+/* The way on is under the stage, so it stays at the bottom of the window while the stage scrolls. */
 #root .wica-setup-foot {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
+  flex: none;
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
@@ -365,15 +374,7 @@
     gap: var(--space-6);
     padding: 0 0 var(--space-4);
   }
-  /* The choices keep clear of the foot that sticks over them. */
-  #root .wica-setup-choices,
-  #root .wica-setup-wicamarade .wica-setup-choices {
-    padding-bottom: 96px;
-  }
   #root .wica-setup-foot {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
     padding: var(--space-3) var(--space-4);

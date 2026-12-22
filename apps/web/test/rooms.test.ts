@@ -50,6 +50,11 @@ describe('the live line', () => {
     expect(toolLabel('notion_work__search')).toBe('Notion work › search')
   })
 
+  test('says that a Wicamarade chose not to answer another one, in words', () => {
+    expect(toolLabel('stay_silent')).toBe('Chose not to answer another Wicamarade')
+    expect(toolDoing('stay_silent')).toBe('Choosing not to answer another Wicamarade')
+  })
+
   test('says the name of a tool as words, never as the name the model calls', () => {
     expect(toolDoing('write_note')).toBe('Using “Write note”')
     expect(toolLabel('write_note')).toBe('Used “write note”')

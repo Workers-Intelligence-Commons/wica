@@ -26,7 +26,7 @@ import {
   Status,
   TextInput,
 } from '@workers-intelligence-commons/components'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { describe, SIGN_IN_GONE, signInReason } from '../failures.ts'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
@@ -94,6 +94,8 @@ export function Models(props: {
   readonly scope: Scope
   /** On a Wica for one person, there is no other access than the person's. */
   readonly singlePerson?: boolean
+  /** Called once a sign-in connected a provider, for the page that goes on from there. */
+  readonly onSignedIn?: () => void
 }) {
   const client = useWicaClient()
   const owner = accessOwner(props.scope)
@@ -221,6 +223,15 @@ export function Models(props: {
                     setSignInTo(null)
                     void access.reload()
                   }}
+                  {...(props.onSignedIn
+                    ? {
+                        onConnected: () => {
+                          setSignInTo(null)
+                          void access.reload()
+                          props.onSignedIn?.()
+                        },
+                      }
+                    : {})}
                 />
               ) : null}
             </>
@@ -398,6 +409,12 @@ export function SignInWindow(props: {
   readonly notice: string
   readonly owner: ModelAccessOwner
   readonly onClose: () => void
+  /**
+   * Called once the provider is connected, with no click when the sign-in has nothing to warn
+   * about, and after the person read the warning when it has one: the page that opened the window
+   * goes on from there. Absent, the window ends with a button the person presses.
+   */
+  readonly onConnected?: () => void
 }) {
   const { provider } = props
   const signIn = useModelSignIn(props.owner)
@@ -420,6 +437,13 @@ export function SignInWindow(props: {
   // The sign-in starts as the window opens, under the notice about the provider's terms.
   const { start } = signIn
   useEffect(() => start(provider.id), [start, provider.id])
+  const connected = useRef(props.onConnected)
+  connected.current = props.onConnected
+  const needsReading = Boolean(done?.warning)
+  const isDone = done !== undefined
+  useEffect(() => {
+    if (isDone && !needsReading) connected.current?.()
+  }, [isDone, needsReading])
 
   return (
     <Dialog open onClose={close} title={title} closeLabel="Close">
@@ -531,7 +555,11 @@ export function SignInWindow(props: {
               <>
                 <Notice title="about subscriptions">{done.warning}</Notice>
                 <Row>
-                  <Button variant="primary" onClick={props.onClose} label="I understand" />
+                  <Button
+                    variant="primary"
+                    onClick={props.onConnected ?? props.onClose}
+                    label="I understand"
+                  />
                 </Row>
               </>
             ) : (

@@ -192,47 +192,56 @@ export function Setup(props: {
   return (
     <WebView role="main" style={classes(`wica-setup wica-setup-${step}`)}>
       <ConnectionLine />
-      <WebView style={classes('wica-setup-head')}>
-        <WicaMark height={36} />
-      </WebView>
-      <WebView style={classes('wica-setup-floor')}>
-        <WebView ref={walker as never} style={classes('wica-setup-carrier')}>
-          <HouseCrab look="wica-setup-crab">
-            <WebView
-              role="region"
-              aria-label={`Step ${at + 1} of ${STEPS.length}: ${card.title}`}
-              style={classes('wica-setup-card')}
-            >
-              <WebText style={classes('wica-tape wica-setup-tape')}>
-                Step {at + 1} of {STEPS.length}
-              </WebText>
-              <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
-                {card.title}
-              </WebText>
-              <WebText style={classes('wica-setup-text')}>{card.text}</WebText>
-            </WebView>
-          </HouseCrab>
+      <WebView style={classes('wica-setup-stage')}>
+        <WebView style={classes('wica-setup-head')}>
+          <WicaMark height={36} />
         </WebView>
-        <WebView
-          key={step}
-          role="group"
-          aria-label={STEP_WORDS[step]}
-          style={classes('wica-setup-choices')}
-        >
-          {step === 'model' ? <ModelChoices /> : null}
-          {step === 'tools' ? (
-            <ToolChoices account={props.account} connectors={connectors} />
-          ) : null}
-          {step === 'wicamarade' ? (
-            <NameChoice
-              name={name}
-              onName={setName}
-              unnamed={name.trim() === '' ? unnamed : 0}
-              born={born}
-              bornName={bornName}
-              onSubmit={() => void next()}
-            />
-          ) : null}
+        <WebView style={classes('wica-setup-floor')}>
+          <WebView ref={walker as never} style={classes('wica-setup-carrier')}>
+            <HouseCrab look="wica-setup-crab">
+              <WebView
+                role="region"
+                aria-label={`Step ${at + 1} of ${STEPS.length}: ${card.title}`}
+                style={classes('wica-setup-card')}
+              >
+                <WebText style={classes('wica-tape wica-setup-tape')}>
+                  Step {at + 1} of {STEPS.length}
+                </WebText>
+                <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
+                  {card.title}
+                </WebText>
+                <WebText style={classes('wica-setup-text')}>{card.text}</WebText>
+              </WebView>
+            </HouseCrab>
+          </WebView>
+          <WebView
+            key={step}
+            role="group"
+            aria-label={STEP_WORDS[step]}
+            style={classes('wica-setup-choices')}
+          >
+            {step === 'model' ? (
+              <ModelChoices
+                onConnected={() => {
+                  const after = stepAfter(step)
+                  if (after !== null) go({ step: after, born: null })
+                }}
+              />
+            ) : null}
+            {step === 'tools' ? (
+              <ToolChoices account={props.account} connectors={connectors} />
+            ) : null}
+            {step === 'wicamarade' ? (
+              <NameChoice
+                name={name}
+                onName={setName}
+                unnamed={name.trim() === '' ? unnamed : 0}
+                born={born}
+                bornName={bornName}
+                onSubmit={() => void next()}
+              />
+            ) : null}
+          </WebView>
         </WebView>
       </WebView>
       <WebView role="navigation" aria-label="Setup" style={classes('wica-setup-foot')}>
@@ -377,7 +386,7 @@ function showRow(row: HTMLElement) {
 }
 
 /** Step 1: the providers to connect, each on its card, and the list of every provider. */
-function ModelChoices() {
+function ModelChoices(props: { readonly onConnected: () => void }) {
   const access = useModelAccess({ kind: 'person' })
   const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
   const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)
@@ -463,6 +472,11 @@ function ModelChoices() {
             setSignInTo(null)
             void access.reload()
           }}
+          // The sign-in happened on the provider's page, in another tab: setup goes on without a click.
+          onConnected={() => {
+            setSignInTo(null)
+            props.onConnected()
+          }}
         />
       ) : null}
       <Dialog
@@ -473,7 +487,15 @@ function ModelChoices() {
           void access.reload()
         }}
       >
-        {all ? <Models scope={{ kind: 'person' }} /> : null}
+        {all ? (
+          <Models
+            scope={{ kind: 'person' }}
+            onSignedIn={() => {
+              setAll(false)
+              props.onConnected()
+            }}
+          />
+        ) : null}
       </Dialog>
     </>
   )
