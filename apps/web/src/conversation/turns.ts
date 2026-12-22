@@ -9,9 +9,10 @@ import {
   TOOL_RUN_META,
   type ToolRunMeta,
 } from '@workers-intelligence-commons/wica-client/api'
+import type { Stopper } from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { awaitingWords } from './another.ts'
-import { didWords, durationWords } from './step-words.ts'
+import { didWords, durationWords, stoppedWords } from './step-words.ts'
 import { ownTool, readsOnly } from './tool-label.ts'
 import { type ConversationView, type Entry, isRequest, type Request } from './view.ts'
 
@@ -94,6 +95,15 @@ export function turnsOf(view: ConversationView): readonly Turn[] {
   return pieces.map((piece, i) => turnOf(piece, i === pieces.length - 1, view.working))
 }
 
+/** Who stopped a turn, whether in the middle of a reply or while a step ran. */
+export const stopperOf = (turn: Turn): Stopper | undefined =>
+  [...turn.steps, ...turn.answer, ...turn.ends].flatMap((entry) =>
+    (entry.type === 'reasoning' || entry.type === 'assistant' || entry.type === 'interrupted') &&
+    entry.stopped !== undefined
+      ? [entry.stopped]
+      : [],
+  )[0]
+
 /** Whether a turn holds a reply that was stopped, which says so itself. */
 export const hasStoppedReply = (turn: Turn): boolean =>
   [...turn.steps, ...turn.answer].some(
@@ -126,7 +136,12 @@ export type WorkLine = {
   readonly alert: string | undefined
 }
 
-export function workLine(turn: Turn, view: ConversationView, times: Times): WorkLine {
+export function workLine(
+  turn: Turn,
+  view: ConversationView,
+  times: Times,
+  nameOf: (conversationId: string) => string | null = () => null,
+): WorkLine {
   // What did not happen is not counted: a message that could not leave was not sent.
   const calls = turn.steps.filter((s) => s.type === 'tool')
   const tools = calls.filter(happened).map((s) => s.tool)
@@ -134,7 +149,7 @@ export function workLine(turn: Turn, view: ConversationView, times: Times): Work
   const answered = turn.steps.filter((s) => s.type === 'answered').length
   const wrong = turn.steps.filter(wentWrong).length
   return {
-    title: titleOf(turn, view, times, calls.length + answered > 0),
+    title: titleOf(turn, view, times, calls.length + answered > 0, nameOf),
     summary:
       turn.running && turn.requests.length > 0
         ? `${nowWords(view)} meanwhile`
@@ -152,10 +167,17 @@ const happened = (call: Of<'tool'>): boolean =>
 /** What the Wicamarade does now, without the dots of its live line. */
 export const nowWords = (view: ConversationView) => (view.doing ?? '').replace(/…$/u, '')
 
-function titleOf(turn: Turn, view: ConversationView, times: Times, acted: boolean): string {
+function titleOf(
+  turn: Turn,
+  view: ConversationView,
+  times: Times,
+  acted: boolean,
+  nameOf: (conversationId: string) => string | null,
+): string {
   if (turn.requests.length > 0) return 'Waits for you'
   if (turn.running) return nowWords(view)
-  if (hasStoppedReply(turn)) return 'Stopped'
+  const stopper = stopperOf(turn)
+  if (stopper !== undefined) return stoppedWords(stopper, nameOf)
   const others = turn.newest && turn.answer.length === 0 ? awaitingWords(view.awaited) : null
   if (others !== null) return others
   const ms = times.turns.get(turn.key)

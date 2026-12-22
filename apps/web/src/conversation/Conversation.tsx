@@ -649,7 +649,7 @@ export function EntryView(props: {
         </Message>
       )
     case 'interrupted':
-      return <Empty>Stopped by you.</Empty>
+      return <Empty>{stoppedWords(entry.stopped, props.senderName ?? (() => null))}.</Empty>
     // These are steps of the work, which the turn draws.
     case 'tool':
     case 'reasoning':

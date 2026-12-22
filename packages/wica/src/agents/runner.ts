@@ -231,10 +231,14 @@ function callClock(model: string | null, now: () => Date): CallClock {
   }
 }
 
-/** The items, with who stopped the reply on the one that ends a reply that was stopped. */
+/**
+ * The items, with who stopped the reply on the one that ends a reply that was stopped, and on the
+ * `interrupted` item that ends a conversation stopped while a step ran.
+ */
 const stampStopper = (items: readonly Item[], by: Stopper | undefined): Item[] =>
   items.map((item) =>
-    by !== undefined && 'stopped' in item && item.stopped === true
+    by !== undefined &&
+    (item.kind === 'interrupted' || ('stopped' in item && item.stopped === true))
       ? ({ ...item, meta: { ...item.meta, [STOPPED_BY_META]: by } } as Item)
       : item,
   )

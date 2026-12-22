@@ -190,6 +190,63 @@ describe('a stopped reply', () => {
     }
   }
 
+  // The stop that lands while a step runs ends the conversation on an item of its own.
+  for (const [who, origin] of Object.entries(origins)) {
+    test(`says who stopped it when the stop lands while a tool runs, ${who}`, async () => {
+      let started!: () => void
+      const running = new Promise<void>((resolve) => (started = resolve))
+      const requests: ModelRequest[] = []
+      const model: ModelPort & { requests: ModelRequest[] } = {
+        requests,
+        contextSize: 100_000,
+        reasoningLevels: ['off', 'low', 'medium', 'high'],
+        stream: (request) =>
+          Stream.suspend(() => {
+            requests.push(request)
+            return Stream.fromIterable<ModelEvent>([
+              {
+                type: 'part',
+                part: { type: 'tool_call', callId: 'c1', tool: 'lookup', input: {} },
+              },
+              { type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
+            ])
+          }),
+      }
+      const fx = await agentsFixture({
+        script: () => reply('unused'),
+        model,
+        stopWatchMs: 10,
+        toolSources: () => [
+          toolsFromPromise({
+            list: () => [
+              {
+                name: 'lookup',
+                description: 'lookup',
+                inputSchema: { type: 'object' },
+                modes: ['awaited'],
+              },
+            ],
+            run: () => {
+              started()
+              return new Promise(() => {})
+            },
+          }),
+        ],
+      })
+      value(await fx.agents.setPermissionRules('ada', [{ tool: 'lookup', answer: 'allow' }]))
+      const agent = value(await fx.agents.create('ada', { name: 'Tides' }))
+      value(await fx.agents.send('ada', agent.id, say('What drives the tides?')))
+      await running
+      const by = await origin(fx, agent.id)
+      await fx.settle()
+      const items = await fx.items(agent.id)
+      const ended = items.filter((i) => i.kind === 'interrupted')
+      expect(ended).toHaveLength(1)
+      expect(ended[0]?.meta?.[STOPPED_BY_META]).toEqual(by)
+      await fx.close()
+    }, 8000)
+  }
+
   test('changes nothing in a reply that is not stopped', async () => {
     const { model } = silentModel([], (n) => wholeReply(`whole ${n}`))
     // Its first response is whole too: only the model's first answer differs.

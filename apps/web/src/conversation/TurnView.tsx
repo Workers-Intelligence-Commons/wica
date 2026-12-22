@@ -103,7 +103,7 @@ export function TurnView(props: {
       }
     />
   ))
-  const line = workLine(turn, view, props.times)
+  const line = workLine(turn, view, props.times, props.senderName)
   const open =
     turn.steps.some((step) => sought(hiddenWords(step))) ||
     folds.isOpen(turn.key, opensByItself(turn, view))
@@ -299,7 +299,7 @@ function StepRow(props: {
     case 'interrupted':
       return (
         <StepText>
-          <Empty>Stopped by you.</Empty>
+          <Empty>{stoppedWords(step.stopped, props.senderName)}.</Empty>
         </StepText>
       )
     case 'compacted':

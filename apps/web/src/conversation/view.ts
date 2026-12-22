@@ -132,7 +132,8 @@ export type Entry =
       readonly text: string
     }
   | { readonly type: 'failure'; readonly key: string; readonly text: string }
-  | { readonly type: 'interrupted'; readonly key: string }
+  /** The conversation was stopped while a step ran; `stopped` says who stopped it. */
+  | { readonly type: 'interrupted'; readonly key: string; readonly stopped: Stopper }
   | { readonly type: 'compacted'; readonly key: string }
 
 /** One request of an MCP server to the person: a form to fill, or a page to open. */
@@ -500,7 +501,11 @@ function entryOf(
     case 'model_failed':
       return { type: 'failure', key, text: item.error }
     case 'interrupted':
-      return { type: 'interrupted', key }
+      return {
+        type: 'interrupted',
+        key,
+        stopped: (item.meta?.[STOPPED_BY_META] as Stopper | undefined) ?? { kind: 'person' },
+      }
     case 'compacted':
       return { type: 'compacted', key }
     default:

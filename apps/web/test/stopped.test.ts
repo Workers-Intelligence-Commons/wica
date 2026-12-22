@@ -19,7 +19,7 @@ const name = (id: string) => (id === 'boss' ? 'Boss' : null)
 const read = (items: readonly Item[]) => {
   const view = conversationView(items, none)
   const turns = turnsOf(view)
-  return { view, turns, line: workLine(turns[0]!, view, timesOf(items, turns)) }
+  return { view, turns, line: workLine(turns[0]!, view, timesOf(items, turns), name) }
 }
 
 describe('a stopped reply', () => {
@@ -59,9 +59,38 @@ describe('a stopped reply', () => {
       text: 'They want it by date.',
       stopped: { kind: 'agent', agentId: 'boss' },
     })
-    // Said as a stop, never as a failure.
-    expect(line.title).toBe('Stopped')
+    // Said as a stop, by whom, never as a failure.
+    expect(line.title).toBe('Stopped by Boss')
     expect(line.alert).toBeUndefined()
+  })
+
+  test('says who stopped it when the stop landed while a step ran', () => {
+    const call = item({ kind: 'tool_call', callId: 'c1', tool: 'lookup', input: {} })
+    const ended = (stoppedBy?: object) =>
+      read([
+        message('Look it up'),
+        call,
+        item({ kind: 'permission', callId: 'c1', answer: 'allow' }),
+        item({
+          kind: 'tool_result',
+          callId: 'c1',
+          isError: true,
+          output: [{ type: 'text', text: 'Interrupted.' }],
+        }),
+        item({
+          kind: 'interrupted',
+          ...(stoppedBy === undefined ? {} : { meta: { [STOPPED_BY_META]: stoppedBy } }),
+        }),
+      ])
+    const byBoss = ended({ kind: 'agent', agentId: 'boss' })
+    expect(byBoss.view.entries.at(-1)).toMatchObject({
+      type: 'interrupted',
+      stopped: { kind: 'agent', agentId: 'boss' },
+    })
+    expect(byBoss.line.title).toBe('Stopped by Boss')
+    expect(ended({ kind: 'person' }).line.title).toBe('Stopped by you')
+    // An older journal says nothing of who: it was the person.
+    expect(ended().line.title).toBe('Stopped by you')
   })
 
   test('is the person who stopped it when the journal does not say', () => {
