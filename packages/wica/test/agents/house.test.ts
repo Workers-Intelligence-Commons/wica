@@ -123,6 +123,8 @@ test('the house crab greets the person, waits for a model of their own, then tha
     'I bake bread every morning.',
   ])
     expect(sent).toContain(JSON.stringify(said).slice(1, -1))
+  // It has Wica's tools, through which it makes the Wicamarades it proposes.
+  for (const tool of ['find_wica_tools', 'use_wica_tool']) expect(sent).toContain(`"${tool}"`)
   expect(textsOf(await t.items(id)).at(-1)).toBe('From the provider.')
 
   // Another person's house crab is theirs alone.
