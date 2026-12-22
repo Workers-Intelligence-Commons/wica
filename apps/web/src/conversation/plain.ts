@@ -27,6 +27,7 @@ type Read = { readonly value: unknown; readonly end: number; readonly cut: boole
 const STRING = /"(?:[^"\\\n]|\\[^\n])*"?/uy
 const BARE = /-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/uy
 const SPACE = /\s*/uy
+const WORD = /[a-z-]+/uy
 
 const at = (pattern: RegExp, text: string, from: number): string | null => {
   pattern.lastIndex = from
@@ -79,8 +80,10 @@ function readJson(text: string, from: number, depth = 0): Read | null {
   while (i < text.length) {
     let name = ''
     if (named) {
+      // A name is a string: anything else ends the reading before it goes deeper.
+      if (text[i] !== '"') return null
       const key = readJson(text, i, depth + 1)
-      if (key === null || typeof key.value !== 'string' || text[i] !== '"') return null
+      if (key === null || typeof key.value !== 'string') return null
       i = skip(key.end)
       if (key.cut || i >= text.length) return done(text.length, true)
       if (text[i] !== ':') return null
@@ -91,7 +94,7 @@ function readJson(text: string, from: number, depth = 0): Read | null {
     const read = readJson(text, i, depth + 1)
     if (read === null)
       // A word such as `true`, cut.
-      return /^[a-z-]+$/u.test(text.slice(i)) ? done(text.length, true) : null
+      return i + (at(WORD, text, i)?.length ?? 0) === text.length ? done(text.length, true) : null
     if (named) fields.push([name, read.value])
     else things.push(read.value)
     i = skip(read.end)

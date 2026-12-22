@@ -94,8 +94,11 @@ describe('what a call sent', () => {
 })
 
 test('a long answer takes no time worth noticing', () => {
-  const from = performance.now()
+  // The work the reading does, as the processor time of this process: the clock would also count
+  // the time a busy computer gives to other programs.
+  const from = process.cpuUsage()
   for (const piece of ['{', '[', '[{"a":', '{"a":1}\n', '[1] ', '"', '{"a" '])
     plainReceived(piece.repeat(50_000 / piece.length))
-  expect(performance.now() - from).toBeLessThan(2000)
+  const used = process.cpuUsage(from)
+  expect((used.user + used.system) / 1000).toBeLessThan(2000)
 })
