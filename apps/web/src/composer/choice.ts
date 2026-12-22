@@ -3,6 +3,7 @@
 
 import { groupOptions } from '@workers-intelligence-commons/components'
 import type {
+  ModelProviderView,
   ModelsView,
   ModelView,
   ReasoningLevel,
@@ -113,3 +114,47 @@ export const keptLevel = (
   level: ReasoningLevel | null,
   levels: readonly ReasoningLevel[],
 ): ReasoningLevel | null => (level !== null && levels.includes(level) ? level : null)
+
+/**
+ * A model's short name, without the maker its provider puts before a colon, as OpenRouter names
+ * "Qwen: Qwen4 35B", and starting with a capital.
+ */
+export const shortName = (name: string): string => {
+  const short = name.includes(': ') ? name.slice(name.lastIndexOf(': ') + 2) : name
+  return short.charAt(0).toLocaleUpperCase() + short.slice(1)
+}
+
+/** What the composer's model button shows, and its name for a screen reader. */
+export type ButtonWords = {
+  /** The provider whose credit the call uses; `null` while the models load. */
+  readonly provider: ModelProviderView | null
+  /** The model's short name, then the thinking level in words when the model reasons. */
+  readonly text: string
+  readonly label: string
+}
+
+/**
+ * The model the next message goes with, and its thinking level (the wica-interface skill, "Shown
+ * or hidden"). A choice that names no model is the one the levels above choose (ADR 0065), at
+ * their level.
+ */
+export function buttonWords(models: ModelsView | null, choice: Choice): ButtonWords {
+  if (models === null)
+    return { provider: null, text: 'Loading the models', label: 'Loading the models' }
+  const id = choice.model ?? models.default
+  const found = modelOf(models, id)
+  const providerId = id.split('/')[0] ?? id
+  const provider = found?.provider ?? { id: providerId, name: providerId, logo: null }
+  const name = shortName(found?.name ?? id)
+  const levels = found?.reasoningLevels ?? []
+  const level = choice.reasoning ?? (choice.model === null ? models.defaultReasoning : null)
+  const text =
+    levels.length === 0 ? name : `${name} · ${level === null ? 'Default' : LEVEL_CHIPS[level]}`
+  return { provider, text, label: `${text}, through ${provider.name}. Change the model.` }
+}
+
+/** What the person chose for the next message: `null` leaves it to the conversation. */
+export type Choice = {
+  readonly model: string | null
+  readonly reasoning: ReasoningLevel | null
+}

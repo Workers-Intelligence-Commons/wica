@@ -14,7 +14,7 @@ const { PresenceDot } = await import('../src/rooms/Avatar.tsx')
 const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
-const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
+const { buttonWords } = await import('../src/composer/choice.ts')
 const { waitingOf, withHeld, roomOf, doorsOf, alsoWaiting, doorWords, offersTools } =
   await import('../src/rooms/Hall.tsx')
 const { EntryView } = await import('../src/conversation/Conversation.tsx')
@@ -166,7 +166,7 @@ describe('a toast', () => {
   })
 })
 
-describe('the model icon of the composer', () => {
+describe('the model button of the composer', () => {
   const models: ModelsView = {
     default: 'test/replies',
     defaultReasoning: null,
@@ -191,15 +191,53 @@ describe('the model icon of the composer', () => {
     ],
   }
 
-  test('names the model and the reasoning level the next message goes with', () => {
-    expect(choiceWords(null, { model: null, reasoning: null })).toBe('Loading the models')
-    expect(choiceWords(models, { model: null, reasoning: null })).toBe(
-      'Model: Replies, default reasoning',
+  test('names the provider, the model and the thinking level the next message goes with, without hovering', () => {
+    expect(buttonWords(null, { model: null, reasoning: null })).toEqual({
+      provider: null,
+      text: 'Loading the models',
+      label: 'Loading the models',
+    })
+    const testProvider = { id: 'test', name: 'Test', logo: null }
+    expect(buttonWords(models, { model: null, reasoning: null })).toEqual({
+      provider: testProvider,
+      text: 'Replies · Default',
+      label: 'Replies · Default, through Test. Change the model.',
+    })
+    expect(buttonWords(models, { model: 'test/replies', reasoning: 'high' }).text).toBe(
+      'Replies · High',
     )
-    expect(choiceWords(models, { model: 'test/replies', reasoning: 'high' })).toBe(
-      'Model: Replies, high reasoning',
+    // A model that does not reason has no level to say.
+    expect(buttonWords(models, { model: 'test/plain', reasoning: null }).text).toBe('Plain')
+    // The level the levels above choose goes with the model they choose (ADR 0065).
+    const leveled = { ...models, defaultReasoning: 'low' as const }
+    expect(buttonWords(leveled, { model: null, reasoning: null }).text).toBe('Replies · Low')
+    expect(buttonWords(leveled, { model: 'test/replies', reasoning: null }).text).toBe(
+      'Replies · Default',
     )
-    expect(choiceWords(models, { model: 'test/plain', reasoning: null })).toBe('Model: Plain')
+  })
+
+  test("shows a model's short name, and the logo of the provider whose credit it uses", () => {
+    const openRouter = { id: 'openrouter', name: 'OpenRouter', logo: 'openrouter' }
+    const qwen: ModelsView = {
+      ...models,
+      models: [
+        {
+          id: 'openrouter/qwen/qwen4-35b-a3b',
+          name: 'Qwen: Qwen4 35B',
+          provider: openRouter,
+          reasoningLevels: ['low', 'medium', 'high'],
+          contextSize: 1000,
+          access: 'person',
+        },
+      ],
+    }
+    expect(
+      buttonWords(qwen, { model: 'openrouter/qwen/qwen4-35b-a3b', reasoning: 'medium' }),
+    ).toEqual({
+      provider: openRouter,
+      text: 'Qwen4 35B · Medium',
+      label: 'Qwen4 35B · Medium, through OpenRouter. Change the model.',
+    })
   })
 })
 

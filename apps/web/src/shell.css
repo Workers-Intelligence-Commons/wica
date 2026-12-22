@@ -135,6 +135,31 @@
   line-height: 22px;
   color: var(--ink);
 }
+/* The composer's model button: the logo of the provider whose credit the call uses, the model's
+   short name and the thinking level, in sight without hovering. Its words wrap rather than being
+   cut, so that on a phone the button keeps them all and takes the row under the message field. */
+#root .wica-model-button {
+  flex-direction: row;
+  height: auto;
+  min-height: 44px;
+  min-width: 0;
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-1);
+  text-align: left;
+}
+#root .wica-model-button-words {
+  min-width: 0;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wic-composer-actions > .wic-pop-anchor:first-child {
+  min-width: 0;
+  max-width: 100%;
+}
 /* The model menu is wider than a menu of words, since the providers stand beside their models. */
 #root .wic-pop:has(.wica-model-choice) {
   width: min(540px, calc(100vw - 24px));
