@@ -130,6 +130,8 @@ export type AgentsDeps = {
   readonly waitMs?: number
   readonly maxDepth?: number
   readonly maxSteps?: number
+  /** How often, in milliseconds, a running turn looks for a stop another process stored. */
+  readonly stopWatchMs?: number
 }
 
 /** SHA-256 of `text`, base64url. */
@@ -286,7 +288,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
         if (!queued.ok) throw new LineageFailed({ message: "Wica's storage failed" })
         if (late.runner) background(late.runner.drain(agentId))
       },
-      interrupt: async (agentId) => late.runner?.stop(agentId),
+      // Only an agent's parent interrupts it through its lineage.
+      interrupt: async (agentId) => {
+        const found = await store.conversation(agentId)
+        const parent = found.ok ? found.value?.parentId : null
+        await late.runner?.stop(
+          agentId,
+          parent ? { kind: 'agent', agentId: parent } : { kind: 'person' },
+        )
+      },
       budget: deps.lineageBudget ?? 100,
       instructions: (parent) => parent.instructions,
     }),
@@ -320,6 +330,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     holder: deps.holder,
     ...(deps.live ? { live: deps.live } : {}),
     ...(deps.maxSteps === undefined ? {} : { maxSteps: deps.maxSteps }),
+    ...(deps.stopWatchMs === undefined ? {} : { stopWatchMs: deps.stopWatchMs }),
   })
   late.runner = runner
 
@@ -706,7 +717,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /** Stops the work of the conversations, as they go in the trash. */
   function stopTree(tree: readonly Conversation[]) {
-    for (const conversation of tree) background(runner.stop(conversation.id))
+    for (const conversation of tree) background(runner.stop(conversation.id, { kind: 'person' }))
   }
 
   /** Puts the conversation and the sub-agents under it in the trash, and stops their work. */
@@ -850,7 +861,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!agent.ok) return agent
       const changed = await store.updateConversation(agentId, { stopped })
       if (changed.ok) {
-        if (stopped) background(runner.stop(agentId))
+        if (stopped) background(runner.stop(agentId, { kind: 'person' }))
         else background(runner.drain(agentId))
       }
       return changed
@@ -1063,7 +1074,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       )
       if (!queued.ok) return queued
       // The work under way stops first; then the queue runs the rewrite and the message.
-      background(runner.stop(conversationId))
+      background(runner.stop(conversationId, { kind: 'person' }))
       return ok(source.value)
     },
 
@@ -1140,7 +1151,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async interrupt(personId, agentId) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
-      background(runner.stop(agentId))
+      background(runner.stop(agentId, { kind: 'person' }))
       return ok(undefined)
     },
     async resume(personId, agentId) {

@@ -275,7 +275,7 @@ describe('the person decides in the editor', () => {
 })
 
 describe('cancelling in the editor', () => {
-  test('interrupts the agent on Wica', async () => {
+  test('stops the agent on Wica and keeps what it had written', async () => {
     const { promise: writing, resolve: started } = Promise.withResolvers<void>()
     // A model that writes until it is stopped.
     const endless = modelFromPromise({
@@ -300,11 +300,12 @@ describe('cancelling in the editor', () => {
     const { sessionId, stopReason } = await result
     expect(stopReason).toBe('cancelled')
     let items = await s.items(sessionId)
-    for (let i = 0; i < 100 && items.at(-1)?.kind !== 'interrupted'; i++) {
+    for (let i = 0; i < 100 && !items.some((item) => 'stopped' in item); i++) {
       await Bun.sleep(10)
       items = await s.items(sessionId)
     }
-    expect(items.at(-1)?.kind).toBe('interrupted')
+    // What the model had written stays, marked as stopped (ADR 0060).
+    expect(items.at(-1)).toMatchObject({ kind: 'text', text: 'Thinking', stopped: true })
   })
 })
 

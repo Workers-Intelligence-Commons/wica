@@ -25,8 +25,16 @@ import { plainReceived, plainSent } from './plain.ts'
 import { Parts } from './Parts.tsx'
 import { Said } from './Said.tsx'
 import { useSought } from './sought.ts'
-import { beginning, durationWords, stepIcon, stepNote, stepTitle } from './step-words.ts'
 import {
+  beginning,
+  durationWords,
+  stepIcon,
+  stepNote,
+  stepTitle,
+  stoppedWords,
+} from './step-words.ts'
+import {
+  hasStoppedReply,
   hasWork,
   hiddenWords,
   opensByItself,
@@ -63,6 +71,8 @@ export function TurnView(props: {
   readonly awaiting: ReactNode
   /** The conversations a task may have been given to. */
   readonly isRoom: (conversationId: string) => boolean
+  /** The name of another Wicamarade, by its conversation; `null` when gone. */
+  readonly senderName: (conversationId: string) => string | null
 }) {
   const { turn, view } = props
   const sought = useSought()
@@ -80,6 +90,7 @@ export function TurnView(props: {
       onToggle={(key, open, line) => folds.toggle(key, open, line, turn.key)}
       replier={props.replier}
       provider={props.provider}
+      senderName={props.senderName}
       entering={props.entering(step)}
       draw={props.draw}
       room={
@@ -132,7 +143,10 @@ export function TurnView(props: {
       {turn.answer.map((entry, i) => props.draw(entry, i < turn.answer.length - 1))}
       {inWork ? null : now}
       {turn.requests.map((entry) => props.draw(entry, false))}
-      {turn.ends.map((entry) => props.draw(entry, false))}
+      {/* A reply that was stopped says so itself. */}
+      {turn.ends
+        .filter((entry) => entry.type !== 'interrupted' || !hasStoppedReply(turn))
+        .map((entry) => props.draw(entry, false))}
       {props.awaiting}
     </Turn>
   )
@@ -146,6 +160,7 @@ function StepRow(props: {
   readonly onToggle: (key: string, open: boolean, line: HTMLElement) => void
   readonly replier: string
   readonly provider: string | undefined
+  readonly senderName: (conversationId: string) => string | null
   readonly entering: boolean
   readonly draw: (entry: Entry, midway: boolean) => ReactNode
   /** The room of the Wicamarade the step gave a task to. */
@@ -168,7 +183,13 @@ function StepRow(props: {
           {...fold}
           icon={<Icon name="brain" size={20} />}
           title="Thought"
-          note={open ? time : beginning(step.text)}
+          note={
+            step.stopped
+              ? stoppedWords(step.stopped, props.senderName)
+              : open
+                ? time
+                : beginning(step.text)
+          }
         >
           <Thought writing={step.streaming}>
             <Markdown text={step.text} streaming={step.streaming} />

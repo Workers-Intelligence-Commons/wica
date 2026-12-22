@@ -131,6 +131,16 @@ describe('the whole conversation', () => {
     expect(text).not.toContain('SEALED')
   })
 
+  test('says that a reply was stopped, whatever its last item is', () => {
+    const text = write([
+      { id: 't', at, kind: 'text', text: 'Once upon', stopped: true },
+      { id: 'u', at, kind: 'reasoning', text: 'Hmm', stopped: true },
+    ])
+    expect(text).toContain('Basil, stopped')
+    expect(text).toContain('Basil, reasoning, stopped')
+    expect(write([{ id: 't', at, kind: 'text', text: 'Whole.' }])).not.toContain('stopped')
+  })
+
   test('keeps the order things happened in, with each result where it came', () => {
     const headings = write([call('a', 'first'), call('b', 'second'), result('b'), result('a')])
       .split('\n')

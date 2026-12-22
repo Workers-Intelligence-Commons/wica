@@ -5,6 +5,7 @@
 
 import type { IconName } from '@workers-intelligence-commons/icons'
 import type { Part } from '@workers-intelligence-commons/wica-client'
+import type { Stopper } from '@workers-intelligence-commons/wica-client/api'
 import {
   ownTool,
   readsOnly,
@@ -273,3 +274,9 @@ export function durationWords(ms: number): string {
 
 /** The beginning of a thought, on the line of a closed step. */
 export const beginning = (text: string) => oneLine(text.replaceAll(/[*_`#>]+/gu, ''), NOTE_MAX)
+
+/** Who stopped a reply, in words; `nameOf` gives the name of the Wicamarade that did, or `null`. */
+export const stoppedWords = (by: Stopper, nameOf: (conversationId: string) => string | null) =>
+  by.kind === 'person'
+    ? 'Stopped by you'
+    : `Stopped by ${nameOf(by.agentId) ?? 'another Wicamarade'}`

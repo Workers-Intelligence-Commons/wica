@@ -37,6 +37,7 @@ import m0031 from '@workers-intelligence-commons/wica/migrations/sqlite/0031_ser
 import m0032 from '@workers-intelligence-commons/wica/migrations/sqlite/0032_permissions_that_end.sql'
 import m0033 from '@workers-intelligence-commons/wica/migrations/sqlite/0033_temporary_roles_that_overlap.sql'
 import m0034 from '@workers-intelligence-commons/wica/migrations/sqlite/0034_programs_keep_what_they_did.sql'
+import m0035 from '@workers-intelligence-commons/wica/migrations/sqlite/0035_stop_says_who.sql'
 
 export const migrations = {
   journal,
@@ -76,5 +77,6 @@ export const migrations = {
     m0032,
     m0033,
     m0034,
+    m0035,
   },
 }

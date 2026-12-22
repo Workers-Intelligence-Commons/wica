@@ -38,6 +38,10 @@ export type Clock = { now: Date; advance: (ms: number) => void }
  */
 export async function agentsFixture(options: {
   readonly script: Script
+  /** Answers in place of the script, for a model that waits between the pieces of its response. */
+  readonly model?: ReturnType<typeof scriptedModel>
+  /** How often, in milliseconds, a turn looks for a stop that another process stored. */
+  readonly stopWatchMs?: number
   readonly toolSources?: () => readonly ToolsPort[]
   readonly wakeLimit?: number
   /** The organizations each person is a member of. */
@@ -59,7 +63,7 @@ export async function agentsFixture(options: {
   const store = sqliteAgentStore(db, sqliteSyncLog)
   const used = options.store ? options.store(store) : store
   const journal = sqliteJournal(db, sqliteSyncLog)
-  const model = scriptedModel(options.script)
+  const model = options.model ?? scriptedModel(options.script)
   const channel = recordingChannel()
   const clock: Clock = {
     now: new Date('2026-12-05T10:00:00.000Z'),
@@ -70,63 +74,69 @@ export async function agentsFixture(options: {
   const pending = new Set<Promise<unknown>>()
   let wakes = 0
   let ids = 0
-  const agents = createAgents({
-    store: used,
-    journal: options.journal ? options.journal(journal) : journal,
-    model: () => ({
-      ...model,
-      stream: (request) =>
-        Stream.tap(model.stream(request), () =>
-          Effect.sync(() => clock.advance(options.modelMs ?? 0)),
-        ),
-    }),
-    toolSources: options.toolSources ?? (() => []),
-    channels: [channel],
-    quotas: {
-      takeWake: async (path) => {
-        wakes++
-        return options.wakeLimit !== undefined && wakes > options.wakeLimit
-          ? fail({ _tag: 'WakeLimitReached', path, limit: options.wakeLimit })
-          : ok(wakes)
-      },
-      setCap: async () => ok(undefined),
-      ownLimits: async () => ok({ cap: null, dailyWakes: null }),
-      setWakeLimit: async () => ok(undefined),
-    },
-    authorization:
-      options.authorization ??
-      fixedRolesAuthorization({
-        deactivated: async () => ok(false),
-        orgs: {
-          viewer: async (personId) =>
-            ok({
-              personId,
-              instanceAdmin: false,
-              organizations: new Map(
-                (options.memberships?.[personId] ?? []).map((id) => [id, 'member' as const]),
-              ),
-            }),
-        },
+  /** The agents as one process runs them over the shared storage, named `holder`. */
+  const processOf = (holder: string) =>
+    createAgents({
+      store: used,
+      journal: options.journal ? options.journal(journal) : journal,
+      model: () => ({
+        ...model,
+        stream: (request) =>
+          Stream.tap(model.stream(request), () =>
+            Effect.sync(() => clock.advance(options.modelMs ?? 0)),
+          ),
       }),
-    streamOf: (id) => `conversation:${id}`,
-    log: sqliteSyncLog(db),
-    ...(options.live === undefined ? {} : { live: options.live }),
-    now: () => clock.now,
-    newId: () => `id${++ids}`,
-    newToken: () => `token${++ids}`,
-    holder: 'test',
-    ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
-    background: (work) => {
-      const tracked = work.finally(() => pending.delete(tracked))
-      pending.add(tracked)
-    },
-  })
+      toolSources: options.toolSources ?? (() => []),
+      channels: [channel],
+      quotas: {
+        takeWake: async (path) => {
+          wakes++
+          return options.wakeLimit !== undefined && wakes > options.wakeLimit
+            ? fail({ _tag: 'WakeLimitReached', path, limit: options.wakeLimit })
+            : ok(wakes)
+        },
+        setCap: async () => ok(undefined),
+        ownLimits: async () => ok({ cap: null, dailyWakes: null }),
+        setWakeLimit: async () => ok(undefined),
+      },
+      authorization:
+        options.authorization ??
+        fixedRolesAuthorization({
+          deactivated: async () => ok(false),
+          orgs: {
+            viewer: async (personId) =>
+              ok({
+                personId,
+                instanceAdmin: false,
+                organizations: new Map(
+                  (options.memberships?.[personId] ?? []).map((id) => [id, 'member' as const]),
+                ),
+              }),
+          },
+        }),
+      streamOf: (id) => `conversation:${id}`,
+      log: sqliteSyncLog(db),
+      ...(options.live === undefined ? {} : { live: options.live }),
+      now: () => clock.now,
+      newId: () => `id${++ids}`,
+      newToken: () => `token${++ids}`,
+      holder,
+      ...(options.stopWatchMs === undefined ? {} : { stopWatchMs: options.stopWatchMs }),
+      ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
+      background: (work) => {
+        const tracked = work.finally(() => pending.delete(tracked))
+        pending.add(tracked)
+      },
+    })
+  const agents = processOf('test')
   await store.setNotificationSettings('ada', {
     targets: [{ channel: 'email', address: 'ada@example.org', minimum: 'low' }],
     quietHours: null,
   })
   return {
     agents,
+    /** Another process over the same storage, which holds no claim and runs nothing here. */
+    another: () => processOf('other'),
     store,
     journal,
     model,
