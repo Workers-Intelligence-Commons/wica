@@ -749,6 +749,15 @@ export type ContributionView = {
  * The person's account as they see it: who they are, whether they administer the instance, and
  * their role in each organization they belong to (ADR 0020).
  */
+/**
+ * The conversation in which Wica's house crab sets Wica up with the person, and whether a model of
+ * the person's own talks there yet; until one does, the crab says only what Wica wrote for it.
+ */
+export type SetupConversationView = {
+  readonly conversation: ConversationView
+  readonly talks: boolean
+}
+
 export type AccountView = {
   readonly id: string
   readonly name: string
@@ -1594,6 +1603,11 @@ export type IndexConversation = Arranged & {
    * entries written before Wica had a trash.
    */
   readonly deletedAt?: string | null
+  /**
+   * Set on the conversation in which Wica's house crab sets Wica up with the person, which setup
+   * shows and no list of conversations does.
+   */
+  readonly house?: true
 }
 
 /**
@@ -1878,6 +1892,8 @@ export const apiPaths = {
   myContributions: () => `${API_PREFIX}/me/contributions`,
   /** Ends the setup of the person's first visit, finished or skipped. */
   setup: () => `${API_PREFIX}/me/setup`,
+  /** Opens the conversation in which the house crab sets Wica up with the person. */
+  setupConversation: () => `${API_PREFIX}/setup/conversation`,
   /** Takes over the conversations of the guest key sent with the person's credential. */
   guestConversations: () => `${API_PREFIX}/me/guest-conversations`,
   /** Everything the account holds, as one JSON file. */

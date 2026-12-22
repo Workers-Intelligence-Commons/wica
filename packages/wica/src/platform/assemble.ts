@@ -16,7 +16,7 @@ import type { Conversation, Agents, Embeddings, NotificationChannel } from '../a
 import { createModelAccess } from '../models/access.ts'
 import { type ModelWays, offeredProviders } from '../models/providers.ts'
 import { WICA_VERSION } from '../version.ts'
-import type { InstanceModel, ModelChoice } from '../models/port.ts'
+import { type InstanceModel, type ModelChoice, NOT_LENT } from '../models/port.ts'
 import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
 import type { Principal } from '../auth/port.ts'
@@ -411,8 +411,9 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     // Read before each turn, so that a change at any level holds from the next one (ADR 0065).
     chosenModel: async (agent) => {
       const chosen = await models.chosen(agent)
-      return chosen.ok
-        ? { model: chosen.value.model, reasoning: chosen.value.reasoning }
+      if (chosen.ok) return { model: chosen.value.model, reasoning: chosen.value.reasoning }
+      return chosen.failure._tag === 'NoModelOfTheirOwn'
+        ? { unavailable: NOT_LENT }
         : { unavailable: 'Wica could not tell which model to use. It tries again next time.' }
     },
     toolSources,

@@ -4,6 +4,7 @@
 import { type Collection, createCollection } from '@tanstack/db'
 import {
   type AccountView,
+  type SetupConversationView,
   type AdminAccountView,
   type SignUpView,
   type AgentGrantsBody,
@@ -851,6 +852,7 @@ export function createWicaClient(options: WicaClientOptions) {
      * the first end stays.
      */
     endSetup: () => call<AccountView>('POST', apiPaths.setup(), {}),
+    openSetup: () => call<SetupConversationView>('POST', apiPaths.setupConversation(), {}),
     /** Renames the person; only from a browser session. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),

@@ -47,7 +47,8 @@ export type AgentKind = 'agent' | 'channel' | 'seat'
 
 /**
  * Where a channel or a seat stands (ADR 0057). A conversation between two agents is a channel of
- * two, `between`, whose host is the agent that began it.
+ * two, `between`, whose host is the agent that began it. `house` is the conversation without agent
+ * in which Wica's house crab sets Wica up with its person, one per person (`house.ts`).
  */
 export type Place =
   | {
@@ -75,6 +76,14 @@ export type Place =
       /** The agent whose journal of the channel it is. */
       readonly agent: string
     }
+  | { readonly kind: 'house' }
+
+/** The house crab's conversation, and whether a model of the person's own talks there now. */
+export type HouseOpened = { readonly conversation: Conversation; readonly talks: boolean }
+
+/** Whether the conversation is the one in which the house crab sets Wica up with its person. */
+export const isHouse = (conversation: Pick<Conversation, 'place'>): boolean =>
+  conversation.place?.kind === 'house'
 
 /** A message of an agent in a channel, which waits for the person to let the agents go on. */
 export type HeldMessage = {
@@ -944,6 +953,11 @@ export interface Agents {
     organizationId?: string | null,
     maker?: Maker,
   ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Opens the conversation in which the house crab sets Wica up with the person, making it the
+   * first time (`house.ts`), and says whether a model of the person's own talks there now.
+   */
+  openHouse(personId: string): Promise<Result<HouseOpened, AgentFailure>>
   /**
    * Gives every conversation without agent of a guest to the person, once the guest signed in;
    * returns how many changed hands.

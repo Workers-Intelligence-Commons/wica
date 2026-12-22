@@ -25,6 +25,7 @@ import {
   GRANTED_KINDS,
   type Grants,
   grantsGive,
+  isGuest,
   overlaid,
   type TemporaryGrant,
   rightsOf,
@@ -749,6 +750,21 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
 
     // -----------------------------------------------------------------------------------------
     // Conversations
+    {
+      name: 'open_setup_conversation',
+      kind: 'change',
+      right: 'conversation.start',
+      description:
+        "Open the conversation in which Wica's house crab sets Wica up with the person, making it the first time, and say whether a model of the person's own talks there yet.",
+      input: NOTHING,
+      run: async ({ person }) =>
+        isGuest(person)
+          ? new Refusal('Forbidden')
+          : given(agents.openHouse(person), ({ conversation, talks }) => ({
+              conversation: conversationView(conversation),
+              talks,
+            })),
+    },
     {
       name: 'start_conversation',
       kind: 'change',

@@ -164,6 +164,7 @@ export type AgentConversation = {
   readonly place:
     | { readonly kind: 'seat'; readonly agent: string }
     | { readonly kind: 'channel' }
+    | { readonly kind: 'house' }
     | null
 }
 

@@ -34,6 +34,7 @@ import {
   spares,
   type UsedModel,
 } from './assemble.ts'
+import { HOUSE_TITLE, openHouse } from './house.ts'
 import { createNotifier } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
@@ -50,6 +51,7 @@ import {
   type AgentStore,
   type Embeddings,
   type HandedConversation,
+  isHouse,
   type NewAgent,
   type NotificationChannel,
   type Rewrite,
@@ -108,7 +110,7 @@ export type AgentsDeps = {
    * from what the conversation names; absent, the conversation's own.
    */
   readonly chosenModel?: (
-    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning'>,
+    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,
   ) => Promise<UsedModel>
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
   readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
@@ -222,6 +224,10 @@ function titleOf(parts: readonly Part[]): string {
 /** The identifier of the agent a conversation is given: one agent per conversation. */
 const givenId = async (personId: string, conversationId: string) =>
   `agent-${(await sha256(`${personId}\n${conversationId}\ngiven`)).slice(0, 32)}`
+
+/** The identifier of the house crab's conversation of the person, the same every time. */
+const houseId = async (personId: string) =>
+  `house-${(await sha256(`${personId}\nhouse`)).slice(0, 32)}`
 
 /** Whether `items` hold the message of the action `actionId`, as its wake-up marks it. */
 const sentBy = (items: readonly Item[], actionId: string) =>
@@ -1189,7 +1195,34 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const asked = { name: title, organizationId: organizationId ?? null }
       return store.createConversation(newConversation(personId, asked, null, limits, madeBy))
     },
-    searchConversations: (personId, query) => store.searchConversations(personId, query, 50),
+    async openHouse(personId) {
+      const id = await houseId(personId)
+      return openHouse(
+        {
+          store,
+          journal: deps.journal,
+          made: () => ({
+            ...newConversation(personId, { name: HOUSE_TITLE }, null, null),
+            id,
+            place: { kind: 'house' },
+          }),
+          open: (conversation, note) =>
+            writeContext(conversation, currentJournal(conversation), note, 'house', 'opening'),
+          // The models module refuses the instance's model here: whatever it chose is the person's.
+          talks: async (conversation) =>
+            deps.chosenModel === undefined ||
+            !('unavailable' in (await chosenFor(deps.chosenModel)(conversation))),
+          now: deps.now,
+          newId: deps.newId,
+        },
+        id,
+      )
+    },
+    // The house crab's conversation is setup's, which the person finds nowhere else.
+    async searchConversations(personId, query) {
+      const found = await store.searchConversations(personId, query, 50)
+      return found.ok ? ok(found.value.filter((c) => !isHouse(c))) : found
+    },
     async giveAgent(personId, conversationId, request, maker) {
       const source = await live(personId, conversationId)
       if (!source.ok) return source

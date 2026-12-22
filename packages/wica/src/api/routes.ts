@@ -67,6 +67,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.put('/agents/:agent/wake-limit', serve('set_agent_wake_limit'))
   app.post('/agents/:agent/put-away', serve('put_away_agent'))
 
+  app.post('/setup/conversation', serve('open_setup_conversation'))
   app.post('/conversations', serve('start_conversation', 201))
   app.get(
     '/conversations',

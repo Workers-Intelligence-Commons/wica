@@ -46,8 +46,10 @@ import {
   type Conversation,
   conversationResource,
   type Embeddings,
+  isHouse,
   selfOf,
 } from './port.ts'
+import { HOUSE_INSTRUCTIONS } from './house.ts'
 import { agentTools } from './tools.ts'
 
 /** The model a conversation uses and its thinking level, or why it could not be chosen. */
@@ -322,7 +324,13 @@ export function assemble(deps: AssembleDeps): {
       const tools = combineTools(...ownTools, ...deps.toolSources(agent))
       const checked = (port: ToolsPort) =>
         deps.services ? deps.services.checked(agent, journal, port) : port
-      const instructions = [deps.instructions, agent.instructions].filter(Boolean).join('\n\n')
+      const instructions = [
+        deps.instructions,
+        isHouse(agent) ? HOUSE_INSTRUCTIONS : '',
+        agent.instructions,
+      ]
+        .filter(Boolean)
+        .join('\n\n')
       const port = await model(agent)
       return createHarness({
         model: withSenderReasoning(hear === undefined ? port : heard(port, hear), () =>

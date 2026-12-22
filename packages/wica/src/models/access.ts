@@ -29,7 +29,7 @@ import type {
   ProviderAccessView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { Effect, Stream } from 'effect'
-import type { Conversation } from '../agents/port.ts'
+import { type Conversation, isHouse } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import {
   type Action,
@@ -67,6 +67,7 @@ import {
   type ModelServer,
   type StorageUnavailable,
   modelSecretName,
+  NOT_LENT,
   ownerKey,
   SUBSCRIPTION_WARNING,
   TERMS_NOTICE,
@@ -460,8 +461,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
 
   /**
    * The credential that pays the agent's next call to `providerId`: its payer's, otherwise the
-   * instance's. A payer whose access the agent may no longer use stops the call rather than fall
-   * back on the instance's.
+   * instance's, which the house crab's conversation never borrows. A payer whose access the agent
+   * may no longer use stops the call rather than fall back on the instance's.
    */
   async function fund(
     agent: Conversation,
@@ -469,7 +470,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   ): Promise<Result<Usage, ModelFailed>> {
     const { provider } = offered
     if (!secrets) return fail(new ModelFailed({ message: 'no secrets', retryable: false }))
-    for (const owner of [payerOf(agent), INSTANCE]) {
+    for (const owner of isHouse(agent) ? [payerOf(agent)] : [payerOf(agent), INSTANCE]) {
       const ref: SecretRef = { owner, name: modelSecretName(provider.id) }
       const refused = await mayUse(authorization, agent, [
         ['model.use', modelResource(owner, provider.id)],
@@ -583,7 +584,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         )
       const server = found.value
       const payer = ownerKey(payerOf(agent))
-      if (server === null || (server.ownerKey !== payer && server.ownerKey !== 'instance'))
+      const lent = server?.ownerKey === 'instance' && !isHouse(agent)
+      if (server === null || (server.ownerKey !== payer && !lent))
         return fail(
           new ModelFailed({
             message: `Wica knows no model named ${serverId}/${modelId}.`,
@@ -826,6 +828,30 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     )
   }
 
+  /**
+   * The model of a conversation that takes only what its payer pays for, the house crab's: the one
+   * it names, else the payer's level, when the payer's own access reaches it, else the first model
+   * that access reaches.
+   */
+  async function chooseOwn(
+    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,
+  ): Promise<Result<ChosenModel, ModelAccessFailure>> {
+    const payer = payerOf(agent)
+    const found = await usableModels(payer, asAgent(agent as Conversation))
+    if (!found.ok) return found
+    const own = found.value.filter((model) => model.access === payer.kind)
+    const named = agent.model === null ? null : { model: agent.model, reasoning: agent.reasoning }
+    const set = named === null ? await store.defaultModel(ownerKey(payer)) : ok(named)
+    if (!set.ok) return set
+    const choice = set.value
+    if (choice !== null && own.some((model) => model.id === choice.model))
+      return ok({ ...choice, level: named === null ? payer.kind : 'wicamarade' })
+    const first = own[0]
+    return first === undefined
+      ? fail({ _tag: 'NoModelOfTheirOwn' })
+      : ok({ model: first.id, reasoning: null, level: 'reachable' })
+  }
+
   return {
     async models({ principal, organizationId }) {
       const payer = payerFor(principal, organizationId)
@@ -842,6 +868,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     chosen(agent) {
+      if (isHouse(agent)) return chooseOwn(agent)
       const payer = isGuest(agent.owner) ? null : payerOf(agent)
       const own = agent.model === null ? null : { model: agent.model, reasoning: agent.reasoning }
       return choose(own, payer, () => usableModels(payer, asAgent(agent as Conversation)))
@@ -856,7 +883,10 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     async reaches(agent, model) {
       const payer = isGuest(agent.owner) ? null : payerOf(agent)
       const found = await modelList(payer, asAgent(agent as Conversation))
-      return found.ok ? ok(found.value.some((m) => m.id === model)) : found
+      if (!found.ok) return found
+      // The house crab's conversation takes no model its payer does not pay for.
+      const own = (m: ModelView) => !isHouse(agent) || m.access === payer?.kind
+      return ok(found.value.some((m) => m.id === model && own(m)))
     },
 
     async access(owner) {
@@ -1217,6 +1247,12 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           ['model.use', modelResource(INSTANCE, providerOf(name))],
         ])
       if (split === null) return refusingModel(`Wica knows no model named ${name}.`)
+      // Whoever sets Wica up with the house crab pays for the model it talks through.
+      if (
+        isHouse(agent) &&
+        (split.provider === INSTANCE_PROVIDER || split.provider === TEST_PROVIDER)
+      )
+        return refusingModel(NOT_LENT)
       if (split.provider === INSTANCE_PROVIDER && instance && split.model === instance.id)
         return gate(instance.port)
       if (split.provider === TEST_PROVIDER && isTestModel(split.model))

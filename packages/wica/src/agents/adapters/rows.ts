@@ -232,6 +232,7 @@ export function indexChanges(
           ...shared,
           title: conversation.title,
           deletedAt,
+          ...(place?.kind === 'house' ? { house: true } : {}),
         }
       : place?.kind === 'channel'
         ? {

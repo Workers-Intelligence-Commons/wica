@@ -341,6 +341,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at what a Wicamarade can be given',
     icon: 'plug',
   },
+  open_setup_conversation: {
+    done: 'Opened the setup with the house crab',
+    doing: 'Opening the setup with the house crab',
+    icon: 'chat-circle-dots',
+  },
   start_conversation: {
     done: 'Started a conversation',
     doing: 'Starting a conversation',

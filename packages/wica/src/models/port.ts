@@ -189,6 +189,15 @@ export type InvalidServer = { readonly _tag: 'InvalidServer'; readonly reason: s
  * server was not added; `reason` names the machine, in words for the person.
  */
 export type ServerKeyWithheld = { readonly _tag: 'SecretWithheld'; readonly reason: string }
+/**
+ * The conversation takes only a model its payer pays for, such as the house crab's, and no access
+ * of the payer reaches one.
+ */
+export type NoModelOfTheirOwn = { readonly _tag: 'NoModelOfTheirOwn' }
+
+/** Why the house crab's conversation has no model, as the person reads it. */
+export const NOT_LENT =
+  'Connect a provider of your own first: Wica lends no model to set things up.'
 
 /** A key carried a provider setting the provider does not take, or a value of the wrong form. */
 export type RefusedSetting = {
@@ -224,6 +233,7 @@ export type ModelAccessFailure =
   | UnknownServer
   | InvalidServer
   | ServerKeyWithheld
+  | NoModelOfTheirOwn
 
 /** Who asks for the models, and whose access an agent of theirs would spend. */
 export type ModelsAudience = {
@@ -246,10 +256,12 @@ export interface ModelAccess {
   /**
    * The model the conversation uses, with its thinking level (ADR 0065): the one it names, else
    * the nearest level's, else a model its payer's access reaches, else the Test provider's. Read
-   * again before each turn, so a change at any level holds from the next one.
+   * again before each turn, so a change at any level holds from the next one. The house crab's
+   * conversation takes only a model its payer's own access reaches, and fails with
+   * `NoModelOfTheirOwn` without one.
    */
   chosen(
-    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning'>,
+    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,
   ): Promise<Result<ChosenModel, ModelAccessFailure>>
   /** The model the instance uses by default, a setting of the server; `null` when it sets none. */
   instanceDefault(): ModelChoice | null
@@ -263,9 +275,12 @@ export interface ModelAccess {
     owner: Owner,
     choice: ModelChoice | null,
   ): Promise<Result<void, StorageUnavailable>>
-  /** Whether `model`, `<provider>/<model>`, is among those `models` gives the agent's payer. */
+  /**
+   * Whether `model`, `<provider>/<model>`, is among those `models` gives the agent's payer; in the
+   * house crab's conversation, among those the payer's own access reaches.
+   */
   reaches(
-    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId'>,
+    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'place'>,
     model: string,
   ): Promise<Result<boolean, ModelAccessFailure>>
   /** Every provider, with how `owner` reaches it. */

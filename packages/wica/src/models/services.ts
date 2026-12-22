@@ -27,7 +27,7 @@ import {
 import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
 import type { DefaultModelView } from '@workers-intelligence-commons/wica-client/api'
 import { reasoningOf } from './choice.ts'
-import type { ModelAccess, ModelAccessFailure, ModelChoice } from './port.ts'
+import { type ModelAccess, type ModelAccessFailure, type ModelChoice, NOT_LENT } from './port.ts'
 
 export type ModelServicesOptions = {
   readonly authorization: Authorization
@@ -83,6 +83,8 @@ const refusal = (failure: ModelAccessFailure) => {
       return new Refusal('SecretWithheld', failure.reason)
     case 'NoSecrets':
       return new Refusal('NotOffered', 'This server keeps no secrets.')
+    case 'NoModelOfTheirOwn':
+      return new Refusal('NotOffered', NOT_LENT)
     case 'StorageUnavailable':
     case 'SecretsUnavailable':
       return new Refusal('StorageUnavailable')
