@@ -30,12 +30,13 @@ const asAda: Principal = { kind: 'person', personId: 'ada', credential: 'local',
 const wicamarade = (
   own: ModelChoice | null = null,
   organizationId: string | null = null,
-): Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning'> => ({
+): Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'> => ({
   id: 'w1',
   owner: 'ada',
   organizationId,
   model: own?.model ?? null,
   reasoning: own?.reasoning ?? null,
+  place: null,
 })
 
 /**
