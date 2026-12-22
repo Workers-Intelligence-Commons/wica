@@ -19,7 +19,7 @@ export type ArrangedList = {
   readonly hiddenWaiting: number
 }
 
-/** The rooms as the sidebar lists them; `waits` says whether a Wicamarade waits for the person. */
+/** The rooms as the sidebar lists them; `waits` says whether a room waits for the person; a channel whose Wicamarades wait to go on does too. */
 export function arrangedList(
   rooms: readonly Listed[],
   waits: (id: string) => boolean,
@@ -34,7 +34,7 @@ export function arrangedList(
     if (!folder) continue
     named.set(folder, [...(named.get(folder) ?? []), room])
   }
-  const waiting = (room: Listed) => (room.kind === 'channel' ? room.row.held : waits(room.row.id))
+  const waiting = (room: Listed) => waits(room.row.id) || (room.kind === 'channel' && room.row.held)
   return {
     favorites,
     folders: [...named.entries()].toSorted(([a], [b]) => a.localeCompare(b)),

@@ -39,6 +39,14 @@ test('puts favorites first, then folders by name, then the others, and hidden ro
   expect(list.hiddenWaiting).toBe(2)
 })
 
+test('counts a hidden channel whose Wicamarade asks the person as waiting', () => {
+  const list = arrangedList(
+    [channel('h', { hidden: true }), channel('i', { hidden: true })],
+    (id) => id === 'h',
+  )
+  expect(list.hiddenWaiting).toBe(1)
+})
+
 test('counts the hidden rooms, and says how many wait only when some do', () => {
   expect(hiddenWords(3, 0)).toBe('3 hidden')
   expect(hiddenWords(3, 1)).toBe('3 hidden, 1 waits for you')

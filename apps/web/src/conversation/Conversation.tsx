@@ -64,7 +64,7 @@ import { callDetails, replyCalls } from './stats.ts'
 import { TurnView } from './TurnView.tsx'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
 import { stoppedWords } from './step-words.ts'
-import { conversationView, type Entry, heldBehindRequest, isRequest } from './view.ts'
+import { conversationView, type Entry, heldBehindRequest, isRequest, type Request } from './view.ts'
 import { type Pinnable, useFolds } from './folds.ts'
 import { beganAt, EarlierConversations } from './Earlier.tsx'
 import { Shore } from './Shore.tsx'
@@ -109,6 +109,12 @@ export function Conversation(props: {
   readonly stopped?: boolean
   readonly onRestart?: () => Promise<unknown>
   readonly placeholder?: string
+  /**
+   * What the Wicamarades of a channel ask the person in their own seats (ADR 0057), which the
+   * channel's conversation does not hold: each is shown under its Wicamarade's crab, as a room
+   * shows what its Wicamarade asks.
+   */
+  readonly asked?: readonly SeatAsk[]
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
@@ -132,11 +138,15 @@ export function Conversation(props: {
   /** The reply being asked again, by its item. */
   const [again, setAgain] = useState<string | null>(null)
   const paused = props.stopped === true
+  const asked = props.asked ?? []
+  const asking = asked.length > 0
   const view = useMemo(() => {
     const now = conversationView(conversation.items, conversation.live)
     // A Wicamarade stopped until it is started again does nothing, whatever its journal ends on.
-    return paused ? { ...now, working: false, doing: null, awaited: [] } : now
-  }, [conversation.items, conversation.live, paused])
+    const calm = paused ? { ...now, working: false, doing: null, awaited: [] } : now
+    // A channel whose Wicamarade asks the person is not thinking: it waits for them.
+    return asking ? { ...calm, working: false, doing: null, waiting: true } : calm
+  }, [conversation.items, conversation.live, paused, asking])
   // What the Wicamarade just did may have changed how Wica looks, such as the dark theme.
   const { working } = view
   useEffect(() => {
@@ -456,6 +466,17 @@ export function Conversation(props: {
             ) : null}
           </WebView>
         ))}
+        {asked.map(({ seat, agent, name, request }) => (
+          <WebView
+            key={`${seat}:${request.key}`}
+            dataSet={{ explain: 'request' }}
+            style={classes('wica-now')}
+          >
+            <TurnBox figure={<LiveCrab id={agent} size={78} />}>
+              <RequestSheet conversationId={seat} from={`${name} asks you`} request={request} />
+            </TurnBox>
+          </WebView>
+        ))}
       </MessageList>
       <RequestPointer box={box} waiting={view.waiting} replier={props.replier} />
       {props.crab !== null && (paused || asleep) ? (
@@ -563,6 +584,15 @@ function EditMessage(props: {
       />
     </WebView>
   )
+}
+
+/** A request that a Wicamarade makes in its seat of a channel, and the seat that holds it. */
+export type SeatAsk = {
+  readonly seat: string
+  /** The Wicamarade that asks. */
+  readonly agent: string
+  readonly name: string
+  readonly request: Request
 }
 
 export function EntryView(props: {

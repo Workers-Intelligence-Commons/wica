@@ -7,7 +7,7 @@
 
 import type { Item, Part, Trust } from '@workers-intelligence-commons/harness'
 import { SAID_IN_CHANNEL_META } from '@workers-intelligence-commons/wica-client/api'
-import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
+import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok, type Result } from '../result.ts'
 import {
   type AgentFailure,
@@ -23,8 +23,7 @@ import { WAKE_META } from './wakes.ts'
 /** How many replies agents give one another in a channel before the person must let them go on. */
 export const REPLY_LIMIT = 10
 
-/** The seat of `agentId` in the channel `channelId`: one per agent and channel. */
-export const seatId = (channelId: string, agentId: string) => `${channelId}:${agentId}`
+export { seatId }
 
 type ChannelPlace = Extract<Place, { kind: 'channel' }>
 

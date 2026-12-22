@@ -15,7 +15,7 @@ const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
-const { waitingOf, doorsOf, alsoWaiting, doorWords, offersTools } =
+const { waitingOf, withHeld, roomOf, doorsOf, alsoWaiting, doorWords, offersTools } =
   await import('../src/rooms/Hall.tsx')
 const { EntryView } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
@@ -242,6 +242,39 @@ describe('the hall', () => {
       ['request', 'papers'],
       ['result', 'garden'],
     ])
+  })
+
+  test('lists what a Wicamarade asks in a channel, with the channel it goes into', () => {
+    const channel = { id: 'kitchen', title: 'Kitchen', held: false } as never
+    const waiting = waitingOf(
+      [agent('garden'), agent('cook')],
+      new Map<string, import('../src/rooms/watch.tsx').RoomState>([
+        ['garden', state(0, 0)],
+        ['cook', state(0, 0)],
+        ['kitchen:cook', { ...state(1, 0), seat: { channel: 'kitchen', agent: 'cook' } }],
+      ]),
+      [channel],
+    )
+    expect(waiting.map((w) => [w.kind, w.agent.id])).toEqual([['request', 'cook']])
+    expect(roomOf(waiting[0]!)).toEqual({ page: 'conversation', conversationId: 'kitchen' })
+    expect(waiting[0]).toMatchObject({ seat: { conversationId: 'kitchen:cook' } })
+  })
+
+  test('lists a channel whose Wicamarades wait to go on, after the requests and before the replies', () => {
+    const held = { id: 'chat', title: 'Chat', held: true, members: ['garden'] } as never
+    const waiting = withHeld(
+      waitingOf(
+        [agent('garden'), agent('papers')],
+        new Map([
+          ['garden', state(0, 2)],
+          ['papers', state(1, 0)],
+        ]),
+      ),
+      [held, { id: 'calm', title: 'Calm', held: false } as never],
+    )
+    expect(waiting.map((w) => w.kind)).toEqual(['request', 'held', 'result'])
+    expect(roomOf(waiting[1]!)).toEqual({ page: 'conversation', conversationId: 'chat' })
+    expect(alsoWaiting(waiting).map((w) => w.kind)).toEqual(['request', 'held'])
   })
 
   test('puts first a Wicamarade stopped on a failure, which nothing moves until the person acts', () => {

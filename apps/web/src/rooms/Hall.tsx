@@ -9,6 +9,7 @@
 
 import type {
   AgentRow,
+  ChannelRow,
   ConnectorView,
   RequestView,
 } from '@workers-intelligence-commons/wica-client'
@@ -16,6 +17,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import {
   useAction,
   useAgents,
+  useChannels,
   useConnection,
   useConversations,
   useModels,
@@ -30,6 +32,7 @@ import { NEW_DRAFT } from '../conversation/kept.ts'
 import { FailureSheet } from '../conversation/FailureSheet.tsx'
 import { failureWords } from '../conversation/failure-words.ts'
 import { programAsks, ProgramSheet, RequestSheet } from '../conversation/RequestSheet.tsx'
+import { HeldSheet } from '../screens/Held.tsx'
 import { Link, LinkButton } from '../Link.tsx'
 import { plainText } from '../markdown/plain.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
@@ -68,7 +71,13 @@ const EXCERPT = 280
 export type Waiting =
   /** A Wicamarade stopped on a failure, such as a key its provider refused, until it resumes. */
   | { readonly kind: 'failure'; readonly agent: AgentRow; readonly failure: string }
-  | { readonly kind: 'request'; readonly agent: AgentRow; readonly request: Request }
+  | {
+      readonly kind: 'request'
+      readonly agent: AgentRow
+      readonly request: Request
+      /** Set when the Wicamarade asks in its seat of a channel, not in its own room. */
+      readonly seat?: { readonly conversationId: string; readonly channel: ChannelRow }
+    }
   | {
       readonly kind: 'result'
       readonly agent: AgentRow
@@ -76,13 +85,33 @@ export type Waiting =
       readonly text: string
     }
 
+/** The Wicamarades of a channel answered each other as often as Wica lets them without the person. */
+export type Held = { readonly kind: 'held'; readonly channel: ChannelRow }
+
+/** What waits, those that wait as a whole channel too. */
+export type Waits = Waiting | Held
+
+/** The Wicamarade a thing that waits is about; `undefined` for a channel that waits as a whole. */
+export const agentOf = (waiting: Waits): AgentRow | undefined =>
+  waiting.kind === 'held' ? undefined : waiting.agent
+
+/** Where the person goes to answer what waits: the room of its Wicamarade, or its channel. */
+export const roomOf = (waiting: Waits): Route =>
+  waiting.kind === 'held'
+    ? { page: 'conversation', conversationId: waiting.channel.id }
+    : waiting.kind === 'request' && waiting.seat !== undefined
+      ? { page: 'conversation', conversationId: waiting.seat.channel.id }
+      : { page: 'agent', agentId: waiting.agent.id }
+
 /**
  * What waits for the person: every Wicamarade stopped on a failure first, since nothing goes on
- * there until they act, then every request, then every room with replies unread.
+ * there until they act, then every request, those asked in a channel too, then every room with
+ * replies unread.
  */
 export function waitingOf(
   agents: readonly AgentRow[],
   states: ReadonlyMap<string, RoomState>,
+  channels: readonly ChannelRow[] = [],
 ): Waiting[] {
   const failures: Waiting[] = []
   const requests: Waiting[] = []
@@ -95,15 +124,35 @@ export function waitingOf(
     if (state.unread > 0 && state.lastReply)
       results.push({ kind: 'result', agent, unread: state.unread, text: state.lastReply.text })
   }
+  for (const [conversationId, state] of states) {
+    const agent = agents.find((a) => a.id === state.seat?.agent)
+    const channel = channels.find((c) => c.id === state.seat?.channel)
+    if (agent === undefined || channel === undefined) continue
+    for (const request of state.requests)
+      requests.push({ kind: 'request', agent, request, seat: { conversationId, channel } })
+  }
   return [...failures, ...requests, ...results]
 }
 
+/**
+ * What waits, with every channel whose Wicamarades wait to go on placed after the requests and
+ * before the replies not read yet.
+ */
+export function withHeld(waiting: readonly Waiting[], channels: readonly ChannelRow[]): Waits[] {
+  const held: Held[] = channels.filter((c) => c.held).map((channel) => ({ kind: 'held', channel }))
+  const results = waiting.findIndex((w) => w.kind === 'result')
+  return results === -1
+    ? [...waiting, ...held]
+    : [...waiting.slice(0, results), ...held, ...waiting.slice(results)]
+}
+
 /** What the hall lists under its focal point as waiting too: requests and failures, not replies. */
-export const alsoWaiting = (rest: readonly Waiting[]) => rest.filter((w) => w.kind !== 'result')
+export const alsoWaiting = <W extends Waits>(rest: readonly W[]): W[] =>
+  rest.filter((w) => w.kind !== 'result')
 
 /** The doors of the row: every Wicamarade but the one the hall already shows above with its big door. */
-export const doorsOf = (agents: readonly AgentRow[], above: readonly Waiting[]) =>
-  agents.filter((a) => !above.some((w) => w.agent.id === a.id))
+export const doorsOf = (agents: readonly AgentRow[], above: readonly Waits[]) =>
+  agents.filter((a) => !above.some((w) => agentOf(w)?.id === a.id))
 
 /** The beginning of a reply in plain words, cut between two of them. */
 const excerpt = (markdown: string) => {
@@ -142,13 +191,14 @@ export function Hall(props: {
   const { agents, isLoading } = useAgents()
   const { conversations } = useConversations()
   const states = useRoomStates()
+  const { channels } = useChannels()
   const connection = useConnection()
   const cost = useMonthCost(props.organizationId)
   const [creating, setCreating] = useState(false)
   const [everyOther, setEveryOther] = useState(false)
   const all = agents
   // What waits comes from every organization: it needs the person wherever it is.
-  const waiting = waitingOf(all, states)
+  const waiting = withHeld(waitingOf(all, states, channels), channels)
   const [focal, ...rest] = waiting
   // A reply not read yet leads the hall when nothing else does, but it does not wait for the
   // person: its door counts it.
@@ -167,7 +217,7 @@ export function Hall(props: {
         />
       </WebView>
     ) : focal === undefined ? null : (
-      <FocalWaiting waiting={focal} state={states.get(focal.agent.id)} />
+      <FocalWaiting waiting={focal} state={states.get(agentOf(focal)?.id ?? '')} />
     )
   /** The Wicamarade shown above the doors, which then has none of its own below. */
   const shownAbove = leads === undefined ? focal : undefined
@@ -187,7 +237,13 @@ export function Hall(props: {
         <WebText style={classes('wica-side-label')}>Also waiting for you</WebText>
         {(everyOther ? others : others.slice(0, OTHERS_SHOWN)).map((w) => (
           <OtherWaiting
-            key={w.kind === 'request' ? w.request.key : `${w.kind}:${w.agent.id}`}
+            key={
+              w.kind === 'request'
+                ? `${w.seat?.conversationId ?? ''}${w.request.key}`
+                : w.kind === 'held'
+                  ? `held:${w.channel.id}`
+                  : `${w.kind}:${w.agent.id}`
+            }
             waiting={w}
           />
         ))}
@@ -289,8 +345,10 @@ export function Hall(props: {
             </WebView>
           ) : null}
           {/* A hall too narrow for the waiting door beside its request shows that door here. */}
-          {shownAbove !== undefined && here.some((a) => a.id === shownAbove.agent.id) ? (
-            <Door agent={shownAbove.agent} state={states.get(shownAbove.agent.id)} twin />
+          {shownAbove !== undefined &&
+          agentOf(shownAbove) !== undefined &&
+          here.some((a) => a.id === agentOf(shownAbove)?.id) ? (
+            <Door agent={agentOf(shownAbove)!} state={states.get(agentOf(shownAbove)!.id)} twin />
           ) : null}
           {/* Every other Wicamarade keeps its door, those that wait too: their line only adds the request. */}
           {doorsOf(here, shownAbove === undefined ? [] : [shownAbove]).map((agent) => (
@@ -411,16 +469,33 @@ export function calmWords(known: boolean, connection: 'ok' | 'lost'): string {
 }
 
 /** The first thing that waits: the Wicamarade's door, big, with its request or its reply beside it. */
-function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomState | undefined }) {
+function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomState | undefined }) {
   const { waiting } = props
+  if (waiting.kind === 'held')
+    return (
+      <WebView style={classes('wica-focal-door')}>
+        <WebView style={classes('wica-focal')}>
+          <HeldSheet id={waiting.channel.id} members={waiting.channel.members} />
+          <LinkButton
+            look="quiet"
+            to={roomOf(waiting)}
+            label={`Go into ${waiting.channel.title}`}
+          />
+        </WebView>
+      </WebView>
+    )
   const { agent } = waiting
   // The crab moves only to say something true: here, that its Wicamarade works.
   return (
     <WebView style={classes('wica-focal-door')} {...giftPlace(agent)}>
       <Link
-        to={{ page: 'agent', agentId: agent.id }}
+        to={roomOf(waiting)}
         classNames={`wica-door wica-door-big wica-door-${inkOf(agent.id)} wic-focus`}
-        label={`Go into the room of ${agent.name}`}
+        label={
+          waiting.kind === 'request' && waiting.seat !== undefined
+            ? `Go into ${waiting.seat.channel.title}`
+            : `Go into the room of ${agent.name}`
+        }
       >
         <WebText style={classes('wica-door-plate')} aria-hidden>
           {agent.name}
@@ -438,7 +513,7 @@ function FocalWaiting(props: { readonly waiting: Waiting; readonly state: RoomSt
       >
         {waiting.kind === 'request' ? (
           <RequestSheet
-            conversationId={agent.id}
+            conversationId={waiting.seat?.conversationId ?? agent.id}
             from={`${agent.name} asks you`}
             request={waiting.request}
           />
@@ -502,9 +577,29 @@ function ResultSheet(props: {
 const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slice(1)
 
 /** Another thing that waits, folded to one line until the person answers it here. */
-function OtherWaiting(props: { readonly waiting: Waiting }) {
+function OtherWaiting(props: { readonly waiting: Waits }) {
   const { waiting } = props
   const [open, setOpen] = useState(false)
+  if (waiting.kind === 'held')
+    return (
+      <WebView style={classes('wica-other')}>
+        <WebView style={classes('wica-other-line')}>
+          <Link to={roomOf(waiting)} classNames="wica-other-link wic-focus">
+            <Icon name="users" size={24} />
+            <WebText>{`${waiting.channel.title} waits for you`}</WebText>
+          </Link>
+          <IconButton
+            explain="answer-here"
+            icon={open ? 'caret-down' : 'caret-right'}
+            word={open ? 'Fold' : 'Answer here'}
+            label={open ? 'Fold it' : 'Answer here'}
+            expanded={open}
+            onPress={() => setOpen(!open)}
+          />
+        </WebView>
+        {open ? <HeldSheet id={waiting.channel.id} members={waiting.channel.members} /> : null}
+      </WebView>
+    )
   const way = waiting.kind === 'failure' ? 'Start it again' : 'Answer here'
   const line =
     waiting.kind === 'request'
@@ -515,10 +610,7 @@ function OtherWaiting(props: { readonly waiting: Waiting }) {
   return (
     <WebView style={classes('wica-other')} {...giftPlace(waiting.agent)}>
       <WebView style={classes('wica-other-line')}>
-        <Link
-          to={{ page: 'agent', agentId: waiting.agent.id }}
-          classNames="wica-other-link wic-focus"
-        >
+        <Link to={roomOf(waiting)} classNames="wica-other-link wic-focus">
           <LiveCrab id={waiting.agent.id} size={28} />
           <WebText>{line}</WebText>
         </Link>
@@ -535,7 +627,7 @@ function OtherWaiting(props: { readonly waiting: Waiting }) {
       </WebView>
       {open && waiting.kind === 'request' ? (
         <RequestSheet
-          conversationId={waiting.agent.id}
+          conversationId={waiting.seat?.conversationId ?? waiting.agent.id}
           from={`${waiting.agent.name} asks you`}
           request={waiting.request}
         />

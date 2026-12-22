@@ -23,7 +23,7 @@ import { Avatar, inkOf } from '../rooms/Avatar.tsx'
 import { PRESENCE_WORDS } from '../rooms/presence.ts'
 import { usePauseActivity } from '../conversation/pause.ts'
 import { giftPlace, type Receiver } from '../rooms/Tools.tsx'
-import { type RoomState, useRoomState, useRoomStates } from '../rooms/watch.tsx'
+import { type RoomState, useRoomState, useRoomStates, useWaitingChannels } from '../rooms/watch.tsx'
 import { NewChannel } from '../screens/ChannelRoom.tsx'
 import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
 import { NewAgent } from '../screens/NewAgent.tsx'
@@ -155,7 +155,7 @@ export function ChannelRow(props: {
   readonly current: boolean
 }) {
   const { channel } = props
-  const sub = channel.held ? PRESENCE_WORDS.waiting : ''
+  const sub = useWaitingChannels().has(channel.id) ? PRESENCE_WORDS.waiting : ''
   return (
     <RoomRow
       to={{ page: 'conversation', conversationId: channel.id }}
@@ -197,6 +197,7 @@ export function RoomList(props: {
         : null
   const { channels } = useChannels()
   const states = useRoomStates()
+  const channelsWaiting = useWaitingChannels()
   const [showHidden, setShowHidden] = useState(false)
   const [startingChannel, setStartingChannel] = useState(false)
   const client = useWicaClient()
@@ -208,7 +209,7 @@ export function RoomList(props: {
       ...agents.map((row) => ({ kind: 'agent' as const, row })),
       ...channels.map((row) => ({ kind: 'channel' as const, row })),
     ].filter(({ row }) => inOrganization(row, props.organizationId)),
-    (id) => states.get(id)?.presence === 'waiting',
+    (id) => states.get(id)?.presence === 'waiting' || channelsWaiting.has(id),
   )
 
   const rows = (list: readonly Listed[]): React.ReactNode[] =>

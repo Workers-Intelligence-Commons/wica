@@ -112,6 +112,19 @@ describe('the toast slot', () => {
   })
 })
 
+/** The state of a Wicamarade's seat in `channel`, which asks the person something. */
+const seat = (channel: string) => ({
+  presence: 'waiting' as const,
+  doing: null,
+  unread: 0,
+  requests: [{}] as never,
+  lastReply: null,
+  failure: null,
+  tools: [],
+  crab: 'waiting' as const,
+  seat: { channel, agent: 'cook' },
+})
+
 describe('Wica on a phone', () => {
   // oxlint-disable-next-line unicorn/consistent-function-scoping
   const page = (route: Parameters<typeof fullScreen>[0]) =>
@@ -164,6 +177,15 @@ describe('Wica on a phone', () => {
     // Requests wait for the person; replies not read yet do not.
     expect(waitingElsewhere(states, 'here')).toBe(2)
     expect(waitingElsewhere(states, null)).toBe(3)
+  })
+
+  test('counts a channel that waits to go on, and a Wicamarade that asks in a channel, except in that channel', () => {
+    const states = new Map([['kitchen:cook', seat('kitchen')]])
+    expect(waitingElsewhere(states, null)).toBe(1)
+    expect(waitingElsewhere(states, 'kitchen')).toBe(0)
+    expect(waitingElsewhere(states, 'cook')).toBe(1)
+    expect(waitingElsewhere(new Map(), null, ['chat'])).toBe(1)
+    expect(waitingElsewhere(new Map(), 'chat', ['chat'])).toBe(0)
   })
 })
 

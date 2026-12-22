@@ -4,7 +4,13 @@
 // streams, and reports what it sees.
 
 import type { AgentRow, RequestView } from '@workers-intelligence-commons/wica-client'
-import { useAgents, useConversation, useResource } from '@workers-intelligence-commons/wica-react'
+import { seatId } from '@workers-intelligence-commons/wica-client'
+import {
+  useAgents,
+  useChannels,
+  useConversation,
+  useResource,
+} from '@workers-intelligence-commons/wica-react'
 import {
   createContext,
   type ReactNode,
@@ -38,10 +44,17 @@ export type RoomState = {
   readonly failure: string | null
   /** The names of the tools it called or asks to call, which a rule of the approvals can name. */
   readonly tools: readonly string[]
+  /**
+   * Set when this is not a Wicamarade's room but its seat in a channel (ADR 0057): what it asks
+   * there waits for the person in the channel, and shows in the hall, the count and its rows.
+   */
+  readonly seat?: { readonly channel: string; readonly agent: string }
 }
 
 type Rooms = {
   readonly states: ReadonlyMap<string, RoomState>
+  /** The channels whose Wicamarades wait for the person to let them go on. */
+  readonly held: readonly string[]
   readonly report: (id: string, state: RoomState | null) => void
   readonly programs: ProgramRequests
 }
@@ -59,6 +72,7 @@ const PROGRAMS_MS = 15_000
 
 const RoomsContext = createContext<Rooms>({
   states: new Map(),
+  held: [],
   report: () => {},
   programs: NO_PROGRAM,
 })
@@ -136,6 +150,44 @@ function Watcher(props: {
   return null
 }
 
+/**
+ * Follows one seat of a channel: the only thing of it that reaches the person is what the
+ * Wicamarade asks there, which no room of the Wicamarade shows.
+ */
+function SeatWatcher(props: {
+  readonly channel: string
+  readonly agent: string
+  readonly report: Rooms['report']
+}) {
+  const { channel, agent, report } = props
+  const id = seatId(channel, agent)
+  const conversation = useConversation(id)
+  const requests = useMemo(
+    () => conversationView(conversation.items, conversation.live).entries.filter(isRequest),
+    [conversation.items, conversation.live],
+  )
+  const ready = !conversation.isLoading
+  const key = JSON.stringify(requests)
+  useEffect(() => {
+    if (!ready) return
+    report(id, {
+      presence: requests.length > 0 ? 'waiting' : 'idle',
+      crab: requests.length > 0 ? 'waiting' : 'rest',
+      doing: null,
+      unread: 0,
+      requests,
+      lastReply: null,
+      failure: null,
+      tools: [],
+      seat: { channel, agent },
+    })
+    // `key` holds every value of the requests.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, ready, report, id, channel, agent])
+  useEffect(() => () => report(id, null), [report, id])
+  return null
+}
+
 /** What the programs wait for, read again while the page is in sight and as it comes back. */
 function useProgramsWaiting(): ProgramRequests {
   const requests = useResource((client) => client.requests())
@@ -204,7 +256,14 @@ export function RoomsProvider(props: {
     (a, b) => Number(b.id === props.currentRoom) - Number(a.id === props.currentRoom),
   )
   const programs = useProgramsWaiting()
-  const value = useMemo(() => ({ states, report, programs }), [states, report, programs])
+  const { channels } = useChannels()
+  const held = useMemo(() => channels.filter((c) => c.held).map((c) => c.id), [channels])
+  // What a Wicamarade asks in a channel makes it wait wherever its row, door or dot shows.
+  const seen = useMemo(() => withSeatsWaiting(states), [states])
+  const value = useMemo(
+    () => ({ states: seen, held, report, programs }),
+    [seen, held, report, programs],
+  )
   return (
     <RoomsContext value={value}>
       {all.map((agent) => (
@@ -215,8 +274,50 @@ export function RoomsProvider(props: {
           report={report}
         />
       ))}
+      {channels.flatMap((channel) =>
+        (channel.members ?? []).map((agent) => (
+          <SeatWatcher
+            key={seatId(channel.id, agent)}
+            channel={channel.id}
+            agent={agent}
+            report={report}
+          />
+        )),
+      )}
       {props.children}
     </RoomsContext>
+  )
+}
+
+/** The states, where a Wicamarade that asks in a channel waits as it does for its own room. */
+export function withSeatsWaiting(
+  states: ReadonlyMap<string, RoomState>,
+): ReadonlyMap<string, RoomState> {
+  const asking = new Set(
+    [...states.values()].flatMap((state) =>
+      state.seat !== undefined && state.requests.length > 0 ? [state.seat.agent] : [],
+    ),
+  )
+  if (asking.size === 0) return states
+  return new Map(
+    [...states].map(([id, state]) => [
+      id,
+      asking.has(id) && state.seat === undefined && state.presence !== 'waiting'
+        ? { ...state, presence: 'waiting' as const, crab: 'waiting' as const, doing: null }
+        : state,
+    ]),
+  )
+}
+
+/** What the Wicamarades of the channel `channelId` ask in it, with the seat each one is asked in. */
+export function seatRequests(
+  states: ReadonlyMap<string, RoomState>,
+  channelId: string,
+): readonly { readonly seat: string; readonly agent: string; readonly request: Request }[] {
+  return [...states].flatMap(([seat, state]) =>
+    state.seat?.channel === channelId
+      ? state.requests.map((request) => ({ seat, agent: state.seat!.agent, request }))
+      : [],
   )
 }
 
@@ -243,15 +344,39 @@ export const useToolsUsed = (): ReadonlySet<string> => {
   return useMemo(() => new Set([...states.values()].flatMap((state) => state.tools)), [states])
 }
 
-/** What waits for the person in every room but `roomId`, the one they are in. */
-export const waitingElsewhere = (states: ReadonlyMap<string, RoomState>, roomId: string | null) =>
-  waitingCount(new Map([...states].filter(([id]) => id !== roomId)))
+/**
+ * What waits for the person in every room but `roomId`, the one they are in, which shows what its
+ * own seats ask. `held`: the channels whose Wicamarades wait for the person to let them go on.
+ */
+export const waitingElsewhere = (
+  states: ReadonlyMap<string, RoomState>,
+  roomId: string | null,
+  held: readonly string[] = [],
+) =>
+  waitingCount(
+    new Map([...states].filter(([id, state]) => id !== roomId && state.seat?.channel !== roomId)),
+  ) + held.filter((id) => id !== roomId).length
 
 /** What waits from the programs the person connected. */
 export const useProgramRequests = (): ProgramRequests => useContext(RoomsContext).programs
 
 /** How many things wait for the person anywhere but in `roomId`, the room they are in. */
 export function useWaitingCount(roomId: string | null = null): number {
-  const { states, programs } = useContext(RoomsContext)
-  return waitingElsewhere(states, roomId) + programs.waiting.length
+  const { states, held, programs } = useContext(RoomsContext)
+  return waitingElsewhere(states, roomId, held) + programs.waiting.length
+}
+
+/** The channels that wait for the person: a Wicamarade of one asks, or they all wait to go on. */
+export function useWaitingChannels(): ReadonlySet<string> {
+  const { states, held } = useContext(RoomsContext)
+  return useMemo(
+    () =>
+      new Set([
+        ...held,
+        ...[...states.values()].flatMap((state) =>
+          state.seat !== undefined && state.requests.length > 0 ? [state.seat.channel] : [],
+        ),
+      ]),
+    [states, held],
+  )
 }

@@ -50,7 +50,7 @@ const SIZES = [
 let opened = 0
 
 /** A signed-in page with two new Wicamarades, named after `base`. */
-async function twoWicamarades(width: number, dark: boolean) {
+async function twoWicamarades(width: number, dark: boolean, on = wica) {
   const n = ++opened
   const phone = width < 768
   const context = await browser.newContext({
@@ -62,7 +62,7 @@ async function twoWicamarades(width: number, dark: boolean) {
   await context.addInitScript(installRules)
   await context.addInitScript(`(${installMeasures.toString()})({ prose: '.wica-markdown' })`)
   const page = await context.newPage()
-  await page.goto(wica.launch)
+  await page.goto(on.launch)
   await page.waitForURL((url) => !url.pathname.startsWith('/auth'))
   const names = [`Gardener ${n}`, `Cook ${n}`] as const
   const ids: string[] = []
@@ -146,6 +146,100 @@ describe('a channel', () => {
       )
       await context.close()
     })
+})
+
+describe('a Wicamarade of a channel that asks the person', () => {
+  // Its own Wica, so that what the other tests leave waiting does not count here.
+  let quiet: Awaited<ReturnType<typeof startDemoWica>>
+  beforeAll(async () => {
+    quiet = await startDemoWica('single-person', 0, { delayMs: 1 })
+  })
+  afterAll(async () => {
+    await quiet?.stop()
+  })
+
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`is answered in the channel, and shows in the hall, the count and its rows, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids } = await twoWicamarades(width, dark, quiet)
+      const [, cook] = names
+      const title = `Soup ${cook}`
+      const channel = await api(page, 'POST', '/api/channels', { name: title, agents: ids })
+      await page.goto(`${quiet.url}/c/${channel.id}`)
+      await page.getByRole('heading', { level: 1, name: title }).waitFor()
+      await say(page, `${cook}, write this down with the tool: soup on Friday`)
+      // The request is in the channel, under the Wicamarade's name, and the channel does not
+      // say it thinks.
+      const ask = page.getByText(`${cook} asks you`, { exact: true })
+      await ask.waitFor()
+      await page.getByText('May it use the tool “Write note”?').waitFor()
+      expect(await page.getByRole('button', { name: 'Stop' }).count()).toBe(0)
+      expect(await page.getByText('Thinking', { exact: true }).count()).toBe(0)
+      // Its rows say it waits, and so does the count of Home, from another room.
+      await page.goto(quiet.url)
+      const row = (name: string) =>
+        page.getByRole('link', { name: new RegExp(`^${name}, Waits for you`) })
+      await row(cook).first().waitFor()
+      await row(title).first().waitFor()
+      await page.locator('[aria-label="Home: one thing waits for you"]').first().waitFor()
+      // The hall holds the same request, and answers it.
+      await page.getByText(`${cook} asks you`, { exact: true }).first().waitFor()
+      await page
+        .getByRole('button', { name: /^Allow/ })
+        .first()
+        .click()
+      await page.getByRole('button', { name: /^Allow/ }).waitFor({ state: 'detached' })
+      await page.goto(`${quiet.url}/c/${channel.id}`)
+      await page.getByText('Soup on Friday', { exact: false }).first().waitFor()
+      expect(await page.getByRole('button', { name: /^Allow/ }).count()).toBe(0)
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
+
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`shows a channel that waits to go on in the hall and the count, where it is let go, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids } = await twoWicamarades(width, dark, quiet)
+      const title = `Chatter ${names[0]}`
+      const channel = await api(page, 'POST', '/api/channels', { name: title, agents: ids })
+      await page.goto(`${quiet.url}/c/${channel.id}`)
+      await say(page, `${names[0]} and ${names[1]}, talk`)
+      await page.locator('.wica-held').getByText('They wait', { exact: true }).waitFor()
+      // From the hall, the channel waits as a Wicamarade's request does.
+      await page.goto(quiet.url)
+      await page.getByText('They wait', { exact: true }).waitFor()
+      expect(await page.getByText('Nothing waits for you.').count()).toBe(0)
+      await page.locator('[aria-label^="Home: "]').first().waitFor()
+      await page
+        .getByRole('link', { name: new RegExp(`^${title}, Waits for you`) })
+        .first()
+        .waitFor()
+      const before = await page.locator('.wic-message-assistant').count()
+      await page.getByRole('button', { name: 'Let them go on' }).first().click()
+      await page.goto(`${quiet.url}/c/${channel.id}`)
+      await page.waitForFunction(
+        (count) => document.querySelectorAll('.wic-message-assistant').length > count,
+        before,
+      )
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
+
+  test('is answered in the channel itself', async () => {
+    const { context, page, names, ids } = await twoWicamarades(1440, false, quiet)
+    const [, cook] = names
+    const channel = await api(page, 'POST', '/api/channels', {
+      name: `Pantry ${cook}`,
+      agents: ids,
+    })
+    await page.goto(`${quiet.url}/c/${channel.id}`)
+    await say(page, `${cook}, write this down with the tool: bread on Monday`)
+    await page
+      .getByRole('button', { name: /^Allow/ })
+      .first()
+      .click()
+    await page.getByText(`${cook} asks you`, { exact: true }).waitFor({ state: 'detached' })
+    await said(page, cook, 'bread on Monday').waitFor()
+    await context.close()
+  })
 })
 
 describe("the person's list", () => {

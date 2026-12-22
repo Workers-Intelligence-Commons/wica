@@ -6,7 +6,6 @@
 
 import type { AgentRow, ConversationView } from '@workers-intelligence-commons/wica-client'
 import {
-  useAction,
   useAgents,
   useChannels,
   useModels,
@@ -17,14 +16,13 @@ import {
   Checkbox,
   Dialog,
   Select,
-  Sheet,
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useEffect, useState } from 'react'
-import { Conversation } from '../conversation/Conversation.tsx'
+import { Conversation, type SeatAsk } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
-import { useNotice } from '../notices.tsx'
 import { navigate, pathOf } from '../navigation.ts'
+import { seatRequests, useRoomStates } from '../rooms/watch.tsx'
 import { ArrangeRows } from '../rooms/Arrange.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Room } from '../rooms/Room.tsx'
@@ -32,33 +30,31 @@ import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { inOrganization } from '../shell/organization.tsx'
-import { classes, WebText, WebView } from '../ui/web.ts'
+import { WebText, WebView } from '../ui/web.ts'
+import { HeldSheet, namesIn } from './Held.tsx'
 import { DeleteButton } from './Trash.tsx'
-
-/** The names of `ids`, as the person's list holds them, joined in words. */
-export function namesIn(ids: readonly string[], agents: readonly Pick<AgentRow, 'id' | 'name'>[]) {
-  const names = ids.map((id) => agents.find((a) => a.id === id)?.name ?? 'a Wicamarade')
-  if (names.length <= 1) return names.join('')
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-}
 
 export function ChannelRoom(props: { readonly info: ConversationView }) {
   const { info } = props
   const client = useWicaClient()
-  const notice = useNotice()
   const { agents } = useAgents()
   const { channels } = useChannels()
   const row = channels.find((c) => c.id === info.id)
   const models = useModels(info.organizationId ?? undefined)
-  const goOn = useAction(client.letGoOn)
   const [members, setMembers] = useState(false)
   const name = row?.title ?? info.title
   const inIt = row?.members ?? info.members ?? []
   const host = row?.host ?? info.host ?? null
   const held = row?.held ?? info.held ?? false
-  useEffect(() => {
-    if (goOn.failure) notice({ text: describe(goOn.failure), warn: true })
-  }, [goOn.failure, notice])
+  const states = useRoomStates()
+  const asked: readonly SeatAsk[] = seatRequests(states, info.id).map(
+    ({ seat, agent, request }) => ({
+      seat,
+      agent,
+      name: agents.find((a) => a.id === agent)?.name ?? 'A Wicamarade',
+      request,
+    }),
+  )
   const hostName = host === null ? null : (agents.find((a) => a.id === host)?.name ?? null)
   return (
     <Room
@@ -109,28 +105,13 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
         </Menu>
       }
     >
-      {held ? (
-        <WebView style={classes('wica-held')}>
-          <Sheet tone="red" title="They wait">
-            <P>
-              {`${namesIn(inIt, agents)} answered each other many times without you. Each answer can cost money, so they wait for you.`}
-            </P>
-            <Row>
-              <Button
-                variant="primary"
-                busy={goOn.pending > 0}
-                onClick={() => void goOn.run(info.id)}
-                label="Let them go on"
-              />
-            </Row>
-          </Sheet>
-        </WebView>
-      ) : null}
+      {held ? <HeldSheet id={info.id} members={inIt} /> : null}
       <Conversation
         conversation={info}
         models={models}
         replier={name}
         crab={null}
+        asked={asked}
         placeholder={hostName ? `Write to everyone, or name one` : 'Write to everyone'}
       />
       <Members

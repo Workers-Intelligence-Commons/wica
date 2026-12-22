@@ -168,6 +168,12 @@ export const conversationStream = (journal: string): string => `conversation:${j
 export const journalId = (conversationId: string, rewrites: number): string =>
   rewrites === 0 ? conversationId : `${conversationId}~${rewrites}`
 
+/**
+ * The seat of `agentId` in the channel `channelId`: the agent's own conversation of the channel,
+ * which holds what it asks the person (ADR 0057). One per agent and channel.
+ */
+export const seatId = (channelId: string, agentId: string): string => `${channelId}:${agentId}`
+
 /** The conversation and the rewrite a journal identifier names, as `journalId` builds it. */
 export function journalOf(journal: string): {
   readonly conversationId: string

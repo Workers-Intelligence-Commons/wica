@@ -41,6 +41,7 @@ export {
   isReasoningChannel,
   journalId,
   journalOf,
+  seatId,
   reasoningChannel,
   replyChannel,
   type Change,
