@@ -3,21 +3,36 @@
 // except that a hidden room sends no notification.
 
 import type { Arranged } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
+import {
+  useAgents,
+  useChannels,
+  useConversations,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import { describe } from '../failures.ts'
 import { useNotice } from '../notices.tsx'
+import { foldersOf } from '../shell/arranged.ts'
 import { MenuRow } from '../ui/Menu.tsx'
 import { Rename } from '../ui/Rename.tsx'
 
 export function ArrangeRows(props: {
   readonly id: string
   /** How the person's list holds the room now. */
-  readonly arranged: Arranged
+  readonly arranged: Arranged & { readonly organizationId?: string | null }
   readonly close: () => void
 }) {
   const client = useWicaClient()
   const notice = useNotice()
+  const { agents } = useAgents()
+  const { channels } = useChannels()
+  const { conversations } = useConversations()
   const { favorite, folder, hidden } = props.arranged
+  // The folders that exist are one press away, so that a second room goes into "Kitchen" without
+  // typing it again.
+  const others = foldersOf(
+    [...agents, ...channels, ...conversations],
+    props.arranged.organizationId ?? null,
+  ).filter((name) => name !== folder)
   const arrange = async (body: Parameters<typeof client.arrange>[1]) => {
     const done = await client.arrange(props.id, body)
     if (!done.ok) notice({ text: describe(done.failure), warn: true })
@@ -33,11 +48,23 @@ export function ArrangeRows(props: {
           props.close()
         }}
       />
+      {others.map((name) => (
+        <MenuRow
+          key={name}
+          icon="list"
+          label={`Put it in ${name}`}
+          onPress={() => {
+            void arrange({ folder: name })
+            props.close()
+          }}
+        />
+      ))}
       <Rename
         row
+        glyph="plus"
         label="Folder"
-        icon={folder ? `Move it from ${folder}` : 'Put it in a folder'}
-        value={folder ?? ''}
+        icon="Put it in a new folder"
+        value=""
         save={(value) => arrange({ folder: value })}
       />
       {folder ? (

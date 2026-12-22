@@ -278,4 +278,29 @@ describe("the person's list", () => {
       expect(await problems(page)).toEqual([])
       await context.close()
     })
+
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`offers the folders that exist, so that a second room goes in without typing its name, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids, phone } = await twoWicamarades(width, dark)
+      const folder = `Kitchen ${names[0]}`
+      // The first room makes the folder.
+      await page.goto(`${wica.url}/a/${ids[0]}`)
+      await page.getByRole('button', { name: `Actions for ${names[0]}` }).click()
+      await page.getByRole('button', { name: 'Put it in a new folder' }).click()
+      await page.getByRole('textbox', { name: 'Folder' }).fill(folder)
+      await page.getByRole('button', { name: 'Save' }).click()
+      // The second one finds it among the rows of its menu.
+      await page.goto(`${wica.url}/a/${ids[1]}`)
+      await page.getByRole('button', { name: `Actions for ${names[1]}` }).click()
+      expect(await page.getByRole('textbox', { name: 'Folder' }).count()).toBe(0)
+      await page.getByRole('button', { name: `Put it in ${folder}` }).click()
+      if (phone) await page.goto(wica.url)
+      const inFolder = page
+        .getByRole('navigation', { name: /^Rooms of / })
+        .getByRole('list', { name: folder })
+      await inFolder.getByRole('link', { name: own(names[0]) }).waitFor()
+      await inFolder.getByRole('link', { name: own(names[1]) }).waitFor()
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
 })

@@ -2,7 +2,7 @@
 // cancels. `save` answers the problem to show, or `null` once the name is saved.
 
 import { Button, TextInput } from '@workers-intelligence-commons/components'
-import { Icon } from '@workers-intelligence-commons/icons'
+import { Icon, type IconName } from '@workers-intelligence-commons/icons'
 import { useState } from 'react'
 import { Pressable } from 'react-native'
 import { IconButton } from './IconButton.tsx'
@@ -19,6 +19,8 @@ export function Rename(props: {
   readonly icon?: string
   /** Draws the button as a row of a menu, with these words, such as in a room's menu. */
   readonly row?: boolean
+  /** The icon of the menu row, when it is not a pencil: the row then names a new thing. */
+  readonly glyph?: IconName
 }) {
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(props.value)
@@ -33,7 +35,7 @@ export function Rename(props: {
   if (!editing && props.row === true)
     return (
       <Pressable role="button" onPress={start} style={classes('wic-menu-item wic-focus')}>
-        <Icon name="pencil-simple" size={16} />
+        <Icon name={props.glyph ?? 'pencil-simple'} size={16} />
         <WebText>{props.icon ?? 'Rename'}</WebText>
       </Pressable>
     )

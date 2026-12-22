@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import type { AgentRow, ChannelRow } from '@workers-intelligence-commons/wica-client'
-import { arrangedList, hiddenWords, type Listed } from '../src/shell/arranged.ts'
+import { arrangedList, foldersOf, hiddenWords, type Listed } from '../src/shell/arranged.ts'
 
 const agent = (id: string, arranged: Partial<AgentRow> = {}): Listed => ({
   kind: 'agent',
@@ -51,4 +51,16 @@ test('counts the hidden rooms, and says how many wait only when some do', () => 
   expect(hiddenWords(3, 0)).toBe('3 hidden')
   expect(hiddenWords(3, 1)).toBe('3 hidden, 1 waits for you')
   expect(hiddenWords(3, 2)).toBe('3 hidden, 2 wait for you')
+})
+
+test('lists the folders of an organization by name, once each', () => {
+  const rooms = [
+    { folder: 'Work', organizationId: null },
+    { folder: 'Home', organizationId: null },
+    { folder: 'Work', organizationId: null },
+    { folder: 'Bakery', organizationId: 'coop' },
+    { folder: null, organizationId: null },
+  ]
+  expect(foldersOf(rooms, null)).toEqual(['Home', 'Work'])
+  expect(foldersOf(rooms, 'coop')).toEqual(['Bakery'])
 })

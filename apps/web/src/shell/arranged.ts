@@ -47,3 +47,17 @@ export function arrangedList(
 /** The words of the row that shows the hidden rooms. */
 export const hiddenWords = (count: number, waiting: number) =>
   `${count} hidden${waiting === 0 ? '' : `, ${waiting} ${waiting === 1 ? 'waits' : 'wait'} for you`}`
+
+/** The folders the person's list holds for `organizationId`, by name: those a room can go into. */
+export function foldersOf(
+  rooms: readonly {
+    readonly folder?: string | null
+    readonly organizationId: string | null
+  }[],
+  organizationId: string | null,
+): string[] {
+  const names = rooms
+    .filter((room) => (room.organizationId ?? null) === organizationId && room.folder)
+    .map((room) => room.folder as string)
+  return [...new Set(names)].toSorted((a, b) => a.localeCompare(b))
+}
