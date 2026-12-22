@@ -75,6 +75,7 @@ import { pendingCall } from '../services/port.ts'
 import { firing, plan } from './timers.ts'
 import {
   backgroundOutcomeWake,
+  birthWake,
   deadlineWake,
   mcpWake,
   pageWake,
@@ -1033,10 +1034,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const free = await nameFree(personId, request.name, null)
       if (!free.ok) return free
       const { limits, madeBy, maker: making } = started.value
-      const named = { ...request, name: request.name.trim() }
-      return store.createConversation(
+      const { context, ...named } = { ...request, name: request.name.trim() }
+      const made = await store.createConversation(
         newConversation(personId, named, 'agent', limits, madeBy, making),
       )
+      if (!made.ok || context === undefined) return made
+      // Given a context, it runs once as it is born, and keeps what it needs of it in its notes;
+      // the words are its maker's, the person's own only when the person made it.
+      const born = await wakeAgent(
+        made.value,
+        birthWake(made.value.id, context, maker === undefined ? 'owner' : 'known'),
+      )
+      if (born.ok) return made
+      // Nothing half made: an agent that could not be born is not kept.
+      const erased = await store.erase([made.value.id])
+      return fail({
+        _tag: 'StorageUnavailable',
+        cause: erased.ok ? born.failure : { left: made.value.id },
+      })
     },
     async list(personId) {
       const agents = await store.agentsOf(personId, 'agent')

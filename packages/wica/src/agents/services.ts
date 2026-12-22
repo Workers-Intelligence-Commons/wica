@@ -583,8 +583,16 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       // The default rules let an agent make another one (ADR 0057).
       own: async ({ principal }) => principal.kind === 'agent',
       description:
-        'Create an agent of the person, with its own conversation and notes. An agent you create gets at most what you have, and spends from your budget; propose the rest.',
-      input: object(NEW_AGENT, ['name']),
+        'Create an agent of the person, with its own conversation and notes. Give it in `context` what it is for and what it should know, and only that: it reads it once as it is born, and keeps what it needs of it in its notes. An agent you create gets at most what you have, and spends from your budget; propose the rest.',
+      input: object(
+        {
+          ...NEW_AGENT,
+          context: text(
+            'What it is for and what it should know, in a few paragraphs: it keeps what it needs of it in its notes.',
+          ),
+        },
+        ['name'],
+      ),
       run: (call, input) =>
         making(call, input, (agent, maker) => agents.create(call.person, agent, maker)),
     },

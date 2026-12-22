@@ -9,6 +9,8 @@
 // "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
 // then waits for an approval; "dozens" takes sixty steps; "ponder" only thinks before it answers.
 //
+// Born with a context, it saves that context as its general note with its own note tool.
+//
 // It also uses Wica itself (ADR 0056): "connect notion" connects the pretend Notion, "dark theme"
 // and "light theme" change the theme, "make a key" proposes an API key for an hour, and
 // `use <tool> {"its": "input"}` calls any of Wica's tools.
@@ -335,6 +337,19 @@ function respond(request: ModelRequest): AssistantPart[] {
   }
   const words =
     last && 'parts' in last ? last.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : ''
+  // Born with a context, it keeps all of it as its general note, with its own note tool.
+  if (last?.kind === 'context' && /^This is your birth\b/u.test(words)) {
+    const context = last.parts.slice(1).map((p) => (p.type === 'text' ? p.text : ''))
+    return [
+      { type: 'text', text: 'I keep what I was made with.' },
+      {
+        type: 'tool_call',
+        callId,
+        tool: 'save_note',
+        input: { path: 'own/general.md', text: context.join('\n') },
+      },
+    ]
+  }
   const wica = wicaCall(words)
   if (wica)
     return [

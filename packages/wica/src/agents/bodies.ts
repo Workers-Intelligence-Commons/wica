@@ -69,6 +69,7 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     !optional(body, 'organizationId', nullableText) ||
     !optional(body, 'toolMode', isToolMode) ||
     !optional(body, 'connectors', isConnectorList) ||
+    !optional(body, 'context', isContext) ||
     !GRANT_FIELDS.every((field) => optional(body, field, isGrantList))
   )
     return null
@@ -81,8 +82,16 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
       : { organizationId: body.organizationId as string | null }),
     ...(body.toolMode === undefined ? {} : { toolMode: body.toolMode as 'fixed' | 'open' }),
     ...(body.connectors === undefined ? {} : { connectors: body.connectors as string[] }),
+    ...(typeof body.context === 'string' && body.context.trim() !== ''
+      ? { context: body.context.trim() }
+      : {}),
   }
 }
+
+/** The characters the context an agent is made with holds at most. */
+export const CONTEXT_LIMIT = 20_000
+
+const isContext = (value: unknown) => typeof value === 'string' && value.length <= CONTEXT_LIMIT
 
 /** Identifiers of Connectors, at most a few hundred. */
 const isConnectorList = (value: unknown) =>

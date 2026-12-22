@@ -231,6 +231,9 @@ function wakeText(item: Item, parts: readonly Part[]): string {
       return `The page sent: ${textOf(parts).split('\n').slice(1).join('\n')}`
     case 'background':
       return 'Woken by the end of a background call.'
+    case 'birth':
+      // The first part tells the Wicamarade it is being born; the rest is what it was made with.
+      return `Made to know this: ${textOf(parts.slice(1))}`
     default:
       return textOf(parts)
   }

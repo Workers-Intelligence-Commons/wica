@@ -334,6 +334,8 @@ export type WakeSource =
     }
   /** The end of a background call, such as one on a machine. */
   | { readonly kind: 'background'; readonly callId: string }
+  /** The birth of the agent, with the context its maker gave it. */
+  | { readonly kind: 'birth' }
   /**
    * Work Wica itself asks for, such as the outcome of a compaction the agent requested, or what was
    * said in a channel, `said`, for an agent there to read (ADR 0057).
@@ -753,6 +755,11 @@ export type NewAgent = {
   readonly machines?: readonly string[] | null
   readonly skills?: readonly string[] | null
   readonly models?: readonly string[] | null
+  /**
+   * What the agent is for and what it should know, in its maker's words: the agent runs once as it
+   * is born, with this text, and keeps what it needs of it in its own notes. Absent, nothing runs.
+   */
+  readonly context?: string
 }
 
 /** A timer the person sets: at a date, after a delay, or repeatedly. */

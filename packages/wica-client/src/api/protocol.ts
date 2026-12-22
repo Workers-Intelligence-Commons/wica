@@ -1073,6 +1073,11 @@ export type NewAgentBody = {
   readonly machines?: readonly string[] | null
   readonly skills?: readonly string[] | null
   readonly models?: readonly string[] | null
+  /**
+   * What the agent is for and what it should know, in the words of whoever makes it. The agent
+   * reads it once, as it is born, and keeps what it needs of it in its own notes.
+   */
+  readonly context?: string
 }
 
 /** What can change on an agent; absent fields stay as they are. */

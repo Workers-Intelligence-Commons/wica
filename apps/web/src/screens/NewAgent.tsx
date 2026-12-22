@@ -10,7 +10,13 @@ import type {
   NewAgentBody,
 } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button, Dialog, Skeleton, TextInput } from '@workers-intelligence-commons/components'
+import {
+  Button,
+  Dialog,
+  Skeleton,
+  TextArea,
+  TextInput,
+} from '@workers-intelligence-commons/components'
 
 import { useState } from 'react'
 import { describe } from '../failures.ts'
@@ -34,6 +40,8 @@ export function NewAgent(props: {
 }) {
   const client = useWicaClient()
   const [name, setName] = useState(props.defaultName ?? '')
+  /** What it is for and should know, which it reads once as it is born; empty, nothing. */
+  const [context, setContext] = useState('')
   const field = useFocusWhenOpen(props.open)
   const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
   const [busy, setBusy] = useState(false)
@@ -51,6 +59,9 @@ export function NewAgent(props: {
       name: name.trim(),
       connectors: [...chosen],
       ...(organizationId === null ? {} : { organizationId }),
+      ...(props.fromConversation === undefined && context.trim() !== ''
+        ? { context: context.trim() }
+        : {}),
     }
     const made: ClientResult<AgentView> =
       props.fromConversation === undefined
@@ -62,6 +73,7 @@ export function NewAgent(props: {
     setBusy(false)
     if (!result.ok) return setFailure(describe(result.failure))
     setName('')
+    setContext('')
     props.onCreated(result.value.id)
   }
 
@@ -91,6 +103,17 @@ export function NewAgent(props: {
           required
           {...submitOnEnter(() => void create())}
         />
+        {/* A Wicamarade given a conversation already knows what was said there. */}
+        {props.fromConversation === undefined ? (
+          <TextArea
+            label="What it should know (optional)"
+            hint="What it is for, and what it needs to know from the start, in your own words. It keeps what it needs in its notes."
+            value={context}
+            onChange={(e) => setContext(e.target.value)}
+            maxLength={20_000}
+            rows={4}
+          />
+        ) : null}
         <WorksFor
           value={organizationId}
           onChange={setOrganizationId}
