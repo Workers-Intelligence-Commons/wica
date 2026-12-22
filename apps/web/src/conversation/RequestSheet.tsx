@@ -14,6 +14,7 @@ import { useNotice } from '../notices.tsx'
 import { SignInWindow } from '../settings/Models.tsx'
 import { useShowOnce } from './Once.tsx'
 import { patternWords } from '../settings/known-tools.ts'
+import { Question as Sheet } from '@workers-intelligence-commons/components'
 import {
   Approval,
   type Asker,
@@ -22,6 +23,8 @@ import {
   ServerQuestionSheet,
   WaitSheet,
 } from './Question.tsx'
+import { toolAsk } from './tool-label.ts'
+import { Help } from '../ui/kit.tsx'
 import type { Request } from './view.ts'
 
 type ModelSignIn = Extract<Wait, { for: 'model-sign-in' }>
@@ -282,3 +285,26 @@ export function RequestSheet(props: {
       return <AgentCall conversationId={id} from={from} request={request} />
   }
 }
+
+/**
+ * A request that waits for someone who may not answer it, a Viewer: what it asks, to read, and
+ * who answers. It offers nothing Wica would refuse, and it does not count as waiting for them.
+ */
+export function ReadOnlyRequest(props: {
+  readonly replier: string
+  readonly request: Request
+  readonly organization: string
+}) {
+  const { request } = props
+  return (
+    <Sheet from={`${props.replier} waits`} question={waitsFor(props.replier, props.organization)}>
+      {request.type === 'approval' || request.type === 'wait' ? (
+        <Help>{toolAsk(request.tool)}</Help>
+      ) : null}
+    </Sheet>
+  )
+}
+
+/** The sentence of a request that an admin answers. */
+export const waitsFor = (replier: string, organization: string) =>
+  `${replier} waits for an admin of ${organization}.`

@@ -11,6 +11,7 @@ import { Link } from '../Link.tsx'
 import { pathOf, type Route } from '../navigation.ts'
 import { ToastSlot } from '../notices.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
+import { MessageFieldContext } from '../shell/message-field.ts'
 import { useWaitingCount } from '../rooms/watch.tsx'
 import { WicaMark } from '../ui/kit.tsx'
 import type { Layout } from '../ui/layout.ts'
@@ -44,14 +45,20 @@ export const fullScreen = (route: Route, layout: Layout) =>
 const toComposer = () =>
   document.querySelector<HTMLElement>('.wica-main .wic-composer-field')?.focus()
 
+/** Past the rail and the list of rooms, to the conversation of a room that has no message field. */
+const toConversation = () => document.querySelector<HTMLElement>('.wica-main [role="log"]')?.focus()
+
 /** Past the rail and the list of rooms, to the request or the failure the hall leads with. */
 const toWhatWaits = () =>
   document
     .querySelector<HTMLElement>('.wica-main .wica-focal :is(button, a[href], input, textarea)')
     ?.focus()
 
-/** The way past the lists, for a keyboard: to the message field of a room, to what waits in the hall. */
-function SkipLink(props: { readonly route: Route }) {
+/**
+ * The way past the lists, for a keyboard: to the message field of a room, or to its conversation
+ * where there is no field, and to what waits in the hall.
+ */
+function SkipLink(props: { readonly route: Route; readonly writes: boolean }) {
   const waiting = useWaitingCount() > 0
   const { page } = props.route
   const room = page === 'agent' || page === 'conversation'
@@ -59,10 +66,16 @@ function SkipLink(props: { readonly route: Route }) {
   return (
     <Pressable
       role="button"
-      onPress={room ? toComposer : toWhatWaits}
+      onPress={room ? (props.writes ? toComposer : toConversation) : toWhatWaits}
       style={classes('wica-skip wic-focus')}
     >
-      <WebText>{room ? 'Go to the message field' : 'Go to what waits for you'}</WebText>
+      <WebText>
+        {room
+          ? props.writes
+            ? 'Go to the message field'
+            : 'Go to the conversation'
+          : 'Go to what waits for you'}
+      </WebText>
     </Pressable>
   )
 }
@@ -79,6 +92,7 @@ export function Shell(props: {
 }) {
   const layout = useLayout()
   const [open, setOpen] = useState(false)
+  const [writes, setWrites] = useState(true)
   const at = pathOf(props.route)
   // Following a link of the list closes it.
   useEffect(() => setOpen(false), [at])
@@ -97,7 +111,7 @@ export function Shell(props: {
         `wica-app wica-app-${layout}${rail === null ? ' wica-app-norail' : ''}${side ? ' wica-app-side' : ''}${full && !menu ? ' wica-app-full' : ''}`,
       )}
     >
-      <SkipLink route={props.route} />
+      <SkipLink route={props.route} writes={writes} />
       {rail}
       {menu ? (
         <WebView role="banner" style={classes('wica-strip')}>
@@ -115,7 +129,7 @@ export function Shell(props: {
             <ToastSlot />
           </WebView>
         )}
-        {props.children}
+        <MessageFieldContext value={setWrites}>{props.children}</MessageFieldContext>
       </WebView>
       {menu ? (
         <Dialog placement="side" title="Menu" open={open} onClose={() => setOpen(false)}>

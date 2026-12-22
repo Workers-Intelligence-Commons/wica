@@ -11,7 +11,7 @@ import { markdownFileName } from '../src/rooms/backroom.ts'
 import { costNote, costSentence, share } from '../src/rooms/cost.ts'
 import { presenceOf } from '../src/rooms/presence.ts'
 import { unreadOf } from '../src/rooms/unread.ts'
-import { roomStateOf, waitingCount } from '../src/rooms/watch.tsx'
+import { forReader, roomStateOf, waitingCount } from '../src/rooms/watch.tsx'
 import { inOrganization, initialsOf } from '../src/shell/organization.tsx'
 import { countdown } from '../src/ui/countdown.ts'
 import { layoutOf } from '../src/ui/layout.ts'
@@ -94,6 +94,34 @@ describe('the presence of a Wicamarade', () => {
     expect(state.lastReply?.text).toBe('One question')
     // The question waits for the person; the reply they did not read does not.
     expect(waitingCount(new Map([['a', state]]))).toBe(1)
+  })
+
+  test('does not wait for a Viewer, who may not answer: nothing counts, and the Wicamarade is idle for them', () => {
+    const asking = roomStateOf(
+      conversationView(
+        [
+          message('Write it down'),
+          item({ kind: 'text', text: 'Asking.' }),
+          call('c1', 'write_note'),
+        ].concat(item({ kind: 'permission', callId: 'c1', answer: 'pending' })),
+        none,
+      ),
+      false,
+      1,
+    )
+    expect(asking.requests).toHaveLength(1)
+    expect(waitingCount(new Map([['a', asking]]))).toBe(1)
+    const read = forReader(asking)
+    expect(read.requests).toEqual([])
+    expect(read.presence).toBe('idle')
+    expect(waitingCount(new Map([['a', read]]))).toBe(0)
+    // A failure the Wicamarade stopped on is not a request: it still waits.
+    const failed = roomStateOf(
+      conversationView([message('Hi'), item({ kind: 'model_failed', error: '401' })], none),
+      false,
+      0,
+    )
+    expect(forReader(failed)).toEqual(failed)
   })
 
   test('waits for the person when the Wicamarade stopped on a failure, and counts it', () => {

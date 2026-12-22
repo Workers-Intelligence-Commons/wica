@@ -45,6 +45,7 @@ import { readTheme } from '../shell/theme.ts'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
 import { useNotice } from '../notices.tsx'
+import { useHasMessageField } from '../shell/message-field.ts'
 import { crabStateOf } from '../rooms/crab-state.ts'
 import { LiveCrab } from '../rooms/Avatar.tsx'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
@@ -59,7 +60,7 @@ import { failureWords } from './failure-words.ts'
 import { ReplyFooter } from './ReplyFooter.tsx'
 import { Parts } from './Parts.tsx'
 import { RequestPointer } from './Pointer.tsx'
-import { RequestSheet } from './RequestSheet.tsx'
+import { ReadOnlyRequest, RequestSheet } from './RequestSheet.tsx'
 import { callDetails, replyCalls } from './stats.ts'
 import { TurnView } from './TurnView.tsx'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
@@ -116,10 +117,11 @@ export function Conversation(props: {
    */
   readonly asked?: readonly SeatAsk[]
   /**
-   * The sentence that says why the person cannot write here, when Wica would refuse every message
-   * and every change: the room then has no composer and offers no edit.
+   * Set when Wica would refuse every message, every change and every answer of the person here, as
+   * for a Viewer: `words` say why in place of the composer, which the room does not draw, and a
+   * request that waits shows as something to read, for an admin of `organization` to answer.
    */
-  readonly onlyReads?: string
+  readonly onlyReads?: { readonly words: string; readonly organization: string }
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
@@ -143,6 +145,7 @@ export function Conversation(props: {
   /** The reply being asked again, by its item. */
   const [again, setAgain] = useState<string | null>(null)
   const paused = props.stopped === true
+  useHasMessageField(props.onlyReads === undefined)
   const asked = props.asked ?? []
   const asking = asked.length > 0
   const view = useMemo(() => {
@@ -338,6 +341,7 @@ export function Conversation(props: {
           replier={props.replier}
           provider={providerName}
           senderName={senderName}
+          readsFor={props.onlyReads?.organization}
           // A step of the work arrives with its row.
           entering={!midway && entering(entry)}
           versions={versionsUnder(entry)}
@@ -487,7 +491,11 @@ export function Conversation(props: {
           </WebView>
         ))}
       </MessageList>
-      <RequestPointer box={box} waiting={view.waiting} replier={props.replier} />
+      <RequestPointer
+        box={box}
+        waiting={view.waiting && props.onlyReads === undefined}
+        replier={props.replier}
+      />
       {props.crab !== null && (paused || asleep) ? (
         <Shore
           // A new activity is a new break, with its own thought.
@@ -500,7 +508,7 @@ export function Conversation(props: {
       ) : null}
       {props.onlyReads !== undefined ? (
         <WebView style={classes('wica-composer wica-composer-quiet')}>
-          <WebText style={classes('wica-reads')}>{props.onlyReads}</WebText>
+          <WebText style={classes('wica-reads')}>{props.onlyReads.words}</WebText>
         </WebView>
       ) : (
         <WebView
@@ -624,6 +632,8 @@ export function EntryView(props: {
   readonly actions: ReactNode
   /** The versions of a message that has several, under it. */
   readonly versions?: ReactNode
+  /** The organization whose admin answers what waits, when the person may only read it. */
+  readonly readsFor?: string | undefined
 }) {
   const { entry, entering, actions } = props
   const asks = `${props.replier} asks you`
@@ -679,7 +689,11 @@ export function EntryView(props: {
     case 'question':
     case 'server-question':
     case 'wait':
-      return <RequestSheet conversationId={props.conversationId} from={asks} request={entry} />
+      return props.readsFor === undefined ? (
+        <RequestSheet conversationId={props.conversationId} from={asks} request={entry} />
+      ) : (
+        <ReadOnlyRequest replier={props.replier} request={entry} organization={props.readsFor} />
+      )
     // What the provider wrote stays behind an icon: the reply says it in daily words.
     case 'failure':
       return (

@@ -151,8 +151,65 @@ describe('a viewer in the room of the Wicamarade they made for the organization'
         )
         expect(await member.page.getByText('Say hello below').count()).toBe(0)
         expect(await member.page.getByText('You may not do this.').count()).toBe(0)
+        // The way past the lists leads where there is something to reach: no field, so the
+        // conversation.
+        expect(
+          await member.page.getByRole('button', { name: 'Go to the message field' }).count(),
+        ).toBe(0)
+        await member.page.getByRole('button', { name: 'Go to the conversation' }).focus()
+        await member.page.keyboard.press('Enter')
+        await member.page.waitForFunction(
+          () => document.activeElement?.getAttribute('aria-label') === 'Conversation',
+        )
       } finally {
         expect((await role('member')).status).toBeLessThan(300)
+        await owner.context.close()
+        await member.context.close()
+      }
+    })
+})
+
+describe('a request that waits in a room the person may only read', () => {
+  for (const width of [1280, 360])
+    test(`shows as something to read, offers no answer, and does not count for a Viewer, at ${width} pixels`, async () => {
+      const member = await open('member', width)
+      const name = `Asks ${width}`
+      const made = await api(member.page, 'POST', '/api/agents', { name, organizationId: 'coop' })
+      expect(made.status).toBeLessThan(300)
+      const owner = await open('owner', 1280)
+      const members = (await api(owner.page, 'GET', '/api/admin/organizations/coop')).body.members
+      const id = members.find((m: { name: string }) => m.name === 'member').personId
+      const role = (to: string) =>
+        api(owner.page, 'PUT', `/api/admin/organizations/coop/members/${id}`, { role: to })
+      try {
+        await member.page.goto(`${wica.url}/a/${made.body.id}`)
+        await member.page
+          .getByRole('textbox', { name: 'Message' })
+          .fill('Write this down with the tool: flour on Monday')
+        await member.page.keyboard.press('Enter')
+        // While they may answer, the request offers Allow and counts for them.
+        await member.page.getByRole('button', { name: 'Allow', exact: true }).waitFor()
+        expect((await role('viewer')).status).toBeLessThan(300)
+        await member.page.goto(`${wica.url}/a/${made.body.id}`)
+        await member.page.getByText(`${name} waits for an admin of ${NAME}.`).waitFor()
+        await member.page.getByText('May it use the tool “Write note”?').waitFor()
+        for (const button of ['Allow', 'Refuse', 'Always allow', 'Refuse and say why'])
+          expect(
+            await member.page.getByRole('button', { name: new RegExp(`^${button}`) }).count(),
+          ).toBe(0)
+        // Nothing waits for them: no count on Home, no request leading the hall.
+        expect(await member.page.locator('[aria-label^="Home: one thing waits"]').count()).toBe(0)
+        await member.page.goto(`${wica.url}/`)
+        await member.page.getByText(`Your role in ${NAME} lets you read`).waitFor()
+        expect(await member.page.getByText(`${name} asks you`).count()).toBe(0)
+        expect(await member.page.locator('[aria-label^="Home: one thing waits"]').count()).toBe(0)
+        expect(await member.page.getByRole('button', { name: 'Allow', exact: true }).count()).toBe(
+          0,
+        )
+      } finally {
+        expect((await role('member')).status).toBeLessThan(300)
+        // What it asked and said does not stay for the tests that follow.
+        await api(member.page, 'DELETE', `/api/conversations/${made.body.id}`)
         await owner.context.close()
         await member.context.close()
       }

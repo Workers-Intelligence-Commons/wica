@@ -6,6 +6,7 @@
 import type { AgentRow, RequestView } from '@workers-intelligence-commons/wica-client'
 import { seatId } from '@workers-intelligence-commons/wica-client'
 import {
+  useAccount,
   useAgents,
   useChannels,
   useConversation,
@@ -112,9 +113,26 @@ export function roomStateOf(
   }
 }
 
+/**
+ * What the rooms show of a room the person only reads, as a Viewer does: its requests are for an
+ * admin to answer, so nothing waits for the person there, in the hall, the count of Home or the
+ * rows. A Wicamarade that waits only for such a request is idle for them.
+ */
+export function forReader(state: RoomState): RoomState {
+  if (state.requests.length === 0) return state
+  return {
+    ...state,
+    requests: [],
+    presence: state.failure === null && state.presence === 'waiting' ? 'idle' : state.presence,
+    crab: state.crab === 'waiting' ? 'rest' : state.crab,
+  }
+}
+
 function Watcher(props: {
   readonly agent: AgentRow
   readonly current: boolean
+  /** Whether the person only reads this room. */
+  readonly reads: boolean
   readonly report: Rooms['report']
 }) {
   const { agent, current, report } = props
@@ -124,7 +142,8 @@ function Watcher(props: {
     [conversation.items, conversation.live],
   )
   const ready = !conversation.isLoading
-  const { replies, ...state } = roomStateOf(view, agent.stopped, seenReplies(agent.id))
+  const { replies, ...whole } = roomStateOf(view, agent.stopped, seenReplies(agent.id))
+  const state = props.reads ? forReader(whole) : whole
   // The person reads the replies of the room they are in; a room never counted starts read.
   useEffect(() => {
     if (ready && (current || seenReplies(agent.id) === null)) markSeen(agent.id, replies)
@@ -157,15 +176,19 @@ function Watcher(props: {
 function SeatWatcher(props: {
   readonly channel: string
   readonly agent: string
+  /** Whether the person only reads the channel. */
+  readonly reads: boolean
   readonly report: Rooms['report']
 }) {
   const { channel, agent, report } = props
   const id = seatId(channel, agent)
   const conversation = useConversation(id)
-  const requests = useMemo(
+  const asked = useMemo(
     () => conversationView(conversation.items, conversation.live).entries.filter(isRequest),
     [conversation.items, conversation.live],
   )
+  // What the person may not answer is not asked of them.
+  const requests = props.reads ? [] : asked
   const ready = !conversation.isLoading
   const key = JSON.stringify(requests)
   useEffect(() => {
@@ -257,6 +280,18 @@ export function RoomsProvider(props: {
   )
   const programs = useProgramsWaiting()
   const { channels } = useChannels()
+  const account = useAccount()
+  const reading = useMemo(
+    () =>
+      new Set(
+        account.state === 'ready'
+          ? account.value.organizations.filter((o) => o.role === 'viewer').map((o) => o.id)
+          : [],
+      ),
+    [account],
+  )
+  const reads = (organizationId: string | null | undefined) =>
+    organizationId != null && reading.has(organizationId)
   const held = useMemo(() => channels.filter((c) => c.held).map((c) => c.id), [channels])
   // What a Wicamarade asks in a channel makes it wait wherever its row, door or dot shows.
   const seen = useMemo(() => withSeatsWaiting(states), [states])
@@ -271,6 +306,7 @@ export function RoomsProvider(props: {
           key={agent.id}
           agent={agent}
           current={agent.id === props.currentRoom}
+          reads={reads(agent.organizationId)}
           report={report}
         />
       ))}
@@ -280,6 +316,7 @@ export function RoomsProvider(props: {
             key={seatId(channel.id, agent)}
             channel={channel.id}
             agent={agent}
+            reads={reads(channel.organizationId)}
             report={report}
           />
         )),

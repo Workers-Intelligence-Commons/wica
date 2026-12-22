@@ -213,7 +213,11 @@ function WithAgent(props: { readonly info: ConversationView }) {
         stopped={stopped}
         onRestart={() => setStopped(false)}
         placeholder={`Write to ${name}`}
-        {...(reads === null ? {} : { onlyReads: onlyReadsWords(reads.name, name) })}
+        {...(reads === null
+          ? {}
+          : {
+              onlyReads: { words: onlyReadsWords(reads.name, name), organization: reads.name },
+            })}
       />
     </Room>
   )
@@ -287,7 +291,11 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
         replier="Wica"
         crab={null}
         placeholder="Write a reply"
-        {...(reads === null ? {} : { onlyReads: onlyReadsWords(reads.name, title) })}
+        {...(reads === null
+          ? {}
+          : {
+              onlyReads: { words: onlyReadsWords(reads.name, title), organization: reads.name },
+            })}
       />
       <NewAgent
         open={giving}
