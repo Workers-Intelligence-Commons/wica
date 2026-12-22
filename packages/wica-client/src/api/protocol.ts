@@ -1576,6 +1576,15 @@ export const apiPaths = {
     `${API_PREFIX}/conversations/${segment(conversationId)}/interrupt`,
   resume: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/resume`,
+  /** The page a call of a Connector brought (ADR 0059). */
+  page: (conversationId: string, callId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/pages/${segment(callId)}`,
+  /** What that page asks of its server. */
+  pageRequests: (conversationId: string, callId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/pages/${segment(callId)}/requests`,
+  /** What that page sends its Wicamarade. */
+  pageMessages: (conversationId: string, callId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/pages/${segment(callId)}/messages`,
   /** The person's trash: what they deleted, which Wica erases after 30 days (ADR 0027). */
   trash: () => `${API_PREFIX}/trash`,
   /** A conversation of the trash: erasing it erases it at once. */
@@ -1758,3 +1767,85 @@ export const apiPaths = {
   stream: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}`,
   socket: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}/socket`,
 }
+
+// ---------------------------------------------------------------------------------------------
+// The pages Wica did not write (ADR 0059)
+
+/** The addresses a page reaches, by kind, each an origin. */
+export type PageAddresses = {
+  readonly connectDomains: readonly string[]
+  readonly resourceDomains: readonly string[]
+  readonly frameDomains: readonly string[]
+  readonly baseUriDomains: readonly string[]
+}
+
+/** A page of a Connector, ready for the closed frame. */
+export type PageView = {
+  readonly html: string
+  readonly csp: PageAddresses
+  /** The addresses its server declared that it does not reach, and why. */
+  readonly refused: readonly {
+    readonly directive: string
+    readonly address: string
+    readonly reason: string
+  }[]
+  /** The Connector that brought it. */
+  readonly by: string
+  readonly prefersBorder?: boolean
+}
+
+/** Why the server of a page did not give or do what was asked; `message` is for a reader. */
+export type PageFailure = {
+  readonly _tag: string
+  readonly message: string
+  readonly code?: number
+}
+
+export type PageRead = { readonly page: PageView } | { readonly failure: PageFailure }
+
+/** A request of a page, as the interface passes it on. */
+export type PageRequestBody = {
+  readonly request: { readonly method: string; readonly params?: Record<string, unknown> }
+  /** The person agreed to it outside the page. */
+  readonly agreed?: boolean
+}
+
+/**
+ * What a request of a page came back as: the server's answer, why it did not reach it, the rules'
+ * refusal, or a call the rules leave to the person, who has not agreed yet.
+ */
+export type PageAnswer =
+  | { readonly result: unknown }
+  | { readonly failure: PageFailure }
+  | { readonly refused: string }
+  | { readonly ask: { readonly tool: string; readonly input: Record<string, unknown> } }
+
+/** The tool by which an agent shows a page it wrote, and the one by which it gives it new data. */
+export const SHOW_PAGE = 'show_page'
+export const UPDATE_PAGE = 'update_page'
+
+/** The `display` of a call to `show_page`: the page the agent wrote, and the data it starts with. */
+export type AgentPageDisplay = {
+  readonly type: 'wica_page'
+  readonly html: string
+  readonly data?: Record<string, unknown>
+}
+
+/** The `display` of a call to `update_page`: new data for the page `page`, the call that showed it. */
+export type AgentPageData = {
+  readonly type: 'wica_page_data'
+  readonly page: string
+  readonly data: Record<string, unknown>
+}
+
+export const isAgentPageDisplay = (display: unknown): display is AgentPageDisplay =>
+  typeof display === 'object' &&
+  display !== null &&
+  (display as { type?: unknown }).type === 'wica_page' &&
+  typeof (display as { html?: unknown }).html === 'string'
+
+export const isAgentPageData = (display: unknown): display is AgentPageData =>
+  typeof display === 'object' &&
+  display !== null &&
+  (display as { type?: unknown }).type === 'wica_page_data' &&
+  typeof (display as { page?: unknown }).page === 'string'

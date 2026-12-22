@@ -24,6 +24,7 @@ import {
   fromAnother,
   GIVE_TASK,
 } from './another.ts'
+import { pagesIn, type ShownPage } from '../pages/pages.ts'
 import { toolDoing } from './tool-label.ts'
 
 /**
@@ -196,6 +197,8 @@ export type ConversationView = {
   readonly awaited: readonly Awaited[]
   /** Whether the agent stopped on a failure that a resume can lift. */
   readonly resumable: boolean
+  /** The pages Wica did not write that its calls showed, by call (ADR 0059). */
+  readonly pages: ReadonlyMap<string, ShownPage>
 }
 
 const textOf = (parts: readonly Part[]) =>
@@ -214,6 +217,9 @@ function wakeText(item: Item, parts: readonly Part[]): string {
       return 'Woken by another service, through its address.'
     case 'mcp':
       return `Woken by a notification from ${source.server ?? 'a server'}.`
+    case 'page':
+      // The first line tells the Wicamarade where the words come from; the rest is the page's.
+      return `The page sent: ${textOf(parts).split('\n').slice(1).join('\n')}`
     case 'background':
       return 'Woken by the end of a background call.'
     default:
@@ -376,6 +382,7 @@ export function conversationView(
       : null,
     awaited: working ? [] : awaited,
     resumable: last?.kind === 'model_failed',
+    pages: pagesIn(items),
   }
 }
 

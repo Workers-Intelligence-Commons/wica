@@ -54,3 +54,28 @@ test('names the build that carries no policy', async () => {
     await rm(home, { recursive: true, force: true })
   }
 })
+
+// The one closed frame's own document goes without the interface's policy (ADR 0059), which would
+// stop its script and its framing; its rule comes after the ones that give a policy, under /space.
+test("carries the interface's rules for its own paths under /space, after both policies", async () => {
+  const home = await mkdtemp(join(tmpdir(), 'wica-pages-'))
+  try {
+    const site = join(home, 'site')
+    const api = join(home, 'interface')
+    await mkdir(site, { recursive: true })
+    await mkdir(api, { recursive: true })
+    await writeFile(join(site, '_headers'), `/*\n  Content-Security-Policy: ${SITE_POLICY}\n`)
+    await writeFile(
+      join(api, '_headers'),
+      `/*\n  Content-Security-Policy: ${INTERFACE_POLICY}\n\n/page-frame.html\n  ! Content-Security-Policy\n`,
+    )
+    const out = join(home, 'pages')
+    await assemblePages({ site, interface: api, out })
+    const headers = await readFile(join(out, '_headers'), 'utf8')
+    expect(headers).toEndWith(
+      `/space/*\n  Content-Security-Policy: ${INTERFACE_POLICY}\n\n/space/page-frame.html\n  ! Content-Security-Policy\n`,
+    )
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})

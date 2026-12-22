@@ -77,6 +77,10 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/conversations/:conversation/answers', serve('answer_question'))
   app.post('/conversations/:conversation/tool-answers', serve('answer_tool_question'))
   app.post('/conversations/:conversation/interrupt', serve('interrupt_conversation'))
+  // The pages of Connectors, which the person's interface shows in its closed frame (ADR 0059).
+  app.get('/conversations/:conversation/pages/:call', serve('read_page'))
+  app.post('/conversations/:conversation/pages/:call/requests', serve('pass_page_request'))
+  app.post('/conversations/:conversation/pages/:call/messages', serve('send_from_page'))
   app.post('/conversations/:conversation/resume', serve('resume_conversation'))
   app.put('/conversations/:conversation/contribution', serve('contribute_conversation'))
   app.get(

@@ -19,7 +19,13 @@ import {
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
-import { connectMcp, type McpTools } from '@workers-intelligence-commons/harness/mcp'
+import {
+  connectMcp,
+  isMcpAppDisplay,
+  type McpAppDisplay,
+  type McpApps,
+  type McpTools,
+} from '@workers-intelligence-commons/harness/mcp'
 import { Effect } from 'effect'
 import type { Conversation } from '../agents/port.ts'
 import { asAgent, type Authorization } from '../authz/port.ts'
@@ -42,6 +48,8 @@ import { carriedSecrets, clientRefresh, registeredRefresh } from './registered.t
 export const CONNECTOR_TOOL_META = { source: 'wica-connector' } as const
 
 const SEPARATOR = '__'
+/** The name an agent's tools give `tool` of the account whose prefix is `prefix` (ADR 0024). */
+export const connectorToolName = (prefix: string, tool: string) => `${prefix}${SEPARATOR}${tool}`
 /** How long a Connector that could not be reached waits before the next listing tries again. */
 export const RETRY_MS = 60_000
 /** Characters of a notification the agent reads at most. */
@@ -85,10 +93,38 @@ export type ConnectorToolsDeps = {
   readonly newId?: () => string
 }
 
+/**
+ * The `display` of a call to a Connector tool that has a page (ADR 0059): what the SDK keeps, and
+ * the account that brought it, whose server alone the page may call.
+ */
+export type ConnectorPageDisplay = McpAppDisplay & { readonly account: string }
+
+export const isConnectorPageDisplay = (display: unknown): display is ConnectorPageDisplay =>
+  isMcpAppDisplay(display) && typeof (display as { account?: unknown }).account === 'string'
+
+/**
+ * The connection of one account of a Connector, as a page that came from it reaches it: its server
+ * named as the agent's tools name it now, and the Connector it belongs to.
+ */
+export type AccountApps = {
+  readonly prefix: string
+  readonly connector: Pick<Connector, 'id' | 'name'>
+  readonly readPage: (uri: string) => ReturnType<McpApps['readPage']>
+  readonly forward: (
+    request: Parameters<McpApps['forward']>[1],
+    signal?: AbortSignal,
+  ) => ReturnType<McpApps['forward']>
+}
+
 /** The Connectors of every agent of a process, and a way to close their connections. */
 export type ConnectorTools = {
   /** The tools of `agent`'s Connectors, listed and run only while its person may use them. */
   readonly forAgent: (agent: Conversation) => ToolsPort
+  /**
+   * The connection of `account` for `agent`'s pages, or `null` when the agent may no longer use
+   * that account.
+   */
+  readonly appsOf: (agent: Conversation, account: string) => Promise<AccountApps | null>
   readonly close: () => Promise<void>
 }
 
@@ -305,7 +341,8 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
             ),
         },
       ],
-      { clientInfo: { name: 'wica', version: '0.0.0' }, questions: true },
+      // Wica shows the pages of MCP Apps in its closed frame (ADR 0059).
+      { clientInfo: { name: 'wica', version: '0.0.0' }, questions: true, apps: true },
     )
   }
 
@@ -390,14 +427,29 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
           return all
         },
         async run(request, signal): Promise<ToolRun> {
-          for (const [{ prefix }, tools] of await clients(agent)) {
+          for (const [{ prefix, account }, tools] of await clients(agent)) {
             if (!request.tool.startsWith(`${prefix}${SEPARATOR}`)) continue
-            return Effect.runPromise(tools.run(request), { signal })
+            const ran = await Effect.runPromise(tools.run(request), { signal })
+            // A page may call back only the account that brought it, whatever prefix it has later.
+            return ran.type === 'done' && isMcpAppDisplay(ran.display)
+              ? { ...ran, display: { ...ran.display, account: account.id } }
+              : ran
           }
           const text = `No Connector the agent may use offers ${request.tool}.`
           return { type: 'done', output: [{ type: 'text', text }], isError: true }
         },
       })
+    },
+    async appsOf(agent, accountId) {
+      const found = (await clients(agent)).find(([{ account }]) => account.id === accountId)
+      if (!found) return null
+      const [{ prefix, connector }, tools] = found
+      return {
+        prefix,
+        connector: { id: connector.id, name: connector.name },
+        readPage: (uri) => tools.apps.readPage(prefix, uri),
+        forward: (request, signal) => tools.apps.forward(prefix, request, signal),
+      }
     },
     async close() {
       const entries = [...open.values()]

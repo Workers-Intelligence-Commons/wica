@@ -167,7 +167,12 @@ export function shownItem(item: Item, sight: Sight): Item {
         : { ...item, input: shownInput(item.tool, item.input, sight) }
     case 'tool_result':
     case 'tool_outcome':
-      return { ...item, output: shownParts(item.output, known) }
+      // What a page is shown with comes from the call too (ADR 0059).
+      return {
+        ...item,
+        output: shownParts(item.output, known),
+        ...(item.display === undefined ? {} : { display: known.value(item.display) }),
+      }
     case 'tool_question':
       return item.state === undefined ? item : { ...item, state: known.value(item.state) }
     case 'tool_answer':

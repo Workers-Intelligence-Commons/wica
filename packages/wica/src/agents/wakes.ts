@@ -168,6 +168,23 @@ export const mcpWake = (server: string, body: string, notificationId: string): W
   key: `mcp:${server}:${notificationId}`,
 })
 
+/**
+ * A message of a page the agent showed (ADR 0059). Wica did not write the page, so its words are
+ * not the person's, even though the person acted in it to send them.
+ */
+export const pageWake = (callId: string, body: string, key: string): Wake => ({
+  source: { kind: 'page', callId },
+  input: {
+    type: 'context',
+    role: 'user',
+    trust: 'untrusted',
+    parts: text(
+      `The page you showed with the call ${callId} sends this, as the person acted in it:\n${body}`,
+    ),
+  },
+  key: `page:${callId}:${key}`,
+})
+
 /** The end of a background call; delivered twice, it reaches the conversation once. */
 export const backgroundOutcomeWake = (callId: string, output: Part[], isError: boolean): Wake => ({
   source: { kind: 'background', callId },

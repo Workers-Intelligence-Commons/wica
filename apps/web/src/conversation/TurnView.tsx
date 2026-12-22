@@ -22,6 +22,7 @@ import { GIVE_TASK } from './another.ts'
 import { failureWords } from './failure-words.ts'
 import type { Folds } from './folds.ts'
 import { plainReceived, plainSent } from './plain.ts'
+import { PageFrame } from '../pages/PageFrame.tsx'
 import { Parts } from './Parts.tsx'
 import { Said } from './Said.tsx'
 import { useSought } from './sought.ts'
@@ -140,6 +141,20 @@ export function TurnView(props: {
       ) : turn.steps.length > 0 ? (
         <WebView role="list">{steps}</WebView>
       ) : null}
+      {/* The pages its calls showed stay in sight, before what it says of them (ADR 0059). */}
+      {turn.steps.flatMap((step) => {
+        const shown = step.type === 'tool' ? view.pages.get(step.callId) : undefined
+        return shown === undefined
+          ? []
+          : [
+              <PageFrame
+                key={`page:${shown.callId}`}
+                conversationId={props.conversationId}
+                page={shown}
+                maker={props.replier}
+              />,
+            ]
+      })}
       {turn.answer.map((entry, i) => props.draw(entry, i < turn.answer.length - 1))}
       {inWork ? null : now}
       {turn.requests.map((entry) => props.draw(entry, false))}

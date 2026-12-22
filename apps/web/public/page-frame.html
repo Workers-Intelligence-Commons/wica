@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- The one closed frame's own document (ADR 0059), which Wica serves from the interface's address.
+     The interface loads it in a frame that gives it no identity, then hands it the page to show,
+     which replaces it with the page's own policy on top. It does nothing anywhere else: opened at
+     its address or framed with Wica's identity, its origin is Wica's, so it shows nothing and the
+     page never runs as Wica. This policy is the widest a page can get; the page's own narrows it to
+     the addresses Wica kept for it. -->
+<meta charset="utf-8" />
+<meta
+  http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: blob: https:; font-src data: https:; media-src data: blob: https:; connect-src https: wss:; base-uri https:; frame-src 'none'; worker-src 'none'; object-src 'none'; form-action 'none'; manifest-src 'none'"
+/>
+<meta name="referrer" content="no-referrer" />
+<script>
+  if (self.origin === 'null' && parent !== self)
+    addEventListener('message', function shown(event) {
+      if (event.source !== parent || typeof (event.data && event.data.wicaPage) !== 'string') return
+      removeEventListener('message', shown)
+      document.open()
+      document.write(event.data.wicaPage)
+      document.close()
+    })
+</script>

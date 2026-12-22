@@ -11,6 +11,9 @@ import {
   type InstanceAdminsView,
   type MembersView,
   type AgentPatchBody,
+  type PageAnswer,
+  type PageRead,
+  type PageRequestBody,
   type RequestAnswered,
   type ApiKeyView,
   type ProgramView,
@@ -602,6 +605,15 @@ export function createWicaClient(options: WicaClientOptions) {
       call('POST', apiPaths.toolAnswers(agentId), body, none),
     interrupt: (agentId: string) => call('POST', apiPaths.interrupt(agentId), {}, none),
     resume: (agentId: string) => call('POST', apiPaths.resume(agentId), {}, none),
+    /** The page a call of a Connector brought, for the closed frame (ADR 0059). */
+    readPage: (conversationId: string, callId: string) =>
+      call<PageRead>('GET', apiPaths.page(conversationId, callId)),
+    /** Passes on what that page asks of its server. */
+    passPageRequest: (conversationId: string, callId: string, body: PageRequestBody) =>
+      call<PageAnswer>('POST', apiPaths.pageRequests(conversationId, callId), body),
+    /** Sends the Wicamarade what its page says, under `id`, which a repeat keeps. */
+    sendFromPage: (conversationId: string, callId: string, body: { text: string; id: string }) =>
+      call('POST', apiPaths.pageMessages(conversationId, callId), body, none),
 
     // The trash (ADR 0027)
     /**

@@ -1,0 +1,54 @@
+/* The one closed frame (ADR 0059): a sheet with a visible edge that names who made the page, the
+   page under it at the column's width, and what Wica asks about it above. Only the design system's
+   tokens give colours, fonts and shapes. Every rule starts from #root, so that it wins over the
+   classes React Native for Web gives each view and text. */
+
+#root .wica-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  margin: var(--space-3) 0;
+  padding: var(--space-2);
+  border: 2px solid var(--line-strong);
+  border-radius: var(--radius-1);
+  background: var(--paper-raised);
+}
+
+#root .wica-page-edge {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+#root .wica-page-by {
+  font-family: var(--font-gothic);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+#root .wica-page-still,
+#root .wica-page-closed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+#root .wica-page-frame {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-0);
+  background: var(--paper);
+}
+
+#root .wica-page-holder {
+  display: block;
+  width: 100%;
+}

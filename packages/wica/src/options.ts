@@ -16,6 +16,7 @@ import type { Authorization, RuleStore } from './authz/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
 import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
+import type { PageServicesOptions } from './connectors/pages.ts'
 import type { SkillStore } from './skills/port.ts'
 import type { GuestsApart } from './account/port.ts'
 import type { CallStore, Services } from './services/port.ts'
@@ -52,6 +53,8 @@ export type ConnectorsOptions = {
   readonly fetch?: typeof fetch
   /** Reaches the servers of the Connectors behind a machine (ADR 0047); absent, none is. */
   readonly machines?: ConnectorMachines
+  /** What the pages of Connectors need (ADR 0059); absent, Wica shows no such page. */
+  readonly pages?: Pick<PageServicesOptions, 'connectors' | 'decide' | 'isPublic'>
 }
 
 /** What the machine endpoints need beyond storage: the platform's WebSocket and the suites. */
