@@ -44,3 +44,11 @@ export const modelServers = sqliteTable('model_servers', {
   machineId: text('machine_id'),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 })
+
+/** The model an owner uses by default, with its thinking level (ADR 0065): one row per owner. */
+export const modelDefaults = sqliteTable('model_defaults', {
+  ownerKey: text('owner_key').primaryKey(),
+  model: text('model').notNull(),
+  /** `null` leaves the level to the provider. */
+  reasoning: text('reasoning'),
+})

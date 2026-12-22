@@ -115,6 +115,7 @@ describe('editing an earlier message', () => {
         title: 'Older',
         instructions: 'Answer in verse.',
         model: null,
+        reasoning: null,
         toolMode: 'fixed',
         stopped: false,
         webhookToken: null,

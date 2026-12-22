@@ -26,6 +26,7 @@ import {
 import {
   channelsSetting,
   dailyWakesSetting,
+  defaultChoiceSetting,
   defaultModelSetting,
   connectorClientsSetting,
   modelWaysSetting,
@@ -54,6 +55,8 @@ type Env = {
   readonly MACHINES: DurableObjectNamespace
   readonly WICA_MODEL_URL?: string
   readonly WICA_MODEL?: string
+  readonly WICA_DEFAULT_MODEL?: string
+  readonly WICA_DEFAULT_REASONING?: string
   readonly WICA_API_KEY?: string
   readonly WICA_DAILY_WAKES?: string
   /** Wica's public address, from which the links in emails are made. */
@@ -216,6 +219,7 @@ export class PersonObject {
     const masterKey = masterKeySetting(settings)
     const embeddings = embeddingsSetting(settings)
     const model = defaultModelSetting(settings)
+    const instanceDefault = defaultChoiceSetting(settings)
     const guestDailyMessages = guestDailyMessagesSetting(settings)
     return personAgents({
       wicaDb: d1(env.DB),
@@ -223,6 +227,7 @@ export class PersonObject {
       personId: person,
       auth: authMode(env),
       ...(model ? { model: defaultModel(model) } : {}),
+      ...(instanceDefault ? { instanceDefault } : {}),
       modelWays: modelWaysSetting(settings),
       connectorClients: connectorClientsSetting(settings),
       dailyWakes: dailyWakesSetting(settings),

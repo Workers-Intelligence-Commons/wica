@@ -24,7 +24,10 @@ import {
   text,
   Waiting,
 } from '../services/port.ts'
-import type { ModelAccess, ModelAccessFailure } from './port.ts'
+import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
+import type { DefaultModelView } from '@workers-intelligence-commons/wica-client/api'
+import { reasoningOf } from './choice.ts'
+import type { ModelAccess, ModelAccessFailure, ModelChoice } from './port.ts'
 
 export type ModelServicesOptions = {
   readonly authorization: Authorization
@@ -99,6 +102,26 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
   const { access } = options
   const { deny, may } = rightsOf(options.authorization, options.orgs)
 
+  /** What a level uses by default: its own, the instance's, and what it leads to (ADR 0065). */
+  const defaultView = async (
+    call: ServiceCall,
+    owner: Owner,
+  ): Promise<DefaultModelView | Refusal> => {
+    const own = owner.kind === 'instance' ? null : await access.defaultModel(owner)
+    if (own !== null && !own.ok) return new Refusal('StorageUnavailable')
+    const listed = await access.models({
+      principal: call.principal,
+      ...(owner.kind === 'organization' ? { organizationId: owner.organizationId } : {}),
+    })
+    if (!listed.ok) return refusal(listed.failure)
+    const { default: model, defaultReasoning: reasoning, defaultLevel: level } = listed.value
+    return {
+      own: own?.value ?? null,
+      instance: access.instanceDefault(),
+      used: { model, reasoning, level },
+    }
+  }
+
   /** Access is managed by whoever manages the models of what the owner holds. */
   const manages = (call: ServiceCall, input: Input) =>
     deny(call.principal, 'model.manage', ownerResource(ownerIn(call, input)))
@@ -140,6 +163,64 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
         })
         if (!listed.ok) return refusal(listed.failure)
         return listed.value.models.length === 0 ? new Refusal('Forbidden') : listed.value
+      },
+    },
+    {
+      name: 'read_default_model',
+      kind: 'read',
+      right: (call, input) =>
+        deny(call.principal, 'model.use', ownerResource(ownerIn(call, input))),
+      description:
+        "Read the model and thinking level the person, or an organization, uses by default, and the instance's.",
+      input: object({ owner: OWNER_INPUT }),
+      run: (call, input) => defaultView(call, ownerIn(call, input)),
+    },
+    {
+      name: 'set_default_model',
+      kind: 'change',
+      right: manages,
+      description:
+        "Set the model and thinking level the person, or an organization, uses by default: their Wicamarades that have no model of their own use it. Without model, they set none. The instance's is a setting of the server.",
+      input: object({
+        model: text('The model, from list_models, such as openrouter/qwen/qwen4-35b-a3b.'),
+        reasoning: oneOf(
+          [...REASONING_LEVELS, 'default'],
+          'How much the model thinks; default leaves it to the provider.',
+        ),
+        owner: OWNER_INPUT,
+      }),
+      async run(call, input) {
+        const owner = ownerIn(call, input)
+        if (owner.kind === 'instance')
+          return new Refusal(
+            'NotOffered',
+            "The instance's default model is a setting of the server.",
+          )
+        const { model, reasoning } = input
+        if (model !== undefined && !isText(model, NAME_MAX * 4))
+          return new Refusal('InvalidRequest')
+        if (reasoning !== undefined && reasoning !== 'default' && reasoningOf(reasoning) === null)
+          return new Refusal('InvalidRequest')
+        let choice: ModelChoice | null = null
+        if (typeof model === 'string') {
+          // The owner's own access, or the instance's, must reach the model.
+          const listed = await access.models({
+            principal: call.principal,
+            ...(owner.kind === 'organization' ? { organizationId: owner.organizationId } : {}),
+          })
+          if (!listed.ok) return refusal(listed.failure)
+          const found = listed.value.models.find((m) => m.id === model.trim())
+          if (!found)
+            return new Refusal('NotOffered', 'No access reaches this model: pick another one.')
+          const level = reasoning === 'default' ? null : reasoningOf(reasoning)
+          choice = {
+            model: found.id,
+            reasoning: level !== null && found.reasoningLevels.includes(level) ? level : null,
+          }
+        }
+        const set = await access.setDefaultModel(owner, choice)
+        if (!set.ok) return new Refusal('StorageUnavailable')
+        return defaultView(call, owner)
       },
     },
     {

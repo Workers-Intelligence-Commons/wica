@@ -140,6 +140,7 @@ const conversation = (id: string): Conversation => ({
   title: 'Helper',
   instructions: '',
   model: null,
+  reasoning: null,
   toolMode: 'fixed',
   stopped: false,
   webhookToken: null,

@@ -13,18 +13,17 @@ import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { draftOf, keepDraft } from '../conversation/kept.ts'
-import { IconButton } from '../ui/IconButton.tsx'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import {
+  buttonWords,
+  type Choice as Picked,
   groupModels,
   keptLevel,
   LEVEL_CHIPS,
-  LEVEL_NAMES,
   nameUnder,
   levelsOf,
-  modelName,
   modelOf,
   modelOptions,
   UNAVAILABLE,
@@ -33,30 +32,39 @@ import { ProviderLogo } from './ProviderLogo.tsx'
 import { explains } from '../explain/explanations.ts'
 
 /** What the person chose for the next message: `null` leaves it to the conversation. */
-export type Choice = {
-  readonly model: string | null
-  readonly reasoning: ReasoningLevel | null
-}
+export type Choice = Picked
 
 export type ChoiceState = Choice & {
   readonly setModel: (model: string) => void
   readonly setReasoning: (level: ReasoningLevel | null) => void
 }
 
+/** A model and a level the person chose, the model named even when it was the default. */
+export type Chosen = { readonly model: string; readonly reasoning: ReasoningLevel | null }
+
 /**
  * The model and level of the next message, starting from `initial`, such as the conversation's
- * model. A new model keeps the chosen level only if it takes it.
+ * model. A new model keeps the chosen level only if it takes it. `chosen` hears each choice, as a
+ * Wicamarade's room keeps it as the Wicamarade's from then on (ADR 0065).
  */
-export function useChoice(models: ModelsView | null, initial: Choice): ChoiceState {
+export function useChoice(
+  models: ModelsView | null,
+  initial: Choice,
+  chosen?: (choice: Chosen) => void,
+): ChoiceState {
   const [choice, setChoice] = useState(initial)
   return {
     ...choice,
-    setModel: (model) =>
-      setChoice((before) => ({
-        model,
-        reasoning: keptLevel(before.reasoning, levelsOf(models, model)),
-      })),
-    setReasoning: (reasoning) => setChoice((before) => ({ ...before, reasoning })),
+    setModel: (model) => {
+      const next = { model, reasoning: keptLevel(choice.reasoning, levelsOf(models, model)) }
+      setChoice(next)
+      chosen?.(next)
+    },
+    setReasoning: (reasoning) => {
+      setChoice({ ...choice, reasoning })
+      const model = choice.model ?? models?.default
+      if (model !== undefined) chosen?.({ model, reasoning })
+    },
   }
 }
 
@@ -149,38 +157,34 @@ export function MessageComposer(props: {
 /** A window with a mouse, wide enough not to be a phone's, where a keyboard is at hand. */
 const KEYBOARD = '(hover: hover) and (pointer: fine) and (min-width: 768px)'
 
-/** The words of the model icon: the model and the level the next message goes with. */
-export function choiceWords(models: ModelsView | null, choice: Choice): string {
-  if (models === null) return 'Loading the models'
-  const model = modelName(models, choice.model)
-  const levels = levelsOf(models, choice.model)
-  if (levels.length === 0) return `Model: ${model}`
-  const level =
-    choice.reasoning === null
-      ? 'default reasoning'
-      : LEVEL_NAMES[choice.reasoning].toLocaleLowerCase()
-  return `Model: ${model}, ${level}`
-}
-
 /**
- * The model and the reasoning level of the next message, behind one icon whose tooltip names the
- * current choice (the wica-interface skill, "Shown or hidden"); a click opens the list.
+ * The model and the thinking level of the next message, on a button that shows the logo of the
+ * provider whose credit the call uses, the model's short name and the level in words, without
+ * hovering (the wica-interface skill, "Shown or hidden"); a click opens the list.
  */
-function ModelChoice(props: { readonly models: ModelsView | null; readonly choice: ChoiceState }) {
-  const words = choiceWords(props.models, props.choice)
+export function ModelChoice(props: {
+  readonly models: ModelsView | null
+  readonly choice: ChoiceState
+}) {
+  const words = buttonWords(props.models, props.choice)
   return (
     <Popover
       label="Model and reasoning"
       side="above"
       trigger={(open, toggle) => (
-        <IconButton
-          icon="cpu"
-          explain="model"
-          label={`${words}. Change it.`}
-          expanded={open}
+        <Pressable
+          {...explains('model')}
+          role="button"
+          aria-label={words.label}
+          aria-expanded={open}
+          aria-haspopup="dialog"
           disabled={props.models === null}
           onPress={toggle}
-        />
+          style={classes('wic-picker-button wica-model-button wic-focus')}
+        >
+          {words.provider === null ? null : <ProviderLogo provider={words.provider} />}
+          <WebText style={classes('wica-model-button-words')}>{words.text}</WebText>
+        </Pressable>
       )}
     >
       {(close) => <ModelMenus models={props.models} choice={props.choice} onPicked={close} />}

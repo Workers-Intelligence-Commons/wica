@@ -28,6 +28,8 @@ const model = (id: string, levels: ModelView['reasoningLevels'] = []): ModelView
 
 const models: ModelsView = {
   default: 'test/replies',
+  defaultReasoning: null,
+  defaultLevel: 'test',
   models: [model('test/replies', ['off', 'low', 'high']), model('anthropic/claude')],
 }
 
@@ -74,6 +76,8 @@ const named = (id: string, name: string): ModelView => ({
 })
 const offered: ModelsView = {
   default: 'test/replies',
+  defaultReasoning: null,
+  defaultLevel: 'test',
   models: [
     named('test/replies', 'Replies'),
     named('test/plain', 'Plain'),

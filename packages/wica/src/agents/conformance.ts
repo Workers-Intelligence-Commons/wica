@@ -61,6 +61,7 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   title: 'Paperwork',
   instructions: 'Keep the papers in order.',
   model: null,
+  reasoning: null,
   toolMode: 'fixed',
   stopped: false,
   webhookToken: null,
@@ -200,6 +201,27 @@ export function agentStoreConformance(
         expect(back).not.toHaveProperty('folder')
         expect(back).not.toHaveProperty('favorite')
         expect(back).not.toHaveProperty('hidden')
+        await close()
+      })
+
+      test("keeps a Wicamarade's model and thinking level, and gives them to the index (ADR 0065)", async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent({ model: 'test/tools', reasoning: 'low' })))
+        expect(value(await store.conversation('a1'))).toMatchObject({
+          model: 'test/tools',
+          reasoning: 'low',
+        })
+        const chosen = { model: 'openrouter/qwen/qwen4-35b-a3b', reasoning: 'high' } as const
+        expect(value(await store.updateConversation('a1', chosen))).toEqual(agent(chosen))
+        expect(value(await store.conversation('a1'))).toEqual(agent(chosen))
+        const entry = async () =>
+          value(await log.snapshot(indexStream('ada'))).entries.find((e) => e.key === 'agent:a1')
+            ?.value
+        expect(await entry()).toMatchObject(chosen)
+        // A level left to the provider is what an entry written before ADR 0065 says.
+        value(await store.updateConversation('a1', { reasoning: null }))
+        expect(value(await store.conversation('a1'))?.reasoning).toBeNull()
+        expect(await entry()).not.toHaveProperty('reasoning')
         await close()
       })
 

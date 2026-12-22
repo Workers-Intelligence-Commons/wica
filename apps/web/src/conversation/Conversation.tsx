@@ -140,7 +140,16 @@ export function Conversation(props: {
   const { agents: everyone } = useAgents()
   const senderName = (from: string) => everyone.find((a) => a.id === from)?.name ?? null
   const models = props.models.state === 'ready' ? props.models.value : null
-  const choice = useChoice(models, { model: props.conversation.model, reasoning: null })
+  const keepModel = useAction(client.updateAgent)
+  // In a Wicamarade's room, the model picked is the Wicamarade's from then on (ADR 0065).
+  const choice = useChoice(
+    models,
+    { model: props.conversation.model, reasoning: props.conversation.reasoning },
+    props.conversation.agent === 'agent'
+      ? ({ model, reasoning }) =>
+          void keepModel.run(id, { model, reasoning: reasoning ?? 'default' })
+      : undefined,
+  )
   /** The person's message being edited, by its item. */
   const [editing, setEditing] = useState<string | null>(null)
   /** The reply being asked again, by its item. */
@@ -244,7 +253,8 @@ export function Conversation(props: {
     answer.failure ??
     interrupt.failure ??
     resume.failure ??
-    showBranch.failure
+    showBranch.failure ??
+    keepModel.failure
   // A failed action is passing news: the person goes on, and tries again if they want.
   useEffect(() => {
     if (failure) notice({ text: describe(failure), warn: true })

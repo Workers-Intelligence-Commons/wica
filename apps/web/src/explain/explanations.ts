@@ -32,7 +32,8 @@ export const EXPLANATIONS = {
     'What you do less often here, such as renaming this room or putting it in the trash.',
   'back-room-button': 'What Wica told you, the notes, the machines, and the conversation as text.',
   back: 'The way back to Home, with all your rooms. Its number is what waits for you elsewhere.',
-  model: 'Pick the model that answers your next message, and how long it thinks first.',
+  model:
+    'The model that answers and how long it thinks. In a Wicamarade’s room, what you pick stays its own.',
   request: 'Your answer is needed here: the work goes on once you give it.',
   stopped: 'The work stopped here. Do what this sheet says, then press Resume to go on.',
   'answer-here': 'Answer this request from Home, without going into the room.',

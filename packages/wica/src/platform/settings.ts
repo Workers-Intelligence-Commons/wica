@@ -33,6 +33,8 @@ import type { MasterKey } from '../secrets/port.ts'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import type { DefaultModelOptions } from './models.ts'
 import type { ModelWays } from '../models/providers.ts'
+import type { ModelChoice } from '../models/port.ts'
+import { reasoningOf } from '../models/choice.ts'
 
 export type { ModelWays }
 export type { ConnectorClients }
@@ -439,9 +441,9 @@ export function dailyWakesSetting(settings: Settings): number {
 }
 
 /**
- * The model of every agent that names none (ADR 0022): `WICA_MODEL` served at `WICA_MODEL_URL`,
- * with the key `WICA_API_KEY` when set. Both are set or neither is; with neither, `null`, and such
- * an agent calls the Test provider.
+ * The instance's own model (ADR 0022): `WICA_MODEL` served at `WICA_MODEL_URL`, with the key
+ * `WICA_API_KEY` when set, which the instance's access reaches. Both are set or neither is; with
+ * neither, `null`. What a Wicamarade uses by default is `defaultChoiceSetting` (ADR 0065).
  */
 export function defaultModelSetting(settings: Settings): DefaultModelOptions | null {
   const baseUrl = value(settings, 'WICA_MODEL_URL')
@@ -451,6 +453,27 @@ export function defaultModelSetting(settings: Settings): DefaultModelOptions | n
   if (model === null) throw new Error('WICA_MODEL is not set')
   const apiKey = value(settings, 'WICA_API_KEY')
   return { baseUrl, model, ...(apiKey ? { apiKey } : {}) }
+}
+
+/**
+ * The model the instance uses by default (ADR 0065), which whoever runs the server sets:
+ * `WICA_DEFAULT_MODEL`, as the models module names it, such as `openrouter/qwen/qwen4-35b-a3b`,
+ * with its thinking level in `WICA_DEFAULT_REASONING`, which leaves it to the provider when unset.
+ * Unset, the instance sets none.
+ */
+export function defaultChoiceSetting(settings: Settings): ModelChoice | null {
+  const model = value(settings, 'WICA_DEFAULT_MODEL')
+  const level = value(settings, 'WICA_DEFAULT_REASONING')
+  if (model === null) {
+    if (level !== null) throw new Error('WICA_DEFAULT_REASONING needs WICA_DEFAULT_MODEL')
+    return null
+  }
+  if (!/^[^/\s]+\/\S+$/.test(model))
+    throw new Error('WICA_DEFAULT_MODEL must name a model as <provider>/<model>')
+  const reasoning = level === null ? null : reasoningOf(level)
+  if (level !== null && reasoning === null)
+    throw new Error(`WICA_DEFAULT_REASONING names no thinking level: ${level}`)
+  return { model, reasoning }
 }
 
 /** The suite new machine keys use: the one `WICA_MACHINE_SUITE` names among `suites`, or the first. */

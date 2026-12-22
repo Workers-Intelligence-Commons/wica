@@ -123,8 +123,16 @@ export type Conversation = {
    * conversation.
    */
   readonly instructions: string
-  /** The model the conversation calls, as Wica's model catalog names it; `null` for the default. */
+  /**
+   * The model the conversation calls, as Wica's model catalog names it; `null` for the one the
+   * levels above it choose (ADR 0065).
+   */
   readonly model: string | null
+  /**
+   * The thinking level that goes with `model` when the person's message names none; `null` leaves
+   * it to the provider.
+   */
+  readonly reasoning: ReasoningLevel | null
   readonly toolMode: ToolMode
   readonly stopped: boolean
   /** The secret part of the agent's webhook address, or `null` when it has none. */
@@ -229,6 +237,7 @@ export type ConversationChange = Partial<
     | 'favorite'
     | 'hidden'
     | 'model'
+    | 'reasoning'
     | 'stopped'
     | 'webhookToken'
     | 'rewrites'
@@ -901,6 +910,16 @@ export interface Agents {
     personId: string,
     agentId: string,
     rules: readonly PermissionRule[],
+  ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Sets the model and thinking level the conversation uses from its next model call (ADR 0065).
+   * The caller checks that its access reaches the model.
+   */
+  setModel(
+    personId: string,
+    conversationId: string,
+    model: string,
+    reasoning: ReasoningLevel | null,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Pauses the conversation, or resumes it (ADR 0057): a paused agent stops what it does and does

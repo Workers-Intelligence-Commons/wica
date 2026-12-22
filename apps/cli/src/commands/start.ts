@@ -98,6 +98,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     db: database.db,
     launchToken,
     ...(settings.model ? { model: defaultModel(settings.model) } : {}),
+    ...(settings.defaultChoice ? { instanceDefault: settings.defaultChoice } : {}),
     modelWays: settings.modelWays,
     connectorClients: settings.connectorClients,
     suites: SUITES,

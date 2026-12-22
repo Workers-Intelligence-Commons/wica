@@ -66,6 +66,8 @@ import {
   type MemberView,
   type ModelAccessOwner,
   type ModelAccessView,
+  type DefaultModelBody,
+  type DefaultModelView,
   type ModelConnectedView,
   type ModelKeyBody,
   type ModelServerBody,
@@ -738,6 +740,15 @@ export function createWicaClient(options: WicaClientOptions) {
      */
     modelAccess: (owner?: ModelAccessOwner) =>
       call<ModelAccessView>('GET', apiPaths.modelAccess(owner)),
+    /**
+     * The model a level uses by default (ADR 0065): its own, the instance's, and what its
+     * Wicamarades without a model of their own use.
+     */
+    defaultModel: (owner?: ModelAccessOwner) =>
+      call<DefaultModelView>('GET', apiPaths.defaultModel(owner)),
+    /** Sets the model a level uses by default, or none without `model`. */
+    setDefaultModel: (body: DefaultModelBody, owner?: ModelAccessOwner) =>
+      call<DefaultModelView>('PUT', apiPaths.defaultModel(owner), body),
     /** Connects a provider with an API key, which Wica keeps encrypted and never sends back. */
     connectModelKey: (provider: string, body: ModelKeyBody, owner?: ModelAccessOwner) =>
       call<ModelConnectedView>('PUT', apiPaths.modelKey(provider, owner), body),

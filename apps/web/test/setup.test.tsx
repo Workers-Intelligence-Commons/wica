@@ -38,6 +38,8 @@ const model = (access: ModelView['access']): ModelView => ({
 })
 const models = (...access: ModelView['access'][]): ModelsView => ({
   default: 'test/echo',
+  defaultReasoning: null,
+  defaultLevel: 'test',
   models: access.map(model),
 })
 

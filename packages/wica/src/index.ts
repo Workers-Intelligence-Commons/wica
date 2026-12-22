@@ -68,6 +68,7 @@ export { createModelAccess, type ModelAccessOptions, payerOf } from './models/ac
 export {
   INSTANCE_PROVIDER,
   type InstanceModel,
+  type ModelChoice,
   type ModelAccess,
   type ModelAccessFailure,
   type ModelAccessStore,

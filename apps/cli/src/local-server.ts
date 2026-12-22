@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   type InstanceModel,
+  type ModelChoice,
   type MasterKey,
   type SqliteSyncDatabase,
 } from '@workers-intelligence-commons/wica'
@@ -179,8 +180,10 @@ export type LocalServerOptions = {
   readonly db: SqliteSyncDatabase
   /** The secret of this launch, which the browser exchanges for a session. */
   readonly launchToken: string
-  /** The model of every agent that names none; absent, such an agent calls the Test provider. */
+  /** The instance's own model, which the instance's access reaches; absent, it has none. */
   readonly model?: InstanceModel
+  /** The model the instance uses by default (ADR 0065); absent, it sets none. */
+  readonly instanceDefault?: ModelChoice
   /** The machine suites Wica accepts, and the one new keys use. */
   readonly suites: readonly Suite[]
   readonly suite: Suite
@@ -234,6 +237,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
+    ...(options.instanceDefault ? { instanceDefault: options.instanceDefault } : {}),
     ...(options.modelWays ? { modelWays: options.modelWays } : {}),
     ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
     // A single-person instance has no quota (ADR 0003).

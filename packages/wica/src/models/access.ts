@@ -57,8 +57,10 @@ import {
 import {
   FREE,
   INSTANCE_PROVIDER,
+  type ChosenModel,
   type InstanceModel,
   type ModelAccess,
+  type ModelChoice,
   type ModelAccessFailure,
   type ModelAccessStore,
   type ModelPrices,
@@ -74,6 +76,7 @@ import type { OfferedProvider } from './providers.ts'
 import { serverAddressProblem, serverBase, serverProvider, sizeServerModels } from './servers.ts'
 import { type ProviderSignIn, wayOf } from './sign-ins/sign-in.ts'
 import { isTestModel, testModel, type TestModelOptions, testModelViews } from './test-provider.ts'
+import { type ModelLevels, nearestLevel, reachableModel, TEST_DEFAULT } from './choice.ts'
 
 export type ModelAccessOptions = {
   readonly store: ModelAccessStore
@@ -83,8 +86,13 @@ export type ModelAccessOptions = {
   readonly authorization: Pick<Authorization, 'may'>
   /** The providers people connect, the preferred first (ADR 0050). */
   readonly providers: readonly OfferedProvider[]
-  /** Absent, an agent that names no model calls the Test provider. */
+  /** The instance's own model, which its access reaches; absent, it has none. */
   readonly instanceModel?: InstanceModel
+  /**
+   * The model the instance uses by default (ADR 0065), which whoever runs the server sets;
+   * absent, the instance sets none.
+   */
+  readonly instanceDefault?: ModelChoice
   /** What the instance's own model costs; nothing when absent. */
   readonly instancePrices?: ModelPrices
   readonly now: () => Date
@@ -122,7 +130,6 @@ export type ModelAccessOptions = {
   readonly userAgent?: string
 }
 
-const TEST_DEFAULT = `${TEST_PROVIDER}/replies`
 const ANSWER_POLL_MS = 1000
 /** How often the page the browser comes back to looks whether its sign-in ended. */
 const END_POLL_MS = 250
@@ -371,6 +378,14 @@ const serverKeyRef = (server: Pick<ModelServer, 'id' | 'ownerKey'>): SecretRef =
 })
 
 const nothing = () => {}
+
+/** The payer of what `principal` asks for: `null` for a guest, who has no access of its own. */
+const payerFor = (principal: Principal, organizationId: string | null | undefined) =>
+  isGuest(principal.personId)
+    ? null
+    : organizationId === undefined || organizationId === null
+      ? ({ kind: 'person', personId: principal.personId } as const)
+      : ({ kind: 'organization', organizationId } as const)
 
 export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   const { store, secrets, authorization, now } = options
@@ -749,33 +764,94 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     return ok(written.value)
   }
 
-  return {
-    async models({ principal, organizationId }) {
-      // A guest has no access of its own and uses none of the instance's secrets.
-      const payer: Owner | null = isGuest(principal.personId)
-        ? null
-        : organizationId === undefined
-          ? { kind: 'person', personId: principal.personId }
-          : { kind: 'organization', organizationId }
-      const found = await modelList(payer, principal)
-      if (!found.ok) return found
-      // The caller sees only the models it may use, as its agents would be let call them.
-      const usable: ModelView[] = []
-      for (const model of found.value) {
-        const owner: Owner =
-          model.access === 'person' || model.access === 'organization'
-            ? (payer ?? INSTANCE)
-            : INSTANCE
+  /** The models of `payer`'s access and the instance's that `principal` may use. */
+  async function usableModels(
+    payer: Owner | null,
+    principal: Principal,
+  ): Promise<Result<readonly ModelView[], ModelAccessFailure>> {
+    const found = await modelList(payer, principal)
+    if (!found.ok) return found
+    // The caller sees only the models it may use, as its agents would be let call them. The
+    // authorization decides by access, so one answer serves every model of that access.
+    const decisions = new Map<string, boolean>()
+    const usable: ModelView[] = []
+    for (const model of found.value) {
+      const owner: Owner =
+        model.access === 'person' || model.access === 'organization'
+          ? (payer ?? INSTANCE)
+          : INSTANCE
+      const key = `${ownerKey(owner)}|${providerOf(model.id)}`
+      let allowed = decisions.get(key)
+      if (allowed === undefined) {
         const decided = await authorization.may(
           principal,
           'model.use',
           modelResource(owner, providerOf(model.id)),
         )
         if (!decided.ok) return fail({ _tag: 'StorageUnavailable', cause: decided.failure })
-        if (decided.value) usable.push(model)
+        allowed = decided.value
+        decisions.set(key, allowed)
       }
-      return ok({ default: defaultName, models: usable })
+      if (allowed) usable.push(model)
+    }
+    return ok(usable)
+  }
+
+  /**
+   * The model used when the person names none (ADR 0065): `own`, the Wicamarade's, then the
+   * payer's level, the instance's, a model the payer's access reaches, and the Test provider.
+   * `usable` lists the models reached, and is read only when no level set one.
+   */
+  async function choose(
+    own: ModelChoice | null,
+    payer: Owner | null,
+    usable: () => Promise<Result<readonly ModelView[], ModelAccessFailure>>,
+  ): Promise<Result<ChosenModel, ModelAccessFailure>> {
+    let payerLevel: ModelLevels['payer'] = null
+    if (payer !== null && payer.kind !== 'instance' && own === null) {
+      const set = await store.defaultModel(ownerKey(payer))
+      if (!set.ok) return set
+      payerLevel = { kind: payer.kind, choice: set.value }
+    }
+    const nearest = nearestLevel({
+      wicamarade: own,
+      payer: payerLevel,
+      instance: options.instanceDefault ?? null,
+    })
+    if (nearest !== null) return ok(nearest)
+    const models = await usable()
+    if (!models.ok) return models
+    return ok(
+      reachableModel(models.value, payer === null || payer.kind === 'instance' ? null : payer.kind),
+    )
+  }
+
+  return {
+    async models({ principal, organizationId }) {
+      const payer = payerFor(principal, organizationId)
+      const usable = await usableModels(payer, principal)
+      if (!usable.ok) return usable
+      const chosen = await choose(null, payer, async () => usable)
+      if (!chosen.ok) return chosen
+      return ok({
+        default: chosen.value.model,
+        defaultReasoning: chosen.value.reasoning,
+        defaultLevel: chosen.value.level,
+        models: usable.value,
+      })
     },
+
+    chosen(agent) {
+      const payer = isGuest(agent.owner) ? null : payerOf(agent)
+      const own = agent.model === null ? null : { model: agent.model, reasoning: agent.reasoning }
+      return choose(own, payer, () => usableModels(payer, asAgent(agent as Conversation)))
+    },
+
+    instanceDefault: () => options.instanceDefault ?? null,
+
+    defaultModel: (owner) => store.defaultModel(ownerKey(owner)),
+
+    setDefaultModel: (owner, choice) => store.setDefaultModel(ownerKey(owner), choice),
 
     async reaches(agent, model) {
       const payer = isGuest(agent.owner) ? null : payerOf(agent)

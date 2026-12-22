@@ -260,6 +260,16 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'globe',
   },
   list_models: { done: 'Looked at the models', doing: 'Looking at the models', icon: 'brain' },
+  read_default_model: {
+    done: 'Looked at the model used by default',
+    doing: 'Looking at the model used by default',
+    icon: 'brain',
+  },
+  set_default_model: {
+    done: 'Set the model used by default',
+    doing: 'Setting the model used by default',
+    icon: 'brain',
+  },
   list_model_access: {
     done: 'Looked at your models',
     doing: 'Looking at your models',

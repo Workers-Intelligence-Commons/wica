@@ -27,7 +27,13 @@ import {
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
-import { type AgentServices, type AgentSkills, assemble, spares } from './assemble.ts'
+import {
+  type AgentServices,
+  type AgentSkills,
+  assemble,
+  spares,
+  type UsedModel,
+} from './assemble.ts'
 import { createNotifier } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
@@ -97,6 +103,13 @@ export type AgentsDeps = {
   readonly journal: PromiseJournal
   /** The model of an agent, with its person's credential and the quotas around it. */
   readonly model: (agent: Conversation) => ModelPort
+  /**
+   * The model and thinking level an agent uses when its person's message names none (ADR 0065),
+   * from what the conversation names; absent, the conversation's own.
+   */
+  readonly chosenModel?: (
+    agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning'>,
+  ) => Promise<UsedModel>
   /** The other tools of an agent, such as the Machines MCP and the person's Connectors. */
   readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
   /** The skills each agent may use; absent, agents have no skills. */
@@ -300,12 +313,23 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const memory = await store.memory(agentId)
     return memory.ok ? memory.value : ''
   }
+  /** A seat uses the model of its agent as the agent has it now (ADR 0057, 0065). */
+  const chosenFor =
+    (chosen: NonNullable<AgentsDeps['chosenModel']>) =>
+    async (agent: Conversation): Promise<UsedModel> => {
+      if (agent.place?.kind !== 'seat') return chosen(agent)
+      const own = await store.conversation(agent.place.agent)
+      if (!own.ok) return { unavailable: 'Wica could not read its storage.' }
+      const { model, reasoning } = own.value ?? agent
+      return chosen({ ...agent, model, reasoning })
+    }
   const assembled = assemble({
     store,
     generalNote,
     journals: deps.journal,
     notifier,
     model: deps.model,
+    ...(deps.chosenModel ? { chosen: chosenFor(deps.chosenModel) } : {}),
     toolSources: deps.toolSources,
     ...(deps.skills ? { skills: deps.skills } : {}),
     ...(deps.services ? { services: deps.services } : {}),
@@ -402,6 +426,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     agent: Conversation['agent'],
     limits: Limits | null,
     madeBy: string | null = null,
+    maker: Pick<Conversation, 'model' | 'reasoning'> | null = null,
   ): Conversation {
     const asked: Grants =
       agent === null
@@ -427,7 +452,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       title: request.name,
       // Wica writes the instructions of the conversations it makes now (ADR 0035).
       instructions: '',
-      model: request.model ?? null,
+      // A Wicamarade that another makes takes its maker's model, unless it is asked for one
+      // (ADR 0065).
+      ...(request.model === undefined || request.model === null
+        ? { model: maker?.model ?? null, reasoning: maker?.reasoning ?? null }
+        : { model: request.model, reasoning: null }),
       toolMode: request.toolMode ?? 'fixed',
       stopped: false,
       webhookToken: null,
@@ -496,11 +525,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
     organizationId: string | null | undefined,
     maker: Maker | undefined,
   ): Promise<
-    Result<{ readonly limits: Limits | null; readonly madeBy: string | null }, AgentFailure>
+    Result<
+      {
+        readonly limits: Limits | null
+        readonly madeBy: string | null
+        /** The agent that makes it, whose model it takes (ADR 0065). */
+        readonly maker: Conversation | null
+      },
+      AgentFailure
+    >
   > {
     if (maker === undefined) {
       const placed = await mayPlace(personId, organizationId ?? null)
-      return placed.ok ? ok({ limits: null, madeBy: null }) : placed
+      return placed.ok ? ok({ limits: null, madeBy: null, maker: null }) : placed
     }
     if (maker.kind === 'program') {
       const placed = await mayPlace(personId, organizationId ?? null)
@@ -509,7 +546,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!personal.ok) return personal
       const rules = rulesOfProgram(personal.value, maker.program)
       const limits = { grants: maker.grants, rules, organizationId: organizationId ?? null }
-      return ok({ limits, madeBy: null })
+      return ok({ limits, madeBy: null, maker: null })
     }
     const found = await owned(personId, maker.conversationId)
     if (!found.ok) return found
@@ -517,7 +554,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return fail({ _tag: 'OutsidePlace' })
     const placed = await mayPlace(personId, found.value.organizationId)
     if (!placed.ok) return placed
-    return ok({ limits: found.value, madeBy: found.value.id })
+    return ok({ limits: found.value, madeBy: found.value.id, maker: found.value })
   }
 
   /** The conversation's current journal, or the failure to read it. */
@@ -840,6 +877,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       title,
       instructions: '',
       model: null,
+      reasoning: null,
       toolMode: 'fixed',
       stopped: false,
       webhookToken: null,
@@ -988,9 +1026,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!started.ok) return started
       const free = await nameFree(personId, request.name, null)
       if (!free.ok) return free
-      const { limits, madeBy } = started.value
+      const { limits, madeBy, maker: making } = started.value
       const named = { ...request, name: request.name.trim() }
-      return store.createConversation(newConversation(personId, named, 'agent', limits, madeBy))
+      return store.createConversation(
+        newConversation(personId, named, 'agent', limits, madeBy, making),
+      )
     },
     async list(personId) {
       const agents = await store.agentsOf(personId, 'agent')
@@ -1035,6 +1075,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (agent.value.agent === null) return fail({ _tag: 'NotAnAgent', conversationId: agentId })
       return store.updateConversation(agentId, { rules })
     },
+    async setModel(personId, conversationId, model, reasoning) {
+      const found = await live(personId, conversationId)
+      if (!found.ok) return found
+      return store.updateConversation(conversationId, { model, reasoning })
+    },
+
     async setStopped(personId, agentId, stopped, by = { kind: 'person' }) {
       const agent = await live(personId, agentId)
       if (!agent.ok) return agent
@@ -1174,6 +1220,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
           'agent',
           started.value.limits,
           started.value.madeBy,
+          started.value.maker,
         ),
         id,
       }

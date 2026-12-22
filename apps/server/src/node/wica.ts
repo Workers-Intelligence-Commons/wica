@@ -182,6 +182,7 @@ export async function nodeWica(
     auth: { mode: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) } },
     now,
     ...(config.model ? { defaultModel: defaultModel(config.model) } : {}),
+    ...(config.defaultChoice ? { instanceDefault: config.defaultChoice } : {}),
     modelFetch: outward,
     modelWays: { ...modelWaysSetting(settings), ...(linkedBilling ? { linkedBilling } : {}) },
     ...(config.testMode ? { testModels: { namedCalls: true } } : {}),

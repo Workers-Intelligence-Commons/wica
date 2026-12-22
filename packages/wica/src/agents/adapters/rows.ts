@@ -37,6 +37,7 @@ export type ConversationRow = {
   title: string
   instructions: string
   model: string | null
+  reasoning: string | null
   toolMode: string
   stopped: boolean
   webhookToken: string | null
@@ -82,6 +83,7 @@ export const toConversation = ({
   branches: branches === null ? [] : (JSON.parse(branches) as Branch[]),
   earlier: earlier === null ? [] : (JSON.parse(earlier) as number[]),
   agent: row.agent as Conversation['agent'],
+  reasoning: row.reasoning as Conversation['reasoning'],
   toolMode: row.toolMode as Conversation['toolMode'],
   grants: {
     connector: listOf(connectors),
@@ -211,6 +213,8 @@ export function indexChanges(
     id: conversation.id,
     organizationId: conversation.organizationId,
     model: conversation.model,
+    // Absent when the level is left to the provider, as in the entries written before ADR 0065.
+    ...(conversation.reasoning === null ? {} : { reasoning: conversation.reasoning }),
     stopped: conversation.stopped,
     journal: currentJournal(conversation),
     // Absent when the thread holds nothing more, as in the entries written before threads.

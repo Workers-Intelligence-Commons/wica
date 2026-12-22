@@ -7,6 +7,7 @@ import {
   channelsSetting,
   connectorClientsSetting,
   dailyWakesSetting,
+  defaultChoiceSetting,
   defaultModelSetting,
   embeddingsSetting,
   guestDailyMessagesSetting,
@@ -76,6 +77,26 @@ describe('the sign-in through a company directory', () => {
 })
 
 describe('the settings of a hosted instance', () => {
+  test("read the instance's default model and its thinking level (ADR 0065), or stop the start", () => {
+    expect(defaultChoiceSetting({})).toBeNull()
+    expect(defaultChoiceSetting({ WICA_DEFAULT_MODEL: 'openrouter/qwen/qwen4-35b-a3b' })).toEqual({
+      model: 'openrouter/qwen/qwen4-35b-a3b',
+      reasoning: null,
+    })
+    expect(
+      defaultChoiceSetting({ WICA_DEFAULT_MODEL: 'test/replies', WICA_DEFAULT_REASONING: 'high' }),
+    ).toEqual({ model: 'test/replies', reasoning: 'high' })
+    expect(() =>
+      defaultChoiceSetting({ WICA_DEFAULT_MODEL: 'test/replies', WICA_DEFAULT_REASONING: 'loud' }),
+    ).toThrow('WICA_DEFAULT_REASONING names no thinking level: loud')
+    expect(() => defaultChoiceSetting({ WICA_DEFAULT_MODEL: 'qwen' })).toThrow(
+      'WICA_DEFAULT_MODEL must name a model as <provider>/<model>',
+    )
+    expect(() => defaultChoiceSetting({ WICA_DEFAULT_REASONING: 'high' })).toThrow(
+      'WICA_DEFAULT_REASONING needs WICA_DEFAULT_MODEL',
+    )
+  })
+
   test('read the daily wake-ups, the optional default model and the machine suite, or stop the start', () => {
     expect(dailyWakesSetting({})).toBe(100)
     expect(dailyWakesSetting({ WICA_DAILY_WAKES: '20' })).toBe(20)
