@@ -534,7 +534,7 @@ export function Conversation(props: {
                 if (!taken.ok) throw new Error(describe(taken.failure))
                 setSent((before) => [
                   ...before,
-                  { id: taken.value.id, text, after, journal: thread.journal },
+                  { id: taken.value.id, text, after, branch: thread.journal },
                 ])
               }
               end.toEnd()

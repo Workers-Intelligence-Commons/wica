@@ -41,7 +41,7 @@ describe('a message sent while the Wicamarade works', () => {
 })
 
 describe('a message sent before the person edited an earlier one', () => {
-  const first = { id: 's', text: 'Put my receipts in order', after: null, journal: 'c' }
+  const first = { id: 's', text: 'Put my receipts in order', after: null, branch: 'c' }
 
   test('is not waiting in the new version, which never held those words', () => {
     const items = [message('n1', 'Say hello'), reply('r1', 'Hello!')]
@@ -53,7 +53,7 @@ describe('a message sent before the person edited an earlier one', () => {
   })
 
   test('is also dropped when the edited message was not the first', () => {
-    const second = { id: 's2', text: 'Tea next', after: 'r1', journal: 'c' }
+    const second = { id: 's2', text: 'Tea next', after: 'r1', branch: 'c' }
     const items = [message('m1', 'Hello'), reply('r1', 'Hi'), message('n2', 'Coffee instead')]
     expect(notReadYet([second], items, 'c~1')).toEqual([])
   })

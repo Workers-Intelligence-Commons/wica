@@ -78,11 +78,12 @@ describe('the time a turn worked', () => {
   test('is not said when the turn ended on a stop or a failure', () => {
     const worked = [asked(), call('c', 'notion__search', {}, modelMs(1000)), may('c', 'allow')]
     const done = back('c', 'found', runMs(500))
-    for (const end of [
-      item({ kind: 'interrupted' }),
-      item({ kind: 'model_failed', error: 'Down' }),
-    ])
-      expect(read([...worked, done, end]).title).toBe('Worked')
+    // A failure leaves it at "Worked"; a stop says who stopped it instead (ADR 0060), and neither
+    // says a time.
+    expect(read([...worked, done, item({ kind: 'model_failed', error: 'Down' })]).title).toBe(
+      'Worked',
+    )
+    expect(read([...worked, done, item({ kind: 'interrupted' })]).title).toBe('Stopped by you')
   })
 })
 
