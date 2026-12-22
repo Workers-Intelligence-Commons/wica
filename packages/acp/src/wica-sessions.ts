@@ -22,6 +22,8 @@ import {
   type ClientFailure,
   type ConversationEntry,
   conversationStream,
+  HIDDEN,
+  isReasoningChannel,
   type WicaClient,
   type StreamEvent,
 } from '@workers-intelligence-commons/wica-client'
@@ -74,9 +76,20 @@ const itemsOf = (entries: Iterable<unknown>): Item[] =>
     .toSorted((a, b) => a.seq - b.seq)
     .map((entry) => entry.item)
 
+/** What the editor says of a call it may not allow. */
+const ANSWER_IN_WICA = 'Answer this one in Wica.'
+
+/**
+ * Whether a call waits for a permission the person gives in Wica alone: Wica hides from an editor
+ * part of what the call would send, and the person must see everything they allow (ADR 0060).
+ */
+const answeredInWica = (call: State['calls'][number]) =>
+  call.permission === 'pending' && JSON.stringify(call.input ?? null).includes(HIDDEN)
+
 /**
  * Where the conversation stands for the editor: waiting for calls the editor settles (a pending
- * permission, an `ask_user` question), finished, or still working on Wica (`null`).
+ * permission, an `ask_user` question), finished, including when what waits is answered in Wica,
+ * or still working on Wica (`null`).
  */
 export function finalOf(state: State): FinalState | null {
   if (state.items.at(-1)?.kind === 'interrupted') return { type: 'done' }
@@ -84,12 +97,13 @@ export function finalOf(state: State): FinalState | null {
   const open = state.calls.filter((call) => call.result === 'none')
   const forEditor = open.filter(
     (call) =>
-      call.permission === 'pending' ||
+      (call.permission === 'pending' && !answeredInWica(call)) ||
       (call.permission === 'allow' &&
         call.running &&
         reachedTool(call, toolMode).tool === ASK_USER_TOOL),
   )
   if (forEditor.length > 0) return { type: 'waiting', callIds: forEditor.map((c) => c.callId) }
+  if (open.some(answeredInWica)) return { type: 'done' }
   if (state.needsAnswer) return null
   // Wica runs an awaited call, or is still checking a call's permission.
   if (open.some((call) => call.permission === 'unchecked' || call.mode === 'awaited')) return null
@@ -298,6 +312,7 @@ export function wicaSessions(options: WicaSessionsOptions): {
           }
         } else if (event.type === 'live') {
           for (const [channel, text] of event.live) {
+            if (isReasoningChannel(channel)) continue
             const from = streamed.get(channel) ?? 0
             if (text.length > from) {
               yield { type: 'text_delta', text: text.slice(from) }
@@ -326,8 +341,12 @@ export function wicaSessions(options: WicaSessionsOptions): {
         }
         // Until Wica wrote what the input brought, the conversation is where it was.
         if (now.length <= before.length) continue
-        const final = finalOf(replay(now))
-        if (final !== null) return yield { type: 'final', final }
+        const reached = replay(now)
+        const final = finalOf(reached)
+        if (final === null) continue
+        if (reached.calls.some((call) => call.result === 'none' && answeredInWica(call)))
+          yield { type: 'text_delta', text: ANSWER_IN_WICA }
+        return yield { type: 'final', final }
       }
     } finally {
       listener.close()

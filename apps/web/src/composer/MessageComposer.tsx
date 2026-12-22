@@ -11,7 +11,8 @@ import { Composer, TextInput } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
-import { type KeyboardEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { draftOf, keepDraft } from '../conversation/kept.ts'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
@@ -77,24 +78,76 @@ export function MessageComposer(props: {
   readonly label?: string
   readonly placeholder?: string
   readonly sendLabel?: string
+  /** Where the message begun is kept until it is sent: a conversation's id, or `NEW_DRAFT`. */
+  readonly draft?: string
+  /**
+   * When the field takes the cursor as it appears: `always`, or `keyboard`, only where a keyboard
+   * is at hand, since on a touch screen the cursor would open one over the page.
+   */
+  readonly focus?: 'always' | 'keyboard'
 }) {
   const models = props.models.state === 'ready' ? props.models.value : null
+  const { draft, focus, onCancel } = props
+  const zone = useRef<unknown>(null)
+  const [begun] = useState(
+    () => props.defaultValue ?? (draft === undefined ? undefined : draftOf(draft)),
+  )
+  const field = () =>
+    (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
+      '.wic-composer-field',
+    ) ?? null
+  // The design system's composer holds its own text, so what is typed is kept from its field.
+  useEffect(() => {
+    const element = field()
+    if (element === null || draft === undefined) return
+    const keep = () => keepDraft(draft, element.value)
+    element.addEventListener('input', keep)
+    return () => element.removeEventListener('input', keep)
+  }, [draft])
+  useEffect(() => {
+    if (focus === undefined || (focus === 'keyboard' && !matchMedia(KEYBOARD).matches)) return
+    // After the page that closes a dialog gave the focus back to the dialog's button.
+    const frame = requestAnimationFrame(() => {
+      const element = field()
+      element?.focus({ preventScroll: true })
+      element?.setSelectionRange(element.value.length, element.value.length)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [focus])
+  const cancel = useRef(onCancel)
+  cancel.current = onCancel
+  // Escape leaves an edit, unless it closes the list of models first.
+  useEffect(() => {
+    const element = zone.current as HTMLElement | null
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && element?.querySelector('.wic-pop') === null) cancel.current?.()
+    }
+    element?.addEventListener('keydown', escape)
+    return () => element?.removeEventListener('keydown', escape)
+  }, [])
   return (
-    <WebView {...explains('composer')} style={classes('wica-explain-zone')}>
+    <WebView ref={zone as never} {...explains('composer')} style={classes('wica-explain-zone')}>
       <Composer
         label={props.label ?? 'Message'}
         placeholder={props.placeholder}
-        defaultValue={props.defaultValue}
+        defaultValue={begun}
         sendLabel={props.sendLabel}
         running={props.running}
         onStop={props.onStop}
         onCancel={props.onCancel}
-        onSend={props.onSend}
+        onSend={async (text) => {
+          await props.onSend(text)
+          // What the person began to write since, in another tab, stays.
+          if (draft !== undefined && draftOf(draft).trim() === text) keepDraft(draft, '')
+        }}
         tools={<ModelChoice models={models} choice={props.choice} />}
       />
     </WebView>
   )
 }
+
+/** A window with a mouse, wide enough not to be a phone's, where a keyboard is at hand. */
+const KEYBOARD = '(hover: hover) and (pointer: fine) and (min-width: 768px)'
 
 /** The words of the model icon: the model and the level the next message goes with. */
 export function choiceWords(models: ModelsView | null, choice: Choice): string {
@@ -122,6 +175,7 @@ function ModelChoice(props: { readonly models: ModelsView | null; readonly choic
       trigger={(open, toggle) => (
         <IconButton
           icon="cpu"
+          explain="model"
           label={`${words}. Change it.`}
           expanded={open}
           disabled={props.models === null}
@@ -251,7 +305,7 @@ function ModelMenus(props: {
         label="Filter the models"
         className="wica-model-filter"
         value={filter}
-        placeholder="Filter, or provider/name"
+        placeholder="Find a model or a provider"
         role="combobox"
         aria-expanded
         aria-controls={listId}

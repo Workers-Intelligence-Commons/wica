@@ -1,9 +1,11 @@
 // A real server in single-person mode on a local port: SQLite storage, Bun's WebSocket, the agents
 // with a scripted model. Nothing here reaches outside this computer.
 
+import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket, websocket } from 'hono/bun'
 import { agentsRuntime, createConsents, createWica } from '../../src/index.ts'
+import { knownTo } from '../../src/agents/shown.ts'
 import type { Instance } from '../../src/consent/port.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
@@ -28,6 +30,8 @@ export type RunningWica = Awaited<ReturnType<typeof startSinglePersonWica>>
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 
 export type WicaExtras = {
+  /** The tools every agent has, besides Wica's own. */
+  readonly tools?: ToolsPort
   /** Wica keeps the person's secrets under a test master key. */
   readonly secrets?: boolean
   /** Wica is this instance, which decides whether it shows the contributor setting. */
@@ -81,7 +85,7 @@ function machinesOptions() {
   }
 }
 
-export async function startSinglePersonWica(script: Script, extras: WicaExtras = {}) {
+export async function startSinglePersonWica(script: Script | ModelPort, extras: WicaExtras = {}) {
   const now = extras.now ?? realNow
   const { db, close } = await databases.sqlite()
   const wake = inProcessWake()
@@ -96,12 +100,24 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
   const ports = extras.authorization
     ? { ...stored, authorization: extras.authorization(stored.authorization) }
     : stored
+  const secrets = extras.secrets
+    ? createSecrets({
+        store: ports.secrets,
+        masterKey: environmentMasterKey({ current: MASTER_KEY }),
+        now,
+      })
+    : null
   const runtime = agentsRuntime({
     authorization: ports.authorization,
+    knownTo: knownTo({
+      secrets: secrets ?? undefined,
+      orgs: ports.orgs,
+      authorization: ports.authorization,
+    }),
     storage: sqliteAgentsStorage(db),
     wake,
-    model: () => scriptedModel(script),
-    toolSources: () => [],
+    model: () => (typeof script === 'function' ? scriptedModel(script) : script),
+    toolSources: () => (extras.tools ? [extras.tools] : []),
     // An email channel that sends nothing, so that the person can choose email.
     channels: [
       extras.outbox
@@ -119,6 +135,7 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
     quotas: {
       takeWake: async () => ok(0),
       setCap: async () => ok(undefined),
+      ownLimits: async () => ok({ cap: null, dailyWakes: null }),
       setWakeLimit: async () => ok(undefined),
     },
     now,
@@ -133,13 +150,6 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
       pending.add(tracked)
     },
   })
-  const secrets = extras.secrets
-    ? createSecrets({
-        store: ports.secrets,
-        masterKey: environmentMasterKey({ current: MASTER_KEY }),
-        now,
-      })
-    : null
   const models = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
@@ -189,6 +199,8 @@ export async function startSinglePersonWica(script: Script, extras: WicaExtras =
     url,
     launch,
     runtime,
+    /** Wica's secrets, when it keeps them. */
+    secrets,
     /** Wica's HTTP server, whose routes a test walks. */
     app: wica,
     ports,

@@ -45,7 +45,9 @@ test('the current row draws its crab on its own scrap, so its ochre stays seen o
     />,
   )
   const svg = /<svg[^>]*class="wica-crab"[\s\S]*?<\/svg>/u.exec(html)?.[0] ?? ''
-  expect(points(svg)).toEqual(points(crab('agt_3c6ef362', { size: 28, scrap: true })))
+  expect(points(svg)).toEqual(
+    points(crab('agt_3c6ef362', { size: 28, scrap: true, state: 'rest' })),
+  )
   expect(svg).toMatch(/^<svg[^>]*><polygon fill="var\(--paper\)"/u)
 })
 

@@ -8,6 +8,7 @@ import { basename } from 'node:path'
 import { stdioStream } from '@workers-intelligence-commons/acp/node'
 import { serveEditor, sessionFile } from '@workers-intelligence-commons/wica-acp'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
+import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import {
   type AttachServer,
   attachInProcess,
@@ -24,7 +25,7 @@ import {
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 import { VERSION } from '../config.ts'
-import { launchSession, runningLocalServer } from '../local-record.ts'
+import { launchEditor, runningLocalServer } from '../local-record.ts'
 import type { CliPaths } from '../paths.ts'
 import { type LocalServerRunOptions, runLocalServer } from './start.ts'
 
@@ -45,6 +46,9 @@ async function reach(options: AcpOptions): Promise<Reached | string> {
     const tokens = await tokensFor(paths.credentials, wica)
     if (tokens === null)
       return `The command line is not signed in to ${wica}: run wica login ${wica}.`
+    // Only this sign-in lets the person allow a call from their editor (ADR 0056).
+    if (tokens.clientId !== COMMAND_LINE_CLIENT)
+      return `The command line's sign-in to ${wica} is from an earlier version: run wica login ${wica} again.`
     // The machine of `wica machine`, when it is paired with this server and runs.
     const state = await readState(paths.machine.state)
     const paired =
@@ -64,26 +68,26 @@ async function reach(options: AcpOptions): Promise<Reached | string> {
   if (running.value === null) {
     // No local server runs: this command runs one, without a browser, until the editor leaves.
     const started = await runLocalServer({ ...options.local, paths, port: 0, log: options.log })
-    const session = await launchSession(started.record)
+    const session = await launchEditor(started.record)
     if (!session.ok) {
       await started.stop()
       return `The local server at ${started.record.url} refused the command line's session.`
     }
     return {
       url: started.record.url,
-      access: withHeaders({ cookie: session.value }),
+      access: withHeaders({ authorization: `Bearer ${session.value}` }),
       machine: started.machine ? attachInProcess(started.machine) : null,
       stop: started.stop,
     }
   }
-  const session = await launchSession(running.value)
+  const session = await launchEditor(running.value)
   if (!session.ok)
     return session.failure._tag === 'WicaUnreachable'
       ? `The local server at ${running.value.url} does not answer: stop its wica start (pid ${running.value.pid}), then try again.`
       : `The local server at ${running.value.url} refused the command line's session.`
   return {
     url: running.value.url,
-    access: withHeaders({ cookie: session.value }),
+    access: withHeaders({ authorization: `Bearer ${session.value}` }),
     // The machine the local server's process connected to it.
     machine: attachOverSocket(attachSocketPath(paths.localMachineState)),
     noMachine: `this computer is not connected to the local server as a machine; see what its wica start (pid ${running.value.pid}) says`,

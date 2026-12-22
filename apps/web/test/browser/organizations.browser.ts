@@ -1,0 +1,221 @@
+// An organization in a real browser, as each of its roles: what a viewer is offered, leaving it,
+// changing one's own role, and the pages that a person alone never sees, at the width of a phone
+// and of a computer. The people are real accounts of the demonstration Wica (test/e2e/wica.ts), so
+// every refusal comes from the server.
+//
+//   bun run browser            # in apps/web: builds dist/, runs check.ts, then the browser tests
+
+import { Database } from 'bun:sqlite'
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
+import { startDemoWica } from '../e2e/wica.ts'
+import { findChromium } from './check.ts'
+
+setDefaultTimeout(30_000)
+const STEP_MS = 8_000
+const NAME = 'The bakery cooperative'
+const PEOPLE = ['owner', 'admin', 'member', 'viewer', 'leaver', 'lowered'] as const
+type Person = (typeof PEOPLE)[number]
+
+let wica: Awaited<ReturnType<typeof startDemoWica>>
+let browser: Browser
+let folder = ''
+const sessions = new Map<Person, Awaited<ReturnType<BrowserContext['storageState']>>>()
+
+const api = (page: Page, method: string, path: string, body?: unknown) =>
+  page.evaluate(
+    async ([m, p, b]) => {
+      const answer = await fetch(p as string, {
+        method: m as string,
+        headers: { 'content-type': 'application/json' },
+        ...(b === undefined ? {} : { body: JSON.stringify(b) }),
+      })
+      const text = await answer.text()
+      return { status: answer.status, body: text === '' ? null : JSON.parse(text) }
+    },
+    [method, path, body] as const,
+  )
+
+/** Wica in the organization, as `person`, at `path`. */
+async function open(person: Person, width: number, path = '/', height = 800) {
+  const phone = width < 768
+  const context = await browser.newContext({
+    storageState: sessions.get(person)!,
+    viewport: { width, height },
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
+  })
+  context.setDefaultTimeout(STEP_MS)
+  await context.addInitScript(() => {
+    if (localStorage.getItem('wica:organization') === null)
+      localStorage.setItem('wica:organization', 'coop')
+  })
+  const page = await context.newPage()
+  await page.goto(`${wica.url}${path}`)
+  return { context, page }
+}
+
+beforeAll(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'wica-organizations-browser-'))
+  const file = join(folder, 'wica.db')
+  wica = await startDemoWica('accounts', 0, { file })
+  browser = await chromium.launch({
+    executablePath: findChromium(),
+    env: { ...process.env, HOME: folder, XDG_CONFIG_HOME: folder, XDG_CACHE_HOME: folder },
+  })
+  const db = new Database(file)
+  const ids: Partial<Record<Person, string>> = {}
+  for (const person of PEOPLE) {
+    const email = `${person}@example.org`
+    db.query('insert into sign_up_invitations values (?, ?, ?)').run(
+      email,
+      'test',
+      Math.floor(Date.now() / 1000),
+    )
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await page.goto(`${wica.url}/sign-in`)
+    const made = await api(page, 'POST', '/auth/methods/accounts/sign-up/email', {
+      name: person,
+      email,
+      password: 'a-long-test-password',
+    })
+    expect(made.status).toBe(200)
+    ids[person] = (await api(page, 'GET', '/api/me')).body.id
+    expect((await api(page, 'POST', '/api/me/setup', {})).status).toBe(200)
+    sessions.set(person, await context.storageState())
+    await context.close()
+  }
+  db.query('insert into instance_admins values (?)').run(ids.owner!)
+  db.close()
+  const { context, page } = await open('owner', 1280)
+  await api(page, 'POST', '/api/admin/organizations', { id: 'coop', name: NAME })
+  for (const person of PEOPLE) {
+    const role = person === 'leaver' ? 'member' : person === 'lowered' ? 'admin' : person
+    const put = await api(page, 'PUT', `/api/admin/organizations/coop/members/${ids[person]}`, {
+      role,
+    })
+    expect(put.status).toBeLessThan(300)
+  }
+  await context.close()
+}, 60_000)
+
+afterAll(async () => {
+  await browser?.close()
+  await wica?.stop()
+  if (folder !== '') await rm(folder, { recursive: true, force: true })
+})
+
+describe('a viewer', () => {
+  for (const width of [1280, 360])
+    test(`is offered nothing Wica would refuse, and told why, at ${width} pixels`, async () => {
+      const { context, page } = await open('viewer', width)
+      await page.getByText(`Your role in ${NAME} lets you read`).waitFor()
+      for (const name of ['New Wicamarade', 'Make your first Wicamarade'])
+        expect(await page.getByRole('button', { name }).count()).toBe(0)
+      expect(await page.locator('.wic-composer').count()).toBe(0)
+      // Just me is the place where they may start something.
+      await page.getByRole('button', { name: 'Go to Just me' }).click()
+      await page.getByRole('button', { name: 'New Wicamarade' }).first().waitFor()
+      await context.close()
+    })
+})
+
+describe('a message Wica refuses', () => {
+  test('stays in its field, and the page says why', async () => {
+    const { context, page } = await open('member', 1280)
+    const field = page.getByRole('textbox', { name: 'A quick question' })
+    await field.fill('What flour do we need?')
+    // The role changes while the page is open, as when an admin lowers it.
+    const admin = await open('admin', 1280)
+    const members = (await api(admin.page, 'GET', '/api/admin/organizations/coop')).body.members
+    const id = members.find((m: { name: string }) => m.name === 'member').personId
+    const role = (to: string) =>
+      api(admin.page, 'PUT', `/api/admin/organizations/coop/members/${id}`, { role: to })
+    expect((await role('viewer')).status).toBeLessThan(300)
+    await page.getByRole('button', { name: 'Send' }).click()
+    await page.locator('.wica-toast', { hasText: 'Your role in this organization' }).waitFor()
+    expect(await field.inputValue()).toBe('What flour do we need?')
+    expect((await role('member')).status).toBeLessThan(300)
+    await admin.context.close()
+    await context.close()
+  })
+})
+
+describe('the members page', () => {
+  test('lets a member leave the organization', async () => {
+    const { context, page } = await open('leaver', 1280, '/settings/organizations/coop/members')
+    await page.getByRole('button', { name: 'Leave this organization' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Leave', exact: true }).click()
+    await page.waitForURL(/\/settings\/profile$/u)
+    const account = (await api(page, 'GET', '/api/me')).body
+    expect(account.organizations).toEqual([])
+    await context.close()
+  })
+
+  test("asks before it changes the person's own role, and offers to remove only the others", async () => {
+    const { context, page } = await open('lowered', 1280, '/settings/organizations/coop/members')
+    const own = page.getByRole('listitem').filter({ hasText: 'lowered (you)' })
+    await own.getByRole('radio', { name: 'Viewer' }).waitFor()
+    expect(await own.getByRole('button', { name: 'Remove' }).count()).toBe(0)
+    await own.getByRole('radio', { name: 'Viewer' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText(`Become Viewer of ${NAME}?`).waitFor()
+    expect((await api(page, 'GET', '/api/me')).body.organizations[0].role).toBe('admin')
+    await dialog.getByRole('button', { name: 'Change my role' }).click()
+    await page.getByText('Your role: Viewer.').waitFor()
+    await context.close()
+  })
+})
+
+describe('the places an organization changes', () => {
+  test('keep every button of the bar of a phone whole', async () => {
+    const { context, page } = await open('member', 360, '/', 740)
+    const last = page.getByRole('button', { name: /profile, trash and sign out/ })
+    const box = (await last.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(360)
+    await context.close()
+  })
+
+  for (const [width, height] of [
+    [1920, 1080],
+    [360, 740],
+  ] as const)
+    test(`line up who a new question works for with its field, the card whole, at ${width} pixels`, async () => {
+      const { context, page } = await open('member', width, '/new', height)
+      // The earlier address gives way to the organization's, whose page is drawn anew.
+      await page.waitForURL((url) => url.pathname === '/coop/new')
+      const works = page.getByRole('radiogroup', { name: 'Works for' })
+      const left = (await works.boundingBox())!.x
+      const field = (await page.locator('.wic-composer-box').boundingBox())!.x
+      expect(Math.abs(left - field)).toBeLessThanOrEqual(1)
+      await page.waitForTimeout(600)
+      const card = (await page.locator('.wica-house-card').boundingBox())!
+      const wall = (await page.locator('.wica-wall').boundingBox())!
+      expect(card.y).toBeGreaterThanOrEqual(wall.y + wall.height)
+      await context.close()
+    })
+
+  test('keep the section shown in sight in the list of the settings', async () => {
+    const path = '/settings/organizations/coop/tool-approvals'
+    const { context, page } = await open('admin', 1280, path, 720)
+    const line = page.getByRole('navigation', { name: 'Settings' }).locator('[aria-current="page"]')
+    await line.waitFor()
+    await page.waitForTimeout(300)
+    const box = (await line.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(720)
+    await context.close()
+  })
+
+  test('name the organization on the wall of a section, on a phone', async () => {
+    const { context, page } = await open('admin', 360, '/settings/organizations/coop/usage-limits')
+    await page.locator('.wica-wall-about', { hasText: NAME }).waitFor()
+    for (const chip of await page.locator('.wica-chip').all()) {
+      const box = (await chip.boundingBox())!
+      expect(box.x + box.width).toBeLessThanOrEqual(360)
+    }
+    await context.close()
+  })
+})

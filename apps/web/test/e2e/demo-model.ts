@@ -1,8 +1,18 @@
 // A model for trying the interface in a browser without a provider: it streams its answers word by
 // word, asks a question when the person's message says "ask", calls a tool that needs the person's
 // approval when it says "tool", calls a tool whose server asks the person to fill a form (MCP
-// elicitation) when it says "form", writes a reply in Markdown a few letters at a time when it says
-// "markdown", and a reply of long words, links, code and formulas when it says "wide".
+// elicitation) when it says "form", a call that holds a secret and waits for the permission when it
+// says "vault", a reply in Markdown a few letters at a time when it says "markdown", a reply of
+// long words, links, code and formulas when it says "wide", and gives a task to another
+// Wicamarade, which asks the person a question, when it says "delegate".
+//
+// Four messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
+// "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
+// then waits for an approval; "dozens" takes sixty steps; "ponder" only thinks before it answers.
+//
+// It also uses Wica itself (ADR 0056): "connect notion" connects the pretend Notion, "dark theme"
+// and "light theme" change the theme, "make a key" proposes an API key for an hour, and
+// `use <tool> {"its": "input"}` calls any of Wica's tools.
 
 import {
   type AssistantPart,
@@ -14,13 +24,19 @@ import {
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
 
+/**
+ * The secret the "vault" message makes the model send, which no page may show: the demonstration's
+ * server keeps it among the secrets of the instance, and Wica hides what it keeps (ADR 0060).
+ */
+export const VAULT_SECRET = 'demo-vault-pass-7'
+
 /** A tool no rule allows, so each call waits for the person's approval. */
 export const writeNoteTool: ToolSpec = {
   name: 'write_note',
   description: 'Writes a note in the person’s notebook.',
   inputSchema: {
     type: 'object',
-    properties: { text: { type: 'string' } },
+    properties: { text: { type: 'string' }, password: { type: 'string' } },
     required: ['text'],
   },
   modes: ['awaited'],
@@ -54,26 +70,158 @@ const roomQuestion = {
   },
 }
 
-export const demoTools: ToolsPort = toolsFromPromise({
-  list: () => [writeNoteTool, bookRoomTool],
-  run: async (request) => {
-    if (request.tool !== bookRoomTool.name)
-      return {
-        type: 'done',
-        output: [
-          { type: 'text', text: `Noted: ${(request.input as { text?: string }).text ?? ''}` },
-        ],
-      }
-    if (request.answered === undefined) return { type: 'question', question: roomQuestion }
-    const answers = request.answered.answer as Record<string, { action: string; content?: unknown }>
-    const details = answers['details']
-    const text =
-      details?.action === 'accept'
-        ? `Booked: ${JSON.stringify(details.content ?? {})}`
-        : `Not booked (${details?.action ?? 'cancel'}).`
-    return { type: 'done', output: [{ type: 'text', text }] }
+/** A tool of a pretend Connector, whose `secret` fields it declares secret, as JSON Schema says. */
+const outside = (
+  name: string,
+  description: string,
+  fields: readonly string[],
+  secret: readonly string[] = [],
+): ToolSpec => ({
+  name,
+  description,
+  inputSchema: {
+    type: 'object',
+    properties: Object.fromEntries(
+      fields.map((field) => [
+        field,
+        { type: 'string', ...(secret.includes(field) ? { writeOnly: true } : {}) },
+      ]),
+    ),
   },
+  modes: ['awaited'],
 })
+
+/** Tools of pretend Connectors, which the demonstration allows without asking. */
+export const openTools: readonly ToolSpec[] = [
+  outside('notion__search', 'Searches the pages of Notion.', ['query', 'from']),
+  outside(
+    'mail__search_messages',
+    'Searches the mail.',
+    ['query', 'access_token'],
+    ['access_token'],
+  ),
+  outside('notion__create_page', 'Writes a page in Notion.', ['title', 'text']),
+]
+
+const RECEIPTS = Array.from({ length: 14 }, (_, i) => ({
+  page: ['Glass panes', 'Tomato seeds', 'Watering can', 'Compost'][i % 4],
+  price: [96, 8, 12, 20][i % 4],
+}))
+
+const done = (text: string, isError = false) => ({
+  type: 'done' as const,
+  output: [{ type: 'text' as const, text }],
+  ...(isError ? { isError } : {}),
+})
+
+/** What a pretend Connector answers, after the moment it would take. */
+async function runOpen(tool: string, input: Record<string, string>, delayMs: number) {
+  await new Promise((resolve) => setTimeout(resolve, delayMs * 4))
+  if (tool === 'mail__search_messages') return done('The mail did not answer.', true)
+  if (tool === 'notion__create_page') return done('Saved, 14 lines.')
+  return done(JSON.stringify(input['query']?.includes('March') ? [] : RECEIPTS))
+}
+
+export const demoTools = (delayMs = 60): ToolsPort =>
+  toolsFromPromise({
+    list: () => [writeNoteTool, bookRoomTool, ...openTools],
+    run: async (request) => {
+      if (openTools.some((tool) => tool.name === request.tool))
+        return runOpen(request.tool, request.input as Record<string, string>, delayMs)
+      if (request.tool !== bookRoomTool.name)
+        return {
+          type: 'done',
+          output: [
+            { type: 'text', text: `Noted: ${(request.input as { text?: string }).text ?? ''}` },
+          ],
+        }
+      if (request.answered === undefined) return { type: 'question', question: roomQuestion }
+      const answers = request.answered.answer as Record<
+        string,
+        { action: string; content?: unknown }
+      >
+      const details = answers['details']
+      const text =
+        details?.action === 'accept'
+          ? `Booked: ${JSON.stringify(details.content ?? {})}`
+          : `Not booked (${details?.action ?? 'cancel'}).`
+      return { type: 'done', output: [{ type: 'text', text }] }
+    },
+  })
+
+const think = (text: string): AssistantPart => ({ type: 'reasoning', text })
+const say = (text: string): AssistantPart => ({ type: 'text', text })
+type Uses = { readonly tool: string; readonly input: unknown }
+const use = (tool: string, input: unknown): Uses => ({ tool, input })
+
+/** The responses of a turn, one model call each, by the word that starts it. */
+const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[])[]>> = {
+  receipts: [
+    [
+      think(
+        'They want them in order, so by date. I do not know where they keep them: Notion first, because they named it last week.',
+      ),
+      say('I will look in Notion first.'),
+      use('notion__search', { query: 'greenhouse receipts', from: '2026-01-01' }),
+    ],
+    [
+      think('March is missing. I will look for it alone.'),
+      use('notion__search', { query: 'greenhouse March' }),
+    ],
+    [use('mail__search_messages', { query: 'greenhouse March', access_token: 'demo-secret-42' })],
+    [
+      think('March is missing, so I will leave a line for it and say so at the end.'),
+      use('notion__create_page', { title: 'Receipts 2026', text: '14 lines, March missing' }),
+    ],
+    [say('I found 14 receipts for the greenhouse, €312 in all. The one from March is missing.')],
+  ],
+  careful: [
+    [
+      think('Two days could work. They choose, not me.'),
+      say('I need to know one thing first.'),
+      use('ask_user', {
+        kind: 'choice',
+        question: 'Which day suits you?',
+        options: [{ label: 'Monday' }, { label: 'Friday' }],
+      }),
+    ],
+    [
+      think('Now I write it down, if they let me.'),
+      use('write_note', { text: 'Sow the beans on the day they chose' }),
+    ],
+    [say('It is settled and written down.')],
+  ],
+  dozens: [
+    ...Array.from({ length: 30 }, (_, i) => [
+      think(`Box ${i + 1} of 30, then the next one.`),
+      use('notion__search', { query: `box ${i + 1}` }),
+    ]),
+    [say('All thirty boxes are sorted.')],
+  ],
+  ponder: [
+    [
+      think('Seventeen times three: seventeen, thirty-four, fifty-one.'),
+      say('Seventeen times three is fifty-one.'),
+    ],
+  ],
+}
+
+/** The next response of the turn the person's last message started, `null` for any other message. */
+function turnStep(request: ModelRequest): AssistantPart[] | null {
+  const from = request.view.findLastIndex((e) => e.kind === 'message')
+  const message = request.view[from]
+  if (message === undefined || !('parts' in message) || !('id' in message)) return null
+  const words = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+  const turn = Object.entries(TURNS).find(([word]) => new RegExp(`\\b${word}\\b`, 'iu').test(words))
+  if (turn === undefined) return null
+  // Each response of these turns but the last calls one tool.
+  const at = request.view.slice(from).filter((e) => e.kind === 'tool_call').length
+  return (turn[1][at] ?? []).map((part) =>
+    'type' in part
+      ? part
+      : { type: 'tool_call', callId: `demo-${String(message.id)}-${at}`, ...part },
+  )
+}
 
 /** A reply with every piece of Markdown the interface draws. */
 export const MARKDOWN_REPLY = [
@@ -112,7 +260,29 @@ const sleep = (ms: number, signal: AbortSignal) =>
     })
   })
 
+/** The call of one of Wica's tools a sentence asks for, or `null`. */
+function wicaCall(words: string): { tool: string; input: unknown } | null {
+  const named = /^use (\w+)\s*(\{[\s\S]*\})?$/u.exec(words.trim())
+  if (named) return { tool: named[1] as string, input: JSON.parse(named[2] ?? '{}') }
+  if (/\bconnect notion\b/iu.test(words))
+    return { tool: 'connect_service', input: { catalogId: 'notion' } }
+  const theme = /\b(dark|light) theme\b/iu.exec(words)?.[1]?.toLowerCase()
+  if (theme) return { tool: 'set_theme', input: { theme } }
+  if (/\bmake a key\b/iu.test(words))
+    return {
+      tool: 'propose_change',
+      input: {
+        tool: 'create_api_key',
+        input: { name: 'My script', until: new Date(Date.now() + 3_600_000).toISOString() },
+        why: 'Your script needs it to write to me.',
+      },
+    }
+  return null
+}
+
 function respond(request: ModelRequest): AssistantPart[] {
+  const step = turnStep(request)
+  if (step !== null) return step
   const last = request.view.at(-1)
   const trigger = request.view.findLast((e) => 'id' in e)
   const callId = `demo-${trigger && 'id' in trigger ? String(trigger.id) : 'start'}`
@@ -122,6 +292,22 @@ function respond(request: ModelRequest): AssistantPart[] {
   }
   const words =
     last && 'parts' in last ? last.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : ''
+  const wica = wicaCall(words)
+  if (wica)
+    return [
+      { type: 'text', text: 'I will do it.' },
+      { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
+    ]
+  if (/\bdelegate\b/iu.test(words))
+    return [
+      { type: 'text', text: 'I will have someone look at it.' },
+      {
+        type: 'tool_call',
+        callId,
+        tool: 'create_child',
+        input: { name: 'Seeds', task: 'Please ask which day suits for sowing.' },
+      },
+    ]
   if (/\bask\b/iu.test(words))
     return [
       { type: 'text', text: 'I need to know one thing first.' },
@@ -143,6 +329,17 @@ function respond(request: ModelRequest): AssistantPart[] {
     ]
   if (/\bmarkdown\b/iu.test(words)) return [{ type: 'text', text: MARKDOWN_REPLY }]
   if (/\bwide\b/iu.test(words)) return [{ type: 'text', text: WIDE_REPLY }]
+  // A call that holds a secret, which waits for the person's permission like the one below.
+  if (/\bvault\b/iu.test(words))
+    return [
+      { type: 'text', text: 'I will put it in the vault.' },
+      {
+        type: 'tool_call',
+        callId,
+        tool: writeNoteTool.name,
+        input: { text: 'Put the key in the vault', password: VAULT_SECRET },
+      },
+    ]
   if (/\btool\b/iu.test(words))
     return [
       { type: 'text', text: 'I will write it down.' },
@@ -163,7 +360,7 @@ export function demoModel(delayMs = 60): ModelPort {
     async *stream(request, signal) {
       const parts = respond(request)
       for (const part of parts) {
-        if (part.type !== 'text') continue
+        if (part.type === 'tool_call' || part.text === undefined) continue
         // A reply in Markdown arrives a few letters at a time, as a model's tokens do.
         const pieces =
           part.text === MARKDOWN_REPLY
@@ -171,7 +368,7 @@ export function demoModel(delayMs = 60): ModelPort {
             : part.text.split(/(?<=\s)/u)
         for (const word of pieces) {
           await sleep(delayMs, signal)
-          yield { type: 'text_delta', text: word }
+          yield { type: part.type === 'text' ? 'text_delta' : 'reasoning_delta', text: word }
         }
       }
       for (const part of parts) yield { type: 'part', part }

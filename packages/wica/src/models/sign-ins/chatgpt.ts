@@ -10,7 +10,7 @@ import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from 'jose'
 import { challengeOf, randomToken } from '../../pkce.ts'
 import { ok } from '../../result.ts'
 import { type OAuthMaterial, RefreshRefused, type SecretMaterial } from '../../secrets/port.ts'
-import { errorText, jsonOf, type ProviderSignIn, refused } from './sign-in.ts'
+import { errorCode, errorText, jsonOf, type ProviderSignIn, refused } from './sign-in.ts'
 
 const AUTHORIZE = 'https://auth.openai.com/api/accounts/authorize'
 const TOKEN = 'https://auth.openai.com/api/accounts/oauth/token'
@@ -121,7 +121,7 @@ export function chatgptSignIn(options: ChatGptSignInOptions): ProviderSignIn {
         async finish(query) {
           const error = query.get('error')
           if (error === 'access_denied') return refused('You did not allow Wica to use ChatGPT.')
-          if (error !== null) return refused(`ChatGPT refused the sign-in: ${error}.`)
+          if (error !== null) return refused(`ChatGPT refused the sign-in: ${errorCode(error)}.`)
           // A first sign-in learns its client from the callback; a later one keeps its own.
           const issued = query.get('client_id')
           if (kept.clientId !== undefined && issued !== null && issued !== kept.clientId)
@@ -170,8 +170,8 @@ export function chatgptSignIn(options: ChatGptSignInOptions): ProviderSignIn {
               return refused('ChatGPT sent back an identity for another sign-in.')
             subject = payload.sub
             email = text(payload.email)
-          } catch (cause) {
-            return refused(`Wica could not check the identity ChatGPT sent back: ${String(cause)}`)
+          } catch {
+            return refused('Wica could not check the identity ChatGPT sent back.')
           }
           if (kept.subject !== undefined && kept.subject !== subject)
             return refused(

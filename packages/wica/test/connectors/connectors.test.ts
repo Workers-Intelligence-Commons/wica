@@ -8,12 +8,12 @@ import { sql } from 'drizzle-orm'
 import { callTool, reply, type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import type { ModelRequest } from '@workers-intelligence-commons/harness'
 import { upgradeWebSocket } from 'hono/bun'
-import { hashToken } from '../../src/auth/tokens.ts'
 import { CONNECTOR_TOOL_META } from '../../src/connectors/tools.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 import { type FakeServerOptions, fakeConnectorServer, MCP_URL } from './fake-server.ts'
 
@@ -55,15 +55,7 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
   async function person(personId: string) {
     const at = new Date()
     await ports.auth.people.create({ id: personId, name: personId, at })
-    const token = `wica_key_${personId}`
-    await ports.auth.apiKeys.create({
-      id: `key-${personId}`,
-      name: 'tests',
-      rights: ['wica'],
-      createdAt: at,
-      personId,
-      tokenHash: await hashToken(token),
-    })
+    const session = await signedIn(ports.auth, personId)
     // Calls to Connector tools pass without asking, so the tests follow the calls themselves.
     await wica.agents.setPermissionRules(personId, [
       { name: 'connectors', meta: CONNECTOR_TOOL_META, answer: 'allow' },
@@ -71,7 +63,7 @@ async function setUp(script: Script, serverOptions: FakeServerOptions = { auth: 
     return async (method: string, path: string, body?: unknown) => {
       const response = await wica.app.request(path, {
         method,
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: { ...session, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       const text = await response.text()
@@ -417,7 +409,9 @@ test("an agent uses the Connectors on its list alone, and a change reaches it at
   await t.settle()
   expect(toolNames(t.model.requests[0])).toContain('notes__search')
   expect(toolNames(t.model.requests[0])).not.toContain('diary__search')
-  const changed = await ada('PATCH', `/api/agents/${agentId}`, { connectors: [notesId, diaryId] })
+  const changed = await ada('PUT', `/api/agents/${agentId}/grants`, {
+    connectors: [notesId, diaryId],
+  })
   expect(changed.body?.['connectors']).toEqual([notesId, diaryId])
   await t.wica.agents.send('ada', agentId, [{ type: 'text', text: 'Again.' }])
   await t.settle()

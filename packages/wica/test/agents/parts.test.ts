@@ -21,7 +21,7 @@ import { createNotifier } from '../../src/agents/notifier.ts'
 import type { AgentStore, HeldNotification, NotificationSettings } from '../../src/agents/port.ts'
 import { quietUntil, route } from '../../src/agents/routing.ts'
 import { firing, plan } from '../../src/agents/timers.ts'
-import { inputOf, personMessage, WAKE_META, withWakeSource } from '../../src/agents/wakes.ts'
+import { inputOf, messageWake, WAKE_META, withWakeSource } from '../../src/agents/wakes.ts'
 import { ok } from '../../src/result.ts'
 import { p256, subscription } from './keys.ts'
 
@@ -205,7 +205,7 @@ describe('history search', () => {
 
 describe('wake-ups', () => {
   test('the item an input writes carries the source of its wake-up', () => {
-    const wake = personMessage([{ type: 'text', text: 'hi' }])
+    const wake = messageWake([{ type: 'text', text: 'hi' }])
     const input = inputOf({ ...wake, seq: 3, agentId: 'a', queuedAt: new Date(0) }, new Date(0))
     expect(input.key).toBe('wake:a:3')
     const written = withWakeSource(

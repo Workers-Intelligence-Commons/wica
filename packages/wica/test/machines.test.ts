@@ -26,7 +26,6 @@ import {
   description,
   makeMachine,
   pairMachine,
-  PERSON_HEADER,
   runMachine,
   startWica,
   type TestWica,
@@ -87,7 +86,10 @@ describe('pairing', () => {
     ])
 
     const list = (person: string) =>
-      fetch(`${wica.url}/machines`, { headers: { [PERSON_HEADER]: person } }).then((r) => r.json())
+      wica
+        .as(person)
+        .then((headers) => fetch(`${wica.url}/machines`, { headers }))
+        .then((r) => r.json())
     expect(await list('ada')).toEqual({
       machines: [expect.objectContaining({ id: state.machineId, online: false })],
     })
@@ -177,7 +179,7 @@ describe('pairing', () => {
   test('the machine endpoints refuse with the API refusals the client reads', async () => {
     const { wica } = await setUp()
     expect(await refusalOf(await fetch(`${wica.url}/machines`))).toEqual([401, 'Unauthenticated'])
-    const asAda = { [PERSON_HEADER]: 'ada' }
+    const asAda = await wica.as('ada')
     expect(
       await refusalOf(
         await fetch(`${wica.url}/machines/nothing`, { method: 'DELETE', headers: asAda }),
@@ -355,7 +357,7 @@ describe('offline machines', () => {
     const from = events.length
     const removed = await fetch(`${wica.url}/machines/${state.machineId}`, {
       method: 'DELETE',
-      headers: { [PERSON_HEADER]: 'ada' },
+      headers: await wica.as('ada'),
     })
     expect(removed.status).toBe(204)
     await next((e) => e.type === 'refused', from)
@@ -431,10 +433,11 @@ describe('Local servers', () => {
       commands: { allow: ['bun *'] },
       localServers: ['echo', 'tools'],
     }))
+    const ada = await wica.as('ada')
     const put = (name: string, command: string, args: string[]) =>
       fetch(`${wica.url}/machines/local-servers/${name}`, {
         method: 'PUT',
-        headers: { 'content-type': 'application/json', [PERSON_HEADER]: 'ada' },
+        headers: { 'content-type': 'application/json', ...ada },
         body: JSON.stringify({ command, args }),
       })
     expect((await put('echo', 'bun', [echoServer])).status).toBe(204)

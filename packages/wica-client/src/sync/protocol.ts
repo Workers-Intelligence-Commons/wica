@@ -41,7 +41,8 @@ export type ClientMessage =
  * - `reload`: the whole state at `head`, in `parts` messages numbered from 0.
  * - `changes`: changes in order, each right after the one before it. The first answer to an
  *   `open` from a client already up to date holds none.
- * - `live` and `live-end`: text that streams while the model writes. It is never the source of
+ * - `live` and `live-end`: text that streams while the model writes, its reply and its reasoning
+ *   each on their own channel (`replyChannel`, `reasoningChannel`). It is never the source of
  *   truth and may be dropped; `offset` places `text` in the channel's text.
  * - `pong`: answers a ping. `sent` is the last position Wica sent for `attempt`, and `live` the
  *   channels still streaming.
@@ -177,6 +178,16 @@ export function journalOf(journal: string): {
     ? { conversationId: found[1] as string, rewrites: Number(found[2]) }
     : { conversationId: journal, rewrites: 0 }
 }
+
+/**
+ * The live channel of the reply, or of the reasoning, that a model writes after the item `after`,
+ * the last one of the journal; `undefined` when the journal holds none.
+ */
+export const replyChannel = (after: string | undefined): string => `after:${after ?? 'start'}`
+export const reasoningChannel = (after: string | undefined): string =>
+  `reasoning-after:${after ?? 'start'}`
+export const isReasoningChannel = (channel: string): boolean =>
+  channel.startsWith('reasoning-after:')
 
 /** The index stream of a person: their agents and settings. */
 export const indexStream = (personId: string): string => `index:${personId}`

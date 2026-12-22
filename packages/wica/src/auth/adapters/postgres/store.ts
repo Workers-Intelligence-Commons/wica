@@ -1,14 +1,16 @@
 import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
-import { DEFAULT_SIGN_UP_MODE, SIGN_UP_MODES, type SignUpMode } from '../../port.ts'
+import { DEFAULT_SIGN_UP_MODE, SIGN_UP_MODES, type SignUpMode, THEMES } from '../../port.ts'
 import type {
   ApiKeyStore,
+  EarlierProgramStore,
   AuthStores,
   GuestStore,
   Identity,
   OAuthStore,
   PeopleStore,
+  Person,
   RefreshOutcome,
   SessionStore,
   SignUpStore,
@@ -16,6 +18,7 @@ import type {
 } from '../../port.ts'
 import {
   apiKeys,
+  earlierPrograms,
   guestCounts,
   instanceSettings,
   guests,
@@ -43,6 +46,10 @@ async function attempt<A, E extends { readonly _tag: string } = never>(
 }
 
 const rights = (text: string) => text.split(' ').filter((right) => right.length > 0)
+const personOf = (row: typeof people.$inferSelect): Person => ({
+  ...row,
+  theme: THEMES.find((theme) => theme === row.theme) ?? null,
+})
 const identityIs = ({ provider, subject }: Identity) =>
   and(eq(identities.provider, provider), eq(identities.subject, subject))
 
@@ -58,7 +65,7 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
     create: ({ id, name, at }) =>
       attempt(async () => {
         await db.insert(people).values({ id, name, createdAt: at })
-        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null })
+        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null, theme: null })
       }),
     createWithIdentity: ({ id, name, at }, identity) =>
       attempt(async () => {
@@ -75,22 +82,35 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
           await db.delete(people).where(eq(people.id, id))
           return fail({ _tag: 'IdentityTaken', personId: (await owner(identity)) ?? '' })
         }
-        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null })
+        return ok({ id, name, createdAt: at, deactivatedAt: null, setupEndedAt: null, theme: null })
       }),
     get: (personId) =>
       attempt(async () => {
         const [row] = await db.select().from(people).where(eq(people.id, personId))
-        return ok(row ?? null)
+        return ok(row ? personOf(row) : null)
       }),
     list: () =>
       attempt(async () =>
-        ok(await db.select().from(people).orderBy(asc(people.createdAt), asc(people.id))),
+        ok(
+          (await db.select().from(people).orderBy(asc(people.createdAt), asc(people.id))).map(
+            personOf,
+          ),
+        ),
       ),
     rename: (personId, name) =>
       attempt(async () => {
         const updated = await db
           .update(people)
           .set({ name })
+          .where(eq(people.id, personId))
+          .returning({ id: people.id })
+        return ok(updated.length > 0)
+      }),
+    setTheme: (personId, theme) =>
+      attempt(async () => {
+        const updated = await db
+          .update(people)
+          .set({ theme })
           .where(eq(people.id, personId))
           .returning({ id: people.id })
         return ok(updated.length > 0)
@@ -192,6 +212,7 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
         await db.delete(oauthTokens).where(eq(oauthTokens.personId, personId))
         await db.delete(oauthAuthorizations).where(eq(oauthAuthorizations.personId, personId))
         await db.delete(apiKeys).where(eq(apiKeys.personId, personId))
+        await db.delete(earlierPrograms).where(eq(earlierPrograms.personId, personId))
         await db.delete(sessions).where(eq(sessions.personId, personId))
         await db.delete(identities).where(eq(identities.personId, personId))
         await db.delete(people).where(eq(people.id, personId))
@@ -239,12 +260,18 @@ function apiKeyStore(db: PostgresDatabase): ApiKeyStore {
         await db.insert(apiKeys).values({ ...key, rights: key.rights.join(' ') })
         return ok(undefined)
       }),
-    find: (tokenHash) =>
+    find: (tokenHash, now) =>
       attempt(async () => {
         const [row] = await db
           .select({ id: apiKeys.id, personId: apiKeys.personId, rights: apiKeys.rights })
           .from(apiKeys)
-          .where(and(eq(apiKeys.tokenHash, tokenHash), isNull(apiKeys.revokedAt)))
+          .where(
+            and(
+              eq(apiKeys.tokenHash, tokenHash),
+              isNull(apiKeys.revokedAt),
+              or(isNull(apiKeys.expiresAt), gt(apiKeys.expiresAt, now)),
+            ),
+          )
         return ok(row ? { ...row, rights: rights(row.rights) } : null)
       }),
     list: (personId) =>
@@ -255,6 +282,7 @@ function apiKeyStore(db: PostgresDatabase): ApiKeyStore {
             name: apiKeys.name,
             rights: apiKeys.rights,
             createdAt: apiKeys.createdAt,
+            expiresAt: apiKeys.expiresAt,
           })
           .from(apiKeys)
           .where(and(eq(apiKeys.personId, personId), isNull(apiKeys.revokedAt)))
@@ -278,6 +306,29 @@ function apiKeyStore(db: PostgresDatabase): ApiKeyStore {
           .where(liveKey(personId, id))
           .returning({ id: apiKeys.id })
         return ok(updated.length > 0)
+      }),
+  }
+}
+
+function earlierProgramStore(db: PostgresDatabase): EarlierProgramStore {
+  return {
+    list: (personId) =>
+      attempt(async () => {
+        const rows = await db
+          .select({
+            program: earlierPrograms.program,
+            name: earlierPrograms.name,
+            rights: earlierPrograms.rights,
+          })
+          .from(earlierPrograms)
+          .where(eq(earlierPrograms.personId, personId))
+          .orderBy(asc(earlierPrograms.program))
+        return ok(rows.map((row) => ({ ...row, rights: rights(row.rights) })))
+      }),
+    forget: (personId) =>
+      attempt(async () => {
+        await db.delete(earlierPrograms).where(eq(earlierPrograms.personId, personId))
+        return ok(undefined)
       }),
   }
 }
@@ -511,6 +562,42 @@ function oauthStore(db: PostgresDatabase): OAuthStore {
         if (family !== null) await db.delete(oauthTokens).where(eq(oauthTokens.family, family))
         return ok(undefined)
       }),
+    signedIn: (personId, now) =>
+      attempt(async () => {
+        const rows = await db
+          .select({
+            clientId: oauthTokens.clientId,
+            name: oauthClients.name,
+            rights: oauthTokens.rights,
+          })
+          .from(oauthTokens)
+          .innerJoin(oauthClients, eq(oauthClients.id, oauthTokens.clientId))
+          .where(
+            and(
+              eq(oauthTokens.personId, personId),
+              isNull(oauthTokens.usedAt),
+              gt(oauthTokens.expiresAt, now),
+            ),
+          )
+          .orderBy(asc(oauthClients.name), asc(oauthTokens.clientId))
+        const programs = new Map<string, { clientId: string; name: string; rights: Set<string> }>()
+        for (const row of rows) {
+          const program = programs.get(row.clientId) ?? { ...row, rights: new Set<string>() }
+          for (const right of rights(row.rights)) program.rights.add(right)
+          programs.set(row.clientId, program)
+        }
+        return ok(
+          [...programs.values()].map((it) => ({ ...it, rights: [...it.rights].toSorted() })),
+        )
+      }),
+    signOut: (personId, clientId) =>
+      attempt(async () => {
+        const ended = await db
+          .delete(oauthTokens)
+          .where(and(eq(oauthTokens.personId, personId), eq(oauthTokens.clientId, clientId)))
+          .returning({ hash: oauthTokens.tokenHash })
+        return ok(ended.length > 0)
+      }),
   }
 }
 
@@ -572,6 +659,7 @@ export function postgresAuthStores(db: PostgresDatabase): AuthStores {
     people: peopleStore(db),
     sessions: sessionStore(db),
     apiKeys: apiKeyStore(db),
+    earlierPrograms: earlierProgramStore(db),
     guests: guestStore(db),
     oauth: oauthStore(db),
     signUp: signUpStore(db),

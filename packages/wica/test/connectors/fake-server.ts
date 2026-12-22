@@ -48,11 +48,14 @@ export type FakeServerOptions = {
   /** How the server checks a request: OAuth tokens it issued, one key, or nothing. */
   readonly auth: 'oauth' | 'key' | 'none'
   readonly key?: string
+  /** Where it answers; `ORIGIN` when absent, or a known service's own address. */
+  readonly origin?: string
   /** Lifetime of the access tokens it issues, in seconds. */
   readonly expiresIn?: number
 }
 
 export function fakeConnectorServer(options: FakeServerOptions) {
+  const origin = options.origin ?? ORIGIN
   let issued = 0
   const clients = new Map<string, { redirectUris: string[]; secret: boolean }>()
   const codes = new Map<string, { challenge: string; clientId: string; redirectUri: string }>()
@@ -125,7 +128,7 @@ export function fakeConnectorServer(options: FakeServerOptions) {
       return new Response(null, {
         status: 401,
         headers: {
-          'www-authenticate': `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
+          'www-authenticate': `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`,
         },
       })
     if (request.method === 'GET') {
@@ -205,13 +208,13 @@ export function fakeConnectorServer(options: FakeServerOptions) {
     switch (url.pathname) {
       case '/.well-known/oauth-protected-resource/mcp':
       case '/.well-known/oauth-protected-resource':
-        return json({ resource: MCP_URL, authorization_servers: [ORIGIN] })
+        return json({ resource: `${origin}/mcp`, authorization_servers: [origin] })
       case '/.well-known/oauth-authorization-server':
         return json({
-          issuer: ORIGIN,
-          authorization_endpoint: `${ORIGIN}/authorize`,
-          token_endpoint: `${ORIGIN}/token`,
-          registration_endpoint: `${ORIGIN}/register`,
+          issuer: origin,
+          authorization_endpoint: `${origin}/authorize`,
+          token_endpoint: `${origin}/token`,
+          registration_endpoint: `${origin}/register`,
           response_types_supported: ['code'],
           grant_types_supported: ['authorization_code', 'refresh_token'],
           code_challenge_methods_supported: ['S256'],
@@ -248,7 +251,7 @@ export function fakeConnectorServer(options: FakeServerOptions) {
     /** The `fetch` that reaches this server, and refuses any other address. */
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
       const request = new Request(input, init)
-      if (new URL(request.url).origin !== ORIGIN) throw new TypeError('fetch failed')
+      if (new URL(request.url).origin !== origin) throw new TypeError('fetch failed')
       return handle(request)
     }) as typeof fetch,
     /**
@@ -273,7 +276,7 @@ export function fakeConnectorServer(options: FakeServerOptions) {
       const back = new URL(redirectUri)
       back.searchParams.set('code', code)
       back.searchParams.set('state', url.searchParams.get('state') ?? '')
-      back.searchParams.set('iss', ORIGIN)
+      back.searchParams.set('iss', origin)
       return back.href
     },
     /** Sends a notification on every stream a client opened; how many received it. */

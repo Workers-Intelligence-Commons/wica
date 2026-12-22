@@ -12,7 +12,7 @@
 // text plainly on iOS and Android.
 
 import { type ComponentProps, type JSX, useEffect, useId } from 'react'
-import { StyleSheet, type TextStyle } from 'react-native'
+import { StyleSheet, type TextStyle, View } from 'react-native'
 import {
   type Components,
   defaultRehypePlugins,
@@ -22,6 +22,7 @@ import {
   Streamdown,
   type StreamdownProps,
 } from 'streamdown'
+import { Caught } from '../ui/Caught.tsx'
 import { color, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { codeInInks } from './highlight.ts'
@@ -29,8 +30,34 @@ import { safeHref } from './links.ts'
 import { keepFormulasFitting, mathInReply, mathWhileStreaming } from './math.ts'
 import { rehypeTableColumns } from './tables.ts'
 
-/** A reply in Markdown; `streaming` while its text still grows. */
-export function Markdown(props: { readonly text: string; readonly streaming?: boolean }) {
+type Reply = { readonly text: string; readonly streaming?: boolean }
+
+/**
+ * A reply in Markdown; `streaming` while its text still grows. Streamdown loads the piece that
+ * draws a code block the first time a reply has one, so when that piece cannot load, as while Wica
+ * is out of reach, the reply shows as it was written.
+ */
+export function Markdown(props: Reply) {
+  return (
+    <Caught instead={<WebText style={styles.plain}>{props.text}</WebText>}>
+      <Drawn {...props} />
+    </Caught>
+  )
+}
+
+/**
+ * Draws a code block nobody sees, so that the piece that draws one loads with the page, and a room
+ * opened later with Wica out of reach still shows its code.
+ */
+export function ReadyMarkdown() {
+  return (
+    <View aria-hidden style={styles.unseen}>
+      <Markdown text={'```text\n \n```'} />
+    </View>
+  )
+}
+
+function Drawn(props: Reply) {
   const streaming = props.streaming === true
   // Streamdown takes no ref, so its element is found by a name of its own.
   const id = useId()
@@ -163,6 +190,8 @@ const plugins: PluginConfig = { code: codeInInks, math: mathInReply }
 const pluginsWhileStreaming: PluginConfig = { code: codeInInks, math: mathWhileStreaming }
 
 const styles = StyleSheet.create({
+  plain: { ...text.body, ...wraps, whiteSpace: 'pre-wrap' } as TextStyle,
+  unseen: { display: 'none' },
   link: { ...text.link, ...wraps },
   inlineCode: {
     fontFamily: text.ledger.fontFamily,

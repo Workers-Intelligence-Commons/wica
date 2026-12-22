@@ -227,18 +227,19 @@ class Connection implements MachineConnection {
 
   async #welcome(wire: Wire, transport: WireTransport, welcome: Extract<Frame, { t: 'welcome' }>) {
     const { services } = this.#options
-    const localServers = await services.localServers.update(welcome.localServers)
+    await services.localServers.update(welcome.localServers)
     wire.startHeartbeat(welcome.heartbeatMs)
     const server = machineServer(services)
     // Wica calls the machine once MCP's own handshake is done, so the machine is connected then.
-    server.oninitialized = () => void this.#initialized(wire, localServers, welcome.suite)
+    server.oninitialized = () => void this.#initialized(wire, welcome.suite)
     await server.connect(transport)
   }
 
-  async #initialized(wire: Wire, localServers: LocalServersStatus, suite: string) {
+  async #initialized(wire: Wire, suite: string) {
     if (wire.isClosed) return
     this.#failures = 0
     this.#ready = true
+    const localServers = await this.#options.services.localServers.status()
     this.#emit({ type: 'connected', localServers })
     if (suite !== this.#state.key.suite) {
       const rotated = await this.rotate(suite)

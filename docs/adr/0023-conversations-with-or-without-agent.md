@@ -1,6 +1,6 @@
 # 0023. A conversation has an agent or none, and editing a message branches it
 
-Status: accepted, 2026-12-08. It replaces the section "Loose threads hold small questions outside any agent" of [ADR 0014](0014-agents-only.md). Its section "Editing or regenerating a message creates a branch" is replaced by [ADR 0033](0033-cache-kept-unless-the-person-rewrites.md).
+Status: accepted, 2026-12-08. It replaces the section "Loose threads hold small questions outside any agent" of [ADR 0014](0014-agents-only.md). Its section "Editing or regenerating a message creates a branch" is replaced by [ADR 0033](0033-cache-kept-unless-the-person-rewrites.md). Its rule that a conversation has one agent or none, and each agent exactly one conversation, is replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md).
 
 ## Context
 

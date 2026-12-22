@@ -1,0 +1,104 @@
+// What this browser keeps of a conversation because Wica's journal does not hold it: the message
+// the person began and did not send, the messages they sent that the Wicamarade has not read yet,
+// and the text of the replies they stopped, which only ever streamed. Signing out forgets it all.
+
+import type { Item } from '@workers-intelligence-commons/wica-client'
+
+const PREFIX = 'wica:kept:'
+const draftKey = (place: string) => `${PREFIX}draft:${place}`
+const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
+const stoppedKey = (conversationId: string) => `${PREFIX}stopped:${conversationId}`
+
+/** How many stopped replies of a conversation are kept, the oldest leaving first. */
+const STOPPED_KEPT = 20
+
+const read = (key: string): string | null => {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+/** Keeps `value`, or forgets the key with `null`; a browser that refuses to keep keeps nothing. */
+const write = (key: string, value: string | null) => {
+  try {
+    if (typeof localStorage === 'undefined') return
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    // The page goes on without it.
+  }
+}
+
+const readJson = <T>(key: string, none: T): T => {
+  try {
+    const value = read(key)
+    return value === null ? none : (JSON.parse(value) as T)
+  } catch {
+    return none
+  }
+}
+
+/** The place of the draft of a conversation that does not exist yet. */
+export const NEW_DRAFT = 'new'
+
+/** The message begun in `place`, a conversation's id or `NEW_DRAFT`. */
+export const draftOf = (place: string): string => read(draftKey(place)) ?? ''
+
+export const keepDraft = (place: string, text: string) =>
+  write(draftKey(place), text.trim() === '' ? null : text)
+
+/** A message Wica took, and the last item the conversation held when the person sent it. */
+export type Sent = { readonly id: string; readonly text: string; readonly after: string | null }
+
+export const sentOf = (conversationId: string): readonly Sent[] =>
+  readJson<readonly Sent[]>(sentKey(conversationId), [])
+
+export const keepSent = (conversationId: string, sent: readonly Sent[]) =>
+  write(sentKey(conversationId), sent.length === 0 ? null : JSON.stringify(sent))
+
+const words = (item: Item) =>
+  item.kind === 'message'
+    ? item.parts
+        .flatMap((p) => (p.type === 'text' ? [p.text] : []))
+        .join('\n')
+        .trim()
+    : null
+
+/**
+ * The messages of `sent` the conversation does not hold yet, oldest first. Each is looked for after
+ * the item it followed, and one item accounts for one message, so the same words sent twice wait
+ * twice. A conversation rewritten since no longer holds that item, and the message with it.
+ */
+export function notReadYet(sent: readonly Sent[], items: readonly Item[]): readonly Sent[] {
+  const found = new Set<string>()
+  return sent.filter((message) => {
+    const from = message.after === null ? -1 : items.findIndex((i) => i.id === message.after)
+    if (message.after !== null && from === -1) return false
+    const item = items
+      .slice(from + 1)
+      .find((i) => !found.has(i.id) && words(i) === message.text.trim())
+    if (item === undefined) return true
+    found.add(item.id)
+    return false
+  })
+}
+
+/** The texts of the stopped replies, by the item each was written after. */
+export const stoppedOf = (conversationId: string): ReadonlyMap<string, string> =>
+  new Map(readJson<[string, string][]>(stoppedKey(conversationId), []))
+
+export const keepStopped = (conversationId: string, stopped: ReadonlyMap<string, string>) =>
+  write(stoppedKey(conversationId), JSON.stringify([...stopped].slice(-STOPPED_KEPT)))
+
+/** Forgets everything kept here, for a browser the person signs out of. */
+export function forgetKept() {
+  try {
+    if (typeof localStorage === 'undefined') return
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+    for (const key of keys) if (key?.startsWith(PREFIX)) localStorage.removeItem(key)
+  } catch {
+    // Nothing was kept.
+  }
+}

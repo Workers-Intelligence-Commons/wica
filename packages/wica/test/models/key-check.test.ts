@@ -50,14 +50,14 @@ test('a key the provider accepts is kept, after one call that carries it', async
   await t.close()
 })
 
-test('a key the provider refuses is not kept, and the refusal says why', async () => {
+test("a key the provider refuses is not kept, and the refusal says so in Wica's words", async () => {
   for (const status of [401, 403, 400]) {
     const t = await setUp(() => json({ error: { message: 'Incorrect API key provided.' } }, status))
     const connected = await t.access.connectKey(ada, 'openai', 'sk-wrong')
     expect(connected.ok ? 'ok' : connected.failure).toMatchObject({
       _tag: 'KeyRefused',
       provider: 'openai',
-      reason: 'Incorrect API key provided.',
+      reason: `OpenAI refused this key, with the error ${status}.`,
     })
     // One call, with no retry.
     expect(t.net.sent).toHaveLength(1)

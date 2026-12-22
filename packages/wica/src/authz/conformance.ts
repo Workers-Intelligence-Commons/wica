@@ -15,19 +15,46 @@ import {
   delegate,
   EVERY_GRANT,
   type Grants,
+  grantsGive,
   guestOwnerId,
   modelAccessId,
   narrower,
+  overlaid,
   type PlacedKind,
   type Principal,
   type Resource,
   type RuleStore,
+  type TimedRule,
 } from './port.ts'
 
 /** A person the storage holds among the instance's administrators in every world below. */
 const FIRST_ADMIN = 'founder'
 /** A person the directory deactivated, an admin of `acme` before that. */
 const GONE = 'gone'
+
+const atHour = (hour: number) => new Date(Date.UTC(2026, 11, 19, hour))
+const untilHour = (hour: number) => atHour(hour).toISOString()
+const givesAt = (grants: Grants, hour: number) => grantsGive(grants, 'machine', 'm1', atHour(hour))
+
+/** `first`, with the machine given, or taken away, until that hour over what it holds. */
+const over = (first: Grants, hour: number, given: boolean): Grants => ({
+  ...first,
+  temporary: overlaid(first.temporary ?? [], {
+    kind: 'machine',
+    id: 'm1',
+    given,
+    until: untilHour(hour),
+  }),
+})
+/** Whether the machine is given at each of these hours. */
+const seen = (grants: Grants) => [9, 11, 13, 15].map((hour) => givesAt(grants, hour))
+
+/** Every grant, but for one machine given, or taken away, until that hour. */
+const one = (hour: number, given = true): Grants => ({
+  ...EVERY_GRANT,
+  machine: given ? [] : ['m1'],
+  temporary: [{ kind: 'machine', id: 'm1', given, until: untilHour(hour) }],
+})
 
 type Opened = { authorization: Authorization; orgs: OrgStore; close: () => Promise<void> }
 
@@ -255,8 +282,11 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
           expect(await place(person(FIRST_ADMIN), byPerson(FIRST_ADMIN), toAll)).toBe(true)
           expect(await place(person(FIRST_ADMIN), { kind: 'instance' }, toAll)).toBe(true)
           expect(await place(person('olga'), { kind: 'instance' }, toAll)).toBe(false)
-          // An agent places nothing, and neither does a guest.
-          expect(await place(agentOf('ada'), byPerson('ada'), privately)).toBe(false)
+          // An agent places what its person may, where they may (ADR 0056), and a guest nothing.
+          expect(await place(agentOf('ada'), byPerson('ada'), privately)).toBe(true)
+          expect(await place(agentOf('ada'), byPerson('bob'), privately)).toBe(false)
+          expect(await place(agentOf('bob'), byOrg('acme'), toOrg('acme'))).toBe(false)
+          expect(await place(agentOf('ada'), byOrg('acme'), toAll)).toBe(false)
           expect(await place(guest('g1'), byPerson(guestOwnerId('g1')), privately)).toBe(false)
         }
         // A conversation is never placed: it stays its person's.
@@ -282,10 +312,22 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         expect(await may(person('bob'), 'machine.use', m2)).toBe(true)
         expect(await may(agent, 'machine.use', m1)).toBe(true)
         expect(await may(agent, 'machine.use', m2)).toBe(false)
+        // Managing follows what was given as using does.
+        expect(await may(agent, 'machine.manage', m1)).toBe(true)
+        expect(await may(agent, 'machine.manage', m2)).toBe(false)
         expect(await may(agent, 'skill.use', s1)).toBe(false)
         expect(await may(agent, 'model.use', model)).toBe(true)
         // A grant gives nothing the person may not use: ada's agent given bob's machine gets nothing.
         expect(await may(agentOf('ada', ['wica'], given), 'machine.use', m1)).toBe(false)
+        // Given none, it does nothing with its person's machines as a whole either.
+        const bobs = { kind: 'person', id: 'bob' } as const
+        const none = agentOf('bob', ['wica'], { ...given, machine: [] })
+        const soon = [{ kind: 'machine', id: 'm1', given: true, until: '2999-01-01T00:00:00Z' }]
+        const lent = agentOf('bob', ['wica'], { ...given, machine: [], temporary: soon } as Grants)
+        expect(await may(none, 'machine.manage', bobs)).toBe(false)
+        expect(await may(agent, 'machine.manage', bobs)).toBe(true)
+        expect(await may(lent, 'machine.manage', bobs)).toBe(true)
+        expect(await may(none, 'connector.manage', bobs)).toBe(true)
         // A sub-agent asks for more than its parent has, and gets their intersection.
         const child = delegate({ grants: given }, { ...EVERY_GRANT, machine: ['m1', 'm2'] })
         expect(child).toEqual({ connector: [], machine: ['m1'], skill: [], model: [access] })
@@ -296,6 +338,32 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         expect(narrower(only(['a', 'b']), only(['b', 'c'])).machine).toEqual(['b'])
         expect(narrower(EVERY_GRANT, EVERY_GRANT)).toEqual(EVERY_GRANT)
         await close()
+      })
+
+      test('what is given or taken until a moment ends then, and a sub-agent never keeps it longer', async () => {
+        expect([givesAt(one(12), 11), givesAt(one(12), 12)]).toEqual([true, false])
+        expect([givesAt(one(12, false), 11), givesAt(one(12, false), 12)]).toEqual([false, true])
+        // Both sides must give it: the first end is the end.
+        const child = narrower(one(12), one(14))
+        expect([givesAt(child, 11), givesAt(child, 12), givesAt(child, 13)]).toEqual([
+          true,
+          false,
+          false,
+        ])
+        const wide = narrower(one(12), EVERY_GRANT)
+        expect([givesAt(wide, 11), givesAt(wide, 12)]).toEqual([true, false])
+        const taken = narrower(one(12, false), EVERY_GRANT)
+        expect([givesAt(taken, 11), givesAt(taken, 12)]).toEqual([false, true])
+      })
+
+      test('what is given and taken over one another ends one by one, for a sub-agent too', async () => {
+        // Given until 14 over a list without it, then taken away until 10.
+        const given = over(one(14), 10, false)
+        expect(seen(given)).toEqual([false, true, true, false])
+        expect(seen(narrower(given, EVERY_GRANT))).toEqual([false, true, true, false])
+        expect(seen(narrower(given, one(12)))).toEqual([false, true, false, false])
+        // One that ends later than those below it covers them all.
+        expect(seen(over(given, 16, true))).toEqual([true, true, true, true])
       })
 
       test('a guest counts its messages a day, and a person does not', async () => {
@@ -479,6 +547,35 @@ export function ruleCascadeConformance(): void {
         ).answer,
       ).toBe('pending')
     })
+    test('a rule of one program answers its calls alone', () => {
+      const rules: TimedRule[] = [{ answer: 'allow', tool: 'shell', program: 'client:c1' }]
+      const askedBy = (program?: string) =>
+        cascade(
+          [rules],
+          { ...(call('shell') as object), ...(program ? { program } : {}) } as never,
+          [],
+          otherwise,
+        ).answer
+      expect(askedBy('client:c1')).toBe('allow')
+      expect(askedBy('client:c2')).toBe('pending')
+      expect(askedBy()).toBe('pending')
+    })
+
+    test('a rule with an end answers until it, and the one it replaced answers again after', () => {
+      const ends = '2026-12-19T12:00:00.000Z'
+      const rules: TimedRule[] = [
+        { answer: 'allow', until: ends },
+        { answer: 'deny', reason: 'No.' },
+      ]
+      const askedAt = (at: string) =>
+        cascade([rules], { ...(call('shell') as object), at } as never, [], {
+          answer: 'pending',
+          decidedBy: 'nobody',
+        }).answer
+      expect(askedAt('2026-12-19T11:59:59.999Z')).toBe('allow')
+      expect(askedAt(ends)).toBe('deny')
+    })
+
     test('at each level the first rule that matches answers, and the defaults answer last', () => {
       const own = [rule('allow', 'shell'), rule('deny', 'shell')]
       expect(cascade([own], call('shell'), [], otherwise).answer).toBe('allow')

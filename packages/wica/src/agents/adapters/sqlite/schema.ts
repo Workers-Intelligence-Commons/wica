@@ -32,6 +32,8 @@ export const conversations = sqliteTable(
     machines: text('machines'),
     skills: text('skills'),
     models: text('models'),
+    /** What the person gave or took away until a moment, as JSON text (ADR 0056). */
+    temporaryGrants: text('temporary_grants'),
     /** The agent's own rules on its tool calls (ADR 0040), as JSON text; `null` for none. */
     rules: text('rules'),
     /** The conversation's tools changed since its journal opened (ADR 0033). */

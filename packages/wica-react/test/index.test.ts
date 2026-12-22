@@ -50,6 +50,7 @@ function fakeStream() {
     live: () => live,
     entries: () => new Map(),
     retry: () => {},
+    wake: () => {},
   }
   return {
     stream,

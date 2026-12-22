@@ -6,12 +6,10 @@ import {
   DRAG_FROM,
   drags,
   GIFT_NAME,
-  toggled,
   GIFT_TO,
   giftTargetOf,
   giftWords,
-  withoutTool,
-  withTool,
+  usesNow,
 } from '../src/rooms/gift.ts'
 
 /** An element of the page, inside the closest place that takes a tool, if any. */
@@ -42,16 +40,30 @@ describe('a dropped tool', () => {
   })
 })
 
-describe('the list of tools', () => {
-  test('takes a tool once', () => {
-    expect(withTool(['n'], 'c')).toEqual(['n', 'c'])
-    expect(withTool(['n', 'c'], 'c')).toBeNull()
-  })
-
-  test('gives a tool back once', () => {
-    expect(withoutTool(['n', 'c'], 'n')).toEqual(['c'])
-    expect(withoutTool(['c'], 'n')).toBeNull()
-  })
+test('a Wicamarade uses what its lists give, until what was given or taken for a while ends', () => {
+  const at = new Date('2026-12-19T10:00:00Z')
+  const [soon, later, past] = [
+    '2026-12-19T11:00:00Z',
+    '2026-12-19T12:00:00Z',
+    '2026-12-19T09:00:00Z',
+  ]
+  const agent = {
+    connectors: ['mail'],
+    machines: null,
+    skills: [],
+    models: [],
+    temporary: [
+      { kind: 'connector', id: 'mail', given: false, until: soon },
+      { kind: 'connector', id: 'mail', given: true, until: later },
+      { kind: 'connector', id: 'notion', given: true, until: later },
+      { kind: 'skill', id: 'tidy', given: true, until: past },
+    ],
+  } as const
+  expect(usesNow(agent, 'connector', 'mail', at)).toEqual({ uses: false, until: soon })
+  expect(usesNow(agent, 'connector', 'notion', at)).toEqual({ uses: true, until: later })
+  expect(usesNow(agent, 'skill', 'tidy', at)).toEqual({ uses: false, until: null })
+  // No list of a kind means every one of it (ADR 0040).
+  expect(usesNow(agent, 'machine', 'desk', at)).toEqual({ uses: true, until: null })
 })
 
 describe('the toast', () => {
@@ -72,12 +84,4 @@ describe('the toast', () => {
     for (const change of ['given', 'taken', 'had', 'lacked'] as const)
       expect(giftWords(change, 'Papers', 'notion').match(/\.\s|\.$/gu)).toHaveLength(1)
   })
-})
-
-test('a press on a machine, a skill or a model takes back one of all, or gives one more (ADR 0040)', () => {
-  const all = [{ id: 'a' }, { id: 'b' }]
-  // Nothing chosen means everything of the kind, so taking one back keeps the others.
-  expect(toggled(null, all, 'a')).toEqual(['b'])
-  expect(toggled(['b'], all, 'a')).toEqual(['b', 'a'])
-  expect(toggled(['a', 'b'], all, 'b')).toEqual(['a'])
 })

@@ -3,7 +3,7 @@
 // their account, an action that failed. A toast is one sentence, an icon and a close button, in a
 // slot kept for it in the wall of the place, so it never covers anything. One shows at a time,
 // with the count of those waiting; each stays 6 seconds, and longer while it is hovered or
-// focused. Every toast is kept with the place it was shown in, for the dock's "What it did".
+// focused. Every toast is kept with the place it was shown in, for the dock's "Notices".
 
 import { Icon } from '@workers-intelligence-commons/icons'
 import {
@@ -171,9 +171,10 @@ export function Toast(props: {
       {action ? (
         <Pressable
           role="button"
-          disabled={busy}
-          style={classes('wica-toast-action wic-focus')}
+          aria-busy={busy}
+          style={classes('wica-toast-action wic-busy wic-focus')}
           onPress={() => {
+            if (busy) return
             setBusy(true)
             void Promise.resolve(action.run()).finally(() => {
               setBusy(false)

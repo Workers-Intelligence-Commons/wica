@@ -2,12 +2,13 @@
 // machine that pairs (ADR 0012), an application that signs in (ADR 0016), and the code that an
 // application without its own way back, such as the command line over SSH, asks to be pasted.
 
-import type { OAuthRequestView } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
-import { Button, Notice, Skeleton, TextInput } from '@workers-intelligence-commons/components'
-import { useEffect, useState } from 'react'
+import { COMMAND_LINE_CLIENT, PROGRAM_TOOLS } from '@workers-intelligence-commons/wica-client/api'
+import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
+import { type ReactNode, useState } from 'react'
+import { useBusy } from '../ui/busy.ts'
 import { describe } from '../failures.ts'
-import { Link } from '../Link.tsx'
+import { LinkButton } from '../Link.tsx'
 import {
   Failure,
   Heading,
@@ -15,17 +16,31 @@ import {
   P,
   Page,
   PageBody,
+  PageName,
   Row,
   Standalone,
   submitOnEnter,
-  TopBar,
+  Unread,
   WicaMark,
 } from '../ui/kit.tsx'
+import { Unasked } from '../settings/ToolApprovals.tsx'
 
 /** The failures of a pairing, by the status Wica answers with. */
 const PAIRING_FAILURES: Record<number, string> = {
   404: 'No machine waits with this code. Check it, or start the pairing again.',
   410: 'This pairing ended. Start it again on the machine.',
+}
+
+/** A page that asks the person to approve something: its title in cut lettering, then the rest. */
+function Approval(props: { readonly title: string; readonly children: ReactNode }) {
+  return (
+    <Page>
+      <PageBody>
+        <PageName text={props.title} />
+        {props.children}
+      </PageBody>
+    </Page>
+  )
 }
 
 export function Pair(props: { readonly code: string }) {
@@ -34,7 +49,8 @@ export function Pair(props: { readonly code: string }) {
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<{ paired: string } | { failure: string } | null>(null)
   const approve = async () => {
-    if (busy || !code.trim()) return
+    if (busy) return
+    if (!code.trim()) return setOutcome({ failure: 'Write the code the computer shows.' })
     setBusy(true)
     const approved = await client.approvePairing(code.trim())
     setBusy(false)
@@ -51,99 +67,134 @@ export function Pair(props: { readonly code: string }) {
   }
   if (outcome && 'paired' in outcome)
     return (
-      <Page>
-        <PageBody>
-          <Notice title="paired">
-            {outcome.paired} is now one of your machines. Your Wicamarades can use it while it is
-            online.
-          </Notice>
-          <Link to={{ page: 'settings', place: { group: 'you', section: 'machines' } }}>
-            See your machines
-          </Link>
-        </PageBody>
-      </Page>
-    )
-  return (
-    <Page>
-      <TopBar title="Pair a machine" />
-      <PageBody>
-        <P>
-          A machine asks to run tools for your Wicamarades. Approve it only if you started the
-          pairing and the code below is the one the machine shows.
-        </P>
-        <TextInput
-          label="Code"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          required
-          {...submitOnEnter(() => void approve())}
-        />
-        <Failure>{outcome && 'failure' in outcome ? outcome.failure : null}</Failure>
+      <Approval title={`${outcome.paired} is paired`}>
+        <P>Your Wicamarades can use it while it is on. You can change who may in Settings.</P>
         <Row>
-          <Button
-            variant="primary"
-            disabled={busy || !code.trim()}
-            onClick={() => void approve()}
-            label="Approve this machine"
+          <LinkButton look="primary" to={{ page: 'home' }} label="Go to Home" />
+          <LinkButton
+            look="quiet"
+            to={{ page: 'settings', place: { group: 'you', section: 'machines' } }}
+            label="See your machines"
           />
         </Row>
-      </PageBody>
-    </Page>
+      </Approval>
+    )
+  return (
+    <Approval title="Pair a machine">
+      <P>
+        {props.code
+          ? 'A computer asks to work for your Wicamarades. Approve it only if you started this, and it shows this same code.'
+          : 'Write the code the computer shows, and it works for your Wicamarades.'}
+      </P>
+      <TextInput
+        label="Code shown by the computer"
+        value={code}
+        onChange={(e) => setCode(e.target.value)}
+        required
+        {...submitOnEnter(() => void approve())}
+      />
+      <Failure>{outcome && 'failure' in outcome ? outcome.failure : null}</Failure>
+      <Row>
+        <Button
+          variant="primary"
+          busy={busy}
+          onClick={() => void approve()}
+          label="Approve this machine"
+        />
+        <LinkButton look="quiet" to={{ page: 'home' }} label="Do not approve" />
+      </Row>
+    </Approval>
   )
+}
+
+/** Every right of the person: the one right Wica gives today (ADR 0016). */
+const ALL_RIGHTS = 'wica'
+
+/** What an application could do with the rights it asks for, in daily words. */
+export function rightsWords(rights: readonly string[]): string {
+  return rights.includes(ALL_RIGHTS)
+    ? 'It could do everything you can do here: read your conversations, write to your Wicamarades, and change your settings.'
+    : `It could do this for you, and nothing else: ${rights.join(', ')}.`
 }
 
 export function Consent(props: { readonly requestId: string }) {
   const client = useWicaClient()
-  const [request, setRequest] = useState<OAuthRequestView | null>(null)
+  const read = useResource((c) => c.oauthRequest(props.requestId), props.requestId)
   const [failure, setFailure] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    void client.oauthRequest(props.requestId).then((found) => {
-      if (found.ok) setRequest(found.value)
-      else
-        setFailure(
-          found.failure._tag === 'UnexpectedResponse' && found.failure.status === 404
-            ? 'This request ended. Start the sign-in again from the application.'
-            : describe(found.failure),
-        )
-    })
-  }, [client, props.requestId])
+  const busy = useBusy()
+  const [asks, setAsks] = useState<'allow' | 'pending' | null>(null)
   const decide = async (approve: boolean) => {
-    setBusy(true)
+    if (read.state !== 'ready') return
+    const request = read.value
+    setFailure(null)
+    // The rule comes first, so the program never acts before the person's answer holds.
+    if (approve && asks !== null) {
+      const ruled = await client.addPermissionRule({
+        name: request.client.name,
+        program: `client:${request.client.id}`,
+        tool: [...PROGRAM_TOOLS],
+        answer: asks,
+      })
+      if (!ruled.ok) return setFailure(describe(ruled.failure))
+    }
     const decided = await client.decideOAuthRequest(props.requestId, approve)
-    setBusy(false)
     if (decided.ok) location.assign(decided.value.redirect)
     else setFailure(describe(decided.failure))
   }
-  if (failure)
+  if (read.state === 'loading') return <Skeleton lines={4} label="Loading the request" />
+  if (read.state === 'failed') {
+    const gone = read.failure._tag === 'UnexpectedResponse' && read.failure.status === 404
     return (
-      <Page>
-        <PageBody>
-          <Failure>{failure}</Failure>
-        </PageBody>
-      </Page>
-    )
-  if (request === null) return <Skeleton lines={4} label="Loading the request" />
-  return (
-    <Page>
-      <PageBody>
-        <Heading>{request.client.name || 'An application'} asks to act for you</Heading>
-        <P>
-          It will reach your Wicamarades with these rights:{' '}
-          <Ledger>{request.rights.join(', ')}</Ledger>. It returns to{' '}
-          <Ledger>{new URL(request.redirectUri).origin}</Ledger>.
-        </P>
+      <Approval title={gone ? 'This request has ended' : 'This request did not open'}>
+        {gone ? (
+          <P>
+            It was answered already, or it waited too long. To go on, start the sign-in again from
+            the application.
+          </P>
+        ) : (
+          <Unread onRetry={read.reload}>{describe(read.failure)}</Unread>
+        )}
         <Row>
-          <Button
-            variant="primary"
-            disabled={busy}
-            onClick={() => void decide(true)}
-            label="Allow"
-          />
-          <Button disabled={busy} onClick={() => void decide(false)} label="Refuse" />
+          <LinkButton look="primary" to={{ page: 'home' }} label="Go to Home" />
         </Row>
-      </PageBody>
-    </Page>
+      </Approval>
+    )
+  }
+  const request = read.value
+  const name = request.client.name || 'An application'
+  const editor = request.client.id === COMMAND_LINE_CLIENT
+  return (
+    <Approval title={`${name} asks to act for you`}>
+      <P>{rightsWords(request.rights)}</P>
+      <P>
+        Allow it only if you just started this yourself. Your answer goes back to{' '}
+        <Ledger>{new URL(request.redirectUri).origin}</Ledger>.
+      </P>
+      {editor ? (
+        <P>
+          From the editor you connect with it, you can also allow or refuse what a Wicamarade asks
+          to do.
+        </P>
+      ) : (
+        <Unasked value={asks} onChange={setAsks} disabled={busy.any} />
+      )}
+      <Failure>{failure}</Failure>
+      <Row>
+        <Button
+          variant="primary"
+          busy={busy.on('allow')}
+          disabled={busy.any || (!editor && asks === null)}
+          onClick={() => void busy.run('allow', () => decide(true))}
+          label="Allow"
+        />
+        <Button
+          busy={busy.on('refuse')}
+          disabled={busy.any}
+          onClick={() => void busy.run('refuse', () => decide(false))}
+          label="Refuse"
+        />
+      </Row>
+    </Approval>
   )
 }
 
@@ -157,12 +208,17 @@ export function SignInCode(props: { readonly code: string | null; readonly error
     return (
       <Standalone>
         <WicaMark height={56} />
-        <Heading>Nothing to paste</Heading>
+        <Heading>
+          {props.error === 'access_denied' ? 'You refused' : 'The sign-in did not finish'}
+        </Heading>
         <P>
           {props.error === 'access_denied'
-            ? 'You refused, so the application is not signed in. You can close this page.'
-            : 'The sign-in did not finish. Start it again from the application.'}
+            ? 'The application is not signed in. You can close this page.'
+            : 'There is no code to paste. Start the sign-in again from the application.'}
         </P>
+        <Row>
+          <LinkButton look="primary" to={{ page: 'home' }} label="Go to Wica" />
+        </Row>
       </Standalone>
     )
   const code = props.code

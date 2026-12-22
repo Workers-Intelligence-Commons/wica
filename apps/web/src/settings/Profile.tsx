@@ -78,7 +78,8 @@ export function Profile(props: {
       <Row>
         <Button
           variant={changed ? 'primary' : 'ink'}
-          disabled={changes.busy || !changed}
+          busy={changes.busy}
+          disabled={!changed}
           onClick={save}
           label="Save"
         />
@@ -156,7 +157,8 @@ function SetupToken(props: { readonly onDone: () => Promise<void> }) {
       <Failure>{changes.failure}</Failure>
       <Row>
         <Button
-          disabled={changes.busy || !token.trim()}
+          busy={changes.busy}
+          disabled={!token.trim()}
           onClick={send}
           label="Become the administrator"
         />

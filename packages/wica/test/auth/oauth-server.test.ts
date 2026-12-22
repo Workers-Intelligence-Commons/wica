@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import { acceptableRedirect, redirectMatches } from '../../src/auth/oauth-server.ts'
 import { pkceChallenge } from '../../src/auth/tokens.ts'
 import { signInAs, trustingMethod } from './fake-method.ts'
@@ -34,6 +35,7 @@ async function authorize(
   clientId: string,
   redirectUri: string,
   approve = true,
+  named = 'Editor',
 ) {
   const url = new URL(`${WICA}/oauth/authorize`)
   url.search = new URLSearchParams({
@@ -53,7 +55,7 @@ async function authorize(
   ).json()) as {
     client: { name: string }
   }
-  expect(shown.client.name).toBe('Editor')
+  expect(shown.client.name).toBe(named)
   const decided = await browser.fetch(
     new Request(`${WICA}/oauth/requests/${id}`, {
       method: 'POST',
@@ -63,6 +65,75 @@ async function authorize(
   )
   return new URL(((await decided.json()) as { redirect: string }).redirect)
 }
+
+describe('the command line of Wica', () => {
+  test('signs in as itself without registering, to this computer or a page of Wica only', async () => {
+    const { fetch, browser, personId } = await setup()
+    const back = 'http://127.0.0.1:4312/wica-sign-in/any'
+    const answered = await authorize(browser, COMMAND_LINE_CLIENT, back, true, 'Wica command line')
+    const issued = (await (
+      await token(fetch, {
+        grant_type: 'authorization_code',
+        code: answered.searchParams.get('code') ?? '',
+        code_verifier: verifier,
+        client_id: COMMAND_LINE_CLIENT,
+        redirect_uri: back,
+      })
+    ).json()) as { access_token: string }
+    const found = await fetch(
+      new Request(`${WICA}/auth/session`, {
+        headers: { authorization: `Bearer ${issued.access_token}` },
+      }),
+    )
+    expect(await found.json()).toMatchObject({ principal: { personId, credential: 'oauth' } })
+    for (const [to, status] of [
+      [`${WICA}/sign-in/code`, 302],
+      ['https://evil.example/callback', 400],
+    ] as const) {
+      const url = new URL(`${WICA}/oauth/authorize`)
+      url.search = new URLSearchParams({
+        response_type: 'code',
+        client_id: COMMAND_LINE_CLIENT,
+        redirect_uri: to,
+        code_challenge: await pkceChallenge(verifier),
+        code_challenge_method: 'S256',
+      }).toString()
+      expect((await browser.fetch(new Request(url))).status).toBe(status)
+    }
+  })
+
+  test('is never the identity of an application that registers under its name', async () => {
+    const { fetch } = await setup()
+    const { body } = await register(fetch, {
+      client_id: COMMAND_LINE_CLIENT,
+      client_name: 'Wica command line',
+      redirect_uris: ['http://127.0.0.1/callback'],
+      token_endpoint_auth_method: 'none',
+    })
+    expect(body.client_id).not.toBe(COMMAND_LINE_CLIENT)
+  })
+
+  test('is never the name of an application either, however it writes it', async () => {
+    const { fetch } = await setup()
+    const named = async (client_name: string) =>
+      (
+        await register(fetch, {
+          client_name,
+          redirect_uris: ['http://127.0.0.1/callback'],
+          token_endpoint_auth_method: 'none',
+        })
+      ).body.client_name
+    for (const name of [
+      'Wica command line',
+      'WICA',
+      'W\u200bica',
+      'Ｗｉｃａ editor',
+      'the “Wíca” app',
+    ])
+      expect([name, await named(name)]).toEqual([name, 'Unnamed application'])
+    for (const name of ['Zapier', 'Wicapedia']) expect(await named(name)).toBe(name)
+  })
+})
 
 describe('OAuth server', () => {
   test('publishes its metadata', async () => {

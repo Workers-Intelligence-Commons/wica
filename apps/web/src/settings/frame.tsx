@@ -14,12 +14,12 @@ import {
   Skeleton,
   type WordsBetween,
 } from '@workers-intelligence-commons/components'
-import { type ReactNode, useCallback, useState } from 'react'
+import { type ReactNode, type RefObject, useCallback, useState } from 'react'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { classes, WebText } from '../ui/web.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
 import { describe } from '../failures.ts'
-import { Failure, P, Row } from '../ui/kit.tsx'
+import { Failure, P, Row, Unread } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { basePath } from '../navigation.ts'
 
@@ -79,7 +79,9 @@ export function Loaded<A>(props: {
   const { resource } = props
   if (resource.state === 'loading') return <Skeleton lines={3} label={props.label} />
   if (resource.state === 'failed')
-    return <Failure>{failureText(resource.failure, props.organization)}</Failure>
+    return (
+      <Unread onRetry={resource.reload}>{failureText(resource.failure, props.organization)}</Unread>
+    )
   return <>{props.children(resource.value)}</>
 }
 
@@ -88,27 +90,31 @@ export function Loaded<A>(props: {
  * answers whether the change succeeded, after reading the section again when it did.
  */
 export function useChanges(reload?: () => Promise<void>, organization?: string) {
-  const [busy, setBusy] = useState(false)
+  const [now, setNow] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const run = useCallback(
     async <A,>(
       work: () => ClientResult<A>,
       text: (failure: ClientFailure) => string | null = () => null,
+      /** Which of the section's controls asked for it, where it has several (see `on`). */
+      key = '',
     ): Promise<A | null> => {
-      setBusy(true)
+      setNow(key)
       setFailure(null)
       const done = await work()
-      setBusy(false)
       if (!done.ok) {
+        setNow(null)
         setFailure(text(done.failure) ?? failureText(done.failure, organization))
         return null
       }
+      // It stays at work until the section shows the change.
       await reload?.()
+      setNow(null)
       return done.value
     },
     [reload, organization],
   )
-  return { busy, failure, setFailure, run }
+  return { busy: now !== null, on: (key: string) => now === key, failure, setFailure, run }
 }
 
 /**
@@ -148,7 +154,7 @@ export function Description(props: { readonly children?: ReactNode }) {
 export function DangerButton<const L extends string>(
   props: {
     readonly label: L
-    readonly disabled?: boolean | undefined
+    readonly busy?: boolean | undefined
     readonly onClick: () => void
   } & WordsBetween<L, 1, 4, 'Button: one to four words'>,
 ) {
@@ -156,7 +162,7 @@ export function DangerButton<const L extends string>(
     <Button
       variant="primary"
       className="wica-btn-danger"
-      disabled={props.disabled === true}
+      busy={props.busy}
       onClick={props.onClick}
       label={props.label}
     />
@@ -184,7 +190,7 @@ export function Confirm(props: {
         <Failure>{props.failure ?? null}</Failure>
         <Row gap={space[2]}>
           <DangerButton
-            disabled={props.busy}
+            busy={props.busy}
             onClick={props.onConfirm}
             label={props.action ?? 'Remove'}
           />
@@ -206,38 +212,46 @@ export function useConfirm<T>(
   /** The text of a failure this removal says in its own words, `null` for the usual one. */
   text?: (failure: ClientFailure, thing: T) => string | null,
 ) {
-  const [asked, setAsked] = useState<T | null>(null)
+  // Whether something is asked is kept apart from what is asked, which may be nothing at all, as
+  // when the person leaves the one organization the page is about.
+  const [asking, setAsking] = useState<{ readonly thing: T } | null>(null)
   const changes = useChanges(reload, organization)
   const confirm = async () => {
-    if (asked === null) return
+    if (asking === null) return
+    const { thing } = asking
     const done = await changes.run(
-      () => remove(asked),
-      (failure) => text?.(failure, asked) ?? null,
+      () => remove(thing),
+      (failure) => text?.(failure, thing) ?? null,
     )
-    if (done !== null) setAsked(null)
+    if (done !== null) setAsking(null)
   }
   return {
-    asked,
+    asked: asking?.thing ?? null,
     ask: (thing: T) => {
       changes.setFailure(null)
-      setAsked(thing)
+      setAsking({ thing })
     },
     props: {
-      open: asked !== null,
+      open: asking !== null,
       busy: changes.busy,
       failure: changes.failure,
       onConfirm: () => void confirm(),
-      onCancel: () => setAsked(null),
+      onCancel: () => setAsking(null),
     },
   }
 }
 
 /** A box around a form, set apart from the list above it. */
-export function Panel(props: { readonly children?: ReactNode; readonly label?: string }) {
+export function Panel(props: {
+  readonly children?: ReactNode
+  readonly label?: string
+  /** The box itself, such as for `useFocusFirstField` on a form a button opens in its place. */
+  readonly box?: RefObject<HTMLElement | null>
+}) {
   return (
-    <View style={styles.panel} aria-label={props.label}>
+    <WebView ref={props.box as never} style={styles.panel} aria-label={props.label}>
       {props.children}
-    </View>
+    </WebView>
   )
 }
 

@@ -18,6 +18,7 @@ export {
 export * from './api/protocol.ts'
 export { fail, ok, type Result } from './result.ts'
 export { streamCollectionOptions, type StreamCollectionOptions } from './sync/collection.ts'
+export type { Connection, ConnectionStatus } from './sync/connection.ts'
 export { defaultTimers } from './sync/clock.ts'
 export {
   defaultFollowerOptions,
@@ -36,8 +37,11 @@ export {
 export {
   conversationStream,
   indexStream,
+  isReasoningChannel,
   journalId,
   journalOf,
+  reasoningChannel,
+  replyChannel,
   type Change,
   type Entry,
   type Json,

@@ -68,9 +68,13 @@ export async function jsonOf(response: Response): Promise<Record<string, unknown
     : {}
 }
 
-/** The reason an OAuth error answer gives, in its own words. */
-export const errorText = (answer: Record<string, unknown>, status: number): string => {
-  const code = typeof answer.error === 'string' ? answer.error : `status ${status}`
-  const said = typeof answer.error_description === 'string' ? `: ${answer.error_description}` : ''
-  return `${code}${said}`
-}
+/** The code of an OAuth error, such as `invalid_grant`; `an unknown error` for any other text. */
+export const errorCode = (value: unknown): string =>
+  typeof value === 'string' && /^[a-z_]{1,64}$/u.test(value) ? value : 'an unknown error'
+
+/**
+ * Why an OAuth answer is an error: its code or its status, never its own words, which may repeat
+ * what Wica sent (ADR 0013).
+ */
+export const errorText = (answer: Record<string, unknown>, status: number): string =>
+  typeof answer.error === 'string' ? errorCode(answer.error) : `status ${status}`

@@ -1,5 +1,5 @@
 // How Wica looks on this screen (the wica-interface skill, "Theme"): it follows the system, unless
-// the person chooses light or dark here, the only place that sets it. This browser keeps the choice.
+// the person chooses light or dark here, the only place that sets it. Wica keeps the choice for every device.
 
 import { Choice } from '../ui/kit.tsx'
 import { type ThemeChoice, useTheme } from '../shell/theme.ts'
@@ -16,8 +16,8 @@ export function Appearance() {
   return (
     <>
       <Description>
-        Wica is light or dark as your system is, unless you choose here. This browser keeps your
-        choice.
+        Wica is light or dark as your system is, unless you choose here. Every device you sign in on
+        follows your choice.
       </Description>
       <Choice label="Theme" options={THEMES} value={theme} onChange={setTheme} />
     </>

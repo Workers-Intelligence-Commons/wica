@@ -12,7 +12,15 @@ import type {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
+import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
+/** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
+export type Maker =
+  | { readonly kind: 'agent'; readonly conversationId: string }
+  /** `program` is its name in the rules; `grants`, what its credential may use. */
+  | { readonly kind: 'program'; readonly program: string | undefined; readonly grants: Grants }
+
+export type { AnswerState } from './answer.ts'
 import { type Grants, placed, type Resource } from '../authz/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
@@ -136,8 +144,8 @@ export type ConversationChange = Partial<
   >
 >
 
-/** Who set a timer. */
-export type TimerSetter = 'agent' | 'person'
+/** Who set a timer: an agent, a program the person connected, or the person. */
+export type TimerSetter = 'agent' | 'program' | 'person'
 
 /**
  * A timer of an agent. It fires at `nextAt`, then again every `everyMs` when it repeats. A timer
@@ -162,6 +170,13 @@ export type WakeSource =
    */
   | {
       readonly kind: 'person'
+      /** They wrote it in their editor, which then shows the conversation. */
+      readonly editor?: true
+      /**
+       * The person answered a request of the agent with a sentence instead of a button: the item
+       * of that answer carries this, and the agent reads the sentence (ADR 0056).
+       */
+      readonly sentence?: true
       readonly actionId?: string
       /** The model the person chose for this message, which the agent calls from then on. */
       readonly model?: string
@@ -180,6 +195,17 @@ export type WakeSource =
   | { readonly kind: 'webhook' }
   | { readonly kind: 'mcp'; readonly server: string }
   | { readonly kind: 'agent'; readonly agentId: string }
+  /**
+   * A program the person connected, under the name they know it by; `null` when it has none. The
+   * rest is what it chose for its message, as the person does for theirs.
+   */
+  | {
+      readonly kind: 'program'
+      readonly name: string | null
+      readonly actionId?: string
+      readonly model?: string
+      readonly reasoning?: ReasoningLevel
+    }
   /** The end of a background call, such as one on a machine. */
   | { readonly kind: 'background'; readonly callId: string }
   /** Work Wica itself asks for, such as the outcome of a compaction the agent requested. */
@@ -533,6 +559,8 @@ export type AgentFailure =
   | { readonly _tag: 'InvalidLimit'; readonly reason: string }
   /** The person is not a member of the organization the conversation would spend for. */
   | { readonly _tag: 'NotAMember'; readonly organizationId: string }
+  /** An agent makes conversations where it works itself, and nowhere else. */
+  | { readonly _tag: 'OutsidePlace' }
   /** The conversation already has an agent. */
   | { readonly _tag: 'HasAgent'; readonly conversationId: string }
   /** The conversation holds no message of the person with this identifier. */
@@ -548,13 +576,28 @@ export type AgentFailure =
   /** The person had Wica send as many confirmation emails as it sends in a day. */
   | { readonly _tag: 'DailyLimitReached'; readonly reason: string }
 
-/** How the person sends a message. */
+/**
+ * Who writes when it is not the person in Wica's interface: the person in their editor, one of
+ * their agents, with the trust of what it acts on, or a program they connected, under the name they
+ * know it by.
+ */
+export type Sender =
+  | { readonly kind: 'editor' }
+  | { readonly kind: 'agent'; readonly agentId: string; readonly trust: 'known' | 'untrusted' }
+  | { readonly kind: 'program'; readonly name: string | null }
+
+/** How a message is sent. */
 export type SendOptions = {
   readonly reasoning?: ReasoningLevel | undefined
   /** The client's identifier of the action: a message sent again under it is delivered once. */
   readonly actionId?: string | undefined
   /** The model of this message and of the agent's next calls, as the models module names it. */
   readonly model?: string | undefined
+  /**
+   * Who sends it when it is not the person in the interface. What an agent or a program sends is
+   * never taken for the person's own words.
+   */
+  readonly from?: Sender | undefined
 }
 
 /** What a person asks of a new agent, or of the agent they give a conversation. */
@@ -590,8 +633,8 @@ export type PermissionDecision =
 /** The person's message that replaces an earlier one, or a reply made again (ADR 0033). */
 export type EditedMessage = {
   /**
-   * The person's message the edit replaces, an item of the conversation's journal. Without
-   * `parts`, it may also be an item of a reply, which answers the person's last message before it.
+   * The message the edit replaces, an item of the conversation's journal, whoever sent it. Without
+   * `parts`, it may also be an item of a reply, which answers the last message before it.
    */
   readonly itemId: string
   /** The edited message; absent, the message as it was, whose answer is made again. */
@@ -601,6 +644,8 @@ export type EditedMessage = {
   readonly model?: string
   /** The client's identifier of the action: an edit sent again under it rewrites once. */
   readonly actionId?: string
+  /** Who writes the new `parts` when it is not the person. */
+  readonly from?: Sender | undefined
 }
 
 /**
@@ -616,9 +661,15 @@ export type EditedMessage = {
 export interface Agents {
   /**
    * A new agent of the person. Fails with `NameTaken` when another of the person's agents has
-   * its name (ADR 0034); sub-agents do not count.
+   * its name (ADR 0034); sub-agents do not count. One made by `maker` starts within its maker's
+   * limits (ADR 0056), and fails with `OutsidePlace` when asked for another organization than the
+   * agent that makes it.
    */
-  create(personId: string, agent: NewAgent): Promise<Result<Conversation, AgentFailure>>
+  create(
+    personId: string,
+    agent: NewAgent,
+    maker?: Maker,
+  ): Promise<Result<Conversation, AgentFailure>>
   /** The person's agents, without sub-agents and without those in the trash. */
   list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
@@ -706,13 +757,15 @@ export interface Agents {
 
   /**
    * Starts a conversation without agent; the person's first message follows through `send`. With
-   * an empty title, the conversation takes its title from its first message.
+   * an empty title, the conversation takes its title from its first message. One started by
+   * `maker` is within its maker's limits, as in `create`.
    */
   startConversation(
     personId: string,
     title: string,
     /** The organization the conversation spends for, when the person may start one for it. */
     organizationId?: string | null,
+    maker?: Maker,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Gives every conversation without agent of a guest to the person, once the guest signed in;
@@ -747,12 +800,14 @@ export interface Agents {
    * Gives a conversation without agent an agent (ADR 0023): creates the agent, whose conversation
    * opens with its instructions and tools, then holds the conversation's journal. The conversation
    * stays as it was. A conversation is given one agent: given again, it answers the same agent.
-   * Fails with `HasAgent` on a conversation that has an agent, and with `NameTaken` as `create`.
+   * Fails with `HasAgent` on a conversation that has an agent, and with `NameTaken` as `create`,
+   * whose `maker` limits it the same way.
    */
   giveAgent(
     personId: string,
     conversationId: string,
     agent: NewAgent,
+    maker?: Maker,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Edits an earlier message of the person, or regenerates a reply (ADR 0033): stops the
@@ -769,7 +824,7 @@ export interface Agents {
   ): Promise<Result<Conversation, AgentFailure>>
 
   /**
-   * A message from the person. While the agent works, it enters at the next model call, and its
+   * A message, the person's unless `options.from` sends it. While the agent works, it enters at the next model call, and its
    * model, when it names one, becomes the agent's from that call on.
    */
   send(
@@ -778,19 +833,44 @@ export interface Agents {
     parts: readonly Part[],
     options?: SendOptions,
   ): Promise<Result<void, AgentFailure>>
-  /** The person's decision on a call that waits for their permission. */
+  /**
+   * What a call that waits for the person's permission would send, whole, so that they can judge
+   * it, and the tool it calls as the journal names it; `null` when the call does not wait for it.
+   */
+  waitingInput(
+    personId: string,
+    conversationId: string,
+    callId: string,
+  ): Promise<Result<{ readonly input: unknown; readonly tool: string } | null, AgentFailure>>
+  /**
+   * The rule “Always allow” would add to the person's rules for a call that waits for their
+   * permission: the one that, first among theirs, would let the next call like it pass without
+   * asking anyone. `null` when no rule of theirs would, such as when a rule above theirs asks, or
+   * when the call does not wait for their permission.
+   */
+  alwaysRule(
+    personId: string,
+    conversationId: string,
+    callId: string,
+  ): Promise<Result<ToolRule | null, AgentFailure>>
+  /**
+   * The person's decision on a call that waits for their permission. `inWords`: the decision is
+   * a sentence the person sent instead of pressing a button, which the journal records as such.
+   */
   decide(
     personId: string,
     conversationId: string,
     callId: string,
     decision: PermissionDecision,
+    inWords?: true,
   ): Promise<Result<void, AgentFailure>>
-  /** The person's answer to a question the agent asked with `ask_user`. */
+  /** The answer to a question the agent asked with `ask_user`, the person's unless `from` gives it. */
   answer(
     personId: string,
     conversationId: string,
     callId: string,
     answer: AskUserAnswer,
+    from?: Sender,
   ): Promise<Result<void, AgentFailure>>
   /**
    * The person's answer to a question a tool asked while it ran, such as an MCP server's
@@ -801,16 +881,19 @@ export interface Agents {
     conversationId: string,
     callId: string,
     answer: unknown,
+    from?: Sender,
   ): Promise<Result<void, AgentFailure>>
   /** The stop button: interrupts the agent's work. */
   interrupt(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
   /** Goes on with unfinished work, after a failed model call or a paused turn. */
   resume(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
 
+  /** Sets a timer, which wakes the agent with the words of whoever set it, the person by default. */
   setTimer(
     personId: string,
     agentId: string,
     timer: TimerRequest,
+    setBy?: TimerSetter,
   ): Promise<Result<Timer, AgentFailure>>
   cancelTimer(
     personId: string,

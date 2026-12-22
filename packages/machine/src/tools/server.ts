@@ -109,7 +109,7 @@ export async function callMachineTool(
         return asResult(
           json({
             tools: [...added.tools, ...local.tools],
-            refused: [...localServers.status().refused, ...local.refused, ...added.refused],
+            refused: [...localServers.refused, ...local.refused, ...added.refused],
             unavailable: [...added.unavailable, ...local.unavailable],
           }),
         )

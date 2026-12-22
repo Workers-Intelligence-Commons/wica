@@ -37,7 +37,7 @@ const strings = (value: unknown, field: string, problems: string[]): string[] =>
 }
 
 /** A folder as written, with `~` for the home folder, as its absolute real path. */
-async function realFolder(path: string, home: string): Promise<string | null> {
+export async function realFolder(path: string, home: string): Promise<string | null> {
   const expanded = path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path
   if (!isAbsolute(expanded)) return null
   try {
@@ -156,21 +156,29 @@ export function writtenPath(path: string, home: string): string {
  * The machine's settings while it runs: the policy every request is checked against, and the
  * rules its person's answers add. Each addition rewrites settings.json with only the added values
  * changed, then reads the file again, so the policy holds what the person wrote meanwhile too.
+ * Whatever the file exposes, the policy never exposes `own`, the folders where Wica keeps what
+ * opens it as the person and what decides for the machine: no agent reads or widens them.
  */
 export class LiveSettings {
   readonly #path: string
   readonly #home: string
+  readonly #own: readonly string[]
   #policy: Policy
   #writing: Promise<unknown> = Promise.resolve()
 
-  constructor(path: string, home: string, policy: Policy) {
+  constructor(path: string, home: string, policy: Policy, own: readonly string[] = []) {
     this.#path = path
     this.#home = home
-    this.#policy = policy
+    this.#own = own
+    this.#policy = this.#closing(policy)
   }
 
   get policy(): Policy {
     return this.#policy
+  }
+
+  #closing(policy: Policy): Policy {
+    return { ...policy, deniedFolders: [...policy.deniedFolders, ...this.#own] }
   }
 
   get path(): string {
@@ -224,7 +232,7 @@ export class LiveSettings {
     }
     const read = await readSettings(path, this.#home)
     if (!read.ok) return read
-    this.#policy = read.value
+    this.#policy = this.#closing(read.value)
     return ok(undefined)
   }
 }

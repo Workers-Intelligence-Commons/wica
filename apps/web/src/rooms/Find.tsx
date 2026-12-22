@@ -18,7 +18,7 @@ const NOW = 'wica-find-now'
 
 /** What the search reads in the conversation: its text, outside buttons, tooltips and fields. */
 const SKIP =
-  '[aria-hidden="true"], .wic-tip, [role="button"], button, textarea, input, .wica-composer, script, style'
+  '[aria-hidden="true"], .wic-tip, [role="button"], button, .wic-unseen, textarea, input, .wica-composer, script, style'
 
 /** Whether the browser draws highlights over text (the CSS Custom Highlight API). */
 const highlights = (): {
@@ -130,6 +130,8 @@ function show(range: Range) {
  */
 export function FindBar(props: {
   readonly scope: () => HTMLElement | null
+  /** Tells the words looked for, so that the conversation opens what hides them. */
+  readonly onSeek: (query: string) => void
   readonly onClose: () => void
 }) {
   const id = useId()
@@ -212,12 +214,15 @@ export function FindBar(props: {
         label="Find in this conversation"
         className="wica-find-field"
         value={query}
-        placeholder="Find in this conversation"
+        placeholder="Words to find"
         autoFocus
         autoComplete="off"
         spellCheck={false}
         enterKeyHint="search"
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          setQuery(event.target.value)
+          props.onSeek(event.target.value)
+        }}
         onKeyDown={(event) => {
           const key = findKey(event, true)
           // Ctrl+F in the field gives way to the browser's own search.

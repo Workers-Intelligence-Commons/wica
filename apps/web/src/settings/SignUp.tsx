@@ -12,8 +12,8 @@ import {
   Help,
   Row,
   RowItem,
+  RowWords,
   Rows,
-  Spacer,
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
@@ -51,11 +51,13 @@ function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => P
             ? 'Anyone who finds the address of this Wica can join and use its models.'
             : 'Only the addresses you invite below can create an account, once each.'
         }
-        checked={mode === 'open'}
-        disabled={changes.busy}
-        onChange={(e) =>
-          void changes.run(() => client.setSignUpMode(e.target.checked ? 'open' : 'invitation'))
-        }
+        // It turns at once, and turns back if Wica could not do it.
+        checked={(mode === 'open') !== changes.on('mode')}
+        onChange={() => {
+          if (changes.busy) return
+          const next = mode === 'open' ? 'invitation' : 'open'
+          void changes.run(() => client.setSignUpMode(next), undefined, 'mode')
+        }}
       />
       {mode === 'invitation' ? (
         <>
@@ -68,6 +70,7 @@ function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => P
               {...submitOnEnter(() => void invite())}
             />
             <Button
+              busy={changes.on('')}
               disabled={changes.busy || !email.trim()}
               onClick={() => void invite()}
               label="Invite"
@@ -77,16 +80,20 @@ function SignUpRule(props: { readonly rule: SignUpView; readonly reload: () => P
             <Rows>
               {invitations.map((invitation) => (
                 <RowItem key={invitation.email}>
-                  <Stack gap={space[1]}>
+                  <RowWords>
                     <WebText style={text.cue}>{invitation.email}</WebText>
                     <Aside>Invited on {dateText(invitation.invitedAt)}</Aside>
-                  </Stack>
-                  <Spacer />
+                  </RowWords>
                   <Button
                     variant="quiet"
+                    busy={changes.on(invitation.email)}
                     disabled={changes.busy}
                     onClick={() =>
-                      void changes.run(() => client.withdrawInvitation(invitation.email))
+                      void changes.run(
+                        () => client.withdrawInvitation(invitation.email),
+                        undefined,
+                        invitation.email,
+                      )
                     }
                     label="Withdraw"
                   />

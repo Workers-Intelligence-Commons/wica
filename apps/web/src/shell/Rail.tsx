@@ -6,11 +6,12 @@
 
 import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { Popover } from '@workers-intelligence-commons/components'
+import { MenuRow, MenuRows } from '../ui/Menu.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import type { Layout } from '../ui/layout.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { CostMeter, useMonthCost } from '../rooms/Cost.tsx'
-import { useRoomStates, waitingCount } from '../rooms/watch.tsx'
+import { useWaitingCount } from '../rooms/watch.tsx'
 import { Pressable } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
 import { initialsOf } from './organization.tsx'
@@ -61,7 +62,7 @@ export function Rail(props: {
   /** `null` where no one signs out, on a Wica that runs for one person. */
   readonly onSignOut: (() => void) | null
 }) {
-  const waiting = waitingCount(useRoomStates())
+  const waiting = useWaitingCount()
   const cost = useMonthCost(props.organizationId)
   const [searching, setSearching] = useState(false)
   const phone = props.layout === 'phone'
@@ -71,11 +72,14 @@ export function Rail(props: {
     navigate({ page: 'home' })
   }
   const home = props.route.page === 'home'
-  const rail = useRef<unknown>(null)
-  useTipsOnScreen(rail)
+  // The organization the person is in is in sight in the column, even far down it.
+  const column = useRef<unknown>(null)
+  useEffect(() => {
+    const box = column.current as HTMLElement | null
+    box?.querySelector('.wica-org-current')?.scrollIntoView({ block: 'nearest' })
+  }, [props.organizationId, props.organizations.length, phone])
   return (
     <WebView
-      ref={rail as never}
       role="navigation"
       aria-label="Everywhere"
       {...explains('rail')}
@@ -124,34 +128,58 @@ export function Rail(props: {
             )}
           >
             {(close) => (
-              <WebView style={classes('wic-menu')}>
-                {props.organizations.map((o) => (
-                  <Pressable
-                    key={o.id ?? ''}
-                    role="button"
-                    aria-pressed={o.id === props.organizationId}
-                    onPress={() => {
-                      close()
-                      choose(o.id)
-                    }}
-                    style={classes('wic-menu-item wic-focus')}
-                  >
-                    <WebText>{o.name}</WebText>
-                  </Pressable>
-                ))}
-              </WebView>
+              <OrganizationNames
+                organizations={props.organizations}
+                organizationId={props.organizationId}
+                onChoose={(id) => {
+                  close()
+                  choose(id)
+                }}
+              />
             )}
           </Popover>
         ) : null
       ) : (
-        props.organizations.map((o) => (
-          <OrganizationButton
-            key={o.id ?? ''}
-            organization={o}
-            current={o.id === props.organizationId}
-            onPress={() => choose(o.id)}
-          />
-        ))
+        <>
+          <WebView ref={column} style={classes('wica-rail-orgs')}>
+            {props.organizations.map((o) => (
+              <OrganizationButton
+                key={o.id ?? ''}
+                organization={o}
+                current={o.id === props.organizationId}
+                onPress={() => choose(o.id)}
+              />
+            ))}
+          </WebView>
+          {/* Two letters no longer tell many organizations apart: their names are one click away. */}
+          {props.organizations.length <= TOLD_BY_LETTERS ? null : (
+            <Popover
+              label="Organizations"
+              side="right"
+              trigger={(open, toggle) => (
+                <IconButton
+                  icon="dots-three"
+                  tip="right"
+                  label="Organizations by name"
+                  explain="organizations"
+                  expanded={open}
+                  onPress={toggle}
+                />
+              )}
+            >
+              {(close) => (
+                <OrganizationNames
+                  organizations={props.organizations}
+                  organizationId={props.organizationId}
+                  onChoose={(id) => {
+                    close()
+                    choose(id)
+                  }}
+                />
+              )}
+            </Popover>
+          )}
+        </>
       )}
       <WebView style={classes('wica-rail-grow')} />
       <IconButton
@@ -180,6 +208,29 @@ export function Rail(props: {
   )
 }
 
+/** How many organizations the rail tells apart by their letters alone, the person's own included. */
+const TOLD_BY_LETTERS = 7
+
+/** The organizations by their names, in a menu. */
+function OrganizationNames(props: {
+  readonly organizations: readonly Organization[]
+  readonly organizationId: string | null
+  readonly onChoose: (id: string | null) => void
+}) {
+  return (
+    <MenuRows>
+      {props.organizations.map((o) => (
+        <MenuRow
+          key={o.id ?? ''}
+          label={o.name}
+          current={o.id === props.organizationId}
+          onPress={() => props.onChoose(o.id)}
+        />
+      ))}
+    </MenuRows>
+  )
+}
+
 /**
  * The question button: the person asks what a part of the screen is, and the house crab explains
  * the part they click next. It is the rail's, because asking acts on every screen.
@@ -196,65 +247,6 @@ function AskButton(props: { readonly phone: boolean }) {
       onPress={() => asking.toggle(document.querySelector('[data-explain-toggle]'))}
     />
   )
-}
-
-/**
- * The rail scrolls when it is taller than the window, so it clips what sticks out of it: the
- * tooltips on its right are placed on the screen instead, from their button's place, which the
- * button gives them in `--tip-x` and `--tip-y` when it is hovered or focused. On a phone the rail
- * is the top bar, and a tooltip under a button would stick out of the screen at its edges: it
- * starts at its button's left edge on the left half of the bar, and ends at its right edge on the
- * right half (`tipBelow`).
- */
-function useTipsOnScreen(rail: { readonly current: unknown }) {
-  useEffect(() => {
-    const element = rail.current as HTMLElement | null
-    if (!element) return
-    const place = (event: Event) => {
-      const button = (event.target as Element | null)?.closest<HTMLElement>(
-        '.wic-tip-right, .wic-tip-down',
-      )
-      if (!button || !element.contains(button)) return
-      const box = button.getBoundingClientRect()
-      if (button.classList.contains('wic-tip-down')) {
-        const below = tipBelow(box, window.innerWidth)
-        button.style.setProperty('--tip-left', below.left)
-        button.style.setProperty('--tip-right', below.right)
-        button.style.setProperty('--tip-room', below.room)
-        button.style.setProperty('--tip-y', `${box.bottom + 6}px`)
-        return
-      }
-      button.style.setProperty('--tip-x', `${box.right + 6}px`)
-      button.style.setProperty('--tip-y', `${box.top + box.height / 2}px`)
-    }
-    element.addEventListener('pointerover', place)
-    element.addEventListener('focusin', place)
-    // A click opens what the button holds and shows its tooltip as well, without either of the
-    // two above: a finger on a phone never hovers.
-    element.addEventListener('click', place)
-    return () => {
-      element.removeEventListener('pointerover', place)
-      element.removeEventListener('focusin', place)
-      element.removeEventListener('click', place)
-    }
-  }, [rail])
-}
-
-/**
- * Where a tooltip under a button of the top bar goes, as CSS `left` and `right`: from the button's
- * left edge on the left half of a screen `width` wide, to its right edge on the right half.
- */
-export function tipBelow(
-  box: { readonly left: number; readonly right: number },
-  width: number,
-): { readonly left: string; readonly right: string; readonly room: string } {
-  // A tooltip that starts at its button's left edge may only run as far as the screen lets it,
-  // and one that ends at its right edge only as far as the button's left side is away.
-  const start = Math.max(4, box.left)
-  const end = Math.max(4, width - box.right)
-  return (box.left + box.right) / 2 < width / 2
-    ? { left: `${start}px`, right: 'auto', room: `${Math.max(120, width - start - 8)}px` }
-    : { left: 'auto', right: `${end}px`, room: `${Math.max(120, width - end - 8)}px` }
 }
 
 /** The person's menu: their profile, the trash, and signing out. */

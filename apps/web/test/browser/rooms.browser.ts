@@ -62,7 +62,7 @@ const toolsOf = async (page: Page, agentId: string): Promise<string[]> =>
 
 const noTools = async (page: Page) => {
   for (const name of ['Papers', 'Garden'])
-    await api(page, 'PATCH', `/api/agents/${ids[name]}`, { connectors: [] })
+    await api(page, 'PUT', `/api/agents/${ids[name]}/grants`, { connectors: [] })
 }
 
 const middle = async (page: Page, selector: string) => {
@@ -140,6 +140,10 @@ describe('giving a tool to a Wicamarade', () => {
     const { context, page } = await open(390)
     await noTools(page)
     await page.getByRole('button', { name: 'Give a tool to a Wicamarade' }).click()
+    // The rows stand where they stay once each says the last thing said in its room.
+    await page
+      .locator(`.wica-side-hall [data-gift-to="${ids.Papers}"]`, { hasText: 'You said' })
+      .waitFor()
     const from = await middle(page, '[role="button"][aria-label^="calendar:"]')
     const to = await middle(page, `.wica-side-hall [data-gift-to="${ids.Garden}"]`)
     const cdp = await context.newCDPSession(page)
@@ -208,7 +212,7 @@ describe('giving a tool to a Wicamarade', () => {
     await noTools(page)
     await page.goto(`${wica.url}/local/${ids.Papers}`)
     await page.getByRole('button', { name: 'Actions for Papers' }).click()
-    await page.getByRole('button', { name: 'Give Papers a tool' }).click()
+    await page.getByRole('button', { name: 'Give it a tool' }).click()
     await page.getByRole('button', { name: /^calendar: press to give/ }).click()
     await expect(
       page.getByRole('button', { name: /^calendar: Papers uses it/ }).getAttribute('aria-pressed'),
@@ -303,7 +307,7 @@ describe('Wica on a phone', () => {
     expect(await page.getByRole('link', { name: /^Back to Home/ }).count()).toBe(1)
     // A toast, from giving a tool.
     await page.getByRole('button', { name: 'Actions for Papers' }).click()
-    await page.getByRole('button', { name: 'Give Papers a tool' }).click()
+    await page.getByRole('button', { name: 'Give it a tool' }).click()
     await page.getByRole('button', { name: /^calendar: (press|Papers)/ }).click()
     await toast(page).waitFor()
     const name = await page.getByRole('heading', { level: 1, name: 'Papers' }).boundingBox()
@@ -349,13 +353,744 @@ describe('talking in a room', () => {
   })
 })
 
+/** Goes into the room of a new Wicamarade, and answers its id. */
+async function newRoom(page: Page, name: string): Promise<string> {
+  const made = await api(page, 'POST', '/api/agents', { name })
+  expect(made.status).toBe(201)
+  await page.goto(`${wica.url}/a/${made.body.id}`)
+  await page.getByRole('textbox', { name: 'Message' }).waitFor()
+  return made.body.id
+}
+
+const say = async (page: Page, text: string) => {
+  await page.getByRole('textbox', { name: 'Message' }).fill(text)
+  await page.keyboard.press('Enter')
+}
+
+/** Whether the whole of an element is in sight in the conversation, not under its edges. */
+const inSight = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .last()
+    .evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      const list = element.closest('.wic-messages')!.getBoundingClientRect()
+      return box.top >= list.top - 1 && box.bottom <= list.bottom + 1
+    })
+
+describe('what the person writes', () => {
+  test('waits in the field of its room when they leave, and goes once it is sent', async () => {
+    const { context, page } = await open(1280)
+    const id = await newRoom(page, 'Drafts')
+    const field = page.getByRole('textbox', { name: 'Message' })
+    await field.fill('Half a thought')
+    await page.goto(wica.url)
+    await page.goto(`${wica.url}/a/${id}`)
+    await field.waitFor()
+    expect(await field.inputValue()).toBe('Half a thought')
+    await field.press('Enter')
+    await page.getByText('You said: Half a thought').waitFor({ timeout: 15_000 })
+    await page.reload()
+    await field.waitFor()
+    expect(await field.inputValue()).toBe('')
+    await context.close()
+  })
+
+  test('is shown as sent while the Wicamarade still works, then once only, with what was stopped', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Waiting')
+    await say(page, Array.from({ length: 400 }, (_, i) => `word${i}`).join(' '))
+    const log = page.getByRole('log', { name: 'Conversation' })
+    await log.getByText('You said: word0').waitFor({ timeout: 15_000 })
+    await say(page, 'And the tea?')
+    const second = page.locator('.wic-message-user', { hasText: 'And the tea?' })
+    await page.locator('.wica-not-read').waitFor()
+    expect(await second.count()).toBe(1)
+    await page
+      .getByRole('button', { name: /^Stop Waiting/ })
+      .first()
+      .click()
+    await page.locator('.wica-not-read').waitFor({ state: 'detached', timeout: 15_000 })
+    expect(await second.count()).toBe(1)
+    // What was written before the stop stays on the page.
+    expect(
+      await page.locator('.wic-message-assistant', { hasText: 'You said: word0' }).count(),
+    ).toBe(1)
+    await context.close()
+  })
+
+  test('can be edited: the pencil is under the pointer, and Escape gives the focus back to it', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Pencil')
+    await say(page, 'Hello')
+    await page.getByText('You said: Hello').waitFor({ timeout: 15_000 })
+    const message = page.locator('.wic-message-user').first()
+    await message.hover()
+    // A real click, which fails when anything stands over the pencil or cuts it.
+    await message.getByRole('button', { name: 'Edit this message' }).click()
+    const field = page.locator('.wica-edit textarea')
+    await field.waitFor()
+    expect(await field.evaluate((e) => e === document.activeElement)).toBe(true)
+    await page.keyboard.press('Escape')
+    await page.locator('.wica-edit').waitFor({ state: 'detached' })
+    // The focus moves once the pencil is drawn again, a frame after the field is gone.
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute('aria-label') === 'Edit this message',
+      undefined,
+      { timeout: 2_000 },
+    )
+    await context.close()
+  })
+})
+
+describe('the keyboard alone', () => {
+  test('reaches the message field in one step past the lists', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Keys')
+    await page.getByRole('button', { name: 'Go to the message field' }).focus()
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute('aria-label') === 'Message',
+    )
+    await context.close()
+  })
+})
+
+describe('the keyboard alone in the hall', () => {
+  for (const width of [1440, 360])
+    test(`reaches what waits in one step past the lists, at ${width} pixels`, async () => {
+      const { context, page } = await open(width, 740)
+      const id = await newRoom(page, `Hall keys ${width}`)
+      await say(page, 'Use the tool')
+      await page.locator('.wic-question', { hasText: 'May it use the tool' }).waitFor()
+      await page.goto(wica.url)
+      await page.locator('.wica-focal .wic-question').waitFor()
+      // The first stop of the page, as in a room: a way past the rail, the lists and the doors.
+      await page.keyboard.press('Tab')
+      expect(
+        await page.evaluate(() => (document.activeElement as HTMLElement).textContent?.trim()),
+      ).toBe('Go to what waits for you')
+      await page.keyboard.press('Enter')
+      // The focus is on what the hall leads with, where its answer is: a button or a link of it.
+      // Other tests of this file leave things waiting, so what leads is not always a request.
+      await page.waitForFunction(
+        () => document.activeElement?.closest('.wica-main .wica-focal') != null,
+      )
+      // What this test asked for does not stay waiting for the tests that follow.
+      await page.goto(`${wica.url}/a/${id}`)
+      await page.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await page.locator('.wic-question').waitFor({ state: 'detached' })
+      await context.close()
+    })
+})
+
+describe('a request of a Wicamarade', () => {
+  for (const width of [1280, 360])
+    test(`is whole in sight, and one click refuses it, at ${width} pixels`, async () => {
+      const { context, page } = await open(width, 740)
+      await newRoom(page, `Asking${width}`)
+      await say(page, 'Use the tool')
+      await page.getByRole('button', { name: 'Refuse', exact: true }).waitFor()
+      await page.waitForTimeout(400)
+      expect(await inSight(page, '.wic-question .wic-btn')).toBe(true)
+      // On a phone, the ways after Allow and Refuse wait behind one button with a word, which a
+      // finger can reach; a wide screen shows them as buttons.
+      const more = page.getByRole('button', { name: 'More ways to answer' })
+      if (width < 768) {
+        expect(await more.textContent()).toBe('More')
+        const box = (await more.boundingBox())!
+        expect(box.width).toBeGreaterThanOrEqual(44)
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        await more.click()
+        await page.getByRole('button', { name: 'Always allow “Write note”' }).waitFor()
+      } else expect(await more.count()).toBe(0)
+      await page.getByRole('button', { name: 'Refuse and say why' }).click()
+      await page.waitForTimeout(400)
+      expect(await inSight(page, '.wic-question .wic-btn')).toBe(true)
+      await page.getByRole('button', { name: 'Back', exact: true }).click()
+      await page.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await page.locator('.wic-question').waitFor({ state: 'detached' })
+      await context.close()
+    })
+
+  test('can be allowed for good from it, which names the rule it adds and asks no more', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Notebook')
+    await say(page, 'Use the tool')
+    const sheet = page.locator('.wic-question')
+    await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
+    await sheet.waitFor({ state: 'detached' })
+    await page.getByText('Done. The tool answered: Noted').first().waitFor({ timeout: 15_000 })
+    await say(page, 'Use the tool once more')
+    await page.getByText('Done. The tool answered: Noted').nth(1).waitFor({ timeout: 15_000 })
+    expect(await sheet.count()).toBe(0)
+    // The other tests of this file are asked about the tool again.
+    const { rules } = (await api(page, 'GET', '/api/settings/permissions')).body as {
+      rules: { tool?: unknown; onlyAgents?: unknown }[]
+    }
+    // It answers the Wicamarades alone, never a program the person asked to be asked about.
+    expect(rules.find((rule) => rule.tool === 'write_note')).toMatchObject({ onlyAgents: true })
+    const others = rules.filter((rule) => rule.tool !== 'write_note')
+    expect(others.length).toBe(rules.length - 1)
+    await api(page, 'PUT', '/api/settings/permissions', { rules: others })
+    await context.close()
+  })
+
+  test('says in a toast the rule "Always allow" added, whose Undo takes back that rule alone', async () => {
+    const { context, page } = await open(1280)
+    const kept = '/api/settings/permissions'
+    const before = (await api(page, 'GET', kept)).body as { rules: unknown[] }
+    await newRoom(page, 'Undone')
+    await say(page, 'Use the tool')
+    const sheet = page.locator('.wic-question')
+    await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
+    const told = toast(page)
+    await told.getByText('“Write note” is now allowed for your Wicamarades').waitFor()
+    await page.getByText('Done. The tool answered: Noted').first().waitFor({ timeout: 15_000 })
+    await told.getByRole('button', { name: 'Undo' }).click()
+    await told.waitFor({ state: 'detached' })
+    expect((await api(page, 'GET', kept)).body).toEqual(before)
+    // The toast stays in the room's notices, and the next call is asked about again.
+    await page.getByRole('tab', { name: 'What Wica told you here' }).click()
+    await page
+      .locator('.wica-step-text', { hasText: '“Write note” is now allowed for your Wicamarades' })
+      .waitFor()
+    await say(page, 'Use the tool once more')
+    await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+    await sheet.waitFor({ state: 'detached' })
+    await context.close()
+  })
+
+  test('offers no "Always allow" while a rule of this Wica still asks about the tool', async () => {
+    const { context, page } = await open(1280)
+    const instance = '/api/admin/instance/permissions'
+    const before = (await api(page, 'GET', instance)).body as { rules: unknown[] }
+    const ask = { name: 'Ask for notes', tool: 'write_note', answer: 'pending' }
+    expect((await api(page, 'PUT', instance, { rules: [ask, ...before.rules] })).status).toBe(204)
+    try {
+      await newRoom(page, 'Asked above')
+      await say(page, 'Use the tool')
+      const sheet = page.locator('.wic-question')
+      // Once Wica said which ways there are, every button can be pressed.
+      await sheet
+        .getByRole('button', { name: 'Allow', exact: true })
+        .and(page.locator(':enabled'))
+        .waitFor()
+      expect(await sheet.getByRole('button', { name: /^Always allow/u }).count()).toBe(0)
+      await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await sheet.waitFor({ state: 'detached' })
+    } finally {
+      await api(page, 'PUT', instance, { rules: before.rules })
+    }
+    await context.close()
+  })
+
+  test('answers a request with a sentence, which the conversation says', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Hushed')
+    await say(page, 'Use the tool')
+    const sheet = page.locator('.wic-question', { hasText: 'May it use the tool' })
+    await sheet.waitFor()
+    // The field says that words answer, as it says it for a question.
+    expect(await page.getByRole('textbox', { name: 'Message' }).getAttribute('placeholder')).toBe(
+      'Or answer in your own words',
+    )
+    await say(page, 'Yes, go ahead')
+    // The sentence ended the wait at once: the request is gone, and nothing says it still waits.
+    await sheet.waitFor({ state: 'detached' })
+    expect(await page.locator('.wica-not-read').count()).toBe(0)
+    // The demonstration model does not make the call again: it answers the sentence, as it does any.
+    await page.locator('.wic-message-assistant', { hasText: 'You said: Yes, go ahead' }).waitFor()
+    // The conversation says the sentence answered the request, in the work of the turn.
+    await page.locator('button.wic-work-line').first().click()
+    await page.getByText('you answered it in words').waitFor()
+    expect(await page.getByText('you refused it').count()).toBe(0)
+    await context.close()
+  })
+
+  test('tells a sentence sent while a request that always asks waits that it is read after the answer', async () => {
+    const { context, page } = await open(1280)
+    const id = await newRoom(page, 'Always asked')
+    // Erasing for good always needs the person's own answer, whatever they write.
+    await say(page, `use erase_conversation {"conversation":"${id}"}`)
+    const sheet = page.locator('.wic-question')
+    await sheet.waitFor()
+    expect(await page.getByRole('textbox', { name: 'Message' }).getAttribute('placeholder')).toBe(
+      'Or answer in your own words',
+    )
+    await say(page, 'Yes, go ahead')
+    const note = page.locator('.wica-not-read')
+    await note.waitFor()
+    expect(await note.textContent()).toBe('Sent. Always asked reads it once you answer above.')
+    // Wica stored the sentence long ago: the note stays for as long as the request waits.
+    await page.waitForTimeout(2_000)
+    expect(await note.count()).toBe(1)
+    expect(await sheet.isVisible()).toBe(true)
+    await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+    await note.waitFor({ state: 'detached' })
+    await context.close()
+  })
+
+  test("takes an answer in the person's own words from the composer", async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Days')
+    await say(page, 'Please ask')
+    await page.locator('.wic-question').waitFor()
+    await say(page, 'Neither, Sunday')
+    await page.getByText('The tool answered: Neither, Sunday').waitFor({ timeout: 15_000 })
+    await context.close()
+  })
+})
+
+describe('a room at 360 pixels', () => {
+  for (const pointer of ['a finger', 'a mouse'] as const)
+    test(`keeps Allow and Refuse of a request of several fields above the message field, with ${pointer}`, async () => {
+      const context = await browser.newContext({
+        viewport: { width: 360, height: 740 },
+        ...(pointer === 'a finger' ? { hasTouch: true, isMobile: true } : {}),
+      })
+      context.setDefaultTimeout(STEP_MS)
+      const page = await context.newPage()
+      await page.goto(wica.launch)
+      await page.waitForURL((url) => !url.pathname.startsWith('/auth'))
+      await newRoom(page, `Vault with ${pointer}`)
+      await say(page, 'Use the vault')
+      const sheet = page.locator('.wic-question')
+      await sheet.getByText('hidden by Wica').waitFor({ timeout: 15_000 })
+      await page.waitForTimeout(600)
+      // The request sends two things, so it is tall.
+      expect(await sheet.locator('.wica-sent > *').count()).toBeGreaterThanOrEqual(2)
+      const composer = (await page.locator('.wic-composer').boundingBox())!
+      for (const name of ['Allow', 'Refuse']) {
+        const button = sheet.getByRole('button', { name, exact: true })
+        expect(await inSight(page, `.wic-question .wic-btn:text-is("${name}")`)).toBe(true)
+        expect(
+          (await button.boundingBox())!.y + (await button.boundingBox())!.height,
+        ).toBeLessThanOrEqual(composer.y)
+      }
+      await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await sheet.waitFor({ state: 'detached' })
+      await context.close()
+    })
+
+  test('shows a request of several fields with one red and one ink button, and its other ways on top of everything, each on one line', async () => {
+    const { context, page } = await open(360, 740)
+    await newRoom(page, 'Vault ways')
+    await say(page, 'Use the vault')
+    const sheet = page.locator('.wic-question')
+    await sheet.getByText('hidden by Wica').waitFor({ timeout: 15_000 })
+    await sheet
+      .getByRole('button', { name: 'Allow', exact: true })
+      .and(page.locator(':enabled'))
+      .waitFor()
+    await page.waitForTimeout(600)
+    expect(await sheet.locator('.wica-sent > *').count()).toBeGreaterThanOrEqual(2)
+    // The focal point: one red button and one ink one, Allow then Refuse.
+    const filled = await sheet
+      .locator('.wic-btn-primary, .wic-btn-ink')
+      .evaluateAll((all) =>
+        all.map((b) => [b.className.includes('primary') ? 'red' : 'ink', b.textContent]),
+      )
+    expect(filled).toEqual([
+      ['red', 'Allow'],
+      ['ink', 'Refuse'],
+    ])
+    // Every control of the sheet stands above the composer.
+    const composer = (await page.locator('.wic-composer').boundingBox())!
+    for (const box of await sheet
+      .locator('button')
+      .evaluateAll((all) => all.map((b) => b.getBoundingClientRect().bottom)))
+      expect(box).toBeLessThanOrEqual(composer.y)
+    await sheet.getByRole('button', { name: 'More ways to answer' }).click()
+    for (const name of ['Always allow “Write note”', 'Refuse and say why']) {
+      const row = page.getByRole('button', { name, exact: true })
+      await row.waitFor()
+      // Nothing covers it, and its words keep to one line.
+      expect(
+        await row.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const at = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+          const range = document.createRange()
+          range.selectNodeContents(element)
+          const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top)))
+          return [element.contains(at), lines.size]
+        }),
+      ).toEqual([true, 1])
+    }
+    await page.getByRole('button', { name: 'Refuse and say why', exact: true }).click()
+    await page.getByRole('textbox', { name: /^Why/u }).waitFor()
+    await page.waitForTimeout(400)
+    expect(await inSight(page, '.wic-question .wic-btn')).toBe(true)
+    await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+    await sheet.waitFor({ state: 'detached' })
+    await context.close()
+  })
+
+  for (const width of [360, 1440]) {
+    test(`draws the crab of a waiting turn inside the conversation's scroll area, clear of the wall, when the conversation is scrolled, at ${width} pixels`, async () => {
+      const { context, page } = await open(width, 740)
+      await newRoom(page, `Wall crab ${width}`)
+      await say(page, 'Use the tool')
+      await page
+        .locator('.wic-question')
+        .getByRole('button', { name: 'Allow', exact: true })
+        .waitFor()
+      await page.waitForTimeout(600)
+      const list = page.locator('.wic-messages')
+      // Scrolled to the end, where the room has most to cover.
+      await list.evaluate((element) => {
+        element.scrollTop = element.scrollHeight
+      })
+      await page.waitForTimeout(300)
+      const { scrollable, area, crab, wall } = await page.evaluate(() => {
+        const [messages, figure, header] = [
+          document.querySelector('.wic-messages')!,
+          document.querySelector('.wic-turn-figure svg')!,
+          document.querySelector('.wica-wall')!,
+        ]
+        const [within, drawn, above] = [messages, figure, header].map((element) => {
+          const { top, bottom } = element.getBoundingClientRect()
+          return { top, bottom }
+        }) as [
+          { top: number; bottom: number },
+          { top: number; bottom: number },
+          { top: number; bottom: number },
+        ]
+        return {
+          scrollable: messages.scrollHeight > messages.clientHeight,
+          area: within,
+          crab: drawn,
+          wall: above,
+        }
+      })
+      expect(scrollable).toBe(true)
+      expect(crab.top).toBeGreaterThanOrEqual(wall.bottom)
+      expect(crab.top).toBeGreaterThanOrEqual(area.top)
+      expect(crab.bottom).toBeLessThanOrEqual(area.bottom)
+      await context.close()
+    })
+  }
+
+  for (const width of [360, 1440]) {
+    test(`keeps the crab of a turn that works for long clear of the wall, at ${width} pixels`, async () => {
+      const { context, page } = await open(width, 740)
+      await newRoom(page, `Long work ${width}`)
+      await say(page, 'Sort the dozens')
+      // Long enough for the work to fill the room and scroll under the wall.
+      await page.locator('.wic-work-steps > li').nth(9).waitFor({ timeout: 30_000 })
+      // The person scrolls up with the mouse wheel until the turn begins at the top of the room. A
+      // jump of the scroll position is no such move: while the work grows, the room may take it for
+      // its own resizing and follow the end again.
+      const list = page.locator('.wic-messages')
+      const away = () =>
+        list.evaluate(
+          (e) =>
+            e.querySelector('.wic-turn-figured')!.getBoundingClientRect().top -
+            e.getBoundingClientRect().top,
+        )
+      const area = (await list.boundingBox())!
+      await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2)
+      for (let tries = 0; (await away()) < 0; tries++) {
+        expect(tries).toBeLessThan(100)
+        await page.mouse.wheel(0, -120)
+        await page.waitForTimeout(50)
+      }
+      // What the last notch passed over, the person scrolls back down.
+      await page.mouse.wheel(0, Math.round(await away()))
+      await page.waitForTimeout(300)
+      const {
+        crab,
+        area: inside,
+        wall,
+      } = await page.evaluate(() => {
+        const [figure, messages, header] = [
+          '.wic-turn-figure svg',
+          '.wic-messages',
+          '.wica-wall',
+        ].map((selector) => document.querySelector(selector)!.getBoundingClientRect()) as [
+          DOMRect,
+          DOMRect,
+          DOMRect,
+        ]
+        return {
+          crab: { top: figure.top },
+          area: { top: messages.top },
+          wall: { bottom: header.bottom },
+        }
+      })
+      // The crab's whole body is in the scroll area, so nothing of it is cut at the wall's bar.
+      expect(crab.top).toBeGreaterThanOrEqual(inside.top)
+      expect(crab.top).toBeGreaterThanOrEqual(wall.bottom)
+      await context.close()
+    })
+  }
+
+  test('draws a step from the line down, with no word cut and no blank band, on a phone', async () => {
+    const { context, page } = await open(360, 740)
+    await newRoom(page, 'Under the line')
+    await say(page, 'Sort the dozens')
+    const line = page.locator('.wic-work-head-open')
+    await line.waitFor({ timeout: 15_000 })
+    const steps = page.locator('.wic-work-steps > li')
+    // Long enough that the first steps have gone up under the line.
+    await steps.nth(9).waitFor({ timeout: 30_000 })
+    // The work keeps scrolling, so what the person sees changes: look at it several times.
+    const sample = () =>
+      page.evaluate(() => {
+        const under = document.querySelector('.wic-work-head-open')!.getBoundingClientRect().bottom
+        const rows = [...document.querySelectorAll<HTMLElement>('.wic-work-steps > li')].map(
+          (row) => ({ row, box: row.getBoundingClientRect() }),
+        )
+        const across = rows.filter(({ box }) => box.top < under - 1 && box.bottom > under + 1)
+        const below = rows.find(({ box }) => box.bottom > under + 1)
+        return {
+          // For a row the line crosses: how much of it the line covers, and how much of it the
+          // browser leaves out of the drawing, from its top and fading in.
+          crossed: across.map(({ row, box }) => ({
+            covered: ((under - box.top) / box.height) * 100,
+            left: parseFloat(getComputedStyle(row).getPropertyValue('--wica-cut')),
+            fades: Number(getComputedStyle(row).getPropertyValue('--wica-soft')) > 0,
+            masked: getComputedStyle(row).maskImage !== 'none',
+            opaque: Number(getComputedStyle(row).opacity) === 1,
+          })),
+          gone: rows.some(({ box }) => box.bottom <= under + 1),
+          // Where the first row that shows under the line begins, below the line's edge.
+          gap: below === undefined ? null : below.box.top - under,
+        }
+      })
+    const looking = (seen: Awaited<ReturnType<typeof sample>>) =>
+      seen.crossed.every((row) => Math.abs(row.left - row.covered) < 2)
+    for (let look = 0; look < 6; look++) {
+      await page.waitForTimeout(400)
+      // The browser draws the cut a frame after the work has moved: it must agree within a moment.
+      let seen = await sample()
+      for (let again = 0; again < 10 && !looking(seen); again++) {
+        await page.waitForTimeout(50)
+        seen = await sample()
+      }
+      for (const row of seen.crossed) {
+        // Only what the line covers is left out: the rest of the row is there to read.
+        expect(Math.abs(row.left - row.covered)).toBeLessThan(2)
+        expect(row.fades).toBe(true)
+        expect(row.masked).toBe(true)
+        expect(row.opaque).toBe(true)
+      }
+      // Nothing blank between the line and the first step, whether or not a step crosses the line.
+      expect(seen.gone).toBe(true)
+      expect(seen.gap).not.toBeNull()
+      expect(seen.gap!).toBeLessThanOrEqual(2)
+    }
+    await context.close()
+  })
+
+  test("keeps a room's name of two words on one line, in cut lettering no smaller than 36 pixels", async () => {
+    const { context, page } = await open(360, 740)
+    await newRoom(page, 'Garden notes')
+    const name = page.getByRole('heading', { level: 1, name: 'Garden notes' })
+    await name.waitFor()
+    await page.waitForTimeout(400)
+    const [lines, size] = await name.evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)))
+      return [tops.size, parseFloat(getComputedStyle(element).fontSize)]
+    })
+    expect(lines).toBe(1)
+    expect(size).toBeGreaterThanOrEqual(36)
+    await context.close()
+  })
+
+  test('shows the whole 44 pixels of the pencil beside a long message, with a mouse', async () => {
+    const context = await browser.newContext({ viewport: { width: 360, height: 740 } })
+    context.setDefaultTimeout(STEP_MS)
+    const page = await context.newPage()
+    await page.goto(wica.launch)
+    await page.waitForURL((url) => !url.pathname.startsWith('/auth'))
+    await newRoom(page, 'Long words')
+    await say(page, 'Put my greenhouse receipts in order, every one of them, by month and by shop')
+    const message = page.locator('.wic-message-user').last()
+    await message.waitFor()
+    await message.hover()
+    const pencil = page.getByRole('button', { name: 'Edit this message' }).last()
+    await page.waitForTimeout(400)
+    const box = (await pencil.boundingBox())!
+    const list = (await page.locator('.wic-messages').boundingBox())!
+    expect(box.width).toBeGreaterThanOrEqual(44)
+    expect(box.x).toBeGreaterThanOrEqual(list.x)
+    expect(box.x + box.width).toBeLessThanOrEqual(list.x + list.width)
+    await context.close()
+  })
+})
+
+describe('a Wicamarade that gave a task to another', () => {
+  test('says whom it waits for, with the way there, and the task reads without identifiers', async () => {
+    const { context, page } = await open(1280)
+    await newRoom(page, 'Chief')
+    await say(page, 'Please delegate this')
+    const waits = page.locator('.wica-awaiting')
+    await waits.locator('.wica-row-asks', { hasText: 'Waits for you' }).waitFor({ timeout: 15_000 })
+    expect(await waits.textContent()).toContain('Chief waits for:')
+    await page
+      .getByRole('link', { name: /^Chief, Waits for Seeds/ })
+      .first()
+      .waitFor()
+    await waits.getByRole('link', { name: /^Seeds: Waits for you/ }).click()
+    await page.getByRole('heading', { level: 1, name: 'Seeds' }).waitFor()
+    await page.getByText('Chief gave this task').waitFor()
+    const log = (await page.locator('.wic-messages').textContent())!
+    expect(log).toContain('Please ask which day suits for sowing.')
+    expect(log).not.toMatch(/conversation "|answer tool|[0-9a-f]{8}-[0-9a-f]{4}/u)
+    await context.close()
+  })
+})
+
+describe('asking what a button is', () => {
+  for (const width of [1280, 360])
+    test(`explains that button, beside it and never over it, at ${width} pixels`, async () => {
+      const { context, page } = await open(width, 740)
+      await newRoom(page, `Help${width}`)
+      // The question button is on the rail, which a phone shows in the hall; the key is everywhere.
+      await page.locator('body').evaluate(() => (document.activeElement as HTMLElement).blur())
+      for (const [name, words] of [
+        [`Actions for Help${width}`, 'What you do less often here'],
+        ['Find in this conversation (Ctrl+F)', 'Find a word in this conversation.'],
+      ] as const) {
+        const button = page.getByRole('button', { name })
+        await page.keyboard.press('?')
+        await button.click()
+        const card = page.locator('[data-explainer]')
+        await card.getByText(words).waitFor()
+        await page.waitForTimeout(300)
+        const at = (await button.boundingBox())!
+        const on = (await card.boundingBox())!
+        const apart =
+          on.x >= at.x + at.width ||
+          on.x + on.width <= at.x ||
+          on.y >= at.y + at.height ||
+          on.y + on.height <= at.y
+        expect(apart).toBe(true)
+        const distance = Math.max(
+          on.x - (at.x + at.width),
+          at.x - (on.x + on.width),
+          on.y - (at.y + at.height),
+          at.y - (on.y + on.height),
+        )
+        expect(distance).toBeLessThan(24)
+        await page.keyboard.press('Escape')
+        await card.waitFor({ state: 'detached' })
+      }
+      await context.close()
+    })
+})
+
+describe('what a press shows', () => {
+  test('every kind of control answers the pointer, then the press', async () => {
+    const { context, page } = await open(1280)
+    const look = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((element) =>
+          [element, ...element.querySelectorAll('*')]
+            .map((e) => {
+              const s = getComputedStyle(e)
+              return [s.transform, s.backgroundColor, s.filter, s.textDecorationLine].join(' ')
+            })
+            .join('|'),
+        )
+    const places = [
+      ['/', ['.wica-side-end .wica-row', '.wica-door']],
+      ['/settings/appearance', ['.wica-nav-link:not(.wica-nav-current)', '.wica-chip']],
+      [`/a/${ids.Papers}`, ['.wica-wall .wic-ib:not(:disabled)']],
+    ] as const
+    for (const [path, controls] of places) {
+      await page.goto(`${wica.url}${path}`)
+      for (const control of controls) {
+        await page.locator(control).first().waitFor()
+        await page.mouse.move(700, 5)
+        await page.waitForTimeout(300)
+        const rest = await look(control)
+        await page.locator(control).first().hover()
+        await page.waitForTimeout(300)
+        const hovered = await look(control)
+        expect(`${control} ${hovered}`).not.toBe(`${control} ${rest}`)
+        await page.mouse.down()
+        await page.waitForTimeout(300)
+        const pressed = await look(control)
+        // Released elsewhere, the press does nothing.
+        await page.mouse.move(700, 5)
+        await page.mouse.up()
+        expect(`${control} ${pressed}`).not.toBe(`${control} ${hovered}`)
+      }
+    }
+    await context.close()
+  })
+})
+
+describe('what must stay on the screen', () => {
+  test('is the composer of a phone, with the tools open and a toast over them', async () => {
+    const { context, page } = await open(360, 740)
+    await noTools(page)
+    await page.goto(`${wica.url}/a/${ids.Papers}`)
+    await page.getByRole('button', { name: 'Actions for Papers' }).click()
+    await page.getByRole('button', { name: 'Give it a tool' }).click()
+    await page.getByRole('button', { name: /^calendar: press to give/ }).click()
+    await toast(page).waitFor()
+    const box = (await page.locator('.wic-composer').boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(740)
+    await context.close()
+  })
+
+  for (const width of [1280, 360])
+    test(`is what adds a room, under a long list, at ${width} pixels`, async () => {
+      const { context, page } = await open(width, 500)
+      for (const button of ['New Wicamarade', 'Quick question']) {
+        const row = page.locator('.wica-side-end .wica-row', { hasText: button })
+        const box = (await row.boundingBox())!
+        expect(box.y + box.height).toBeLessThanOrEqual(500)
+        // A trial click fails when another element stands over the row.
+        await row.click({ trial: true })
+      }
+      await context.close()
+    })
+})
+
+describe('finding a room', () => {
+  test('finds it by words said in it', async () => {
+    const { context, page } = await open(1280)
+    await page.getByRole('button', { name: 'Find a room' }).click()
+    await page.getByRole('textbox', { name: 'Name, title or words' }).fill('receipt shed')
+    const said = page.getByRole('list', { name: 'Rooms where it was said' })
+    await said.getByRole('link', { name: /Papers/ }).click()
+    await page.getByRole('heading', { level: 1, name: 'Papers' }).waitFor()
+    await context.close()
+  })
+
+  test('by the keyboard alone: the arrows walk the rooms, and Enter opens the first', async () => {
+    const { context, page } = await open(1280)
+    await page.getByRole('button', { name: 'Find a room' }).click()
+    const field = page.getByRole('textbox', { name: 'Name, title or words' })
+    await field.fill('Garden')
+    await page.getByRole('list', { name: 'Rooms found' }).getByRole('link').first().waitFor()
+    await page.keyboard.press('ArrowDown')
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain('Garden')
+    await page.keyboard.press('ArrowUp')
+    expect(await field.evaluate((e) => e === document.activeElement)).toBe(true)
+    await page.keyboard.press('Enter')
+    await page.getByRole('heading', { level: 1, name: 'Garden' }).waitFor()
+    await context.close()
+  })
+})
+
 describe('a dialog that asks for words', () => {
   test('takes what the person types as it opens: the search, and the name of a new Wicamarade', async () => {
     const { context, page } = await open(1280)
     await page.getByRole('button', { name: 'Find a room' }).click()
     await page.waitForTimeout(200)
     await page.keyboard.type('Pap')
-    expect(await page.getByRole('textbox', { name: 'Name or title' }).inputValue()).toBe('Pap')
+    expect(await page.getByRole('textbox', { name: 'Name, title or words' }).inputValue()).toBe(
+      'Pap',
+    )
     // One Escape closes the dialog, words and all.
     await page.keyboard.press('Escape')
     await page.getByRole('dialog', { name: 'Find a room' }).waitFor({ state: 'detached' })
@@ -382,6 +1117,52 @@ describe('a window that asks for a key', () => {
 })
 
 describe('the tooltips', () => {
+  test('are whole and over everything in a room and in Settings, and none shows around an open menu', async () => {
+    const { context, page } = await open(1280)
+    for (const path of [`/a/${ids.Papers}`, '/settings/models']) {
+      await page.goto(`${wica.url}${path}`)
+      await page.locator('.wic-tipped').first().waitFor()
+      await page.waitForTimeout(600)
+      const buttons = await page.locator('.wic-tipped:visible').all()
+      expect(buttons.length).toBeGreaterThan(5)
+      for (const button of buttons) {
+        // A tooltip that its state hides, such as the open tab's, has nothing to show.
+        await button.hover()
+        const wrong = await button.evaluate((element) => {
+          const tip = element.querySelector<HTMLElement>(':scope > .wic-tip')
+          if (!tip || getComputedStyle(tip).display === 'none') return null
+          const box = tip.getBoundingClientRect()
+          if (!tip.matches(':popover-open')) return `${tip.textContent} is not over the page`
+          if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight)
+            return `${tip.textContent} leaves the window`
+          const own = element.getBoundingClientRect()
+          const apart =
+            box.right <= own.left + 1 ||
+            box.left >= own.right - 1 ||
+            box.bottom <= own.top + 1 ||
+            box.top >= own.bottom - 1
+          return apart ? null : `${tip.textContent} covers its button`
+        })
+        expect(wrong).toBeNull()
+      }
+    }
+    await page.goto(`${wica.url}/a/${ids.Papers}`)
+    await page.getByRole('button', { name: 'Actions for Papers' }).click()
+    await page.locator('.wic-pop').waitFor()
+    const find = await middle(page, '[data-find]')
+    await page.mouse.move(find.x, find.y)
+    await page.waitForTimeout(200)
+    expect(
+      await page.evaluate(
+        () =>
+          [...document.querySelectorAll('.wic-tip')].filter(
+            (tip) => getComputedStyle(tip).display !== 'none',
+          ).length,
+      ),
+    ).toBe(0)
+    await context.close()
+  })
+
   test('show on keyboard focus, hide on Escape, and come back with the next Tab', async () => {
     const { context, page } = await open(1280)
     const shown = () =>
@@ -423,20 +1204,43 @@ describe('the tooltips', () => {
   })
 })
 
-describe('the hall on a tablet', () => {
-  test('keeps a door into the room of a Wicamarade that waits, under its request', async () => {
-    const { context, page } = await open(768, 1024)
-    const made = await api(page, 'POST', '/api/agents', { name: 'Notes' })
-    // The demonstration model asks before it uses a tool.
-    await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
-      parts: [{ type: 'text', text: 'Use the tool to note this' }],
-    })
-    await page.goto(wica.url)
-    await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
-    const door = page.locator('[role="main"] [role="link"][aria-label^="Notes"]')
-    expect(await door.isVisible()).toBe(true)
-    await context.close()
+/**
+ * Runs `run` in a Wica of its own, so that what an earlier test left waiting does not change
+ * which Wicamarade leads the hall.
+ */
+async function inOwnWica(run: () => Promise<void>) {
+  const shared = wica
+  wica = await startDemoWica('single-person')
+  try {
+    await run()
+  } finally {
+    await wica.stop()
+    wica = shared
+  }
+}
+
+/** Makes a Wicamarade and asks it for something the demonstration model asks leave for. */
+async function makeWaiting(page: Page, name: string): Promise<string> {
+  const made = await api(page, 'POST', '/api/agents', { name })
+  // The demonstration model asks before it uses a tool.
+  await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
+    parts: [{ type: 'text', text: 'Use the tool to note this' }],
   })
+  return made.body.id
+}
+
+describe('the hall on a tablet', () => {
+  test('keeps a door into the room of a Wicamarade that waits, under its request', () =>
+    inOwnWica(async () => {
+      const { context, page } = await open(768, 1024)
+      await makeWaiting(page, 'Notes')
+      await page.goto(wica.url)
+      // Its own request, the only one in this Wica.
+      await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
+      const door = page.locator('[role="main"] [role="link"][aria-label^="Notes"]')
+      expect(await door.isVisible()).toBe(true)
+      await context.close()
+    }))
 
   test('lists what else waits as lines a finger can hit, and no reply as waiting', async () => {
     const { context, page } = await open(1280)
@@ -455,4 +1259,37 @@ describe('the hall on a tablet', () => {
     expect(await page.locator('.wica-other-link', { hasText: 'answered' }).count()).toBe(0)
     await context.close()
   })
+})
+
+describe('the hall with two Wicamarades that wait', () => {
+  for (const width of [360, 1440]) {
+    test(`gives each its door into its room, at ${width} pixels`, () =>
+      inOwnWica(async () => {
+        const { context, page } = await open(width)
+        const waiting: Record<string, string> = { Letters: await makeWaiting(page, 'Letters') }
+        await page.goto(wica.url)
+        await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
+        waiting.Parcels = await makeWaiting(page, 'Parcels')
+        await page.goto(wica.url)
+        // Both requests are in the hall: the older leads and the other is listed under it.
+        await page.locator('.wica-other-link').first().waitFor({ timeout: 15_000 })
+        // On a phone the hall is a list of rows; wider, a row of doors, in the hall and not the sidebar.
+        const where =
+          width < 768
+            ? '.wica-hall-phone .wica-side-lists'
+            : '[role="main"] :is(.wica-doors, .wica-focal-door)'
+        for (const [name, id] of Object.entries(waiting)) {
+          const door = page
+            .locator(`${where} [role="link"][aria-label*="${name}"]`)
+            .filter({ visible: true })
+            .first()
+          await door.waitFor({ timeout: STEP_MS })
+          await door.click()
+          await page.waitForURL((url) => url.pathname.endsWith(`/${id}`))
+          await page.goBack()
+          await page.locator('.wica-other-link, .wica-focal-door').first().waitFor()
+        }
+        await context.close()
+      }))
+  }
 })

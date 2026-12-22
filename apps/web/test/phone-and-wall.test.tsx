@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { ICONS } from '@workers-intelligence-commons/icons'
+import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 // oxlint-disable-next-line import/no-unassigned-import
@@ -14,11 +15,21 @@ const { fullScreen, isRoom, Shell } = await import('../src/screens/Shell.tsx')
 const { waitingElsewhere } = await import('../src/rooms/watch.tsx')
 const { rowLine, WicamaradeRow } = await import('../src/shell/RoomList.tsx')
 const { Text } = await import('react-native')
+const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
+
+/** A client whose requests never answer: the frame draws without Wica. */
+const unanswered = createWicaClient({ url: 'http://wica.test', fetch: () => new Promise(() => {}) })
 
 const html = renderToStaticMarkup
 
 const views = [
-  { id: 'did', icon: 'list-checks', label: 'What Papers did', render: () => 'steps' },
+  {
+    id: 'did',
+    icon: 'list-checks',
+    label: 'What Papers did',
+    word: 'Activity',
+    render: () => 'steps',
+  },
 ] as const
 
 describe("a room's wall", () => {
@@ -105,9 +116,11 @@ describe('Wica on a phone', () => {
   // oxlint-disable-next-line unicorn/consistent-function-scoping
   const page = (route: Parameters<typeof fullScreen>[0]) =>
     html(
-      <Shell route={route} rail={<Text>the rail</Text>} sidebar={<Text>the rooms</Text>}>
-        <Text>the place</Text>
-      </Shell>,
+      <WicaProvider client={unanswered}>
+        <Shell route={route} rail={<Text>the rail</Text>} sidebar={<Text>the rooms</Text>}>
+          <Text>the place</Text>
+        </Shell>
+      </WicaProvider>,
     )
 
   test('gives a room the whole screen, without the rail', () => {
@@ -140,6 +153,8 @@ describe('Wica on a phone', () => {
       requests: Array.from({ length: requests }, () => ({}) as never),
       lastReply: null,
       failure: null,
+      tools: [],
+      crab: 'rest' as const,
     })
     const states = new Map([
       ['here', state(1, 0)],
@@ -160,6 +175,8 @@ describe('a row of the list of rooms', () => {
     requests: [],
     lastReply: { key: 'r', text: 'Three receipts\n\nfrom the garden centre.' },
     failure: null,
+    tools: [],
+    crab: 'rest' as const,
   }
 
   test('says, in the hall of a phone, the start of the newest reply on one line', () => {

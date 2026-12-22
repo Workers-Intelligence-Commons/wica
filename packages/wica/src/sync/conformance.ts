@@ -310,6 +310,7 @@ export function wakeConformance(
     { kind: 'rights' },
     { kind: 'live', channel: 'c1', offset: 12, text: 'Bonjour, “monde” ✓' },
     { kind: 'live-end', channel: 'c1' },
+    { kind: 'live-wanted' },
   ]
 
   for (const [name, open] of Object.entries(adapters)) {

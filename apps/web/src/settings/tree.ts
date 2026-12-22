@@ -8,6 +8,7 @@ export const YOUR_TITLES: Record<YourSection, string> = {
   profile: 'Profile',
   appearance: 'Appearance',
   'sign-in': 'Sign-in',
+  wicamarades: 'Wicamarades',
   models: 'Models',
   connectors: 'Connectors',
   skills: 'Skills',
@@ -15,6 +16,7 @@ export const YOUR_TITLES: Record<YourSection, string> = {
   notifications: 'Notifications',
   'tool-approvals': 'Tool approvals',
   'api-keys': 'API keys',
+  programs: 'Connected programs',
   data: 'Your data',
   commons: 'Give to the commons',
 }
@@ -160,6 +162,16 @@ export function titleOf(place: SettingsPlace): string {
       return WICA_TITLES[place.section]
   }
 }
+
+/** The moment something ends by itself, such as "3 December 2026, 18:30", in the person's time. */
+export const momentText = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 
 /** A date as the settings show it, such as "3 December 2026". */
 export const dateText = (iso: string) =>

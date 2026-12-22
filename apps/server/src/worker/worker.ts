@@ -13,6 +13,7 @@ import {
 } from '@workers-intelligence-commons/wica/platform/email'
 import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
 import {
+  type CloudflareMachines,
   cloudflareFront,
   forgetIdleGuestsOnCloudflare,
   issueSetupTokenOnCloudflare,
@@ -86,6 +87,11 @@ const settingsOf = (env: Env): Settings =>
     Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   )
 
+const machinesOf = (env: Env): CloudflareMachines => ({
+  objects: machineObjects(env),
+  suite: machineSuiteSetting(settingsOf(env), machineSuites),
+})
+
 /**
  * The sender of Wica's emails, through Cloudflare's email service once its binding and the
  * sender's address are both set (ADR 0021).
@@ -142,10 +148,7 @@ export default {
       interfaceAddress: interfaceAddressSetting(settingsOf(env)),
       authorization: guestDailyMessages === null ? {} : { guestDailyMessages },
       now: () => new Date(),
-      machines: {
-        objects: machineObjects(env),
-        suite: machineSuiteSetting(settingsOf(env), machineSuites),
-      },
+      machines: machinesOf(env),
       forward: (personId, original) => toPerson(env, personId, original),
     })
     return wica.fetch(request, env, context)
@@ -233,7 +236,7 @@ export class PersonObject {
         if (at === null) await this.#state.storage.deleteAlarm()
         else await this.#state.storage.setAlarm(at)
       },
-      machines: machineObjects(env),
+      machines: machinesOf(env),
       ...(env.WICA_URL ? { publicAddress: env.WICA_URL } : {}),
       // A guest who signs in brings their conversations from the guest's own object.
       forward: (otherId, request) => toPerson(env, otherId, request),

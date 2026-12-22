@@ -2,27 +2,31 @@ import { describe, expect, test } from 'bun:test'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresOrgStore } from './adapters/postgres/store.ts'
 import { sqliteOrgStore } from './adapters/sqlite/store.ts'
-import { issueSetupToken, type OrgStore, setupTokenHash } from './port.ts'
+import { issueSetupToken, type OrgStore, type Role, setupTokenHash } from './port.ts'
 
-type OpenStore = () => Promise<{ store: OrgStore; close: () => Promise<void> }>
+/** `now` ends the temporary roles; the time of the process when absent. */
+type OpenStore = (now?: () => Date) => Promise<{ store: OrgStore; close: () => Promise<void> }>
 
 const createdAt = new Date('2026-12-05T10:00:00.123Z')
 const acme = { id: 'acme', name: 'Acme', createdAt }
 
+/** `n` minutes after the moment the overlapping roles are given from. */
+const minutes = (n: number) => new Date(Date.parse('2026-12-19T10:00:00.000Z') + n * 60_000)
+
 /** Runs the behavior `OrgStore` promises against every adapter of the port. */
 export function orgStoreConformance(databases: ConformanceDatabases): void {
   const adapters: Record<string, OpenStore> = {
-    postgres: async () => {
+    postgres: async (now) => {
       const { db, close } = await databases.postgres()
-      return { store: postgresOrgStore(db), close }
+      return { store: postgresOrgStore(db, now), close }
     },
-    sqlite: async () => {
+    sqlite: async (now) => {
       const { db, close } = await databases.sqlite()
-      return { store: sqliteOrgStore(db), close }
+      return { store: sqliteOrgStore(db, now), close }
     },
-    d1: async () => {
+    d1: async (now) => {
       const { db, close } = await databases.d1()
-      return { store: sqliteOrgStore(db), close }
+      return { store: sqliteOrgStore(db, now), close }
     },
   }
   for (const [name, open] of Object.entries(adapters)) {
@@ -131,6 +135,154 @@ export function orgStoreConformance(databases: ConformanceDatabases): void {
         await store.setInstanceAdmin('ada', false)
         const viewer = await store.viewer('ada')
         expect(viewer.ok && viewer.value.instanceAdmin).toBe(false)
+        await close()
+      })
+
+      test('lays a temporary role over the lasting one until its end, or until a lasting change', async () => {
+        const { store, close } = await open()
+        await store.createOrganization(acme)
+        await store.setMember('acme', { personId: 'olga', role: 'owner' })
+        await store.setMember('acme', { personId: 'ada', role: 'member' })
+        const roleOf = async (personId: string) => {
+          const viewer = await store.viewer(personId)
+          if (!viewer.ok) throw new Error('no viewer')
+          return viewer.value.organizations.get('acme') ?? null
+        }
+        const later = new Date(Date.now() + 60_000)
+        const past = new Date(Date.now() - 60_000)
+        const raised = { personId: 'ada', organizationId: 'acme', role: 'admin' } as const
+        expect(await store.setTemporaryRole({ ...raised, until: later })).toEqual({
+          ok: true,
+          value: undefined,
+        })
+        expect(await roleOf('ada')).toBe('admin')
+        // One already ended changes nothing, the one before included.
+        await store.setTemporaryRole({ ...raised, role: 'viewer', until: past })
+        expect(await roleOf('ada')).toBe('admin')
+        // It may take the role away meanwhile, and give one to a person who has none.
+        await store.setTemporaryRole({ ...raised, role: null, until: later })
+        expect(await roleOf('ada')).toBeNull()
+        expect(await store.lastingRole('acme', 'ada')).toEqual({ ok: true, value: 'member' })
+        expect(await store.setAside('acme')).toEqual({
+          ok: true,
+          value: [{ personId: 'ada', until: later }],
+        })
+        await store.setTemporaryRole({ ...raised, personId: 'bob', role: 'viewer', until: later })
+        expect(await roleOf('bob')).toBe('viewer')
+        // A lasting change ends it.
+        await store.setMember('acme', { personId: 'ada', role: 'member' })
+        expect(await roleOf('ada')).toBe('member')
+        await store.setTemporaryRole({ ...raised, until: later })
+        await store.endTemporaryRoles('ada')
+        expect(await roleOf('ada')).toBe('member')
+        await close()
+      })
+
+      test('makes a person administrator of the instance until a moment', async () => {
+        const { store, close } = await open()
+        const administers = async () => {
+          const viewer = await store.viewer('ada')
+          return viewer.ok && viewer.value.instanceAdmin
+        }
+        const ada = { personId: 'ada', organizationId: null, administrator: true } as const
+        await store.setTemporaryRole({ ...ada, until: new Date(Date.now() - 60_000) })
+        expect(await administers()).toBe(false)
+        await store.setInstanceAdmin('olga', true)
+        const until = new Date(Date.now() + 60_000)
+        await store.setTemporaryRole({ ...ada, until })
+        expect(await administers()).toBe(true)
+        const none = { personId: 'olga', organizationId: null, administrator: false } as const
+        await store.setTemporaryRole({ ...none, until: new Date(until.getTime() - 30_000) })
+        expect(await store.instanceAdminEnds()).toEqual({
+          ok: true,
+          value: [
+            { personId: 'ada', administrator: true, until },
+            { personId: 'olga', administrator: false, until: new Date(until.getTime() - 30_000) },
+          ],
+        })
+        await close()
+      })
+
+      test('roles that overlap lie one over the other, each until its own end', async () => {
+        let at = new Date('2026-12-19T10:00:00.000Z')
+        const { store, close } = await open(() => at)
+        await store.createOrganization(acme)
+        await store.setMember('acme', { personId: 'olga', role: 'owner' })
+        await store.setMember('acme', { personId: 'ada', role: 'member' })
+        const give = (role: Role | null, until: number) =>
+          store.setTemporaryRole({
+            organizationId: 'acme',
+            personId: 'ada',
+            role,
+            until: minutes(until),
+          })
+        for (const [role, until] of [
+          ['admin', 60],
+          [null, 10],
+          ['viewer', 30],
+        ] as const)
+          expect(await give(role, until)).toEqual({ ok: true, value: undefined })
+        const seen: (Role | null)[] = []
+        for (const now of [0, 10, 30, 60]) {
+          at = minutes(now)
+          const viewer = await store.viewer('ada')
+          const members = await store.members('acme')
+          const role = viewer.ok ? (viewer.value.organizations.get('acme') ?? null) : undefined
+          expect(members.ok && members.value.find((it) => it.personId === 'ada')?.role).toBe(
+            role ?? undefined,
+          )
+          seen.push(role as Role | null)
+        }
+        expect(seen).toEqual(['viewer', 'viewer', 'admin', 'member'])
+        await close()
+      })
+
+      test('keeps an owner and an administrator at every moment to come, even by changes at once', async () => {
+        const { store, close } = await open()
+        await store.createOrganization(acme)
+        for (const personId of ['ada', 'bob']) {
+          await store.setMember('acme', { personId, role: 'owner' })
+          await store.setInstanceAdmin(personId, true)
+        }
+        const until = new Date(Date.now() + 60_000)
+        const lastOwner = {
+          ok: false,
+          failure: { _tag: 'LastOwner', organizationId: 'acme' },
+        } as const
+        const lastAdmin = { ok: false, failure: { _tag: 'LastAdministrator' } } as const
+        const step = (personId: string) =>
+          store.setTemporaryRole({ organizationId: 'acme', personId, role: 'member', until })
+        const leave = (personId: string) =>
+          store.setTemporaryRole({ organizationId: null, personId, administrator: false, until })
+        // Both step aside at once: one of them stays, at least.
+        const owners = await Promise.all([step('ada'), step('bob')])
+        expect(owners.filter((it) => !it.ok).length).toBeGreaterThan(0)
+        for (const it of owners) if (!it.ok) expect(it).toEqual(lastOwner)
+        const members = await store.members('acme')
+        expect(members.ok && members.value.some((it) => it.role === 'owner')).toBe(true)
+        const admins = await Promise.all([leave('ada'), leave('bob')])
+        expect(admins.filter((it) => !it.ok).length).toBeGreaterThan(0)
+        for (const it of admins) if (!it.ok) expect(it).toEqual(lastAdmin)
+        const left = await store.instanceAdmins()
+        expect(left.ok && left.value.length).toBeGreaterThan(0)
+
+        // Once Bob is set aside, Ada neither leaves for good nor counts as free to go.
+        await store.endTemporaryRoles('ada')
+        await store.endTemporaryRoles('bob')
+        expect((await step('bob')).ok && (await leave('bob')).ok).toBe(true)
+        expect(await store.setMember('acme', { personId: 'ada', role: 'admin' })).toEqual(lastOwner)
+        expect(await store.removeMember('acme', 'ada')).toEqual(lastOwner)
+        expect(await store.setInstanceAdmin('ada', false)).toEqual(lastAdmin)
+        expect(await store.neededIn('ada')).toEqual({
+          ok: true,
+          value: { organizations: ['acme'], instance: true },
+        })
+        expect(await store.neededIn('bob')).toEqual({
+          ok: true,
+          value: { organizations: [], instance: false },
+        })
+        // What was refused changed nothing.
+        expect(await store.lastingRole('acme', 'ada')).toEqual({ ok: true, value: 'owner' })
         await close()
       })
 

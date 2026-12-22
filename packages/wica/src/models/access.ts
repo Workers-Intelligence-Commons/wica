@@ -52,6 +52,7 @@ import {
   type Secrets,
   secretResource,
   type UseFailure,
+  withoutEcho,
 } from '../secrets/port.ts'
 import {
   FREE,
@@ -350,13 +351,18 @@ const runCatalog = <A>(effect: Effect.Effect<A, CatalogFailure>) =>
     ),
   )
 
-/** What a catalog failure says to a person. */
+/**
+ * What a catalog failure says to a person, never in the words of the server: its text may repeat
+ * the key it was sent (ADR 0013).
+ */
 function catalogReason(name: string, failure: CatalogFailure | { _tag: string }): string {
-  if ('message' in failure && typeof failure.message === 'string') return failure.message
-  return failure._tag === 'TimeoutError'
-    ? `${name} did not answer in time.`
-    : `${name} could not be reached.`
+  if (failure._tag === 'TimeoutError') return `${name} did not answer in time.`
+  return 'status' in failure && typeof failure.status === 'number'
+    ? `${name} answered with the error ${failure.status}.`
+    : `${name} could not be reached, or did not answer with its models.`
 }
+const keyRefused = (name: string, status: number | undefined) =>
+  `${name} refused this key${status === undefined ? '' : `, with the error ${status}`}.`
 
 /** Where the key of `server` is kept, under its owner. */
 const serverKeyRef = (server: Pick<ModelServer, 'id' | 'ownerKey'>): SecretRef => ({
@@ -370,7 +376,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   const { store, secrets, authorization, now } = options
   const sleep = options.sleep ?? defaultSleep
   const signInMs = options.signInMs ?? 10 * 60_000
-  const send = options.fetch ?? fetch
+  const send = withoutEcho(options.fetch ?? fetch)
   const offeredById = new Map(options.providers.map((p) => [p.provider.id, p]))
   const instance = options.instanceModel
   const defaultName = instance ? `${INSTANCE_PROVIDER}/${instance.id}` : TEST_DEFAULT
@@ -431,7 +437,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   ): typeof fetch | null {
     if (server.machineId === null) return send
     return options.machineFetch
-      ? options.machineFetch(principal, server.machineId, keyed ? [serverKeyRef(server)] : [])
+      ? withoutEcho(
+          options.machineFetch(principal, server.machineId, keyed ? [serverKeyRef(server)] : []),
+        )
       : null
   }
 
@@ -812,10 +820,14 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       // A provider that only rate-limits the call knew the key; a list that only the key could
       // make malformed refuses it, as Google answers 400 for a key it does not know.
       const failure = checked.ok ? null : checked.failure
-      const status = failure?._tag === 'ProviderFailed' ? failure.status : undefined
+      const status = failure !== null && 'status' in failure ? failure.status : undefined
       if (failure !== null && status !== 429) {
         if (failure._tag === 'CredentialRefused' || status === 400)
-          return fail({ _tag: 'KeyRefused', provider: providerId, reason: failure.message })
+          return fail({
+            _tag: 'KeyRefused',
+            provider: providerId,
+            reason: keyRefused(offered.provider.name, status),
+          })
         if (failure._tag === 'WayRefused' || failure._tag === 'NotOffered')
           return fail({ _tag: 'UnknownProvider', provider: providerId })
         return fail({
@@ -944,7 +956,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
                   type: 'failed',
                   // The provider could not be reached, or answered what Wica cannot follow.
                   code: signal.aborted ? 'cancelled' : cut.aborted ? 'expired' : 'refused',
-                  reason: error instanceof Error ? error.message : String(error),
+                  reason: `${offered.provider.name} could not be reached, or answered what Wica cannot follow.`,
                 },
           )
           .then(async (last) => {
@@ -1077,7 +1089,11 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (!listedNow.ok) {
         const failure = listedNow.failure
         return failure._tag === 'CredentialRefused'
-          ? fail({ _tag: 'KeyRefused', provider: server.id, reason: failure.message })
+          ? fail({
+              _tag: 'KeyRefused',
+              provider: server.id,
+              reason: keyRefused(server.name, failure.status),
+            })
           : fail({
               _tag: 'ProviderUnreachable',
               provider: server.id,

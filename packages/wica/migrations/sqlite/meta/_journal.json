@@ -218,6 +218,34 @@
       "when": 1797455710066,
       "tag": "0030_connectors_through_machines",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1797704513729,
+      "tag": "0031_service_calls",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1797706186458,
+      "tag": "0032_permissions_that_end",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797713358070,
+      "tag": "0033_temporary_roles_that_overlap",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1797717885632,
+      "tag": "0034_programs_keep_what_they_did",
+      "breakpoints": true
     }
   ]
 }

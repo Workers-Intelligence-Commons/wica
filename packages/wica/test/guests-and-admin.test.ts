@@ -52,8 +52,8 @@ describe('a guest', () => {
         method: 'POST',
         ...json({ parts: [{ type: 'text', text }] }),
       })
-    expect((await send('One')).status).toBe(204)
-    expect((await send('Two')).status).toBe(204)
+    expect((await send('One')).status).toBe(200)
+    expect((await send('Two')).status).toBe(200)
     const third = await send('Three')
     expect(third.status).toBe(429)
     expect(((await third.json()) as { error: string }).error).toBe('DailyLimitReached')
@@ -84,7 +84,7 @@ describe('a guest', () => {
       method: 'POST',
       ...json({ parts: [{ type: 'text', text: 'Hello' }] }),
     })
-    expect(sent.status).toBe(204)
+    expect(sent.status).toBe(200)
     expect(await guests.count(['earlier'], yesterday, 1)).toEqual({ ok: true, value: true })
     await wica.settle()
   })
@@ -103,9 +103,9 @@ describe('a guest', () => {
       ).status
     }
     const first = await newGuest(browser)
-    expect([await sendAs(first), await sendAs(first)]).toEqual([204, 204])
+    expect([await sendAs(first), await sendAs(first)]).toEqual([200, 200])
     expect(await sendAs(await newGuest(browser))).toBe(429)
-    expect(await sendAs(await newGuest({ 'x-wica-fingerprint': 'browser-2' }))).toBe(204)
+    expect(await sendAs(await newGuest({ 'x-wica-fingerprint': 'browser-2' }))).toBe(200)
     await wica.settle()
   })
 
@@ -180,7 +180,7 @@ describe('administration', () => {
     const shown = (await (await asPerson('/api/admin/organizations/globex')).json()) as {
       members: unknown
     }
-    expect(shown.members).toEqual([{ personId: 'local', name: 'Ada', role: 'owner' }])
+    expect(shown.members).toEqual([{ personId: 'local', name: 'Ada', role: 'owner', until: null }])
     expect((await asPerson('/api/admin/instance/admins')).status).toBe(200)
     // The last administrator cannot be taken away, so the test forgets it as an erasure does.
     expect(await wica.ports.orgs.setInstanceAdmin('local', false)).toMatchObject({ ok: false })

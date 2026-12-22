@@ -1,3 +1,5 @@
+import { echoless } from './echo.ts'
+import { Known } from './known.ts'
 import { ownerId } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { aesKey, decodeText, encodeText, randomKey, open, seal } from './envelope.ts'
@@ -275,7 +277,8 @@ export function createSecrets(options: SecretsOptions): Secrets {
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
           const response = await sendPlain(current.url, withSecret(current, secret))
           const location = response.headers.get('location')
-          if (!REDIRECTS.has(response.status) || location === null) return response
+          if (!REDIRECTS.has(response.status) || location === null)
+            return echoless(response, [secret])
           await response.body?.cancel()
           const next = new URL(location, current.url)
           if (!allowed.has(next.origin))
@@ -317,6 +320,29 @@ export function createSecrets(options: SecretsOptions): Secrets {
     async material(ref, refresh) {
       const used = await use(ref, refresh)
       return used.ok ? ok(used.value.material) : used
+    },
+
+    async known(owners) {
+      const values: string[] = []
+      for (const owner of owners) {
+        const listed = await store.list(owner)
+        if (!listed.ok) return listed
+        for (const stored of listed.value) {
+          const opened = await openMaterial(stored)
+          if (!opened.ok) {
+            if (opened.failure._tag === 'MasterKeyUnavailable') return fail(opened.failure)
+            continue
+          }
+          const material = opened.value
+          if (material.kind === 'key') values.push(material.key)
+          else
+            values.push(
+              material.accessToken,
+              ...(material.refreshToken ? [material.refreshToken] : []),
+            )
+        }
+      }
+      return ok(Known.of(values))
     },
 
     async rewrapDataKeys() {

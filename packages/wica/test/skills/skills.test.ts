@@ -6,12 +6,12 @@ import { expect, test } from 'bun:test'
 import { callTool, reply, type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import type { ModelRequest } from '@workers-intelligence-commons/harness'
 import { upgradeWebSocket } from 'hono/bun'
-import { hashToken } from '../../src/auth/tokens.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { closestSkills, skillProblem } from '../../src/skills/skills.ts'
 import type { Skill } from '../../src/skills/port.ts'
+import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 
 const now = () => new Date()
@@ -39,23 +39,15 @@ async function setUp(script: Script) {
   })
   await ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: now() })
 
-  /** A person with an API key that holds every right; returns how they call the API. */
+  /** A person signed in to the interface; returns how they call the API. */
   async function person(personId: string) {
     const at = now()
     await ports.auth.people.create({ id: personId, name: personId, at })
-    const token = `wica_key_${personId}`
-    await ports.auth.apiKeys.create({
-      id: `key-${personId}`,
-      name: 'tests',
-      rights: ['wica'],
-      createdAt: at,
-      personId,
-      tokenHash: await hashToken(token),
-    })
+    const session = await signedIn(ports.auth, personId)
     return async (method: string, path: string, body?: unknown) => {
       const response = await wica.app.request(path, {
         method,
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: { ...session, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       const text = await response.text()
@@ -218,7 +210,7 @@ test("an agent sees the skills its person may use, and loads one's instructions"
   expect(first?.instructions).toContain('- review: Use review when it fits.')
   expect(first?.instructions).not.toContain('secret-of-bob')
   expect(first?.tools.map((tool) => tool.name)).toEqual(
-    expect.arrayContaining(['load_skill', 'create_skill']),
+    expect.arrayContaining(['load_skill', 'find_wica_tools']),
   )
   expect(said(second)).toContain('Read every line twice.')
   await t.close()
@@ -261,10 +253,13 @@ test('a skill the agent may no longer use does not load, though its conversation
 test('create_skill waits for the person, then saves a private skill', async () => {
   const t = await setUp((_request, n) =>
     n === 0
-      ? callTool('c1', 'create_skill', {
-          name: 'standup',
-          description: 'Write the daily standup.',
-          instructions: 'List yesterday, today and blockers.',
+      ? callTool('c1', 'use_wica_tool', {
+          tool: 'create_skill',
+          input: {
+            name: 'standup',
+            description: 'Write the daily standup.',
+            body: 'List yesterday, today and blockers.',
+          },
         })
       : reply('Saved.'),
   )
@@ -275,7 +270,10 @@ test('create_skill waits for the person, then saves a private skill', async () =
   await t.settle()
   expect((await ada('GET', '/api/skills')).body).toEqual({ skills: [] })
 
-  await t.wica.agents.decide('ada', agent.value.id, 'c1', { answer: 'allow' })
+  await ada('POST', `/api/conversations/${agent.value.id}/decisions`, {
+    callId: 'c1',
+    decision: { answer: 'allow' },
+  })
   await t.settle()
   expect((await ada('GET', '/api/skills')).body?.['skills']).toEqual([
     expect.objectContaining({
@@ -284,6 +282,6 @@ test('create_skill waits for the person, then saves a private skill', async () =
       visibility: { level: 'private' },
     }),
   ])
-  expect(said(t.model.requests.at(-1))).toContain('saved in the private skills')
+  expect(said(t.model.requests.at(-1))).toContain('standup')
   await t.close()
 })

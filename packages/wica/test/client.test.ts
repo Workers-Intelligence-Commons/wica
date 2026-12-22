@@ -299,7 +299,7 @@ describe('the client against a single-person instance', () => {
       failure: { _tag: 'UnknownConversation' },
     })
     const agent = value(await client.createAgent({ name: 'Strict' }))
-    expect(await client.send(agent.id, { parts: [] })).toEqual({
+    expect(await client.send(agent.id, { parts: [] })).toMatchObject({
       ok: false,
       failure: { _tag: 'InvalidRequest' },
     })
@@ -349,7 +349,7 @@ describe('the client against a single-person instance', () => {
   test("sets an agent's Connectors, and reads only the journals a conversation holds", async () => {
     const agent = value(await client.createAgent({ name: 'Connected', connectors: ['k1'] }))
     expect(agent).toMatchObject({ connectors: ['k1'], journal: agent.id })
-    const changed = value(await client.updateAgent(agent.id, { connectors: ['k1', 'k2'] }))
+    const changed = value(await client.setAgentGrants(agent.id, { connectors: ['k1', 'k2'] }))
     expect(changed.connectors).toEqual(['k1', 'k2'])
     expect(value(await client.read(`conversation:${agent.id}`, null)).head).toBe(0)
     expect(await client.read(`conversation:${agent.id}~1`, null)).toEqual({
@@ -417,22 +417,22 @@ describe('the client against a single-person instance', () => {
     value(await client.setMember('acme', 'bob', 'viewer'))
     const me = value(await client.me())
     expect(value(await client.organization('acme')).members).toEqual([
-      { personId: 'bob', name: 'Bob', role: 'viewer' },
-      { personId: 'local', name: me.name, role: 'owner' },
+      { personId: 'bob', name: 'Bob', role: 'viewer', until: null },
+      { personId: 'local', name: me.name, role: 'owner', until: null },
     ])
     expect(value(await client.organizationCandidates('acme')).candidates).toEqual([
       { id: 'cy', name: 'Cy' },
     ])
     expect(
       value(await client.addMember('acme', { email: 'CY@acme.example', role: 'member' })),
-    ).toEqual({ personId: 'cy', name: 'Cy', role: 'member' })
+    ).toEqual({ personId: 'cy', name: 'Cy', role: 'member', until: null })
     expect(
       await client.addMember('acme', { email: 'nobody@acme.example', role: 'member' }),
     ).toEqual({ ok: false, failure: { _tag: 'UnknownPerson' } })
     value(await client.removeMember('acme', 'cy'))
     value(await client.removeMember('acme', 'bob'))
     expect(value(await client.organization('acme')).members).toEqual([
-      { personId: 'local', name: me.name, role: 'owner' },
+      { personId: 'local', name: me.name, role: 'owner', until: null },
     ])
     // The last owner cannot leave; the limits read back what was set, and nothing is spent yet.
     expect(await client.leaveOrganization('acme')).toMatchObject({
@@ -509,7 +509,7 @@ describe('the client against the official instance', () => {
     })
     expect(await person.setContributor({ on: true, version: '1' })).toEqual({
       ok: false,
-      failure: { _tag: 'OutdatedVersion', reason: 'The contributor text changed: read it again.' },
+      failure: { _tag: 'OutdatedVersion', reason: 'The text changed: read it again.' },
     })
     value(await person.setContributor({ on: true, version: '2' }))
     expect(value(await person.contributor())).toMatchObject({ shown: true, on: true })

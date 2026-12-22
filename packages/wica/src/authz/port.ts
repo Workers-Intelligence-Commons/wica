@@ -4,14 +4,15 @@
 // resource shares: its owner and visibility (ADR 0004), the one rule that places it, what each agent
 // of a person gets, and how the rules on tool calls of each level combine.
 
+import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import type { PermissionAnswer, PermissionRequest } from '@workers-intelligence-commons/harness'
 import { type PermissionRule, ruleMatches } from '@workers-intelligence-commons/harness/permissions'
-import type { GrantedKind, Grants, Principal } from '../auth/port.ts'
+import type { GrantedKind, Grants, Principal, TemporaryGrant } from '../auth/port.ts'
 import { type Owner, ownerKey } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
-import type { Action } from './actions.ts'
+import { type Action, ACTIONS } from './actions.ts'
 
-export type { GrantedKind, Grants, Principal }
+export type { GrantedKind, Grants, Principal, TemporaryGrant }
 export * from './actions.ts'
 
 // ---------------------------------------------------------------------------------------------
@@ -63,39 +64,95 @@ export const EVERY_GRANT: Grants = { connector: null, machine: null, skill: null
 const both = (x: readonly string[] | null, y: readonly string[] | null) =>
   x === null ? y : y === null ? x : x.filter((id) => y.includes(id))
 
-/** What both grants give: a sub-agent's are its own within its parent's. */
-export function narrower(a: Grants, b: Grants): Grants {
-  return {
-    connector: both(a.connector, b.connector),
-    machine: both(a.machine, b.machine),
-    skill: both(a.skill, b.skill),
-    model: both(a.model, b.model),
-  }
-}
+const isFor = (kind: GrantedKind, id: string) => (it: TemporaryGrant) =>
+  it.kind === kind && it.id === id
 
-/** Whether `grants` give the resource `id` of `kind`. */
-export const grantsGive = (grants: Grants, kind: GrantedKind, id: string): boolean => {
+/** Whether the lists of `grants` give the resource, whatever is given or taken until a moment. */
+export const lists = (grants: Grants, kind: GrantedKind, id: string): boolean => {
   const ids = grants[kind]
   return ids === null || ids.includes(id)
 }
 
 /**
- * The actions an agent may do at all, within its person's: work in its own conversation, start
- * sub-agents, use what it was given, and save a skill once its person approves. It administers
- * nothing and manages nothing else of its person's.
+ * `temporary` with `one` over what it holds: those of the same resource that end no later never
+ * show again, so they go, and the others apply again once it ends. Each resource's are then in the
+ * order they end, the one that applies first.
  */
-export const AGENT_ACTIONS: readonly Action[] = [
-  'conversation.see',
-  'conversation.talk',
-  'agent.tools',
-  'agent.create',
-  'machine.use',
-  'connector.use',
-  'skill.use',
-  'skill.manage',
-  'secret.use',
-  'model.use',
-]
+export const overlaid = (
+  temporary: readonly TemporaryGrant[],
+  one: TemporaryGrant,
+): readonly TemporaryGrant[] => {
+  const covered = (it: TemporaryGrant) =>
+    isFor(one.kind, one.id)(it) && new Date(it.until) <= new Date(one.until)
+  return [one, ...temporary.filter((it) => !covered(it))]
+}
+
+/**
+ * What both grants give, at every moment: a sub-agent's are its own within its parent's. What one
+ * takes away stays away, and what one gives until a moment is given only while the other gives it
+ * too, so no longer than the first of the two ends.
+ */
+export function narrower(a: Grants, b: Grants): Grants {
+  const all = [...(a.temporary ?? []), ...(b.temporary ?? [])]
+  const temporary = all
+    .filter(({ kind, id }, i) => all.findIndex(isFor(kind, id)) === i)
+    .flatMap(({ kind, id }) => {
+      const ends = [...new Set(all.filter(isFor(kind, id)).map((it) => Date.parse(it.until)))]
+      // From the last end back, one entry for each stretch that differs from what follows it.
+      let after = lists(a, kind, id) && lists(b, kind, id)
+      const stretches: TemporaryGrant[] = []
+      for (const end of ends.toSorted((x, y) => y - x)) {
+        const before = new Date(end - 1)
+        const given = grantsGive(a, kind, id, before) && grantsGive(b, kind, id, before)
+        if (given !== after)
+          stretches.unshift({ kind, id, given, until: new Date(end).toISOString() })
+        after = given
+      }
+      return stretches
+    })
+  return {
+    connector: both(a.connector, b.connector),
+    machine: both(a.machine, b.machine),
+    skill: both(a.skill, b.skill),
+    model: both(a.model, b.model),
+    ...(temporary.length > 0 ? { temporary } : {}),
+  }
+}
+
+/** Whether `grants` give the resource `id` of `kind` at `at`. */
+export const grantsGive = (grants: Grants, kind: GrantedKind, id: string, at: Date): boolean => {
+  const applies = (grants.temporary ?? [])
+    .filter((it) => isFor(kind, id)(it) && new Date(it.until) > at)
+    .toSorted((x, y) => Date.parse(x.until) - Date.parse(y.until))[0]
+  return applies?.given ?? lists(grants, kind, id)
+}
+
+const temporaryIds = (grants: Grants, kind: GrantedKind) =>
+  (grants.temporary ?? []).filter((it) => it.kind === kind).map(({ id }) => id)
+
+/** Whether `grants` give at least one resource of `kind` at `at`. */
+export const givesAny = (grants: Grants, kind: GrantedKind, at: Date): boolean => {
+  const listed = grants[kind]
+  return (
+    listed === null ||
+    [...listed, ...temporaryIds(grants, kind)].some((id) => grantsGive(grants, kind, id, at))
+  )
+}
+
+/**
+ * Whether `grants` give every resource of `kind` at `at`, those to come included: what acts on all
+ * of them at once needs it.
+ */
+export const givesEvery = (grants: Grants, kind: GrantedKind, at: Date): boolean =>
+  grants[kind] === null &&
+  temporaryIds(grants, kind).every((id) => grantsGive(grants, kind, id, at))
+
+/**
+ * The actions an agent may do at all: its person's, every one (ADR 0056), and only with the
+ * resources its person gave it. What no agent does, such as changing a permission, is decided by
+ * the services it calls, which know what each call would do.
+ */
+export const AGENT_ACTIONS: readonly Action[] = ACTIONS
 
 /** A conversation as its agent's principal acts: what makes up its identity and its grants. */
 export type AgentConversation = {
@@ -106,8 +163,8 @@ export type AgentConversation = {
 }
 
 /**
- * The principal of a conversation's agent: it acts on behalf of its person with the rights of an
- * agent, and only with the resources its person gave it. A conversation without agent acts the
+ * The principal of a conversation's agent: it acts on behalf of its person with their rights, and
+ * only with the resources its person gave it. A conversation without agent acts the
  * same way, with every resource its person may use.
  */
 export function asAgent(agent: AgentConversation): Principal & { readonly kind: 'agent' } {
@@ -139,6 +196,22 @@ export const modelAccessId = (owner: Owner, provider: string): string =>
 // ---------------------------------------------------------------------------------------------
 // Rules on tool calls
 
+/**
+ * A rule with its moments (ADR 0056): it ends by itself at `until`, and one set aside applies again
+ * from `since`. One with a `program` answers the calls of that program alone, and one `onlyAgents`
+ * those of agents alone.
+ */
+export type TimedRule = ToolRule
+
+/** Whether the rule applies at `at`. */
+export const applies = ({ until, since }: TimedRule, at: string): boolean => {
+  const moment = new Date(at)
+  return (
+    (until === undefined || moment < new Date(until)) &&
+    (since === undefined || moment >= new Date(since))
+  )
+}
+
 /** How strict an answer is: a lower level may raise it, never lower it. */
 const STRICTNESS = { allow: 0, pending: 1, deny: 2 } as const
 
@@ -150,14 +223,18 @@ const STRICTNESS = { allow: 0, pending: 1, deny: 2 } as const
  * denies or asks. When no level answers, `defaults` do, then `otherwise`.
  */
 export function cascade(
-  levels: readonly (readonly PermissionRule[])[],
-  request: PermissionRequest,
+  levels: readonly (readonly TimedRule[])[],
+  /** `program` is the program that calls, when one does: a rule of another never answers it. */
+  request: PermissionRequest & { readonly program?: string },
   defaults: readonly PermissionRule[],
   otherwise: PermissionAnswer,
 ): PermissionAnswer {
   let strictest: PermissionAnswer | null = null
   for (const rules of levels) {
-    const rule = rules.find((it) => ruleMatches(it, request))
+    const rule = rules.find(
+      (it) =>
+        applies(it, request.at) && callerMatches(it, request.program) && ruleMatches(it, request),
+    )
     if (rule === undefined) continue
     const answer = answerOf(rule)
     if (strictest === null || STRICTNESS[answer.answer] > STRICTNESS[strictest.answer])
@@ -167,6 +244,22 @@ export function cascade(
   const rule = defaults.find((it) => ruleMatches(it, request))
   return rule ? answerOf(rule) : otherwise
 }
+
+/**
+ * The rule the person adds by answering “Always allow” to an agent's call of `tool`: first among
+ * theirs, for agents alone, so that a program they asked to be asked about each time still asks.
+ */
+export const alwaysAllows = (tool: string): TimedRule => ({
+  tool,
+  answer: 'allow',
+  onlyAgents: true,
+})
+
+/** Whether a rule answers the calls of `program`, or of an agent when it is absent. */
+const callerMatches = (rule: TimedRule, program: string | undefined): boolean =>
+  rule.program === undefined
+    ? rule.onlyAgents !== true || program === undefined
+    : rule.program === program
 
 function answerOf(rule: PermissionRule): PermissionAnswer {
   const decidedBy = rule.name ?? 'rules'
@@ -199,3 +292,4 @@ export interface RuleStore {
 }
 
 export * from './http.ts'
+export * from './rights.ts'

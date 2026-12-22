@@ -4,13 +4,13 @@
 
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
+import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import {
   saveTokens,
   signIn,
   tokensFor,
   withTokens,
 } from '@workers-intelligence-commons/wica-oauth-client'
-import { CLIENT_NAME } from '../src/config.ts'
 import { startLocalServer, type TestWica } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
@@ -44,7 +44,7 @@ describe('wica login', () => {
     const shown: string[] = []
     const signedIn = await signIn({
       wica: h.url,
-      clientName: CLIENT_NAME,
+      client: { id: COMMAND_LINE_CLIENT },
       show: (url) => shown.push(url),
       answer: { kind: 'browser', openBrowser: browser(h, true) },
     })
@@ -65,7 +65,7 @@ describe('wica login', () => {
     const h = await startWica()
     const signedIn = await signIn({
       wica: h.url,
-      clientName: CLIENT_NAME,
+      client: { id: COMMAND_LINE_CLIENT },
       show: () => {},
       answer: { kind: 'browser', openBrowser: browser(h, false) },
     })
@@ -79,7 +79,7 @@ describe('wica login', () => {
     const h = await startWica()
     const signedIn = await signIn({
       wica: h.url,
-      clientName: CLIENT_NAME,
+      client: { id: COMMAND_LINE_CLIENT },
       show: () => {},
       answer: { kind: 'browser', openBrowser: browser(h, true) },
     })
@@ -102,7 +102,7 @@ describe('wica login', () => {
     const h = await startWica()
     const signedIn = await signIn({
       wica: h.url,
-      clientName: CLIENT_NAME,
+      client: { id: COMMAND_LINE_CLIENT },
       show: () => {},
       answer: { kind: 'browser', openBrowser: browser(h, true) },
     })

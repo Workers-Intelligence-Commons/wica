@@ -10,6 +10,7 @@ import {
 import {
   useOrganization,
   useResource,
+  useSignInMethods,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Button, TextInput } from '@workers-intelligence-commons/components'
@@ -30,7 +31,7 @@ import {
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, Loaded, Panel, type Scope, useChanges, useConfirm } from './frame.tsx'
-import { manages, ROLE_TITLES } from './tree.ts'
+import { manages, momentText, ROLE_TITLES } from './tree.ts'
 import { basePath } from '../navigation.ts'
 
 const ROLE_OPTIONS = ROLE_NAMES.map((role) => ({ value: role, label: ROLE_TITLES[role] }))
@@ -74,6 +75,13 @@ export function Members(props: {
     scope.name,
     memberFailure,
   )
+  // Lowering one's own role cannot be taken back alone, so it asks first.
+  const lower = useConfirm(
+    (role: RoleName) => client.setMember(scope.id, props.account.id, role),
+    async () => location.reload(),
+    scope.name,
+    memberFailure,
+  )
   const leave = useConfirm(
     () => client.leaveOrganization(scope.id),
     async () => location.assign(`${basePath()}/settings/profile`),
@@ -100,7 +108,7 @@ export function Members(props: {
         label={`Loading the members of ${scope.name}`}
         organization={scope.name}
       >
-        {({ members }) => (
+        {({ members, setAside }) => (
           <Rows>
             {members.map((member) => (
               <RowItem key={member.personId}>
@@ -108,6 +116,11 @@ export function Members(props: {
                   {member.name}
                   {member.personId === props.account.id ? ' (you)' : ''}
                 </WebText>
+                {member.until === null ? null : (
+                  <Aside>
+                    {ROLE_TITLES[member.role]} until {momentText(member.until)}
+                  </Aside>
+                )}
                 <Spacer />
                 {canManage && (owns || member.role !== 'owner') ? (
                   <>
@@ -117,18 +130,33 @@ export function Members(props: {
                       options={roles}
                       value={member.role}
                       disabled={changes.busy}
-                      onChange={(role) =>
+                      busyWith={
+                        roles.find((r) => changes.on(`${member.personId}:${r.value}`))?.value
+                      }
+                      onChange={(role) => {
+                        if (role === member.role) return
+                        if (member.personId === props.account.id) return lower.ask(role)
                         void changes.run(
                           () => client.setMember(scope.id, member.personId, role),
                           memberFailure,
+                          `${member.personId}:${role}`,
                         )
-                      }
+                      }}
                     />
-                    <Button variant="quiet" onClick={() => remove.ask(member)} label="Remove" />
+                    {/* The person leaves with the button under the list, which says what they lose. */}
+                    {member.personId === props.account.id ? null : (
+                      <Button variant="quiet" onClick={() => remove.ask(member)} label="Remove" />
+                    )}
                   </>
                 ) : (
                   <Aside>{ROLE_TITLES[member.role]}</Aside>
                 )}
+              </RowItem>
+            ))}
+            {setAside.map((person) => (
+              <RowItem key={person.personId}>
+                <WebText style={text.cue}>{person.name}</WebText>
+                <Aside>Not a member until {momentText(person.until)}</Aside>
               </RowItem>
             ))}
           </Rows>
@@ -138,7 +166,7 @@ export function Members(props: {
       {canManage ? <AddMember scope={scope} roles={roles} reload={organization.reload} /> : null}
       {props.ownRole === null ? null : (
         <Row>
-          <Button variant="quiet" onClick={() => leave.ask(null)} label={`Leave ${scope.name}`} />
+          <Button variant="quiet" onClick={() => leave.ask(null)} label="Leave this organization" />
         </Row>
       )}
       <Confirm
@@ -147,8 +175,14 @@ export function Members(props: {
         question={`Remove ${remove.asked?.name ?? ''} from ${scope.name}? They lose access to what ${scope.name} shares.`}
       />
       <Confirm
+        {...lower.props}
+        title="Change your own role"
+        action="Change my role"
+        question={`Become ${lower.asked === null ? '' : ROLE_TITLES[lower.asked]} of ${scope.name}? You may not be able to change it back yourself.`}
+      />
+      <Confirm
         {...leave.props}
-        title={`Leave ${scope.name}`}
+        title="Leave this organization"
         action="Leave"
         question={`Leave ${scope.name}? You lose access to what it shares, until an admin adds you again.`}
       />
@@ -169,7 +203,7 @@ function AddMember(props: {
   // Wica finds a person by an address they confirmed, by email or through a provider that vouches
   // for it. Accounts with a password on a Wica that sends no email confirm none, so the list of
   // people shows at once there.
-  const methods = useResource((c) => c.signInMethods())
+  const methods = useSignInMethods()
   const unconfirmed =
     methods.state === 'ready' &&
     methods.value.methods.some((m) => m.flow === 'accounts' && !m.emailLinks)
@@ -224,6 +258,7 @@ function AddMember(props: {
       <Row>
         <Button
           variant="primary"
+          busy={changes.on('')}
           disabled={changes.busy || !email.trim()}
           onClick={() => void add()}
           label="Add"
@@ -242,17 +277,23 @@ function AddMember(props: {
                   <Spacer />
                   <Button
                     variant="quiet"
+                    busy={changes.on(candidate.id)}
                     disabled={changes.busy}
                     onClick={() =>
                       void changes
-                        .run(() => client.setMember(scope.id, candidate.id, role), failure)
+                        .run(
+                          () => client.setMember(scope.id, candidate.id, role),
+                          failure,
+                          candidate.id,
+                        )
                         .then((done) => {
                           if (done === null) return
                           setPicking(false)
                           setEmail('')
                         })
                     }
-                    label={`Add ${candidate.name}`}
+                    aria-label={`Add ${candidate.name}`}
+                    label="Add"
                   />
                 </RowItem>
               ))}

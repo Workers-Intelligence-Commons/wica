@@ -70,7 +70,7 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
     personId: string,
     credential: Credential,
     rights: readonly string[],
-    signedInAt?: Date,
+    known: { readonly signedInAt?: Date; readonly program?: string } = {},
   ): Promise<Result<Principal | null, StorageFailure>> {
     const found = await stores.people.get(personId)
     if (!found.ok) return found
@@ -80,7 +80,7 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
       personId,
       credential,
       rights,
-      ...(signedInAt ? { signedInAt } : {}),
+      ...known,
     })
   }
 
@@ -91,14 +91,22 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
       if (token !== undefined) {
         const hash = await hashToken(token)
         if (token.startsWith(`${PREFIX.apiKey}_`)) {
-          const key = await stores.apiKeys.find(hash)
+          const key = await stores.apiKeys.find(hash, at)
           if (!key.ok) return key
-          return key.value ? person(key.value.personId, 'api-key', key.value.rights) : ok(null)
+          return key.value
+            ? person(key.value.personId, 'api-key', key.value.rights, {
+                program: `key:${key.value.id}`,
+              })
+            : ok(null)
         }
         if (token.startsWith(`${PREFIX.accessToken}_`)) {
           const grant = await stores.oauth.access(hash, at)
           if (!grant.ok) return grant
-          return grant.value ? person(grant.value.personId, 'oauth', grant.value.rights) : ok(null)
+          return grant.value
+            ? person(grant.value.personId, 'oauth', grant.value.rights, {
+                program: `client:${grant.value.clientId}`,
+              })
+            : ok(null)
         }
         return ok(null)
       }
@@ -106,7 +114,9 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
       if (!session.ok) return session
       if (session.value !== null) {
         const { personId, signedInAt } = session.value
-        const found = await person(personId, local ? 'local' : 'session', [ALL_RIGHTS], signedInAt)
+        const found = await person(personId, local ? 'local' : 'session', [ALL_RIGHTS], {
+          signedInAt,
+        })
         if (!found.ok || found.value !== null) return found
       }
       // A guest is a person created without an account (ADR 0040), signed in by its guest key.

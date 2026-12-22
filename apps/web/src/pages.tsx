@@ -23,6 +23,8 @@ export type Frame = {
   readonly onSignOut: (() => void) | null
   readonly organizationId: string | null
   readonly organizationName: string
+  /** Whether the person may start something for this organization: a viewer only reads. */
+  readonly mayStart: boolean
 }
 
 export const FrameContext = createContext<Frame>({
@@ -30,6 +32,7 @@ export const FrameContext = createContext<Frame>({
   onSignOut: null,
   organizationId: null,
   organizationName: '',
+  mayStart: true,
 })
 
 /** The hall, which `/` shows, and `/sign-in` once the person signed in. */
@@ -42,6 +45,7 @@ export function HallPage() {
       route={route}
       organizationId={frame.organizationId}
       organizationName={frame.organizationName}
+      mayStart={frame.mayStart}
     />
   )
 }
@@ -59,7 +63,10 @@ export function ConversationPage() {
   const frame = useContext(FrameContext)
   if (route.page !== 'conversation') return <NotFoundPage />
   return route.conversationId === null ? (
-    <NewConversation key="new" organizationId={frame.organizationId} />
+    <NewConversation
+      key={`new:${frame.mayStart}`}
+      organizationId={frame.mayStart ? frame.organizationId : null}
+    />
   ) : (
     <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
   )
@@ -69,7 +76,14 @@ export function SettingsPage() {
   const route = useRoute()
   const frame = useContext(FrameContext)
   if (route.page !== 'settings') return <NotFoundPage />
-  return <Settings place={route.place} menu={route.menu === true} onSignOut={frame.onSignOut} />
+  return (
+    <Settings
+      place={route.place}
+      agentId={route.agentId ?? null}
+      menu={route.menu === true}
+      onSignOut={frame.onSignOut}
+    />
+  )
 }
 
 export function TrashPage() {

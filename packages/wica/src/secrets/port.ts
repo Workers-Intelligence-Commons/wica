@@ -1,6 +1,13 @@
+export { withoutEcho } from './echo.ts'
+
 import { placed, type Resource } from '../authz/port.ts'
 import { type Owner, ownVisibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
+
+export { HIDDEN, Known } from './known.ts'
+export { declaredHidden } from './declared.ts'
+
+import type { Known } from './known.ts'
 
 /** Who a secret belongs to ([ADR 0004](../../../../docs/adr/0004-ownership-and-visibility.md)). */
 export type { Owner }
@@ -166,7 +173,8 @@ export interface Secrets {
   /** The secrets of `owner`, without their values, ordered by name. */
   list(owner: Owner): Promise<Result<readonly SecretInfo[], StorageUnavailable>>
   /**
-   * A `fetch` that adds the secret to each request to one of `origins`. On a 401 from an OAuth
+   * A `fetch` that adds the secret to each request to one of `origins`, and takes it out of the
+   * answers that repeat it. On a 401 from an OAuth
    * secret it refreshes the token once and replays the request. It throws `SecretUseError`.
    */
   fetch(options: AuthenticatedFetchOptions): typeof fetch
@@ -181,6 +189,13 @@ export interface Secrets {
    * turn at a time. What it returns goes to the call only, never to a client or a model.
    */
   material(ref: SecretRef, refresh?: Refresher): Promise<Result<SecretMaterial, UseFailure>>
+  /**
+   * The values of the secrets of `owners`, to hide wherever a call shows them (ADR 0060): a key,
+   * an access token and a refresh token; what a provider needs besides, such as an account's
+   * identifier, is no secret. The values stay inside what it returns, which only hides them. A
+   * secret no master key opens is left out: Wica cannot read it either.
+   */
+  known(owners: readonly Owner[]): Promise<Result<Known, StorageUnavailable | MasterKeyUnavailable>>
   /**
    * Encrypts again with the current master key every data key that an older master key
    * encrypted, and leaves the secrets themselves as they are. A data key no master key opens is

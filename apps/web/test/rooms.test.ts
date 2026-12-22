@@ -1,19 +1,13 @@
 // What the rooms show, from the pure parts of the interface: the presence of a Wicamarade, its
-// unread replies, the live line and the icons of a finished reply, what the dock lists, the cost
+// unread replies, the live line, what the dock lists, the cost
 // of the month, the layout of a width and the time a toast stays.
 
 import { describe, expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/wica-client'
-import {
-  inputLines,
-  toolAsk,
-  toolDoing,
-  toolKind,
-  toolLabel,
-} from '../src/conversation/tool-label.ts'
-import { groupTip, runningReasoning, shownEntries } from '../src/conversation/turns.ts'
-import { conversationView, type Entry } from '../src/conversation/view.ts'
-import { conversationMarkdown, markdownFileName, stepsOf } from '../src/rooms/backroom.ts'
+import { plainSent } from '../src/conversation/plain.ts'
+import { toolAsk, toolDoing, toolLabel } from '../src/conversation/tool-label.ts'
+import { conversationView } from '../src/conversation/view.ts'
+import { markdownFileName } from '../src/rooms/backroom.ts'
 import { costNote, costSentence, share } from '../src/rooms/cost.ts'
 import { presenceOf } from '../src/rooms/presence.ts'
 import { unreadOf } from '../src/rooms/unread.ts'
@@ -29,8 +23,6 @@ const item = (body: Record<string, unknown>, when = at): Item =>
 const message = (text: string) => item({ kind: 'message', parts: [{ type: 'text', text }] })
 const call = (callId: string, tool: string) =>
   item({ kind: 'tool_call', callId, tool, input: { q: 'tax' }, mode: 'awaited' })
-const result = (callId: string, isError = false) =>
-  item({ kind: 'tool_result', callId, output: [{ type: 'text', text: 'found' }], isError })
 const text = (words: string) => item({ kind: 'text', text: words })
 const none = new Map<string, string>()
 
@@ -68,107 +60,14 @@ describe('the live line', () => {
   })
 
   test('shows what a call would send as named lines, never as JSON', () => {
-    expect(inputLines({ text: 'Buy tomatoes', due_date: '2026-12-10', urgent: true })).toEqual([
-      { name: 'Text', value: 'Buy tomatoes' },
-      { name: 'Due date', value: '2026-12-10' },
-      { name: 'Urgent', value: 'yes' },
-    ])
-    expect(inputLines(undefined)).toEqual([])
-  })
-})
-
-describe('a finished reply', () => {
-  const items = [
-    message('Find my notice'),
-    item({ kind: 'reasoning', text: 'It is likely in my notes.' }),
-    call('c1', 'read_memory'),
-    result('c1'),
-    call('c2', 'notion_work__search'),
-    result('c2'),
-    call('c3', 'notion_work__fetch'),
-    result('c3', true),
-    text('You owe nothing more.'),
-  ]
-
-  test('shows no call and no reasoning inline, but one icon per kind under the reply', () => {
-    const view = conversationView(items, none)
-    const shown = shownEntries(view.entries, view.working)
-    expect(shown.map((s) => (s.kind === 'entry' ? s.entry.type : 'footer'))).toEqual([
-      'person',
-      'assistant',
-    ])
-    const footer = shown[1]?.kind === 'entry' ? shown[1].footer : null
-    expect(footer?.reasoning).toEqual(['It is likely in my notes.'])
-    expect(footer?.tools.map((t) => [t.icon, t.labels.length, t.failed])).toEqual([
-      ['notebook', 1, 0],
-      ['plug', 2, 1],
-    ])
-    expect(groupTip(footer!.tools[1]!)).toBe(
-      'Notion work › search. Notion work › fetch. One failed',
-    )
-  })
-
-  test('keeps its calls for the live line while the work goes on', () => {
-    const working = conversationView(items.slice(0, 5), none)
-    expect(working.working).toBe(true)
-    const shown = shownEntries(working.entries, working.working)
-    expect(shown.every((s) => s.kind === 'entry' && s.footer === null)).toBe(true)
-    expect(shown.map((s) => (s.kind === 'entry' ? s.entry.type : 'footer'))).toEqual(['person'])
-  })
-
-  test('keeps the reasoning of the work going on behind the live line, and only that', () => {
-    const earlier = [
-      message('Hello'),
-      item({ kind: 'reasoning', text: 'A greeting.' }),
-      text('Hello!'),
-    ]
-    const working = conversationView([...earlier, ...items.slice(0, 5)], none)
-    expect(runningReasoning(working.entries, working.working)).toEqual([
-      'It is likely in my notes.',
-    ])
-    const done = conversationView(items, none)
-    expect(runningReasoning(done.entries, done.working)).toEqual([])
-  })
-
-  test('steps back once the person writes again', () => {
-    const view = conversationView([...items, message('Thanks')], none)
-    const shown = shownEntries(view.entries, view.working)
-    expect(shown.map((s) => s.past)).toEqual([true, true, false])
-  })
-
-  test('signs a reply once, however many parts the tools cut it into', () => {
-    const view = conversationView(
-      [message('Look it up'), text('Let me look.'), call('c1', 'read_memory'), text('Found it.')],
-      none,
-    )
-    const shown = shownEntries(view.entries, view.working).flatMap((s) =>
-      s.kind === 'entry' ? [[s.entry.type, s.continued, s.midway]] : [],
-    )
-    expect(shown).toEqual([
-      ['person', false, false],
-      ['assistant', false, true],
-      ['assistant', true, false],
-    ])
-  })
-
-  test('without a reply, gathers its icons on a line of their own', () => {
-    const view = conversationView(
+    expect(plainSent({ text: 'Buy tomatoes', due_date: '2026-12-10', urgent: true }).lines).toEqual(
       [
-        message('Note it'),
-        call('c1', 'write_memory'),
-        result('c1'),
-        item({ kind: 'model_failed', error: 'Down' }),
+        { name: 'Text', value: 'Buy tomatoes', level: 0 },
+        { name: 'Due date', value: '10 December 2026', level: 0 },
+        { name: 'Urgent', value: 'yes', level: 0 },
       ],
-      none,
     )
-    const shown = shownEntries(view.entries, view.working)
-    expect(shown.map((s) => s.kind)).toEqual(['entry', 'entry', 'footer'])
-  })
-
-  test('counts the calls of one kind of Wica tool together', () => {
-    expect(toolKind('read_memory')).toEqual(toolKind('write_memory'))
-    expect(toolKind('notion_a__x')).not.toEqual(toolKind('gmail_a__x'))
-    expect(toolKind('something_else').icon).toBe('wrench')
+    expect(plainSent(undefined).lines).toEqual([])
   })
 })
 
@@ -215,55 +114,7 @@ describe('the presence of a Wicamarade', () => {
 })
 
 describe('the dock', () => {
-  const entries: Entry[] = [
-    { type: 'person', key: 'p', text: 'Find it', files: [] },
-    {
-      type: 'tool',
-      key: 't',
-      at: '2026-12-05T10:02:00.000Z',
-      tool: 'read_memory',
-      input: {},
-      state: 'error',
-      output: null,
-    },
-    { type: 'assistant', key: 'a', text: 'Found.', streaming: false },
-    { type: 'assistant', key: 'live', text: 'Wri', streaming: true },
-  ]
-
-  test('lists every call and every toast of the room by time', () => {
-    const steps = stepsOf(entries, [
-      { at: '2026-12-05T10:01:00.000Z', text: 'Notion is slow', warn: true },
-    ])
-    expect(steps.map((s) => [s.text, s.failed])).toEqual([
-      ['Notion is slow', true],
-      ['Read its memory', true],
-    ])
-  })
-
-  test('writes the conversation as Markdown, without what is still being written', () => {
-    expect(
-      conversationMarkdown({
-        title: 'Papers',
-        replier: 'Papers',
-        instructions: 'Be brief.',
-        entries,
-      }),
-    ).toBe('# Papers\n\n## Instructions\n\nBe brief.\n\n## You\n\nFind it\n\n## Papers\n\nFound.\n')
-    expect(
-      conversationMarkdown({
-        title: 'Papers',
-        replier: 'Papers',
-        instructions: null,
-        entries: [
-          { type: 'assistant', key: 'a', text: 'I will look.', streaming: false },
-          { type: 'answered', key: 'q', question: 'Which day?', text: 'Monday' },
-          { type: 'assistant', key: 'b', text: 'Booked.', streaming: false },
-          { type: 'assistant', key: 'c', text: 'Anything else?', streaming: false },
-        ],
-      }),
-    ).toBe(
-      '# Papers\n\n## Papers\n\nI will look.\n\n## You\n\n> Which day?\n\nMonday\n\n## Papers\n\nBooked.\n\nAnything else?\n',
-    )
+  test('names the file of a conversation from its title', () => {
     expect(markdownFileName('Tax notice 2025!')).toBe('tax-notice-2025.md')
     expect(markdownFileName('…')).toBe('conversation.md')
   })

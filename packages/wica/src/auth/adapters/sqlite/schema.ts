@@ -11,6 +11,8 @@ export const people = sqliteTable('people', {
   deactivatedAt: at('deactivated_at'),
   /** When the person finished or skipped the setup of their first visit. */
   setupEndedAt: at('setup_ended_at'),
+  /** The theme the person chose, `system` for their system's; `null` while they never chose. */
+  theme: text('theme'),
 })
 
 /** The ways each person signs in: one row per identity at a provider. */
@@ -60,8 +62,29 @@ export const apiKeys = sqliteTable(
     rights: text('rights').notNull(),
     createdAt: at('created_at').notNull(),
     revokedAt: at('revoked_at'),
+    /** When the key stops working by itself; `null` when it lasts. */
+    expiresAt: at('expires_at'),
   },
   (t) => [index('api_keys_person').on(t.personId)],
+)
+
+/**
+ * The programs connected before their calls followed the rules on tool calls (ADR 0056), until the
+ * person's rules hold one for each. The upgrade writes them; nothing else adds one.
+ */
+export const earlierPrograms = sqliteTable(
+  'earlier_programs',
+  {
+    personId: text('person_id')
+      .notNull()
+      .references(() => people.id, { onDelete: 'cascade' }),
+    /** The program as the rules name it, such as `key:<id>`. */
+    program: text('program').notNull(),
+    name: text('name').notNull(),
+    /** Every right of its credentials, space-separated. */
+    rights: text('rights').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.personId, t.program] })],
 )
 
 /** Guest keys: only the hash of their secret is stored. */

@@ -1,0 +1,44 @@
+// What each Wicamarade may use besides its tools (ADR 0040): its machines, skills and models, and
+// its own rules on tool calls, under its name. A room keeps only the gift of a tool.
+
+import { useAgents } from '@workers-intelligence-commons/wica-react'
+import { Skeleton } from '@workers-intelligence-commons/components'
+import { View } from 'react-native'
+import { AgentResources } from '../rooms/Grants.tsx'
+import { LiveCrab } from '../rooms/Avatar.tsx'
+import { Empty, Stack } from '../ui/kit.tsx'
+import { Description, Fold } from './frame.tsx'
+
+/** `opened` is the Wicamarade the person came from, which stands first with its settings open. */
+export function Wicamarades(props: { readonly opened: string | null }) {
+  const { agents: all, isLoading } = useAgents()
+  const agents = all.toSorted(
+    (a, b) => Number(b.id === props.opened) - Number(a.id === props.opened),
+  )
+  return (
+    <Stack>
+      <Description>
+        Each Wicamarade uses everything you may use, until you choose for it here. You give it a
+        tool in its own room.
+      </Description>
+      {isLoading ? (
+        <Skeleton lines={3} label="Loading your Wicamarades" />
+      ) : agents.length === 0 ? (
+        <Empty>No Wicamarade yet. You make one from Home.</Empty>
+      ) : (
+        agents.map((agent) => (
+          <Fold
+            key={agent.id}
+            title={agent.name}
+            open={agents.length === 1 || agent.id === props.opened}
+          >
+            <View aria-hidden>
+              <LiveCrab id={agent.id} size={48} />
+            </View>
+            <AgentResources receiver={{ id: agent.id, name: agent.name }} />
+          </Fold>
+        ))
+      )}
+    </Stack>
+  )
+}

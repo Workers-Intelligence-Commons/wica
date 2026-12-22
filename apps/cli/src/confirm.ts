@@ -62,6 +62,15 @@ function answer(terminal: Terminal, question: string): Promise<string | null> {
 const additions = (added: readonly SettingsAddition[]) =>
   added.map((a) => `${JSON.stringify(a.value)} to "${a.list.join('.')}"`).join(' and ')
 
+/**
+ * `summary` with the characters that move or hide text on a terminal written out, so that the
+ * person reads the whole of what an agent asks for.
+ */
+const shown = (summary: string) =>
+  summary.replace(/[\p{Cc}\p{Bidi_Control}]/gu, (it) =>
+    it === '\n' || it === '\t' ? it : `\\u${it.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  )
+
 const ANSWERS: Readonly<Record<string, Answer>> = {
   y: 'once',
   yes: 'once',
@@ -101,23 +110,34 @@ export function terminalQuestions(open: () => Terminal | null = controllingTermi
     // Only "y" or "yes" is a yes.
     confirm: (request) =>
       question(
-        `An agent asks this machine to ${request.summary}.\nAllow it? [y/N] `,
+        `An agent asks this machine to ${shown(request.summary)}.\nAllow it? [y/N] `,
         (line) => line !== null && /^\s*y(es)?\s*$/i.test(line),
         false,
       ),
-    // Anything but the four answers refuses this time.
+    // Anything but the answers it offers refuses this time.
     ask: (request) =>
       question<Answer | null>(
         [
-          `An agent asks this machine to ${request.summary}.`,
-          'Your settings neither allow nor deny it.',
+          `An agent asks this machine to ${shown(request.summary)}.`,
+          request.eachTime ?? 'Your settings neither allow nor deny it.',
           '  y  accept this time',
-          `  a  always accept: adds ${additions(request.always)} in settings.json`,
+          ...(request.eachTime === undefined
+            ? [`  a  always accept: adds ${additions(request.always)} in settings.json`]
+            : []),
           '  n  refuse this time',
-          `  d  always refuse: adds ${additions(request.never)} in settings.json`,
-          'Your answer? [y/a/N/d] ',
+          ...(request.never.length > 0
+            ? [`  d  always refuse: adds ${additions(request.never)} in settings.json`]
+            : []),
+          `Your answer? [${request.eachTime === undefined ? 'y/a' : 'y'}/N${request.never.length > 0 ? '/d' : ''}] `,
         ].join('\n'),
-        (line) => (line === null ? 'not-now' : (ANSWERS[line.trim().toLowerCase()] ?? 'not-now')),
+        (line) => {
+          const said = ANSWERS[line?.trim().toLowerCase() ?? ''] ?? 'not-now'
+          const offered =
+            said === 'always'
+              ? request.eachTime === undefined
+              : said !== 'never' || request.never.length > 0
+          return offered ? said : 'not-now'
+        },
         null,
       ),
   }

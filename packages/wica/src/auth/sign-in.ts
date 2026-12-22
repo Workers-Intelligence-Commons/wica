@@ -195,6 +195,9 @@ async function joinClaimed(
     })
     if (!created.ok && created.failure._tag !== 'OrganizationExists')
       return fail({ _tag: 'StorageUnavailable', cause: created.failure })
+    // The same role claimed again changes nothing, so it ends no temporary one (ADR 0056).
+    const lasting = await orgs.lastingRole(id, personId)
+    if (lasting.ok && lasting.value === role) continue
     const set = await orgs.setMember(id, { personId, role })
     if (!set.ok && set.failure._tag !== 'LastOwner')
       return fail({ _tag: 'StorageUnavailable', cause: set.failure })

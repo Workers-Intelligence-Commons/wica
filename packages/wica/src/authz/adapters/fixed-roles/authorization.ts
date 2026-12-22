@@ -1,8 +1,8 @@
 // Authorization with the fixed roles of ADR 0020: owner, admin, member and viewer, each a set of
 // actions, given to a person within an organization. A resource's owner and visibility (ADR 0004)
 // say whose roles count on it, and the one placement rule of ADR 0040 says who may share at each
-// level. An agent acts with an agent's actions and the resources its person gave it, and a guest
-// with a guest's. Custom roles or a relationship-based engine would be another adapter of the same
+// level. An agent acts with its person's rights and the resources its person gave it (ADR 0056), and a
+// guest with a guest's. Custom roles or a relationship-based engine would be another adapter of the same
 // port.
 
 import { AGENTS_RIGHT } from '@workers-intelligence-commons/wica-client/api'
@@ -15,6 +15,7 @@ import {
   type Authorization,
   type AuthorizationFailure,
   type GrantedKind,
+  givesAny,
   grantsGive,
   isGuest,
   type Principal,
@@ -181,17 +182,19 @@ function guestMay(personId: string, action: Action, resource: Resource): boolean
   }
 }
 
-/** The kind of grant an action on a resource of an agent needs, if any. */
+/**
+ * The kind of grant an agent needs to use or manage a resource, if any. Where a resource is placed
+ * is asked of it as it would be, before it exists too, so the one who places it was asked whether
+ * it manages it first.
+ */
 const grantOf = (action: Action, resource: Resource): GrantedKind | null => {
+  if (action === 'resource.place') return null
   switch (resource.kind) {
     case 'connector':
-      return action === 'connector.use' ? 'connector' : null
     case 'machine':
-      return action === 'machine.use' ? 'machine' : null
     case 'skill':
-      return action === 'skill.use' ? 'skill' : null
     case 'model':
-      return action === 'model.use' ? 'model' : null
+      return resource.kind
     default:
       return null
   }
@@ -207,6 +210,8 @@ export type FixedRolesOptions = {
   readonly deactivated: (
     personId: string,
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
+  /** The clock that ends what an agent was given until a moment; the system's when absent. */
+  readonly now?: () => Date
   /** Messages a guest may send a day; `GUEST_DAILY_MESSAGES` when absent. */
   readonly guestDailyMessages?: number
 }
@@ -215,6 +220,7 @@ const unavailable = (cause: unknown) =>
   fail<AuthorizationFailure>({ _tag: 'RightsUnavailable', cause })
 
 export function fixedRolesAuthorization(options: FixedRolesOptions): Authorization {
+  const now = options.now ?? (() => new Date())
   async function personMay(
     personId: string,
     action: Action,
@@ -248,10 +254,19 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
       if (!rightsAllow(principal.rights, action)) return ok(false)
       // An agent uses only the resources its person gave it.
       if (principal.kind === 'agent') {
-        // Sharing is the person's choice, never an agent's.
-        if (action === 'resource.place') return ok(false)
         const kind = grantOf(action, resource)
-        if (kind !== null && !grantsGive(principal.grants, kind, (resource as { id: string }).id))
+        if (
+          kind !== null &&
+          !grantsGive(principal.grants, kind, (resource as { id: string }).id, now())
+        )
+          return ok(false)
+        // What is asked on the person is about their machines as a whole.
+        const onMachines = action === 'machine.use' || action === 'machine.manage'
+        if (
+          onMachines &&
+          resource.kind === 'person' &&
+          !givesAny(principal.grants, 'machine', now())
+        )
           return ok(false)
       }
       const { personId } = principal

@@ -13,6 +13,7 @@ import { type OrgStore, ownerKey } from '../orgs/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SecretStore } from '../secrets/port.ts'
+import type { CallStore } from '../services/port.ts'
 import type { SkillStore } from '../skills/port.ts'
 
 /** Minutes after a sign-in during which a person may delete their account (ADR 0027). */
@@ -43,9 +44,9 @@ export type ErasureDeps = {
   readonly orgs: Pick<
     OrgStore,
     | 'viewer'
-    | 'members'
     | 'removeMember'
-    | 'instanceAdmins'
+    | 'endTemporaryRoles'
+    | 'neededIn'
     | 'setInstanceAdmin'
     | 'forgetInstanceAdmin'
     | 'groupsOf'
@@ -73,6 +74,8 @@ export type ErasureDeps = {
   readonly models: Pick<ModelAccessStore, 'forget'>
   readonly quotas: Pick<Quotas, 'forget'>
   readonly consents: Pick<ConsentStore, 'forget'>
+  /** The calls of the person's agents and programs, with the person's answers (ADR 0056). */
+  readonly calls: Pick<CallStore, 'forgetPerson'>
 }
 
 export type Erasure = {
@@ -128,34 +131,22 @@ const each =
   }
 
 export function createErasure(deps: ErasureDeps): Erasure {
-  /** The first organization the person owns alone, or `null`. */
-  async function ownedAlone(personId: string): Promise<Result<string | null, ErasureFailure>> {
-    const viewer = step('organizations', await deps.orgs.viewer(personId))
-    if (!viewer.ok) return viewer
-    for (const [organizationId, role] of viewer.value.organizations) {
-      if (role !== 'owner') continue
-      const members = step('organizations', await deps.orgs.members(organizationId))
-      if (!members.ok) return members
-      const others = members.value.filter((m) => m.role === 'owner' && m.personId !== personId)
-      if (others.length === 0) return ok(organizationId)
-    }
-    return ok(null)
-  }
-
   return {
     async eraseAccount(personId) {
-      const alone = await ownedAlone(personId)
-      if (!alone.ok) return alone
-      if (alone.value !== null) return fail({ _tag: 'LastOwner', organizationId: alone.value })
-      const admins = step('organizations', await deps.orgs.instanceAdmins())
-      if (!admins.ok) return admins
+      const needed = step('organizations', await deps.orgs.neededIn(personId))
+      if (!needed.ok) return needed
+      const [organizationId] = needed.value.organizations
+      if (organizationId !== undefined) return fail({ _tag: 'LastOwner', organizationId })
       const everyone = step('person', await deps.people.list())
       if (!everyone.ok) return everyone
       // The last administrator leaves only with the last account, such as the one person of a
       // local Wica: an empty Wica prints a new setup token when it starts (ADR 0040).
       const others = everyone.value.some((p) => p.id !== personId && !isGuest(p.id))
-      const lastAdministrator = admins.value.length === 1 && admins.value[0] === personId
+      const lastAdministrator = needed.value.instance
       if (lastAdministrator && others) return fail({ _tag: 'LastAdministrator' })
+      // The lasting roles are what the account holds; a temporary one would hide them.
+      const ended = step('organizations', await deps.orgs.endTemporaryRoles(personId))
+      if (!ended.ok) return ended
       const viewer = step('organizations', await deps.orgs.viewer(personId))
       if (!viewer.ok) return viewer
       const organizationIds = [...viewer.value.organizations.keys()]
@@ -220,6 +211,7 @@ export function createErasure(deps: ErasureDeps): Erasure {
         async () => step('models', await deps.models.forget(personId, ownerKey(person))),
         async () => step('quotas', await deps.quotas.forget(`person:${personId}`)),
         async () => step('consents', await deps.consents.forget(personId)),
+        async () => step('calls', await deps.calls.forgetPerson(personId)),
         each(
           'organizations',
           () => deps.orgs.groupsOf(personId),
@@ -228,7 +220,7 @@ export function createErasure(deps: ErasureDeps): Erasure {
         each(
           'organizations',
           async () => ok(organizationIds),
-          (organizationId) => deps.orgs.removeMember(organizationId, personId),
+          (id) => deps.orgs.removeMember(id, personId),
         ),
         async () => {
           const removed = lastAdministrator

@@ -9,8 +9,9 @@ import type { AgentRow, ConversationRow } from '@workers-intelligence-commons/wi
 import { Icon } from '@workers-intelligence-commons/icons'
 import { useAgents, useConversations } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Pressable } from 'react-native'
+import { plainText } from '../markdown/plain.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
 import { Avatar, inkOf } from '../rooms/Avatar.tsx'
 import { PRESENCE_WORDS } from '../rooms/presence.ts'
@@ -90,7 +91,7 @@ export function rowLine(
 ): string {
   if (state?.doing) return state.doing
   if (presence === 'waiting' || presence === 'stopped') return PRESENCE_WORDS[presence]
-  return preview && state?.lastReply ? state.lastReply.text.replaceAll(/\s+/gu, ' ').trim() : ''
+  return preview && state?.lastReply ? plainText(state.lastReply.text) : ''
 }
 
 /** A Wicamarade's row: its crab and presence, its name, what it does now, its unread replies. */
@@ -140,6 +141,8 @@ export function RoomList(props: {
   readonly route: Route
   readonly organizationId: string | null
   readonly organizationName: string
+  /** Whether the person may start something for this organization; a viewer only reads. */
+  readonly mayStart?: boolean
   /** `hall`: the list is the hall of a phone, with the start of each newest reply. */
   readonly look?: 'side' | 'hall'
   /** Beside the list's heading, such as the button of the tray of tools. */
@@ -148,6 +151,7 @@ export function RoomList(props: {
   readonly under?: ReactNode
 }) {
   const hall = props.look === 'hall'
+  const mayStart = props.mayStart !== false
   const { agents, children, isLoading } = useAgents()
   const { conversations } = useConversations()
   const [creating, setCreating] = useState(false)
@@ -204,6 +208,14 @@ export function RoomList(props: {
       ]
     })
 
+  // The room the person is in is whole in the list, however long the list is.
+  const lists = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    lists.current
+      ?.querySelector('[aria-current="page"]')
+      ?.closest('[role="listitem"]')
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }, [current, isLoading])
   return (
     <WebView
       role="navigation"
@@ -222,7 +234,7 @@ export function RoomList(props: {
         {props.tools}
       </WebView>
       {props.under}
-      <WebView style={classes('wica-side-lists')}>
+      <WebView ref={lists as never} style={classes('wica-side-lists')}>
         {isLoading ? (
           <Skeleton lines={4} label="Loading your Wicamarades" />
         ) : (
@@ -251,6 +263,8 @@ export function RoomList(props: {
             </WebView>
           </>
         )}
+      </WebView>
+      {mayStart ? (
         <WebView style={classes('wica-side-end')}>
           <Pressable
             role="button"
@@ -271,7 +285,7 @@ export function RoomList(props: {
             <WebText style={classes('wica-row-title')}>Quick question</WebText>
           </RoomRow>
         </WebView>
-      </WebView>
+      ) : null}
       <NewAgent
         key={props.organizationId ?? ''}
         open={creating}

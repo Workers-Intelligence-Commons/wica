@@ -4,6 +4,7 @@
 
 import { Crab, partsFor, PALETTES } from '@workers-intelligence-commons/wica-crab'
 import { type Presence, PRESENCE_WORDS } from './presence.ts'
+import { useRoomState } from './watch.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 
 /** The ink of a Wicamarade's door and wall: the ink of its crab's shell. */
@@ -25,17 +26,29 @@ export function PresenceDot(props: { readonly presence: Presence }) {
   )
 }
 
+/** A Wicamarade's crab doing what the Wicamarade does now, the same wherever it shows. */
+export function LiveCrab(props: {
+  readonly id: string
+  readonly size: number
+  readonly scrap?: boolean
+}) {
+  const state = useRoomState(props.id)?.crab ?? 'rest'
+  return <Crab seed={props.id} size={props.size} state={state} scrap={props.scrap ?? false} />
+}
+
 export function Avatar(props: {
   readonly id: string
-  readonly presence: Presence
+  /** What the dot says when it is not what the room's watcher saw. */
+  readonly presence?: Presence
   readonly size?: number
   /** On its own scrap, for a ground cut from one of its inks, such as the current row. */
   readonly scrap?: boolean
 }) {
+  const seen = useRoomState(props.id)?.presence
   return (
     <WebView style={classes('wica-avatar')}>
-      <Crab seed={props.id} size={props.size ?? 28} scrap={props.scrap ?? false} />
-      <PresenceDot presence={props.presence} />
+      <LiveCrab id={props.id} size={props.size ?? 28} scrap={props.scrap ?? false} />
+      <PresenceDot presence={props.presence ?? seen ?? 'idle'} />
     </WebView>
   )
 }

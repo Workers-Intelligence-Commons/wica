@@ -1,6 +1,6 @@
 // The person's own account in the public API (ADR 0008): who they are and their roles, their
 // answers to the association's texts and the conversations they gave (ADR 0015), and everything
-// the account holds as one file. This file names what its routes need from the rest of Wica,
+// the account holds as one file. This file names what its services need from the rest of Wica,
 // which the composition gives them.
 
 import type { AgentFailure, Agents } from '../agents/port.ts'
@@ -24,9 +24,9 @@ export type GuestsApart = {
 
 export type AccountOptions = {
   readonly authenticator: Authenticator
-  /** Decides every route before it acts. */
+  /** Decides every call before it acts. */
   readonly authorization: Authorization
-  readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'erase'>
+  readonly people: Pick<PeopleStore, 'get' | 'endSetup' | 'setTheme' | 'erase'>
   readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
   readonly agents: Pick<
     Agents,
@@ -40,7 +40,10 @@ export type AccountOptions = {
    * `agents.takeGuestConversations` moves them.
    */
   readonly guestsApart?: GuestsApart
-  /** The streams' log, from which the export reads each conversation. */
+  /**
+   * The streams' log as it leaves Wica, without the secrets of its calls (`shownLog`, ADR 0060),
+   * from which the export reads each conversation.
+   */
   readonly log: Pick<SyncLog, 'snapshot'>
   readonly skills: Pick<SkillStore, 'ownedBy'>
   readonly apiKeys: Pick<ApiKeyStore, 'list'>

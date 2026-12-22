@@ -1,17 +1,9 @@
-import { type Item } from '@workers-intelligence-commons/harness'
-import type { ConversationEntry } from '@workers-intelligence-commons/wica-client/api'
-import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
+import type { AgentView, TimerView } from '@workers-intelligence-commons/wica-client/api'
 import { ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server'
-import {
-  type AgentFailure,
-  type Conversation,
-  conversationResource,
-  currentJournal,
-} from '../agents/port.ts'
+import type { AnswerState } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
-import { type Action, ownerIdOf } from '../authz/port.ts'
 import type { WicaMcpOptions } from './port.ts'
-import { readTaskId, type TaskRef, type TaskState, taskId, taskState } from './tasks.ts'
+import { readTaskId, type TaskRef, taskId } from './tasks.ts'
 
 /** The name of the MCP tasks extension of protocol revision 2026-07-28. */
 export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks'
@@ -38,6 +30,14 @@ const json = (value: Record<string, unknown>): ToolResult => ({
 
 const AGENT = { type: 'string', description: "The agent's identifier, as list_agents gives it" }
 
+const CALL = {
+  type: 'string',
+  minLength: 1,
+  maxLength: 200,
+  description:
+    'A name you choose for this call, different for each one. The same call sent again under the same name acts once and gives the same result; without a name, it acts again.',
+}
+
 export const WICA_MCP_TOOLS = [
   {
     name: 'list_agents',
@@ -49,10 +49,14 @@ export const WICA_MCP_TOOLS = [
   {
     name: 'send_message',
     description:
-      'Sends a message to an agent as the person. The agent answers in its own time: a client that supports MCP tasks follows the task until the answer; another reads the answer with read_conversation from the position this tool returns.',
+      'Sends a message to an agent, which reads that it comes from this program. The agent answers in its own time: a client that supports MCP tasks follows the task until the answer; another reads the answer with read_conversation from the position this tool returns.',
     inputSchema: {
       type: 'object',
-      properties: { agent: AGENT, text: { type: 'string', description: 'The message' } },
+      properties: {
+        agent: AGENT,
+        text: { type: 'string', description: 'The message' },
+        call: CALL,
+      },
       required: ['agent', 'text'],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
@@ -89,71 +93,13 @@ export const WICA_MCP_TOOLS = [
         at: { type: 'string', description: 'An ISO 8601 date' },
         inMinutes: { type: 'number' },
         everyMinutes: { type: 'number' },
+        call: CALL,
       },
       required: ['agent', 'note'],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
 ] as const
-
-const failureText: Record<AgentFailure['_tag'], string> = {
-  StorageUnavailable: 'Wica cannot reach its storage; try again later.',
-  UnknownConversation: 'No agent has this identifier.',
-  Forbidden: 'No agent has this identifier.',
-  UnknownConfirmation: 'No address waits for this confirmation.',
-  NotAnAgent: 'This identifier names a conversation without agent.',
-  AgentStopped: 'The agent is stopped; it takes no message until it is started again.',
-  InvalidTimer: 'Wica refused the timer.',
-  InvalidLimit: 'Wica refused the limit.',
-  NotAMember: 'The person is not a member of this organization.',
-  HasAgent: 'This conversation already has an agent.',
-  UnknownMessage: 'The conversation has no such message.',
-  NotOffered: 'This server does not offer this.',
-  DailyLimitReached: 'Wica reached its limit for today.',
-  InTrash: 'The agent is in the trash; it takes no message until it is restored.',
-  NotInTrash: 'Only a conversation in the trash can be erased.',
-  NameTaken: 'Another agent of the person already has this name.',
-}
-
-const refused = (failure: AgentFailure): ToolResult =>
-  text(
-    'reason' in failure
-      ? `${failureText[failure._tag]} ${failure.reason}`
-      : failureText[failure._tag],
-    true,
-  )
-
-const partsText = (parts: readonly { type: string; text?: string }[]) =>
-  parts.map((p) => (p.type === 'text' ? (p.text ?? '') : `[${p.type}]`)).join('')
-
-/** A plain view of an item for another tool, which knows nothing of the harness's journal. */
-function itemView(seq: number, item: Item): Record<string, unknown> {
-  switch (item.kind) {
-    case 'message':
-      return { position: seq, kind: 'message', from: 'person', text: partsText(item.parts) }
-    case 'agent_message':
-      return { position: seq, kind: 'message', from: item.agent, text: partsText(item.parts) }
-    case 'context':
-      return { position: seq, kind: 'context', text: partsText(item.parts) }
-    case 'text':
-      return { position: seq, kind: 'answer', text: item.text }
-    case 'tool_call':
-      return { position: seq, kind: 'tool_call', tool: item.tool, callId: item.callId }
-    case 'tool_result':
-    case 'tool_outcome':
-      return {
-        position: seq,
-        kind: 'tool_result',
-        callId: item.callId,
-        text: partsText(item.output),
-        ...(item.isError ? { isError: true } : {}),
-      }
-    case 'model_failed':
-      return { position: seq, kind: 'failure', text: item.error }
-    default:
-      return { position: seq, kind: item.kind }
-  }
-}
 
 /** How the client asked for a task: the 2025-11-25 revision's field, or the 2026 extension. */
 type TaskAsk = 'none' | '2025' | 'extension'
@@ -185,7 +131,7 @@ const taskParams = (params: unknown): TaskRef => {
 }
 
 /** The tool result a finished task gives, or `null` while it runs. */
-function resultOf(state: TaskState): ToolResult | null {
+function resultOf(state: AnswerState): ToolResult | null {
   switch (state.status) {
     case 'completed':
       return text(state.answer)
@@ -198,63 +144,55 @@ function resultOf(state: TaskState): ToolResult | null {
   }
 }
 
-const unknown = (conversationId: string) => refused({ _tag: 'UnknownConversation', conversationId })
-const unavailable = (cause: unknown) => refused({ _tag: 'StorageUnavailable', cause })
-const isAgent = (value: Conversation | ToolResult): value is Conversation => 'id' in value
-
 /**
- * A Wica MCP server for one request of `principal`; each tool asks the authorization before it
- * acts.
+ * A Wica MCP server for one request of `principal`. Each tool reaches the service that does it, as
+ * every program the person connected does (ADR 0056), and adds no rule.
  */
 export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Server {
-  const { agents, authorization, log, now } = options
-
-  /** The agent once the principal may do `action` on it; one it may not see looks unknown. */
-  async function reach(agentId: string, action: Action): Promise<Conversation | ToolResult> {
-    const found = await agents.find(agentId)
-    if (!found.ok) return refused(found.failure)
-    const agent = found.value
-    if (agent === null) return unknown(agentId)
-    for (const wanted of ['conversation.see', action] as const) {
-      const allowed = await authorization.may(principal, wanted, conversationResource(agent))
-      if (!allowed.ok) return unavailable(allowed.failure.cause)
-      if (!allowed.value)
-        return wanted === 'conversation.see'
-          ? unknown(agentId)
-          : refused({ _tag: 'Forbidden', conversationId: agentId })
-    }
-    return agent
-  }
-
+  const { services, now } = options
   const pollIntervalMs = options.pollIntervalMs ?? 2000
   const resultWaitMs = options.resultWaitMs ?? 30_000
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)))
 
-  /** The items of the person's agent, in order, or why they cannot be read. */
-  async function items(agentId: string): Promise<{ seq: number; item: Item }[] | ToolResult> {
-    const agent = await reach(agentId, 'conversation.see')
-    if (!isAgent(agent)) return agent
-    const snapshot = await log.snapshot(conversationStream(currentJournal(agent)))
-    if (!snapshot.ok) return refused({ _tag: 'StorageUnavailable', cause: snapshot.failure })
-    return snapshot.value.entries
-      .map((e) => e.value as unknown as ConversationEntry)
-      .toSorted((a, b) => a.seq - b.seq)
-      .map((e) => ({ seq: e.seq, item: e.item }))
+  // MCP gives nothing that tells a call sent again from a new equal one: the number of a request
+  // starts again with each connection. Only the name the client chose does.
+  const call = (name: string, input: Record<string, unknown>, named?: string) =>
+    services.callOfProgram((callId) => options.programOf(principal, callId), name, input, named)
+
+  /** What the tool answers: what `view` shows of the result, why it is refused, or what it waits for. */
+  async function answered(
+    name: string,
+    input: Record<string, unknown>,
+    view: (value: never) => ToolResult | object,
+    named?: string,
+  ): Promise<ToolResult | object> {
+    const outcome = await call(name, input, named)
+    switch (outcome.type) {
+      case 'done':
+        return view(outcome.value as never)
+      case 'refused': {
+        const { error, reason } = outcome.refusal
+        return text(reason === undefined ? error : `${error}: ${reason}`, true)
+      }
+      case 'waiting':
+        return text(
+          'This waits for the person, who answers it in Wica. Call again with the same arguments once they have.',
+        )
+      case 'ran':
+        throw new Error(`${name} runs in a conversation only`)
+    }
   }
 
   /** The task's state, read from its conversation now. */
-  async function stateOf(ref: TaskRef): Promise<TaskState> {
-    const found = await items(ref.agentId)
-    if (!Array.isArray(found))
+  async function stateOf({ agentId, after }: TaskRef): Promise<AnswerState> {
+    const read = await call('read_answer', { conversation: agentId, after })
+    if (read.type !== 'done')
       throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')
-    return taskState(
-      found.map((e) => e.item),
-      ref.after,
-    )
+    return read.value as AnswerState
   }
 
   /** The task's fields common to both revisions. */
-  function task(ref: TaskRef, state: TaskState) {
+  function task(ref: TaskRef, state: AnswerState) {
     return {
       taskId: taskId(ref),
       status: state.status,
@@ -269,73 +207,37 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
     }
   }
 
-  async function sendMessage(input: Record<string, unknown>, ask: TaskAsk) {
-    const { agent, text: message } = input
-    if (typeof agent !== 'string' || typeof message !== 'string' || message === '')
-      return text('"agent" and "text" must be text.', true)
-    const before = await items(agent)
-    if (!Array.isArray(before)) return before
-    const ref: TaskRef = { agentId: agent, after: before.length, createdAt: now().toISOString() }
-    const target = await reach(agent, 'conversation.talk')
-    if (!isAgent(target)) return target
-    const sent = await agents.send(target.owner, agent, [{ type: 'text', text: message }])
-    if (!sent.ok) return refused(sent.failure)
-    const working: TaskState = {
-      status: 'working',
-      statusMessage: 'The message waits for the agent.',
-    }
-    if (ask === 'extension') return { resultType: 'task', ...task(ref, working) }
-    // The SDK reads every answer to `tools/call` as a tool's result, so the task comes with a
-    // text for a client that reads only that.
-    const note = text('The message was sent; the task follows the answer.')
-    if (ask === '2025') return { ...note, task: task(ref, working) }
-    const position = before.at(-1)?.seq ?? 0
-    return json({
-      status: 'sent',
-      readAfter: position,
-      note: 'Read the answer with read_conversation after this position.',
-    })
-  }
-
-  async function readConversation(input: Record<string, unknown>) {
-    const { agent } = input
-    const after = input.after ?? 0
-    const limit = input.limit ?? READ_LIMIT
-    if (typeof agent !== 'string') return text('"agent" must be text.', true)
-    if (!Number.isSafeInteger(after) || !Number.isSafeInteger(limit))
-      return text('"after" and "limit" must be whole numbers.', true)
-    const found = await items(agent)
-    if (!Array.isArray(found)) return found
-    const page = found
-      .filter((e) => e.seq > (after as number))
-      .slice(0, Math.min(Math.max(limit as number, 1), READ_LIMIT))
-    const last = page.at(-1)?.seq ?? (after as number)
-    return json({
-      items: page.map((e) => itemView(e.seq, e.item)),
-      last,
-      more: found.some((e) => e.seq > last),
-    })
-  }
-
-  async function setTimer(input: Record<string, unknown>) {
-    const { agent, note, at, inMinutes, everyMinutes } = input
-    if (typeof agent !== 'string' || typeof note !== 'string')
-      return text('"agent" and "note" must be text.', true)
-    const target = await reach(agent, 'agent.manage')
-    if (!isAgent(target)) return target
-    const set = await agents.setTimer(target.owner, agent, {
-      note,
-      ...(typeof at === 'string' ? { at } : {}),
-      ...(typeof inMinutes === 'number' ? { inMinutes } : {}),
-      ...(typeof everyMinutes === 'number' ? { everyMinutes } : {}),
-    })
-    if (!set.ok) return refused(set.failure)
-    return json({
-      id: set.value.id,
-      nextAt: set.value.nextAt.toISOString(),
-      everyMs: set.value.everyMs,
-    })
-  }
+  const sendMessage = (
+    { agent, text: message }: Record<string, unknown>,
+    ask: TaskAsk,
+    named: string | undefined,
+  ) =>
+    answered(
+      'send_to_conversation',
+      { conversation: agent, text: message },
+      (sent: { after: number }) => {
+        const ref: TaskRef = {
+          agentId: String(agent),
+          after: sent.after,
+          createdAt: now().toISOString(),
+        }
+        const working: AnswerState = {
+          status: 'working',
+          statusMessage: 'The message waits for the agent.',
+        }
+        if (ask === 'extension') return { resultType: 'task', ...task(ref, working) }
+        // The SDK reads every answer to `tools/call` as a tool's result, so the task comes with a
+        // text for a client that reads only that.
+        const note = text('The message was sent; the task follows the answer.')
+        if (ask === '2025') return { ...note, task: task(ref, working) }
+        return json({
+          status: 'sent',
+          readAfter: sent.after,
+          note: 'Read the answer with read_conversation after this position.',
+        })
+      },
+      named,
+    )
 
   const server = new Server(
     { name: 'wica', version: '0.0.0' },
@@ -354,28 +256,33 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
     const params = request.params as unknown as Record<string, unknown>
     // The 2026-07-28 revision lifts the request's `_meta` envelope out of its parameters.
     const envelope = (ctx as { mcpReq?: { envelope?: Record<string, unknown> } }).mcpReq?.envelope
-    const input = (request.params.arguments ?? {}) as Record<string, unknown>
+    const tool = WICA_MCP_TOOLS.find(({ name }) => name === request.params.name)
+    // What the tool does not name is neither read nor asked about.
+    const { call: named, ...input } = Object.fromEntries(
+      Object.entries((request.params.arguments ?? {}) as Record<string, unknown>).filter(
+        ([name]) => tool !== undefined && name in tool.inputSchema.properties,
+      ),
+    )
+    if (named !== undefined && (typeof named !== 'string' || !/^.{1,200}$/su.test(named)))
+      return text('InvalidRequest: call is a name of 1 to 200 characters.', true) as never
     switch (request.params.name) {
-      case 'list_agents': {
-        const person = ownerIdOf(principal)
-        const allowed = await authorization.may(principal, 'conversation.see', {
-          kind: 'person',
-          id: person,
-        })
-        if (!allowed.ok) return unavailable(allowed.failure.cause) as never
-        if (!allowed.value) return refused({ _tag: 'Forbidden', conversationId: '' }) as never
-        const list = await agents.list(person)
-        if (!list.ok) return refused(list.failure) as never
-        return json({
-          agents: list.value.map((a) => ({ id: a.id, name: a.title, stopped: a.stopped })),
-        }) as never
-      }
+      case 'list_agents':
+        return (await answered('list_agents', {}, (found: { agents: readonly AgentView[] }) =>
+          json({ agents: found.agents.map(({ id, name, stopped }) => ({ id, name, stopped })) }),
+        )) as never
       case 'send_message':
-        return (await sendMessage(input, taskAsk(params, envelope))) as never
-      case 'read_conversation':
-        return (await readConversation(input)) as never
+        return (await sendMessage(input, taskAsk(params, envelope), named)) as never
+      case 'read_conversation': {
+        const { agent, ...page } = input
+        return (await answered('read_messages', { conversation: agent, ...page }, json)) as never
+      }
       case 'set_timer':
-        return (await setTimer(input)) as never
+        return (await answered(
+          'set_agent_timer',
+          input,
+          ({ id, nextAt, everyMs }: TimerView) => json({ id, nextAt, everyMs }),
+          named,
+        )) as never
       default:
         return text(`No tool is named ${request.params.name}.`, true) as never
     }
@@ -411,10 +318,10 @@ export function wicaMcpServer(options: WicaMcpOptions, principal: Principal): Se
     params: unknown,
   ) => {
     const ref = taskParams(params)
-    const target = await reach(ref.agentId, 'conversation.talk')
-    if (!isAgent(target)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')
-    const stopped = await agents.interrupt(target.owner, ref.agentId)
-    if (!stopped.ok) throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')
+    const stopped = await call('interrupt_conversation', { conversation: ref.agentId })
+    // Stopping it may wait for the person: the task then goes on, as its state says.
+    if (stopped.type === 'refused')
+      throw new ProtocolError(ProtocolErrorCode.InvalidParams, 'Unknown task')
     return { resultType: 'complete', ...task(ref, await stateOf(ref)) }
   }) as never)
   return server

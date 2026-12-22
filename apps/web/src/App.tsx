@@ -16,13 +16,14 @@ import {
   useAgents,
   useConversations,
   useModels,
-  useResource,
+  useSignInMethods,
   useSession,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { forgetKept } from './conversation/kept.ts'
 import { describe } from './failures.ts'
 import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
@@ -37,14 +38,19 @@ import { Guest } from './screens/Guest.tsx'
 import { Shell, withRooms } from './screens/Shell.tsx'
 import { SignIn } from './screens/SignIn.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
+import { startsWorkFor } from './settings/tree.ts'
 import { Setup } from './setup/Setup.tsx'
 import { FIRST_PLACE, forgetPlace, keptPlace, setupDue } from './setup/setup.ts'
 import { RoomsProvider } from './rooms/watch.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
-import { applyTheme } from './shell/theme.ts'
-import { Standalone, WicaMark } from './ui/kit.tsx'
+import { applyTheme, readTheme } from './shell/theme.ts'
+import { OnceProvider } from './conversation/Once.tsx'
+import { Caught } from './ui/Caught.tsx'
+import { Row, Standalone, WicaMark } from './ui/kit.tsx'
+import { ReadyMarkdown } from './markdown/Markdown'
+import { keepFocus } from './ui/keep-focus.ts'
 import { useLayout } from './ui/useLayout.ts'
 // Metro puts the stylesheets in the build, in this order, and serves them the same way while
 // developing; the imports have no value.
@@ -66,11 +72,12 @@ import './house.css'
 const replicas =
   typeof indexedDB === 'undefined' ? null : storageReplicaStore(indexedDbStorage('wica'))
 
-// The theme the person chose in this browser applies before the first page is drawn.
+// The theme this browser kept applies before the first page is drawn, then the one Wica keeps.
 applyTheme()
 
 /** `page`: the page the address names, which Expo Router draws. */
 export function App(props: { readonly page: ReactNode }) {
+  useEffect(() => (typeof document === 'undefined' ? undefined : keepFocus(document)), [])
   const client = useMemo(
     () =>
       createWicaClient({
@@ -83,11 +90,35 @@ export function App(props: { readonly page: ReactNode }) {
   return (
     <WicaProvider client={client}>
       <NoticesProvider>
-        <Session page={props.page} />
+        <Caught instead={<Broken />}>
+          <Session page={props.page} />
+        </Caught>
       </NoticesProvider>
     </WicaProvider>
   )
 }
+
+/** In place of a page that failed to draw, which would otherwise leave an empty window. */
+const Broken = () => (
+  <Standalone>
+    <PageTitle route={null} />
+    <Blocking
+      title="This page broke"
+      action={
+        <Row>
+          <Button variant="primary" onClick={() => location.reload()} label="Load it again" />
+          <Button
+            variant="ink"
+            onClick={() => location.assign(pathOf({ page: 'home' }))}
+            label="Go to Home"
+          />
+        </Row>
+      }
+    >
+      Your conversations are safe. If it breaks again, go to Home.
+    </Blocking>
+  </Standalone>
+)
 
 /** After a sign-in, the page loads again with the new session: every stream starts over. */
 const signedIn = (route: Route) => () =>
@@ -97,7 +128,7 @@ function Session(props: { readonly page: ReactNode }) {
   const session = useSession()
   const client = useWicaClient()
   // A Wica that runs for one person opens signed in from the command line, with no way back in.
-  const methods = useResource((c) => c.signInMethods())
+  const methods = useSignInMethods()
   const singlePerson = methods.state === 'ready' && methods.value.mode === 'single-person'
   const route = useRoute()
   if (session.state === 'loading')
@@ -126,18 +157,25 @@ function Session(props: { readonly page: ReactNode }) {
       session.state === 'failed'
         ? session.failure._tag === 'Unauthenticated'
         : session.session.kind === 'guest'
+    const unreached = session.state === 'failed' && session.failure._tag === 'NetworkFailed'
     if (!signedOut && session.state === 'failed')
       return (
-        <Standalone>
+        <Standalone saysReach>
           <PageTitle route={null} />
           <WicaMark height={56} />
           <Blocking
             title="Wica does not answer"
             action={
-              <Button variant="primary" onClick={() => location.reload()} label="Try again" />
+              <Button
+                variant="primary"
+                onClick={() => (unreached ? client.connection.check() : location.reload())}
+                label="Try again"
+              />
             }
           >
-            {describe(session.failure)}
+            {unreached
+              ? 'Check your connection. This page opens by itself as soon as Wica answers.'
+              : describe(session.failure)}
           </Blocking>
         </Standalone>
       )
@@ -177,7 +215,10 @@ function Session(props: { readonly page: ReactNode }) {
   const signOut = () =>
     void client
       .signOut()
-      .then(() => replicas?.forgetAll())
+      .then(() => {
+        forgetKept()
+        return replicas?.forgetAll()
+      })
       .catch(() => undefined)
       .then(() => location.assign(pathOf({ page: 'sign-in', error: null })))
   return (
@@ -185,15 +226,18 @@ function Session(props: { readonly page: ReactNode }) {
       <SetupFirst personId={session.session.personId}>
         <OrganizationProvider>
           <RoomsProvider currentRoom={roomOf(route)}>
+            <FollowTheme client={client} />
             <TakeGuestConversations client={client} />
             <ExplainProvider>
-              <SignedIn
-                route={route}
-                name={name}
-                personId={session.session.personId}
-                onSignOut={singlePerson ? null : signOut}
-                page={props.page}
-              />
+              <OnceProvider>
+                <SignedIn
+                  route={route}
+                  name={name}
+                  personId={session.session.personId}
+                  onSignOut={singlePerson ? null : signOut}
+                  page={props.page}
+                />
+              </OnceProvider>
             </ExplainProvider>
           </RoomsProvider>
         </OrganizationProvider>
@@ -252,6 +296,20 @@ function SetupFirst(props: { readonly personId: string; readonly children: React
   )
 }
 
+/** Takes the person's theme from Wica as they arrive, and as they come back to the page. */
+function FollowTheme(props: { readonly client: WicaClient }) {
+  const { client } = props
+  useEffect(() => {
+    const read = () => {
+      if (document.visibilityState === 'visible') void readTheme(client)
+    }
+    read()
+    document.addEventListener('visibilitychange', read)
+    return () => document.removeEventListener('visibilitychange', read)
+  }, [client])
+  return null
+}
+
 /** The conversation of the room the page is, `null` for a page that is not a room. */
 const roomOf = (route: Route): string | null =>
   route.page === 'agent'
@@ -281,6 +339,11 @@ function SignedIn(props: {
   useFollowRoom(route, props.personId)
   useAddressBook(route, props.personId, organizationId)
   const organization = organizations.find((o) => o.id === organizationId) ?? JUST_ME
+  const role =
+    account.state === 'ready'
+      ? account.value.organizations.find((o) => o.id === organizationId)?.role
+      : undefined
+  const mayStart = role === undefined || startsWorkFor(role)
   return (
     <Shell
       route={route}
@@ -300,17 +363,20 @@ function SignedIn(props: {
           route={route}
           organizationId={organizationId}
           organizationName={organization.name}
+          mayStart={mayStart}
         />
       }
       beside={withRooms(route)}
     >
       <RoomTitle route={route} />
+      <ReadyMarkdown />
       <FrameContext
         value={{
           name: props.name,
           onSignOut: props.onSignOut,
           organizationId,
           organizationName: organization.name,
+          mayStart,
         }}
       >
         {props.page}

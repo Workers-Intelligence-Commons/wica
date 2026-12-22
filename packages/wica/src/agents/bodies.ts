@@ -2,6 +2,7 @@
 // does not have the shape the API's protocol states.
 
 import type {
+  AgentGrantsBody,
   AgentPatchBody,
   AnswerBody,
   Cap,
@@ -12,7 +13,7 @@ import type {
   NewAgentBody,
   NotificationSettings,
   Part,
-  PermissionRule,
+  ToolRule,
   ReasoningLevel,
   RestoreBody,
   SendBody,
@@ -109,24 +110,25 @@ const grantsOf = (body: Record<string, unknown>) =>
 
 export function readPatch(body: unknown): AgentPatchBody | null {
   if (!isRecord(body)) return null
-  if (
-    !optional(body, 'name', isName) ||
-    !optional(body, 'stopped', (v) => typeof v === 'boolean') ||
-    !optional(body, 'connectors', isConnectorList) ||
-    !GRANT_FIELDS.every((field) => optional(body, field, isGrantList))
-  )
+  if (!optional(body, 'name', isName) || !optional(body, 'stopped', (v) => typeof v === 'boolean'))
     return null
+  if (body.name === undefined && body.stopped === undefined) return null
+  return {
+    ...(body.name === undefined ? {} : { name: (body.name as string).trim() }),
+    ...(body.stopped === undefined ? {} : { stopped: body.stopped as boolean }),
+  }
+}
+
+export function readGrants(body: unknown): AgentGrantsBody | null {
   if (
-    body.name === undefined &&
-    body.stopped === undefined &&
-    body.connectors === undefined &&
-    GRANT_FIELDS.every((field) => body[field] === undefined)
+    !isRecord(body) ||
+    !optional(body, 'connectors', isConnectorList) ||
+    !GRANT_FIELDS.every((field) => optional(body, field, isGrantList)) ||
+    ['connectors', ...GRANT_FIELDS].every((field) => body[field] === undefined)
   )
     return null
   return {
     ...grantsOf(body),
-    ...(body.name === undefined ? {} : { name: (body.name as string).trim() }),
-    ...(body.stopped === undefined ? {} : { stopped: body.stopped as boolean }),
     ...(body.connectors === undefined ? {} : { connectors: body.connectors as string[] }),
   }
 }
@@ -188,7 +190,11 @@ export function readEdit(body: unknown): EditBody | null {
 export function readDecision(body: unknown): DecisionBody | null {
   if (!isRecord(body) || typeof body.callId !== 'string' || !isRecord(body.decision)) return null
   const { decision } = body
-  if (decision.answer === 'allow') return { callId: body.callId, decision: { answer: 'allow' } }
+  if (decision.answer === 'allow' && optional(decision, 'joint', (it) => it === true))
+    return {
+      callId: body.callId,
+      decision: { answer: 'allow', ...(decision.joint === true ? { joint: true } : {}) },
+    }
   if (decision.answer === 'deny' && isText(decision.reason, 2000))
     return { callId: body.callId, decision: { answer: 'deny', reason: decision.reason } }
   return null
@@ -335,28 +341,35 @@ export function readNotificationSettings(body: unknown): NotificationSettings | 
   }
 }
 
-export function readRules(body: unknown): readonly PermissionRule[] | null {
+export function readRules(body: unknown): readonly ToolRule[] | null {
   if (!isRecord(body) || !Array.isArray(body.rules)) return null
   const valid = body.rules.every(
     (rule) =>
       isRecord(rule) &&
       (rule.answer === 'allow' ||
         rule.answer === 'pending' ||
-        (rule.answer === 'deny' && typeof rule.reason === 'string')),
+        (rule.answer === 'deny' && typeof rule.reason === 'string')) &&
+      (['until', 'since', 'program'] as const).every(
+        (key) => rule[key] === undefined || typeof rule[key] === 'string',
+      ) &&
+      (rule.onlyAgents === undefined || rule.onlyAgents === true),
   )
-  return valid ? (body.rules as PermissionRule[]) : null
+  return valid ? (body.rules as ToolRule[]) : null
 }
 
-/** A new conversation's title: empty when the body names none, so the first message gives it. */
 /** A new conversation's title, empty when it takes one from its first message, and its payer. */
+/** A conversation to start; `organizationId` is absent when the body names none. */
 export function readNewConversation(
   body: unknown,
-): { readonly title: string; readonly organizationId: string | null } | null {
-  if (body === undefined || body === null) return { title: '', organizationId: null }
+): { readonly title: string; readonly organizationId?: string | null } | null {
+  if (body === undefined || body === null) return { title: '' }
   if (!isRecord(body) || !optional(body, 'organizationId', nullableText)) return null
-  const organizationId = (body.organizationId as string | null | undefined) ?? null
-  if (body.title === undefined) return { title: '', organizationId }
-  return isName(body.title) ? { title: body.title.trim(), organizationId } : null
+  const placed =
+    body.organizationId === undefined
+      ? {}
+      : { organizationId: body.organizationId as string | null }
+  if (body.title === undefined) return { title: '', ...placed }
+  return isName(body.title) ? { title: body.title.trim(), ...placed } : null
 }
 
 export function readMemory(body: unknown): string | null {

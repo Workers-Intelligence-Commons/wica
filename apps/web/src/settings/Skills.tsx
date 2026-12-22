@@ -9,7 +9,7 @@ import type {
 } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, TextArea, TextInput } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Aside,
   Choice,
@@ -19,10 +19,12 @@ import {
   Row,
   RowItem,
   Rows,
-  Spacer,
+  RowWords,
   Stack,
 } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
+import { useFocusBack, useFocusFirstField } from '../ui/focus.ts'
+import { slugOf } from '../ui/slug.ts'
 import { WebText } from '../ui/web.ts'
 import { fromText } from './Connectors.tsx'
 import {
@@ -40,7 +42,7 @@ import { manages } from './tree.ts'
 
 /** A skill's name, as the Agent Skills format takes it. */
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/u
-const WRONG_NAME = 'Use lowercase letters, digits and single dashes, 64 at most.'
+const WRONG_NAME = 'Write a name with letters or digits.'
 
 export function Skills(props: { readonly scope: Scope; readonly account: AccountView }) {
   const { scope, account } = props
@@ -50,6 +52,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
   const canManage = scope.kind !== 'organization' || manages(scope.role)
   // The skill the form edits, `'new'` for a new one, `null` when the form is closed.
   const [editing, setEditing] = useState<SkillView | 'new' | null>(null)
+  const opener = useFocusBack(editing !== null)
   const remove = useConfirm(
     (skill: SkillView) => client.removeSkill(skill.id),
     skills.reload,
@@ -90,7 +93,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
             <Rows>
               {shown.map((skill) => (
                 <RowItem key={skill.id}>
-                  <Stack gap={space[1]}>
+                  <RowWords>
                     <Row gap={space[2]}>
                       <WebText style={text.cue}>{skill.name}</WebText>
                       {scope.kind === 'person' ? (
@@ -98,8 +101,7 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
                       ) : null}
                     </Row>
                     <WebText style={text.body}>{skill.description}</WebText>
-                  </Stack>
-                  <Spacer />
+                  </RowWords>
                   {skill.manage && canManage ? (
                     <Row gap={space[1]}>
                       <Button variant="quiet" onClick={() => setEditing(skill)} label="Edit" />
@@ -115,7 +117,12 @@ export function Skills(props: { readonly scope: Scope; readonly account: Account
       {canManage ? (
         editing === null ? (
           <Row>
-            <Button variant="primary" onClick={() => setEditing('new')} label="New skill" />
+            <Button
+              ref={opener}
+              variant="primary"
+              onClick={() => setEditing('new')}
+              label="New skill"
+            />
           </Row>
         ) : (
           <SkillForm
@@ -158,15 +165,32 @@ function SkillForm(props: {
     skill?.visibility.level === 'organization' ? skill.visibility.organizationId : '',
   )
   const changes = useChanges(undefined, props.organization)
+  /** What is wrong with a field, said on the field itself. */
+  const [wrong, setWrong] = useState<{
+    readonly name?: string | undefined
+    readonly when?: string | undefined
+  }>({})
+  const box = useFocusFirstField()
   const sharing = props.account.organizations.filter((o) => manages(o.role))
+  // The first field that is wrong takes the cursor, and comes into sight with what to change.
+  const [refused, setRefused] = useState(0)
+  useEffect(() => {
+    if (refused > 0) box.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [refused, box])
   const choosesWho = scope.kind === 'person' && props.account.organizations.length > 0
 
   const save = async () => {
     if (changes.busy) return
-    const trimmed = name.trim()
-    if (!NAME.test(trimmed) || trimmed.length > 64) return changes.setFailure(WRONG_NAME)
-    if (when.trim() === '' || when.length > 1024)
-      return changes.setFailure('Describe when to use it in 1024 characters at most.')
+    const trimmed = slugOf(name, 64)
+    setName(trimmed)
+    const problems = {
+      ...(NAME.test(trimmed) ? {} : { name: WRONG_NAME }),
+      ...(when.trim() === '' || when.length > 1024
+        ? { when: 'Say when to use it, in 1024 characters at most.' }
+        : {}),
+    }
+    setWrong(problems)
+    if (Object.keys(problems).length > 0) return setRefused((times) => times + 1)
     const shared: VisibilityView | undefined = choosesWho
       ? visibility === ''
         ? { level: 'private' }
@@ -193,22 +217,31 @@ function SkillForm(props: {
   }
 
   return (
-    <Panel label={skill === null ? 'New skill' : `Edit ${skill.name}`}>
+    <Panel label={skill === null ? 'New skill' : `Edit ${skill.name}`} box={box}>
       <Heading level={3}>{skill === null ? 'New skill' : `Edit ${skill.name}`}</Heading>
       <TextInput
         label="Name"
-        hint="Lowercase letters, digits and single dashes, 64 at most, such as weekly-report."
+        hint="Lowercase letters, digits and dashes, such as weekly-report. A space becomes a dash."
+        error={wrong.name}
         value={name}
         maxLength={64}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => {
+          setName(e.target.value)
+          setWrong({ ...wrong, name: undefined })
+        }}
+        onBlur={() => setName(slugOf(name, 64))}
       />
       <TextArea
         label="When to use it"
         hint="Your Wicamarades read this to decide when to use the skill. 1024 characters at most."
+        error={wrong.when}
         value={when}
         maxLength={1024}
         rows={3}
-        onChange={(e) => setWhen(e.target.value)}
+        onChange={(e) => {
+          setWhen(e.target.value)
+          setWrong({ ...wrong, when: undefined })
+        }}
       />
       <TextArea
         label="Instructions"
@@ -232,7 +265,7 @@ function SkillForm(props: {
       <Row gap={space[2]}>
         <Button
           variant="primary"
-          disabled={changes.busy}
+          busy={changes.busy}
           onClick={() => void save()}
           label="Save the skill"
         />

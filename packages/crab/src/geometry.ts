@@ -7,7 +7,8 @@ export interface Scrap {
   token: Token
   points: readonly Point[]
   // What the scrap is, for scraps an animation or a test may look for:
-  // "eye", "pupil", "lens", "mouth", "card".
+  // "eye", "pupil", "lens", "mouth", "card", "swing" for what a raised claw
+  // moves, "rise1" to "rise3" for what floats up, "mark".
   part?: string
 }
 

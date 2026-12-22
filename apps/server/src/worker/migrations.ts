@@ -33,6 +33,10 @@ import m0027 from '@workers-intelligence-commons/wica/migrations/sqlite/0027_one
 import m0028 from '@workers-intelligence-commons/wica/migrations/sqlite/0028_model_servers_and_no_claude_subscriptions.sql'
 import m0029 from '@workers-intelligence-commons/wica/migrations/sqlite/0029_sign_in_ends.sql'
 import m0030 from '@workers-intelligence-commons/wica/migrations/sqlite/0030_connectors_through_machines.sql'
+import m0031 from '@workers-intelligence-commons/wica/migrations/sqlite/0031_service_calls.sql'
+import m0032 from '@workers-intelligence-commons/wica/migrations/sqlite/0032_permissions_that_end.sql'
+import m0033 from '@workers-intelligence-commons/wica/migrations/sqlite/0033_temporary_roles_that_overlap.sql'
+import m0034 from '@workers-intelligence-commons/wica/migrations/sqlite/0034_programs_keep_what_they_did.sql'
 
 export const migrations = {
   journal,
@@ -68,5 +72,9 @@ export const migrations = {
     m0028,
     m0029,
     m0030,
+    m0031,
+    m0032,
+    m0033,
+    m0034,
   },
 }

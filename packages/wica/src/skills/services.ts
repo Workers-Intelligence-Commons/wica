@@ -1,0 +1,231 @@
+// The skills as services (ADR 0056): the person, and their agents within what they were given, list
+// the skills they may use, and create, edit, share and remove theirs, their organization's or the
+// instance's. Every skill holds the Agent Skills format.
+
+import type {
+  NewSkillBody,
+  SkillPatchBody,
+  SkillView,
+} from '@workers-intelligence-commons/wica-client/api'
+import {
+  type Authorization,
+  type KindRights,
+  ownerFromView,
+  ownerResource,
+  ownerView,
+  readOwner,
+  readVisibility,
+  rightsOf,
+} from '../authz/port.ts'
+import { type OrgStore, ownVisibility, type Placement } from '../orgs/port.ts'
+import type { Result } from '../result.ts'
+import {
+  type Input,
+  isRecord,
+  NOTHING,
+  object,
+  OWNER_INPUT,
+  Refusal,
+  type Service,
+  type ServiceCall,
+  text,
+  VISIBILITY_INPUT,
+} from '../services/port.ts'
+import { type Skill, type SkillStore, type SkillStoreFailure, skillResource } from './port.ts'
+import { skillProblem } from './skills.ts'
+
+export type SkillServicesOptions = {
+  readonly authorization: Authorization
+  readonly store: SkillStore
+  readonly orgs: Pick<OrgStore, 'viewer'>
+  readonly now: () => Date
+  readonly newId: () => string
+}
+
+/** The actions on skills, and how the API names one it does not find. */
+const SKILLS: KindRights = { use: 'skill.use', manage: 'skill.manage', unknown: 'UnknownSkill' }
+
+const optionalText = (value: unknown): value is string | undefined =>
+  value === undefined || typeof value === 'string'
+
+function readNew(value: unknown): NewSkillBody | null {
+  if (!isRecord(value)) return null
+  const { name, description, body: instructions } = value
+  if (typeof name !== 'string' || typeof description !== 'string') return null
+  if (typeof instructions !== 'string') return null
+  const owner = value.owner === undefined ? undefined : readOwner(value.owner)
+  const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
+  if (owner === null || visibility === null) return null
+  return {
+    name,
+    description,
+    body: instructions,
+    ...(owner ? { owner } : {}),
+    ...(visibility ? { visibility } : {}),
+  }
+}
+
+function readPatch(value: unknown): SkillPatchBody | null {
+  if (!isRecord(value)) return null
+  const { name, description, body: instructions } = value
+  if (!optionalText(name) || !optionalText(description) || !optionalText(instructions)) return null
+  const visibility = value.visibility === undefined ? undefined : readVisibility(value.visibility)
+  if (visibility === null) return null
+  return {
+    ...(name === undefined ? {} : { name }),
+    ...(description === undefined ? {} : { description }),
+    ...(instructions === undefined ? {} : { body: instructions }),
+    ...(visibility ? { visibility } : {}),
+  }
+}
+
+export const skillView = (skill: Skill, manage: boolean): SkillView => ({
+  id: skill.id,
+  name: skill.name,
+  description: skill.description,
+  body: skill.body,
+  owner: ownerView(skill.placement.owner),
+  visibility: skill.placement.visibility,
+  createdBy: skill.createdBy,
+  manage,
+  createdAt: skill.createdAt.toISOString(),
+  updatedAt: skill.updatedAt.toISOString(),
+})
+
+const storeRefusal = (failure: SkillStoreFailure): Refusal =>
+  failure._tag === 'NameTaken'
+    ? new Refusal('NameTaken', 'A skill of the same owner already has this name.')
+    : new Refusal(failure._tag)
+
+const answer = (result: Result<Skill, SkillStoreFailure>): SkillView | Refusal =>
+  result.ok ? skillView(result.value, true) : storeRefusal(result.failure)
+
+const SKILL_ID = text('The id of the skill, from list_skills.')
+const TEXTS = {
+  name: text('1 to 64 lowercase letters, digits and single hyphens.'),
+  description: text('What the skill does and when to use it, up to 1024 characters.'),
+  body: text('The instructions, in Markdown.'),
+  visibility: VISIBILITY_INPUT,
+}
+
+export function skillServices(options: SkillServicesOptions): readonly Service[] {
+  const { store, orgs, now } = options
+  const {
+    deny,
+    managed: managedBy,
+    usable,
+    placementRefusal,
+  } = rightsOf(options.authorization, orgs)
+
+  const managed = ({ principal }: ServiceCall, input: Input): Promise<Skill | Refusal> =>
+    managedBy(
+      principal,
+      SKILLS,
+      () => store.get(typeof input.skill === 'string' ? input.skill : ''),
+      skillResource,
+    )
+
+  return [
+    {
+      name: 'list_skills',
+      kind: 'read',
+      right: 'skill.use',
+      description:
+        'List the skills the person may use, with the instructions of each and who may use it.',
+      input: NOTHING,
+      async run({ principal, person }) {
+        const viewer = await orgs.viewer(person)
+        if (!viewer.ok) return new Refusal('StorageUnavailable')
+        const visible = await store.visibleTo({
+          personId: person,
+          organizationIds: [...viewer.value.organizations.keys()],
+        })
+        if (!visible.ok) return new Refusal('StorageUnavailable')
+        const shown = await usable(principal, SKILLS, visible.value, skillResource)
+        if (shown instanceof Refusal) return shown
+        return { skills: shown.map(({ item, manage }) => skillView(item, manage)) }
+      },
+    },
+    {
+      name: 'create_skill',
+      kind: 'change',
+      right: 'skill.manage',
+      description:
+        "Save a new skill, in the person's private skills unless told otherwise. A skill is a name, a description of when to use it, and instructions in Markdown; conversations that start after it is saved can load it.",
+      input: object({ ...TEXTS, owner: OWNER_INPUT }, ['name', 'description', 'body']),
+      async run({ principal, person }, input) {
+        const given = readNew(input)
+        if (given === null) return new Refusal('InvalidRequest')
+        const owner = ownerFromView(given.owner ?? { kind: 'person', id: person })
+        const creating = await deny(principal, 'skill.manage', ownerResource(owner))
+        if (creating) return creating
+        const skill = {
+          name: given.name,
+          description: given.description.trim(),
+          body: given.body.trim(),
+        }
+        const problem = skillProblem(skill)
+        if (problem) return new Refusal('InvalidRequest', problem)
+        const placement: Placement = { owner, visibility: given.visibility ?? ownVisibility(owner) }
+        const id = options.newId()
+        const placed = await placementRefusal(principal, 'skill', id, placement)
+        if (placed) return placed
+        const at = now()
+        return answer(
+          await store.create({
+            id,
+            ...skill,
+            placement,
+            createdBy: person,
+            createdAt: at,
+            updatedAt: at,
+          }),
+        )
+      },
+    },
+    {
+      name: 'update_skill',
+      kind: 'change',
+      right: 'skill.manage',
+      description: 'Change the name, the description or the instructions of a skill, or share it.',
+      input: object({ skill: SKILL_ID, ...TEXTS }, ['skill']),
+      async run(call, input) {
+        const skill = await managed(call, input)
+        if (skill instanceof Refusal) return skill
+        const patch = readPatch(input)
+        if (patch === null) return new Refusal('InvalidRequest')
+        const next = {
+          name: patch.name ?? skill.name,
+          description: patch.description?.trim() ?? skill.description,
+          body: patch.body?.trim() ?? skill.body,
+        }
+        const problem = skillProblem(next)
+        if (problem) return new Refusal('InvalidRequest', problem)
+        const placement =
+          patch.visibility === undefined
+            ? undefined
+            : { owner: skill.placement.owner, visibility: patch.visibility }
+        if (placement) {
+          const placed = await placementRefusal(call.principal, 'skill', skill.id, placement)
+          if (placed) return placed
+        }
+        return answer(
+          await store.update(skill.id, { ...next, ...(placement ? { placement } : {}) }, now()),
+        )
+      },
+    },
+    {
+      name: 'delete_skill',
+      kind: 'always',
+      right: 'skill.manage',
+      description: 'Delete a skill for good.',
+      input: object({ skill: SKILL_ID }, ['skill']),
+      async run(call, input) {
+        const skill = await managed(call, input)
+        if (skill instanceof Refusal) return skill
+        const removed = await store.remove(skill.id)
+        return removed.ok ? null : new Refusal('StorageUnavailable')
+      },
+    },
+  ]
+}

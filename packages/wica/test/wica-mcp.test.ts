@@ -4,7 +4,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { reply } from '@workers-intelligence-commons/testing'
-import { readTaskId, taskId, taskState } from '../src/wica-mcp/tasks.ts'
+import { answerState } from '../src/agents/answer.ts'
+import { readTaskId, taskId } from '../src/wica-mcp/tasks.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 
 let wica: RunningWica
@@ -87,6 +88,16 @@ beforeAll(async () => {
     body: JSON.stringify({ name: 'MCP test', rights: ['agents'] }),
   })
   apiKey = ((await key.json()) as { token: string }).token
+  // A program is under the rules on tool calls (ADR 0056): the person allows these two.
+  await asPerson('/api/settings/permissions', {
+    method: 'PUT',
+    body: JSON.stringify({
+      rules: [
+        { tool: 'send_to_conversation', answer: 'allow' },
+        { tool: 'set_agent_timer', answer: 'allow' },
+      ],
+    }),
+  })
 })
 
 afterAll(async () => {
@@ -160,6 +171,37 @@ describe('the Wica MCP', () => {
     await client.close()
   })
 
+  test('a call repeated with the name its client gave it acts once', async () => {
+    const client = await connect(apiKey)
+    const [agent] = structured(await client.callTool({ name: 'list_agents', arguments: {} }))
+      .agents as { id: string }[]
+    const count = async (text: string) => {
+      const read = structured(
+        await client.callTool({ name: 'read_conversation', arguments: { agent: agent?.id } }),
+      )
+      return JSON.stringify(read.items).split(text).length - 1
+    }
+    const send = (text: string, call?: string) =>
+      client.callTool({
+        name: 'send_message',
+        arguments: { agent: agent?.id, text, ...(call === undefined ? {} : { call }) },
+      })
+    const first = structured(await send('Once only please', 'm-1'))
+    expect(structured(await send('Once only please', 'm-1'))).toEqual(first)
+    await send('Another message', 'm-2')
+    expect((await send('Not the same', 'm-1')).isError).toBe(true)
+    expect(await count('Once only please')).toBe(1)
+    expect(await count('Another message')).toBe(1)
+    expect(await count('Not the same')).toBe(0)
+    const timer = () =>
+      client.callTool({
+        name: 'set_timer',
+        arguments: { agent: agent?.id, note: 'Water the plants', inMinutes: 600, call: 't-1' },
+      })
+    expect(structured(await timer()).id).toBe(structured(await timer()).id as string)
+    await client.close()
+  })
+
   test('sends a message as a 2025-11-25 task, followed until the agent answers', async () => {
     const agent = await newAgent('Tasks 2025')
     const created = await rpc(apiKey, 'tools/call', {
@@ -210,52 +252,101 @@ describe('the Wica MCP', () => {
   })
 
   test('is reached with an access token of the OAuth 2.1 flow', async () => {
-    const registered = await fetch(`${wica.url}/oauth/register`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        redirect_uris: ['http://127.0.0.1:9/callback'],
-        token_endpoint_auth_method: 'none',
-      }),
-    })
-    const { client_id } = (await registered.json()) as { client_id: string }
-    const verifier = 'a-verifier-long-enough-for-pkce-0123456789abcdef'
-    const challenge = new Bun.CryptoHasher('sha256').update(verifier).digest('base64url')
-    const authorize = await fetch(
-      `${wica.url}/oauth/authorize?${new URLSearchParams({
-        response_type: 'code',
-        client_id,
-        redirect_uri: 'http://127.0.0.1:9/callback',
-        code_challenge: challenge,
-        code_challenge_method: 'S256',
-        scope: 'agents',
-      })}`,
-      { redirect: 'manual' },
-    )
-    const request = new URL(authorize.headers.get('location') ?? '', wica.url).searchParams.get(
-      'request',
-    )
-    const decided = await asPerson(`/oauth/requests/${request}`, {
-      method: 'POST',
-      body: JSON.stringify({ approve: true }),
-    })
-    const redirect = new URL(((await decided.json()) as { redirect: string }).redirect)
-    const token = await fetch(`${wica.url}/oauth/token`, {
-      method: 'POST',
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: redirect.searchParams.get('code') ?? '',
-        code_verifier: verifier,
-        client_id,
-        redirect_uri: 'http://127.0.0.1:9/callback',
-      }),
-    })
-    const { access_token } = (await token.json()) as { access_token: string }
-    const client = await connect(access_token)
+    const { accessToken } = await signInProgram()
+    const client = await connect(accessToken)
     expect((await client.listTools()).tools.length).toBe(4)
     await client.close()
   })
 })
+
+describe('the programs connected to Wica', () => {
+  test('are listed for the person, and one disconnected stops at once with its rules', async () => {
+    const { clientId, accessToken } = await signInProgram('Notebook sync')
+    const program = `client:${clientId}`
+    await asPerson('/api/settings/permissions/rules', {
+      method: 'POST',
+      body: JSON.stringify({ rule: { program, tool: 'send_to_conversation', answer: 'allow' } }),
+    })
+    const listed = async () =>
+      ((await (await asPerson('/api/settings/programs')).json()) as { programs: unknown[] })
+        .programs
+    // Other tests of this file connected programs too, so this one looks for its own.
+    const before = await listed()
+    expect(before).toContainEqual({
+      program,
+      name: 'Notebook sync',
+      way: 'signed-in',
+      rights: ['agents'],
+    })
+    expect(before).toContainEqual(
+      expect.objectContaining({ name: 'MCP test', way: 'key', rights: ['agents'] }),
+    )
+    const removed = await asPerson(`/api/settings/programs/${encodeURIComponent(program)}`, {
+      method: 'DELETE',
+    })
+    expect(removed.status).toBeLessThan(300)
+    expect(await listed()).toEqual(
+      before.filter((it) => (it as { program: string }).program !== program),
+    )
+    expect(
+      await connect(accessToken).then(
+        () => 'connected',
+        () => 'refused',
+      ),
+    ).toBe('refused')
+    const rules = (await (await asPerson('/api/settings/permissions')).json()) as {
+      rules: { program?: string }[]
+    }
+    expect(rules.rules.filter((rule) => rule.program === program)).toEqual([])
+  })
+})
+
+/** Signs a program in with the OAuth 2.1 flow, as the person who approves it. */
+async function signInProgram(name?: string) {
+  const registered = await fetch(`${wica.url}/oauth/register`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      ...(name === undefined ? {} : { client_name: name }),
+      redirect_uris: ['http://127.0.0.1:9/callback'],
+      token_endpoint_auth_method: 'none',
+    }),
+  })
+  const { client_id } = (await registered.json()) as { client_id: string }
+  const verifier = 'a-verifier-long-enough-for-pkce-0123456789abcdef'
+  const challenge = new Bun.CryptoHasher('sha256').update(verifier).digest('base64url')
+  const authorize = await fetch(
+    `${wica.url}/oauth/authorize?${new URLSearchParams({
+      response_type: 'code',
+      client_id,
+      redirect_uri: 'http://127.0.0.1:9/callback',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      scope: 'agents',
+    })}`,
+    { redirect: 'manual' },
+  )
+  const request = new URL(authorize.headers.get('location') ?? '', wica.url).searchParams.get(
+    'request',
+  )
+  const decided = await asPerson(`/oauth/requests/${request}`, {
+    method: 'POST',
+    body: JSON.stringify({ approve: true }),
+  })
+  const redirect = new URL(((await decided.json()) as { redirect: string }).redirect)
+  const token = await fetch(`${wica.url}/oauth/token`, {
+    method: 'POST',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: redirect.searchParams.get('code') ?? '',
+      code_verifier: verifier,
+      client_id,
+      redirect_uri: 'http://127.0.0.1:9/callback',
+    }),
+  })
+  const { access_token } = (await token.json()) as { access_token: string }
+  return { clientId: client_id, accessToken: access_token }
+}
 
 describe('a task', () => {
   test('names its agent and place, and nothing else', () => {
@@ -267,15 +358,15 @@ describe('a task', () => {
   test('works until a message from the person is answered', () => {
     const meta = { wake: { kind: 'person' } }
     const message = { id: 'm', kind: 'message', parts: [{ type: 'text', text: 'Hi' }], meta }
-    expect(taskState([], 0).status).toBe('working')
-    expect(taskState([message] as never, 0).status).toBe('working')
+    expect(answerState([], 0).status).toBe('working')
+    expect(answerState([message] as never, 0).status).toBe('working')
     const answered = [message, { id: 't', kind: 'text', text: 'Hello' }]
-    expect(taskState(answered as never, 0)).toEqual({ status: 'completed', answer: 'Hello' })
-    expect(taskState([...answered, { id: 'i', kind: 'interrupted' }] as never, 0).status).toBe(
+    expect(answerState(answered as never, 0)).toEqual({ status: 'completed', answer: 'Hello' })
+    expect(answerState([...answered, { id: 'i', kind: 'interrupted' }] as never, 0).status).toBe(
       'cancelled',
     )
     expect(
-      taskState([message, { id: 'f', kind: 'model_failed', error: 'quota' }] as never, 0),
+      answerState([message, { id: 'f', kind: 'model_failed', error: 'quota' }] as never, 0),
     ).toEqual({ status: 'failed', error: 'quota' })
   })
 })

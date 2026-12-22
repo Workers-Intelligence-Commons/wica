@@ -39,10 +39,12 @@ import {
   signInOutcome,
   useServiceSignIn,
 } from '../settings/Connectors.tsx'
+import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { useChanges } from '../settings/frame.tsx'
-import { KeyWindow, Models, SignInWindow } from '../settings/Models.tsx'
-import { Failure, submitOnEnter, WicaMark } from '../ui/kit.tsx'
+import { alwaysText, KeyWindow, Models, SignInWindow, TEST_PROVIDER } from '../settings/Models.tsx'
+import { Failure, submitOnEnter, WicaMark, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
+import { typesHere } from '../ui/pointer.ts'
 import {
   keepPlace,
   type SetupPlace,
@@ -59,17 +61,14 @@ export const WALK_MS = 450
 /** The text the house crab holds up on each step. */
 export const CARDS: Readonly<Record<SetupStep, { readonly title: string; readonly text: string }>> =
   {
-    welcome: {
-      title: 'What Wica is',
-      text: 'You talk with Wicamarades here: helpers that work for you, each in its own room.',
-    },
+    // What Wica is opens the first step, whose choice it explains, rather than a step of its own.
     model: {
       title: 'A model',
-      text: 'A model writes the replies. Connect yours, or try Wica for free with Test.',
+      text: 'You talk with Wicamarades here: helpers that work for you, each in its own room. A model writes their replies.',
     },
     tools: {
       title: 'Your tools',
-      text: 'A Wicamarade can work in the services you already use. Connect the ones you want.',
+      text: 'A Wicamarade can work in the services you already use. Connect the ones you want, or go on without.',
     },
     wicamarade: {
       title: 'Your first Wicamarade',
@@ -83,26 +82,32 @@ export const bornCard = (name: string) => ({
   text: 'Go into its room and ask it what it can do.',
 })
 
-/** The Test provider's id (ADR 0022), whose replies are written in advance. */
-const TEST_PROVIDER = 'test'
-
 /** How many providers setup lays out as cards; every other one is in the list of all providers. */
 const PROVIDERS_SHOWN = 4
 
-/** Connected first, then the others in the order Wica gives them, and the Test provider last. */
-const rank = (p: ProviderAccessView) =>
-  p.connection?.kind === 'always' ? 2 : p.connection !== null ? 0 : 1
+/** Whether a provider answers already, with nothing to connect. */
+const ready = (p: ProviderAccessView) => p.connection !== null
+
+/** The models that answer already first, Test after the real ones, then those to connect. */
+const rank = (p: ProviderAccessView) => (!ready(p) ? 2 : p.id === TEST_PROVIDER ? 1 : 0)
 
 /**
- * The providers setup lays out, most useful first: the ones already connected, then the others
- * in the order people prefer them, as Wica lists them (ADR 0050), and the Test provider last,
- * which is always there.
+ * The providers setup lays out: those ready to use, so that a person who knows none of the names
+ * sees first that they can go on, then the others in the order people prefer them, as Wica lists
+ * them (ADR 0050).
  */
 export function shownProviders(providers: readonly ProviderAccessView[]): ProviderAccessView[] {
   const sorted = providers.toSorted((a, b) => rank(a) - rank(b))
-  const test = sorted.filter((p) => p.connection?.kind === 'always')
-  const others = sorted.filter((p) => p.connection?.kind !== 'always').slice(0, PROVIDERS_SHOWN)
-  return [...others, ...test]
+  return [...sorted.filter(ready), ...sorted.filter((p) => !ready(p)).slice(0, PROVIDERS_SHOWN)]
+}
+
+/** What the step of the model says first: whether the person can simply go on, and what to expect. */
+export function readyText(providers: readonly ProviderAccessView[]): string {
+  const real = providers.filter((p) => ready(p) && p.id !== TEST_PROVIDER)
+  if (real.length > 0) return 'A model is ready. Go on, or connect one of your own.'
+  return providers.some(ready)
+    ? 'Go on and try Wica with Test, whose replies are written in advance. For real answers, connect a model.'
+    : 'Connect a model to get answers, now or later in Settings.'
 }
 
 export function Setup(props: {
@@ -115,6 +120,8 @@ export function Setup(props: {
   const client = useWicaClient()
   const [place, setPlace] = useState(props.place)
   const [failure, setFailure] = useState<string | null>(null)
+  /** Whether the person went on without a name, which the name's field says itself. */
+  const [unnamed, setUnnamed] = useState(0)
   const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
   const connectors = useResource((c) => c.connectors())
@@ -124,6 +131,7 @@ export function Setup(props: {
   const go = (next: SetupPlace) => {
     keepPlace(props.personId, next)
     setFailure(null)
+    setUnnamed(0)
     setPlace(next)
   }
   const end = async (to: Route) => {
@@ -141,7 +149,7 @@ export function Setup(props: {
     const after = stepAfter(step)
     if (after !== null) return go({ step: after, born: null })
     if (born !== null) return end({ page: 'agent', agentId: born })
-    if (!name.trim()) return setFailure('Give it a name first, or skip this step.')
+    if (!name.trim()) return setUnnamed((times) => times + 1)
     setBusy(true)
     setFailure(null)
     // Like a Wicamarade made in the hall, it uses every service the person connected.
@@ -161,9 +169,7 @@ export function Setup(props: {
   }
   const skip = () => {
     if (busy) return
-    const after = stepAfter(step)
-    if (after !== null) go({ step: after, born: null })
-    else void end({ page: 'home' })
+    void end({ page: 'home' })
   }
 
   const card = born !== null ? bornCard(bornName) : CARDS[step]
@@ -175,6 +181,8 @@ export function Setup(props: {
       first.current = false
       return
     }
+    // The step of the name asks for words: its field takes the cursor (NameChoice).
+    if (step === 'wicamarade' && born === null && typesHere()) return
     const carrier = walker.current as HTMLElement | null
     const title = carrier?.querySelector<HTMLElement>('h1, [role="heading"]')
     title?.setAttribute('tabindex', '-1')
@@ -183,6 +191,7 @@ export function Setup(props: {
 
   return (
     <WebView role="main" style={classes(`wica-setup wica-setup-${step}`)}>
+      <ConnectionLine />
       <WebView style={classes('wica-setup-head')}>
         <WicaMark height={36} />
       </WebView>
@@ -218,6 +227,7 @@ export function Setup(props: {
             <NameChoice
               name={name}
               onName={setName}
+              unnamed={name.trim() === '' ? unnamed : 0}
               born={born}
               bornName={bornName}
               onSubmit={() => void next()}
@@ -251,12 +261,13 @@ export function Setup(props: {
           {at > 0 && born === null ? (
             <Button variant="quiet" disabled={busy} onClick={back} label="Back" />
           ) : null}
-          {born === null ? (
+          {/* Next already goes on without choosing: only the name asks for something. */}
+          {born === null && stepAfter(step) === null ? (
             <Button variant="quiet" disabled={busy} onClick={skip} label="Skip" />
           ) : null}
           <Button
             variant="primary"
-            disabled={busy}
+            busy={busy}
             onClick={() => void next()}
             label={born === null ? 'Next' : 'Go in'}
           />
@@ -330,17 +341,14 @@ function PaperHead(props: { readonly logo: ReactNode; readonly name: string }) {
 
 /** What a provider's card says it is: a subscription, a key, or the free Test provider. */
 export function providerLine(provider: ProviderAccessView): string {
-  if (provider.connection?.kind === 'always')
-    return provider.id === TEST_PROVIDER
-      ? 'Replies written in advance, to try Wica for free.'
-      : 'Ready on this Wica: nothing to connect.'
+  if (provider.connection?.kind === 'always') return alwaysText(provider)
   const key = provider.apiKey ? ', or an API key' : ''
   if (provider.signIn?.subscription) {
     const offer = subscriptionOf(provider.signIn.name)
     return `Your ${offer === null ? '' : `${offer} `}subscription${key}.`
   }
   if (provider.signIn) return `A sign-in${key}.`
-  return 'An API key.'
+  return 'With an API key, which you copy from your account there.'
 }
 
 /**
@@ -351,6 +359,21 @@ export function subscriptionOf(signIn: string): string | null {
   const inside = /\(([^)]*)\)/u.exec(signIn)?.[1] ?? signIn
   const offer = inside.replace(/\s*subscription\s*$/iu, '').trim()
   return offer === '' ? null : offer
+}
+
+/** Brings a row of the list to the upper third of its window, with what stands just above it. */
+function showRow(row: HTMLElement) {
+  const box = row.closest<HTMLElement>('.wic-dialog-body')
+  if (box === null) return row.scrollIntoView({ block: 'center' })
+  const heading = [...box.querySelectorAll<HTMLElement>('h2, h3, h4')].findLast(
+    (h) => (h.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+  )
+  const top = box.getBoundingClientRect().top
+  const from = row.getBoundingClientRect()
+  const head = heading?.getBoundingClientRect()
+  // The heading shows too when both fit in the window.
+  const start = head && from.bottom - head.top < box.clientHeight ? head.top : from.top - 96
+  box.scrollTop += start - top - 8
 }
 
 /** Step 1: the providers to connect, each on its card, and the list of every provider. */
@@ -369,16 +392,21 @@ function ModelChoices() {
     let tries = 0
     const find = () => {
       const row = document.querySelector<HTMLElement>(`[data-named="${extra.id}"]`)
-      if (row !== null) return row.scrollIntoView({ block: 'center' })
+      // Its name, and the heading of its group, stay in sight over it.
+      if (row !== null) return showRow(row)
       if (++tries < 20) setTimeout(find, 100)
     }
     find()
   }, [all, listed])
   if (access.state === 'loading') return <Skeleton lines={3} label="Loading the providers" />
-  if (access.state === 'failed') return <Failure>{describe(access.failure)}</Failure>
+  if (access.state === 'failed')
+    return <Unread onRetry={access.reload}>{describe(access.failure)}</Unread>
   const { notice, providers } = access.value
   return (
     <>
+      <WebText role="paragraph" style={classes('wica-setup-ready')}>
+        {readyText(providers)}
+      </WebText>
       {shownProviders(providers).map((provider) => (
         <Paper key={provider.id} label={provider.name}>
           <PaperHead logo={<ProviderLogo provider={provider} />} name={provider.name} />
@@ -506,7 +534,8 @@ function ToolChoices(props: {
   const outcome = signInOutcome(typeof location === 'undefined' ? '' : location.search)
   if (catalog.state === 'loading' || connectors.state === 'loading')
     return <Skeleton lines={3} label="Loading the services" />
-  if (catalog.state === 'failed') return <Failure>{describe(catalog.failure)}</Failure>
+  if (catalog.state === 'failed')
+    return <Unread onRetry={catalog.reload}>{describe(catalog.failure)}</Unread>
   const own = connectors.state === 'ready' ? connectors.value.connectors : []
   const soon = entries.filter((entry) => waits(entry, own))
   return (
@@ -530,6 +559,7 @@ function ToolChoices(props: {
                 <Badge status="admitted">Connected</Badge>
               ) : (
                 <Button
+                  busy={changes.busy && trying === entry.id}
                   disabled={changes.busy}
                   onClick={() => {
                     setTrying(entry.id)
@@ -578,8 +608,15 @@ function NameChoice(props: {
   readonly onName: (name: string) => void
   readonly born: string | null
   readonly bornName: string
+  /** How many times the person went on without a name. */
+  readonly unnamed: number
   readonly onSubmit: () => void
 }) {
+  const field = useRef<HTMLInputElement>(null)
+  const { born, unnamed } = props
+  useEffect(() => {
+    if (born === null && (unnamed > 0 || typesHere())) field.current?.focus()
+  }, [born, unnamed])
   if (props.born !== null)
     return (
       <WebView style={classes('wica-paper wica-born')}>
@@ -595,6 +632,8 @@ function NameChoice(props: {
         label="Its name"
         hint="Who it is for you, such as Paperwork or Garden."
         value={props.name}
+        ref={field}
+        {...(unnamed > 0 ? { error: 'Give it a name first, or skip this step.' } : {})}
         onChange={(e) => props.onName(e.target.value)}
         maxLength={200}
         {...submitOnEnter(props.onSubmit)}

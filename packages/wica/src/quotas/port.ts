@@ -137,6 +137,10 @@ export interface Quotas {
   ): Promise<Result<readonly Spending[], QuotaFailure>>
   /** Sets the cap of the node at `path`; a share needs a parent, so the instance has none. */
   setCap(path: QuotaPath, cap: Cap | null): Promise<Result<void, QuotaFailure>>
+  /** The cap and the daily limit of wake-ups set on the node at `path` itself; `null` for none. */
+  ownLimits(
+    path: QuotaPath,
+  ): Promise<Result<{ readonly cap: Cap | null; readonly dailyWakes: number | null }, QuotaFailure>>
   /** Counts one wake-up of the agent at `path`, or fails once its daily limit is reached. */
   takeWake(path: QuotaPath, at: Date): Promise<Result<number, QuotaFailure>>
   /** Sets the agent's own daily limit of wake-ups, or returns it to Wica's default with `null`. */

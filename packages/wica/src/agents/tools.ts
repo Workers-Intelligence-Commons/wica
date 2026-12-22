@@ -9,13 +9,11 @@ import type {
   ToolRun,
   ToolSpec,
 } from '@workers-intelligence-commons/harness'
+import { AGENT_TOOL_META } from '../services/port.ts'
 import type { AgentStore, Conversation, Embeddings, Urgency } from './port.ts'
 import { itemText, searchable, searchItems } from './history.ts'
 import type { Notifier } from './notifier.ts'
 import { plan } from './timers.ts'
-
-/** Set on every tool of this file, so permission rules can tell them apart. */
-export const AGENT_TOOL_META = { source: 'wica-agent' } as const
 
 export const SEARCH_HISTORY = 'search_history'
 export const COMPACT = 'compact_conversation'
@@ -331,7 +329,13 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
 }
 
 const who = (item: Item) =>
-  item.kind === 'message' ? 'Person' : item.kind === 'text' ? 'Assistant' : undefined
+  item.kind === 'message'
+    ? 'Person'
+    : item.kind === 'agent_message'
+      ? `From ${item.agent}`
+      : item.kind === 'text'
+        ? 'Assistant'
+        : undefined
 
 /** A conversation as plain text, for the agent that reads it. */
 export function transcript(items: readonly Item[]): string {

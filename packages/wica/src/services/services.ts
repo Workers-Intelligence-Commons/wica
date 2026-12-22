@@ -1,0 +1,818 @@
+// Calls the services (ADR 0056). The person's interface reaches a service directly. A call of an
+// agent or a program is decided here: by the kind of the service, then by the rules on tool calls,
+// then by the person, whose answer is kept here and holds for that one call and what it would do.
+
+import type { PermissionAnswer, ToolRun } from '@workers-intelligence-commons/harness'
+import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
+import { isEditor, isInterface, type Principal } from '../auth/port.ts'
+import { alwaysAllows, asPerson, type Rights } from '../authz/port.ts'
+import type { Placement } from '../orgs/port.ts'
+import type { Result } from '../result.ts'
+import { Known } from '../secrets/port.ts'
+import {
+  type Answered,
+  type Caller,
+  type CallKey,
+  type CallOrigin,
+  type CallOutcome,
+  type CallRecord,
+  type CallStore,
+  type CallWay,
+  type JointChange,
+  Ran,
+  Refusal,
+  type SecretField,
+  type Service,
+  type ServiceCall,
+  type ServiceKind,
+  type Services,
+  Waiting,
+  WithSecret,
+} from './contract.ts'
+import { canonical, untilOf } from './schema.ts'
+import { type RuledCall, SERVICE_META } from './tools.ts'
+
+export type ServicesDeps = {
+  readonly services: readonly Service[]
+  readonly calls: CallStore
+  readonly rights: Pick<Rights, 'denyOwn'>
+  /**
+   * The strictest answer of the rules set for this caller, from the instance's to the agent's own;
+   * `null` when none answers.
+   */
+  readonly rules: (
+    caller: Caller,
+    request: RuledCall,
+    /** Rules to read first among the person's, as if they had added them. */
+    also?: readonly ToolRule[],
+  ) => Promise<Result<PermissionAnswer | null, { readonly _tag: string }>>
+  /**
+   * The caller a kept call came from, with its rights of now, to run it as the person answers;
+   * `null` when it is gone.
+   */
+  readonly callerOf: (record: CallRecord) => Promise<Caller | null>
+  /** Where the resource `id` is now: its owner and who it is shared with; `null` for none. */
+  readonly placementOf: (
+    kind: ManagedKind,
+    id: string,
+  ) => Promise<Result<Placement | null, { readonly _tag: string }>>
+  readonly now: () => Date
+  readonly newId: () => string
+}
+
+/** The kinds of resource a service manages one of, named in its input by the kind itself. */
+const MANAGED = ['skill', 'connector', 'machine'] as const
+export type ManagedKind = (typeof MANAGED)[number]
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const unavailable = () => new Refusal('StorageUnavailable')
+const refused = (refusal: Refusal): CallOutcome => ({ type: 'refused', refusal })
+
+/**
+ * The first field of `value` that its schema does not name, with its path; `null` when there is
+ * none. An object whose schema leaves it open may hold any.
+ */
+function unknownField(schema: unknown, value: unknown): string | null {
+  if (!isRecord(schema)) return null
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = unknownField(schema.items, item)
+      if (found !== null) return found
+    }
+    return null
+  }
+  if (!isRecord(value) || !isRecord(schema.properties)) return null
+  for (const [key, held] of Object.entries(value)) {
+    if (!(key in schema.properties)) {
+      if (schema.additionalProperties === false) return key
+      continue
+    }
+    const found = unknownField(schema.properties[key], held)
+    if (found !== null) return `${key}.${found}`
+  }
+  return null
+}
+
+/** Whether `record` is the call of `service` with `given`, whatever the order of its fields. */
+const sameCall = (record: CallRecord, service: Service, given: Input) =>
+  record.service === service.name && canonical(record.input) === canonical(given)
+
+const deny = ({ error, reason }: Refusal): PermissionAnswer => ({
+  answer: 'deny',
+  reason: reason ?? error,
+  decidedBy: 'wica',
+})
+
+/** A call of an agent or a program, as its service sees it. */
+const callOf = (
+  { principal, callId, asked }: Caller,
+  way: CallWay | undefined,
+  origin: CallOrigin = {},
+): ServiceCall => ({
+  principal,
+  person: principal.personId,
+  trust: asked.trust,
+  ...origin,
+  ...(way ? { from: { conversationId: asked.conversationId, callId, way } } : {}),
+})
+
+/** Whether this call always needs the person, whatever the rules allow. */
+const alwaysAsks = (service: Service, input: Input): boolean =>
+  service.kind === 'always' || service.erases?.(input) === true
+
+/** Whether a rule that allows the service would spare the person a call like this one. */
+const lastingAllows = (service: Service, input: Input): boolean =>
+  !alwaysAsks(service, input) && service.makesSecret !== true
+
+/**
+ * Whether a call concerns other people than `person`, or administers: what its service declares, the
+ * owner and the sharing it asks for, and where what it would manage is now.
+ */
+async function concernsOthers(
+  service: Service,
+  person: string,
+  input: Input,
+  placementOf: ServicesDeps['placementOf'],
+): Promise<boolean | null> {
+  if (service.administers === true) return true
+  const shared = isRecord(input.visibility) ? input.visibility.level : input.level
+  if (shared !== undefined && shared !== 'private') return true
+  const { owner } = input
+  if (isRecord(owner) && (owner.kind !== 'person' || (owner.id ?? person) !== person)) return true
+  const managed = MANAGED.find((kind) => service.right === `${kind}.manage`)
+  const id = managed && input[managed]
+  if (managed === undefined || typeof id !== 'string') return false
+  const found = await placementOf(managed, id)
+  if (!found.ok) return null
+  if (found.value === null) return false
+  const { owner: holder, visibility } = found.value
+  return !(holder.kind === 'person' && holder.personId === person && visibility.level === 'private')
+}
+
+/** Why no rule lets an agent call a service of this kind; `null` when one may. */
+const never = (kind: ServiceKind): string | null =>
+  kind === 'permission'
+    ? 'An agent does not change a permission. Propose the change to the person instead.'
+    : kind === 'answer'
+      ? 'Only the person answers this, in Wica.'
+      : null
+
+/**
+ * `result` without any value the person gave this call as a secret: whatever a service says, what
+ * is kept of it and what its caller reads never repeat one (ADR 0013).
+ */
+function unspoken(result: unknown, secrets: Readonly<Record<string, string>> = {}): unknown {
+  const known = Known.of(Object.values(secrets))
+  if (result instanceof Refusal)
+    return new Refusal(
+      result.error,
+      result.reason === undefined ? undefined : known.text(result.reason),
+    )
+  if (result instanceof Ran) return new Ran(known.value(result.tool))
+  if (result instanceof WithSecret) return new WithSecret(known.value(result.shown), result.secret)
+  if (result instanceof Waiting)
+    return new Waiting(known.value(result.wait), result.state, result.value)
+  return known.value(result)
+}
+
+/** The kept result of a call, which a repeated call reads again. */
+type Kept =
+  | { readonly value: unknown }
+  | { readonly ran: ToolRun }
+  | { readonly refused: Pick<Refusal, 'error' | 'reason'> }
+
+const outcomeOf = (kept: Kept): CallOutcome =>
+  'refused' in kept
+    ? refused(new Refusal(kept.refused.error, kept.refused.reason))
+    : 'ran' in kept
+      ? { type: 'ran', tool: kept.ran }
+      : { type: 'done', value: kept.value }
+
+/** The fields of the service that hold a secret, for this call. */
+const fieldsOf = async (
+  service: Service,
+  call: ServiceCall,
+  input: Input,
+): Promise<readonly SecretField[]> =>
+  typeof service.secrets === 'function' ? service.secrets(call, input) : (service.secrets ?? [])
+
+export function createServices({
+  services,
+  calls,
+  rights,
+  rules,
+  callerOf,
+  placementOf,
+  now,
+  newId,
+}: ServicesDeps): Services {
+  const all = new Map(services.map((service) => [service.name, service]))
+  if (all.size !== services.length) throw new Error('two services have the same name')
+
+  /** `null` when the caller has the right the service needs, or the refusal. */
+  const unfit = (service: Service, call: ServiceCall, input: Input) =>
+    typeof service.right === 'function'
+      ? service.right(call, input)
+      : rights.denyOwn(call.principal, service.right)
+
+  /** Does what the service does, for a caller who has the right it needs. */
+  const perform = async (service: Service, call: ServiceCall, input: Input): Promise<unknown> =>
+    (await unfit(service, call, input)) ?? service.run(call, input)
+
+  /** What the rules and the kind of the service say of a call, before the person is asked. */
+  async function ruled(
+    caller: Caller,
+    service: Service,
+    input: Input,
+    way?: CallWay,
+    also: readonly ToolRule[] = [],
+  ): Promise<PermissionAnswer | Refusal> {
+    const refusedAlways = never(service.kind)
+    if (refusedAlways !== null) return { answer: 'deny', reason: refusedAlways, decidedBy: 'wica' }
+    const refusal = await unfit(service, callOf(caller, way), input)
+    if (refusal) return refusal
+    const reads = service.kind === 'read'
+    const answer = await rules(
+      caller,
+      {
+        conversationId: caller.asked.conversationId,
+        callId: caller.callId,
+        tool: service.name,
+        input,
+        mode: way?.mode ?? 'awaited',
+        annotations: { readOnlyHint: reads, destructiveHint: alwaysAsks(service, input) },
+        meta: SERVICE_META,
+        ...service.ruled,
+        at: now().toISOString(),
+      },
+      also,
+    )
+    if (!answer.ok) return unavailable()
+    if (answer.value?.answer === 'deny') return answer.value
+    if (alwaysAsks(service, input) || service.makesSecret)
+      return { answer: 'pending', decidedBy: 'wica' }
+    return (
+      answer.value ?? {
+        answer:
+          reads || service.kind === 'own' || (await service.own?.(callOf(caller, way), input))
+            ? 'allow'
+            : 'pending',
+        decidedBy: 'wica',
+      }
+    )
+  }
+
+  /** The service, the input an agent may send it and the secrets it asks for, or the refusal. */
+  async function read(
+    caller: Pick<Caller, 'principal'>,
+    named: string | Service,
+    input: unknown,
+  ): Promise<{ service: Service; given: Input; fields: readonly SecretField[] } | Refusal> {
+    const service = typeof named === 'string' ? all.get(named) : named
+    if (!service) return new Refusal('InvalidRequest', `Wica has no tool ${String(named)}.`)
+    const given = input ?? {}
+    if (!isRecord(given)) return new Refusal('InvalidRequest')
+    // What a service does not take would be neither read nor said to the person.
+    const unknown = unknownField(service.input, given)
+    if (unknown !== null)
+      return new Refusal('InvalidRequest', `${service.name} takes no field ${unknown}.`)
+    const { principal } = caller
+    const fields = await fieldsOf(service, { principal, person: principal.personId }, given)
+    const secret = fields.find((field) => field.name in given)
+    if (secret)
+      return new Refusal(
+        'InvalidRequest',
+        `Leave out ${secret.name}: the person gives it in a field Wica shows them.`,
+      )
+    return { service, given, fields }
+  }
+
+  /** Whether `rule`, first among the person's, would let the call pass with no one asked. */
+  async function sparedBy(
+    caller: Caller,
+    service: Service,
+    given: Input,
+    rule: ToolRule,
+  ): Promise<boolean> {
+    const answer = await ruled(caller, service, given, undefined, [rule])
+    return !(answer instanceof Refusal) && answer.answer === 'allow'
+  }
+
+  /** Whether the rule “Always allow” writes would spare the person the next call like this one. */
+  const lastingFor = (caller: Caller, service: Service, given: Input) =>
+    lastingAllows(service, given) && sparedBy(caller, service, given, alwaysAllows(service.name))
+
+  /** A new call of `caller`, as it is kept. */
+  function opened(
+    caller: Caller,
+    service: Service,
+    given: Input,
+    fields: readonly SecretField[],
+    status: 'waiting' | 'allowed',
+    joint: JointChange | null = null,
+    /** Whether the rule “Always allow” writes would spare the person the next call like it. */
+    lasting = false,
+  ): CallRecord {
+    const at = now()
+    return {
+      caller: caller.caller,
+      callId: caller.callId,
+      person: caller.principal.personId,
+      rights: caller.principal.kind === 'person' ? caller.principal.rights : null,
+      service: service.name,
+      input: given,
+      status,
+      wait:
+        status === 'allowed'
+          ? null
+          : fields.length > 0
+            ? { for: 'secret', fields }
+            : {
+                for: 'agreement',
+                ...(joint ? { joint: joint.words } : lasting ? { lasting: true as const } : {}),
+              },
+      state: null,
+      joint: false,
+      reason: null,
+      result: null,
+      createdAt: at,
+      updatedAt: at,
+    }
+  }
+
+  /** Makes the change of permission the person accepted with the call, once the call has acted. */
+  async function withJoint(
+    caller: Caller,
+    service: Service,
+    given: Input,
+    result: unknown,
+  ): Promise<unknown> {
+    if (!isRecord(result) || result instanceof Refusal || result instanceof Waiting) return result
+    const change = await service.joint?.(callOf(caller, undefined), given)
+    // Its limits were lifted meanwhile: there is nothing left to give.
+    if (!change) return result
+    const person = asPerson(caller.principal.personId)
+    const made = await asPersonDoes(person, change.service, change.input(result))
+    return made instanceof Refusal
+      ? { ...result, given: false, notGiven: made.reason ?? made.error }
+      : { ...result, given: true }
+  }
+
+  /** Runs a call already kept as running, and keeps how it ended, but for the secret it made. */
+  async function run(
+    caller: Caller,
+    service: Service,
+    given: Input,
+    {
+      state,
+      secrets,
+      way,
+      origin,
+      joint = false,
+    }: {
+      readonly state: unknown
+      readonly joint?: boolean
+      readonly secrets?: Readonly<Record<string, string>>
+      readonly way?: CallWay | undefined
+      readonly origin?: CallOrigin | undefined
+    },
+  ): Promise<{ readonly outcome: CallOutcome; readonly secret?: unknown }> {
+    const done = await perform(
+      service,
+      {
+        ...callOf(caller, way, origin),
+        ...(state === null || state === undefined ? {} : { state }),
+        ...(secrets ? { secrets } : {}),
+      },
+      given,
+    )
+    const acted = joint ? await withJoint(caller, service, given, done) : done
+    const result = unspoken(acted, secrets)
+    if (result instanceof Waiting) {
+      const paused = await calls.move(
+        caller,
+        ['running'],
+        { status: 'waiting', wait: result.wait, state: result.state },
+        now(),
+      )
+      return {
+        outcome:
+          paused.ok && paused.value
+            ? { type: 'waiting', wait: result.wait }
+            : refused(unavailable()),
+      }
+    }
+    // A tool that asks the person runs again, under the same call, with their answer.
+    if (result instanceof Ran && result.tool.type === 'question') {
+      const asked = await calls.move(caller, ['running'], { status: 'allowed' }, now())
+      return {
+        outcome: asked.ok ? { type: 'ran', tool: result.tool } : refused(unavailable()),
+      }
+    }
+    const kept: Kept =
+      result instanceof Ran
+        ? { ran: result.tool }
+        : result instanceof Refusal
+          ? {
+              refused: { error: result.error, ...(result.reason ? { reason: result.reason } : {}) },
+            }
+          : { value: (result instanceof WithSecret ? result.shown : result) ?? null }
+    // A result that could not be kept is still the call's: a repeat then finds it cut short, and
+    // never acts twice.
+    await calls.move(
+      caller,
+      ['running'],
+      { status: 'done', wait: null, state: null, result: kept },
+      now(),
+    )
+    return {
+      outcome: outcomeOf(kept),
+      ...(result instanceof WithSecret ? { secret: result.secret } : {}),
+    }
+  }
+
+  /** Goes on with a call that is kept, from where it stands. */
+  async function goOn(
+    caller: Caller,
+    service: Service,
+    given: Input,
+    record: CallRecord,
+    way?: CallWay,
+  ): Promise<CallOutcome> {
+    switch (record.status) {
+      case 'done':
+        return outcomeOf(record.result as Kept)
+      case 'denied':
+        return refused(new Refusal('Forbidden', record.reason ?? 'The person refused this call.'))
+      case 'running':
+        return refused(
+          new Refusal(
+            'StorageUnavailable',
+            'This call was cut short, so it may have acted or not. Look before calling again.',
+          ),
+        )
+      case 'waiting':
+        if (record.wait?.for !== 'sign-in' && record.wait?.for !== 'model-sign-in')
+          return { type: 'waiting', wait: record.wait! }
+        break
+      case 'allowed':
+        break
+    }
+    // The rules may have become stricter since the person answered.
+    const answer = await ruled(caller, service, given, way)
+    if (answer instanceof Refusal) return refused(answer)
+    if (answer.answer === 'deny') return refused(new Refusal('Forbidden', answer.reason))
+    const started = await calls.move(
+      caller,
+      [record.status],
+      { status: 'running', wait: null },
+      now(),
+    )
+    if (!started.ok) return refused(unavailable())
+    if (started.value)
+      return (
+        await run(caller, service, given, {
+          state: started.value.state,
+          joint: started.value.joint,
+          way,
+        })
+      ).outcome
+    const current = await calls.get(caller)
+    return current.ok && current.value && current.value.status !== record.status
+      ? goOn(caller, service, given, current.value, way)
+      : refused(unavailable())
+  }
+
+  /** The kept call of `caller`, when it is this one; `null` when none is kept. */
+  async function keptCall(
+    caller: CallKey,
+    service: Service,
+    given: Input,
+  ): Promise<CallRecord | null | Refusal> {
+    const found = await calls.get(caller)
+    if (!found.ok) return unavailable()
+    if (found.value === null || sameCall(found.value, service, given)) return found.value
+    return new Refusal('InvalidRequest', 'This identifier already names another call.')
+  }
+
+  const byHand = (principal: Principal, name: string): boolean =>
+    isInterface(principal) || (isEditor(principal) && all.get(name)?.inEditor === true)
+
+  /**
+   * Why the person cannot answer this from an editor: a lasting permission, a secret, what always
+   * needs the person and what concerns other people are only for Wica's interface, so an editor
+   * answers for one call that is none of them.
+   */
+  async function beyondEditor(record: CallRecord): Promise<Refusal | null> {
+    const { wait, person } = record
+    const input = isRecord(record.input) ? record.input : {}
+    const service = all.get(record.service)
+    const oneCall = wait === null || wait.for === 'agreement'
+    if (!oneCall || !service || service.makesSecret || alwaysAsks(service, input))
+      return new Refusal('Forbidden', 'Answer this one in Wica.')
+    const others = await concernsOthers(service, person, input, placementOf)
+    if (others === null) return unavailable()
+    return others ? new Refusal('Forbidden', 'Answer this one in Wica.') : null
+  }
+
+  /** The waiting call of the person of `principal`, whom no program answers for. */
+  async function theirs(principal: Principal, key: CallKey): Promise<CallRecord | Refusal> {
+    if (!isInterface(principal) && !isEditor(principal))
+      return new Refusal('Forbidden', never('answer') ?? undefined)
+    const found = await calls.get(key)
+    if (!found.ok) return unavailable()
+    if (found.value === null || found.value.person !== principal.personId)
+      return new Refusal('UnknownRequest')
+    return (isEditor(principal) ? await beyondEditor(found.value) : null) ?? found.value
+  }
+
+  /** Does what the person asks from the interface, under their own rights. */
+  async function asPersonDoes(
+    principal: Principal,
+    name: string,
+    input: unknown,
+    from: CallOrigin = {},
+  ): Promise<unknown> {
+    if (!byHand(principal, name)) return new Refusal('Forbidden')
+    const service = all.get(name)
+    if (!service) return new Refusal('InvalidRequest')
+    const given = isRecord(input) ? input : {}
+    const fields = await fieldsOf(service, { principal, person: principal.personId }, given)
+    const secrets = Object.fromEntries(
+      fields.flatMap(({ name: field }) =>
+        typeof given[field] === 'string' ? [[field, given[field]]] : [],
+      ),
+    ) as Record<string, string>
+    return perform(
+      service,
+      {
+        principal,
+        person: principal.personId,
+        ...from,
+        ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
+      },
+      Object.fromEntries(
+        Object.entries(given).filter(([key]) => !fields.some((field) => field.name === key)),
+      ),
+    )
+  }
+
+  /**
+   * Makes the change of permission the person accepts, under their own rights. One that cannot be
+   * made tells them why, and goes on waiting.
+   */
+  async function accept(
+    principal: Principal,
+    record: CallRecord,
+    secrets: Readonly<Record<string, string>>,
+    origin: CallOrigin | undefined,
+  ): Promise<Answered | Refusal> {
+    const { tool, input } = record.input as { readonly tool: string; readonly input?: Input }
+    const started = await calls.move(record, ['waiting'], { status: 'running' }, now())
+    if (!started.ok) return unavailable()
+    if (!started.value) return new Refusal('UnknownRequest')
+    const result = await asPersonDoes(principal, tool, { ...input, ...secrets }, origin)
+    if (result instanceof Refusal) {
+      await calls.move(record, ['running'], { status: 'waiting' }, now())
+      return result
+    }
+    const kept: Kept = { value: { accepted: true } }
+    await calls.move(record, ['running'], { status: 'done', wait: null, result: kept }, now())
+    return result instanceof WithSecret ? { secret: result.secret } : {}
+  }
+
+  /** Runs a waiting call as the person answers it, and gives them the secret it made. */
+  async function runNow(
+    record: CallRecord,
+    origin: CallOrigin | undefined,
+    secrets?: Readonly<Record<string, string>>,
+  ): Promise<Answered | Refusal> {
+    const service = all.get(record.service)
+    const caller = service ? await callerOf(record) : null
+    if (!service || !caller) return new Refusal('UnknownRequest')
+    const given = record.input as Input
+    const answer = await ruled(caller, service, given)
+    if (answer instanceof Refusal) return answer
+    if (answer.answer === 'deny') return new Refusal('Forbidden', answer.reason)
+    const started = await calls.move(caller, ['waiting'], { status: 'running', wait: null }, now())
+    if (!started.ok) return unavailable()
+    if (!started.value) return new Refusal('UnknownRequest')
+    const { outcome, ...answered } = await run(caller, service, given, {
+      state: started.value.state,
+      joint: started.value.joint,
+      origin,
+      ...(secrets ? { secrets } : {}),
+    })
+    return outcome.type === 'refused' ? outcome.refusal : answered
+  }
+
+  const self: Services = {
+    all,
+    byHand,
+
+    async byPerson(principal, name, input, from) {
+      const result = await asPersonDoes(principal, name, input, from)
+      return result instanceof WithSecret ? result.secret : result
+    },
+
+    async proposal(person, name, input) {
+      const service = all.get(name)
+      if (service?.kind !== 'permission' || !service.says)
+        return new Refusal(
+          'InvalidRequest',
+          `${name} is not a change of permission that can be proposed.`,
+        )
+      const principal = asPerson(person)
+      const found = await read({ principal }, service, input)
+      if (found instanceof Refusal) return found
+      const call: ServiceCall = { principal, person }
+      const until = untilOf(found.given, now())
+      if (until instanceof Refusal) return until
+      const says =
+        (await unfit(service, call, found.given)) ?? (await service.says(call, found.given))
+      if (says instanceof Refusal) return says
+      return {
+        says,
+        ...(until ? { until: until.toISOString() } : {}),
+        ...(found.fields.length > 0 ? { fields: found.fields } : {}),
+      }
+    },
+
+    async spares(caller, name, input, rule) {
+      const found = await read(caller, name, input)
+      if (found instanceof Refusal || found.fields.length > 0) return false
+      return sparedBy(caller, found.service, found.given, rule)
+    },
+
+    async answerableInWords(key) {
+      const found = await calls.get(key)
+      if (!found.ok) return false
+      const record = found.value
+      if (record === null) return true
+      const service = all.get(record.service)
+      return (
+        service !== undefined &&
+        record.status === 'waiting' &&
+        record.wait?.for === 'agreement' &&
+        record.wait.joint === undefined &&
+        lastingAllows(service, isRecord(record.input) ? record.input : {}) &&
+        service.agrees === undefined &&
+        service.atOnce !== true
+      )
+    },
+
+    async check(caller, name, input, passed = false) {
+      const found = await read(caller, name, input)
+      if (found instanceof Refusal) return deny(found)
+      const { service, given, fields } = found
+      const answer = await ruled(caller, service, given)
+      if (answer instanceof Refusal) return deny(answer)
+      if (answer.answer !== 'pending') return answer
+      // The call itself asks the person for the secret, which is their agreement.
+      if (fields.length > 0) return { answer: 'allow', decidedBy: 'wica' }
+      const joint = (await service.joint?.(callOf(caller, undefined), given)) ?? null
+      // The person's sentence about a call like this one is their agreement, for this call alone;
+      // what the person must answer themselves still waits for them.
+      if (
+        passed &&
+        joint === null &&
+        lastingAllows(service, given) &&
+        service.agrees === undefined &&
+        service.atOnce !== true
+      ) {
+        const kept = await calls.open(opened(caller, service, given, fields, 'allowed'))
+        if (!kept.ok) return deny(unavailable())
+        if (!sameCall(kept.value, service, given))
+          return deny(new Refusal('InvalidRequest', 'This identifier already names another call.'))
+        return { answer: 'allow', decidedBy: 'person' }
+      }
+      const kept = await calls.open(
+        opened(
+          caller,
+          service,
+          given,
+          fields,
+          'waiting',
+          joint,
+          joint === null && (await lastingFor(caller, service, given)),
+        ),
+      )
+      if (!kept.ok) return deny(unavailable())
+      if (!sameCall(kept.value, service, given))
+        return deny(new Refusal('InvalidRequest', 'This identifier already names another call.'))
+      if (kept.value.status === 'denied')
+        return deny(new Refusal('Forbidden', kept.value.reason ?? undefined))
+      return kept.value.status === 'waiting' && kept.value.wait?.for === 'agreement'
+        ? answer
+        : { answer: 'allow', decidedBy: 'person' }
+    },
+
+    async call(caller, named, input, way) {
+      const found = await read(caller, named, input)
+      if (found instanceof Refusal) return refused(found)
+      const { service, given, fields } = found
+      const kept = await keptCall(caller, service, given)
+      if (kept instanceof Refusal) return refused(kept)
+      if (kept !== null) return goOn(caller, service, given, kept, way)
+      const answer = await ruled(caller, service, given, way)
+      if (answer instanceof Refusal) return refused(answer)
+      if (answer.answer === 'deny') return refused(new Refusal('Forbidden', answer.reason))
+      const waits = answer.answer === 'pending' || fields.length > 0
+      // Reading again changes nothing, so a read that passes is not kept.
+      if (service.kind === 'read' && !waits) {
+        const result = await service.run(callOf(caller, way), given)
+        if (result instanceof Ran) return { type: 'ran', tool: result.tool }
+        if (result instanceof Refusal) return refused(result)
+        if (result instanceof Waiting) throw new Error(`${service.name} reads, so it never waits`)
+        return { type: 'done', value: result instanceof WithSecret ? result.shown : result }
+      }
+      // Going on lets one of two equal requests run; the other finds it kept.
+      const joint = waits ? ((await service.joint?.(callOf(caller, way), given)) ?? null) : null
+      const first = await calls.open(
+        opened(
+          caller,
+          service,
+          given,
+          fields,
+          waits ? 'waiting' : 'allowed',
+          joint,
+          waits &&
+            joint === null &&
+            fields.length === 0 &&
+            (await lastingFor(caller, service, given)),
+        ),
+      )
+      if (!first.ok) return refused(unavailable())
+      if (!sameCall(first.value, service, given))
+        return refused(new Refusal('InvalidRequest', 'This identifier already names another call.'))
+      return goOn(caller, service, given, first.value, way)
+    },
+
+    async callOfProgram(programOf, name, input, named) {
+      let callId = named
+      if (callId === undefined) {
+        const { caller, principal } = programOf('')
+        const found = await read({ principal }, name, input)
+        const waiting = await calls.pending(caller)
+        if (!waiting.ok) return { ...refused(unavailable()), callId: '' }
+        callId =
+          found instanceof Refusal
+            ? ''
+            : waiting.value.find((it) => sameCall(it, found.service, found.given))?.callId
+      }
+      callId ??= newId()
+      return { ...(await self.call(programOf(callId), name, input)), callId }
+    },
+
+    async decide(principal, key, decision, origin) {
+      const record = await theirs(principal, key)
+      if (record instanceof Refusal) return record
+      if (record.status !== 'waiting') return new Refusal('UnknownRequest')
+      if (decision.answer === 'allow') {
+        if (record.wait?.for === 'proposal')
+          return accept(principal, record, decision.secrets ?? {}, origin)
+        if (record.wait?.for !== 'agreement') return new Refusal('UnknownRequest')
+        if (decision.joint) {
+          // It changes a permission, so an editor accepts the call alone.
+          if (!isInterface(principal)) return new Refusal('Forbidden', 'Answer this one in Wica.')
+          if (!record.wait.joint) return new Refusal('InvalidRequest')
+        }
+        const service = all.get(record.service)
+        const stale = service?.agrees?.(principal)
+        if (stale) return stale
+        // A secret goes to the screen of the person who agrees, and a recent sign-in is theirs, of
+        // this moment: both need the call to run now rather than when its agent wakes.
+        if (service?.makesSecret || service?.agrees || service?.atOnce)
+          return runNow(record, origin)
+      }
+      const moved = await calls.move(
+        key,
+        ['waiting'],
+        decision.answer === 'allow'
+          ? { status: 'allowed', wait: null, joint: decision.joint === true }
+          : { status: 'denied', wait: null, state: null, reason: decision.reason },
+        now(),
+      )
+      if (!moved.ok) return unavailable()
+      return moved.value ? {} : new Refusal('UnknownRequest')
+    },
+
+    async give(principal, key, secrets, origin) {
+      const record = await theirs(principal, key)
+      if (record instanceof Refusal) return record
+      return record.status === 'waiting' && record.wait?.for === 'secret'
+        ? runNow(record, origin, secrets)
+        : new Refusal('UnknownRequest')
+    },
+
+    async waitingFor(person) {
+      const found = await calls.waiting(person)
+      return found.ok ? found.value : unavailable()
+    },
+  }
+  return self
+}
+
+type Input = Readonly<Record<string, unknown>>

@@ -22,6 +22,8 @@ export type SyncWriter = {
   live(stream: string, channel: string, offset: number, text: string): Promise<void>
   /** Tells the readers that `channel` stopped streaming. */
   liveEnd(stream: string, channel: string): Promise<void>
+  /** Calls `again` each time a reader lacks what already streamed, until the returned function. */
+  liveWanted(stream: string, again: () => void): () => void
 }
 
 export function syncWriter(log: SyncLog, wake: Wake): SyncWriter {
@@ -42,5 +44,9 @@ export function syncWriter(log: SyncLog, wake: Wake): SyncWriter {
     },
     liveEnd: async (stream, channel) =>
       void (await wake.notify(stream, { kind: 'live-end', channel })),
+    liveWanted: (stream, again) =>
+      wake.listen(stream, (event) => {
+        if (event.kind === 'live-wanted') again()
+      }),
   }
 }

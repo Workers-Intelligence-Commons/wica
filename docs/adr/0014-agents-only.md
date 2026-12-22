@@ -1,6 +1,6 @@
 # 0014. Wica shows agents and loose threads, not conversations
 
-Status: accepted, 2026-12-05. Its section on loose threads is replaced by [ADR 0023](0023-conversations-with-or-without-agent.md).
+Status: accepted, 2026-12-05. Its section on loose threads is replaced by [ADR 0023](0023-conversations-with-or-without-agent.md). Its section "Wica shows agents, each with one conversation", and its rule that one agent handles one input at a time, are replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md). Its pinned memory is replaced by [ADR 0058](0058-an-agent-keeps-notes-in-files.md).
 
 ## Context
 

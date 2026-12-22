@@ -66,6 +66,8 @@ export type SyncLogOn<D> = (db: D) => SyncLog
  * - `changed`: the log of the stream grew.
  * - `rights`: who may read the stream may have changed.
  * - `live` and `live-end`: text that streams while the model writes, never stored.
+ * - `live-wanted`: a reader just opened the stream, and lacks what already streamed. Whoever writes
+ *   the text now sends it again from its start.
  */
 export type WakeEvent =
   | { readonly kind: 'changed' }
@@ -77,6 +79,7 @@ export type WakeEvent =
       readonly text: string
     }
   | { readonly kind: 'live-end'; readonly channel: string }
+  | { readonly kind: 'live-wanted' }
 
 export type WakeFailure = { readonly _tag: 'WakeUnavailable'; readonly cause: unknown }
 

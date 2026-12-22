@@ -80,7 +80,8 @@ export function Rename(props: {
       />
       <Button
         variant="ink"
-        disabled={busy || name.trim() === ''}
+        busy={busy}
+        disabled={name.trim() === ''}
         onClick={() => void submit()}
         label="Save"
       />

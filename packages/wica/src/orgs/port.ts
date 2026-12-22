@@ -112,7 +112,12 @@ export type Viewer = {
 
 export type Organization = { readonly id: string; readonly name: string; readonly createdAt: Date }
 
-export type Member = { readonly personId: string; readonly role: Role }
+export type Member = {
+  readonly personId: string
+  readonly role: Role
+  /** When this role ends by itself and the one it replaced applies again; absent, it lasts. */
+  readonly until?: Date
+}
 
 /**
  * A group of a company's directory, as SCIM provisions it, with its members. The roles a group
@@ -124,6 +129,15 @@ export type DirectoryGroup = {
   /** Person ids, ordered. */
   readonly members: readonly string[]
 }
+
+/** A role that ends by itself at `until` (ADR 0056). */
+export type TemporaryRole = {
+  readonly personId: string
+  readonly until: Date
+} & (
+  | { readonly organizationId: string; readonly role: Role | null }
+  | { readonly organizationId: null; readonly administrator: boolean }
+)
 
 export type OrgFailure =
   | { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
@@ -183,6 +197,54 @@ export interface OrgStore {
   useSetupToken(tokenHash: string, personId: string, at: Date): Promise<Result<boolean, OrgFailure>>
   /** The person as the rights see them; a person the store does not know has no rights. */
   viewer(personId: string): Promise<Result<Viewer, OrgFailure>>
+  /**
+   * Gives the person a role until a moment, over their lasting one, which applies again after:
+   * `null` takes their role away meanwhile. Without organization, whether they administer the
+   * instance. Those that overlap lie one over the other, the last one set on top, and each applies
+   * until its end. Any lasting change of the same role ends them all.
+   *
+   * Like every change of a role, it fails with `LastOwner` or `LastAdministrator`, changing
+   * nothing, when it would leave nobody to own the organization, or to administer the instance, at
+   * any moment to come, even when several such changes run at once.
+   */
+  setTemporaryRole(temporary: TemporaryRole): Promise<Result<void, OrgFailure>>
+  /**
+   * The person's role in the organization without any temporary one over it, or `null`: what a
+   * change of the lasting role really changes.
+   */
+  lastingRole(organizationId: string, personId: string): Promise<Result<Role | null, OrgFailure>>
+  /** Who a temporary change makes no member of the organization now, by person, and until when. */
+  setAside(
+    organizationId: string,
+  ): Promise<Result<readonly { readonly personId: string; readonly until: Date }[], OrgFailure>>
+  /**
+   * The temporary administration that applies now, ordered by person: given, or taken away, and
+   * until when.
+   */
+  instanceAdminEnds(): Promise<
+    Result<
+      readonly {
+        readonly personId: string
+        readonly administrator: boolean
+        readonly until: Date
+      }[],
+      OrgFailure
+    >
+  >
+  /**
+   * What would lack an owner, or an administrator, at some moment to come if the person left for
+   * good: the organizations, ordered, and whether the instance does.
+   */
+  neededIn(
+    personId: string,
+  ): Promise<
+    Result<{ readonly organizations: readonly string[]; readonly instance: boolean }, OrgFailure>
+  >
+  /**
+   * Ends every temporary role of the person, so their lasting ones apply: the first step of
+   * erasing someone `neededIn` nothing.
+   */
+  endTemporaryRoles(personId: string): Promise<Result<void, OrgFailure>>
   /** Every organization, ordered by id. */
   organizations(): Promise<Result<readonly Organization[], OrgFailure>>
 

@@ -4,10 +4,19 @@
 // explanation up on its card. Escape, the Done button or the question button again stops asking.
 
 import { Button } from '@workers-intelligence-commons/components'
-import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
+import { TABLET } from '../ui/layout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
-import { EXPLANATIONS, explanationOf } from './explanations.ts'
+import { EXPLANATIONS, explanationOf, isRegion, wordsOf } from './explanations.ts'
 
 type Asking = { readonly on: boolean; readonly toggle: (from?: Element | null) => void }
 
@@ -16,15 +25,10 @@ const AskingContext = createContext<Asking>({ on: false, toggle: () => {} })
 /** Whether the person is asking what things are, and the way to start or stop. */
 export const useAsking = () => useContext(AskingContext)
 
-/** The crab's height beside a part, from a tablet up, and on a phone. */
-const SIZE = 340
-const PHONE_SIZE = 280
-/** The crab's width for its height, from its drawing's frame. */
-const WIDTH_PER_HEIGHT = 132 / 216
-/** Under this width, the screen is a phone's. */
-const PHONE = 768
-/** Room under the crab for the Done button. */
-const BUTTON = 56
+/** The width of the card the crab holds beside a part. */
+const CARD = 264
+/** The height it takes until it is drawn and measured. */
+const ABOUT = 250
 
 type Box = {
   readonly left: number
@@ -38,7 +42,9 @@ const clamp = (value: number, low: number, high: number) =>
 
 /**
  * Where the crab stands beside `target`, its box being `size`: to its right when it fits, to its
- * left otherwise, else under or over it; always inside the window, with a margin.
+ * left otherwise, else under or over it, as on a phone; always inside the window, with a margin. A
+ * part that leaves no room around it, such as a whole page, has the crab at its bottom, or at its
+ * top when that would hide most of it.
  */
 export function placeBeside(
   target: Box,
@@ -46,13 +52,6 @@ export function placeBeside(
   view: { readonly width: number; readonly height: number },
   gap = 12,
 ): { readonly left: number; readonly top: number } {
-  // On a phone the crab stands at the bottom, or at the top for a part in the bottom half, so
-  // that it never hides the middle of the screen.
-  if (view.width < PHONE) {
-    const left = clamp((view.width - size.width) / 2, gap, view.width - size.width - gap)
-    const low = target.top + target.height / 2 > view.height / 2
-    return { left, top: low ? gap : Math.max(gap, view.height - size.height - gap) }
-  }
   const middle = target.top + target.height / 2 - size.height / 2
   const top = clamp(middle, gap, view.height - size.height - gap)
   if (target.left + target.width + gap + size.width + gap <= view.width)
@@ -65,7 +64,13 @@ export function placeBeside(
   )
   const below = target.top + target.height + gap
   if (below + size.height + gap <= view.height) return { left, top: below }
-  return { left, top: clamp(target.top - gap - size.height, gap, view.height - size.height - gap) }
+  const above = target.top - gap - size.height
+  if (above >= gap) return { left, top: above }
+  const low = Math.max(gap, view.height - size.height - gap)
+  const covered = (from: number) =>
+    Math.min(from + size.height, target.top + target.height) - Math.max(from, target.top)
+  const hides = covered(low) > target.height / 2 && covered(gap) < covered(low)
+  return { left, top: hides ? gap : low }
 }
 
 const editable = (target: EventTarget | null) => {
@@ -79,9 +84,35 @@ const editable = (target: EventTarget | null) => {
   )
 }
 
-/** The part a click or a key names: the nearest element around it that has an explanation. */
-const partOf = (target: EventTarget | null): HTMLElement | null =>
-  (target as Element | null)?.closest?.<HTMLElement>('[data-explain]') ?? null
+const isDisabled = (target: EventTarget | null) =>
+  (target as Element | null)?.closest?.(':disabled') != null
+
+const BUTTON = 'button, a, [role="button"], [role="link"], [role="tab"], [role="radio"]'
+
+/**
+ * The part a click or a key names, and what it is: the nearest element around it that has an
+ * explanation, or the button itself with its own words when only a whole region explains it.
+ */
+export function partOf(target: EventTarget | null): Shown | null {
+  const at = target as Element | null
+  const part = at?.closest?.<HTMLElement>('[data-explain]') ?? null
+  const key = part?.dataset['explain']
+  const button = at?.closest?.<HTMLElement>(BUTTON) ?? null
+  if (button !== null && (part === null || (part !== button && isRegion(key)))) {
+    const text = wordsOf(button.getAttribute('aria-label') ?? button.textContent ?? '')
+    if (text !== null) return { text, element: button }
+  }
+  const text = explanationOf(key)
+  return part === null || text === null ? null : { text, element: part }
+}
+
+/** The box of a part on the screen; one that only groups others has the box of the first. */
+function boxOf(element: Element | null): DOMRect | undefined {
+  const rect = element?.getBoundingClientRect()
+  return rect && rect.width === 0 && element?.firstElementChild
+    ? boxOf(element.firstElementChild)
+    : rect
+}
 
 /** What the crab explains, and beside which element. */
 type Shown = { readonly text: string; readonly element: Element | null }
@@ -118,13 +149,18 @@ export function ExplainProvider(props: { readonly children: ReactNode }) {
       (target as Element | null)?.closest?.('[data-explainer], [data-explain-toggle]') != null
     const explain = (target: EventTarget | null) => {
       const part = partOf(target)
-      const text = explanationOf(part?.dataset['explain'])
-      if (part && text) setShown({ text, element: part })
+      if (part !== null) setShown(part)
     }
+    // A disabled control gets no click, but it does get the pointer, and what it is for is worth
+    // asking too: the part is explained when the pointer is lifted from where it was pressed.
+    let pressed: EventTarget | null = null
     const block = (event: Event) => {
       if (own(event.target)) return
       event.preventDefault()
       event.stopPropagation()
+      if (event.type === 'pointerdown') pressed = event.target
+      if (event.type === 'pointerup' && pressed === event.target && isDisabled(event.target))
+        explain(event.target)
       if (event.type === 'click') explain(event.target)
     }
     const key = (event: KeyboardEvent) => {
@@ -172,26 +208,34 @@ function Explainer(props: { readonly shown: Shown; readonly onDone: () => void }
       removeEventListener('scroll', scroll, true)
     }
   }, [])
-  const size = view.width < PHONE ? PHONE_SIZE : SIZE
-  const box = { width: Math.round(size * WIDTH_PER_HEIGHT), height: size + BUTTON }
-  const rect = shown.element?.getBoundingClientRect()
+  // The card is as tall as its text, so the crab is placed at the height it is drawn with.
+  const drawn = useRef<unknown>(null)
+  const [height, setHeight] = useState(ABOUT)
+  useLayoutEffect(() => {
+    const now = (drawn.current as HTMLElement | null)?.offsetHeight
+    if (now) setHeight(now)
+  }, [shown.text, view.width])
+  // On a phone the card is as wide as the screen, so it is short and hides less of what it explains.
+  const box = { width: view.width < TABLET ? view.width - 24 : CARD, height }
+  const rect = boxOf(shown.element)
   const target = rect
     ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height }
     : { left: view.width - box.width - 24, top: view.height - box.height - 24, width: 0, height: 0 }
   const place = placeBeside(target, box, view)
   return (
     <WebView
+      ref={drawn as never}
       dataSet={{ explainer: '' }}
       style={[classes('wica-explainer'), { left: place.left, top: place.top, width: box.width }]}
     >
-      <HouseCrab size={size} look="wica-explainer-crab">
-        <WebView role="status" style={classes('wica-explainer-card')}>
-          <WebText style={classes('wica-house-text')}>{shown.text}</WebText>
+      <HouseCrab look="wica-explainer-crab">
+        <WebText role="status" style={classes('wica-house-text')}>
+          {shown.text}
+        </WebText>
+        <WebView style={classes('wica-explainer-done')}>
+          <Button variant="ink" onClick={props.onDone} label="Done" />
         </WebView>
       </HouseCrab>
-      <WebView style={classes('wica-explainer-done')}>
-        <Button variant="quiet" onClick={props.onDone} label="Done" />
-      </WebView>
     </WebView>
   )
 }

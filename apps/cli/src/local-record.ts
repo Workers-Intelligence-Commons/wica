@@ -81,3 +81,23 @@ export async function launchSession(
   }
   return { ok: true, value: cookie }
 }
+
+/** An access token for an editor of this computer, from the launch token of the local server. */
+export async function launchEditor(
+  record: Pick<LocalServerRecord, 'url' | 'launchToken'>,
+): Promise<{ ok: true; value: string } | { ok: false; failure: LaunchFailure }> {
+  let response: Response
+  try {
+    response = await fetch(new URL('/auth/launch', record.url), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: record.launchToken }),
+    })
+  } catch (cause) {
+    return { ok: false, failure: { _tag: 'WicaUnreachable', cause } }
+  }
+  const body = (await response.json().catch(() => null)) as { access_token?: unknown } | null
+  return response.ok && typeof body?.access_token === 'string'
+    ? { ok: true, value: body.access_token }
+    : { ok: false, failure: { _tag: 'LaunchRefused', status: response.status } }
+}

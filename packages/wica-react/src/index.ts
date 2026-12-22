@@ -10,7 +10,6 @@ export {
   type AgentsState,
   type ConversationState,
   type ConversationsState,
-  type SessionState,
   useAgents,
   useConversation,
   useConversations,
@@ -18,8 +17,9 @@ export {
   useRegenerate,
   useGiveAgent,
   useSend,
-  useSession,
 } from './hooks.ts'
+export { useConnection } from './connection.ts'
+export { type SessionState, useSession } from './session.ts'
 export { type ModelSignInState, useModelAccess, useModels, useModelSignIn } from './models.ts'
 export { type ConnectorsState, useConnectorCatalog, useConnectors } from './connectors.ts'
 export {
@@ -36,6 +36,7 @@ export {
   useOrganizationCandidates,
   useOrganizationLimits,
   useResource,
+  useSignInMethods,
   useSkills,
   useTrash,
 } from './resource.ts'

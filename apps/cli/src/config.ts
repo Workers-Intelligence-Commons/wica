@@ -31,9 +31,6 @@ export const VERSION: string =
 /** Every suite this runtime knows; one it cannot run answers that it is unavailable. */
 export const SUITES: readonly Suite[] = [defaultSuite, slhDsaSuite]
 
-/** The name a server shows the person when the command line asks to sign in. */
-export const CLIENT_NAME = 'Wica command line'
-
 export type CommandName = 'start' | 'acp' | 'login' | 'pair' | 'machine'
 
 export type Command =
@@ -61,7 +58,9 @@ The file holds the "folders" it exposes and the "deniedFolders" it never does, t
 "deniedLocalServers" it never does, the "programs" whose tools it passes on to
 Wica, such as the editor of wica acp by the name it gives, and the
 "deniedPrograms" whose tools it never does, the "destinations" it sends HTTP
-requests to for Wica, and the actions it asks you to "confirm", for example:
+requests to for Wica, and the actions it asks you to "confirm". No agent reads or
+writes Wica's own files, whatever folders you expose; a command you allow can.
+For example:
   {"folders": ["~/projects"], "commands": {"allow": ["git *", "ls *"]},
    "destinations": {"allow": ["api.example.com"]}, "confirm": ["write"]}`
 

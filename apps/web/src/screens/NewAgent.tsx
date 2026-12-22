@@ -17,7 +17,7 @@ import { describe } from '../failures.ts'
 import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
 import { usable } from '../rooms/gift.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
-import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
+import { Failure, P, Row, Stack, submitOnEnter, Unread } from '../ui/kit.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
@@ -103,7 +103,7 @@ export function NewAgent(props: {
             {list.state === 'loading' ? (
               <Skeleton lines={2} label="Loading your tools" />
             ) : list.state === 'failed' ? (
-              <Failure>{describe(list.failure)}</Failure>
+              <Unread onRetry={list.reload}>{describe(list.failure)}</Unread>
             ) : (
               <ConnectorBoxes
                 connectors={all}
@@ -119,7 +119,8 @@ export function NewAgent(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={busy || !name.trim() || list.state === 'loading'}
+            busy={busy}
+            disabled={!name.trim() || list.state === 'loading'}
             onClick={() => void create()}
             label={
               props.fromConversation === undefined ? 'Make the Wicamarade' : 'Give it a Wicamarade'

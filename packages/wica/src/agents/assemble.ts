@@ -7,7 +7,10 @@ import {
   createHarness,
   type Harness,
   type Item,
+  type ModelEvent,
   type ModelPort,
+  type PermissionAnswer,
+  type PermissionRequest,
   type PermissionsPort,
   PermissionsFailed,
   type PromiseJournal,
@@ -17,6 +20,7 @@ import {
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
+import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import {
   LINEAGE_META,
@@ -25,7 +29,7 @@ import {
   lineageTools,
 } from '@workers-intelligence-commons/lineage'
 import { ASK_USER_TOOL, askUserTools } from '@workers-intelligence-commons/question-tools'
-import { Effect } from 'effect'
+import { Effect, Result as Outcome, Stream } from 'effect'
 import {
   type Action,
   asAgent,
@@ -35,8 +39,11 @@ import {
   type RuleStore,
 } from '../authz/port.ts'
 import { ownerKey } from '../orgs/port.ts'
+import { AGENT_TOOL_META, isOwnTool } from '../services/port.ts'
+import { passes } from './pass.ts'
 import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
+import { withSenderReasoning } from './reasoning.ts'
 import type { Notifier } from './notifier.ts'
 import {
   type AgentStore,
@@ -44,7 +51,7 @@ import {
   conversationResource,
   type Embeddings,
 } from './port.ts'
-import { AGENT_TOOL_META, agentTools } from './tools.ts'
+import { agentTools } from './tools.ts'
 
 export type AssembleDeps = {
   readonly store: AgentStore
@@ -59,6 +66,8 @@ export type AssembleDeps = {
    * the conversation opens, and their tools join the agent's. Absent, agents have no skills.
    */
   readonly skills?: (agent: Conversation) => Promise<AgentSkills>
+  /** The services of Wica as the agent's tools, and who answers for them (ADR 0056). */
+  readonly services?: AgentServices
   readonly lineage: LineagePort
   /** Rules of Wica, the widest level of the cascade. */
   readonly wicaRules: readonly PermissionRule[]
@@ -82,6 +91,36 @@ export type AssembleDeps = {
 
 /** The skills of an agent: their list for the instructions, and the tools that load them. */
 export type AgentSkills = { readonly instructions: string; readonly tools: ToolsPort }
+
+/** The services of Wica for each agent, which also check every other tool Wica gives it. */
+export type AgentServices = {
+  readonly tools: (agent: Conversation, journal: PromiseJournal) => ToolsPort
+  /** `tools` with the calls of Wica's own checked by the services, and kept to act once. */
+  readonly checked: (agent: Conversation, journal: PromiseJournal, tools: ToolsPort) => ToolsPort
+  /** Whether a call of a tool of Wica's own passes. */
+  readonly check: (
+    agent: Conversation,
+    request: PermissionRequest,
+    passed?: boolean,
+  ) => Promise<PermissionAnswer>
+  /**
+   * Whether `rule`, first among the person's rules, would let a call of a tool of Wica's own pass
+   * without asking anyone. Keeps nothing.
+   */
+  readonly spares: (
+    agent: Conversation,
+    request: PermissionRequest,
+    rule: ToolRule,
+  ) => Promise<boolean>
+  /**
+   * Erases what is kept of the conversation's calls: those named, as a rewrite removes them, or
+   * every one, as the conversation is erased.
+   */
+  readonly forget: (
+    conversationId: string,
+    callIds?: readonly string[],
+  ) => Promise<Result<void, { readonly _tag: string }>>
+}
 
 const REFUSED: ToolRun = {
   type: 'done',
@@ -109,6 +148,12 @@ export function gatedTools(
       Effect.flatMap(check, (yes) => (yes ? tools.run(request) : Effect.succeed(REFUSED))),
   }
 }
+
+/** `model`, with each event of its responses told to `hear` as it arrives. */
+const heard = (model: ModelPort, hear: (event: ModelEvent) => void): ModelPort => ({
+  ...model,
+  stream: (request) => Stream.tap(model.stream(request), (event) => Effect.sync(() => hear(event))),
+})
 
 /** `tools` given to `agent` only when its person may do `action` on `resource`. */
 export function toolsFor(
@@ -141,6 +186,8 @@ const DEFAULT_RULES: readonly PermissionRule[] = [
 export function rulesOf(
   deps: Pick<AssembleDeps, 'store' | 'wicaRules' | 'rules'>,
   agent: Pick<Conversation, 'owner' | 'organizationId' | 'rules'>,
+  /** Rules to read first among the person's, as if they had added them. */
+  also: readonly ToolRule[] = [],
 ): PermissionsPort {
   const levels = async () => {
     const none = { ok: true, value: [] } as const
@@ -152,7 +199,13 @@ export function rulesOf(
       deps.store.permissionRules(agent.owner),
     ])
     if (!instance.ok || !organization.ok || !personal.ok) return null
-    return [deps.wicaRules, instance.value, organization.value, personal.value, agent.rules]
+    return [
+      deps.wicaRules,
+      instance.value,
+      organization.value,
+      [...also, ...personal.value],
+      agent.rules,
+    ]
   }
   return {
     check: (request) =>
@@ -166,8 +219,57 @@ export function rulesOf(
   }
 }
 
+/**
+ * Whether `rule`, first among the person's rules, would let `request` pass without asking anyone,
+ * through the same check the call went through: the services for a tool of Wica's own, the rules
+ * for those of a Connector.
+ */
+export async function spares(
+  deps: Pick<AssembleDeps, 'store' | 'wicaRules' | 'rules' | 'services'>,
+  agent: Conversation,
+  request: PermissionRequest,
+  rule: ToolRule,
+): Promise<boolean> {
+  if (isOwnTool(request)) return deps.services ? deps.services.spares(agent, request, rule) : false
+  const answer = await Effect.runPromise(Effect.result(rulesOf(deps, agent, [rule]).check(request)))
+  return Outcome.isSuccess(answer) && answer.success.answer === 'allow'
+}
+
+/**
+ * The services answer for every tool of Wica's own, and the rules for those of a Connector. A call
+ * that the person's sentence gave a pass to goes once without asking, unless it is one the person
+ * must always answer themselves (ADR 0056).
+ */
+function permissionsOf(
+  deps: AssembleDeps,
+  agent: Conversation,
+  read: (id: string) => Promise<readonly Item[]>,
+): PermissionsPort {
+  const { services } = deps
+  const rules = rulesOf(deps, agent)
+  return {
+    check: (request) =>
+      Effect.flatMap(
+        Effect.promise(async () => passes(await read(request.conversationId), request)),
+        (pass) =>
+          isOwnTool(request) && services
+            ? Effect.promise(() => services.check(agent, request, pass))
+            : Effect.map(rules.check(request), (answer) =>
+                pass && answer.answer === 'pending'
+                  ? ({ answer: 'allow', decidedBy: 'person' } as const)
+                  : answer,
+              ),
+      ),
+  }
+}
+
 export function assemble(deps: AssembleDeps): {
-  readonly harness: (agent: Conversation, journal: PromiseJournal) => Promise<Harness>
+  /** `hear` receives what the model sends as it arrives. */
+  readonly harness: (
+    agent: Conversation,
+    journal: PromiseJournal,
+    hear?: (event: ModelEvent) => void,
+  ) => Promise<Harness>
   readonly model: (agent: Conversation) => ModelPort
 } {
   const lineageOptions = {
@@ -182,7 +284,7 @@ export function assemble(deps: AssembleDeps): {
 
   return {
     model,
-    async harness(agent, journal) {
+    async harness(agent, journal, hear) {
       const skills = deps.skills ? await deps.skills(agent) : undefined
       const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
       const own = toolsFromPromise(
@@ -197,6 +299,8 @@ export function assemble(deps: AssembleDeps): {
         toolsFor(deps.authorization, agent, action, resource, port)
       const itself = conversationResource(agent)
       const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
+      if (deps.services)
+        ownTools.push(gate('agent.tools', itself, deps.services.tools(agent, journal)))
       const space: Resource = { kind: 'person', id: agent.owner }
       const tools =
         agent.agent === null
@@ -206,14 +310,24 @@ export function assemble(deps: AssembleDeps): {
               gate('agent.create', space, lineageTools(lineageOptions)),
               ...deps.toolSources(agent),
             )
+      const checked = (port: ToolsPort) =>
+        deps.services ? deps.services.checked(agent, journal, port) : port
       const instructions = [deps.instructions, agent.instructions].filter(Boolean).join('\n\n')
       return createHarness({
-        model: model(agent),
-        tools,
-        permissions: lineagePermissions({ ...lineageOptions, otherwise: rulesOf(deps, agent) }),
+        model: withSenderReasoning(
+          hear === undefined ? model(agent) : heard(model(agent), hear),
+          () => readJournal(agent.id),
+        ),
+        tools: checked(tools),
+        permissions: lineagePermissions({
+          ...lineageOptions,
+          otherwise: permissionsOf(deps, agent, readJournal),
+        }),
         journal,
         instructions,
-        ...(skills ? { skills: { instructions: skills.instructions, tools: skills.tools } } : {}),
+        ...(skills
+          ? { skills: { instructions: skills.instructions, tools: checked(skills.tools) } }
+          : {}),
         toolMode: agent.toolMode,
         freeText: 'direct',
         // One model call per call to `send`, so Wica acts between two of them.

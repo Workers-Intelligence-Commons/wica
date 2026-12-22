@@ -6,10 +6,10 @@ import { expect, test } from 'bun:test'
 import { accountsSignIn } from '../src/auth/adapters/accounts/method.ts'
 import { sqliteAccountsDatabase } from '../src/auth/adapters/sqlite/accounts.ts'
 import type { SignUpMode } from '../src/auth/port.ts'
-import { hashToken } from '../src/auth/tokens.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { createWica } from '../src/wica.ts'
 import { browserOf, WICA } from './auth/harness.ts'
+import { signedIn } from './fixtures/signed-in.ts'
 import { databases } from './storage.ts'
 
 const secret = 'a-test-secret-of-at-least-thirty-two-characters'
@@ -95,17 +95,9 @@ test('an instance that sends email lets people reset their password themselves',
   const at = new Date()
   await ports.auth.people.create({ id: 'root', name: 'Root', at })
   await ports.orgs.setInstanceAdmin('root', true)
-  await ports.auth.apiKeys.create({
-    id: 'k',
-    name: 'admin',
-    rights: ['wica'],
-    createdAt: at,
-    personId: 'root',
-    tokenHash: await hashToken('wica_key_admin'),
-  })
   const response = await app.request('/api/admin/accounts/root/password', {
     method: 'POST',
-    headers: { authorization: 'Bearer wica_key_admin', 'content-type': 'application/json' },
+    headers: { ...(await signedIn(ports.auth, 'root')), 'content-type': 'application/json' },
     body: JSON.stringify({ password: 'a-brand-new-password' }),
   })
   expect(await response.json()).toMatchObject({ error: 'NotOffered' })

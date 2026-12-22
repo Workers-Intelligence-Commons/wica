@@ -6,12 +6,11 @@
 
 import type { ModelsView } from '@workers-intelligence-commons/wica-client'
 
-export const STEPS = ['welcome', 'model', 'tools', 'wicamarade'] as const
+export const STEPS = ['model', 'tools', 'wicamarade'] as const
 export type SetupStep = (typeof STEPS)[number]
 
 /** The words of each stone of the progress. */
 export const STEP_WORDS: Readonly<Record<SetupStep, string>> = {
-  welcome: 'What it is',
   model: 'Model',
   tools: 'Tools',
   wicamarade: 'First Wicamarade',
@@ -20,7 +19,7 @@ export const STEP_WORDS: Readonly<Record<SetupStep, string>> = {
 /** Where the person is in setup: the step, and the Wicamarade born at the last step, if any. */
 export type SetupPlace = { readonly step: SetupStep; readonly born: string | null }
 
-export const FIRST_PLACE: SetupPlace = { step: 'welcome', born: null }
+export const FIRST_PLACE: SetupPlace = { step: 'model', born: null }
 
 /**
  * Whether any model reaches the person through access someone pays for: their own, an

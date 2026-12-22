@@ -68,6 +68,7 @@ const rowColumns = {
   machines: conversations.machines,
   skills: conversations.skills,
   models: conversations.models,
+  temporaryGrants: conversations.temporaryGrants,
   rules: conversations.rules,
   toolsChanged: conversations.toolsChanged,
   createdAt: conversations.createdAt,

@@ -1,4 +1,4 @@
-// What a person may give their agents of each kind beside Connectors (ADR 0040): the machines, the
+// What a person may give their agents of each kind (ADR 0040): the Connectors, the machines, the
 // skills and the accesses to models the authorization lets the person use. The person chooses from
 // these for each agent, and an agent never gets more.
 
@@ -13,6 +13,7 @@ import {
   modelAccessId,
   type Resource,
 } from '../authz/port.ts'
+import { connectorResource, type ConnectorStore } from '../connectors/port.ts'
 import { type MachineStore, machineResource } from '../machines/port.ts'
 import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore, Owner } from '../orgs/port.ts'
@@ -28,6 +29,7 @@ export type GrantableDeps = {
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly machines: Pick<MachineStore, 'machinesFor'>
   readonly skills: Pick<SkillStore, 'visibleTo'>
+  readonly connectors: Pick<ConnectorStore, 'visibleTo'>
   readonly models: Pick<ModelAccess, 'models'>
 }
 
@@ -56,17 +58,20 @@ export function grantable(
       return kept
     }
 
-    const [machines, skills] = await Promise.all([
+    const [machines, skills, connectors] = await Promise.all([
       deps.machines.machinesFor(personId, organizationIds),
       deps.skills.visibleTo({ personId, organizationIds }),
+      deps.connectors.visibleTo({ personId, organizationIds }),
     ])
     if (!machines.ok) return fail({ _tag: 'StorageUnavailable', cause: machines.failure })
     if (!skills.ok) return fail({ _tag: 'StorageUnavailable', cause: skills.failure })
-    const [usableMachines, usableSkills] = await Promise.all([
+    if (!connectors.ok) return fail({ _tag: 'StorageUnavailable', cause: connectors.failure })
+    const [usableMachines, usableSkills, usableConnectors] = await Promise.all([
       usable(machines.value, 'machine.use', machineResource),
       usable(skills.value, 'skill.use', skillResource),
+      usable(connectors.value, 'connector.use', connectorResource),
     ])
-    if (usableMachines === null || usableSkills === null)
+    if (usableMachines === null || usableSkills === null || usableConnectors === null)
       return fail({ _tag: 'StorageUnavailable', cause: 'rights' })
 
     // The accesses to models: the person's own, each of their organizations', and the instance's.
@@ -97,6 +102,7 @@ export function grantable(
     }
 
     return ok({
+      connectors: named(usableConnectors),
       machines: named(usableMachines),
       skills: named(usableSkills),
       models: [...accesses.values()].toSorted((a, b) => a.name.localeCompare(b.name)),

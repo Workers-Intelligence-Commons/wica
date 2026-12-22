@@ -1,24 +1,58 @@
 // What a conversation shows, from its journal and the text the model writes now. Pure: the screen
 // renders the entries, and the journal stays the only record.
 
-import type { Item, Part } from '@workers-intelligence-commons/wica-client'
-import { REWRITE_META } from '@workers-intelligence-commons/wica-client/api'
+import {
+  type Item,
+  type Part,
+  reasoningChannel,
+  replyChannel,
+} from '@workers-intelligence-commons/wica-client'
+import {
+  calledTool,
+  REWRITE_META,
+  WAIT_QUESTION,
+  type WaitQuestion,
+} from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
+import {
+  ASK_ANOTHER,
+  type Awaited,
+  awaitedIn,
+  type FromAnother,
+  fromAnother,
+  GIVE_TASK,
+} from './another.ts'
 import { toolDoing } from './tool-label.ts'
 
-/** Where a call stands, in the words of the design system's `ToolCall`. */
-export type CallState = 'running' | 'awaiting_approval' | 'done' | 'error'
+/**
+ * Where a call stands. The harness runs the calls of a response one after another, so one at most
+ * is `running` and those after it are `next`. A call is `elsewhere` once its answer comes from
+ * another Wicamarade, or later from the background. `stopped`: the person stopped it.
+ */
+export type CallState = 'running' | 'next' | 'elsewhere' | 'stopped' | 'done' | 'error'
 
 export type Entry =
   /** A message of the person. */
   | { readonly type: 'person'; readonly key: string; readonly text: string; readonly files: Part[] }
-  /** A message from another agent, such as a sub-agent reporting. */
-  | { readonly type: 'agent'; readonly key: string; readonly from: string; readonly text: string }
+  /** A message from another agent: a task, a question or a word, without the lines for the model. */
+  | {
+      readonly type: 'agent'
+      readonly key: string
+      /** The conversation of the agent that sent it. */
+      readonly from: string
+      readonly kind: FromAnother['kind']
+      readonly text: string
+    }
   /**
-   * What the model thought before it answered, as its provider gave it in words: shown with its
-   * reply, folded until the person opens it.
+   * What the model thought before it answered, as its provider gave it in words; `streaming` while
+   * it still thinks it. Its key is the same before and after the journal holds it.
    */
-  | { readonly type: 'reasoning'; readonly key: string; readonly text: string }
+  | {
+      readonly type: 'reasoning'
+      readonly key: string
+      readonly text: string
+      readonly streaming: boolean
+    }
   /** What the agent wrote; `streaming` while the model still writes it. */
   | {
       readonly type: 'assistant'
@@ -34,11 +68,14 @@ export type Entry =
   | {
       readonly type: 'tool'
       readonly key: string
+      readonly callId: string
       /** When the call was made, an ISO 8601 date. */
       readonly at: string
       readonly tool: string
       readonly input: unknown
       readonly state: CallState
+      /** Who refused the call, `null` when nobody did. */
+      readonly refusedBy: 'person' | 'rules' | 'words' | null
       readonly output: Part[] | null
     }
   /** A call that waits for the person to allow it. */
@@ -62,6 +99,15 @@ export type Entry =
       readonly key: string
       readonly callId: string
       readonly question: ServerQuestion
+    }
+  /** A call of one of Wica's services that waits for the person's sign-in, key or agreement. */
+  | {
+      readonly type: 'wait'
+      readonly key: string
+      readonly callId: string
+      readonly tool: string
+      readonly input: unknown
+      readonly wait: WaitQuestion['wait']
     }
   /** The person's answer to a question of the agent, as the agent read it. */
   | {
@@ -96,6 +142,39 @@ const isServerQuestion = (question: unknown): question is ServerQuestion =>
   question !== null &&
   (question as { type?: unknown }).type === 'mcp_elicitation'
 
+const isWait = (question: unknown): question is WaitQuestion =>
+  typeof question === 'object' &&
+  question !== null &&
+  (question as { type?: unknown }).type === WAIT_QUESTION
+
+/** Whether the person answered this permission with a sentence instead of a button (ADR 0056). */
+const answeredInWords = (decision: Item): boolean =>
+  (decision.meta?.['wake'] as { sentence?: unknown } | undefined)?.sentence === true
+
+/** The entries that wait for the person, wherever they show. */
+export type Request = Extract<Entry, { type: 'approval' | 'question' | 'server-question' | 'wait' }>
+
+export const isRequest = (entry: Entry): entry is Request =>
+  entry.type === 'approval' ||
+  entry.type === 'question' ||
+  entry.type === 'server-question' ||
+  entry.type === 'wait'
+
+/**
+ * The messages of the person stored after a request that still waits, by key. The Wicamarade reads
+ * none of them before the person answers that request, so each is told so (ADR 0060: a request is
+ * never folded, and nothing is lost without a word).
+ */
+export function heldBehindRequest(entries: readonly Entry[]): ReadonlySet<string> {
+  const held = new Set<string>()
+  let waits = false
+  for (const entry of entries) {
+    if (isRequest(entry)) waits = true
+    else if (waits && entry.type === 'person') held.add(entry.key)
+  }
+  return held
+}
+
 export type ConversationView = {
   readonly entries: readonly Entry[]
   /** Whether the agent works now, so the person may stop it. */
@@ -107,6 +186,8 @@ export type ConversationView = {
    * while it does not work.
    */
   readonly doing: string | null
+  /** Those whose answer the agent waits for, while it has nothing else to do. */
+  readonly awaited: readonly Awaited[]
   /** Whether the agent stopped on a failure that a resume can lift. */
   readonly resumable: boolean
 }
@@ -140,39 +221,151 @@ function ranText(parts: readonly Part[]): string {
   return ['Before your change, these tools ran. What they did stays done:', ...calls].join('\n')
 }
 
-/** The live channel that writes after `itemId`, as Wica names it. */
-
-export const liveChannel = (itemId: string | null) => `after:${itemId ?? 'start'}`
+/** The key under which the stopped thought that follows the item `after` is kept. */
+export const stoppedThoughtKey = (after: string) => `thought:${after}`
 
 /**
- * The entries of a conversation, in journal order, with the text being written placed after the
- * item it follows.
+ * The texts written now that the person then stopped: those of `written`, by live channel, whose
+ * item is followed by a stop. They only streamed, so the journal does not hold them. A reply is
+ * kept under the id of the item it follows, and a thought under `stoppedThoughtKey` of it.
+ */
+export function stoppedTexts(
+  items: readonly Item[],
+  written: ReadonlyMap<string, string>,
+): ReadonlyMap<string, string> {
+  return new Map(
+    items.flatMap((item, i) => {
+      if (items[i + 1]?.kind !== 'interrupted') return []
+      const reply = written.get(replyChannel(item.id))
+      const thought = written.get(reasoningChannel(item.id))?.trim()
+      return [
+        ...(reply ? [[item.id, reply] as const] : []),
+        ...(thought ? [[stoppedThoughtKey(item.id), thought] as const] : []),
+      ]
+    }),
+  )
+}
+
+/** What an interrupt writes as the result of each call it stops, just before its own item. */
+const STOPPED = 'Interrupted.'
+
+/** The calls an interrupt stopped. */
+function stoppedCalls(items: readonly Item[]): ReadonlySet<string> {
+  const stopped = new Set<string>()
+  items.forEach((item, i) => {
+    if (item.kind !== 'interrupted') return
+    for (let at = i - 1; at >= 0; at--) {
+      const before = items[at]!
+      if (before.kind !== 'tool_result') return
+      if (before.isError === true && textOf(before.output) === STOPPED) stopped.add(before.callId)
+    }
+  })
+  return stopped
+}
+
+/** The items that give the agent something new to do, after which an older call runs no more. */
+const isInput = (item: Item) =>
+  item.kind === 'message' ||
+  item.kind === 'agent_message' ||
+  (item.kind === 'context' && item.role === 'user' && item.defer !== true)
+
+/** Where each call stands; one that waits for the person, or was refused, is not here. */
+function callsOf(items: readonly Item[]): ReadonlyMap<string, CallState> {
+  const states = new Map<string, CallState>()
+  const tools = new Map<string, string>()
+  const settled = new Set<string>()
+  for (const item of items) {
+    switch (item.kind) {
+      case 'tool_call':
+        tools.set(item.callId, calledTool(item.tool, item.input).tool)
+        if (item.tool !== ASK_USER_TOOL) states.set(item.callId, 'next')
+        break
+      case 'permission':
+        if (item.answer === 'allow') states.set(item.callId, 'next')
+        else states.delete(item.callId)
+        break
+      case 'tool_running':
+        if (OF_OTHERS.has(tools.get(item.callId) ?? '')) states.set(item.callId, 'elsewhere')
+        break
+      case 'tool_question':
+        states.delete(item.callId)
+        break
+      case 'tool_answer':
+        states.set(item.callId, 'next')
+        break
+      case 'tool_result':
+      case 'tool_outcome':
+        // The receipt of a background call says that it started, and its outcome comes later.
+        if (item.kind === 'tool_result' && item.receipt === true) {
+          if (!settled.has(item.callId)) states.set(item.callId, 'elsewhere')
+        } else {
+          settled.add(item.callId)
+          states.set(item.callId, item.isError === true ? 'error' : 'done')
+        }
+        break
+      default:
+    }
+  }
+  for (const callId of stoppedCalls(items)) states.set(callId, 'stopped')
+  const lastInput = items.findLastIndex(isInput)
+  const running = items.find(
+    (item, i) => item.kind === 'tool_call' && i > lastInput && states.get(item.callId) === 'next',
+  )
+  if (running?.kind === 'tool_call') states.set(running.callId, 'running')
+  return states
+}
+/** The tools whose call waits for another Wicamarade once it reached it. */
+const OF_OTHERS = new Set([GIVE_TASK, ASK_ANOTHER])
+
+/**
+ * The entries of a conversation, in journal order, with the thought and the text being written
+ * placed after the item they follow. `stopped`: the texts of the replies the person stopped, by the item each was
+ * written after, which stand before the mention of the stop.
  */
 export function conversationView(
   items: readonly Item[],
   live: ReadonlyMap<string, string>,
+  stopped: ReadonlyMap<string, string> = new Map(),
 ): ConversationView {
-  const results = new Map<string, { output: Part[]; isError: boolean }>()
-  const permissions = new Map<string, Extract<Item, { kind: 'permission' }>['answer']>()
+  const calls = callsOf(items)
+  const results = new Map<string, { output: Part[] }>()
+  const permissions = new Map<string, Extract<Item, { kind: 'permission' }>>()
   /** The questions a tool asked that wait for their answer, by call. */
   const asking = new Map<string, unknown>()
   for (const item of items) {
-    if (item.kind === 'permission') permissions.set(item.callId, item.answer)
+    if (item.kind === 'permission') permissions.set(item.callId, item)
     else if (item.kind === 'tool_question') asking.set(item.callId, item.question)
     else if (item.kind === 'tool_answer') asking.delete(item.callId)
     // The outcome of a background call replaces its receipt.
     else if (item.kind === 'tool_result' || item.kind === 'tool_outcome')
-      results.set(item.callId, { output: item.output, isError: item.isError === true })
+      results.set(item.callId, { output: item.output })
   }
 
   const entries: Entry[] = []
-  const placeLive = (after: string | null) => {
-    const text = live.get(liveChannel(after))
+  // Once the journal holds how a model call ended, it holds what the call wrote: its live text,
+  // which only ends later, would say it twice.
+  const lastWritten = items.findLastIndex((item) => WRITTEN.has(item.kind))
+  const placeLive = (after: string | null, index: number) => {
+    if (index < lastWritten) return
+    const text = live.get(replyChannel(after ?? undefined))
+    const thought = live.get(reasoningChannel(after ?? undefined))?.trim()
+    // The thought is over once the model writes its reply.
+    if (thought)
+      entries.push({ type: 'reasoning', key: thoughtKey(after), text: thought, streaming: !text })
     if (text) entries.push({ type: 'assistant', key: `live:${after}`, text, streaming: true })
   }
-  placeLive(null)
-  for (const item of items) {
-    const entry = entryOf(item, results, permissions, asking)
+  placeLive(null, -1)
+  let before: string | null = null
+  for (const [i, item] of items.entries()) {
+    const stop = item.kind === 'interrupted' ? before : null
+    const thought = stop === null ? undefined : stopped.get(stoppedThoughtKey(stop))
+    if (thought)
+      entries.push({ type: 'reasoning', key: thoughtKey(before), text: thought, streaming: false })
+    const cut = stop === null ? undefined : stopped.get(stop)
+    if (cut)
+      entries.push({ type: 'assistant', key: `stopped:${before}`, text: cut, streaming: false })
+    const entry = entryOf(item, before, results, permissions, asking, calls)
+    before = item.id
     if (entry) entries.push(entry)
     // An answered question stays in the conversation, with what the person chose.
     if (entry?.type === 'tool' && entry.tool === ASK_USER_TOOL && entry.state === 'done') {
@@ -186,44 +379,60 @@ export function conversationView(
           text,
         })
     }
-    placeLive(item.id)
+    placeLive(item.id, i)
   }
 
-  const waiting = entries.some(
-    (e) => e.type === 'approval' || e.type === 'question' || e.type === 'server-question',
-  )
+  const waiting = entries.some(isRequest)
   const last = items.at(-1)
-  const working = live.size > 0 || (!waiting && last !== undefined && startsWork(last))
+  const running = entries.find((e) => e.type === 'tool' && e.state === 'running')
+  const awaited = awaitedIn(items)
+  // With nothing left to run, the turn goes on once the person or the other Wicamarade answers.
+  const working =
+    live.size > 0 ||
+    running !== undefined ||
+    (!waiting && !awaited.some((a) => a.holds) && last !== undefined && startsWork(last))
   return {
     entries,
     working,
     waiting,
-    doing: working ? doingOf(entries, live.size > 0) : null,
+    doing: working
+      ? doingOf(
+          running,
+          entries.some((e) => e.type === 'assistant' && e.streaming),
+        )
+      : null,
+    awaited: working ? [] : awaited,
     resumable: last?.kind === 'model_failed',
   }
 }
 
-/** The entries that start a piece of work: what the person, another agent or Wica sent. */
-const INPUTS = new Set<Entry['type']>(['person', 'agent', 'wake'])
+/** The items a model call leaves, whether it ended, failed or was stopped. */
+const WRITTEN = new Set<Item['kind']>([
+  'text',
+  'reasoning',
+  'tool_call',
+  'model_failed',
+  'interrupted',
+])
 
 /**
  * What the agent does now: the tool it runs, the reply it writes, or its thinking before either.
  */
-function doingOf(entries: readonly Entry[], writing: boolean): string {
+function doingOf(running: Entry | undefined, writing: boolean): string {
   if (writing) return 'Writing its reply…'
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i]!
-    if (INPUTS.has(entry.type)) break
-    if (entry.type === 'tool' && entry.state === 'running') return `${toolDoing(entry.tool)}…`
-  }
-  return 'Thinking…'
+  return running?.type === 'tool' ? `${toolDoing(running.tool, running.input)}…` : 'Thinking…'
 }
+
+/** The key of the thought that follows the item `after`, whether it is stored or still written. */
+const thoughtKey = (after: string | null) => `thought:${after ?? 'start'}`
 
 function entryOf(
   item: Item,
-  results: ReadonlyMap<string, { output: Part[]; isError: boolean }>,
-  permissions: ReadonlyMap<string, string>,
+  before: string | null,
+  results: ReadonlyMap<string, { output: Part[] }>,
+  permissions: ReadonlyMap<string, Extract<Item, { kind: 'permission' }>>,
   asking: ReadonlyMap<string, unknown>,
+  calls: ReadonlyMap<string, CallState>,
 ): Entry | null {
   const key = item.id
   switch (item.kind) {
@@ -235,7 +444,7 @@ function entryOf(
         files: item.parts.filter((p) => p.type === 'file'),
       }
     case 'agent_message':
-      return { type: 'agent', key, from: item.agent, text: textOf(item.parts) }
+      return { type: 'agent', key, from: item.agent, ...fromAnother(textOf(item.parts)) }
     case 'context': {
       // A rewrite opens its new journal with a note for the model alone; its note of the tool
       // calls that ran before the change is the person's to read too (ADR 0033).
@@ -247,34 +456,44 @@ function entryOf(
       return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null
     }
     case 'reasoning':
-      return item.text?.trim() ? { type: 'reasoning', key, text: item.text.trim() } : null
+      return item.text?.trim()
+        ? { type: 'reasoning', key: thoughtKey(before), text: item.text.trim(), streaming: false }
+        : null
     case 'text':
       return item.text.trim() === ''
         ? null
         : { type: 'assistant', key, text: item.text, streaming: false }
     case 'tool_call': {
       const result = results.get(item.callId)
-      const permission = permissions.get(item.callId)
+      // A tool of Wica shows as itself, whichever way the agent reached it.
+      const { tool, input } = calledTool(item.tool, item.input)
+      const decision = permissions.get(item.callId)
+      const permission = decision?.answer
       if (!result && item.tool === ASK_USER_TOOL && permission !== 'deny')
         return { type: 'question', key, callId: item.callId, input: item.input as AskUserInput }
       const question = asking.get(item.callId)
       if (!result && isServerQuestion(question))
         return { type: 'server-question', key, callId: item.callId, question }
+      if (!result && isWait(question))
+        return { type: 'wait', key, callId: item.callId, tool, input, wait: question.wait }
       if (!result && permission === 'pending')
-        return { type: 'approval', key, callId: item.callId, tool: item.tool, input: item.input }
+        return { type: 'approval', key, callId: item.callId, tool, input }
       return {
         type: 'tool',
         key,
+        callId: item.callId,
         at: item.at,
-        tool: item.tool,
-        input: item.input,
-        state: result
-          ? result.isError
-            ? 'error'
-            : 'done'
-          : permission === 'deny'
-            ? 'error'
-            : 'running',
+        tool,
+        input,
+        state: calls.get(item.callId) ?? 'error',
+        refusedBy:
+          decision?.answer !== 'deny'
+            ? null
+            : decision.decidedBy !== 'person'
+              ? 'rules'
+              : answeredInWords(decision)
+                ? 'words'
+                : 'person',
         output: result?.output ?? null,
       }
     }

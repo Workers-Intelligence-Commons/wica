@@ -39,7 +39,7 @@ export const defaultSyncServerOptions: SyncServerOptions = {
 }
 
 export type SyncServerDependencies<Viewer = string> = {
-  readonly log: SyncLog
+  readonly log: Pick<SyncLog, 'read' | 'snapshot'>
   readonly wake: Wake
   readonly rights: StreamRights<Viewer>
   readonly timers: Timers
@@ -148,7 +148,8 @@ export function createSyncServer<Viewer = string>(
         else if (attempt !== null && allowed === attempt && sent !== null) {
           if (socket.bufferedAmount() > options.liveHighWaterBytes) return
           if (event.kind === 'live') send({ t: 'live', attempt, ...withoutKind(event) })
-          else send({ t: 'live-end', attempt, channel: event.channel })
+          else if (event.kind === 'live-end')
+            send({ t: 'live-end', attempt, channel: event.channel })
         }
       },
       liveChannels() {
@@ -211,6 +212,9 @@ export function createSyncServer<Viewer = string>(
       if (!(await checkRights())) return
       allowed = message.attempt
       await pump()
+      // Only a reader that holds the stored items can place the text that streams after them.
+      if (attempt === message.attempt && !stopped)
+        await wake.notify(stream, { kind: 'live-wanted' })
     }
 
     /** Sends what the client lacks, from the log, as far as the socket takes it. */

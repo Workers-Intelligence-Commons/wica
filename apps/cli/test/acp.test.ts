@@ -39,8 +39,11 @@ type Editor = {
   wicaClient?: (client: WicaClient) => WicaClient
 }
 
-async function setup(script: Script | ModelPort) {
-  const wica = await startLocalServer(typeof script === 'function' ? { script } : { model: script })
+async function setup(script: Script | ModelPort, secret?: string) {
+  const wica = await startLocalServer({
+    ...(typeof script === 'function' ? { script } : { model: script }),
+    ...(secret === undefined ? {} : { secret }),
+  })
   cleanups.push(wica.stop)
   const record = memoryRecord()
   let sessionCount = 0
@@ -208,6 +211,38 @@ describe('the person decides in the editor', () => {
     const items = await s.items(sessionId)
     expect(items.findLast((i) => i.kind === 'permission')).toMatchObject({ answer: 'allow' })
     expect(items.at(-1)).toMatchObject({ kind: 'text', text: 'Searched' })
+  })
+
+  test('a call that holds what Wica hides is answered in Wica, and the editor offers no allow', async () => {
+    const s = await setup(
+      (request) =>
+        request.view.some((e) => e.kind === 'tool_result')
+          ? reply('Searched')
+          : callTool('k1', 'search_history', { query: 'password: hunter-sent' }),
+      // Wica keeps it as a secret of the person, so it hides it (ADR 0060).
+      'hunter-sent',
+    )
+    await s.wica.client().setPermissionRules([{ tool: 'search_history', answer: 'pending' }])
+    const asked: unknown[] = []
+    const { result, updates } = s.connect(
+      async (ctx) => {
+        const { sessionId } = await open(ctx)
+        return { sessionId, ...(await prompt(ctx, sessionId, 'Search')) }
+      },
+      {
+        client: (app) =>
+          app.onRequest('session/request_permission', ({ params }) => {
+            asked.push(params.toolCall.rawInput)
+            return { outcome: { outcome: 'selected', optionId: 'allow' } }
+          }),
+      },
+    )
+    const { sessionId, stopReason } = await result
+    expect([stopReason, asked]).toEqual(['end_turn', []])
+    expect(texts(updates).join('')).toContain('Answer this one in Wica.')
+    const items = await s.items(sessionId)
+    expect(items.findLast((i) => i.kind === 'permission')).toMatchObject({ answer: 'pending' })
+    expect(JSON.stringify(items)).not.toContain('hunter-sent')
   })
 
   test('the answer to an ask_user question', async () => {

@@ -8,6 +8,7 @@ import {
   type Harness,
   type Input,
   type Item,
+  type ModelEvent,
   type ModelPort,
   type ModelUsage,
   type PromiseJournal,
@@ -15,7 +16,13 @@ import {
   type SendFailure,
 } from '@workers-intelligence-commons/harness'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
-import { MODEL_CALL_META, type ModelCallMeta } from '@workers-intelligence-commons/wica-client/api'
+import {
+  MODEL_CALL_META,
+  type ModelCallMeta,
+  TOOL_RUN_META,
+  type ToolRunMeta,
+} from '@workers-intelligence-commons/wica-client/api'
+import { reasoningChannel, replyChannel } from '@workers-intelligence-commons/wica-client/protocol'
 import { Effect, Stream } from 'effect'
 import type { QuotaPath, Quotas } from '../quotas/port.ts'
 import { quotaPath } from '../quotas/port.ts'
@@ -40,6 +47,8 @@ export const DEADLINE_TIMER = 'deadline'
 export type LiveText = {
   live(stream: string, channel: string, offset: number, text: string): Promise<void>
   liveEnd(stream: string, channel: string): Promise<void>
+  /** Calls `again` each time a reader lacks what already streamed, until the returned function. */
+  liveWanted(stream: string, again: () => void): () => void
 }
 
 export type RunnerDeps = {
@@ -58,8 +67,15 @@ export type RunnerDeps = {
     agent: Conversation,
     before: string | undefined,
   ) => Promise<Result<Conversation, { readonly _tag: string }>>
-  /** The harness of an agent over `journal`, as the composition assembles it. */
-  readonly harness: (agent: Conversation, journal: PromiseJournal) => Promise<Harness>
+  /**
+   * The harness of an agent over `journal`, as the composition assembles it. `hear` receives what
+   * the model sends as it arrives.
+   */
+  readonly harness: (
+    agent: Conversation,
+    journal: PromiseJournal,
+    hear?: (event: ModelEvent) => void,
+  ) => Promise<Harness>
   /** The model that writes the summary of a compaction the agent asked for. */
   readonly model: (agent: Conversation) => ModelPort
   readonly notifier: Notifier
@@ -87,6 +103,11 @@ export type Runner = {
 }
 
 /** Wake-ups an agent's daily limit counts: those it did not get from the person or its own work. */
+/** Whether it is a message of the person, or of a program they connected. */
+const isOutsideMessage = ({ source, input }: Wake) =>
+  (source.kind === 'person' && input.type === 'message') ||
+  (source.kind === 'program' && input.type === 'agent_message')
+
 const countsAsWake = (wake: Wake) =>
   wake.source.kind === 'timer' ||
   wake.source.kind === 'webhook' ||
@@ -124,46 +145,63 @@ type StepResult =
   | { readonly kind: 'failed'; readonly failure: SendFailure }
   | { readonly kind: 'aborted' }
 
-/** The times of a step's model call, which its journal writes on the call's response. */
+/** The times of a step's model calls and tool runs, which its journal writes on their items. */
 type CallClock = {
-  /** Records the first text the model wrote since the last write. */
-  readonly text: () => void
-  /** The items, with what was measured on the item that carries a model call's usage. */
+  /** Records when the model sent its first text and its reasoning since the last write. */
+  readonly hear: (event: ModelEvent) => void
+  /**
+   * The items, with what was measured on the item that carries a model call's usage and on the
+   * results of the tools the step ran.
+   */
   readonly stamp: (items: readonly Item[]) => Item[]
 }
 
 /**
- * Measures each model call of a step from Wica's last write before it, after which the harness
- * goes on to the model, until the write of its response.
+ * Measures each model call and each tool run of a step from Wica's last write before it, after
+ * which the harness goes on to the call or the run, until the write of what came of it. The
+ * step's first write holds its input, which measures nothing.
  */
 function callClock(model: string | null, now: () => Date): CallClock {
   let since = now().getTime()
   let firstText: number | undefined
+  let reasoning: { readonly from: number; readonly to: number } | undefined
+  let input = true
   return {
-    text: () => {
-      firstText ??= now().getTime() - since
+    hear: (event) => {
+      const at = now().getTime()
+      if (event.type === 'text_delta') firstText ??= at - since
+      if (event.type === 'reasoning_delta') reasoning = { from: reasoning?.from ?? at, to: at }
     },
     stamp: (items) => {
       const at = now().getTime()
+      const run: ToolRunMeta = { durationMs: at - since }
       const measured: ModelCallMeta = {
         model,
         ...(firstText === undefined ? {} : { firstTextMs: firstText }),
+        ...(reasoning === undefined || reasoning.from === reasoning.to
+          ? {}
+          : { reasoningMs: reasoning.to - reasoning.from }),
         durationMs: at - since,
       }
       since = at
       firstText = undefined
-      return items.map((item) =>
-        'usage' in item && item.usage !== undefined
-          ? ({ ...item, meta: { ...item.meta, [MODEL_CALL_META]: measured } } as Item)
-          : item,
-      )
+      reasoning = undefined
+      const ran = !input
+      input = false
+      return items.map((item) => {
+        if ('usage' in item && item.usage !== undefined)
+          return { ...item, meta: { ...item.meta, [MODEL_CALL_META]: measured } } as Item
+        if (ran && item.kind === 'tool_result' && item.receipt !== true)
+          return { ...item, meta: { ...item.meta, [TOOL_RUN_META]: run } } as Item
+        return item
+      })
     },
   }
 }
 
 /**
  * A journal whose first write of a call carries the wake-up's source on the input's item, and
- * whose write of a model's response carries what was measured of the call.
+ * whose writes of a model's response and of a tool's result carry what was measured of them.
  */
 function journalFor(
   base: PromiseJournal,
@@ -212,13 +250,37 @@ export function createRunner(deps: RunnerDeps): Runner {
     wake: Wake | undefined,
   ): Promise<StepResult> {
     const clock = callClock(agent.model, deps.now)
-    const harness = await deps.harness(agent, journalFor(deps.journal, input, wake, clock))
+    const harness = await deps.harness(
+      agent,
+      journalFor(deps.journal, input, wake, clock),
+      clock.hear,
+    )
     const controller = new AbortController()
     running.set(agent.id, controller)
     const stream = deps.streamOf(currentJournal(agent))
     let last: Item | undefined
-    let offset = 0
-    let channel: string | undefined
+    /** What each live channel sent: the reply's and the reasoning's, until their item is written. */
+    const written = new Map<string, string>()
+    /** The live text goes out in one order, so that what is sent again leaves no hole. */
+    let sending = Promise.resolve()
+    const inOrder = (send: () => Promise<void>) => (sending = sending.then(send))
+    const say = (channel: string, text: string) => {
+      const before = written.get(channel) ?? ''
+      written.set(channel, before + text)
+      return inOrder(async () => deps.live?.live(stream, channel, before.length, text))
+    }
+    const endLive = () => {
+      const ended = [...written.keys()]
+      written.clear()
+      return inOrder(async () => {
+        for (const channel of ended) await deps.live?.liveEnd(stream, channel)
+      })
+    }
+    const unlisten = deps.live?.liveWanted(stream, () =>
+      inOrder(async () => {
+        for (const [channel, text] of written) await deps.live?.live(stream, channel, 0, text)
+      }),
+    )
     const aborted = new Promise<'aborted'>((resolve) =>
       controller.signal.addEventListener('abort', () => resolve('aborted'), { once: true }),
     )
@@ -235,17 +297,13 @@ export function createRunner(deps: RunnerDeps): Runner {
         switch (event.type) {
           case 'item':
             last = event.item
-            if (channel !== undefined) {
-              await deps.live?.liveEnd(stream, channel)
-              channel = undefined
-              offset = 0
-            }
+            await endLive()
             break
           case 'text_delta':
-            clock.text()
-            channel ??= `after:${last?.id ?? 'start'}`
-            await deps.live?.live(stream, channel, offset, event.text)
-            offset += event.text.length
+            await say(replyChannel(last?.id), event.text)
+            break
+          case 'reasoning_delta':
+            await say(reasoningChannel(last?.id), event.text)
             break
           case 'final':
             return { kind: 'final', final: event.final, last }
@@ -256,7 +314,8 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
       }
     } finally {
-      if (channel !== undefined) await deps.live?.liveEnd(stream, channel)
+      unlisten?.()
+      await endLive()
       if (running.get(agent.id) === controller) running.delete(agent.id)
     }
   }
@@ -317,24 +376,23 @@ export function createRunner(deps: RunnerDeps): Runner {
   }
 
   /**
-   * The agent with the model the person chose for the message of `wake`, which it calls from this
+   * The agent with the model its sender chose for the message of `wake`, which it calls from this
    * input on. When the change cannot be written, the agent keeps the model it had.
    */
   async function withChosenModel(agent: Conversation, wake: Wake): Promise<Conversation> {
-    const model = wake.source.kind === 'person' ? wake.source.model : undefined
+    const { source } = wake
+    const model = source.kind === 'person' || source.kind === 'program' ? source.model : undefined
     if (model === undefined || model === agent.model) return agent
     const changed = await deps.store.updateConversation(agent.id, { model })
     return changed.ok ? changed.value : agent
   }
 
-  /** The person's next message in the queue, which enters at the next model call. */
-  async function personMessage(agentId: string): Promise<QueuedWake | undefined> {
+  /** The next message of the person or of a program, which enters at the next model call. */
+  async function nextMessage(agentId: string): Promise<QueuedWake | undefined> {
     const queue = await deps.store.queued(agentId)
     if (!queue.ok) return undefined
     // A message that rewrites the conversation waits for its own turn.
-    return queue.value.find(
-      (w) => w.source.kind === 'person' && w.input.type === 'message' && w.rewrite === undefined,
-    )
+    return queue.value.find((w) => isOutsideMessage(w) && w.rewrite === undefined)
   }
 
   /**
@@ -392,7 +450,7 @@ export function createRunner(deps: RunnerDeps): Runner {
             )
             return true
           }
-          const message = await personMessage(agent.id)
+          const message = await nextMessage(agent.id)
           if (message !== undefined) {
             agent = await withChosenModel(agent, message)
             input = inputOf(message, deps.now())
@@ -572,13 +630,13 @@ export function createRunner(deps: RunnerDeps): Runner {
 
 /**
  * Whether `wake` rewrites the agent's conversation before its turn (ADR 0033): a rewrite asked
- * while the conversation had as many rewrites as now, or the person's message to a conversation
+ * while the conversation had as many rewrites as now, or a message to a conversation
  * whose tools changed.
  */
 const rewrites = (agent: Conversation, wake: Wake) =>
   wake.rewrite !== undefined
     ? wake.rewrite.from === agent.rewrites
-    : agent.toolsChanged && wake.source.kind === 'person' && wake.input.type === 'message'
+    : agent.toolsChanged && isOutsideMessage(wake)
 
 const unexpectedEnd = {
   _tag: 'AdapterCrashed',

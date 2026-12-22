@@ -1,0 +1,136 @@
+// What a composition root gives Wica: the adapters it chose and the options of its platform.
+
+import type { UpgradeWebSocket } from 'hono/ws'
+import type { Agents } from './agents/port.ts'
+import type { StreamServer } from './api/port.ts'
+import type { PeopleOptions } from './people.ts'
+import type { SyncLog } from './sync/port.ts'
+import type { AuthStores } from './auth/port.ts'
+import type { AuthPages } from './auth/pages.ts'
+import type { AuthMode } from './auth/routes.ts'
+import type { ConsentStore } from './consent/port.ts'
+import type { HealthStore } from './health/port.ts'
+import type { Consents } from './consent/port.ts'
+import type { OrgStore } from './orgs/port.ts'
+import type { Authorization, RuleStore } from './authz/port.ts'
+import type { QuotaStore } from './quotas/port.ts'
+import type { Secrets, SecretStore } from './secrets/port.ts'
+import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
+import type { SkillStore } from './skills/port.ts'
+import type { GuestsApart } from './account/port.ts'
+import type { CallStore, Services } from './services/port.ts'
+import type { ModelAccess, ModelAccessStore } from './models/port.ts'
+import type { MachineStore } from './machines/port.ts'
+import type { MachinesRoutesOptions } from './machines/routes.ts'
+
+/** The adapters a composition root chooses, one for each port Wica uses. */
+export type WicaPorts = {
+  readonly health: HealthStore
+  readonly auth: AuthStores
+  readonly orgs: OrgStore
+  /** Decides every action of Wica, on the roles and administrators `orgs` stores. */
+  readonly authorization: Authorization
+  /** The rules on tool calls of the instance and of each organization (ADR 0040). */
+  readonly rules: RuleStore
+  /** The calls of agents and programs to the services, with the person's answers (ADR 0056). */
+  readonly calls: CallStore
+  readonly quotas: QuotaStore
+  readonly consent: ConsentStore
+  readonly secrets: SecretStore
+  readonly machines: MachineStore
+  readonly connectors: ConnectorStore
+  /** The sign-ins to providers of models in progress, and the warnings given (ADR 0022). */
+  readonly models: ModelAccessStore
+  readonly skills: SkillStore
+}
+
+/** How Wica reaches the Connectors people add (ADR 0017). */
+export type ConnectorsOptions = {
+  /** Which server addresses people may connect; only `https:` ones when absent. */
+  readonly allow?: (url: URL) => boolean
+  /** Reaches the servers and their authorization servers; the global `fetch` when absent. */
+  readonly fetch?: typeof fetch
+  /** Reaches the servers of the Connectors behind a machine (ADR 0047); absent, none is. */
+  readonly machines?: ConnectorMachines
+}
+
+/** What the machine endpoints need beyond storage: the platform's WebSocket and the suites. */
+export type MachinesOptions = Omit<
+  MachinesRoutesOptions,
+  'store' | 'now' | 'authenticator' | 'entry'
+>
+
+export type WicaOptions = {
+  readonly ports: WicaPorts
+  /** How people prove who they are: a single-person instance, or the sign-in methods turned on. */
+  readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
+  /** Wica's clock. */
+  readonly now: () => Date
+  /** Absent, Wica serves no machine endpoint. */
+  readonly machines?: MachinesOptions
+  /**
+   * Absent, Wica serves no agent endpoint: neither the agents' webhook addresses, nor the
+   * public API under `/api`, nor the Wica MCP at `/mcp`.
+   */
+  readonly agents?: {
+    readonly agents: Agents
+    readonly newId: () => string
+    /** The streams' log, which the API and the Wica MCP read. */
+    readonly log: SyncLog
+    /** Absent, the API serves streams over HTTP only. */
+    readonly sockets?: {
+      readonly server: StreamServer
+      readonly upgradeWebSocket: UpgradeWebSocket
+    }
+    /** The models the agents call and the access people connect to them (ADR 0022). */
+    readonly models: ModelAccess
+  }
+  /**
+   * Where each person's agents live when they live apart from this server, which then authenticates
+   * the agent endpoints' requests and forwards them there. Used only without `agents`.
+   */
+  readonly people?: PeopleOptions
+  /**
+   * Erases the conversations of a person whose agents may live apart from this server's, as when an
+   * administrator deletes their account; those of `agents` when absent.
+   */
+  readonly eraseConversations?: Agents['eraseOwner']
+  /** The people's secrets, which the API writes and lists; absent, the API offers none. */
+  readonly secrets?: Secrets
+  /** The consents of an official instance; absent, Wica shows no contributor setting. */
+  readonly consents?: Consents
+  /**
+   * Origins besides Wica's own whose pages may act with a person's cookie, such as the
+   * interface's development server.
+   */
+  readonly origins?: readonly string[]
+  /**
+   * The interface's public address, its origin and base path, such as `https://wica.app/space`,
+   * where Wica sends a browser to the interface's pages (ADR 0041); absent, the interface is at
+   * the root of Wica's own origin.
+   */
+  readonly interfaceAddress?: string
+  /**
+   * Wica's own origin as its deployment configures it, or as the address its server is bound
+   * on, such as `https://wica.app` or `http://127.0.0.1:3000`. A provider's sign-in sends the
+   * browser back there, and ChatGPT's runs only when it is a loopback address (ADR 0050). Absent,
+   * the origin the request names, which its `Host` header writes: a deployment people reach over
+   * a network sets it.
+   */
+  readonly ownAddress?: (request: Request) => string
+  /**
+   * The network address a request came from, as the platform's proxy tells it. A guest's messages
+   * count under its key and under its browser's fingerprint and this address, so new guest keys
+   * do not give a browser more messages; absent, the fingerprint alone counts.
+   */
+  readonly clientAddress?: (request: Request) => string | undefined
+  /** How the API's Connector routes reach the servers, served with the agents. */
+  readonly connectors?: ConnectorsOptions
+  /**
+   * Each guest's conversations live apart from the people's, as in their own Durable Object on
+   * Cloudflare, and this moves them to a person who signs in; absent, they live together.
+   */
+  readonly guestsApart?: GuestsApart
+  /** The services, when the agents already reach them; built from these options when absent. */
+  readonly services?: Services
+}

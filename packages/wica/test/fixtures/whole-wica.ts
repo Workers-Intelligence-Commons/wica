@@ -1,0 +1,159 @@
+// The whole of Wica with every module turned on, where nothing outside answers, for the tests that
+// go through every route and every service (ADR 0056): what only a setting turns on is there too.
+
+import type { Database } from 'bun:sqlite'
+import type { ToolsPort } from '@workers-intelligence-commons/harness'
+import { setSystemTime } from 'bun:test'
+import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
+import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+import { upgradeWebSocket } from 'hono/bun'
+import type { Action, Resource } from '../../src/authz/port.ts'
+import { createConsents } from '../../src/consent/consents.ts'
+import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
+import { assembleWica } from '../../src/platform/assemble.ts'
+import { inProcessWake } from '../../src/platform/process.ts'
+import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
+import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import { callerOfAgent } from '../../src/services.ts'
+import { databases } from '../storage.ts'
+
+const now = () => new Date()
+const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
+const text = (id: string) => ({ id, version: '1', title: id, body: id })
+
+/**
+ * Ada administers this Wica and owns Acme, where Bob is a member, and has two agents. `later` moves
+ * the clock of the whole process, which `close` sets back.
+ */
+export async function whole(
+  options: {
+    /** Answers the providers of models, in place of nothing. */
+    readonly modelFetch?: typeof fetch
+    /** What the agents' model replies; `Done.` when absent. */
+    readonly script?: Parameters<typeof scriptedModel>[0]
+    /** The tools every agent has, besides Wica's own. */
+    readonly tools?: ToolsPort
+  } = {},
+) {
+  const { db, close } = await databases.sqlite()
+  const stored = sqlitePorts(db)
+  let refusing = false
+  const asked: string[] = []
+  const questions: { action: Action; resource: Resource }[] = []
+  const ports = {
+    ...stored,
+    authorization: {
+      ...stored.authorization,
+      may: (...question: Parameters<typeof stored.authorization.may>) => {
+        asked.push(question[1])
+        questions.push({ action: question[1], resource: question[2] })
+        return refusing
+          ? Promise.resolve({ ok: true, value: false } as const)
+          : stored.authorization.may(...question)
+      },
+    },
+  } as typeof stored
+  const pending = new Set<Promise<unknown>>()
+  const nowhere = (async () => {
+    throw new TypeError('fetch failed')
+  }) as unknown as typeof fetch
+  const links = inProcessLinks()
+  const model = scriptedModel(options.script ?? (() => reply('Done.')))
+  const secrets = createSecrets({
+    store: ports.secrets,
+    masterKey: environmentMasterKey({ current: MASTER_KEY }),
+    now,
+    fetch: nowhere,
+  })
+  const wica = assembleWica({
+    ports,
+    agentsStorage: sqliteAgentsStorage(db),
+    wake: inProcessWake(),
+    upgradeWebSocket,
+    auth: { mode: { kind: 'sign-in', methods: [] } },
+    now,
+    defaultModel: { id: 'scripted', port: model },
+    quotas: { kind: 'none' },
+    modelFetch: options.modelFetch ?? nowhere,
+    secrets,
+    ...(options.tools ? { toolSources: () => [options.tools as ToolsPort] } : {}),
+    consents: createConsents(ports.consent, {
+      kind: 'official',
+      texts: [text('terms')],
+      contribution: text('contribution'),
+    }),
+    connectors: { fetch: nowhere },
+    machines: {
+      links,
+      routes: {
+        host: links,
+        suites: webSuites,
+        suite: defaultSuite,
+        endpoints: { allow: () => true },
+      },
+    },
+    background: (work) => {
+      const tracked = work.catch(() => undefined).finally(() => pending.delete(tracked))
+      pending.add(tracked)
+    },
+  })
+  for (const id of ['ada', 'bob']) await ports.auth.people.create({ id, name: id, at: now() })
+  await ports.orgs.setInstanceAdmin('ada', true)
+  await ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: now() })
+  await ports.orgs.setMember('acme', { personId: 'ada', role: 'owner' })
+  await ports.orgs.setMember('acme', { personId: 'bob', role: 'member' })
+  const made = async (name: string) => {
+    const created = await wica.agents.create('ada', { name })
+    if (!created.ok) throw new Error('no agent')
+    return created.value.id
+  }
+  const [agent, other] = [await made('Vie perso'), await made('Papers')]
+  const client = (db as unknown as { $client: Database }).$client
+  const tables = client
+    .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
+    .all()
+    .map(({ name }) => name)
+  return {
+    wica,
+    model,
+    ports,
+    /** Wica's secrets, under a test master key. */
+    secrets,
+    db,
+    agent,
+    other,
+    /** What the tables hold now, as text. */
+    read: (names: readonly string[] = tables) =>
+      Object.fromEntries(
+        names.map((name) => [name, JSON.stringify(client.query(`SELECT * FROM "${name}"`).all())]),
+      ),
+    columns: (table: string, columns: readonly string[]) =>
+      JSON.stringify(
+        client
+          .query(`SELECT ${columns.join(', ')} FROM "${table}" WHERE id IN (?, ?)`)
+          .all(agent, other),
+      ),
+    now,
+    later: (minutes: number) => void setSystemTime(new Date(Date.now() + minutes * 60_000)),
+    /** A call of the agent `id`, as Wica names it. */
+    async caller(id: string, callId: string) {
+      const found = await wica.agents.find(id)
+      if (!found.ok || found.value === null) throw new Error('no agent')
+      return callerOfAgent(found.value, callId, async () => 'owner')
+    },
+    /** The actions the authorization was asked about, in order. */
+    asked,
+    /** The same with the resource each was about. */
+    questions,
+    /** From now on, the authorization refuses everything. */
+    refuseAll: () => void (refusing = true),
+    settle: async () => {
+      while (pending.size > 0) await Promise.all(pending)
+    },
+    close: async () => {
+      setSystemTime()
+      await close()
+    },
+  }
+}
+export type Whole = Awaited<ReturnType<typeof whole>>

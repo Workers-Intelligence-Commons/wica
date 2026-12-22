@@ -18,8 +18,7 @@ import { createWica, machinesAccess, type MachineTask } from '../../src/index.ts
 import { inProcessLinks } from '../../src/platform/process.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { databases } from '../storage.ts'
-
-export const PERSON_HEADER = 'x-test-person'
+import { arrive } from './signed-in.ts'
 
 const now = () => new Date()
 
@@ -57,7 +56,6 @@ export async function startWica(options: {
           },
           suites: options.suites,
           suite,
-          person: async (c) => c.req.header(PERSON_HEADER) ?? null,
           endpoints: { allow: () => true },
         },
       }).fetch,
@@ -70,11 +68,13 @@ export async function startWica(options: {
     links,
     gone,
     access: machinesAccess({ store: ports.machines, links, now }),
+    /** The headers of a request `person` makes from Wica's interface. */
+    as: (person: string) => arrive(ports.auth, person),
     /** Approves a pairing code as `person`, as the interface's page would. */
     approve: async (code: string, person = 'ada') => {
       const response = await fetch(`${url}/machines/pairings/approve`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', [PERSON_HEADER]: person },
+        headers: { 'content-type': 'application/json', ...(await arrive(ports.auth, person)) },
         body: JSON.stringify({ code }),
       })
       return { status: response.status, body: (await response.json()) as Record<string, unknown> }

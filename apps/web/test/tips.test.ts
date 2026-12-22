@@ -1,36 +1,40 @@
-// On a phone's top bar a tooltip stays on the screen. How tooltips hide after Escape or a press is
-// the design system's, tested there.
+// Where a tooltip goes (src/ui/tips.ts): whole inside the window, beside its button and never over
+// it. How tooltips show and hide is the design system's, tested there.
 
-import { plugin } from 'bun'
 import { describe, expect, test } from 'bun:test'
+import { tipPlace } from '../src/ui/tips.ts'
 
-plugin({
-  name: 'react-native for the web',
-  setup(build) {
-    const web = Bun.resolveSync('react-native-web', import.meta.dir)
-    build.onLoad({ filter: /\/node_modules\/react-native\/index\.js$/u }, () => ({
-      contents: `export * from ${JSON.stringify(web)}`,
-      loader: 'js',
-    }))
-  },
-})
+const view = { width: 1280, height: 800 }
+const button = (left: number, top: number) => ({ left, top, right: left + 44, bottom: top + 44 })
 
-const { tipBelow } = await import('../src/shell/Rail.tsx')
+describe('the place of a tooltip', () => {
+  test('is the side its button asks for, centred on it, when it has room there', () => {
+    const at = button(600, 400)
+    const tip = { width: 100, height: 26 }
+    expect(tipPlace(at, tip, view, 'down')).toEqual({ left: 572, top: 450 })
+    expect(tipPlace(at, tip, view, 'up')).toEqual({ left: 572, top: 368 })
+    expect(tipPlace(at, tip, view, 'left')).toEqual({ left: 494, top: 409 })
+    expect(tipPlace(at, tip, view, 'right')).toEqual({ left: 650, top: 409 })
+  })
 
-describe("a tooltip under a button of the phone's top bar", () => {
-  test('starts at the button on the left half of the screen and ends at it on the right half', () => {
-    expect(tipBelow({ left: 8, right: 52 }, 390)).toEqual({
-      left: '8px',
-      right: 'auto',
-      room: '374px',
-    })
-    expect(tipBelow({ left: 338, right: 382 }, 390)).toEqual({
-      left: 'auto',
-      right: '8px',
-      room: '374px',
-    })
-    // A button in the middle of the bar keeps its tooltip inside the screen on either side.
-    expect(tipBelow({ left: 150, right: 194 }, 360).room).toBe('202px')
-    expect(tipBelow({ left: 260, right: 304 }, 360).room).toBe('296px')
+  test('is the other side when the window ends too soon', () => {
+    const tip = { width: 200, height: 26 }
+    expect(tipPlace(button(20, 400), tip, view, 'left').left).toBe(70)
+    expect(tipPlace(button(600, 2), tip, view, 'up').top).toBe(52)
+  })
+
+  test('is whole in the window and off its button, wherever the button is', () => {
+    const tip = { width: 280, height: 62 }
+    for (const size of [view, { width: 360, height: 740 }])
+      for (let left = 0; left <= size.width - 44; left += 31)
+        for (let top = 0; top <= size.height - 44; top += 29)
+          for (const side of ['up', 'down'] as const) {
+            const at = tipPlace(button(left, top), tip, size, side)
+            expect(at.left).toBeGreaterThanOrEqual(0)
+            expect(at.left + tip.width).toBeLessThanOrEqual(size.width)
+            expect(at.top).toBeGreaterThanOrEqual(0)
+            expect(at.top + tip.height).toBeLessThanOrEqual(size.height)
+            expect(at.top >= top + 44 || at.top + tip.height <= top).toBe(true)
+          }
   })
 })

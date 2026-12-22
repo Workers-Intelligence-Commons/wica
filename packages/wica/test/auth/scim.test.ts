@@ -103,8 +103,14 @@ async function withGroups() {
   }
   return { ...wica, ada: await user('ada'), bob: await user('bob'), roles }
 }
-const byPerson = <T extends { personId: string }>(list: T[]) =>
+const byPerson = <T extends { personId: string }>(list: readonly T[]) =>
   list.toSorted((a, b) => (a.personId < b.personId ? -1 : 1))
+
+const members = async <T>(roles: () => Promise<readonly T[] | string>): Promise<readonly T[]> => {
+  const found = await roles()
+  if (typeof found === 'string') throw new Error(found)
+  return found
+}
 
 describe('SCIM groups', () => {
   test("gives a group's members the role the setting maps it to, the widest when several", async () => {
@@ -174,6 +180,25 @@ describe('SCIM groups', () => {
       members: [{ value: bob }],
     })
     expect(await roles()).toEqual([{ personId: bob, role: 'admin' }])
+  })
+
+  test('a role the directory confirms leaves a temporary one until it ends', async () => {
+    const { fetch, orgs, ada, bob, roles } = await withGroups()
+    const create = (displayName: string, people: string[]) =>
+      fetch(scim('POST', '/Groups', { displayName, members: people.map((value) => ({ value })) }))
+    await create('Engineering', [ada])
+    await create('Owners', [bob])
+    const until = new Date(Date.now() + 3_600_000)
+    const given = { organizationId: 'acme', personId: ada, role: 'admin' as const, until }
+    expect((await orgs.setTemporaryRole(given)).ok).toBe(true)
+    const raised = byPerson([
+      { personId: ada, role: 'admin' as const, until },
+      { personId: bob, role: 'owner' as const },
+    ])
+    expect(byPerson(await members(roles))).toEqual(raised)
+    // Another group of hers changes, and gives no other role.
+    await create('Lunch club', [ada])
+    expect(byPerson(await members(roles))).toEqual(raised)
   })
 
   test("removing the last owner's group leaves them the owner until another comes", async () => {

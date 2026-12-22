@@ -5,8 +5,10 @@ The Wica crab, cut from paper in the inks of the current theme, so it reverses b
 ## Use
 
 - `<Crab seed={agent.id} size={32} />` draws an agent's crab. `size` is the height in pixels; at 40 and under the crab takes its avatar cut, with thicker scraps and no scissor jitter, so it reads at 24.
+- `<Crab seed={agent.id} size={74} state="thinking" />` draws what the agent is doing (see States). A crab that changes state is given one all the time, `rest` included, so that it keeps its place and its size.
 - `<Crab house size={200} />` draws Wica. Its seed is ignored.
 - `<Crab house pose="card" size={420} />` draws Wica holding up a blank card above its head, for the words it cannot say. Set the text over the card's box, which `drawCrab()` returns as `card` in viewBox units and `crab()` writes in the `data-card` attribute. The card stays at tilt-1 so its text is never turned further.
+- `<Crab house pose="hold" size={200} />` draws the same raised claws with no card, for a card the page draws itself above the crab, as tall as its text. The claws reach the top of the drawing, so the card overlaps it a little.
 - `<Crab seed={agent.id} size={24} scrap />` draws the crab on its own scrap of paper, for a ground cut from one of its inks, such as the ochre strip of the current row of a list, where its ochre or red pieces would vanish.
 - Without `label` the crab is hidden from screen readers, for when the agent's name is written beside it; give a label when the crab stands alone.
 - `crab(seed, options)` returns the same drawing as an SVG string, filled with the tokens' CSS variables. Its third argument, `resolve`, fills with fixed colours instead, for a file that must stand alone.
@@ -29,13 +31,22 @@ The application draws the parts, never the agent, and the same id always gives t
 
 Changing `partsFor` or the order of any list changes the crab of every existing agent. The tests pin the parts of known ids for that reason.
 
+## States
+
+`rest`, `working` (a hammer raised), `thinking` (a claw at the chin, eyes up, scraps of thought rising), `reading` (a sheet held in both claws), `waiting` (a claw waving), `done` (eyes shut with joy, a smile), `failed` (a drop, a frown) and `asleep` (eyes shut, two Z).
+
+- A state says something true that the application knows at that moment. The drawing never decides it.
+- The hat, the colours and the decoration stay in every state. A flower follows the claw that holds it, a note or a spark goes to the other side when the gesture needs the air, and a mark on the shell is hidden only where a claw or the sheet covers it.
+- At 24 to 40 px some states look alike, so a state shown that small also stands beside it in another form, such as a presence mark.
+- The page moves the scraps, with the classes `wica-crab-<part>` under the `data-state` of the drawing, and stops them for a person who asked for reduced motion.
+
 ## Kept for Wica
 
-Dark glasses, the pork-pie hat with a red band, the closed smile and the lean of tilt-3 belong to the house crab and are never drawn for an agent. Agents' eyes have no rim, so they never look like glasses. Agents have an open mouth: they talk; Wica is mute and content.
+Dark glasses, the pork-pie hat with a red band, the closed smile and the lean of tilt-3 belong to the house crab. An agent wears none of them, except the closed smile while its work is done. Agents' eyes have no rim, so they never look like glasses. Agents have an open mouth: they talk; Wica is mute and content.
 
 ## Scraps
 
-`drawCrab()` returns the crab as scraps: polygons, each filled with one token. Some carry a `part` name (`eye`, `pupil`, `lens`, `mouth`, `card`) for an animation to find, such as a blink.
+`drawCrab()` returns the crab as scraps: polygons, each filled with one token. Some carry a `part` name (`eye`, `pupil`, `lens`, `mouth`, `card`, `swing`, `rise1` to `rise3`, `mark`) for an animation to find, such as a blink.
 
 ## License
 

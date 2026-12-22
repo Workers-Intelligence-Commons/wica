@@ -70,6 +70,7 @@ const roomyQuotas: Quotas = {
   spending: async () => ok([]),
   record: async () => ok(undefined),
   setCap: async () => ok(undefined),
+  ownLimits: async () => ok({ cap: null, dailyWakes: null }),
   takeWake: async () => ok(1),
   setWakeLimit: async () => ok(undefined),
   forget: async () => ok(undefined),

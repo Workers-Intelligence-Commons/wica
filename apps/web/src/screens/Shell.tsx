@@ -10,11 +10,15 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { Link } from '../Link.tsx'
 import { pathOf, type Route } from '../navigation.ts'
 import { ToastSlot } from '../notices.tsx'
+import { ConnectionLine } from '../shell/ConnectionLine.tsx'
+import { useWaitingCount } from '../rooms/watch.tsx'
 import { WicaMark } from '../ui/kit.tsx'
 import type { Layout } from '../ui/layout.ts'
 import { useLayout } from '../ui/useLayout.ts'
-import { classes, WebView } from '../ui/web.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
+import { Pressable } from 'react-native'
 import { hushTips } from '@workers-intelligence-commons/components'
+import { drawTips } from '../ui/tips.ts'
 
 /** The pages that are rooms: they hold their own toast slot, in their wall. */
 export const isRoom = (route: Route) =>
@@ -36,6 +40,33 @@ export const withRooms = (route: Route) =>
 export const fullScreen = (route: Route, layout: Layout) =>
   layout === 'phone' && (route.page === 'agent' || route.page === 'conversation')
 
+/** Past the rail and the list of rooms, for a person who moves with the keyboard. */
+const toComposer = () =>
+  document.querySelector<HTMLElement>('.wica-main .wic-composer-field')?.focus()
+
+/** Past the rail and the list of rooms, to the request or the failure the hall leads with. */
+const toWhatWaits = () =>
+  document
+    .querySelector<HTMLElement>('.wica-main .wica-focal :is(button, a[href], input, textarea)')
+    ?.focus()
+
+/** The way past the lists, for a keyboard: to the message field of a room, to what waits in the hall. */
+function SkipLink(props: { readonly route: Route }) {
+  const waiting = useWaitingCount() > 0
+  const { page } = props.route
+  const room = page === 'agent' || page === 'conversation'
+  if (!room && !(page === 'home' && waiting)) return null
+  return (
+    <Pressable
+      role="button"
+      onPress={room ? toComposer : toWhatWaits}
+      style={classes('wica-skip wic-focus')}
+    >
+      <WebText>{room ? 'Go to the message field' : 'Go to what waits for you'}</WebText>
+    </Pressable>
+  )
+}
+
 export function Shell(props: {
   readonly route: Route
   /** The rail; absent for a guest. */
@@ -52,6 +83,7 @@ export function Shell(props: {
   // Following a link of the list closes it.
   useEffect(() => setOpen(false), [at])
   useEffect(() => (typeof document === 'undefined' ? undefined : hushTips(document)), [])
+  useEffect(() => (typeof document === 'undefined' ? undefined : drawTips(document)), [])
   const phone = layout === 'phone'
   const listed = props.sidebar !== null && props.sidebar !== undefined
   const full = fullScreen(props.route, layout)
@@ -65,6 +97,7 @@ export function Shell(props: {
         `wica-app wica-app-${layout}${rail === null ? ' wica-app-norail' : ''}${side ? ' wica-app-side' : ''}${full && !menu ? ' wica-app-full' : ''}`,
       )}
     >
+      <SkipLink route={props.route} />
       {rail}
       {menu ? (
         <WebView role="banner" style={classes('wica-strip')}>
@@ -76,6 +109,7 @@ export function Shell(props: {
       ) : null}
       {side ? props.sidebar : null}
       <WebView role="main" style={classes('wica-main')}>
+        <ConnectionLine />
         {isRoom(props.route) ? null : (
           <WebView style={classes('wica-main-slot')}>
             <ToastSlot />

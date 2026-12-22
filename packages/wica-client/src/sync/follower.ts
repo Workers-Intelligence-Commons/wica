@@ -87,6 +87,8 @@ export type Follower = {
   status(): StreamStatus
   /** Asks again for a stream Wica refused. */
   retry(): void
+  /** Connects now rather than at the end of the wait, once Wica is known to answer again. */
+  wake(): void
   /** Stops following and closes the socket. The kept replica stays in the store. */
   close(): void
 }
@@ -264,6 +266,11 @@ export function followStream(follow: FollowOptions): Follower {
     retry() {
       if (status !== 'forbidden') return
       setStatus('connecting')
+      failures = 0
+      connectNow()
+    },
+    wake() {
+      if (status !== 'connecting' || opened) return
       failures = 0
       connectNow()
     },

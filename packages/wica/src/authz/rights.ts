@@ -1,0 +1,130 @@
+// The one set of helpers the services of every module use to ask the authorization (ADR 0040,
+// 0056): whether their caller may do an action, the resource it may manage, what it may see of a
+// list, and whether it may place a resource where it asks. Each answers a refusal the service
+// gives back as it is; none rebuilds these.
+
+import type { Principal } from '../auth/port.ts'
+import { checkPlacement, type OrgStore, type Placement } from '../orgs/port.ts'
+import { Refusal } from '../refusal.ts'
+import type { Result } from '../result.ts'
+import type { Action, Authorization, PlacedKind, Resource } from './actions.ts'
+import type { KindRights } from './http.ts'
+
+/** Why a placement was refused, as the person reads it. */
+const PLACE_REFUSED = {
+  instance: 'Only an administrator of this Wica shares with everyone on it.',
+  organization: 'Only an admin or an owner of the organization shares with it.',
+  owner: 'You do not manage what this owner holds.',
+} as const
+
+export type Rights = {
+  /** Whether `principal` may do `action` on `resource`; `null` when the rights are unreadable. */
+  readonly may: (
+    principal: Principal,
+    action: Action,
+    resource: Resource,
+  ) => Promise<boolean | null>
+  /** `null` when the principal may do `action` on `resource`, or the refusal. */
+  readonly deny: (
+    principal: Principal,
+    action: Action,
+    resource: Resource,
+  ) => Promise<Refusal | null>
+  /**
+   * `null` when the principal may do `action` on what its person holds at all, or the refusal: a
+   * caller without the right goes no further, whatever resource it names.
+   */
+  readonly denyOwn: (principal: Principal, action: Action) => Promise<Refusal | null>
+  /**
+   * The resource `find` gives once the principal may manage it, or the refusal: one it may not
+   * even use looks unknown.
+   */
+  readonly managed: <T>(
+    principal: Principal,
+    rights: KindRights,
+    find: () => Promise<Result<T | null, { readonly _tag: string }>>,
+    resourceOf: (item: T) => Resource,
+  ) => Promise<T | Refusal>
+  /** The items the principal may use or manage, each with whether it manages it. */
+  readonly usable: <T>(
+    principal: Principal,
+    rights: KindRights,
+    items: readonly T[],
+    resourceOf: (item: T) => Resource,
+  ) => Promise<readonly { readonly item: T; readonly manage: boolean }[] | Refusal>
+  /**
+   * `null` when the principal may give resource `id` of `kind` the placement, or the refusal: the
+   * placement must hold together, and the one placement rule decides who may share at each level.
+   */
+  readonly placementRefusal: (
+    principal: Principal,
+    kind: PlacedKind,
+    id: string,
+    placement: Placement,
+  ) => Promise<Refusal | null>
+}
+
+const unavailable = () => new Refusal('StorageUnavailable')
+
+export function rightsOf(authorization: Authorization, orgs: Pick<OrgStore, 'viewer'>): Rights {
+  const may: Rights['may'] = async (principal, action, resource) => {
+    const decided = await authorization.may(principal, action, resource)
+    return decided.ok ? decided.value : null
+  }
+  const deny: Rights['deny'] = async (principal, action, resource) => {
+    const allowed = await may(principal, action, resource)
+    if (allowed === null) return unavailable()
+    return allowed ? null : new Refusal('Forbidden')
+  }
+  const denyOwn: Rights['denyOwn'] = (principal, action) =>
+    deny(principal, action, { kind: 'person', id: principal.personId })
+  const both = (principal: Principal, rights: KindRights, resource: Resource) =>
+    Promise.all([may(principal, rights.use, resource), may(principal, rights.manage, resource)])
+
+  return {
+    may,
+    deny,
+    denyOwn,
+    async managed(principal, rights, find, resourceOf) {
+      const refused = await denyOwn(principal, rights.manage)
+      if (refused) return refused
+      const found = await find()
+      if (!found.ok) return unavailable()
+      if (found.value === null) return new Refusal(rights.unknown)
+      const [use, manage] = await both(principal, rights, resourceOf(found.value))
+      if (use === null || manage === null) return unavailable()
+      if (!use && !manage) return new Refusal(rights.unknown)
+      return manage ? found.value : new Refusal('Forbidden')
+    },
+    async usable(principal, rights, items, resourceOf) {
+      const shown: { item: (typeof items)[number]; manage: boolean }[] = []
+      for (const item of items) {
+        const [use, manage] = await both(principal, rights, resourceOf(item))
+        if (use === null || manage === null) return unavailable()
+        if (use || manage) shown.push({ item, manage })
+      }
+      return shown
+    },
+    async placementRefusal(principal, kind, id, placement) {
+      const viewer = await orgs.viewer(principal.personId)
+      if (!viewer.ok) return unavailable()
+      const checked = checkPlacement(viewer.value, placement)
+      if (!checked.ok)
+        return checked.failure._tag === 'NotAMember'
+          ? new Refusal('NotAMember')
+          : new Refusal('InvalidRequest', checked.failure._tag)
+      const allowed = await may(principal, 'resource.place', { kind, id, placement })
+      if (allowed === null) return unavailable()
+      if (allowed) return null
+      const { owner, visibility } = placement
+      return new Refusal(
+        'Forbidden',
+        visibility.level === 'instance' || owner.kind === 'instance'
+          ? PLACE_REFUSED.instance
+          : visibility.level === 'organization' || owner.kind === 'organization'
+            ? PLACE_REFUSED.organization
+            : PLACE_REFUSED.owner,
+      )
+    },
+  }
+}

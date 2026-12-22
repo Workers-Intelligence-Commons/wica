@@ -66,6 +66,13 @@ export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
         return fail({ _tag: 'InvalidCap', cap })
       return store.setCap(nodeKey(path), cap)
     },
+    async ownLimits(path) {
+      if (!validPath(path)) return fail({ _tag: 'InvalidPath', path })
+      const caps = await store.caps([nodeKey(path)])
+      if (!caps.ok) return caps
+      const wakes = await store.wakeLimit(nodeKey(path))
+      return wakes.ok ? ok({ cap: caps.value[0] ?? null, dailyWakes: wakes.value }) : wakes
+    },
     async takeWake(path, at) {
       if (!validPath(path)) return fail({ _tag: 'InvalidPath', path })
       const node = nodeKey(path)

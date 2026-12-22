@@ -23,12 +23,16 @@ const HANDED = 'wica-guest-handed'
 
 /** What the visitor accepts before talking to Wica without an account. */
 export const GUEST_CONSENT = {
-  title: 'Counting your messages',
   text:
-    'To let you try Wica without an account, this page computes a fingerprint of your browser ' +
-    '(its screen, language, time zone and graphics), and Wica adds your network address, to count ' +
-    'your messages each day. Wica keeps only a code that cannot be turned back into these ' +
-    'details, and uses it for nothing else.',
+    'You can talk to Wica without an account. To count your messages each day, Wica makes a code ' +
+    'from a fingerprint of your browser and your network address, if you agree.',
+  more: [
+    'The fingerprint comes from your browser’s screen, language, time zone and graphics. Wica ' +
+      'keeps only the code, which cannot be turned back into these details, and uses it for ' +
+      'nothing else.',
+    'Your conversations stay with this browser until you sign in, then they move to your ' +
+      'account. Wica forgets them after 30 days without a message.',
+  ],
 } as const
 
 /** How often a guest's page reads its conversations, since a guest's key cannot open a socket. */

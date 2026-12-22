@@ -1,3 +1,4 @@
+import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,
   ConversationView,
@@ -29,6 +30,7 @@ export const agentView = (agent: Conversation): AgentView => ({
   machines: agent.grants.machine,
   skills: agent.grants.skill,
   models: agent.grants.model,
+  temporary: agent.grants.temporary ?? [],
   journal: currentJournal(agent),
   createdAt: agent.createdAt.toISOString(),
   deletedAt: agent.deletedAt?.toISOString() ?? null,
@@ -70,3 +72,50 @@ export const notificationSettingsView = ({
     return { ...rest, confirmed: confirmation.state === 'confirmed' }
   }),
 })
+
+const partsText = (parts: readonly { type: string; text?: string }[]) =>
+  parts.map((p) => (p.type === 'text' ? (p.text ?? '') : `[${p.type}]`)).join('')
+
+/**
+ * A plain view of an item for whoever is not the interface, which knows nothing of the harness's
+ * journal. A message carries its id, by which it can be changed.
+ */
+export function itemView(seq: number, item: Item): Record<string, unknown> {
+  switch (item.kind) {
+    case 'message':
+      return {
+        position: seq,
+        kind: 'message',
+        id: item.id,
+        from: 'person',
+        text: partsText(item.parts),
+      }
+    case 'agent_message':
+      return {
+        position: seq,
+        kind: 'message',
+        id: item.id,
+        from: item.agent,
+        text: partsText(item.parts),
+      }
+    case 'context':
+      return { position: seq, kind: 'context', text: partsText(item.parts) }
+    case 'text':
+      return { position: seq, kind: 'answer', text: item.text }
+    case 'tool_call':
+      return { position: seq, kind: 'tool_call', tool: item.tool, callId: item.callId }
+    case 'tool_result':
+    case 'tool_outcome':
+      return {
+        position: seq,
+        kind: 'tool_result',
+        callId: item.callId,
+        text: partsText(item.output),
+        ...(item.isError ? { isError: true } : {}),
+      }
+    case 'model_failed':
+      return { position: seq, kind: 'failure', text: item.error }
+    default:
+      return { position: seq, kind: item.kind }
+  }
+}

@@ -8,6 +8,7 @@ import { upgradeWebSocket } from 'hono/bun'
 import { createWica, machinesAccess } from '../src/index.ts'
 import { inProcessLinks, withEndpointLinks } from '../src/platform/links.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
+import { arrive } from './fixtures/signed-in.ts'
 import { databases } from './storage.ts'
 
 const now = () => new Date()
@@ -47,14 +48,14 @@ async function setUp(allow: (url: URL) => boolean) {
       },
       suites: webSuites,
       suite: defaultSuite,
-      person: async (c) => c.req.header('x-person') ?? null,
       endpoints: { allow },
     },
   })
+  const ada = await arrive(ports.auth, 'ada')
   const request = (method: string, path: string, body?: unknown) =>
     wica.request(path, {
       method,
-      headers: { 'x-person': 'ada', 'content-type': 'application/json' },
+      headers: { ...ada, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     })
   return { request, access: machinesAccess({ store: ports.machines, links, now }), close }

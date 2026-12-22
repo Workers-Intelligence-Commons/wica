@@ -178,8 +178,17 @@ test('signing out forgets every replica the device kept, and a broken one is tak
   storage.held.set('other', 'kept')
   const store = storageReplicaStore(storage)
   await store.save('index:ada', { position: 3, entries: [] })
-  await storage.setItem('wica:replica:broken', '{not json')
+  const [key] = [...storage.held.keys()].filter((k) => k !== 'other')
+  await storage.setItem(key!.replace('index:ada', 'broken'), '{not json')
   expect(await store.load('broken')).toBeNull()
   await store.forgetAll()
+  expect([...storage.held.keys()]).toEqual(['other'])
+})
+
+test('the copies kept before Wica hid the secrets of calls leave the device at the first read', async () => {
+  const storage = deviceStorage()
+  storage.held.set('wica:replica:conversation:a', '{"position":3,"entries":[]}')
+  storage.held.set('other', 'kept')
+  expect(await storageReplicaStore(storage).load('conversation:a')).toBeNull()
   expect([...storage.held.keys()]).toEqual(['other'])
 })

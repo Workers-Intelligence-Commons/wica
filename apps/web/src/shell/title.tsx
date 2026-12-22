@@ -6,7 +6,7 @@ import { useAgents, useConversations } from '@workers-intelligence-commons/wica-
 import { useEffect } from 'react'
 import { useIsGuest } from '../guest.ts'
 import type { Route } from '../navigation.ts'
-import { useRoomStates, waitingCount } from '../rooms/watch.tsx'
+import { useWaitingCount } from '../rooms/watch.tsx'
 
 /** The names of the rooms, by id, as the lists show them; `undefined` for a room not listed yet. */
 export type RoomNames = (id: string) => string | undefined
@@ -68,7 +68,7 @@ export function PageTitle(props: { readonly route: Route | null; readonly page?:
 export function RoomTitle(props: { readonly route: Route }) {
   const { agents, children } = useAgents()
   const { conversations } = useConversations()
-  const waiting = waitingCount(useRoomStates())
+  const waiting = useWaitingCount()
   // A guest's conversations are not called quick questions.
   const guest = useIsGuest()
   const names: RoomNames = (id) =>

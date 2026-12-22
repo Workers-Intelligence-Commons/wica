@@ -62,10 +62,16 @@ export const API_PREFIX = '/api'
  * - `AmbiguousEmail` (409): several accounts sign in with this email address, so the person is
  *   picked by name instead;
  * - `LastIdentity` (409): the way to sign in is the person's only one, which they keep;
+ * - `InvalidName` (400): the name is empty or too long;
+ * - `RightsTooWide` (403): the key asks for rights its person does not hold;
+ * - `UnknownMethod` (404): the instance has no such way to sign in;
+ * - `NotFound` (404): the person has no such key or way to sign in;
  * - `SignUpClosed` (403): this Wica creates accounts on invitation, and the address is not
  *   invited (ADR 0036);
  * - `InvalidSetupToken` (403): the setup token is not the one this Wica issued, or it was used
  *   already (ADR 0040);
+ * - `UnknownRequest` (404): nothing of this name waits for the person, or it was answered already
+ *   (ADR 0056);
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
  */
 export type ApiErrorTag =
@@ -111,8 +117,13 @@ export type ApiErrorTag =
   | 'UnknownPerson'
   | 'AmbiguousEmail'
   | 'LastIdentity'
+  | 'InvalidName'
+  | 'RightsTooWide'
+  | 'UnknownMethod'
+  | 'NotFound'
   | 'SignUpClosed'
   | 'InvalidSetupToken'
+  | 'UnknownRequest'
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
@@ -158,8 +169,13 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownPerson: 404,
   AmbiguousEmail: 409,
   LastIdentity: 409,
+  InvalidName: 400,
+  RightsTooWide: 403,
+  UnknownMethod: 404,
+  NotFound: 404,
   SignUpClosed: 403,
   InvalidSetupToken: 403,
+  UnknownRequest: 404,
   StorageUnavailable: 503,
 }
 
@@ -213,6 +229,14 @@ export type AgentView = {
   readonly machines: readonly string[] | null
   readonly skills: readonly string[] | null
   readonly models: readonly string[] | null
+  /** What the agent was given, or had taken away, until a moment, over the lists above (ADR 0056). */
+  readonly temporary: readonly {
+    readonly kind: 'connector' | 'machine' | 'skill' | 'model'
+    readonly id: string
+    readonly given: boolean
+    /** An ISO 8601 date. */
+    readonly until: string
+  }[]
   /** The journal the interface shows and the agent continues, as `journalId` names it. */
   readonly journal: string
   /** An ISO 8601 date. */
@@ -246,7 +270,8 @@ export type ConversationView = {
 
 export type TimerView = {
   readonly id: string
-  readonly setBy: 'agent' | 'person'
+  /** Who set it: an agent, a program the person connected, or the person. */
+  readonly setBy: 'agent' | 'program' | 'person'
   readonly note: string
   /** An ISO 8601 date. */
   readonly nextAt: string
@@ -544,6 +569,19 @@ export type MemberView = {
   readonly personId: string
   readonly name: string
   readonly role: RoleName
+  /** When this role ends by itself and the one before applies again; `null` when it lasts. */
+  readonly until: string | null
+}
+
+/** The members of an organization, and those who are none until a moment, by name. */
+export type MembersView = {
+  readonly members: readonly MemberView[]
+  readonly setAside: readonly {
+    readonly personId: string
+    readonly name: string
+    /** An ISO 8601 date. */
+    readonly until: string
+  }[]
 }
 
 /**
@@ -629,6 +667,11 @@ export type AccountView = {
    * `null` until then. The interface shows setup only while it is `null`.
    */
   readonly setupEndedAt: string | null
+  /**
+   * The theme the person chose for every device, `system` for the system's; `null` while they never
+   * chose one, which looks as the system does.
+   */
+  readonly theme: 'light' | 'dark' | 'system' | null
   readonly organizations: readonly {
     readonly id: string
     readonly name: string
@@ -652,10 +695,32 @@ export type ApiKeyView = {
   readonly rights: readonly string[]
   /** An ISO 8601 date. */
   readonly createdAt: string
+  /** When it stops working by itself, an ISO 8601 date; `null` when it lasts until revoked. */
+  readonly expiresAt: string | null
 }
 
 /** A new API key: its name, and its rights, every right of the person when absent. */
-export type NewApiKeyBody = { readonly name: string; readonly rights?: readonly string[] }
+export type NewApiKeyBody = {
+  readonly name: string
+  readonly rights?: readonly string[]
+  /**
+   * Whether programs with this key send messages and set timers without asking each time: `allow`
+   * or `pending`, as the page that connects a program asks (ADR 0056). Absent, they ask.
+   */
+  readonly unasked?: 'allow' | 'pending'
+}
+
+/** The administrators of the instance, and those who are, or are not, only until a moment. */
+export type InstanceAdminsView = {
+  readonly admins: readonly string[]
+  readonly temporary: readonly {
+    readonly personId: string
+    /** Whether the person administers it until then, or was set aside until then. */
+    readonly administrator: boolean
+    /** An ISO 8601 date. */
+    readonly until: string
+  }[]
+}
 
 /** An account of the instance, as its admins see it. */
 export type AdminAccountView = {
@@ -876,6 +941,12 @@ export type SkillView = {
 }
 
 /** An application that asks to act for the person, as the OAuth consent page shows it. */
+/**
+ * The one application Wica knows without registration: its own command line, in front of which the
+ * person sits (ADR 0017, 0056). An application that registers itself never gets this identifier.
+ */
+export const COMMAND_LINE_CLIENT = 'wica-command-line'
+
 export type OAuthRequestView = {
   readonly client: { readonly id: string; readonly name: string }
   readonly redirectUri: string
@@ -902,13 +973,17 @@ export type NewAgentBody = {
   readonly models?: readonly string[] | null
 }
 
-/**
- * What can change on an agent; absent fields stay as they are. A new list of Connectors reaches
- * the agent at the person's next message, which rewrites its conversation (ADR 0033).
- */
+/** What can change on an agent; absent fields stay as they are. */
 export type AgentPatchBody = {
   readonly name?: string
   readonly stopped?: boolean
+}
+
+/**
+ * What an agent is given of each kind, as whole lists; absent ones stay as they are. A new list
+ * reaches the agent at the person's next message, which rewrites its conversation (ADR 0033).
+ */
+export type AgentGrantsBody = {
   readonly connectors?: readonly string[]
   /** `null` gives every one its person may use (ADR 0040). */
   readonly machines?: readonly string[] | null
@@ -916,14 +991,17 @@ export type AgentPatchBody = {
   readonly models?: readonly string[] | null
 }
 
+/** What an agent may be given, one kind at a time. */
+export type GrantKind = AgentView['temporary'][number]['kind']
+
 /** One resource an agent may be given, as its person's picker shows it (ADR 0040). */
 export type GrantableView = { readonly id: string; readonly name: string }
 
 /**
- * What the agent's person may use of each kind, which they choose from for the agent; the
- * Connectors are listed by `connectors` (ADR 0033).
+ * What the agent's person may use of each kind, which they choose from for the agent.
  */
 export type AgentResourcesView = {
+  readonly connectors: readonly GrantableView[]
   readonly machines: readonly GrantableView[]
   readonly skills: readonly GrantableView[]
   readonly models: readonly GrantableView[]
@@ -933,7 +1011,33 @@ export type AgentResourcesView = {
  * The rules on tool calls of one level (ADR 0040): the instance, an organization, the person, or
  * an agent. A level below can only be stricter than the levels above it.
  */
-export type PermissionRulesView = { readonly rules: readonly PermissionRule[] }
+/**
+ * A rule on tool calls with what Wica adds to the harness's: it ends by itself at `until`, one set
+ * aside applies again from `since`, both ISO 8601 dates, and `program` keeps it to the calls of one
+ * program the person connected, such as `client:<id>` (ADR 0056).
+ */
+export type ToolRule = PermissionRule & {
+  readonly until?: string
+  readonly since?: string
+  /** The program whose calls alone it answers, as `ProgramView` names it. */
+  readonly program?: string
+  /** It answers the calls of agents alone, never those of a program. */
+  readonly onlyAgents?: true
+}
+
+/** A program connected to Wica that acts for the person. */
+export type ProgramView = {
+  /** How the person's rules name it: `client:<id>` when signed in, `key:<id>` with an API key. */
+  readonly program: string
+  readonly name: string
+  readonly way: 'signed-in' | 'key'
+  readonly rights: readonly string[]
+}
+
+/** What the person lets a program do without asking each time, when they connect it (ADR 0056). */
+export const PROGRAM_TOOLS = ['send_to_conversation', 'set_agent_timer'] as const
+
+export type PermissionRulesView = { readonly rules: readonly ToolRule[] }
 
 /**
  * Takes a conversation out of the trash. `name` renames the agent as it comes back, which Wica
@@ -960,9 +1064,18 @@ export type SendBody = {
 export type DecisionBody = {
   readonly callId: string
   readonly decision:
-    | { readonly answer: 'allow' }
+    | { readonly answer: 'allow'; readonly joint?: true }
     | { readonly answer: 'deny'; readonly reason: string }
 }
+
+/** What a call would send, its secrets included; `null` when it no longer waits. */
+export type WaitingCallView = { readonly call: { readonly input: unknown } | null }
+
+/**
+ * The rule “Always allow” adds first to the person's rules for a call that waits for their
+ * permission; `null` when no rule of theirs would spare them the next call like it.
+ */
+export type AlwaysRuleView = { readonly rule: ToolRule | null }
 
 export type AnswerBody = { readonly callId: string; readonly answer: AskUserAnswer }
 
@@ -1078,6 +1191,131 @@ export type SkillPatchBody = {
 export type ConnectorKeyBody = { readonly value: string }
 
 /**
+ * What a call of one of Wica's services waits for from the person (ADR 0056). Wica's interface
+ * shows it and collects it itself; the agent or the program that called only learns the result.
+ */
+export type Wait =
+  /** The person's agreement to this one call. */
+  | {
+      readonly for: 'agreement'
+      /**
+       * The two answers the person may give when a change of permission goes with the call, such as
+       * giving the agent the service it connects: both, or the call alone.
+       */
+      readonly joint?: { readonly both: string; readonly alone: string }
+      /**
+       * The rule “Always allow” adds would spare the person the next calls like it, through every
+       * rule above and below theirs (`AlwaysRuleView`); absent, it would not.
+       */
+      readonly lasting?: true
+    }
+  /** A sign-in of the person at the service `name`, started from a button. */
+  | {
+      readonly for: 'sign-in'
+      readonly connector: string
+      readonly account: string
+      readonly name: string
+    }
+  /** A sign-in of the person at a provider of models, for the access of `owner`. */
+  | {
+      readonly for: 'model-sign-in'
+      readonly provider: string
+      /** The name of the sign-in, such as a subscription's. */
+      readonly name: string
+      readonly owner: { readonly kind: 'person' | 'organization' | 'instance'; readonly id: string }
+    }
+  /** The values of fields that neither an agent nor a program sees. */
+  | { readonly for: 'secret'; readonly fields: readonly SecretField[] }
+  /** The person's answer to a change of permission, which only they make. */
+  | ({ readonly for: 'proposal' } & ProposalView)
+
+/** A change of permission an agent proposes to its person. */
+export type ProposalView = {
+  /** What would change and for whom, in plain words that Wica writes itself. */
+  readonly says: string
+  /** Why the agent proposes it, in its own words. */
+  readonly why?: string
+  /** When the change ends by itself, as an ISO 8601 date; absent, it lasts until changed again. */
+  readonly until?: string
+  /** What the person fills in to accept, which the agent never sees. */
+  readonly fields?: readonly SecretField[]
+}
+
+/** The two tools an agent reaches every service of Wica with: it finds one, then uses it. */
+export const FIND_TOOLS = 'find_wica_tools'
+export const USE_TOOL = 'use_wica_tool'
+
+/** The tool a call reaches and what it sends it, through `use_wica_tool` or by its own name. */
+export function calledTool(
+  tool: string,
+  input: unknown,
+): { readonly tool: string; readonly input: unknown } {
+  if (tool !== USE_TOOL || typeof input !== 'object' || input === null) return { tool, input }
+  const { tool: named, input: sent } = input as { tool?: unknown; input?: unknown }
+  return { tool: typeof named === 'string' ? named : '', input: sent ?? {} }
+}
+
+/** The type of the question a conversation holds while a call of a service waits. */
+export const WAIT_QUESTION = 'wica_wait'
+
+/** That question, as the conversation's journal holds it. */
+export type WaitQuestion = {
+  readonly type: typeof WAIT_QUESTION
+  readonly service: string
+  readonly wait: Wait
+}
+
+export type SecretField = {
+  readonly name: string
+  /** What the person reads beside the field. */
+  readonly label: string
+  /** The person may leave it empty. */
+  readonly optional?: true
+  /** The answers it takes, when it is a choice: the person makes it, with none chosen ahead. */
+  readonly options?: readonly { readonly value: string; readonly label: string }[]
+}
+
+/** A call of one of Wica's services that waits for the person. */
+export type RequestView = {
+  /** Who calls: `agent:<conversation>` or `program:<person>:<program>`. */
+  readonly caller: string
+  /** The name a program was connected under; absent for an agent, or for a program now gone. */
+  readonly program?: string
+  readonly callId: string
+  /** The service it calls, and what it sends. */
+  readonly service: string
+  /** What it sends, without its secrets (`HIDDEN`): the person reads them by asking for the call. */
+  readonly input: unknown
+  /** The name of each thing the input gives by its identifier, when the person may see it. */
+  readonly names: Readonly<Record<string, string>>
+  readonly wait: Wait
+  readonly at: string
+}
+
+/** The person's answer to a call that waits: their decision, or the secrets it asked for. */
+export type RequestAnswerBody = {
+  readonly caller: string
+  readonly callId: string
+} & (
+  | {
+      readonly decision:
+        | {
+            readonly answer: 'allow'
+            readonly secrets?: Readonly<Record<string, string>>
+            readonly joint?: true
+          }
+        | { readonly answer: 'deny'; readonly reason: string }
+    }
+  | { readonly secrets: Readonly<Record<string, string>> }
+)
+
+/**
+ * What an answer brings back for the person alone, such as a new API key or a webhook address: it
+ * is shown once, and the agent never receives it. Absent, nothing is to be shown.
+ */
+export type RequestAnswered = { readonly secret?: unknown }
+
+/**
  * The answers to a question an MCP server asked while one of its tools ran (MCP elicitation),
  * one per key of the question's requests.
  */
@@ -1151,9 +1389,32 @@ export type ModelCallMeta = {
   readonly model: string | null
   /** Milliseconds until the first text the model wrote; absent when it wrote none as it went. */
   readonly firstTextMs?: number
+  /**
+   * Milliseconds from the first to the last piece of reasoning the model sent as it went; absent
+   * when it sent fewer than two.
+   */
+  readonly reasoningMs?: number
   /** Milliseconds until the response was written. */
   readonly durationMs: number
 }
+
+/** The key of the item metadata in which Wica records what it measured of a tool's run. */
+export const TOOL_RUN_META = 'run'
+
+/**
+ * What Wica measured of one run of a tool, on the item of its result, under `TOOL_RUN_META`. A
+ * result that came from elsewhere, such as an answer of the person, has none.
+ */
+export type ToolRunMeta = {
+  /** Milliseconds from Wica's last write before the run until the result was written. */
+  readonly durationMs: number
+}
+
+/**
+ * What stands in place of each secret in what a call sent or received, in everything Wica sends to
+ * be read (ADR 0013).
+ */
+export const HIDDEN = 'hidden by Wica'
 
 /**
  * The key of the item metadata that marks the context Wica writes when the person rewrites a
@@ -1288,6 +1549,12 @@ export const apiPaths = {
   /** Gives a conversation without agent an agent. */
   conversationAgent: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/agent`,
+  /** A call that waits for the person's permission, whole. */
+  waitingCall: (conversationId: string, callId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/calls/${segment(callId)}`,
+  /** The rule that would allow calls like a waiting one without asking, when one would. */
+  alwaysRule: (conversationId: string, callId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/calls/${segment(callId)}/always`,
   decisions: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/decisions`,
   answers: (conversationId: string) =>
@@ -1314,7 +1581,11 @@ export const apiPaths = {
   notifications: () => `${API_PREFIX}/settings/notifications`,
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
+  permissionRules: () => `${API_PREFIX}/settings/permissions/rules`,
   /** What an agent's person may give it of each kind (ADR 0040). */
+  agentGrants: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/grants`,
+  agentGrant: (agentId: string, kind: GrantKind, id: string) =>
+    `${API_PREFIX}/agents/${segment(agentId)}/grants/${kind}/${segment(id)}`,
   agentResources: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/resources`,
   /** The agent's own rules on its tool calls, after its person's (ADR 0040). */
   agentPermissions: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/permissions`,
@@ -1353,6 +1624,11 @@ export const apiPaths = {
     `${API_PREFIX}/connectors/${segment(connectorId)}/accounts`,
   connectorAccount: (connectorId: string, accountId: string) =>
     `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}`,
+  /** The calls that wait for the person, and where they answer one (ADR 0056). */
+  requests: () => `${API_PREFIX}/requests`,
+  /** One call that waits for the person, whole for them alone when they ask to see it. */
+  waitingRequest: (caller: string, callId: string) =>
+    `${API_PREFIX}/requests/${segment(caller)}/${segment(callId)}`,
   /** Starts the OAuth sign-in of an account; the answer names where the person signs in. */
   connectorSignIn: (connectorId: string, accountId: string) =>
     `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}/sign-in`,
@@ -1368,6 +1644,7 @@ export const apiPaths = {
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
   /** The person's account: their name, their roles, and its deletion. */
   me: () => `${API_PREFIX}/me`,
+  theme: () => `${API_PREFIX}/me/theme`,
   /** The person's answers to the association's texts. */
   myConsents: () => `${API_PREFIX}/me/consents`,
   /** The conversations the person gave to the commons. */
@@ -1386,6 +1663,9 @@ export const apiPaths = {
   /** The skills the person may use or manage. */
   skills: () => `${API_PREFIX}/skills`,
   skill: (skillId: string) => `${API_PREFIX}/skills/${segment(skillId)}`,
+  /** The programs connected to Wica that act for the person. */
+  programs: () => `${API_PREFIX}/settings/programs`,
+  program: (program: string) => `${API_PREFIX}/settings/programs/${segment(program)}`,
   contributor: () => `${API_PREFIX}/settings/contributor`,
   /** The association's texts the person has not accepted in their current version. */
   consents: () => `${API_PREFIX}/settings/consents`,

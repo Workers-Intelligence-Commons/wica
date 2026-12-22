@@ -15,7 +15,7 @@ import {
   Row,
   RowItem,
   Rows,
-  Spacer,
+  RowWords,
   Stack,
   submitOnEnter,
 } from '../ui/kit.tsx'
@@ -23,6 +23,7 @@ import { text } from '../ui/theme.ts'
 import { Loaded, Panel, useChanges } from './frame.tsx'
 import { dateText } from './tree.ts'
 import { basePath } from '../navigation.ts'
+import { slugOf } from '../ui/slug.ts'
 
 /** The identifier of an organization, as Wica takes it. */
 const ORG_ID = /^[a-z0-9][a-z0-9-]{0,62}$/u
@@ -33,16 +34,17 @@ export function Organizations() {
   const changes = useChanges(organizations.reload)
   const [name, setName] = useState('')
   const [id, setId] = useState('')
+  const [wrong, setWrong] = useState<string | null>(null)
   const create = async () => {
     if (changes.busy || !name.trim()) return
-    if (!ORG_ID.test(id.trim()))
-      return changes.setFailure('Use lowercase letters, digits and dashes.')
-    if ((fixedFirstSegments as readonly string[]).includes(id.trim()))
-      return changes.setFailure(
-        'Wica’s addresses already use this word. Choose another identifier.',
-      )
+    // The name gives the identifier until the person writes their own.
+    const wanted = slugOf(id.trim() === '' ? name : id, 63)
+    setId(wanted)
+    if (!ORG_ID.test(wanted)) return setWrong('Write an identifier with letters or digits.')
+    if ((fixedFirstSegments as readonly string[]).includes(wanted))
+      return setWrong('Wica’s addresses already use this word. Choose another identifier.')
     const done = await changes.run(
-      () => client.createOrganization({ id: id.trim(), name: name.trim() }),
+      () => client.createOrganization({ id: wanted, name: name.trim() }),
       (failure) =>
         failure._tag === 'OrganizationExists'
           ? 'An organization already uses this identifier.'
@@ -52,7 +54,7 @@ export function Organizations() {
     )
     if (done === null) return
     // The account now names the new organization, so the column shows it.
-    location.assign(`${basePath()}/settings/organizations/${encodeURIComponent(id.trim())}/members`)
+    location.assign(`${basePath()}/settings/organizations/${encodeURIComponent(wanted)}/members`)
   }
   return (
     <Stack>
@@ -62,25 +64,28 @@ export function Organizations() {
             <Empty>No organization yet.</Empty>
           ) : (
             <Rows>
-              {list.map((organization) => (
-                <RowItem key={organization.id}>
-                  <Link
-                    to={{
-                      page: 'settings',
-                      place: {
-                        group: 'organization',
-                        organizationId: organization.id,
-                        section: 'members',
-                      },
-                    }}
-                    style={text.cue}
-                  >
-                    {organization.name}
-                  </Link>
-                  <Spacer />
-                  <Aside>Created on {dateText(organization.createdAt)}</Aside>
-                </RowItem>
-              ))}
+              {list
+                .toSorted((a, b) => a.name.localeCompare(b.name))
+                .map((organization) => (
+                  <RowItem key={organization.id}>
+                    <RowWords>
+                      <Link
+                        to={{
+                          page: 'settings',
+                          place: {
+                            group: 'organization',
+                            organizationId: organization.id,
+                            section: 'members',
+                          },
+                        }}
+                        style={text.cue}
+                      >
+                        {organization.name}
+                      </Link>
+                      <Aside>Created on {dateText(organization.createdAt)}</Aside>
+                    </RowWords>
+                  </RowItem>
+                ))}
             </Rows>
           )
         }
@@ -95,17 +100,23 @@ export function Organizations() {
         />
         <TextInput
           label="Identifier"
-          hint="Lowercase letters, digits and dashes, used in addresses. It cannot change later."
+          hint="Lowercase letters, digits and dashes, used in addresses. It cannot change later. Left empty, it comes from the name."
+          error={wrong}
           value={id}
           maxLength={63}
-          onChange={(e) => setId(e.target.value)}
+          onChange={(e) => {
+            setId(e.target.value)
+            setWrong(null)
+          }}
+          onBlur={() => setId(slugOf(id, 63))}
           {...submitOnEnter(() => void create())}
         />
         <Failure>{changes.failure}</Failure>
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy || !name.trim()}
+            busy={changes.busy}
+            disabled={!name.trim()}
             onClick={() => void create()}
             label="Create"
           />

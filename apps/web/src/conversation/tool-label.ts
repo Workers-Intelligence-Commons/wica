@@ -1,15 +1,15 @@
 // What a tool call shows in a conversation (ADR 0025, 0026): Wica's own tools in words, and an
 // outside tool as its Connector or machine, then the tool's own name. A call that ran reads in
 // the past ("Searched your conversations"), the call running now in the present, as the live line
-// says it ("Searching your conversations"), and every call has the icon of its kind, under which
-// the finished reply gathers the calls of that kind.
+// says it ("Searching your conversations"), and every call has the icon of its kind.
 
 import type { IconName } from '@workers-intelligence-commons/icons'
-
-type Own = { readonly done: string; readonly doing: string; readonly icon: IconName }
+import { GIVE_TASK } from './another.ts'
+import { SERVICE_WORDS, type ToolSaid } from './service-words.ts'
 
 /** Wica's own tools, and those of the SDK it runs, by the name the model calls them. */
-const OWN: Readonly<Record<string, Own>> = {
+const OWN: Readonly<Record<string, ToolSaid>> = {
+  ...SERVICE_WORDS,
   search_history: {
     done: 'Searched the earlier messages',
     doing: 'Searching the earlier messages',
@@ -50,11 +50,20 @@ const OWN: Readonly<Record<string, Own>> = {
     doing: 'Reading one of your conversations',
     icon: 'clock-counter-clockwise',
   },
+  find_wica_tools: {
+    done: 'Looked for what it can do in Wica',
+    doing: 'Looking for what it can do in Wica',
+    icon: 'wrench',
+  },
   ask_user: { done: 'Asked you a question', doing: 'Asking you a question', icon: 'question' },
-  create_child: { done: 'Started a Wichild', doing: 'Starting a Wichild', icon: 'tree-structure' },
+  create_child: {
+    done: 'Gave a task to another Wicamarade',
+    doing: 'Giving a task to another Wicamarade',
+    icon: 'tree-structure',
+  },
   stop_conversation: {
-    done: 'Stopped a Wichild',
-    doing: 'Stopping a Wichild',
+    done: 'Stopped another Wicamarade',
+    doing: 'Stopping another Wicamarade',
     icon: 'tree-structure',
   },
   send_message: {
@@ -92,7 +101,9 @@ const OWN: Readonly<Record<string, Own>> = {
 const SEPARATOR = '__'
 
 /** The Connector or machine an outside tool belongs to, `null` for a tool of no Connector. */
-const sourceOf = (name: string): { readonly source: string; readonly tool: string } | null => {
+export const sourceOf = (
+  name: string,
+): { readonly source: string; readonly tool: string } | null => {
   const at = name.indexOf(SEPARATOR)
   // A Connector's tool: `<Connector>_<account>__<tool>`.
   return at <= 0 ? null : { source: name.slice(0, at), tool: name.slice(at + SEPARATOR.length) }
@@ -116,13 +127,38 @@ export const sourceWords = (source: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+/** Wica's words for one of its own tools, `undefined` for an outside tool. */
+export const ownTool = (name: string): ToolSaid | undefined =>
+  Object.hasOwn(OWN, name) ? OWN[name] : undefined
+
+/** The names of Wica's own tools. */
+export const OWN_TOOLS: readonly string[] = Object.keys(OWN)
+
+/** A tool as a list names it, whatever it was called with: “Write note”, “Notion › search”. */
+export function toolName(name: string): string {
+  const own = OWN[name]
+  if (own !== undefined) return own.doing
+  const outside = sourceOf(name)
+  return outside === null
+    ? capital(toolWords(name))
+    : `${sourceWords(outside.source)} › ${toolWords(outside.tool)}`
+}
+
 /** `words` with a capital first letter, as the start of a sentence or a name. */
 const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 
-/** What a call of the tool `name` shows once it ran. */
-export function toolLabel(name: string): string {
+/** Wica's own words for a call, with the name of the Wicamarade it gives a task to. */
+const ownWords = (name: string, words: string, input: unknown): string => {
+  const given = name === GIVE_TASK ? (input as { name?: unknown } | null | undefined)?.name : null
+  return typeof given === 'string' && given.trim() !== ''
+    ? words.replace('another Wicamarade', () => given.trim())
+    : words
+}
+
+/** What a call of the tool `name` shows once it ran, with the `input` it was given. */
+export function toolLabel(name: string, input?: unknown): string {
   const own = OWN[name]
-  if (own !== undefined) return own.done
+  if (own !== undefined) return ownWords(name, own.done, input)
   const outside = sourceOf(name)
   return outside === null
     ? `Used “${toolWords(name)}”`
@@ -130,9 +166,9 @@ export function toolLabel(name: string): string {
 }
 
 /** What the live line says while the tool `name` runs, without the closing ellipsis. */
-export function toolDoing(name: string): string {
+export function toolDoing(name: string, input?: unknown): string {
   const own = OWN[name]
-  if (own !== undefined) return own.doing
+  if (own !== undefined) return ownWords(name, own.doing, input)
   const outside = sourceOf(name)
   return outside === null
     ? `Using “${capital(toolWords(name))}”`
@@ -148,44 +184,28 @@ export function toolAsk(name: string): string {
     : `May it use ${sourceWords(outside.source)} to ${toolWords(outside.tool)}?`
 }
 
-/** A value of a call's input as text. */
-const valueText = (v: unknown): string =>
-  typeof v === 'string'
-    ? v
-    : typeof v === 'boolean'
-      ? v
-        ? 'yes'
-        : 'no'
-      : typeof v === 'number'
-        ? String(v)
-        : Array.isArray(v) && v.every((x) => typeof x === 'string' || typeof x === 'number')
-          ? v.join(', ')
-          : JSON.stringify(v)
+/** The icon of a call: one per kind of Wica's tools, the plug for a Connector or a machine. */
+export const toolIcon = (name: string): IconName =>
+  ownTool(name)?.icon ?? (sourceOf(name) === null ? 'wrench' : 'plug')
 
-/**
- * What a call would send, as lines a person reads: each field of its input by its name in words,
- * with its value as text. A value that is not text, a number or a yes or no is written compactly.
- */
-export function inputLines(
-  input: unknown,
-): readonly { readonly name: string; readonly value: string }[] {
-  if (input === null || typeof input !== 'object' || Array.isArray(input))
-    return input === undefined || input === null ? [] : [{ name: 'Sends', value: valueText(input) }]
-  return Object.entries(input).map(([key, v]) => ({
-    name: capital(toolWords(key)),
-    value: valueText(v),
-  }))
-}
+/** The verbs that start the name of a tool that only reads or searches. */
+const READS = new Set([
+  'search',
+  'find',
+  'query',
+  'look',
+  'read',
+  'get',
+  'fetch',
+  'open',
+  'view',
+  'list',
+])
 
-/**
- * The kind a call is gathered under on a finished reply: one per Wica tool's icon, and one per
- * Connector, which all show the plug but say their own name.
- */
-export function toolKind(name: string): { readonly key: string; readonly icon: IconName } {
-  const own = OWN[name]
-  if (own !== undefined) return { key: own.icon, icon: own.icon }
-  const outside = sourceOf(name)
-  return outside === null
-    ? { key: 'wrench', icon: 'wrench' }
-    : { key: `connector:${outside.source}`, icon: 'plug' }
-}
+/** Whether the tool `name` only reads or searches, as its words say. */
+export const readsOnly = (name: string): boolean =>
+  READS.has(
+    toolWords(ownTool(name)?.doing.replace(/ing\b/u, '') ?? sourceOf(name)?.tool ?? name).split(
+      ' ',
+    )[0] ?? '',
+  )

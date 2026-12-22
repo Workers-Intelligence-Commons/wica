@@ -161,6 +161,14 @@ export function agentStoreConformance(
           await store.updateConversation('a1', { grants: narrowed, rules: [], toolsChanged: true }),
         )
         expect(changed).toEqual(agent({ grants: narrowed, toolsChanged: true }))
+        const until = '2026-12-19T12:00:00.000Z'
+        const meanwhile = {
+          ...narrowed,
+          temporary: [{ kind: 'machine', id: 'm2', given: true, until }] as const,
+        }
+        value(await store.updateConversation('a1', { grants: meanwhile }))
+        expect(value(await store.conversation('a1'))?.grants).toEqual(meanwhile)
+        value(await store.updateConversation('a1', { grants: narrowed }))
         value(await store.updateConversation('a1', { rewrites: 2, toolsChanged: false }))
         expect(value(await store.conversation('a1'))).toEqual(
           agent({ grants: narrowed, rewrites: 2 }),

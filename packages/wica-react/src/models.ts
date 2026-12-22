@@ -25,7 +25,7 @@ const ownerKey = (owner: ModelAccessOwner | undefined) =>
  * access of the organization the agent spends for, then the instance's, then the Test provider's.
  */
 export const useModels = (organizationId?: string): Resource<ModelsView> =>
-  useResource((client) => client.models(organizationId), organizationId ?? '')
+  useResource((client) => client.models(organizationId), organizationId ?? '', 'models')
 
 /** The providers at one level of access, the person's by default, with the notice to show. */
 export const useModelAccess = (owner?: ModelAccessOwner): Resource<ModelAccessView> =>

@@ -51,12 +51,25 @@ type Lent = {
   readonly accepted: boolean
 }
 
+/**
+ * A program acts outside the closed space of the commands, with its own files and its own terminal,
+ * so nothing keeps it away from Wica's own files.
+ */
+const outside = (program: string) =>
+  `What ${program} does for an agent is not kept away from Wica's own files, so Wica asks you each time. To be asked less, let the agent work in the folders of this computer without going through ${program}.`
+
 export class AttachedTools {
   readonly #guard: Guard
+  readonly #askEachCall: boolean
   readonly #clients = new Map<string, Lent>()
 
-  constructor(guard: Guard) {
+  /**
+   * With `askEachCall`, as on the computer of a local Wica, the person is asked before each call,
+   * and no rule allows one in advance (ADR 0056).
+   */
+  constructor(guard: Guard, options: { readonly askEachCall?: boolean } = {}) {
     this.#guard = guard
+    this.#askEachCall = options.askEachCall ?? false
   }
 
   /**
@@ -187,7 +200,15 @@ export class AttachedTools {
       return fail({ _tag: 'NotFound', what: `the attached tool ${tool}` })
     const allowed = await this.#allowed(lent.program, lent.accepted, false)
     if (!allowed.ok) return allowed
-    const asked = await confirmed(this.#guard, 'program', `call ${tool}`)
+    const asked = this.#askEachCall
+      ? await authorize(
+          this.#guard,
+          { kind: 'allow' },
+          'program',
+          `call ${tool} with ${JSON.stringify(input)}`,
+          outside(lent.program),
+        )
+      : await confirmed(this.#guard, 'program', `call ${tool}`)
     if (!asked.ok) return asked
     const client = lent.client
     try {

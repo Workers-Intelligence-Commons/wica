@@ -17,7 +17,7 @@ const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
 const { waitingOf, doorsOf, alsoWaiting, doorWords, offersTools } =
   await import('../src/rooms/Hall.tsx')
-const { EntryView, LiveLine } = await import('../src/conversation/Conversation.tsx')
+const { EntryView } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
 const { Text } = await import('react-native')
@@ -58,12 +58,10 @@ describe('a model failure in the conversation', () => {
     const out = html(
       <EntryView
         entry={{ type: 'failure', key: 'f1', text: raw }}
+        conversationId="c1"
         replier="Garden"
         entering={false}
         actions={null}
-        onDecide={async () => {}}
-        onAnswer={async () => {}}
-        onAnswerTool={async () => {}}
       />,
     )
     expect(out).toContain('>Garden<')
@@ -90,8 +88,20 @@ describe('the presence dot', () => {
 
 describe('a room', () => {
   const views = [
-    { id: 'did', icon: 'list-checks', label: 'What Papers did', render: () => 'steps' },
-    { id: 'markdown', icon: 'markdown-logo', label: 'As Markdown', render: () => 'text' },
+    {
+      id: 'told',
+      icon: 'bell',
+      label: 'What Wica told you here',
+      word: 'Notices',
+      render: () => 'notices',
+    },
+    {
+      id: 'markdown',
+      icon: 'markdown-logo',
+      label: 'As Markdown',
+      word: 'Full text',
+      render: () => 'text',
+    },
   ] as const
 
   test('opens with its dock closed, its tabs on the edge, and its name on the wall', () => {
@@ -107,7 +117,7 @@ describe('a room', () => {
     expect(out.match(/role="tab"/gu)).toHaveLength(2)
     expect(out).not.toContain('aria-selected="true"')
     expect(out).not.toContain('role="tabpanel"')
-    expect(out).not.toContain('steps')
+    expect(out).not.toContain('notices')
   })
 
   test("has no view of the Wicamarade's instructions, which Wica writes itself", () => {
@@ -118,13 +128,13 @@ describe('a room', () => {
       replier: 'Papers',
       place: '/c/c1',
     }).map((view) => view.id)
-    expect(ids).toEqual(['did', 'texts', 'machines', 'markdown'])
+    expect(ids).toEqual(['told', 'texts', 'machines', 'markdown'])
   })
 
   test('opens its dock on the view used last, or on the first one', () => {
     expect(openingView(views, 'markdown')).toBe('markdown')
-    expect(openingView(views, 'machines')).toBe('did')
-    expect(openingView(views, null)).toBe('did')
+    expect(openingView(views, 'machines')).toBe('told')
+    expect(openingView(views, null)).toBe('told')
     expect(openingView([], null)).toBeNull()
   })
 })
@@ -215,6 +225,8 @@ const state = (requests: number, unread: number) => ({
   })),
   lastReply: { key: 'r', text: 'Done.' },
   failure: null as string | null,
+  tools: [],
+  crab: 'rest' as const,
 })
 
 describe('the hall', () => {
@@ -260,38 +272,15 @@ describe('the hall', () => {
   })
 
   test("says on a door what its Wicamarade does in the sidebar's words", () => {
-    expect(doorWords('idle', 0)).toBe('Resting')
+    // A door with nothing to announce says the last thing said there.
+    expect(doorWords('idle', 0, 'The **receipt** is kept.')).toBe('The receipt is kept.')
+    expect(doorWords('waiting', 0, 'The receipt is kept.')).toBe('Waits for you')
     expect(doorWords('idle', 2)).toBe('Answered')
     expect(doorWords('waiting', 0)).toBe('Waits for you')
   })
 })
 
 const named = (id: string) => ({ id, name: id }) as unknown as AgentRow
-
-const line = (reasoning: readonly string[]) =>
-  html(
-    <LiveLine
-      doing="Searching your notes…"
-      reasoning={reasoning}
-      crab="agt_3c6ef362"
-      replier="Papers"
-      onStop={() => {}}
-    />,
-  )
-
-describe('the live line', () => {
-  test('keeps what the Wicamarade reasoned so far behind an icon, folded', () => {
-    const out = line(['It is likely in my notes.'])
-    expect(out).toContain('aria-label="Show how Papers thinks about it"')
-    expect(out).toContain('aria-expanded="false"')
-    expect(out).not.toContain('It is likely in my notes.')
-    expect(out).toContain('aria-label="Stop Papers"')
-  })
-
-  test('shows no icon while there is no reasoning', () => {
-    expect(line([])).not.toContain('thinks about it')
-  })
-})
 
 describe('the house crab', () => {
   test('holds its text up on its card, and says nothing itself', () => {
@@ -305,11 +294,13 @@ describe('the house crab', () => {
 })
 
 describe('the hall', () => {
-  test('shows the Wicamarade in front only once, as its big door', () => {
+  test('shows a Wicamarade that waits only once, above the doors', () => {
     const agents = [named('a'), named('b')]
     const focal = { kind: 'result', agent: agents[1]!, unread: 1, text: 'Done.' } as const
-    expect(doorsOf(agents, focal).map((a) => a.id)).toEqual(['a'])
-    expect(doorsOf(agents, undefined).map((a) => a.id)).toEqual(['a', 'b'])
+    const other = { kind: 'failure', agent: agents[0]!, failure: 'Refused.' } as const
+    expect(doorsOf(agents, [focal]).map((a) => a.id)).toEqual(['a'])
+    expect(doorsOf(agents, [focal, other])).toEqual([])
+    expect(doorsOf(agents, []).map((a) => a.id)).toEqual(['a', 'b'])
   })
 
   test('has the list of rooms beside it, as every room has, but not Settings or the trash', () => {
@@ -422,7 +413,7 @@ describe('a permission', () => {
   test('shows what the call would send without the tool’s field name, cut after a few lines', async () => {
     const { sentShown } = await import('../src/conversation/Question.tsx')
     expect(sentShown([{ name: 'Text', value: 'Buy seeds' }], false)).toEqual({
-      lines: [{ name: null, value: 'Buy seeds' }],
+      lines: [{ name: null, value: 'Buy seeds', level: 0 }],
       cut: false,
     })
     const long = sentShown([{ name: 'Text', value: 'a'.repeat(400) }], false)
@@ -439,5 +430,28 @@ describe('a permission', () => {
       false,
     )
     expect(two.lines.map((l) => l.name)).toEqual(['Title', 'Body'])
+  })
+
+  test('a long field never hides another, such as who would own what the call makes', async () => {
+    const { sentShown } = await import('../src/conversation/Question.tsx')
+    const { plainSent } = await import('../src/conversation/plain.ts')
+    const input = {
+      name: 'tidy',
+      body: 'a'.repeat(5000),
+      owner: { kind: 'organization', id: 'org_1' },
+      visibility: { level: 'instance' },
+      given: { on: ['x'], off: [], nothing: null },
+    }
+    const { lines, cut } = sentShown(plainSent(input, { org_1: 'Acme' }).lines, false)
+    expect(cut).toBe(true)
+    expect(lines.filter(({ name }) => name !== 'Body')).toEqual([
+      { name: 'Name', value: 'tidy', level: 0 },
+      { name: 'Belongs to', value: 'Acme, the organization', level: 0 },
+      { name: 'Who can use it', value: 'everyone on this Wica', level: 0 },
+      { name: 'Given', value: '', level: 0 },
+      { name: 'On', value: 'x', level: 1 },
+      { name: 'Off', value: 'nothing', level: 1 },
+      { name: 'Nothing', value: 'nothing', level: 1 },
+    ])
   })
 })

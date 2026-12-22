@@ -6,8 +6,14 @@ import {
   type AccountView,
   type AdminAccountView,
   type SignUpView,
+  type AgentGrantsBody,
+  type GrantKind,
+  type InstanceAdminsView,
+  type MembersView,
   type AgentPatchBody,
+  type RequestAnswered,
   type ApiKeyView,
+  type ProgramView,
   type ConsentAnswerView,
   type NewApiKeyBody,
   type AgentView,
@@ -33,6 +39,8 @@ import {
   type ConversationPatchBody,
   type ConversationView,
   type DecisionBody,
+  type WaitingCallView,
+  type AlwaysRuleView,
   type EditBody,
   type RestoreBody,
   GUEST_HEADER,
@@ -67,7 +75,7 @@ import {
   type NotificationSettings,
   type OAuthRequestView,
   type OrganizationView,
-  type PermissionRule,
+  type ToolRule,
   type RoleName,
   type SendBody,
   type NewSkillBody,
@@ -77,6 +85,8 @@ import {
   type StreamRead,
   type TimerBody,
   type TimerView,
+  type RequestAnswerBody,
+  type RequestView,
   type ToolAnswerBody,
   type VisibilityView,
 } from './api/protocol.ts'
@@ -84,7 +94,8 @@ import { fail, ok, type Result } from './result.ts'
 import { streamCollectionOptions } from './sync/collection.ts'
 import { defaultTimers } from './sync/clock.ts'
 import { pollingConnect } from './sync/polling.ts'
-import type { FollowerOptions, ReplicaStore, Timers } from './sync/follower.ts'
+import { type Connection, connectionTo } from './sync/connection.ts'
+import type { Connect, FollowerOptions, ReplicaStore, Timers } from './sync/follower.ts'
 import { conversationStream, indexStream } from './sync/protocol.ts'
 import { type SharedStream, sharedStream } from './sync/shared.ts'
 import { memoryReplicaStore } from './sync/stores.ts'
@@ -139,6 +150,10 @@ export type Session =
   | { readonly kind: 'guest'; readonly guestId: string }
 
 const none = async () => undefined
+
+/** What an answered request gives the person alone, when it gives anything. */
+const answered = async (response: Response): Promise<RequestAnswered> =>
+  response.status === 204 ? {} : ((await response.json()) as RequestAnswered)
 
 /** The failure a refusal of Wica stands for, by the tag of its body. */
 async function refusalOf(response: Response): Promise<ClientFailure> {
@@ -210,7 +225,20 @@ export function createWicaClient(options: WicaClientOptions) {
   const timers = options.timers ?? defaultTimers
   const random = options.random ?? Math.random
   const socketUrl = (name: string) => `${base.replace(/^http/, 'ws')}${apiPaths.socket(name)}`
-  const connect =
+  const streams = new Map<string, SharedStream>()
+  const connection = connectionTo({
+    ask: () =>
+      send(new Request(`${base}${apiPaths.session()}`)).then(
+        () => true,
+        () => false,
+      ),
+    timers,
+    // Every stream that waits to connect again does it at once.
+    onReturn: () => {
+      for (const shared of streams.values()) shared.wake()
+    },
+  })
+  const open =
     options.pollMs === undefined
       ? webSocketConnect(socketUrl, options.webSocket)
       : pollingConnect(
@@ -222,6 +250,15 @@ export function createWicaClient(options: WicaClientOptions) {
           timers,
           options.pollMs,
         )
+  /** A socket that closes may be the first sign that Wica is out of reach. */
+  const connect: Connect = (name, handlers) =>
+    open(name, {
+      ...handlers,
+      close() {
+        if (connection.status() === 'ok') connection.check()
+        handlers.close()
+      },
+    })
 
   async function call<A>(
     method: string,
@@ -240,8 +277,10 @@ export function createWicaClient(options: WicaClientOptions) {
         }),
       )
     } catch (cause) {
+      connection.failed()
       return fail({ _tag: 'NetworkFailed', cause })
     }
+    connection.answered()
     if (response.ok) {
       try {
         return ok(await read(response))
@@ -252,7 +291,6 @@ export function createWicaClient(options: WicaClientOptions) {
     return fail(await refusalOf(response))
   }
 
-  const streams = new Map<string, SharedStream>()
   /** The stream, followed once for the whole client. */
   function stream(name: string): SharedStream {
     let shared = streams.get(name)
@@ -326,6 +364,12 @@ export function createWicaClient(options: WicaClientOptions) {
 
   return {
     url: base,
+    /** Whether Wica answers, asked again by itself while it does not and someone listens. */
+    connection: {
+      status: connection.status,
+      subscribe: connection.subscribe,
+      check: connection.check,
+    } satisfies Connection,
 
     /** Who the client acts as; `Unauthenticated` without a credential. */
     async session(): ClientResult<Session> {
@@ -461,6 +505,14 @@ export function createWicaClient(options: WicaClientOptions) {
     agent: (agentId: string) => call<AgentView>('GET', apiPaths.agent(agentId)),
     updateAgent: (agentId: string, body: AgentPatchBody) =>
       call<AgentView>('PATCH', apiPaths.agent(agentId), body),
+    /** Replaces the lists of what an agent may use; those left out stay (ADR 0040). */
+    setAgentGrants: (agentId: string, body: AgentGrantsBody) =>
+      call<AgentView>('PUT', apiPaths.agentGrants(agentId), body),
+    /** Gives the agent one thing for good, or takes it away for good, whatever ended by itself. */
+    giveToAgent: (agentId: string, kind: GrantKind, id: string) =>
+      call<AgentView>('PUT', apiPaths.agentGrant(agentId, kind, id)),
+    takeFromAgent: (agentId: string, kind: GrantKind, id: string) =>
+      call<AgentView>('DELETE', apiPaths.agentGrant(agentId, kind, id)),
     children: (agentId: string) => call<{ agents: AgentView[] }>('GET', apiPaths.children(agentId)),
 
     // Conversations, with an agent or none (ADR 0023)
@@ -520,10 +572,31 @@ export function createWicaClient(options: WicaClientOptions) {
         sent = await call('POST', apiPaths.messages(agentId), named, none)
       return sent.ok ? ok({ id }) : sent
     },
+    /**
+     * What a call that waits for the person's permission would send, with the secrets Wica hides
+     * everywhere else (`HIDDEN`), for the person who asks to see them before they answer.
+     */
+    waitingCall: (conversationId: string, callId: string) =>
+      call<WaitingCallView>('GET', apiPaths.waitingCall(conversationId, callId)),
+    /** The rule “Always allow” would add for a waiting call, decided by Wica; `null` for none. */
+    alwaysRule: (conversationId: string, callId: string) =>
+      call<AlwaysRuleView>('GET', apiPaths.alwaysRule(conversationId, callId)),
+    /** Gives back what only the person reads, such as a new address, when the call made one. */
     decide: (agentId: string, body: DecisionBody) =>
-      call('POST', apiPaths.decisions(agentId), body, none),
+      call<RequestAnswered>('POST', apiPaths.decisions(agentId), body, answered),
     answer: (agentId: string, body: AnswerBody) =>
       call('POST', apiPaths.answers(agentId), body, none),
+    /** The calls of the person's agents and programs that wait for them (ADR 0056). */
+    requests: () => call<{ requests: RequestView[] }>('GET', apiPaths.requests()),
+    /**
+     * What one of them would send, with the secrets the list hides (`HIDDEN`), for the person who
+     * asks to see them before they answer. A program's call has no conversation to read it in.
+     */
+    waitingRequest: (caller: string, callId: string) =>
+      call<WaitingCallView>('GET', apiPaths.waitingRequest(caller, callId)),
+    /** Answers one of them: what the agent or the program asked then goes on, or ends. */
+    answerRequest: (body: RequestAnswerBody) =>
+      call<RequestAnswered>('POST', apiPaths.requests(), body, answered),
     /** Answers the question an MCP server asked while one of its tools ran. */
     answerTool: (agentId: string, body: ToolAnswerBody) =>
       call('POST', apiPaths.toolAnswers(agentId), body, none),
@@ -575,26 +648,31 @@ export function createWicaClient(options: WicaClientOptions) {
       ),
     setNotificationSettings: (settings: NotificationSettings) =>
       call('PUT', apiPaths.notifications(), settings, none),
-    permissionRules: () => call<{ rules: PermissionRule[] }>('GET', apiPaths.permissions()),
+    /** Puts a rule of the person before their others. */
+    addPermissionRule: (rule: ToolRule) => call('POST', apiPaths.permissionRules(), { rule }, none),
+    /** Removes the rule of the person that is this one, such as one just added. */
+    removePermissionRule: (rule: ToolRule) =>
+      call('DELETE', apiPaths.permissionRules(), { rule }, none),
+    permissionRules: () => call<{ rules: ToolRule[] }>('GET', apiPaths.permissions()),
     /** What the agent's person may give it of each kind (ADR 0040). */
     agentResources: (agentId: string) =>
       call<AgentResourcesView>('GET', apiPaths.agentResources(agentId)),
     /** The agent's own rules on its tool calls (ADR 0040). */
     agentPermissionRules: (agentId: string) =>
-      call<{ rules: PermissionRule[] }>('GET', apiPaths.agentPermissions(agentId)),
-    setAgentPermissionRules: (agentId: string, rules: readonly PermissionRule[]) =>
+      call<{ rules: ToolRule[] }>('GET', apiPaths.agentPermissions(agentId)),
+    setAgentPermissionRules: (agentId: string, rules: readonly ToolRule[]) =>
       call('PUT', apiPaths.agentPermissions(agentId), { rules }, none),
     /** The instance's rules on tool calls, which its administrators set (ADR 0040). */
     instancePermissionRules: () =>
-      call<{ rules: PermissionRule[] }>('GET', apiPaths.instancePermissions()),
-    setInstancePermissionRules: (rules: readonly PermissionRule[]) =>
+      call<{ rules: ToolRule[] }>('GET', apiPaths.instancePermissions()),
+    setInstancePermissionRules: (rules: readonly ToolRule[]) =>
       call('PUT', apiPaths.instancePermissions(), { rules }, none),
     /** An organization's rules on tool calls, which its admins set (ADR 0040). */
     organizationPermissionRules: (organizationId: string) =>
-      call<{ rules: PermissionRule[] }>('GET', apiPaths.organizationPermissions(organizationId)),
-    setOrganizationPermissionRules: (organizationId: string, rules: readonly PermissionRule[]) =>
+      call<{ rules: ToolRule[] }>('GET', apiPaths.organizationPermissions(organizationId)),
+    setOrganizationPermissionRules: (organizationId: string, rules: readonly ToolRule[]) =>
       call('PUT', apiPaths.organizationPermissions(organizationId), { rules }, none),
-    setPermissionRules: (rules: readonly PermissionRule[]) =>
+    setPermissionRules: (rules: readonly ToolRule[]) =>
       call('PUT', apiPaths.permissions(), { rules }, none),
 
     // Models (ADR 0022)
@@ -715,6 +793,8 @@ export function createWicaClient(options: WicaClientOptions) {
      */
     endSetup: () => call<AccountView>('POST', apiPaths.setup(), {}),
     /** Renames the person; only from a browser session. */
+    setTheme: (theme: 'light' | 'dark' | 'system') =>
+      call('PUT', apiPaths.theme(), { theme }, none),
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */
     consentAnswers: () => call<{ answers: ConsentAnswerView[] }>('GET', apiPaths.myConsents()),
@@ -767,6 +847,11 @@ export function createWicaClient(options: WicaClientOptions) {
     renameApiKey: (keyId: string, name: string) =>
       call('PATCH', apiPaths.apiKey(keyId), { name }, none),
     revokeApiKey: (keyId: string) => call('DELETE', apiPaths.apiKey(keyId), undefined, none),
+    /** The programs connected to Wica that act for the person, signed in or with a key. */
+    programs: () => call<{ programs: ProgramView[] }>('GET', apiPaths.programs()),
+    /** Disconnects a program: it stops acting for the person at once. */
+    disconnectProgram: (program: string) =>
+      call('DELETE', apiPaths.program(program), undefined, none),
 
     // Skills
     /** The skills the person may use or manage: theirs, their organizations' and the instance's. */
@@ -798,10 +883,7 @@ export function createWicaClient(options: WicaClientOptions) {
     createOrganization: (body: NewOrganizationBody) =>
       call<OrganizationView>('POST', apiPaths.organizations(), body),
     organization: (organizationId: string) =>
-      call<OrganizationView & { members: MemberView[] }>(
-        'GET',
-        apiPaths.organization(organizationId),
-      ),
+      call<OrganizationView & MembersView>('GET', apiPaths.organization(organizationId)),
     setMember: (organizationId: string, personId: string, role: RoleName) =>
       call('PUT', apiPaths.member(organizationId, personId), { role }, none),
     removeMember: (organizationId: string, personId: string) =>
@@ -835,7 +917,7 @@ export function createWicaClient(options: WicaClientOptions) {
     setInstanceCap: (cap: Cap | null) => call('PUT', apiPaths.instanceCap(), { cap }, none),
     setPersonCap: (personId: string, cap: Cap | null) =>
       call('PUT', apiPaths.personCap(personId), { cap }, none),
-    instanceAdmins: () => call<{ admins: string[] }>('GET', apiPaths.instanceAdmins()),
+    instanceAdmins: () => call<InstanceAdminsView>('GET', apiPaths.instanceAdmins()),
     /**
      * Makes the signed-in person an administrator of the instance with its setup token, which
      * works once (ADR 0040); `InvalidSetupToken` otherwise.

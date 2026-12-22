@@ -51,6 +51,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               createdAt: at(0),
               deactivatedAt: null,
               setupEndedAt: null,
+              theme: null,
             },
           })
           expect(await people.owner(google)).toEqual({ ok: true, value: 'p1' })
@@ -118,6 +119,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               createdAt: at(0),
               deactivatedAt: at(2),
               setupEndedAt: null,
+              theme: null,
             },
           })
           expect(await people.setDeactivated('nobody', null)).toEqual({ ok: true, value: false })
@@ -133,6 +135,18 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           const found = await people.get('p1')
           expect(found.ok && found.value?.setupEndedAt).toEqual(at(3))
           expect(await people.endSetup('nobody', at(3))).toEqual({ ok: true, value: false })
+        }),
+      )
+
+      test(
+        'keeps the theme a person chose, and none once they follow their system again',
+        withStores(async ({ people }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          expect(await people.setTheme('p1', 'dark')).toEqual({ ok: true, value: true })
+          expect(await people.get('p1')).toMatchObject({ value: { theme: 'dark' } })
+          expect(await people.setTheme('p1', 'system')).toEqual({ ok: true, value: true })
+          expect(await people.get('p1')).toMatchObject({ value: { theme: 'system' } })
+          expect(await people.setTheme('nobody', 'dark')).toEqual({ ok: true, value: false })
         }),
       )
 
@@ -160,6 +174,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
               name: 'script',
               rights: ['wica'],
               createdAt: at(0),
+              expiresAt: null,
             })
           }
           await oauth.register({
@@ -184,7 +199,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             value: null,
           })
           expect(await sessions.find('s-p1', at(1))).toEqual({ ok: true, value: null })
-          expect(await apiKeys.find('t-p1')).toEqual({ ok: true, value: null })
+          expect(await apiKeys.find('t-p1', at(1))).toEqual({ ok: true, value: null })
           expect(await oauth.access('a1', at(1))).toEqual({ ok: true, value: null })
           // The same identity signs in a new person afterwards.
           expect(
@@ -203,7 +218,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             value: 'p2',
           })
           expect((await sessions.find('s-p2', at(1))).ok).toBe(true)
-          expect(await apiKeys.find('t-p2')).not.toEqual({ ok: true, value: null })
+          expect(await apiKeys.find('t-p2', at(1))).not.toEqual({ ok: true, value: null })
           expect(await people.erase('nobody')).toEqual({ ok: true, value: undefined })
         }),
       )
@@ -297,8 +312,9 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             name: 'script',
             rights: ['wica'],
             createdAt: at(1),
+            expiresAt: null,
           })
-          expect(await apiKeys.find('th1')).toEqual({
+          expect(await apiKeys.find('th1', at(1))).toEqual({
             ok: true,
             value: { id: 'k1', personId: 'p1', rights: ['wica'] },
           })
@@ -306,12 +322,35 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await apiKeys.rename('p2', 'k1', 'stolen')).toEqual({ ok: true, value: false })
           expect(await apiKeys.list('p1')).toEqual({
             ok: true,
-            value: [{ id: 'k1', name: 'backup', rights: ['wica'], createdAt: at(1) }],
+            value: [
+              { id: 'k1', name: 'backup', rights: ['wica'], createdAt: at(1), expiresAt: null },
+            ],
           })
           expect(await apiKeys.revoke('p1', 'k1', at(2))).toEqual({ ok: true, value: true })
           expect(await apiKeys.revoke('p1', 'k1', at(3))).toEqual({ ok: true, value: false })
-          expect(await apiKeys.find('th1')).toEqual({ ok: true, value: null })
+          expect(await apiKeys.find('th1', at(1))).toEqual({ ok: true, value: null })
           expect(await apiKeys.list('p1')).toEqual({ ok: true, value: [] })
+        }),
+      )
+
+      test(
+        'finds a key with an end only before it, and still lists it',
+        withStores(async ({ people, apiKeys }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await apiKeys.create({
+            id: 'k1',
+            personId: 'p1',
+            tokenHash: 'th1',
+            name: 'for a day',
+            rights: ['wica'],
+            createdAt: at(1),
+            expiresAt: at(5),
+          })
+          expect(await apiKeys.find('th1', at(4))).toMatchObject({ ok: true, value: { id: 'k1' } })
+          expect(await apiKeys.find('th1', at(5))).toEqual({ ok: true, value: null })
+          expect(await apiKeys.list('p1')).toMatchObject({
+            value: [{ id: 'k1', expiresAt: at(5) }],
+          })
         }),
       )
     })
@@ -470,6 +509,53 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await oauth.access('a1', at(5))).toEqual({ ok: true, value: null })
           expect(await oauth.refresh('r1', at(5))).toEqual({ ok: true, value: { kind: 'unknown' } })
           expect(await oauth.revoke('nothing')).toEqual({ ok: true, value: undefined })
+        }),
+      )
+
+      test(
+        'lists the programs a person signed in, by their tokens alive, and signs one out',
+        withStores(async ({ people, oauth }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await people.create({ id: 'p2', name: 'Bob', at: at(0) })
+          await oauth.register(client)
+          await oauth.register({ ...client, id: 'c2', name: 'Agenda' })
+          const issue = (family: string, given: typeof grant, refreshEnds = 50) =>
+            oauth.issue({
+              family,
+              grant: given,
+              accessHash: `${family}-a`,
+              accessExpiresAt: at(10),
+              refreshHash: `${family}-r`,
+              refreshExpiresAt: at(refreshEnds),
+            })
+          await issue('f1', grant)
+          await issue('f2', { ...grant, rights: ['agent.read'] })
+          await issue('f3', { ...grant, clientId: 'c2', rights: ['agent.read'] }, 20)
+          await issue('f4', { ...grant, personId: 'p2' })
+          expect(await oauth.signedIn('p1', at(5))).toEqual({
+            ok: true,
+            value: [
+              { clientId: 'c2', name: 'Agenda', rights: ['agent.read'] },
+              { clientId: 'c1', name: 'Editor', rights: ['agent.read', 'wica'] },
+            ],
+          })
+          // A program whose every token has ended, or was used, is no longer signed in.
+          expect(await oauth.signedIn('p1', at(30))).toEqual({
+            ok: true,
+            value: [{ clientId: 'c1', name: 'Editor', rights: ['agent.read', 'wica'] }],
+          })
+          expect(await oauth.signOut('p1', 'c1')).toEqual({ ok: true, value: true })
+          expect(await oauth.access('f1-a', at(5))).toEqual({ ok: true, value: null })
+          expect(await oauth.refresh('f2-r', at(5))).toEqual({
+            ok: true,
+            value: { kind: 'unknown' },
+          })
+          expect(await oauth.signOut('p1', 'c1')).toEqual({ ok: true, value: false })
+          // Another person's sign-in of the same program stays.
+          expect(await oauth.access('f4-a', at(5))).toEqual({
+            ok: true,
+            value: { ...grant, personId: 'p2' },
+          })
         }),
       )
     })

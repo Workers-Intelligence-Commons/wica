@@ -29,10 +29,11 @@ function Setting(props: {
     <Stack>
       <Switch
         label="Give my conversations to the commons"
-        checked={setting.on}
-        disabled={changes.busy}
-        onChange={(e) => {
-          const on = e.target.checked
+        // It turns at once, and turns back if Wica could not do it.
+        checked={setting.on !== changes.busy}
+        onChange={() => {
+          if (changes.busy) return
+          const on = !setting.on
           void changes.run(
             () => client.setContributor(on ? { on, version: text.version } : { on }),
             (failure) =>

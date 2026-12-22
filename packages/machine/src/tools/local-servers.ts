@@ -10,6 +10,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { checkLocalServer, commandLine } from '../policy/policy.ts'
 import type { LocalServerConfig } from '../protocol/frames.ts'
 import { fail, ok, type Result } from '../result.ts'
+import { type ClosedSpace, placed, type WhenNotKept } from './closed-space.ts'
 import { authorize, confirmed, describeFailure, type Guard, type ToolFailure } from './outcome.ts'
 
 /** Starts a Local server and returns the transport to it. */
@@ -50,8 +51,8 @@ type Entry = {
    * rule that denies it still wins.
    */
   accepted: boolean
-  /** The question to the person while it is asked. */
-  asking: Promise<Result<void, ToolFailure>> | null
+  /** The question to the person while it is asked, and how the server starts once it is allowed. */
+  asking: Promise<Result<LocalServerConfig, ToolFailure>> | null
 }
 
 const sameConfig = (a: LocalServerConfig, b: LocalServerConfig) =>
@@ -65,18 +66,33 @@ export class LocalServers {
   readonly #guard: Guard
   readonly #open: OpenLocalServer
   readonly #servers = new Map<string, Entry>()
+  readonly #space: ClosedSpace | undefined
+  readonly #whenNotKept: WhenNotKept
   #refused: { name: string; reason: string }[] = []
 
-  constructor(guard: Guard, open: OpenLocalServer) {
+  /**
+   * With a `space`, each server runs closed in it, away from Wica's own files and the machine's
+   * key. Where the computer cannot keep it there, `whenNotKept` decides: as on the computer of a
+   * local Wica, the person is asked each time it starts and no rule allows it in advance (ADR 0056);
+   * otherwise it starts as it would without the space.
+   */
+  constructor(
+    guard: Guard,
+    open: OpenLocalServer,
+    space?: ClosedSpace,
+    whenNotKept: WhenNotKept = 'ask',
+  ) {
     this.#guard = guard
     this.#open = open
+    this.#space = space
+    this.#whenNotKept = whenNotKept
   }
 
   /**
    * Takes the configurations Wica holds. The policy decides which ones run, and which wait for
    * their person's answer; a server whose configuration changed or went away is stopped.
    */
-  async update(configs: readonly LocalServerConfig[]): Promise<LocalServersStatus> {
+  async update(configs: readonly LocalServerConfig[]): Promise<void> {
     const kept = new Map<string, LocalServerConfig>()
     const refused: { name: string; reason: string }[] = []
     for (const config of configs) {
@@ -102,13 +118,26 @@ export class LocalServers {
         this.#servers.set(name, { config, client: null, accepted: false, asking: null })
     }
     this.#refused = refused
-    return this.status()
   }
 
-  status(): LocalServersStatus {
+  /** The servers Wica holds and the settings refuse, with why. */
+  get refused(): LocalServersStatus['refused'] {
+    return this.#refused
+  }
+
+  /** What each server may do now: one whose person is asked each time it starts is undecided. */
+  async status(): Promise<LocalServersStatus> {
+    const tried = await placed(
+      this.#space,
+      this.#whenNotKept,
+      { command: 'true', args: [] },
+      this.#guard.policy,
+    )
+    const kept = tried.eachTime === undefined
     const entries = [...this.#servers]
     const decided = (e: Entry) =>
-      e.accepted || checkLocalServer(this.#guard.policy, e.config).kind === 'allow'
+      (e.accepted && (kept || e.client !== null)) ||
+      (kept && checkLocalServer(this.#guard.policy, e.config).kind === 'allow')
     return {
       accepted: entries.filter(([, e]) => decided(e)).map(([name]) => name),
       undecided: entries.filter(([, e]) => !decided(e)).map(([name]) => name),
@@ -121,23 +150,35 @@ export class LocalServers {
    * refused, even one allowed before; one they do not decide is asked about once in this run, and
    * the answer covers this use. A `call` of an allowed server still asks the confirmation the
    * settings require for it; listing its tools, which starts it, does not.
+   *
+   * It gives how the server starts, when it does not run yet: in the closed space, or as it is once
+   * the person accepted this start because the computer cannot keep it there.
    */
   async #allowed(
     entry: Entry,
     use: { readonly kind: 'list' } | { readonly kind: 'call'; readonly tool: string },
-  ): Promise<Result<void, ToolFailure>> {
-    const decision = checkLocalServer(this.#guard.policy, entry.config)
+  ): Promise<Result<LocalServerConfig, ToolFailure>> {
+    const { config } = entry
+    const decision = checkLocalServer(this.#guard.policy, config)
     if (decision.kind === 'deny') return fail(decision.refusal)
-    if (decision.kind === 'allow' || entry.accepted)
-      return use.kind === 'call'
-        ? confirmed(this.#guard, 'local-server', `call ${use.tool}`)
-        : ok(undefined)
+    const at =
+      entry.client === null
+        ? await placed(this.#space, this.#whenNotKept, config, this.#guard.policy)
+        : undefined
+    const eachTime = at?.eachTime
+    const starts = at?.closed ? { ...config, ...at.line } : config
+    if (eachTime === undefined && (decision.kind === 'allow' || entry.accepted)) {
+      if (use.kind === 'list') return ok(starts)
+      const said = await confirmed(this.#guard, 'local-server', `call ${use.tool}`)
+      return said.ok ? ok(starts) : said
+    }
     if (entry.asking === null) {
       const summary = `start the Local server ${entry.config.name}: ${commandLine(entry.config)}`
       const asking = (async () => {
-        const answered = await authorize(this.#guard, decision, 'local-server', summary)
-        if (answered.ok) entry.accepted = true
-        return answered
+        const answered = await authorize(this.#guard, decision, 'local-server', summary, eachTime)
+        if (!answered.ok) return answered
+        entry.accepted = true
+        return ok(starts)
       })()
       entry.asking = asking
       void asking.finally(() => {
@@ -147,7 +188,7 @@ export class LocalServers {
     return entry.asking
   }
 
-  #client(entry: Entry): Promise<Client> {
+  #client(entry: Entry, starts: LocalServerConfig): Promise<Client> {
     if (entry.client) return entry.client
     const connecting = (async () => {
       const client = new Client({ name: 'wica-machine', version: '0.0.0' })
@@ -156,7 +197,7 @@ export class LocalServers {
       client.onclose = () => {
         if (entry.client === connecting) entry.client = null
       }
-      await client.connect(this.#open(entry.config))
+      await client.connect(this.#open(starts))
       return client
     })()
     entry.client = connecting
@@ -190,7 +231,7 @@ export class LocalServers {
         if (!accepted.ok)
           return void refused.push({ name, reason: describeFailure(accepted.failure) })
         try {
-          const listed = await (await this.#client(entry)).listTools()
+          const listed = await (await this.#client(entry, accepted.value)).listTools()
           for (const tool of listed.tools) {
             tools.push({
               name: `${name}${SEPARATOR}${tool.name}`,
@@ -230,7 +271,7 @@ export class LocalServers {
     const accepted = await this.#allowed(entry, { kind: 'call', tool })
     if (!accepted.ok) return accepted
     try {
-      const client = await this.#client(entry)
+      const client = await this.#client(entry, accepted.value)
       const result = await client.callTool(
         { name: tool.slice(at + SEPARATOR.length), arguments: input },
         signal ? { signal } : {},

@@ -6,7 +6,8 @@ import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { useResource } from '@workers-intelligence-commons/wica-react'
 import { describe, signInBackWords } from '../failures.ts'
 import { Blocking } from '../rooms/HouseCrab.tsx'
-import { Heading, P, Standalone, WicaMark } from '../ui/kit.tsx'
+import { LinkButton } from '../Link.tsx'
+import { Heading, P, Row, Standalone, WicaMark } from '../ui/kit.tsx'
 
 export function SignInBack(props: { readonly state: string }) {
   const back = useResource((client) => client.modelSignInBack(props.state), props.state)
@@ -34,12 +35,18 @@ export function SignInBack(props: { readonly state: string }) {
     <Standalone>
       <WicaMark height={56} />
       {words.failed ? (
-        <Blocking title={words.title}>{`${words.said} ${words.next}`}</Blocking>
+        <Blocking
+          title={words.title}
+          action={<LinkButton look="primary" to={{ page: 'home' }} label="Go to Wica" />}
+        >{`${words.said} ${words.next}`}</Blocking>
       ) : (
         <>
           <Heading>{words.title}</Heading>
           <P>{words.said}</P>
           <P>{words.next}</P>
+          <Row>
+            <LinkButton look="primary" to={{ page: 'home' }} label="Go to Wica" />
+          </Row>
         </>
       )}
     </Standalone>

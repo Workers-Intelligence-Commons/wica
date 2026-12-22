@@ -115,8 +115,9 @@ export type Limits = {
 /** Decides every action of Wica. */
 export interface Authorization {
   /**
-   * Whether `principal` may do `action` on `resource`. An agent may do no more than its person,
-   * no more than an agent may, and only with the resources its person gave it. A deactivated
+   * Whether `principal` may do `action` on `resource`. An agent may do what its person
+   * may, and only with the resources its person gave it (ADR 0056); given no machine, it may do
+   * nothing on machines, such as pairing one for its person. A deactivated
    * person may do nothing, nor may their agents.
    */
   may(

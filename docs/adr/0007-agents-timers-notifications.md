@@ -1,6 +1,6 @@
 # 0007. Agents, timers and notifications belong to Wica
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. Its rules on sub-agents and on the one conversation of an agent are replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md).
 
 ## Context
 

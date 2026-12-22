@@ -12,3 +12,4 @@ export {
 } from './parts.ts'
 export { TOKENS, type Token } from './tokens.ts'
 export { Crab, type CrabProps } from './Crab.tsx'
+export { STATES, type State } from './gestures.ts'

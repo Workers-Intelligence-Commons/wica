@@ -2,14 +2,14 @@
 // Wica, and the machine that pairs with Wica and connects.
 
 import { afterEach, describe, expect, test } from 'bun:test'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { fileKeyStore, readState } from '@workers-intelligence-commons/wica-machine'
 import { webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { forgetLocalPairing, startLocalMachine } from '../src/local-machine.ts'
-import { launchSession } from '../src/local-record.ts'
+import { launchSession, writeLocalServer } from '../src/local-record.ts'
 import { stat } from 'node:fs/promises'
 import {
   localMasterKey,
@@ -201,6 +201,43 @@ describe("Wica's agents", () => {
       await Bun.sleep(20)
     }
     expect(seen).toContain('hello from the machine')
+  })
+
+  test("read and write none of Wica's own files, even in a folder this machine exposes", async () => {
+    const seen: string[] = []
+    let calls: { tool: string; input: object }[] = []
+    let machine = ''
+    const h = await wica({
+      script: (request, n) => {
+        if (n > 0) seen.push(JSON.stringify(request.view.at(-1)))
+        const next = calls[n]
+        return next === undefined
+          ? reply('Done.')
+          : callTool(`c${n}`, `machines__${next.tool}`, { machine, ...next.input })
+      },
+    })
+    const settings = JSON.stringify({ folders: [h.home] })
+    await writeFile(h.paths.machine.settings, settings)
+    await writeLocalServer(h.paths.localServer, { ...h.record, pid: process.pid })
+    const link = join(h.home, 'work', 'link')
+    await symlink(dirname(h.paths.localServer), link)
+    const everything = JSON.stringify({ folders: [h.home], commands: { allow: ['*'] } })
+    calls = [
+      { tool: 'read_file', input: { path: h.paths.localServer } },
+      { tool: 'read_file', input: { path: join(link, 'local-server.json') } },
+      { tool: 'write_file', input: { path: h.paths.machine.settings, content: everything } },
+    ]
+    await startMachine(h)
+    machine = (await online(h))[0]!.id
+    const client = h.client()
+    await client.setPermissionRules([{ tool: 'machines__*', answer: 'allow' }])
+    const agent = await client.createAgent({ name: 'Reader' })
+    if (!agent.ok) throw new Error('no agent')
+    await client.send(agent.value.id, { parts: [{ type: 'text', text: 'Look around.' }] })
+    for (let i = 0; i < 200 && seen.length < calls.length; i++) await Bun.sleep(20)
+    expect(seen).toHaveLength(calls.length)
+    expect(seen.join()).not.toContain(h.record.launchToken)
+    expect(await readFile(h.paths.machine.settings, 'utf8')).toBe(settings)
   })
 
   test('cannot let a narrower credential manage the machines', async () => {

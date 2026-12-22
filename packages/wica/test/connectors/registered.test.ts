@@ -6,7 +6,7 @@
 import { expect, test } from 'bun:test'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
-import { hashToken, pkceChallenge } from '../../src/auth/tokens.ts'
+import { pkceChallenge } from '../../src/auth/tokens.ts'
 import { catalogEntry, signsInRegistered } from '../../src/connectors/catalog.ts'
 import { registeredRefresh } from '../../src/connectors/registered.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
@@ -14,6 +14,7 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { RefreshRefused } from '../../src/secrets/port.ts'
+import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)))
@@ -85,19 +86,11 @@ async function setUp() {
   })
   const person = async (personId: string) => {
     await ports.auth.people.create({ id: personId, name: personId, at: new Date() })
-    const token = `wica_key_${personId}`
-    await ports.auth.apiKeys.create({
-      id: `key-${personId}`,
-      name: 'tests',
-      rights: ['wica'],
-      createdAt: new Date(),
-      personId,
-      tokenHash: await hashToken(token),
-    })
+    const session = await signedIn(ports.auth, personId)
     return async (method: string, path: string, body?: unknown) => {
       const response = await wica.app.request(path, {
         method,
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: { ...session, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       const text = await response.text()

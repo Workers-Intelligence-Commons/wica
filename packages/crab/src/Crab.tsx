@@ -1,4 +1,4 @@
-import { drawCrab, pointsAttr, type CrabOptions } from './crab.ts'
+import { drawCrab, partClass, pointsAttr, type CrabOptions } from './crab.ts'
 
 export interface CrabProps extends CrabOptions {
   // The agent's id. Ignored for the house crab.
@@ -16,10 +16,16 @@ export function Crab({ seed = '', size = 32, label, ...options }: CrabProps) {
       viewBox={d.viewBox}
       width={d.width}
       height={d.height}
+      data-state={d.state}
       {...access}
     >
       {d.scraps.map((s, i) => (
-        <polygon key={i} fill={`var(--${s.token})`} points={pointsAttr(s.points)} />
+        <polygon
+          key={i}
+          className={s.part && partClass(s.part)}
+          fill={`var(--${s.token})`}
+          points={pointsAttr(s.points)}
+        />
       ))}
     </svg>
   )

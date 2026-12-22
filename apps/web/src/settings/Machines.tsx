@@ -33,6 +33,8 @@ import {
 } from '../ui/kit.tsx'
 import { serverAddress } from '../server.ts'
 import { space, text } from '../ui/theme.ts'
+import { OutLink } from '../Link.tsx'
+import { Menu } from '../ui/Menu.tsx'
 import { WebText, WebView } from '../ui/web.ts'
 import { Confirm, Description, Fold, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
 import { dateText } from './tree.ts'
@@ -49,6 +51,31 @@ export function Machines(props: { readonly account: AccountView }) {
   )
 }
 
+/** Where the program of Wica is, and how to install it. */
+const INSTALL = 'https://github.com/Workers-Intelligence-Commons/wica#readme'
+
+/** A line to run elsewhere, with the button that copies it. */
+function CopyLine(props: { readonly text: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null)
+  return (
+    <Row>
+      <Ledger>{props.text}</Ledger>
+      <Button
+        variant="ink"
+        onClick={() =>
+          void Promise.resolve(navigator.clipboard?.writeText(props.text))
+            .then(() => setCopied(navigator.clipboard !== undefined))
+            .catch(() => setCopied(false))
+        }
+        label={copied === true ? 'Copied' : 'Copy the command'}
+      />
+      <WebView role="status">
+        {copied === false ? <Aside>Select it and copy it yourself.</Aside> : null}
+      </WebView>
+    </Row>
+  )
+}
+
 function Paired(props: { readonly account: AccountView }) {
   const client = useWicaClient()
   const machines = useResource((c) => c.machines())
@@ -61,7 +88,8 @@ function Paired(props: { readonly account: AccountView }) {
   const [approved, setApproved] = useState<string | null>(null)
   const changes = useChanges(machines.reload)
   const approve = async () => {
-    if (changes.busy || !code.trim()) return
+    if (changes.busy) return
+    if (!code.trim()) return changes.setFailure('Type the code the computer shows.')
     setApproved(null)
     const done = await changes.run(
       () => client.approvePairing(code.trim()),
@@ -83,11 +111,37 @@ function Paired(props: { readonly account: AccountView }) {
       <Description>
         Your computers can work for your Wicamarades: open files, run a terminal, start programs.
       </Description>
+      {/* Before the list, so that the one action never hides under many computers. */}
+      <Fold key={none ? 'none' : 'some'} title="Pair a computer" open={none}>
+        <P>
+          1. The computer needs the program <Ledger>wica</Ledger>.{' '}
+          <OutLink href={INSTALL} newTab>
+            How to install it
+          </OutLink>
+        </P>
+        <P>2. In a terminal of that computer, run this command:</P>
+        <CopyLine text={`wica pair ${serverAddress()}`} />
+        <P>3. Type here the code it shows.</P>
+        <TextInput
+          label="Code shown by the computer"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          {...submitOnEnter(() => void approve())}
+        />
+        <Failure>{changes.failure}</Failure>
+        <Row>
+          <Button
+            variant="primary"
+            busy={changes.busy}
+            onClick={() => void approve()}
+            label="Approve"
+          />
+        </Row>
+      </Fold>
+      <WebView role="status">{approved ? <Aside>{approved}</Aside> : null}</WebView>
       <Loaded resource={machines} label="Loading your machines">
         {({ machines: list }) =>
-          list.length === 0 ? (
-            <Empty>No computer yet. Pair one below, with the code it shows.</Empty>
-          ) : (
+          list.length === 0 ? null : (
             <Rows>
               {list.map((machine) => (
                 <RowItem key={machine.id}>
@@ -104,42 +158,23 @@ function Paired(props: { readonly account: AccountView }) {
                     </Aside>
                   ) : null}
                   <Spacer />
-                  <Row gap={space[1]}>
-                    <Button
-                      variant="quiet"
-                      onClick={() => setSharing(machine)}
-                      label="Who can use it"
-                    />
-                    <Button variant="quiet" onClick={() => remove.ask(machine)} label="Remove" />
-                  </Row>
+                  <Button
+                    variant="quiet"
+                    onClick={() => setSharing(machine)}
+                    label="Who can use it"
+                  />
+                  <Menu
+                    label={`More for ${machine.name}`}
+                    items={[
+                      { label: 'Remove it', danger: true, onPress: () => remove.ask(machine) },
+                    ]}
+                  />
                 </RowItem>
               ))}
             </Rows>
           )
         }
       </Loaded>
-      <Fold key={none ? 'none' : 'some'} title="Pair a computer" open={none}>
-        <P>
-          On the computer, run <Ledger>wica pair {serverAddress()}</Ledger>, then type here the code
-          it shows.
-        </P>
-        <TextInput
-          label="Code shown by the computer"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          {...submitOnEnter(() => void approve())}
-        />
-        <Failure>{changes.failure}</Failure>
-        <WebView role="status">{approved ? <Aside>{approved}</Aside> : null}</WebView>
-        <Row>
-          <Button
-            variant="primary"
-            disabled={changes.busy}
-            onClick={() => void approve()}
-            label="Approve"
-          />
-        </Row>
-      </Fold>
       <Confirm
         {...remove.props}
         title="Remove a computer"
@@ -179,7 +214,7 @@ function Sharing(props: {
     { value: 'private', label: 'Only your Wicamarades' },
     ...props.account.organizations.map((o) => ({
       value: `organization:${o.id}`,
-      label: `Agents of the members of ${o.name}`,
+      label: `Wicamarades of the members of ${o.name}`,
     })),
     { value: 'instance', label: 'Every Wicamarade on this Wica' },
   ]
@@ -202,12 +237,7 @@ function Sharing(props: {
         />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button
-            variant="primary"
-            disabled={changes.busy}
-            onClick={() => void save()}
-            label="Save"
-          />
+          <Button variant="primary" busy={changes.busy} onClick={() => void save()} label="Save" />
         </Row>
       </View>
     </Dialog>
@@ -279,7 +309,7 @@ function AtAnAddress() {
         />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button disabled={changes.busy} onClick={() => void add()} label="Add" />
+          <Button busy={changes.busy} onClick={() => void add()} label="Add" />
         </Row>
       </Panel>
       <Confirm
@@ -359,7 +389,8 @@ function Programs() {
         <Failure>{changes.failure}</Failure>
         <Row>
           <Button
-            disabled={changes.busy || !name.trim() || !command.trim()}
+            busy={changes.busy}
+            disabled={!name.trim() || !command.trim()}
             onClick={() => void add()}
             label="Add"
           />

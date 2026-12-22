@@ -218,7 +218,7 @@ function AddPlace(props: {
       />
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button variant="primary" disabled={changes.busy} onClick={() => void add()} label="Add" />
+        <Button variant="primary" busy={changes.busy} onClick={() => void add()} label="Add" />
         <Button variant="quiet" onClick={() => setOpen(false)} label="Cancel" />
       </Row>
     </Panel>
@@ -288,7 +288,7 @@ function QuietHours(props: {
       <Failure>{changes.failure}</Failure>
       <WebView role="status">{saved ? <Aside>Saved.</Aside> : null}</WebView>
       <Row>
-        <Button disabled={changes.busy} onClick={() => void save()} label="Save" />
+        <Button busy={changes.busy} onClick={() => void save()} label="Save" />
       </Row>
     </>
   )

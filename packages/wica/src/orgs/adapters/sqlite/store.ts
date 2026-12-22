@@ -9,7 +9,9 @@ import {
   memberships,
   organizations,
   setupTokens,
+  temporaryRoles,
 } from './schema.ts'
+import { type LastingRoles, type TemporaryRows, withTemporaryRoles } from '../../temporary.ts'
 
 const unavailable = (cause: unknown) => fail<OrgFailure>({ _tag: 'StorageUnavailable', cause })
 
@@ -19,7 +21,38 @@ const theMember = (organizationId: string, personId: string) =>
 const notLastOwner = (organizationId: string) =>
   sql`(${memberships.role} <> 'owner' or (select count(*) from memberships as others where others.organization_id = ${organizationId} and others.role = 'owner') > 1)`
 
-export function sqliteOrgStore(db: SqliteDatabase): OrgStore {
+/** The organizations on SQLite; `now` ends the temporary roles. */
+export const sqliteOrgStore = (db: SqliteDatabase, now: () => Date = () => new Date()): OrgStore =>
+  withTemporaryRoles(lastingRoles(db), temporaryRows(db), now)
+
+const temporaryRows = (db: SqliteDatabase): TemporaryRows => ({
+  async put(row) {
+    await db
+      .insert(temporaryRoles)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [temporaryRoles.organizationId, temporaryRoles.personId, temporaryRoles.until],
+        set: { role: row.role, setAt: row.setAt },
+      })
+  },
+  of: (personId) => db.select().from(temporaryRoles).where(eq(temporaryRoles.personId, personId)),
+  within: (organizationId) =>
+    db.select().from(temporaryRoles).where(eq(temporaryRoles.organizationId, organizationId)),
+  async end(personId, organizationId) {
+    await db
+      .delete(temporaryRoles)
+      .where(
+        organizationId === undefined
+          ? eq(temporaryRoles.personId, personId)
+          : and(
+              eq(temporaryRoles.personId, personId),
+              eq(temporaryRoles.organizationId, organizationId),
+            ),
+      )
+  },
+})
+
+function lastingRoles(db: SqliteDatabase): LastingRoles {
   /** The groups of `ids` with their members, ordered by id. */
   const withMembers = async (
     rows: readonly { id: string; name: string }[],

@@ -37,7 +37,7 @@ The interface is playful, so crabs move and pieces of paper are pasted, tilted, 
 
 - Things a person handles, for example a request, a card of setup or a door, are pieces of paper with the design system's cut edges, never a regular grid of identical rectangles. The paper scrap behind them may tilt by `tilt-1` or `tilt-2`, while the text on it stays level, because the design system never turns text beyond `tilt-1`, and only on a badge of one or two words.
 - A screen shows what the person came to do and what they can do next. What Wica knows besides goes behind an icon, a tab or a fold (see "Shown or hidden").
-- A crab moves only to say something true: it walks in when its room opens, works while its Wicamarade works, and is still otherwise.
+- A crab moves only to say something true: it walks in when its room opens, gestures with what its Wicamarade does (see "The Wicamarades' crabs and their presence"), and is still otherwise. No gesture moves for a person who asked for reduced motion.
 - A person gives a tool (a Connector) to a Wicamarade by dragging the tool onto the Wicamarade's door. Because some people cannot drag, the same gift is also one click away and reachable by keyboard.
 
 Tests: (1) Take a screenshot. If more than half of its visible blocks are same-size, untilted rectangles in a regular grid, it fails. (2) List every piece of information on the screen. Each one the person does not need on most visits fails if it is shown in full rather than behind an icon, a tab or a fold. (3) Time each common action with and without motion. If motion adds a wait before the person can act, it fails. (4) Give a tool to a Wicamarade once by dragging, once by clicking and once by keyboard alone. If one of the three cannot be done, it fails.
@@ -59,7 +59,7 @@ From: "v1 lacks a clear hierarchy: you do not know where the eyes should go firs
 The screen is layered from the outside in, and each thing lives in the outermost layer it belongs to.
 
 1. **The rail** (far left on desktop, the top bar on the phone) holds everything global: Home with the count of what waits, the organisations, search across everything, the month's cost as a small meter, Settings, and the person's menu (profile, sign out).
-2. **The sidebar** holds only the rooms of the current organisation: its Wicamarades, their Wichilds folded under them, the quick questions, and at the end of the list, quietly, "New Wicamarade" and "Quick question".
+2. **The sidebar** holds only the rooms of the current organisation: its Wicamarades, their Wichilds folded under them, the quick questions, and under the list, quietly and always in sight however long the list is, "New Wicamarade" and "Quick question".
 3. **The main column** is the room the person is in.
 4. **The right dock** is the back room of a Wicamarade's room. The hall and Settings have no dock.
 
@@ -75,11 +75,12 @@ From: costs are small in the hall, plus a meter in the rail on every screen, wit
 
 ## Layout: one layout per width, vertical scrolling only
 
-| Width           | Layout                                                                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1280px and up   | Rail, sidebar, main column and right dock, side by side.                                                                                                     |
-| 768px to 1279px | Rail, sidebar and main column. The dock's tabs stay on the right edge, and an open view slides over the main column.                                         |
-| under 768px     | One place at a time, like a messaging app: the top bar, then the hall as a list of rooms, or one room full screen. A dock view opens as a full-screen sheet. |
+| Width            | Layout                                                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1280px and up    | Rail, sidebar, main column and right dock, side by side.                                                                                                                                               |
+| 1024px to 1279px | Rail, sidebar and main column. The dock's tabs stay on the right edge, and an open view slides over the main column.                                                                                   |
+| 768px to 1023px  | The same, with the sidebar folded into a narrow column: each room is its crab over its name, so that a conversation keeps the width it is read at. The quick questions are in the hall and the search. |
+| under 768px      | One place at a time, like a messaging app: the top bar, then the hall as a list of rooms, or one room full screen. A dock view opens as a full-screen sheet.                                           |
 
 The design system's README holds this rule for every app, under "Rhythm and layout": scrolling is vertical only, so long code, paths and tables wrap (`white-space: pre-wrap`, `overflow-wrap: anywhere`) or reflow into rows.
 Test: at 360px, 768px, 1280px and 1920px, `document.documentElement.scrollWidth <= innerWidth`, and no element has `overflow-x: auto | scroll` with content wider than itself. The design system's `sideways` measure checks it in Wica's browser check.
@@ -91,32 +92,45 @@ From: the owner uses a mouse and a phone with a motor disability.
 
 ## The right dock: vertical tabs, closed by default
 
-The dock works like the side bar of a code editor, with a column of icon tabs on the outer right edge, always visible on desktop, and beside it one view at a time. Clicking a tab opens its view, and clicking the open tab closes it. Every room opens with the dock closed, showing only its tabs. When the person clicks a tab, the dock opens on the view they used last.
+The dock works like the side bar of a code editor, with a column of tabs on the outer right edge, each an icon with one word under it, always visible on desktop, and beside it one view at a time. Clicking a tab opens its view, and clicking the open tab closes it. Every room opens with the dock closed, showing only its tabs. When the person clicks a tab, the dock opens on the view they used last.
 
-The tabs, in this order: what the Wicamarade did (every step and every toast of this room, with times), texts it wrote, machines it reaches, and the conversation as Markdown (to copy or download).
+The tabs, in this order: the notices (every toast of this room, with its time), texts it wrote, machines it reaches, and the whole conversation as Markdown (to read, copy or download). The whole conversation holds everything its journal records, in the order it happened and never shortened, the parts the room folds or leaves out included, so it is the one view that repeats what the main column shows.
 
-Tests: (1) Open any room, and no view of the dock is open. (2) Open each view and pick any piece of its content. If that content is also visible in the main column, it fails. (3) Count the views open at once, and more than one fails. (4) Open a view, leave the room, come back and click a tab. If the dock opens on another view than the last one used, it fails.
-From: "the right panel duplicated things and showed them inline; instead, like an editor, with vertical tabs, each opening one view"; the dock starts closed in every room and opens on the last view used.
+Tests: (1) Open any room, and no view of the dock is open. (2) Open each view and pick any piece of its content. If that content is also visible in the main column, it fails, except in the whole conversation. (3) Count the views open at once, and more than one fails. (4) Open a view, leave the room, come back and click a tab. If the dock opens on another view than the last one used, it fails.
+From: "the right panel duplicated things and showed them inline; instead, like an editor, with vertical tabs, each opening one view"; the dock starts closed in every room and opens on the last view used; the conversation's view must show "really the whole conversation", as if the JSON were dumped in a readable format.
 
-## The live line, and tools as icons
+## The whole conversation, in the order it happened
 
-While a Wicamarade works, its crab narrates in one line at the end of the stream what it does now, in a sentence of daily life ("Searching Notion for your greenhouse receipts…"), with the crab moving and a Stop button. The same sentence shows under its name in the sidebar. When the work ends, the line goes away and the tools it used collapse into icons under the reply: one icon per kind of tool, with a count when there is more than one, and in the tooltip what it did. The full calls are in the dock's "What it did".
+The person sees their whole conversation in the order it happened, reasoning included, and opens it at the level they want. A turn is what started it, such as a message, then the work, then the answer, beside the crab of the Wicamarade. The answer is the last thing the Wicamarade says; what it said on the way is a step of the work.
 
-Tests: (1) While a Wicamarade works, count the lines in the stream that describe its current work, which must be exactly one. (2) On a finished reply, no tool's name, input or output is visible without a click.
-From: "tool calls: the crab narrates in one live line while working, which collapses into icons when done."
+- **Closed**, the work is one line: how long it took, what it did and how many steps failed, such as "Worked for 2 min, 4 searches, 1 note written, 1 step failed". A failure therefore shows without opening anything.
+- **Open**, each step is at its place. Each thought and each tool opens on its own, down to what was sent and received. A step says in a sentence of daily life what it did, and a tool Wica does not know is named as it is, never guessed at. What was sent and received is said for someone who has never seen code: a line for each thing, each field under its name in words, a date as a date, and the words "The end of it is missing" when it was cut. The exact text stays one step deeper, behind a button.
+- **A secret** Wica knows, one it stores or a field a tool declares secret, that a call sent or received shows as "hidden by Wica", wherever a call shows: its step, its closed line, the note after an edit, the whole conversation, and a request that waits. The server hides it before anything leaves it, so no browser receives it. The one exception is the request the person has to judge, which has a button that fetches it whole, on their asking.
+- **While it works**, the line says what it does now, with a Stop button that stays in sight, and the same sentence shows under its name in the sidebar. Steps appear one by one. A thought is written in front of the person, then folds when the next step begins. The whole folds when the answer comes, unless the person opened or read something in it.
+- **What the person opened, closed or is reading** stays as they left it, whatever the work does next. Opening a step keeps the work open around it. A person who scrolled away from the end of the conversation while the work goes on is reading it, and what they see of it stays open. What nobody opened or read folds as approved.
+- **A request that waits for the person**, a question or an approval, stands after the work and never in a fold. Once answered, it becomes a step. When it is out of sight, at any width and any scroll position, a line under the conversation says that the Wicamarade waits and one press leads to it.
+- **Several calls asked for at once** run one after another: the line, the steps and the crab say that only the one that runs runs, and that the others wait their turn. A stop by the person is said as a stop, never as a failure.
+- A turn with no tool and no reasoning shows only the message and the answer.
+- The order and the times come from what Wica stored, so a reload, another device or a new connection shows the same conversation. A duration that was not measured is not shown. The time the person took to answer is not counted as work.
+- The crab replaces the written name, and nothing says "you", but a screen reader hears who speaks. The name of another Wicamarade or of a program that wrote stays readable.
+
+When a Wicamarade has nothing to do until others answer it, its room says so at the end of the turn: whom it waits for, one line each, with what each one does now or that it waits for the person, and the way into its room. Its row and its door say whom it waits for, never that it rests. What one Wicamarade sends another shows as the task or the question alone, under the name of who sent it; the lines written for the model and the identifiers stay in the whole conversation.
+
+Tests: (1) Open the work of a finished turn, then reload. If a step, its place or a time differs, it fails. (2) On a finished turn the person did not touch, no thought, input or output is visible without a click, and a step that failed is announced. (3) Fold the work while a question waits. If the question goes with it, it fails. (4) Open a step while the work goes on, without touching the line of the work. If it is closed when the answer comes, it fails. (4b) Scroll up from the end while a long work goes on, and let the answer come. If the work in view folds, it fails. (5) Scroll to the last of sixty running steps on a phone. If the Stop button is out of sight, it fails. (6) Have a Wicamarade give a task to another. If its room, its row or its door looks finished while the other works or asks the person something, or if the other's room shows an identifier, it fails. (7) Have a call that holds a secret wait for permission. If the secret is in the page before the person asks for it, or in any step, line, note or text after, it fails. (8) Open a step that received a list. If a bracket, a brace or a quotation mark shows before the exact text is asked for, it fails. (9) Scroll up while a question arrives, at 360 and 1280 pixels. If no single press brings the person to it, it fails.
+From: the owner found the way messages and turns showed very bad, and asked to see the whole conversation in order, with the reasoning at its place and not behind an icon apart, and several levels to open: all the work, one part of the reasoning, one tool call; closed, the small sentence with the time and what was done stays. Of the mockup with these rules: "it is very good like this".
 
 ## Shown or hidden
 
 The design system's README holds this rule for every app of the association: what is useful only sometimes is an icon alone, with its details on hover, focus or click. Wica applies it as follows.
 
-- Statistics, reasoning, identifiers, model and token details, tool inputs and outputs, and advanced settings are all useful only sometimes.
-- Reasoning is an icon on the reply that unfolds it on click. The reply's details (model, thinking level, time, tokens, cost) are behind an info icon ([ADR 0033](../../../docs/adr/0033-cache-kept-unless-the-person-rewrites.md)).
+- Statistics, identifiers, model and token details, tool inputs and outputs, and advanced settings are all useful only sometimes.
+- Reasoning and tools are steps of the work, folded behind its line (see "The whole conversation, in the order it happened"). The reply's details (model, thinking level, time, tokens, cost) are behind an info icon ([ADR 0033](../../../docs/adr/0033-cache-kept-unless-the-person-rewrites.md)).
 - The composer's model and thinking level sit behind one icon, whose tooltip names the current choice.
 - The composer offers no one-tap reply chips, on any screen size.
 - Everything behind a hover is also reachable by click or tap and by keyboard focus. Every icon alone has an accessible name and a tooltip with the same words. How a tooltip shows, hides and stays on the screen is the design system's rule, and its IconButton and Tip draw it.
 
 Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) The composer shows no model name, no thinking level and no reply chip outside the icon's tooltip and menu.
-From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; "reasoning: an icon that unfolds it on click"; the model and thinking level sit behind one icon; no one-tap reply chips at all.
+From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; the reasoning then left its icon for its place in the conversation; the model and thinking level sit behind one icon; no one-tap reply chips at all.
 
 ## Toasts, unless the person must act
 
@@ -125,10 +139,25 @@ The design system's README holds this rule for every app of the association: pas
 - A toast never covers anything, because it lives in a reserved slot of the room's wall (on the phone, under the room's name). One shows at a time, with a count of the others ("+1").
 - A toast is one sentence, an icon and a close button. Ink informs, and red-soft warns.
 - A toast stays 6 seconds, and longer while it is hovered or focused, so that a slow reader or a keyboard user can finish it.
-- Every toast of a room is also written in the dock's "What it did", so nothing is lost when it leaves.
+- Every toast of a room is also written in the dock's notices, so nothing is lost when it leaves.
 
-Tests: (1) For each message, ask "can the person go on without acting on this?" A yes on a message that is not a toast fails, and so does a no on a toast. (2) With a toast shown, any interactive element whose box intersects the toast's box fails. (3) Every toast has its entry in "What it did". (4) Hover or focus a toast for 10 seconds, and it must still be there.
+What stopped and what to do about it are one thing, so a failure is one sheet in the stream, with the cause, the next step and its buttons together, the same in the hall and in the room. Its button leads where the person can fix it: an organization's key is in the organization's settings, and someone who does not manage the organization is told whom to ask.
+
+Tests: (1) For each message, ask "can the person go on without acting on this?" A yes on a message that is not a toast fails, and so does a no on a toast. (2) With a toast shown, any interactive element whose box intersects the toast's box fails. (3) Every toast has its entry in the dock's notices. (4) Hover or focus a toast for 10 seconds, and it must still be there.
 From: "errors and system messages: toasts, except when the person cannot go on without acting"; in version 1 a toast covered the buttons of a permission request; toasts stay 6 seconds, longer while hovered or focused.
+
+## What every place says when something is missing
+
+A person is never told something false, never left with nothing, and never on a page with no way on. Every place therefore says what it is in each of these states.
+
+- **Out of reach.** One line at the top of every page says that Wica is out of reach, what still works, and that the page catches up by itself. What was shown stays shown. A list that could not be read is never drawn as an empty one, and a room that could not be read is never called missing.
+- **Failed.** The place says what happened in the person's words, offers "Try again", and reads again by itself once Wica answers.
+- **Ended or refused**, such as a link too old or a page the person may not read: what happened, then one button to the next place to go.
+- **A part that fails to draw** shows its plain text, or a page with a way on. The window never goes blank.
+- **The focus** never falls back on the page itself. When what held it leaves, it goes to what the person does next: the message field after an answer, the next thing that waits in the hall, the button that opened a window once it closes, the title of a page just opened. One guard holds this for the whole interface, so a screen moves the focus itself only to a better place.
+
+Tests: (1) Cut the network in the hall, in a room, in a room not opened before and in Settings. If any of them says the person has nothing or that a thing does not exist, or does not come back by itself with the network, it fails. (2) After each action that removes what held the focus, `document.activeElement` is not the body. (3) Every page reached by a link, used twice or too late, has a button that leads on.
+From: the fourth review of the interface found the hall offering a first Wicamarade to a person who had fourteen, because the network was cut.
 
 ## Technical settings: explained at setup, then out of the way
 
@@ -138,17 +167,36 @@ Technical settings (models, keys, Connectors, machines, limits) are explained on
 - A section with nothing in it opens its one action rather than folding it away: a person who has just arrived has nothing to guess at. A fold holds what only some people need, never the next step. The design system's README holds this rule for every app, under "Shown or hidden".
 - A problem in a section is its focal point, shown as a sheet at its top saying what broke and the one action that fixes it.
 - What only some people need sits in an "Advanced" fold at the end of the section.
+- The sections of an organization fold under its name when the person is in several, and those of the one shown are open.
 
 Tests: (1) On the hall and in any room, no control sets a model, a key, a Connector, a machine or a limit, except the composer's model icon and the drag or click that gives a tool to a Wicamarade. (2) Each section's first paragraph contains none of the words listed under "Words".
 From: "technical settings are explained clearly during setup, then hidden in settings; daily use is getting things done and talking to the Wicamarade."
+
+## Many of everything
+
+A screen that holds three things must hold thirty, because an organization or a person who stays grows into that.
+
+- What the person always needs stays in place while a list scrolls: the last buttons of the rail, the toast slot, and what acts on the chosen rows of a list.
+- A choice among more than seven options is a list that opens, not a row of buttons.
+- The beginning of a reply shown outside its room, such as in the hall, is in plain words, without the marks of Markdown.
+- A field that takes only some letters turns what is typed into what Wica takes, and says on the field itself what it could not take.
+
+Test: `apps/web/test/browser/many.browser.ts` opens Wica with many organizations, many Wicamarades and long names, and the rule `cut` finds words that run past their box.
+
+## Roles: offer only what Wica will accept
+
+In an organization, what a person may do depends on their role. An action Wica would refuse because of the role is not shown, and where it was the point of the screen, one sentence says why, who can change it and where the person can go instead. Changing one's own role asks first, because the person may not be able to change it back.
+
+Test: go through the hall, a new question and every section of the settings as each role. An offered action that Wica refuses because of the role fails, and so does a refusal that shows nothing.
+From: a viewer was offered a question that vanished without a word, and a Wicamarade that Wica refused with a false reason.
 
 ## The house crab: mute, and only where it helps
 
 The house crab is Wica's own crab, a relaxed jazzman with dark glasses, content, mute and not deaf. It is drawn by `packages/crab` with the house option.
 
-It appears in four places: setup, empty rooms, errors that block, and next to an element of the interface when the person asks what that element is. It never speaks, so no speech bubble and no quoted sentence is ever given to it. It holds its text up on a paper card instead.
+It appears in four places: setup, empty rooms, errors that block, and next to an element of the interface when the person asks what that element is. When the person asks what something is, the crab explains the very button they touched, beside it and never over it; a button without an explanation of its own is explained by its own words, never by those of the region around it. It never speaks, so no speech bubble and no quoted sentence is ever given to it. It holds its text up on a paper card instead.
 
-Setup is full screen, without rail or sidebar, in three steps: connect a model, connect tools, meet the first Wicamarade. Each step can be skipped and found again in Settings. On each step the house crab walks over the screen holding up the step's text on its card, which is the focal point. The choices of the step, for example the tools to connect, are pieces of paper laid around it, the progress is three stones, and the only red button is "Next". After the third step, the person enters the room of their first Wicamarade, which explains itself.
+Setup is full screen, without rail or sidebar, in three steps: connect a model, connect tools, meet the first Wicamarade. The person may press "Next" on every step without choosing anything, and each choice is found again in Settings. Only the last step, which asks for a name, also has a "Skip": beside a "Next" that does the same, it would be a second button to understand. On each step the house crab walks over the screen holding up the step's text on its card, which is the focal point. The choices of the step, for example the tools to connect, are pieces of paper laid around it, the progress is three stones, and the only red button is "Next". After the third step, the person enters the room of their first Wicamarade, which explains itself.
 
 Tests: (1) On a setup step, the card the crab holds is the focal point by the focal point test. (2) Search the screen for a bubble or a quotation attributed to the house crab, and any hit fails. (3) Setup shows no rail and no sidebar. (4) If the house crab shows anywhere other than the four places above, it fails.
 From: "onboarding: full screen, with the house crab moving over the screen and holding up its text on a paper card it holds, not a speech bubble"; the crab is "mute, a relaxed jazzman, content, not deaf"; it appears in setup, empty rooms, blocking errors, and to explain an element when the person asks.
@@ -157,6 +205,19 @@ From: "onboarding: full screen, with the house crab moving over the screen and h
 
 Each Wicamarade is shown by its own crab, drawn from its id in the inks of the design system, so the same Wicamarade always has the same crab. A presence dot next to the crab says what the Wicamarade is doing, and its shape changes with the state so that colour is never alone, as the design system requires.
 
+The crab also shows what its Wicamarade does by its own gesture, taken only from what Wica knows at that moment:
+
+- **Working**: it holds a hammer, while it writes its reply or runs a tool that changes something.
+- **Thinking**: a claw at its chin, with three bubbles.
+- **Reading**: it holds a sheet, while a tool searches or reads.
+- **Waiting for the person**: it waves.
+- **Done**: content eyes, once its last work ended with an answer.
+- **Failed**: a drop of sweat, until the person tries again.
+- **Asleep**: closed eyes, while the person has stopped it.
+- **At rest**: none of these.
+
+The same Wicamarade shows the same state in every place at once. It keeps its hat, its colours and its decoration in every state, and only what a gesture covers steps aside. Beside an earlier turn, the crab is at rest. At the smallest sizes some gestures look alike, so the presence dot stays:
+
 - Working is a filled round ochre dot that breathes.
 - Waiting for the person is a red triangle pointing up.
 - Stopped is a short muted bar.
@@ -164,8 +225,8 @@ Each Wicamarade is shown by its own crab, drawn from its id in the inks of the d
 - None of these shapes is one of the design system's status glyphs `■ ✕ ○`, which mean admitted, refused and pending, so a glyph keeps one meaning on every screen.
 - The state's word is in the tooltip and the accessible name.
 
-Tests: (1) Every Wicamarade shown in the sidebar, the hall or a room has its crab. (2) Every presence dot has an accessible name. (3) In greyscale, each state can still be told apart by its shape.
-From: "left sidebar: Wicamarades first with their crab avatar, a presence dot next to the crab"; the dot changes shape with the state.
+Tests: (1) Every Wicamarade shown in the sidebar, the hall or a room has its crab. (2) Every presence dot has an accessible name. (3) In greyscale, each presence can still be told apart by the shape of its dot. (4) While a Wicamarade asks something, its crab waves in its room, in the list of rooms and in the hall.
+From: "left sidebar: Wicamarades first with their crab avatar, a presence dot next to the crab"; the dot changes shape with the state; in place of the words above the messages, the owner asked for small crabs with different states, it works, it waits, it thinks, cute and warm, keeping the generated crabs, each with its accessories and its colours.
 
 ## Words
 
@@ -192,14 +253,14 @@ From: all icons are recut to look like cut paper, like the logos, and the set li
 
 ## Theme
 
-The theme follows the system, with a manual choice in Settings (Appearance) only, so that the control lives in one layer. Both themes come from the design system's tokens, and nothing in Wica picks a colour outside them.
+The theme follows the system, with a manual choice in Settings (Appearance) only, so that the control lives in one layer. Wica keeps the choice for the person on every device, and a Wicamarade can make it when asked ([ADR 0056](../../../docs/adr/0056-everything-a-person-can-do-is-a-tool.md)). Both themes come from the design system's tokens, and nothing in Wica picks a colour outside them.
 
 Tests: (1) With no choice made, switching the system's theme switches Wica's. (2) Grep Wica's styles for hexadecimal colours, and any hit fails.
 From: "theme follows the system, with a manual choice in settings."
 
 ## Where a component lives
 
-- A component any app of the association could use goes into the design system, in its own commit in the design system's repository, with its rules in the design system's README, its usage on its props, and tests. Wica receives it through an update of the submodule. Examples: a tooltip, an icon button, a toast slot, an avatar with presence, an unread count, a live line, a folded reasoning block, a row of tool icons, a dock with vertical tabs, a focal sheet.
+- A component any app of the association could use goes into the design system, in its own commit in the design system's repository, with its rules in the design system's README, its usage on its props, and tests. Wica receives it through an update of the submodule. Examples: a tooltip, an icon button, a toast slot, an avatar with presence, an unread count, a turn with its work and its steps, a dock with vertical tabs, a focal sheet.
 - A component that only makes sense in Wica stays in `apps/web`, built from design system components and tokens only, never with its own colours, fonts or shapes. Examples: the rail of organisations, the Wicamarade rows, the hall and its doors, a room's wall, the cost meter, the setup stage.
 - The crab, the house crab included, lives in the Wica package `packages/crab`, because it belongs to Wica.
 

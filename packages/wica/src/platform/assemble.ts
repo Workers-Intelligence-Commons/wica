@@ -3,7 +3,11 @@
 // quotas around each agent's model, the Machines MCP among each agent's tools, the notification
 // channels, and Wica that serves them.
 
-import type { ModelPort, ToolsPort } from '@workers-intelligence-commons/harness'
+import {
+  type ModelPort,
+  type ToolsPort,
+  toolsFromPromise,
+} from '@workers-intelligence-commons/harness'
 import type { Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Conversation, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
@@ -23,15 +27,21 @@ import {
   createWica,
   type WicaPorts,
   type MachinesOptions,
+  type WicaOptions,
 } from '../wica.ts'
+import { agentCaller, callerOfAgent, knownOf, trustIn, wicaServices } from '../services.ts'
+import type { Services } from '../services/port.ts'
+import { checkedTools, servicePermission, serviceTools, sparedBy } from '../services/tools.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
 import { machineCalls } from '../machines/calls.ts'
 import { forwardingMachine, machineFetch } from '../machines/forwarding.ts'
 import type { LinkHost, MachineLinks, MachineTask } from '../machines/port.ts'
+import type { MachineSockets } from '../machines/routes.ts'
 import { MACHINES_SERVER, machinesTools } from '../machines/tools.ts'
 import { machineResource } from '../machines/port.ts'
 import { toolsFor } from '../agents/assemble.ts'
-import { asAgent } from '../authz/port.ts'
+import { asAgent, rightsOf } from '../authz/port.ts'
+import { withEarlierPrograms } from '../auth/programs.ts'
 import { agentSkills } from '../skills/tools.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
@@ -102,16 +112,17 @@ export type AssembleWicaOptions = {
   readonly quotas: QuotaSettings
   /**
    * The machines, which the agents reach through the Machines MCP. With `routes`, Wica also
-   * serves the machine endpoints, where machines pair, and where their sockets arrive in this
-   * process and go to `host`.
+   * serves the machine endpoints, where machines pair; their sockets arrive in this process and go
+   * to `host`, or are forwarded as `sockets` says.
    */
   readonly machines?: {
     /** The way to the machines, wherever their sockets are, endpoints included. */
     readonly links: MachineLinks
-    readonly routes?: Omit<MachinesOptions, 'links' | 'sockets'> & {
-      readonly host: LinkHost
-      readonly heartbeatMs?: number
-    }
+    readonly routes?: Omit<MachinesOptions, 'links' | 'sockets'> &
+      (
+        | { readonly host: LinkHost; readonly heartbeatMs?: number }
+        | { readonly sockets: Extract<MachineSockets, { kind: 'forward' }> }
+      )
     /** How long a background call waits for an offline machine. */
     readonly backgroundWaitMs?: number
     /**
@@ -124,6 +135,8 @@ export type AssembleWicaOptions = {
   readonly connectors?: ConnectorsOptions
   /** The person's other tools, each used as a whole. */
   readonly toolSources?: (agent: Conversation) => readonly ToolsPort[]
+  /** Rules of this Wica that come before every rule a person sees, such as a demonstration's. */
+  readonly wicaRules?: AgentsRuntimeOptions['wicaRules']
   readonly channels?: readonly NotificationChannel[]
   readonly embeddings?: Embeddings
   readonly secrets?: Secrets
@@ -144,6 +157,8 @@ export type AssembleWicaOptions = {
    * Cloudflare, and this moves them to a person who signs in; absent, they live together.
    */
   readonly guestsApart?: GuestsApart
+  /** Erases the conversations of a person, wherever they live; those of these agents when absent. */
+  readonly eraseConversations?: Agents['eraseOwner']
 }
 
 export type AssembledWica = {
@@ -156,6 +171,8 @@ export type AssembledWica = {
    * process keeps running calls it on a timer. Returns how many it forgot.
    */
   readonly forgetIdleGuests: () => Promise<Result<number, ErasureFailure>>
+  /** Everything a person can do, which the routes and the agents' tools reach (ADR 0056). */
+  readonly services: Services
   /** Closes the connections the agents hold to their Connectors. */
   readonly close: () => Promise<void>
 }
@@ -193,7 +210,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   })
   // The agents are built below with a model and tools that need them back: a sub-agent's path
   // reads the store, and a background call's outcome wakes its agent.
-  const late: { agents?: Agents; store?: Parameters<typeof budgetPath>[0] } = {}
+  const late: {
+    agents?: Agents
+    store?: Parameters<typeof budgetPath>[0]
+    services?: Services
+  } = {}
+  const servicesOf = (): Services => {
+    if (!late.services) throw new Error('the services are not built yet')
+    return late.services
+  }
 
   const machines = options.machines
   const calls = machines
@@ -364,23 +389,62 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   }
 
   const runtime = agentsRuntime({
+    knownTo: knownOf(options),
     storage: (changed) => {
       const storage = options.agentsStorage(changed)
-      late.store = storage.store
-      return storage
+      const store = withEarlierPrograms(storage.store, {
+        earlier: ports.auth.earlierPrograms,
+        rights: rightsOf(authorization, ports.orgs),
+      })
+      late.store = store
+      return { ...storage, store }
     },
     wake: options.wake,
     model,
     toolSources,
+    ...(options.wicaRules ? { wicaRules: options.wicaRules } : {}),
     skills: agentSkills({
       store: ports.skills,
       orgs: ports.orgs,
       authorization,
-      gate: (agent, action, resource, tools) =>
-        toolsFor(authorization, agent, action, resource, tools),
-      now,
-      newId,
     }),
+    services: {
+      checked: (agent, journal, tools) =>
+        checkedTools(tools, {
+          services: servicesOf,
+          callerOf: async (callId) => callerOfAgent(agent, callId, trustIn(journal, agent)),
+        }),
+      tools: (agent, journal) =>
+        toolsFromPromise(
+          serviceTools({
+            services: servicesOf,
+            mode: agent.toolMode,
+            openedWith: async (id) => {
+              const opened = (await journal.read(id)).find(({ kind }) => kind === 'opened')
+              return opened?.kind === 'opened' ? opened.tools.map(({ name }) => name) : []
+            },
+            callerOf: async (callId) => callerOfAgent(agent, callId, trustIn(journal, agent)),
+          }),
+        ),
+      check: (agent, request, passed) =>
+        servicePermission(
+          servicesOf(),
+          callerOfAgent(agent, request.callId, async () => request.trust),
+          request,
+          passed,
+        ),
+      spares: (agent, request, rule) =>
+        sparedBy(
+          servicesOf(),
+          callerOfAgent(agent, request.callId, async () => request.trust),
+          request,
+          rule,
+        ),
+      forget: (conversationId, callIds) =>
+        callIds === undefined
+          ? ports.calls.forgetCaller(agentCaller(conversationId))
+          : ports.calls.forgetCalls(agentCaller(conversationId), callIds),
+    },
     channels: options.channels ?? [],
     quotas,
     authorization,
@@ -407,10 +471,12 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const machinesOptions = (
     routes: NonNullable<NonNullable<AssembleWicaOptions['machines']>['routes']>,
   ): MachinesOptions => {
+    const links = machines?.links as MachineLinks
+    if ('sockets' in routes) return { ...routes, links }
     const { host, heartbeatMs, ...rest } = routes
     return {
       ...rest,
-      links: machines?.links as MachineLinks,
+      links,
       sockets: {
         kind: 'here',
         host,
@@ -423,7 +489,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     }
   }
 
-  const app = createWica({
+  const wica: WicaOptions = {
     ports,
     auth: options.auth,
     now,
@@ -448,10 +514,15 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.ownAddress ? { ownAddress: options.ownAddress } : {}),
     ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
+    ...(options.eraseConversations ? { eraseConversations: options.eraseConversations } : {}),
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
-  })
+  }
+  const services = wicaServices(wica)
+  late.services = services
+  const app = createWica({ ...wica, services })
   return {
     app,
+    services,
     agents: runtime.agents,
     forgetIdleGuests: () =>
       forgetIdleGuests({

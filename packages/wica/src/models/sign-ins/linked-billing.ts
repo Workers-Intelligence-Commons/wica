@@ -12,7 +12,14 @@ import { challengeOf, randomToken } from '../../pkce.ts'
 import { fail, ok, type Result } from '../../result.ts'
 import type { OAuthMaterial, SecretMaterial } from '../../secrets/port.ts'
 import { ownerKey } from '../../orgs/port.ts'
-import { errorText, jsonOf, type ProviderSignIn, refused, type SignInRefused } from './sign-in.ts'
+import {
+  errorCode,
+  errorText,
+  jsonOf,
+  type ProviderSignIn,
+  refused,
+  type SignInRefused,
+} from './sign-in.ts'
 
 const AUTH = 'https://auth.claude.com'
 const API = 'https://api.anthropic.com'
@@ -126,7 +133,8 @@ export function linkedBillingSignIn(
           if (query.get('iss') !== ISSUER)
             return refused('The answer did not come from Claude. Link your organization again.')
           const error = query.get('error')
-          if (error !== null) return refused(`Claude did not link your organization: ${error}.`)
+          if (error !== null)
+            return refused(`Claude did not link your organization: ${errorCode(error)}.`)
           const code = query.get('code')
           if (code === null) return refused('Claude sent no code back.')
           const exchanged = await send(

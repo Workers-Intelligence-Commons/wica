@@ -51,6 +51,12 @@ body {
   cursor: pointer;
 }
 
+/* The outline of a field under focus stands 6 pixels out of it, so its label keeps clear of that.
+   This rule belongs in the design system, which leaves 4 pixels between them. */
+.wic-field {
+  gap: var(--space-2);
+}
+
 /* The messages of a conversation fill the height between its status and its composer, and scroll
    there; React Native styles cannot reach the design system's own element. */
 .wic-messages {

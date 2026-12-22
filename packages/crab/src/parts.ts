@@ -203,7 +203,7 @@ export interface Anchors {
   hat: { x: number; y: number; w: number }
   neck: { x: number; y: number }
   band: { x: number; y: number; w: number; h: number }
-  hand: { x: number; y: number }
+  hand: { x: number; y: number; part?: string }
   air: { x: number; y: number }
 }
 

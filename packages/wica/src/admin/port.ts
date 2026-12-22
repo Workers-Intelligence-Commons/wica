@@ -1,23 +1,15 @@
 // The administration of Wica (ADR 0020): organizations, their members and roles, the instance's
-// admins, and the caps of the levels above agents (ADR 0005). This file names what its routes need
+// admins, and the caps of the levels above agents (ADR 0005). This file names what its services need
 // from the rest of Wica, which the composition gives them.
 
-import type {
-  Authenticator,
-  PeopleStore,
-  SessionStore,
-  SignInMethod,
-  SignUpStore,
-} from '../auth/port.ts'
-import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
+import type { PeopleStore, SessionStore, SignInMethod, SignUpStore } from '../auth/port.ts'
 import type { Erasure } from '../account/port.ts'
-import type { Authorization, RuleStore } from '../authz/port.ts'
+import type { Authorization } from '../authz/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Quotas } from '../quotas/port.ts'
 
 export type AdminOptions = {
-  readonly authenticator: Authenticator
-  /** Decides every route before it acts. */
+  /** Decides every call before it acts. */
   readonly authorization: Authorization
   readonly orgs: OrgStore
   /** Sets and reads the caps; the quotas check that a path and a cap are valid. */
@@ -38,10 +30,6 @@ export type AdminOptions = {
    * password; absent, admins set none.
    */
   readonly passwords?: Pick<SignInMethod, 'id' | 'setPassword'>
-  /** The rules on tool calls of the instance and the organizations (ADR 0040). */
-  readonly rules: RuleStore
-  /** Reads a body `{ rules }`, as the person's own rules are read; `null` when malformed. */
-  readonly readRules: (body: unknown) => readonly PermissionRule[] | null
   /** Erases an account an administrator deletes; absent, the route answers `NotOffered`. */
   readonly erasure?: Erasure
 }

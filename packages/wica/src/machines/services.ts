@@ -1,0 +1,346 @@
+// The person's machines as services (ADR 0056): approve a machine that asks to pair, see the
+// machines, share or remove them, register the servers Wica reaches as endpoints, and choose the
+// Local servers every machine runs.
+
+import { isLocalServers } from '@workers-intelligence-commons/wica-machine/protocol'
+import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
+import {
+  type Authorization,
+  givesEvery,
+  type KindRights,
+  type Principal,
+  readVisibility,
+  rightsOf,
+} from '../authz/port.ts'
+import type { OrgStore, Placement } from '../orgs/port.ts'
+import {
+  type Input,
+  list,
+  NOTHING,
+  object,
+  Refusal,
+  type Service,
+  type ServiceCall,
+  text,
+} from '../services/port.ts'
+import { pairings } from './pairing.ts'
+import { type MachineLinks, machineResource, type MachineStore } from './port.ts'
+
+export type MachineServicesOptions = {
+  readonly authorization: Authorization
+  readonly orgs: Pick<OrgStore, 'viewer'>
+  readonly store: MachineStore
+  /** Wica's way to the connected machines, wherever their connection lives. */
+  readonly links: MachineLinks
+  /** The suites this server's runtime offers, to check the keys of pairings. */
+  readonly suites: readonly Suite[]
+  /**
+   * Which addresses a person may register as an endpoint, an MCP server Wica reaches over
+   * HTTP. Absent, nobody registers an endpoint.
+   */
+  readonly endpoints?: { readonly allow: (url: URL) => boolean }
+  readonly now: () => Date
+  readonly newId: () => string
+}
+
+/** The actions on machines, and how the API names one it does not find. */
+const MACHINES: KindRights = {
+  use: 'machine.use',
+  manage: 'machine.manage',
+  unknown: 'UnknownMachine',
+}
+
+const missing = ({ _tag }: { readonly _tag: 'NotFound' | 'StorageUnavailable' }) =>
+  new Refusal(_tag === 'NotFound' ? 'UnknownMachine' : 'StorageUnavailable')
+
+const MACHINE_ID = text('The id of the machine, from list_my_machines.')
+
+export function machineServices(options: MachineServicesOptions): readonly Service[] {
+  const { store, links, now } = options
+  const {
+    denyOwn,
+    managed: managedBy,
+    usable,
+    placementRefusal,
+  } = rightsOf(options.authorization, options.orgs)
+  const pairing = pairings({ store, suites: options.suites, now })
+
+  const online = async (id: string) => {
+    const found = await links.online(id)
+    return found.ok && found.value
+  }
+  const pushLocalServers = async (owner: string) => {
+    const [servers, machines] = await Promise.all([
+      store.localServers(owner),
+      store.machines(owner),
+    ])
+    if (!servers.ok || !machines.ok) return
+    await Promise.all(machines.value.map((m) => links.pushLocalServers(m.id, servers.value)))
+  }
+
+  /** What of the person's machines or endpoints `read` the caller may use or manage. */
+  const shown = async <T extends Parameters<typeof machineResource>[0]>(
+    principal: Principal,
+    items: readonly T[],
+  ) => {
+    const kept = await usable(principal, MACHINES, items, machineResource)
+    return kept instanceof Refusal ? kept : kept.map(({ item }) => item)
+  }
+
+  /** The person's own machine or endpoint the input names, once the caller may manage it. */
+  const managed = <T extends Parameters<typeof machineResource>[0]>(
+    { principal, person }: ServiceCall,
+    read: (
+      owner: string,
+    ) => ReturnType<MachineStore['machines']> | ReturnType<MachineStore['endpoints']>,
+    id: unknown,
+  ) =>
+    managedBy(
+      principal,
+      MACHINES,
+      async () => {
+        const all = await read(person)
+        if (!all.ok) return all
+        return {
+          ok: true as const,
+          value: (all.value.find((it) => it.id === id) as T | undefined) ?? null,
+        }
+      },
+      machineResource,
+    )
+
+  /**
+   * The right to what every machine of the person starts: an agent has it only when it was given
+   * every machine, since it would otherwise act on those it was not given.
+   */
+  const everywhere = async ({ principal }: ServiceCall) =>
+    principal.kind === 'agent' && !givesEvery(principal.grants, 'machine', now())
+      ? new Refusal(
+          'Forbidden',
+          'Local servers run on every machine of the person, and you were not given every one.',
+        )
+      : denyOwn(principal, 'machine.manage')
+
+  return [
+    {
+      name: 'approve_machine',
+      kind: 'change',
+      right: 'machine.manage',
+      description:
+        'Pair a computer that shows a code, so agents can work on it: the person reads you the code the machine shows.',
+      input: object({ code: text('The code the machine shows, such as K7QF-3MZD.') }, ['code']),
+      async run({ person }, { code }) {
+        if (typeof code !== 'string')
+          return new Refusal('InvalidRequest', 'The code must be a text.')
+        const approved = await pairing.approve(person, code)
+        if (!approved.ok) {
+          const tag = approved.failure._tag
+          return new Refusal(tag === 'NotFound' ? 'UnknownPairing' : tag)
+        }
+        const { machine, redirect } = approved.value
+        return { machine: { id: machine.id, name: machine.name }, redirect }
+      },
+    },
+    {
+      name: 'list_my_machines',
+      kind: 'read',
+      right: 'machine.manage',
+      description:
+        "List the person's paired computers: whether each is online, what it runs, and who else may use it.",
+      input: NOTHING,
+      async run({ principal, person }) {
+        const all = await store.machines(person)
+        if (!all.ok) return new Refusal('StorageUnavailable')
+        const machines = await shown(principal, all.value)
+        if (machines instanceof Refusal) return machines
+        return {
+          machines: await Promise.all(
+            machines.map(async (m) => ({
+              id: m.id,
+              name: m.name,
+              suite: m.suite,
+              online: await online(m.id),
+              lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
+              description: m.description,
+              visibility: m.visibility,
+            })),
+          ),
+        }
+      },
+    },
+    {
+      // Sharing a machine lets the agents of others run on it (ADR 0004).
+      name: 'share_machine',
+      kind: 'change',
+      right: 'machine.manage',
+      description:
+        "Choose who may use a computer of the person's: them alone, everyone in an organization, or everyone on this Wica. The agents of those people can then run commands on it.",
+      input: object(
+        {
+          machine: MACHINE_ID,
+          level: { type: 'string', enum: ['private', 'organization', 'instance'] },
+          organizationId: text('The organization, for the level organization.'),
+        },
+        ['machine', 'level'],
+      ),
+      async run(call, input) {
+        const { principal, person } = call
+        const visibility = readVisibility(input)
+        if (visibility === null) return new Refusal('InvalidRequest')
+        const id = String(input.machine)
+        const placement: Placement = { owner: { kind: 'person', personId: person }, visibility }
+        const placed = await placementRefusal(principal, 'machine', id, placement)
+        if (placed) return placed
+        const machine = await managed(call, (owner) => store.machines(owner), id)
+        if (machine instanceof Refusal) return machine
+        const set = await store.setMachineVisibility(person, id, visibility)
+        if (!set.ok) return missing(set.failure)
+        return { id: set.value.id, visibility: set.value.visibility }
+      },
+    },
+    {
+      name: 'remove_machine',
+      kind: 'always',
+      right: 'machine.manage',
+      description:
+        "Remove a computer of the person's. It disconnects, and must be paired again to come back.",
+      input: object({ machine: MACHINE_ID }, ['machine']),
+      async run(call, input) {
+        const machine = await managed(call, (owner) => store.machines(owner), input.machine)
+        if (machine instanceof Refusal) return machine
+        const removed = await store.removeMachine(call.person, machine.id)
+        if (!removed.ok) return missing(removed.failure)
+        // The removed machine's key no longer opens a session; its open one ends now.
+        await links.disconnect(machine.id)
+        return null
+      },
+    },
+    {
+      name: 'list_endpoints',
+      kind: 'read',
+      right: 'machine.manage',
+      description:
+        'List the endpoints of the person: the servers that give tools to their agents by an address, as a machine does.',
+      input: NOTHING,
+      async run({ principal, person }) {
+        const all = await store.endpoints(person)
+        if (!all.ok) return new Refusal('StorageUnavailable')
+        const endpoints = await shown(principal, all.value)
+        if (endpoints instanceof Refusal) return endpoints
+        return {
+          endpoints: await Promise.all(
+            endpoints.map(async (e) => ({
+              id: e.id,
+              name: e.name,
+              url: e.url,
+              online: await online(e.id),
+              createdAt: e.createdAt.toISOString(),
+            })),
+          ),
+        }
+      },
+    },
+    {
+      name: 'add_endpoint',
+      kind: 'change',
+      right: 'machine.manage',
+      description: 'Register an endpoint: an MCP server Wica reaches at its address, as a machine.',
+      input: object({ name: text('A short name.'), url: text('Its http or https address.') }, [
+        'name',
+        'url',
+      ]),
+      async run({ person }, { name, url }) {
+        if (!options.endpoints)
+          return new Refusal('NotOffered', 'This server registers no endpoint.')
+        if (typeof name !== 'string' || name.trim() === '' || name.length > 200)
+          return new Refusal('InvalidRequest', 'The name must be a short text.')
+        const parsed = typeof url === 'string' && URL.canParse(url) ? new URL(url) : null
+        if (parsed === null || !['http:', 'https:'].includes(parsed.protocol))
+          return new Refusal('InvalidRequest', 'The address must be an http or https address.')
+        if (!options.endpoints.allow(parsed))
+          return new Refusal('InvalidRequest', 'This server does not reach that address.')
+        const id = options.newId()
+        const put = await store.putEndpoint({
+          id,
+          owner: person,
+          name: name.trim(),
+          url: parsed.toString(),
+          createdAt: now(),
+        })
+        return put.ok ? { id } : new Refusal('StorageUnavailable')
+      },
+    },
+    {
+      name: 'remove_endpoint',
+      kind: 'always',
+      right: 'machine.manage',
+      description: "Remove an endpoint of the person's.",
+      input: object({ endpoint: text('The id of the endpoint, from list_endpoints.') }, [
+        'endpoint',
+      ]),
+      async run(call, input) {
+        const endpoint = await managed(call, (owner) => store.endpoints(owner), input.endpoint)
+        if (endpoint instanceof Refusal) return endpoint
+        const removed = await store.removeEndpoint(call.person, endpoint.id)
+        return removed.ok ? null : missing(removed.failure)
+      },
+    },
+    {
+      name: 'list_local_servers',
+      kind: 'read',
+      right: everywhere,
+      description:
+        "List the Local servers: the programs every computer of the person's starts to give tools to their agents.",
+      input: NOTHING,
+      async run({ person }) {
+        const servers = await store.localServers(person)
+        return servers.ok ? { localServers: servers.value } : new Refusal('StorageUnavailable')
+      },
+    },
+    {
+      name: 'set_local_server',
+      kind: 'change',
+      right: everywhere,
+      description:
+        "Add or change a Local server: a program every computer of the person's starts, which gives its tools to their agents.",
+      input: object(
+        {
+          name: text('Its name.'),
+          command: text('The program to start.'),
+          args: list({ type: 'string' }, 'Its arguments.'),
+        },
+        ['name', 'command', 'args'],
+      ),
+      async run({ person }, input: Input) {
+        const candidate: unknown = [input]
+        if (!isLocalServers(candidate))
+          return new Refusal(
+            'InvalidRequest',
+            'The command must be a text and its arguments a list of texts.',
+          )
+        const [server] = candidate as [(typeof candidate)[number]]
+        const put = await store.putLocalServer(person, {
+          name: server.name,
+          command: server.command,
+          args: server.args,
+        })
+        if (!put.ok) return new Refusal('StorageUnavailable')
+        await pushLocalServers(person)
+        return null
+      },
+    },
+    {
+      name: 'remove_local_server',
+      kind: 'always',
+      right: everywhere,
+      description: "Remove a Local server from every computer of the person's.",
+      input: object({ name: text('Its name.') }, ['name']),
+      async run({ person }, { name }) {
+        const removed = await store.removeLocalServer(person, String(name))
+        if (!removed.ok) return missing(removed.failure)
+        await pushLocalServers(person)
+        return null
+      },
+    },
+  ]
+}

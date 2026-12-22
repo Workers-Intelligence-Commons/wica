@@ -24,7 +24,8 @@ import {
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
-import { dateText } from './tree.ts'
+import { Unasked } from './ToolApprovals.tsx'
+import { dateText, momentText } from './tree.ts'
 
 type Reach = 'all' | 'agents'
 const REACH: Record<Reach, string> = {
@@ -41,18 +42,21 @@ export function ApiKeys() {
   const changes = useChanges(keys.reload)
   const [name, setName] = useState('')
   const [reach, setReach] = useState<Reach>('all')
+  const [unasked, setUnasked] = useState<'allow' | 'pending' | null>(null)
   const [created, setCreated] = useState<string | null>(null)
   const [renaming, setRenaming] = useState<ApiKeyView | null>(null)
   const create = async () => {
-    if (changes.busy || !name.trim()) return
+    if (changes.busy || !name.trim() || unasked === null) return
     const done = await changes.run(() =>
       client.createApiKey({
         name: name.trim(),
+        unasked,
         ...(reach === 'agents' ? { rights: [AGENTS_RIGHT] } : {}),
       }),
     )
     if (done === null) return
     setName('')
+    setUnasked(null)
     setCreated(done.token)
   }
   return (
@@ -73,6 +77,9 @@ export function ApiKeys() {
                     <WebText style={text.cue}>{key.name}</WebText>
                     <Aside>{REACH[reachOf(key)]}</Aside>
                     <Aside>Created on {dateText(key.createdAt)}</Aside>
+                    {key.expiresAt === null ? null : (
+                      <Aside>Works until {momentText(key.expiresAt)}</Aside>
+                    )}
                   </View>
                   <Spacer />
                   <Row gap={space[1]}>
@@ -101,11 +108,13 @@ export function ApiKeys() {
           value={reach}
           onChange={setReach}
         />
+        <Unasked value={unasked} onChange={setUnasked} />
         <Failure>{changes.failure}</Failure>
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy || !name.trim()}
+            busy={changes.busy}
+            disabled={!name.trim() || unasked === null}
             onClick={() => void create()}
             label="Create a key"
           />
@@ -181,7 +190,8 @@ function Rename(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy || !name.trim()}
+            busy={changes.busy}
+            disabled={!name.trim()}
             onClick={() => void save()}
             label="Save"
           />

@@ -65,7 +65,7 @@ function Pending(props: {
       <Row>
         <Button
           variant="primary"
-          disabled={busy}
+          busy={busy}
           onClick={() => {
             setBusy(true)
             void client.acceptConsent(text.id, { version: text.version }).then(async (accepted) => {

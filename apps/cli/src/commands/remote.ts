@@ -14,14 +14,14 @@ import {
   startMachine,
   systemKeychain,
 } from '@workers-intelligence-commons/wica-machine'
-import { interfacePages } from '@workers-intelligence-commons/wica-client/api'
+import { COMMAND_LINE_CLIENT, interfacePages } from '@workers-intelligence-commons/wica-client/api'
 import {
   saveTokens,
   SIGN_IN_TIMEOUT_MS,
   signIn,
 } from '@workers-intelligence-commons/wica-oauth-client'
 import { openBrowser } from '../browser.ts'
-import { CLIENT_NAME, SUITES } from '../config.ts'
+import { SUITES } from '../config.ts'
 import { terminalQuestions } from '../confirm.ts'
 import {
   connectionLine,
@@ -101,7 +101,7 @@ export async function login(
     log(`No browser opens here (${elsewhere}): you will paste a code instead.`)
   const signedIn = await signIn({
     wica,
-    clientName: CLIENT_NAME,
+    client: { id: COMMAND_LINE_CLIENT },
     show: (url) =>
       elsewhere === null
         ? log(
@@ -233,6 +233,9 @@ export async function machine(
       home: options.home,
       suites: SUITES,
       keychain: options.keychain === undefined ? systemKeychain() : options.keychain,
+      // The commands do not reach the machine's key where the computer can keep them away from it
+      // (ADR 0012), and run as they always did where it cannot.
+      closed: 'run',
       ...terminalQuestions(),
       onSettingsFailure: (failure) => log(settingsWriteFailure(failure)),
       // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).

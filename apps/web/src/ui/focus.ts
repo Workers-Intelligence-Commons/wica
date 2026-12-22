@@ -30,3 +30,17 @@ export function useFocusFirstField(open = true) {
   }, [open])
   return box
 }
+
+/**
+ * The ref of a button that a form takes the place of while `open`: the button takes the focus back
+ * once the form closes, so that the person goes on from where they were.
+ */
+export function useFocusBack(open: boolean) {
+  const button = useRef<HTMLButtonElement>(null)
+  const was = useRef(open)
+  useEffect(() => {
+    if (was.current && !open) button.current?.focus()
+    was.current = open
+  }, [open])
+  return button
+}

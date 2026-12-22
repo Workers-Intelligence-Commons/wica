@@ -1,3 +1,4 @@
+import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import type { Hono } from 'hono'
 import type { Result } from '../result.ts'
 
@@ -30,7 +31,19 @@ export type GrantedKind = 'connector' | 'machine' | 'skill' | 'model'
  * What an agent gets of each kind: the ids its person chose, or `null` for every one its person
  * may use.
  */
-export type Grants = { readonly [K in GrantedKind]: readonly string[] | null }
+export type Grants = { readonly [K in GrantedKind]: readonly string[] | null } & {
+  /** What the person gave or took away until a moment, over those lists (ADR 0056). */
+  readonly temporary?: readonly TemporaryGrant[]
+}
+
+/** A resource given to an agent, or taken from it, until a moment. */
+export type TemporaryGrant = {
+  readonly kind: GrantedKind
+  readonly id: string
+  readonly given: boolean
+  /** An ISO 8601 date. */
+  readonly until: string
+}
 
 /** Who a request acts as. */
 export type Principal =
@@ -39,6 +52,8 @@ export type Principal =
       readonly personId: string
       readonly credential: Credential
       readonly rights: readonly Right[]
+      /** The program that acts for the person, for `credential: 'api-key' | 'oauth'`. */
+      readonly program?: string
       /** When the session signed in; only for `credential: 'session' | 'local'`. */
       readonly signedInAt?: Date
     }
@@ -55,6 +70,39 @@ export type Principal =
       readonly rights: readonly Right[]
       readonly grants: Grants
     }
+
+/**
+ * Whether the person acts themself, from Wica's interface (ADR 0056). An agent, an API key and a
+ * program signed in with OAuth act for them, under the rules on tool calls, and answer nothing in
+ * their place.
+ */
+export const isInterface = (principal: Principal): boolean =>
+  principal.kind === 'person' &&
+  principal.credential !== 'api-key' &&
+  principal.credential !== 'oauth'
+
+/**
+ * Whether the person sits in front of an editor they connected through Wica's command line (ADR
+ * 0017). They talk to their agents there and allow or refuse one call, and nothing more than
+ * another program may do: no change of permission, and no secret.
+ */
+export const isEditor = (principal: Principal): boolean =>
+  principal.kind === 'person' &&
+  principal.credential === 'oauth' &&
+  principal.program === `client:${COMMAND_LINE_CLIENT}`
+
+/** What a program that gives no name of its own is called. */
+export const UNNAMED_PROGRAM = 'Unnamed application'
+
+/**
+ * The name the person knows the OAuth client `id` by. Anyone may register a program under any name,
+ * so one that says it is Wica counts as having none.
+ */
+export function clientName({ id, name }: { readonly id: string; readonly name: string }): string {
+  const plain = name.normalize('NFKD').replaceAll(/\p{M}|\p{Cf}/gu, '')
+  const asWica = /(?:^|[^\p{L}])wica(?:$|[^\p{L}])/iu.test(plain)
+  return id !== COMMAND_LINE_CLIENT && asWica ? UNNAMED_PROGRAM : name
+}
 
 /** `rights` asks for nothing that `held` does not give. */
 export function within(rights: readonly Right[], held: readonly Right[]): boolean {
@@ -77,6 +125,10 @@ export interface Authenticator {
 
 export type StorageFailure = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
+/** What a person may choose for how Wica looks. */
+export const THEMES = ['light', 'dark', 'system'] as const
+export type Theme = (typeof THEMES)[number]
+
 export type Person = {
   readonly id: string
   readonly name: string
@@ -85,6 +137,8 @@ export type Person = {
   readonly deactivatedAt: Date | null
   /** When the person finished or skipped the setup of their first visit; `null` until then. */
   readonly setupEndedAt: Date | null
+  /** The theme the person chose, `system` for their system's; `null` while they never chose. */
+  readonly theme: Theme | null
 }
 
 /** A way to sign in, at a provider: Wica's own accounts, an OIDC issuer, a SAML directory. */
@@ -114,6 +168,8 @@ export interface PeopleStore {
    * date. False when the person does not exist.
    */
   endSetup(personId: string, at: Date): Promise<Result<boolean, StorageFailure>>
+  /** Keeps the theme the person chose; false when the person is unknown. */
+  setTheme(personId: string, theme: Theme): Promise<Result<boolean, StorageFailure>>
   /** Sets or clears `deactivatedAt`; false when the person does not exist. */
   setDeactivated(personId: string, at: Date | null): Promise<Result<boolean, StorageFailure>>
   /** The person `identity` signs in, or `null`. */
@@ -178,6 +234,8 @@ export type ApiKey = {
   readonly name: string
   readonly rights: readonly Right[]
   readonly createdAt: Date
+  /** When the key stops working by itself; `null` when it lasts until it is revoked. */
+  readonly expiresAt: Date | null
 }
 
 /** A person's API keys for scripts, stored by the hash of their token. */
@@ -185,9 +243,10 @@ export interface ApiKeyStore {
   create(
     key: ApiKey & { personId: string; tokenHash: string },
   ): Promise<Result<void, StorageFailure>>
-  /** The key of `tokenHash` that is not revoked, or `null`. */
+  /** The key of `tokenHash` that is neither revoked nor ended at `now`, or `null`. */
   find(
     tokenHash: string,
+    now: Date,
   ): Promise<
     Result<{ id: string; personId: string; rights: readonly Right[] } | null, StorageFailure>
   >
@@ -197,6 +256,26 @@ export interface ApiKeyStore {
   rename(personId: string, id: string, name: string): Promise<Result<boolean, StorageFailure>>
   /** False when the person has no such key, or it is already revoked. */
   revoke(personId: string, id: string, at: Date): Promise<Result<boolean, StorageFailure>>
+}
+
+/** A program the person connected, as their rules on tool calls name it. */
+export type ConnectedProgram = {
+  /** `key:<id>` for an API key, `client:<id>` for a program signed in with OAuth. */
+  readonly program: string
+  readonly name: string
+  /** Every right its credentials give it. */
+  readonly rights: readonly Right[]
+}
+
+/**
+ * The programs connected before their calls followed the rules on tool calls (ADR 0056), which the
+ * upgrade listed with the credentials. Each waits here until the person's rules, which may live in
+ * another storage, hold one for it.
+ */
+export interface EarlierProgramStore {
+  list(personId: string): Promise<Result<readonly ConnectedProgram[], StorageFailure>>
+  /** Forgets every one of the person: their rules hold them now. */
+  forget(personId: string): Promise<Result<void, StorageFailure>>
 }
 
 /** Guest keys and the counts of guests' daily messages. */
@@ -294,6 +373,20 @@ export interface OAuthStore {
   refresh(hash: string, now: Date): Promise<Result<RefreshOutcome, StorageFailure>>
   /** Revokes the family of the token `hash`, access or refresh, if any. */
   revoke(hash: string): Promise<Result<void, StorageFailure>>
+  /**
+   * The programs the person signed in that still hold a token valid at `now`, by name, each with
+   * every right those tokens give.
+   */
+  signedIn(personId: string, now: Date): Promise<Result<readonly SignedInProgram[], StorageFailure>>
+  /** Ends every token the person gave the client `clientId`; false when it held none. */
+  signOut(personId: string, clientId: string): Promise<Result<boolean, StorageFailure>>
+}
+
+/** A program the person signed in with OAuth, under the name its client registered. */
+export type SignedInProgram = {
+  readonly clientId: string
+  readonly name: string
+  readonly rights: readonly Right[]
 }
 
 /**
@@ -335,6 +428,7 @@ export type AuthStores = {
   readonly people: PeopleStore
   readonly sessions: SessionStore
   readonly apiKeys: ApiKeyStore
+  readonly earlierPrograms: EarlierProgramStore
   readonly guests: GuestStore
   readonly oauth: OAuthStore
   readonly signUp: SignUpStore

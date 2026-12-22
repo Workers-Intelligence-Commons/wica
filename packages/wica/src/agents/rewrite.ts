@@ -3,6 +3,7 @@
 // part it cut, whose effects a rewrite cannot undo. Pure.
 
 import type { Item, Part } from '@workers-intelligence-commons/harness'
+import { type Sight, shownInput } from './shown.ts'
 
 /** The key of the item metadata that marks the notes of a rewrite, for the interface. */
 export { REWRITE_META } from '@workers-intelligence-commons/wica-client/api'
@@ -31,9 +32,10 @@ const partsText = (parts: readonly Part[]) =>
 
 /**
  * The tool calls of `items` that ran: allowed, then given to their tool, whatever their outcome.
- * Each is a line with the tool's name, a short form of its arguments, and its outcome.
+ * Each is a line with the tool's name, a short form of its arguments, and its outcome, without
+ * their secrets, hidden before the cut, which could leave only a part of one.
  */
-export function ranCalls(items: readonly Item[]): string[] {
+export function ranCalls(items: readonly Item[], sight: Sight): string[] {
   const allowed = new Map<string, boolean>()
   const outcomes = new Map<string, { text: string; isError: boolean } | 'running'>()
   for (const item of items) {
@@ -50,11 +52,11 @@ export function ranCalls(items: readonly Item[]): string[] {
     if (item.kind !== 'tool_call' || allowed.get(item.callId) !== true) continue
     const outcome = outcomes.get(item.callId)
     if (outcome === undefined) continue
-    const input = short(JSON.stringify(item.input ?? null))
+    const input = short(JSON.stringify(shownInput(item.tool, item.input ?? null, sight)))
     const result =
       outcome === 'running'
         ? 'still running in the background'
-        : `${outcome.isError ? 'failed' : 'returned'}: ${short(outcome.text) || '(nothing)'}`
+        : `${outcome.isError ? 'failed' : 'returned'}: ${short(sight.known.text(outcome.text)) || '(nothing)'}`
     lines.push(`- ${item.tool} ${input} ${result}`)
   }
   return lines
@@ -64,8 +66,8 @@ export function ranCalls(items: readonly Item[]): string[] {
  * The note that tells the model which tool calls ran in the part a rewrite cut, or `null` when
  * none ran.
  */
-export function ranNote(cut: readonly Item[]): string | null {
-  const lines = ranCalls(cut)
+export function ranNote(cut: readonly Item[], sight: Sight): string | null {
+  const lines = ranCalls(cut, sight)
   if (lines.length === 0) return null
   return [
     'Before the person changed this conversation, it went on past this point, and these tool calls ran there. What they did stays done:',

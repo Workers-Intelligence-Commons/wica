@@ -201,9 +201,19 @@ async function company(claims: Record<string, unknown>, scimMethod?: string) {
   const browser = browserOf({ 'idp.test': provider, 'wica.test': t.fetch })
   await redirectSignIn(browser, method, 'ada')
   const personId = (await t.wica.personOf(browser)) ?? ''
-  const viewer = await t.orgs.viewer(personId)
-  const roles = viewer.ok ? Object.fromEntries(viewer.value.organizations) : {}
-  return { ...t, personId, roles }
+  const rolesNow = async () => {
+    const viewer = await t.orgs.viewer(personId)
+    return viewer.ok ? Object.fromEntries(viewer.value.organizations) : {}
+  }
+  return {
+    ...t,
+    personId,
+    roles: await rolesNow(),
+    rolesNow,
+    /** Ada signs in once more, from another browser. */
+    again: () =>
+      redirectSignIn(browserOf({ 'idp.test': provider, 'wica.test': t.fetch }), method, 'ada'),
+  }
 }
 
 describe('organizations and roles from OIDC claims (ADR 0030)', () => {
@@ -223,6 +233,17 @@ describe('organizations and roles from OIDC claims (ADR 0030)', () => {
       ],
     })
     expect(roles).toEqual({ acme: 'owner', initech: 'member', umbrella: 'member' })
+  })
+
+  test('the same role claimed again leaves a temporary one until it ends', async () => {
+    const t = await company({ orgs: ['Acme'], roles: ['member'] })
+    const { personId, orgs } = t
+    await orgs.setMember('acme', { personId: 'owner', role: 'owner' })
+    const given = { organizationId: 'acme', personId, role: 'admin' as const }
+    const until = new Date(Date.now() + 3_600_000)
+    expect((await orgs.setTemporaryRole({ ...given, until })).ok).toBe(true)
+    await t.again()
+    expect(await t.rolesNow()).toEqual({ acme: 'admin' })
   })
 
   test('SCIM decides the memberships of the directory it manages, so claims give none', async () => {

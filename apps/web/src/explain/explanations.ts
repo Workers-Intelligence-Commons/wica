@@ -7,11 +7,11 @@
 export const EXPLANATION_MAX = 100
 
 export const EXPLANATIONS = {
-  asking: 'Click any part of the screen to learn what it is. Press Escape when you are done.',
+  asking: 'Click any part of the screen to learn what it is. Press Done to stop.',
   rail: 'Everything that is not one room: Home, your organizations, search, costs and Settings.',
   home: 'Home, the hall: what waits for you, and a door to each of your Wicamarades.',
   organizations: 'Your organizations. Pick one to see its Wicamarades. Me is you alone.',
-  search: 'Find a room: a Wicamarade by its name, a quick question by its title.',
+  search: 'Find a room: by its name, by its title, or by words said in it.',
   cost: 'What Wica cost this month. Click it to see each day.',
   settings: 'Settings: your models, the services you connect, your machines, how Wica looks.',
   person: 'You: your profile, the trash, and signing out.',
@@ -21,13 +21,22 @@ export const EXPLANATIONS = {
   'quick-question': 'A quick question: ask anything, without a Wicamarade.',
   hall: 'Home, the hall: what waits for you first, then the doors of your Wicamarades.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
-  'back-room': 'The back room: what was done here, what was written, and the conversation as text.',
-  conversation: 'The conversation. The newest message is at the bottom.',
+  'back-room': 'The back room: what Wica told you, what was written, and the conversation as text.',
+  conversation: 'The conversation, newest at the bottom. Click a line to see how it was done.',
   composer: 'Write here, then send. The icon beside it picks the model that answers.',
   'settings-room': 'Settings, grouped by who they act for: you, your organizations, this Wica.',
   'trash-room': 'The trash: what you deleted, kept 30 days so that you can restore it.',
   'give-tool': 'Give a tool to a Wicamarade: click a tool, or drag it onto its door.',
   find: 'Find a word in this conversation.',
+  'room-menu':
+    'What you do less often here, such as renaming this room or putting it in the trash.',
+  'back-room-button': 'What Wica told you, the notes, the machines, and the conversation as text.',
+  back: 'The way back to Home, with all your rooms. Its number is what waits for you elsewhere.',
+  model: 'Pick the model that answers your next message, and how long it thinks first.',
+  request: 'Your answer is needed here: the work goes on once you give it.',
+  stopped: 'The work stopped here. Do what this sheet says, then press Resume to go on.',
+  'answer-here': 'Answer this request from Home, without going into the room.',
+  'settings-list': 'The sections of Settings, grouped by who they act for. Pick one to open it.',
 } as const
 
 export type ExplanationKey = keyof typeof EXPLANATIONS
@@ -37,6 +46,32 @@ export const explanationOf = (key: string | null | undefined): string | null =>
   key !== null && key !== undefined && Object.hasOwn(EXPLANATIONS, key)
     ? EXPLANATIONS[key as ExplanationKey]
     : null
+
+/**
+ * The parts that are whole regions: what they say is true of the region, not of a button inside
+ * it. A button there with no explanation of its own is explained by its own words instead.
+ */
+const REGIONS: ReadonlySet<string> = new Set<ExplanationKey>([
+  'rail',
+  'rooms',
+  'hall',
+  'wall',
+  'back-room',
+  'conversation',
+  'settings-room',
+  'trash-room',
+])
+
+export const isRegion = (key: string | null | undefined): boolean =>
+  key !== null && key !== undefined && REGIONS.has(key)
+
+/** The words of a button as the card holds them: a sentence, cut to what the card takes. */
+export function wordsOf(label: string): string | null {
+  const words = label.replaceAll(/\s+/gu, ' ').trim()
+  if (words === '') return null
+  if (words.length >= EXPLANATION_MAX) return `${words.slice(0, EXPLANATION_MAX - 1).trimEnd()}…`
+  return /[.?!…]$/u.test(words) ? words : `${words}.`
+}
 
 /** The attribute that names a part's explanation, as React Native for Web writes `dataSet`. */
 export const explains = (key: ExplanationKey) => ({ dataSet: { explain: key } })

@@ -3,35 +3,39 @@
 // The answer leaves through the callback; the journal then shows it settled.
 
 import type { AskUserAnswer, AskUserInput } from '@workers-intelligence-commons/question-tools'
-import type { ToolAnswerBody } from '@workers-intelligence-commons/wica-client'
+import type {
+  SecretField as SecretFieldAsked,
+  ToolAnswerBody,
+  Wait,
+  WicaClient,
+} from '@workers-intelligence-commons/wica-client'
 import {
   Button,
   Checkbox,
+  Popover,
   Question as Sheet,
+  SecretField,
   TextArea,
   TextInput,
 } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
+import { HIDDEN } from '@workers-intelligence-commons/wica-client/api'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
+import { useBusy } from '../ui/busy.ts'
+import { MenuRow, MenuRows } from '../ui/Menu.tsx'
+import { useLayout } from '../ui/useLayout.ts'
+import { reveal } from './in-sight.ts'
 import { OutLink } from '../Link.tsx'
 import { Choice, OptionButton, P, Stack } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
-import { inputLines, toolAsk } from './tool-label.ts'
+import { describe } from '../failures.ts'
+import { useNotice } from '../notices.tsx'
+import { momentText } from '../settings/tree.ts'
+import { plainSent } from './plain.ts'
+import { SaidLine } from './Said.tsx'
+import { toolAsk } from './tool-label.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import type { ServerQuestion } from './view.ts'
-
-/** Runs an answer while its buttons wait. */
-function useBusy() {
-  const [busy, setBusy] = useState(false)
-  const run = async (work: () => Promise<unknown>) => {
-    setBusy(true)
-    try {
-      await work()
-    } finally {
-      setBusy(false)
-    }
-  }
-  return [busy, run] as const
-}
 
 /** The submission of a sheet: the design system's `Question` sends its own form. */
 const submitted = (send: () => void) => (event: { preventDefault(): void }) => {
@@ -39,102 +43,262 @@ const submitted = (send: () => void) => (event: { preventDefault(): void }) => {
   send()
 }
 
+/** The person's answer to a call; `joint` accepts the change of permission that goes with it. */
+export type CallDecision = { answer: 'allow'; joint?: true } | { answer: 'deny'; reason: string }
+
+/** Asks Wica for what a waiting call would send, with the secrets it hides everywhere else. */
+export type WholeCall = () => ReturnType<WicaClient['waitingCall']>
+
+/** What asks the person: a Wicamarade, or a program the person connected. */
+export type Asker = 'Wicamarade' | 'program'
+
 export function Approval(props: {
   readonly tool: string
+  /** What the call would send, without the secrets Wica hides everywhere it shows a call. */
   readonly input: unknown
+  /** Asks Wica for what the call would send whole, which the person alone reads on asking. */
+  readonly whole?: WholeCall
+  /** The names of what the input gives by its identifier. */
+  readonly names?: Readonly<Record<string, string>>
   /** Who asks, as the tape of the sheet says it. */
   readonly from?: string
-  readonly onDecide: (
-    decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
-  ) => Promise<unknown>
+  /** What asks, in the sentences of the sheet. */
+  readonly asker?: Asker
+  /** The two ways to allow it, when a change of permission goes with the call (ADR 0056). */
+  readonly joint?: { readonly both: string; readonly alone: string } | undefined
+  /** Until Wica said which ways there are, nothing is pressed: a button never changes its sense. */
+  readonly unsure?: boolean
+  /**
+   * Allowing it for good: the name of the rule it adds to the person's tool approvals, which its
+   * button says, and what adds it and allows the call; absent where no rule would spare the person
+   * the next call.
+   */
+  readonly always?: { readonly rule: string; readonly onAlways: () => Promise<unknown> } | undefined
+  readonly onDecide: (decision: CallDecision) => Promise<unknown>
 }) {
-  const [busy, run] = useBusy()
+  const { joint, always } = props
+  const busy = useBusy()
+  // Until Wica said which ways there are, nothing is pressed: a button never changes its sense.
+  const waits = busy.any || props.unsure === true
   const [refusing, setRefusing] = useState(false)
   const [reason, setReason] = useState('')
-  // What the call would send decides the answer, so its beginning shows; the rest unfolds.
+  // What the call would send decides the answer: each thing shows, and what is long unfolds.
   const [showing, setShowing] = useState(false)
-  const sent = sentShown(inputLines(props.input), showing)
+  const notice = useNotice()
+  // The one place that shows what a secret is: the call the person has to judge, on their asking.
+  const [whole, setWhole] = useState<{ readonly input: unknown } | null>(null)
+  const [fetching, setFetching] = useState(false)
+  const hides = props.whole !== undefined && JSON.stringify(props.input ?? null).includes(HIDDEN)
+  const sent = sentShown(
+    plainSent(whole === null ? props.input : whole.input, props.names).lines,
+    showing,
+  )
+  const reveals = async () => {
+    if (props.whole === undefined) return
+    setFetching(true)
+    const found = await props.whole()
+    setFetching(false)
+    if (!found.ok) notice({ text: describe(found.failure), warn: true })
+    else if (found.value.call === null)
+      notice({ text: 'This request was answered while you looked.', warn: false })
+    else setWhole({ input: found.value.call.input })
+  }
+  const why = useRef<unknown>(null)
+  // The reason's field comes into view with the buttons under it, ready to be written in.
+  useEffect(() => {
+    if (!refusing) return
+    const field = why.current as HTMLElement | null
+    field?.querySelector('textarea')?.focus({ preventScroll: true })
+    // A tall request does not fit with its field: the field and the buttons under it come first.
+    reveal(field?.closest('.wic-question'))
+    reveal(field)
+    reveal(field?.closest('.wic-question')?.querySelector('.wic-question-actions'))
+  }, [refusing])
+  // A second way to allow makes the sheet taller, so its buttons come into view again.
+  const body = useRef<unknown>(null)
+  const ways = joint !== undefined || always !== undefined
+  useEffect(() => {
+    if (ways) reveal((body.current as HTMLElement | null)?.closest('.wic-question'))
+  }, [ways])
+  const phone = useLayout() === 'phone'
+  /** The ways to answer after Allow and Refuse. */
+  const others = [
+    ...(always && !joint
+      ? [
+          {
+            label: `Always allow “${always.rule}”`,
+            busy: busy.on('always'),
+            run: () => void busy.run('always', always.onAlways),
+          },
+        ]
+      : []),
+    { label: 'Refuse and say why', busy: false, run: () => setRefusing(true) },
+  ]
   return (
     <Sheet
       from={props.from ?? 'May it go on?'}
       question={toolAsk(props.tool)}
       onSubmit={submitted(
         () =>
-          void run(() => props.onDecide({ answer: 'deny', reason: reason.trim() || 'Refused.' })),
+          void busy.run('why', () =>
+            props.onDecide({ answer: 'deny', reason: reason.trim() || 'Refused.' }),
+          ),
       )}
       actions={
         refusing ? (
           <>
-            <Button type="submit" variant="primary" disabled={busy} label="Refuse" />
-            <Button disabled={busy} onClick={() => setRefusing(false)} label="Back" />
+            <Button type="submit" variant="primary" busy={busy.on('why')} label="Refuse" />
+            <Button disabled={busy.any} onClick={() => setRefusing(false)} label="Back" />
           </>
         ) : (
           <>
+            {joint ? (
+              <Button
+                variant="primary"
+                busy={busy.on('both')}
+                disabled={waits}
+                onClick={() =>
+                  void busy.run('both', () => props.onDecide({ answer: 'allow', joint: true }))
+                }
+                label={joint.both}
+              />
+            ) : null}
             <Button
-              variant="primary"
-              disabled={busy}
-              onClick={() => void run(() => props.onDecide({ answer: 'allow' }))}
-              label="Allow"
+              variant={joint ? 'quiet' : 'primary'}
+              busy={busy.on('allow')}
+              disabled={waits}
+              onClick={() => void busy.run('allow', () => props.onDecide({ answer: 'allow' }))}
+              label={joint?.alone ?? 'Allow'}
             />
-            <Button disabled={busy} onClick={() => setRefusing(true)} label="Refuse" />
+            {/* Allow and Refuse come first, side by side even on a phone, so a tall request keeps
+                both in sight; the other ways follow, quiet, so the sheet has one red button and one
+                ink one (with a change of permission, "only" is quiet too). A phone has no room
+                for their words under a tall request: they wait behind one button with a word, unless only
+                one remains, which is then the quiet button it is on a computer. */}
+            <Button
+              busy={busy.on('deny')}
+              disabled={waits}
+              onClick={() =>
+                void busy.run('deny', () => props.onDecide({ answer: 'deny', reason: 'Refused.' }))
+              }
+              label="Refuse"
+            />
+            {phone && others.length > 1 ? (
+              <Popover
+                label="More ways to answer"
+                side="below-end"
+                trigger={(open, toggle) => (
+                  <Button
+                    variant="quiet"
+                    label="More"
+                    aria-label="More ways to answer"
+                    aria-expanded={open}
+                    onClick={toggle}
+                  />
+                )}
+              >
+                {(close) => (
+                  <MenuRows>
+                    {others.map((way) => (
+                      <MenuRow
+                        key={way.label}
+                        disabled={waits}
+                        onPress={() => {
+                          close()
+                          way.run()
+                        }}
+                        label={way.label}
+                      />
+                    ))}
+                  </MenuRows>
+                )}
+              </Popover>
+            ) : (
+              others.map((way) => (
+                <Button
+                  key={way.label}
+                  variant="quiet"
+                  busy={way.busy}
+                  disabled={waits}
+                  onClick={way.run}
+                  label={way.label}
+                />
+              ))
+            )}
           </>
         )
       }
     >
-      <Sent lines={sent.lines} />
-      {sent.cut || showing ? (
+      <WebView ref={body as never}>
+        <Sent lines={sent.lines} />
+      </WebView>
+      {sent.cut || showing || hides || whole !== null ? (
         <WebView style={classes('wica-sent-more')}>
-          <Button
-            variant="quiet"
-            onClick={() => setShowing(!showing)}
-            label={showing ? 'Show less' : 'Show all of it'}
-          />
+          {sent.cut || showing ? (
+            <Button
+              variant="quiet"
+              onClick={() => setShowing(!showing)}
+              label={showing ? 'Show less' : 'Show all of it'}
+            />
+          ) : null}
+          {hides || whole !== null ? (
+            <Button
+              variant="quiet"
+              busy={fetching}
+              onClick={() => (whole === null ? void reveals() : setWhole(null))}
+              label={whole === null ? 'Show what Wica hides' : 'Hide it again'}
+            />
+          ) : null}
         </WebView>
       ) : null}
       {refusing ? (
-        <TextArea
-          label="Why, for the Wicamarade"
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-        />
+        <WebView ref={why as never}>
+          <TextArea
+            label={`Why, for the ${props.asker ?? 'Wicamarade'}`}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </WebView>
       ) : null}
     </Sheet>
   )
 }
 
-/** How much of what a call would send a permission shows before the person asks for all of it. */
+/** How much of each thing a call would send shows before the person asks for all of it. */
 const SENT_SHOWN = 160
 
-type SentLine = { readonly name: string | null; readonly value: string }
+type SentLine = { readonly name: string | null; readonly value: string; readonly level: number }
 
 /**
- * What a permission shows of what the call would send: all of it when `all`, else its first
- * `SENT_SHOWN` characters, with `cut` when something was left out. A call that sends one thing
- * shows it without its field's name, which is the tool's own word, not the person's.
+ * What a permission shows of what the call would send: every field of it, whole when `all`, else
+ * each with its first `SENT_SHOWN` characters, with `cut` when something was left out. A long
+ * field therefore never hides another, such as who would own what the call makes. A call that sends
+ * one thing shows it without its field's name, which is the tool's own word, not the person's.
  */
 export function sentShown(
-  lines: readonly { readonly name: string; readonly value: string }[],
+  lines: readonly {
+    readonly name: string | null
+    readonly value: string
+    readonly level?: number
+  }[],
   all: boolean,
 ): { readonly lines: readonly SentLine[]; readonly cut: boolean } {
-  const named: SentLine[] =
-    lines.length === 1 ? [{ name: null, value: lines[0]?.value ?? '' }] : [...lines]
+  const named: SentLine[] = lines.map((line) => ({
+    ...line,
+    level: line.level ?? 0,
+    name: lines.length === 1 ? null : line.name,
+  }))
   if (all) return { lines: named, cut: false }
-  const shown: SentLine[] = []
-  let left = SENT_SHOWN
-  for (const line of named) {
-    if (left <= 0) return { lines: shown, cut: true }
-    if (line.value.length <= left) {
-      shown.push(line)
-      left -= line.value.length
-    } else {
-      shown.push({ ...line, value: `${line.value.slice(0, left).trimEnd()}…` })
-      return { lines: shown, cut: true }
-    }
+  const long = (line: SentLine) => line.value.length > SENT_SHOWN
+  return {
+    lines: named.map((line) =>
+      long(line) ? { ...line, value: `${line.value.slice(0, SENT_SHOWN).trimEnd()}…` } : line,
+    ),
+    cut: named.some(long),
   }
-  return { lines: shown, cut: false }
 }
 
-/** What a call would send, one line per field, set apart from the buttons under it. */
+/** What a call would send, one line per thing, set apart from the buttons under it. */
 function Sent(props: { readonly lines: readonly SentLine[] }) {
   const { lines } = props
   return (
@@ -142,14 +306,7 @@ function Sent(props: { readonly lines: readonly SentLine[] }) {
       {lines.length === 0 ? (
         <WebText style={classes('wica-sent-value')}>Nothing: it sends no details.</WebText>
       ) : (
-        lines.map((line) => (
-          <WebView key={line.name ?? ''} role="listitem" style={classes('wica-sent-line')}>
-            {line.name === null ? null : (
-              <WebText style={classes('wica-sent-name')}>{line.name}</WebText>
-            )}
-            <WebText style={classes('wica-sent-value')}>{line.value}</WebText>
-          </WebView>
-        ))
+        lines.map((line, i) => <SaidLine key={i} line={line} />)
       )}
     </WebView>
   )
@@ -162,8 +319,8 @@ export function AskUser(props: {
   readonly onAnswer: (answer: AskUserAnswer) => Promise<unknown>
 }) {
   const { input } = props
-  const [busy, run] = useBusy()
-  const answer = (value: AskUserAnswer) => void run(() => props.onAnswer(value))
+  const busy = useBusy()
+  const answer = (value: AskUserAnswer, key = '') => void busy.run(key, () => props.onAnswer(value))
   const [text, setText] = useState('')
   const [picked, setPicked] = useState<string[]>([])
   const [values, setValues] = useState<Record<string, string | number | boolean>>({})
@@ -178,13 +335,15 @@ export function AskUser(props: {
             <>
               <Button
                 variant="primary"
-                disabled={busy}
-                onClick={() => answer({ kind: 'confirm', yes: true })}
+                busy={busy.on('true')}
+                disabled={busy.any}
+                onClick={() => answer({ kind: 'confirm', yes: true }, 'true')}
                 label="Yes"
               />
               <Button
-                disabled={busy}
-                onClick={() => answer({ kind: 'confirm', yes: false })}
+                busy={busy.on('false')}
+                disabled={busy.any}
+                onClick={() => answer({ kind: 'confirm', yes: false }, 'false')}
                 label="No"
               />
             </>
@@ -200,8 +359,9 @@ export function AskUser(props: {
                 key={o.label}
                 label={o.label}
                 description={o.description}
-                disabled={busy}
-                onPress={() => answer({ kind: 'choice', label: o.label })}
+                busy={busy.on(o.label)}
+                disabled={busy.any}
+                onPress={() => answer({ kind: 'choice', label: o.label }, o.label)}
               />
             ))}
           </Stack>
@@ -213,7 +373,7 @@ export function AskUser(props: {
           from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'multiple', labels: picked }))}
-          actions={<Button type="submit" variant="primary" disabled={busy} label="Answer" />}
+          actions={<Button type="submit" variant="primary" busy={busy.any} label="Answer" />}
         >
           {input.options.map((o) => (
             <Checkbox
@@ -240,7 +400,8 @@ export function AskUser(props: {
             <Button
               type="submit"
               variant="primary"
-              disabled={busy || !text.trim()}
+              busy={busy.any}
+              disabled={!text.trim()}
               label="Answer"
             />
           }
@@ -259,7 +420,7 @@ export function AskUser(props: {
           from={props.from}
           question={input.question}
           onSubmit={submitted(() => answer({ kind: 'form', values }))}
-          actions={<Button type="submit" variant="primary" disabled={busy} label="Answer" />}
+          actions={<Button type="submit" variant="primary" busy={busy.any} label="Answer" />}
         >
           <Stack gap={space[4]}>
             {input.fields.map((f) =>
@@ -300,6 +461,214 @@ export function AskUser(props: {
   }
 }
 
+/** What the person does about a call that waits for more than their agreement. */
+export type WaitAnswer =
+  | { readonly secrets: Readonly<Record<string, string>> }
+  | {
+      readonly decision:
+        | CallDecision
+        | { answer: 'allow'; secrets: Readonly<Record<string, string>> }
+    }
+
+/** What a sheet says under its question, apart from the buttons below. */
+const Said = (props: { readonly children: ReactNode }) => (
+  <View style={{ gap: space[4], paddingBottom: space[4] }}>{props.children}</View>
+)
+
+const given = (
+  fields: readonly SecretFieldAsked[],
+  values: Readonly<Record<string, string>>,
+): boolean => fields.every((f) => f.optional === true || values[f.name]?.trim())
+
+/** The fields only Wica reads, drawn by Wica and never by who asks. */
+function SecretFields(props: {
+  readonly fields: readonly SecretFieldAsked[]
+  readonly asker: Asker
+  readonly values: Readonly<Record<string, string>>
+  readonly onChange: (name: string, value: string) => void
+}) {
+  return props.fields.map((field) =>
+    field.options === undefined ? (
+      <SecretField
+        key={field.name}
+        label={field.label}
+        hint={`Only Wica reads it, never the ${props.asker}.`}
+        value={props.values[field.name] ?? ''}
+        onChange={(e) => props.onChange(field.name, e.target.value)}
+      />
+    ) : (
+      <Choice
+        key={field.name}
+        label={field.label}
+        options={field.options}
+        value={props.values[field.name] ?? null}
+        onChange={(value) => props.onChange(field.name, value)}
+      />
+    ),
+  )
+}
+
+/**
+ * A call of Wica's own that cannot go on alone: the person signs in at a service from its button,
+ * gives a key in a field of Wica's, which who asks never sees, or accepts a change of what
+ * is allowed, which a Wicamarade only proposes.
+ */
+export function WaitSheet(props: {
+  readonly tool: string
+  readonly input: unknown
+  readonly names?: Readonly<Record<string, string>>
+  /** Asks Wica for what the call would send whole, which the person alone reads on asking. */
+  readonly whole?: WholeCall
+  readonly wait: Wait
+  /** Who asks, as the tape of the sheet says it. */
+  readonly from: string
+  readonly asker?: Asker
+  readonly onSignIn: (connectorId: string, accountId: string) => Promise<unknown>
+  readonly onModelSignIn: (wait: Extract<Wait, { for: 'model-sign-in' }>) => void
+  readonly onAnswer: (answer: WaitAnswer) => Promise<unknown>
+}) {
+  const { wait, from, asker = 'Wicamarade', names = {} } = props
+  const busy = useBusy()
+  const [values, setValues] = useState<Readonly<Record<string, string>>>({})
+  const change = (name: string, value: string) => setValues((v) => ({ ...v, [name]: value }))
+  const decide = (decision: CallDecision) => props.onAnswer({ decision })
+  const refuse = (
+    <Button
+      busy={busy.on('deny')}
+      disabled={busy.any}
+      onClick={() => void busy.run('deny', () => decide({ answer: 'deny', reason: 'Refused.' }))}
+      label="Refuse"
+    />
+  )
+  switch (wait.for) {
+    case 'agreement':
+      return (
+        <Approval
+          from={from}
+          tool={props.tool}
+          input={props.input}
+          names={names}
+          asker={asker}
+          {...(props.whole ? { whole: props.whole } : {})}
+          joint={wait.joint}
+          onDecide={decide}
+        />
+      )
+    case 'sign-in':
+      return (
+        <Sheet
+          from={from}
+          question={`Sign in to ${wait.name} to go on`}
+          actions={
+            <>
+              <Button
+                variant="primary"
+                busy={busy.on('sign-in')}
+                disabled={busy.any}
+                onClick={() =>
+                  void busy.run('sign-in', () => props.onSignIn(wait.connector, wait.account))
+                }
+                label="Sign in"
+              />
+              {refuse}
+            </>
+          }
+        >
+          <Said>
+            <P>The page of {wait.name} opens, then brings you back here.</P>
+          </Said>
+        </Sheet>
+      )
+    case 'model-sign-in':
+      return (
+        <Sheet
+          from={from}
+          question={`Sign in to go on: ${wait.name}`}
+          actions={
+            <>
+              <Button
+                variant="primary"
+                disabled={busy.any}
+                onClick={() => props.onModelSignIn(wait)}
+                label="Sign in"
+              />
+              {refuse}
+            </>
+          }
+        />
+      )
+    case 'proposal': {
+      const fields = wait.fields ?? []
+      return (
+        <Sheet
+          from={from}
+          question={wait.says}
+          onSubmit={submitted(
+            () =>
+              void busy.run('accept', () =>
+                props.onAnswer({
+                  decision:
+                    fields.length === 0
+                      ? { answer: 'allow' }
+                      : { answer: 'allow', secrets: values },
+                }),
+              ),
+          )}
+          actions={
+            <>
+              <Button
+                type="submit"
+                variant="primary"
+                busy={busy.on('accept')}
+                disabled={busy.any || !given(fields, values)}
+                label="Accept"
+              />
+              {refuse}
+            </>
+          }
+        >
+          <Said>
+            <P>
+              {wait.until === undefined
+                ? 'It lasts until you change it.'
+                : `It ends by itself on ${momentText(wait.until)}.`}
+            </P>
+            {wait.why === undefined ? null : <P>{`Why: ${wait.why}`}</P>}
+            <SecretFields fields={fields} asker={asker} values={values} onChange={change} />
+          </Said>
+        </Sheet>
+      )
+    }
+    case 'secret':
+      return (
+        <Sheet
+          from={from}
+          question={toolAsk(props.tool)}
+          onSubmit={submitted(
+            () => void busy.run('give', () => props.onAnswer({ secrets: values })),
+          )}
+          actions={
+            <>
+              <Button
+                type="submit"
+                variant="primary"
+                busy={busy.on('give')}
+                disabled={busy.any || !given(wait.fields, values)}
+                label="Give it"
+              />
+              {refuse}
+            </>
+          }
+        >
+          <Said>
+            <Sent lines={sentShown(plainSent(props.input, names).lines, true).lines} />
+            <SecretFields fields={wait.fields} asker={asker} values={values} onChange={change} />
+          </Said>
+        </Sheet>
+      )
+  }
+}
+
 /** The answers to a server's question, one per request, as Wica takes them. */
 export type ServerAnswers = ToolAnswerBody['answer']
 
@@ -328,7 +697,7 @@ export function ServerQuestionSheet(props: {
   readonly onAnswer: (answers: ServerAnswers) => Promise<unknown>
 }) {
   const { question } = props
-  const [busy, run] = useBusy()
+  const busy = useBusy()
   const [values, setValues] = useState<Record<string, Record<string, string | number | boolean>>>(
     {},
   )
@@ -338,7 +707,7 @@ export function ServerQuestionSheet(props: {
   const set = (key: string, name: string, value: string | number | boolean) =>
     setValues((v) => ({ ...v, [key]: { ...v[key], [name]: value } }))
   const send = () =>
-    void run(() =>
+    void busy.run('send', () =>
       props.onAnswer(
         Object.fromEntries(
           requests.map(([key, r]) => [
@@ -357,17 +726,25 @@ export function ServerQuestionSheet(props: {
       onSubmit={submitted(send)}
       actions={
         <>
-          <Button type="submit" variant="primary" disabled={busy} label="Send" />
           <Button
-            disabled={busy}
-            onClick={() => void run(() => props.onAnswer(all('decline')))}
+            type="submit"
+            variant="primary"
+            busy={busy.on('send')}
+            disabled={busy.any}
+            label="Send"
+          />
+          <Button
+            busy={busy.on('decline')}
+            disabled={busy.any}
+            onClick={() => void busy.run('decline', () => props.onAnswer(all('decline')))}
             label="Refuse"
           />
           {/* Not now leaves the question unanswered, where Refuse says no. */}
           <Button
             variant="quiet"
-            disabled={busy}
-            onClick={() => void run(() => props.onAnswer(all('cancel')))}
+            busy={busy.on('cancel')}
+            disabled={busy.any}
+            onClick={() => void busy.run('cancel', () => props.onAnswer(all('cancel')))}
             label="Not now"
           />
         </>

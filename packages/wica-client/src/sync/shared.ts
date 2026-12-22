@@ -16,6 +16,8 @@ export type SharedStream = {
   entries(): ReadonlyMap<string, Json>
   /** Asks again for a stream Wica refused. */
   retry(): void
+  /** Connects now a stream that waits to connect again. */
+  wake(): void
 }
 
 const empty = new Map<string, never>()
@@ -52,5 +54,6 @@ export function sharedStream(follow: Omit<FollowOptions, 'onEvent'>): SharedStre
     live: () => follower?.replica.live ?? empty,
     entries: () => follower?.replica.entries ?? empty,
     retry: () => follower?.retry(),
+    wake: () => follower?.wake(),
   }
 }

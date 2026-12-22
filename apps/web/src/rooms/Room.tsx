@@ -7,8 +7,7 @@
 // edge, one view open at a time, closed whenever the person enters the room; the dock opens on the
 // view they used last.
 
-import { widestWord } from '@workers-intelligence-commons/components'
-import { Crab } from '@workers-intelligence-commons/wica-crab'
+import { cutWidth, widestWord } from '@workers-intelligence-commons/components'
 import type { IconName } from '@workers-intelligence-commons/icons'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
@@ -18,16 +17,19 @@ import { IconButton, IconLink } from '../ui/IconButton.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { type ExplanationKey, explains } from '../explain/explanations.ts'
-import { inkOf } from './Avatar.tsx'
+import { inkOf, LiveCrab } from './Avatar.tsx'
+import { SoughtWords } from '../conversation/sought.ts'
 import { FindBar, useFindShortcut } from './Find.tsx'
 import { giftPlace, type Receiver } from './Tools.tsx'
-import { useRoomStates, waitingElsewhere } from './watch.tsx'
+import { useWaitingCount } from './watch.tsx'
 
 /** A view of the dock: its tab's icon and words, and what it shows once open. */
 export type DockView = {
   readonly id: string
   readonly icon: IconName
   readonly label: string
+  /** The one word under its icon, which says what it is without a hover. */
+  readonly word: string
   readonly render: () => ReactNode
 }
 
@@ -75,8 +77,10 @@ export function Room(props: {
   // Every room opens with its dock closed.
   const [open, setOpen] = useState<string | null>(null)
   const [finding, setFinding] = useState(false)
+  /** The words looked for, which open what folds them in the conversation. */
+  const [sought, setSought] = useState('')
   const room = useRef<unknown>(null)
-  const elsewhere = waitingElsewhere(useRoomStates(), props.roomId ?? null)
+  const elsewhere = useWaitingCount(props.roomId ?? null)
   const searchable = props.find !== false
   const roomElement = () => room.current as HTMLElement | null
   const scope = useCallback(() => {
@@ -90,6 +94,7 @@ export function Room(props: {
   }
   const stopFinding = () => {
     setFinding(false)
+    setSought('')
     roomElement()?.querySelector<HTMLElement>('[data-find]')?.focus()
   }
   useFindShortcut(startFinding, searchable)
@@ -126,7 +131,7 @@ export function Room(props: {
             ...(props.receiver ? giftPlace(props.receiver).dataSet : {}),
           }}
         >
-          <WebView style={classes('wica-back')}>
+          <WebView style={classes('wica-back')} {...explains('back')}>
             {props.back ? (
               <IconLink
                 icon="arrow-left"
@@ -165,19 +170,22 @@ export function Room(props: {
             {props.crab === null ? (
               <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
             ) : (
-              <Crab seed={props.crab} size={phone ? 48 : 88} />
+              <LiveCrab id={props.crab} size={phone ? 48 : 88} />
             )}
           </WebView>
           <WebView
             style={classes('wica-wall-text')}
-            // The width of the name's widest word, which the stylesheet sizes the lettering by: a
-            // name shrinks under 56px only when that word would not fit (design system README).
-            ref={(box: unknown) =>
-              (box as HTMLElement | null)?.style.setProperty(
+            // The widths of the name's widest word and of the whole name, which the stylesheet sizes
+            // the lettering by: a name shrinks under 56px only when that word would not fit, or, on
+            // a narrow screen, down to 36px to keep to one line (design system README).
+            ref={(box: unknown) => {
+              const style = (box as HTMLElement | null)?.style
+              style?.setProperty(
                 '--wic-word',
                 String((widestWord(props.title) as Record<string, string>)['--wic-word']),
               )
-            }
+              style?.setProperty('--wic-line', cutWidth(props.title).toFixed(3))
+            }}
           >
             <WebText role="heading" aria-level={1} style={classes('wica-wall-name')}>
               {props.title}
@@ -207,6 +215,7 @@ export function Room(props: {
               {props.views.length === 0 || !phone ? null : (
                 <IconButton
                   backRoom
+                  explain="back-room-button"
                   icon="sidebar-simple"
                   label={view ? 'Close the back room' : 'Open the back room'}
                   tip="down"
@@ -216,11 +225,11 @@ export function Room(props: {
               )}
             </WebView>
           </WebView>
-          {finding ? <FindBar scope={scope} onClose={stopFinding} /> : null}
+          {finding ? <FindBar scope={scope} onSeek={setSought} onClose={stopFinding} /> : null}
         </WebView>
         {props.under}
         <WebView {...explains(props.explain ?? 'conversation')} style={classes('wica-room-body')}>
-          {props.children}
+          <SoughtWords value={sought}>{props.children}</SoughtWords>
         </WebView>
       </WebView>
       {props.views.length === 0 ? null : <Dock views={props.views} open={view} onChoose={choose} />}
@@ -305,6 +314,7 @@ function Dock(props: {
             role="tab"
             icon={v.icon}
             label={v.label}
+            word={v.word}
             tip="left"
             selected={v.id === open?.id}
             // Clicking the open tab closes it.

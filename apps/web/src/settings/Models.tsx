@@ -69,12 +69,20 @@ function description(scope: Scope, singlePerson: boolean): string {
   }
 }
 
+/** The Test provider's id (ADR 0022), whose replies are written in advance. */
+export const TEST_PROVIDER = 'test'
+
+/** What a provider that is always there gives: Test's replies, or a model of this Wica. */
+export const alwaysText = (provider: Pick<ProviderAccessView, 'id'>) =>
+  provider.id === TEST_PROVIDER
+    ? 'Replies written in advance, to try Wica for free.'
+    : 'Ready on this Wica: nothing to connect.'
+
 /** The state a provider's row says. */
 function stateText(provider: ProviderAccessView): string | null {
   const { connection } = provider
   if (connection === null) return null
-  if (connection.kind === 'always')
-    return 'Always on. It answers with replies written in advance, so you can try Wica for free.'
+  if (connection.kind === 'always') return `Always on. ${alwaysText(provider)}`
   if (connection.kind === 'key')
     return `Connected with an API key on ${dateText(connection.since)}.`
   return provider.signIn?.subscription
@@ -310,7 +318,7 @@ export function KeyWindow(props: {
     <Dialog open onClose={props.onClose} title={`Add an API key for ${provider.name}`}>
       <View style={styles.window}>
         {page === undefined ? null : (
-          <OutLink href={page} newTab>
+          <OutLink href={page} newTab alone>
             {`Create a key on ${provider.name}’s site`}
           </OutLink>
         )}
@@ -349,7 +357,7 @@ export function KeyWindow(props: {
         <Row>
           <Button
             variant="primary"
-            disabled={changes.busy}
+            busy={changes.busy}
             onClick={() => void connect()}
             label="Connect"
           />
@@ -464,7 +472,7 @@ export function SignInWindow(props: {
                 <View key={i} style={styles.info}>
                   <P>{event.message}</P>
                   {event.links?.map((link) => (
-                    <OutLink key={link.url} href={link.url} newTab>
+                    <OutLink key={link.url} href={link.url} newTab alone>
                       {link.label ?? link.url}
                     </OutLink>
                   ))}
@@ -658,12 +666,7 @@ function ServerWindow(props: {
         />
         <Failure>{changes.failure}</Failure>
         <Row>
-          <Button
-            variant="primary"
-            disabled={changes.busy}
-            onClick={() => void add()}
-            label="Add"
-          />
+          <Button variant="primary" busy={changes.busy} onClick={() => void add()} label="Add" />
         </Row>
       </View>
     </Dialog>

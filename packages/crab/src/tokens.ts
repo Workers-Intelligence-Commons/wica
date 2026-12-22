@@ -10,6 +10,7 @@ export const TOKENS = [
   'on-red',
   'ochre',
   'on-ochre',
+  'line-strong',
 ] as const
 
 export type Token = (typeof TOKENS)[number]

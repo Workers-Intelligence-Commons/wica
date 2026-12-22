@@ -1,0 +1,395 @@
+// The person's account as services (ADR 0008, 0027, 0056): who they are, their theme, the end of
+// their setup, their answers to the association's texts, everything the account holds as one file,
+// and deleting it.
+
+import {
+  type AccountView,
+  apiPaths,
+  type ConsentAnswerView,
+  type ContributionView,
+  type ConversationEntry,
+  GUEST_HEADER,
+  type RoleName,
+} from '@workers-intelligence-commons/wica-client/api'
+import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
+import type { ChannelTarget, Conversation } from '../agents/port.ts'
+import { isInterface, type Principal, THEMES } from '../auth/port.ts'
+import { guestIdOf, isGuest, rightsOf } from '../authz/port.ts'
+import {
+  NOTHING,
+  object,
+  oneOf,
+  Refusal,
+  type Service,
+  type ServiceCall,
+} from '../services/port.ts'
+import { FRESH_SIGN_IN_MINUTES } from './erasure.ts'
+import type { AccountOptions } from './port.ts'
+
+/** What the export gives back: the file, and the name it is kept under. */
+export type ExportedFile = { readonly name: string; readonly file: object }
+
+const unavailable = () => new Refusal('StorageUnavailable')
+
+const conversationOf = (
+  agent: Conversation,
+  items: readonly unknown[],
+  earlier: readonly (readonly unknown[])[],
+) => ({
+  id: agent.id,
+  agent: agent.agent,
+  parentId: agent.parentId,
+  title: agent.title,
+  instructions: agent.instructions,
+  grants: agent.grants,
+  rules: agent.rules,
+  model: agent.model,
+  organizationId: agent.organizationId,
+  toolMode: agent.toolMode,
+  stopped: agent.stopped,
+  createdAt: agent.createdAt.toISOString(),
+  deletedAt: agent.deletedAt?.toISOString() ?? null,
+  items,
+  /** The journals the person's rewrites replaced (ADR 0033), oldest first. */
+  earlierJournals: earlier,
+})
+
+/**
+ * Notification settings without what proves or opens an address: an email's confirmation shows
+ * only whether it is confirmed, and a browser's push subscription loses its keys.
+ */
+const exportedTarget = (target: ChannelTarget) => {
+  if (target.channel === 'web-push') {
+    const { keys: _keys, ...rest } = target
+    return rest
+  }
+  if (target.channel !== 'email' || target.confirmation === undefined) return target
+  const { confirmation, ...rest } = target
+  return { ...rest, confirmed: confirmation.state === 'confirmed' }
+}
+
+export function accountServices(options: AccountOptions): readonly Service[] {
+  const { authenticator, authorization, people, orgs, agents, now } = options
+  const { may, denyOwn } = rightsOf(authorization, orgs)
+  const seesAll = async ({ principal }: ServiceCall) =>
+    (await denyOwn(principal, 'settings.manage')) ?? denyOwn(principal, 'conversation.see')
+
+  /** The account as the person sees it. */
+  const account = async ({ principal, person }: ServiceCall): Promise<AccountView | null> => {
+    const [found, viewer, administrator] = await Promise.all([
+      people.get(person),
+      orgs.viewer(person),
+      may(principal, 'instance.administer', { kind: 'instance' }),
+    ])
+    if (!found.ok || !viewer.ok || administrator === null) return null
+    const organizations: { id: string; name: string; role: RoleName }[] = []
+    for (const [id, role] of viewer.value.organizations) {
+      const organization = await orgs.organization(id)
+      if (!organization.ok) return null
+      organizations.push({ id, name: organization.value?.name ?? id, role })
+    }
+    return {
+      id: person,
+      name: found.value?.name ?? '',
+      administrator,
+      signedInAt:
+        principal.kind === 'person' ? (principal.signedInAt?.toISOString() ?? null) : null,
+      setupEndedAt: found.value?.setupEndedAt?.toISOString() ?? null,
+      theme: found.value?.theme ?? null,
+      organizations: organizations.toSorted((a, b) => a.name.localeCompare(b.name)),
+    }
+  }
+
+  const answers = async (personId: string) =>
+    options.consents ? options.consents.answers(personId) : ({ ok: true, value: [] } as const)
+  /** The person's contributions; none on a self-hosted instance. */
+  const contributions = async (personId: string) => {
+    if (!options.consents) return { ok: true, value: [] } as const
+    const found = await options.consents.contributions(personId)
+    if (!found.ok && found.failure._tag === 'NotOfficialInstance')
+      return { ok: true, value: [] } as const
+    return found
+  }
+
+  /** Only a sign-in of the last minutes deletes the account, so an open session found cannot. */
+  const signedInNow = (principal: Principal): Refusal | null => {
+    const at = principal.kind === 'person' ? principal.signedInAt?.getTime() : undefined
+    return at === undefined || now().getTime() - at > FRESH_SIGN_IN_MINUTES * 60_000
+      ? new Refusal(
+          'SignInAgain',
+          `Sign in again, then delete your account within ${FRESH_SIGN_IN_MINUTES} minutes.`,
+        )
+      : null
+  }
+
+  return [
+    {
+      name: 'read_account',
+      kind: 'read',
+      right: 'settings.manage',
+      description:
+        'Read who the person is in Wica: their name, their theme, their organizations with their role in each, and whether they administer this Wica.',
+      input: NOTHING,
+      async run(call) {
+        return (await account(call)) ?? unavailable()
+      },
+    },
+    {
+      name: 'set_theme',
+      kind: 'change',
+      right: 'settings.manage',
+      description:
+        'Choose how Wica looks for the person on every device: light, dark, or as their system is.',
+      input: object({ theme: oneOf(THEMES, 'The theme.') }, ['theme']),
+      async run({ person }, { theme }) {
+        if (theme !== 'light' && theme !== 'dark' && theme !== 'system')
+          return new Refusal('InvalidRequest')
+        const set = await people.setTheme(person, theme)
+        if (!set.ok) return unavailable()
+        return set.value ? null : new Refusal('UnknownPerson')
+      },
+    },
+    {
+      // Setup shows once: finishing or skipping it ends it for good, on every device.
+      name: 'finish_setup',
+      kind: 'change',
+      right: 'settings.manage',
+      description: 'End the setup of the first visit of the person, which then never shows again.',
+      input: NOTHING,
+      async run(call) {
+        const ended = await people.endSetup(call.person, now())
+        if (!ended.ok) return unavailable()
+        if (!ended.value) return new Refusal('UnknownPerson')
+        return (await account(call)) ?? unavailable()
+      },
+    },
+    {
+      // A step of signing in: the page sends the guest key it held with the person's own
+      // credential, and the key is gone after.
+      name: 'take_guest_conversations',
+      kind: 'answer',
+      right: 'conversation.start',
+      description: 'Keep the conversations the person had as a guest before they signed in.',
+      input: object({}, []),
+      secrets: [{ name: 'key', label: 'Guest key' }],
+      async run({ person, secrets }) {
+        if (isGuest(person)) return new Refusal('Forbidden')
+        const key = secrets?.key
+        if (!key) return new Refusal('InvalidRequest', 'Send the guest key.')
+        // The key alone, as the authentication reads it, names the guest.
+        const guest = await authenticator.authenticate(
+          new Request('http://wica.invalid/', { headers: { [GUEST_HEADER]: key } }),
+        )
+        if (!guest.ok) return unavailable()
+        if (guest.value === null || !isGuest(guest.value.personId))
+          return new Refusal('Forbidden', 'This guest key is not valid.')
+        // The guest is a person without an account (ADR 0040): what they made becomes the person's.
+        const guestPerson = guest.value.personId
+        const taken = options.guestsApart
+          ? await options.guestsApart.take(person, guestPerson)
+          : await agents.takeGuestConversations(person, guestPerson)
+        if (!taken.ok) return unavailable()
+        // A key whose conversations did not move stays, so nothing of the guest is lost with it.
+        if (taken.value === 0) return { conversations: 0 }
+        const removed = await options.guests.delete(guestIdOf(guestPerson))
+        if (!removed.ok) return unavailable()
+        const forgotten = await people.erase(guestPerson)
+        return forgotten.ok ? { conversations: taken.value } : unavailable()
+      },
+    },
+    {
+      name: 'delete_my_account',
+      kind: 'always',
+      right: 'settings.manage',
+      agrees: signedInNow,
+      description:
+        'Delete the account of the person and everything it holds, for good: their conversations, agents, skills, machines, services and settings.',
+      input: NOTHING,
+      async run({ principal, person }) {
+        if (isGuest(person)) return new Refusal('Forbidden')
+        if (!options.erasure) return new Refusal('NotOffered')
+        // An agent's call runs at the moment its person agrees, which needed the recent sign-in.
+        const stale = isInterface(principal) ? signedInNow(principal) : null
+        if (stale) return stale
+        const erased = await options.erasure.eraseAccount(person)
+        if (erased.ok) return null
+        const tag = erased.failure._tag
+        return tag === 'LastOwner'
+          ? new Refusal(
+              'LastOwner',
+              'You are the only owner of an organization: give it another owner first.',
+            )
+          : tag === 'LastAdministrator'
+            ? new Refusal(
+                'LastAdministrator',
+                'You are the only administrator of this Wica: name another administrator first.',
+              )
+            : unavailable()
+      },
+    },
+    {
+      name: 'list_accepted_texts',
+      kind: 'read',
+      right: 'settings.manage',
+      description:
+        "List the association's texts the person accepted, with the version and the date.",
+      input: NOTHING,
+      async run({ person }) {
+        const found = await answers(person)
+        if (!found.ok) return unavailable()
+        return {
+          answers: found.value.map((a): ConsentAnswerView => ({
+            consentId: a.consentId,
+            version: a.version,
+            acceptedAt: a.acceptedAt.toISOString(),
+          })),
+        }
+      },
+    },
+    {
+      name: 'list_contributions',
+      kind: 'read',
+      right: seesAll,
+      description: 'List the conversations the person gave to the commons.',
+      input: NOTHING,
+      async run({ person }) {
+        const found = await contributions(person)
+        if (!found.ok) return unavailable()
+        return {
+          contributions: found.value.map((mark): ContributionView => ({
+            conversationId: mark.conversationId,
+            version: mark.version,
+            contributedAt: mark.contributedAt.toISOString(),
+          })),
+        }
+      },
+    },
+    {
+      // Everything the account holds, as one file, the trash included: never a secret's value, a
+      // password, a token, a key or a hash of one. An agent gets its address to give the person,
+      // since a conversation cannot hold them all.
+      name: 'export_my_data',
+      kind: 'read',
+      right: seesAll,
+      description:
+        'Give the person the address that downloads everything their account holds, as one file.',
+      input: NOTHING,
+      async run(call) {
+        const { person } = call
+        if (call.from) return { download: apiPaths.myExport() }
+        const view = await account(call)
+        if (view === null) return unavailable()
+        const viewer = await orgs.viewer(person)
+        if (!viewer.ok) return unavailable()
+        const [
+          everything,
+          notifications,
+          rules,
+          skills,
+          keys,
+          connectors,
+          secrets,
+          given,
+          accepted,
+        ] = await Promise.all([
+          agents.everything(person),
+          agents.notificationSettings(person),
+          agents.permissionRules(person),
+          options.skills.ownedBy(person),
+          options.apiKeys.list(person),
+          options.connectors.visibleTo({
+            personId: person,
+            organizationIds: [...viewer.value.organizations.keys()],
+          }),
+          options.secrets
+            ? options.secrets.list({ kind: 'person', personId: person })
+            : ({ ok: true, value: [] } as const),
+          contributions(person),
+          answers(person),
+        ])
+        if (
+          !everything.ok ||
+          !notifications.ok ||
+          !rules.ok ||
+          !skills.ok ||
+          !keys.ok ||
+          !connectors.ok ||
+          !secrets.ok ||
+          !given.ok ||
+          !accepted.ok
+        )
+          return unavailable()
+        const conversations = []
+        for (const agent of everything.value) {
+          const journals = []
+          for (let n = 0; n <= agent.rewrites; n++) {
+            const read = await options.log.snapshot(
+              options.conversationStream(journalId(agent.id, n)),
+            )
+            if (!read.ok) return unavailable()
+            journals.push(
+              read.value.entries
+                .map((entry) => entry.value as ConversationEntry)
+                .toSorted((a, b) => a.seq - b.seq)
+                .map((entry) => entry.item),
+            )
+          }
+          conversations.push(conversationOf(agent, journals.at(-1) ?? [], journals.slice(0, -1)))
+        }
+
+        const { confirmationsSent: _sent, ...kept } = notifications.value
+        const notificationSettings = { ...kept, targets: kept.targets.map(exportedTarget) }
+        const at = now()
+        const file = {
+          exportedAt: at.toISOString(),
+          account: view,
+          consents: accepted.value.map((a) => ({ ...a, acceptedAt: a.acceptedAt.toISOString() })),
+          contributions: given.value.map((mark) => ({
+            conversationId: mark.conversationId,
+            version: mark.version,
+            contributedAt: mark.contributedAt.toISOString(),
+          })),
+          conversations,
+          notificationSettings,
+          permissionRules: rules.value,
+          skills: skills.value.map((skill) => ({
+            id: skill.id,
+            name: skill.name,
+            description: skill.description,
+            body: skill.body,
+            visibility: skill.placement.visibility,
+            createdAt: skill.createdAt.toISOString(),
+            updatedAt: skill.updatedAt.toISOString(),
+          })),
+          apiKeys: keys.value.map((key) => ({ ...key, createdAt: key.createdAt.toISOString() })),
+          connectors: connectors.value
+            .filter(
+              ({ placement: { owner } }) => owner.kind === 'person' && owner.personId === person,
+            )
+            .map((it) => ({
+              id: it.id,
+              name: it.name,
+              url: it.url,
+              catalogId: it.catalogId,
+              visibility: it.placement.visibility,
+              accounts: it.accounts.map((one) => ({
+                id: one.id,
+                label: one.label,
+                auth: one.auth,
+                status: one.status,
+                createdAt: one.createdAt.toISOString(),
+              })),
+              createdAt: it.createdAt.toISOString(),
+            })),
+          secrets: secrets.value.map((secret) => ({
+            name: secret.name,
+            kind: secret.kind,
+            createdAt: secret.createdAt.toISOString(),
+            updatedAt: secret.updatedAt.toISOString(),
+          })),
+        }
+        return { name: `wica-${at.toISOString().slice(0, 10)}.json`, file } satisfies ExportedFile
+      },
+    },
+  ]
+}

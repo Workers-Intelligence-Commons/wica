@@ -143,26 +143,39 @@ export type PersonAgentsOptions = {
   readonly background: (work: Promise<unknown>) => void
   /** Sets the object's alarm, or deletes it for `null`. */
   readonly setAlarm: (at: Date | null) => Promise<void>
-  /** The machines' objects; absent, the person's agents have no Machines MCP. */
-  readonly machines?: MachineObjects
+  /** The machines; absent, the person's agents have no Machines MCP. */
+  readonly machines?: CloudflareMachines
   /**
    * Reaches another person's or guest's object, through which a guest who signs in brings their
    * conversations; absent, they stay with the guest.
    */
-  readonly forward?: (personId: string, request: Request) => Promise<Response>
+  readonly forward?: Forward
   /** Wica's public address, such as `https://wica.app`; absent, the origin each request names. */
   readonly publicAddress?: string
 }
 
+/** Sends a request to the object of a person or a guest. */
+type Forward = (personId: string, request: Request) => Promise<Response>
+
 /** Asks the object of `ownerId` to do what `path` names, through `forward`. */
 async function ask(
-  forward: (personId: string, request: Request) => Promise<Response>,
+  forward: Forward,
   ownerId: string,
   path: string,
 ): Promise<Response | { readonly cause: unknown }> {
   return forward(ownerId, new Request(`https://wica.invalid${path}`, { method: 'POST' })).catch(
     (cause: unknown) => ({ cause }),
   )
+}
+
+/** Erases everything the object of `ownerId` holds. */
+async function eraseOwnerApart(
+  forward: Forward,
+  ownerId: string,
+): Promise<Result<void, { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }>> {
+  const answer = await ask(forward, ownerId, ERASE_OWNER_PATH)
+  if (answer instanceof Response && answer.ok) return ok(undefined)
+  return fail({ _tag: 'StorageUnavailable', cause: answer })
 }
 
 /** A conversation as JSON carries it, its dates as text. */
@@ -185,7 +198,7 @@ const revived = ({ conversation, items }: HandedJson): HandedConversation => ({
  * where they were, and moving again finishes it.
  */
 function guestsApartThrough(
-  forward: (personId: string, request: Request) => Promise<Response>,
+  forward: Forward,
   agents: () => Pick<Agents, 'receiveGuestConversations'>,
 ): GuestsApart {
   return {
@@ -250,7 +263,13 @@ export function personAgents(options: PersonAgentsOptions): {
     // Each guest's conversations live in the guest's own object, from which a guest who signs in
     // brings them.
     ...(options.forward
-      ? { guestsApart: guestsApartThrough(options.forward, () => wica.agents) }
+      ? {
+          guestsApart: guestsApartThrough(options.forward, () => wica.agents),
+          eraseConversations: (ownerId: string) =>
+            ownerId === options.personId
+              ? wica.agents.eraseOwner(ownerId)
+              : eraseOwnerApart(options.forward as Forward, ownerId),
+        }
       : {}),
     // Cloudflare names the address a request came from.
     clientAddress: (request) => request.headers.get('cf-connecting-ip') ?? undefined,
@@ -259,7 +278,8 @@ export function personAgents(options: PersonAgentsOptions): {
     ...(options.machines
       ? {
           machines: {
-            links: cloudflareMachineLinks(options.wicaDb, options.machines),
+            links: cloudflareMachineLinks(options.wicaDb, options.machines.objects),
+            routes: cloudflareMachineRoutes(options.machines),
             owner: options.personId,
           },
         }
@@ -303,7 +323,7 @@ export function personAgents(options: PersonAgentsOptions): {
  */
 export function forgetIdleGuestsOnCloudflare(options: {
   readonly db: SqliteDatabase
-  readonly forward: (personId: string, request: Request) => Promise<Response>
+  readonly forward: Forward
   readonly now: () => Date
 }): Promise<Result<number, ErasureFailure>> {
   const { auth } = sqlitePorts(options.db)
@@ -311,11 +331,7 @@ export function forgetIdleGuestsOnCloudflare(options: {
     guests: auth.guests,
     people: auth.people,
     now: options.now,
-    async eraseConversations(ownerId) {
-      const answer = await ask(options.forward, ownerId, ERASE_OWNER_PATH)
-      if (answer instanceof Response && answer.ok) return ok(undefined)
-      return fail({ _tag: 'StorageUnavailable', cause: answer })
-    },
+    eraseConversations: (ownerId) => eraseOwnerApart(options.forward, ownerId),
   })
 }
 
@@ -346,6 +362,19 @@ export type CloudflareMachines = {
 export const cloudflareMachineLinks = (db: SqliteDatabase, objects: MachineObjects): MachineLinks =>
   withEndpointLinks(sqlitePorts(db).machines, durableObjectLinks(objects))
 
+/** What the machine endpoints need on Cloudflare, the same in the Worker and the people's objects. */
+const cloudflareMachineRoutes = (machines: CloudflareMachines) => ({
+  sockets: {
+    kind: 'forward' as const,
+    forward: (machineId: string, request: Request) =>
+      machines.objects.get(machineId).fetch(request),
+  },
+  suites: machineSuites,
+  suite: machines.suite,
+  // A Worker reaches only public addresses, so an endpoint needs a certificate.
+  endpoints: { allow: (url: URL) => url.protocol === 'https:' },
+})
+
 /**
  * Wica in the Worker: everything on D1, the agent endpoints forwarded to each person's object, and
  * each machine's socket forwarded to the machine's object, which the address names.
@@ -353,7 +382,7 @@ export const cloudflareMachineLinks = (db: SqliteDatabase, objects: MachineObjec
 export function cloudflareFront(
   options: Pick<WicaOptions, 'auth' | 'now' | 'interfaceAddress'> & {
     readonly db: SqliteDatabase
-    readonly forward: (personId: string, request: Request) => Promise<Response>
+    readonly forward: Forward
     /** The settings of the authorization, the same as the Durable Objects'. */
     readonly authorization?: AuthorizationSettings
     readonly machines?: CloudflareMachines
@@ -368,14 +397,7 @@ export function cloudflareFront(
       ? {
           machines: {
             links: cloudflareMachineLinks(options.db, machines.objects),
-            sockets: {
-              kind: 'forward',
-              forward: (machineId, request) => machines.objects.get(machineId).fetch(request),
-            },
-            suites: machineSuites,
-            suite: machines.suite,
-            // A Worker reaches only public addresses, so an endpoint needs a certificate.
-            endpoints: { allow: (url) => url.protocol === 'https:' },
+            ...cloudflareMachineRoutes(machines),
           },
         }
       : {}),

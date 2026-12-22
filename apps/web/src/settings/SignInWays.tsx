@@ -2,7 +2,11 @@
 // does not lock them out, and remove one as long as another stays.
 
 import type { IdentityView, SignInMethodView } from '@workers-intelligence-commons/wica-client'
-import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import {
+  useResource,
+  useSignInMethods,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import {
   AccountField,
   Button,
@@ -29,7 +33,7 @@ import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './f
 export function SignInWays(props: { readonly name: string }) {
   const client = useWicaClient()
   const identities = useResource((c) => c.identities())
-  const methods = useResource((c) => c.signInMethods())
+  const methods = useSignInMethods()
   const removal = useConfirm(
     (identity: IdentityView) => client.removeIdentity(identity),
     identities.reload,
@@ -103,7 +107,7 @@ function AddWay(props: {
     return <Empty>You already use every way this Wica offers to sign in.</Empty>
 
   const choose = async (method: SignInMethodView) => {
-    const linked = await changes.run(() => client.linkSignIn(method.id))
+    const linked = await changes.run(() => client.linkSignIn(method.id), undefined, method.id)
     if (linked === null) return
     // A sign-in on another site goes there, and comes back with the way added.
     if (method.flow === 'redirect') location.assign(client.signInAddress(method.id))
@@ -128,6 +132,7 @@ function AddWay(props: {
           <OptionButton
             key={method.id}
             label={method.label}
+            busy={changes.on(method.id)}
             disabled={changes.busy}
             onPress={() => void choose(method)}
           />
@@ -163,12 +168,7 @@ function AddWay(props: {
             </Aside>
           ) : null}
           <Row>
-            <Button
-              variant="primary"
-              disabled={changes.busy}
-              onClick={() => void send()}
-              label="Add"
-            />
+            <Button variant="primary" busy={changes.busy} onClick={() => void send()} label="Add" />
           </Row>
         </>
       )}

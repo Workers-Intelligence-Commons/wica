@@ -12,13 +12,11 @@
 import { Database } from 'bun:sqlite'
 import { fileURLToPath } from 'node:url'
 import {
-  agentsRuntime,
   createConsents,
-  createModelAccess,
-  createWica,
   type Instance,
   type SignInMethod,
 } from '@workers-intelligence-commons/wica'
+import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
 import {
   createSecrets,
   environmentMasterKey,
@@ -34,7 +32,8 @@ import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-mach
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { upgradeWebSocket, websocket } from 'hono/bun'
-import { demoModel, demoTools } from './demo-model.ts'
+import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/fake-server.ts'
+import { demoModel, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
 
 const LAUNCH_TOKEN = 'launch-token-for-the-browser'
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
@@ -47,6 +46,41 @@ const now = () => new Date()
 const notReady = () => new Response(null, { status: 503 })
 
 export type DemoMode = 'single-person' | 'accounts' | 'official'
+
+/** The address of the known service the demonstration answers for, and where its page is here. */
+const NOTION = 'https://mcp.notion.com'
+const NOTION_PAGE = '/pretend/notion'
+
+/**
+ * A pretend Notion, so that connecting a service can be tried to the end: it answers at Notion's
+ * address for Wica alone, and its sign-in page is served by this computer. Any other address
+ * fails, so nothing leaves the computer.
+ */
+function pretendNotion(origin: () => string) {
+  const server = fakeConnectorServer({ auth: 'oauth', origin: NOTION })
+  const answer = async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const response = await server.fetch(request)
+    if (!new URL(request.url).pathname.startsWith('/.well-known/oauth-authorization-server'))
+      return response
+    const described = (await response.json()) as Record<string, unknown>
+    return Response.json({ ...described, authorization_endpoint: `${origin()}${NOTION_PAGE}` })
+  }
+  return {
+    fetch: answer as typeof fetch,
+    /** The page where the person agrees, as Notion's would ask them. */
+    async page(request: Request): Promise<Response> {
+      const asked = new URL(request.url)
+      const back = await server.approve(`${NOTION}/authorize${asked.search}`)
+      return new Response(
+        `<!doctype html><meta name="viewport" content="width=device-width"><title>Pretend Notion</title>
+<h1>Pretend Notion</h1><p>Let Wica read and write your pages?</p>
+<p><a href="${back.replaceAll('&', '&amp;')}">Allow</a></p>`,
+        { headers: { 'content-type': 'text/html; charset=utf-8' } },
+      )
+    },
+  }
+}
 
 /** A text of the association that every account accepts before going on. */
 const terms = {
@@ -79,6 +113,8 @@ export async function startDemoWica(
      * so that a check starts from nothing.
      */
     readonly file?: string
+    /** Milliseconds between two words of the demonstration model. */
+    readonly delayMs?: number
   } = {},
 ) {
   const web = options.web ?? { folder: dist, base: '' }
@@ -88,27 +124,6 @@ export async function startDemoWica(
   const ports = sqlitePorts(db)
   // The single person administers Wica, so the members and roles can be tried.
   await ports.orgs.setInstanceAdmin('local', true)
-  const wake = inProcessWake()
-  let ids = 0
-  const runtime = agentsRuntime({
-    authorization: ports.authorization,
-    storage: sqliteAgentsStorage(db),
-    wake,
-    // A model the person chose in the composer, such as one of the Test provider, answers;
-    // otherwise the demonstration model, which also shows a server's form.
-    model: (agent) => (agent.model === null ? demoModel() : models.modelOf(agent)),
-    toolSources: () => [demoTools],
-    channels: [],
-    quotas: {
-      takeWake: async () => ({ ok: true, value: 0 }),
-      setCap: async () => ({ ok: true, value: undefined }),
-      setWakeLimit: async () => ({ ok: true, value: undefined }),
-    },
-    now,
-    newId: () => `id${++ids}`,
-    newToken: () => crypto.randomUUID().replaceAll('-', ''),
-    holder: 'demo',
-  })
   // The server listens first, so the accounts know Wica's address when they are made.
   let handle: (request: Request, bun: unknown) => Response | Promise<Response> = notReady
   const server = Bun.serve({
@@ -169,22 +184,25 @@ export async function startDemoWica(
       ? { kind: 'official', texts: [terms], contribution }
       : { kind: 'self-hosted' }
   const machineLinks = inProcessLinks()
+  const notion = pretendNotion(() => origin)
   const secrets = createSecrets({
     store: ports.secrets,
     masterKey: environmentMasterKey({ current: MASTER_KEY }),
     now,
+    fetch: notion.fetch,
   })
-  // The demonstration lists the Test provider's models and connects no provider.
-  const models = createModelAccess({
-    store: ports.models,
-    authorization: ports.authorization,
-    providers: [],
-    secrets,
-    now,
-    newId: () => `sign-in${++ids}`,
-  })
-  const wica = createWica({
+  // The secret the "vault" message sends, kept as Wica keeps a Connector's, so that Wica hides it.
+  const kept = await secrets.write(
+    { owner: { kind: 'instance' }, name: 'connector:demo-vault' },
+    { kind: 'key', key: VAULT_SECRET },
+  )
+  if (!kept.ok) throw new Error('the demonstration could not keep its secret')
+  // Assembled as every platform assembles it, so that a Wicamarade has here all it has there.
+  const wica = assembleWica({
     ports,
+    agentsStorage: sqliteAgentsStorage(db),
+    wake: inProcessWake(),
+    upgradeWebSocket,
     auth: {
       mode:
         mode === 'accounts'
@@ -192,33 +210,18 @@ export async function startDemoWica(
           : { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' },
     },
     now,
-    agents: {
-      agents: runtime.agents,
-      newId: () => `request${++ids}`,
-      log: runtime.log,
-      sockets: { server: runtime.server, upgradeWebSocket },
-      models,
-    },
+    // A model the person chose in the composer, such as one of the Test provider, answers;
+    // otherwise the demonstration model, which also shows a server's form.
+    defaultModel: { id: 'demo', port: demoModel(options.delayMs) },
+    // No provider is reached: a key typed here goes nowhere.
+    modelFetch: notion.fetch,
+    quotas: { kind: 'none' },
+    toolSources: () => [demoTools(options.delayMs)],
+    wicaRules: openTools.map(({ name }) => ({ name, tool: name, answer: 'allow' as const })),
+    connectors: { fetch: notion.fetch },
     machines: {
       links: machineLinks,
-      sockets: {
-        kind: 'here',
-        host: machineLinks,
-        suites: webSuites,
-        suite: defaultSuite,
-        upgradeWebSocket,
-      },
-      suites: webSuites,
-      suite: defaultSuite,
-      // The machine endpoints ask who signed in the way the API does: the session's person.
-      person: async (c) => {
-        const answer = await wica.fetch(
-          new Request(`${origin}/auth/session`, { headers: c.req.raw.headers }),
-        )
-        if (!answer.ok) return null
-        const { principal } = (await answer.json()) as { principal: { personId?: string } }
-        return principal.personId ?? null
-      },
+      routes: { host: machineLinks, suites: webSuites, suite: defaultSuite },
     },
     secrets,
     consents: createConsents(ports.consent, instance),
@@ -226,7 +229,8 @@ export async function startDemoWica(
   })
 
   handle = async (request, bun) => {
-    const answer = await wica.fetch(request, bun)
+    if (new URL(request.url).pathname === NOTION_PAGE) return notion.page(request)
+    const answer = await wica.app.fetch(request, bun as never)
     if (answer.status !== 404 || request.method !== 'GET') return answer
     return (await serveBuild(request)) ?? answer
   }
@@ -239,6 +243,7 @@ export async function startDemoWica(
     stop: async () => {
       await pages?.stop(true)
       await server.stop(true)
+      await wica.close()
       client.close()
     },
   }

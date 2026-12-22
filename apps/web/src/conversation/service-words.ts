@@ -1,0 +1,471 @@
+// What each service of Wica says when a Wicamarade uses it (ADR 0056): in the past once it ran, in
+// the present while it runs or asks. A test keeps one for every service a Wicamarade can reach.
+
+import type { IconName } from '@workers-intelligence-commons/icons'
+
+export type ToolSaid = {
+  readonly done: string
+  readonly doing: string
+  readonly icon: IconName
+}
+
+export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
+  list_all_organizations: {
+    done: 'Looked at the organizations',
+    doing: 'Looking at the organizations',
+    icon: 'buildings',
+  },
+  create_organization: {
+    done: 'Created an organization',
+    doing: 'Creating an organization',
+    icon: 'buildings',
+  },
+  read_organization: {
+    done: 'Looked at an organization',
+    doing: 'Looking at an organization',
+    icon: 'buildings',
+  },
+  list_candidates: {
+    done: 'Looked for people to add',
+    doing: 'Looking for people to add',
+    icon: 'users',
+  },
+  set_spending_limit: {
+    done: 'Set a spending limit',
+    doing: 'Setting a spending limit',
+    icon: 'coins',
+  },
+  read_instance_limits: {
+    done: 'Looked at the spending limits',
+    doing: 'Looking at the spending limits',
+    icon: 'coins',
+  },
+  read_organization_limits: {
+    done: 'Looked at the spending limits',
+    doing: 'Looking at the spending limits',
+    icon: 'coins',
+  },
+  list_administrators: {
+    done: 'Looked at who runs this Wica',
+    doing: 'Looking at who runs this Wica',
+    icon: 'users',
+  },
+  read_sign_up: { done: 'Looked at who may join', doing: 'Looking at who may join', icon: 'users' },
+  set_sign_up: { done: 'Changed who may join', doing: 'Changing who may join', icon: 'users' },
+  invite_to_sign_up: {
+    done: 'Invited someone',
+    doing: 'Inviting someone',
+    icon: 'envelope-simple',
+  },
+  withdraw_invitation: {
+    done: 'Withdrew an invitation',
+    doing: 'Withdrawing an invitation',
+    icon: 'envelope-simple',
+  },
+  list_accounts: {
+    done: 'Looked at the accounts',
+    doing: 'Looking at the accounts',
+    icon: 'users',
+  },
+  erase_account: {
+    done: 'Deleted an account for good',
+    doing: 'Deleting an account for good',
+    icon: 'trash',
+  },
+  set_account_password: {
+    done: "Set someone's password",
+    doing: "Setting someone's password",
+    icon: 'lock-simple',
+  },
+  list_programs: {
+    done: 'Looked at the programs connected to Wica',
+    doing: 'Looking at the programs connected to Wica',
+    icon: 'key',
+  },
+  read_spending: {
+    done: 'Looked at what you spend',
+    doing: 'Looking at what you spend',
+    icon: 'coins',
+  },
+  rename_person: { done: 'Changed your name', doing: 'Changing your name', icon: 'user-circle' },
+  list_sign_in_methods: {
+    done: 'Looked at how you sign in',
+    doing: 'Looking at how you sign in',
+    icon: 'key',
+  },
+  remove_sign_in_method: {
+    done: 'Removed a way to sign in',
+    doing: 'Removing a way to sign in',
+    icon: 'key',
+  },
+  list_api_keys: { done: 'Looked at your keys', doing: 'Looking at your keys', icon: 'key' },
+  rename_api_key: { done: 'Renamed a key', doing: 'Renaming a key', icon: 'key' },
+  read_rules: {
+    done: 'Looked at what is allowed',
+    doing: 'Looking at what is allowed',
+    icon: 'list-checks',
+  },
+  approve_machine: {
+    done: 'Connected a machine',
+    doing: 'Connecting a machine',
+    icon: 'desktop-tower',
+  },
+  list_my_machines: {
+    done: 'Looked at your machines',
+    doing: 'Looking at your machines',
+    icon: 'desktop-tower',
+  },
+  share_machine: {
+    done: 'Changed who may use a machine',
+    doing: 'Changing who may use a machine',
+    icon: 'desktop-tower',
+  },
+  remove_machine: { done: 'Removed a machine', doing: 'Removing a machine', icon: 'desktop-tower' },
+  list_endpoints: {
+    done: 'Looked at your machines',
+    doing: 'Looking at your machines',
+    icon: 'desktop-tower',
+  },
+  add_endpoint: {
+    done: 'Added a server to your machines',
+    doing: 'Adding a server to your machines',
+    icon: 'desktop-tower',
+  },
+  remove_endpoint: {
+    done: 'Removed a server from your machines',
+    doing: 'Removing a server from your machines',
+    icon: 'desktop-tower',
+  },
+  list_local_servers: {
+    done: 'Looked at the programs on your machines',
+    doing: 'Looking at the programs on your machines',
+    icon: 'desktop-tower',
+  },
+  set_local_server: {
+    done: 'Set up a program on a machine',
+    doing: 'Setting up a program on a machine',
+    icon: 'desktop-tower',
+  },
+  remove_local_server: {
+    done: 'Removed a program from a machine',
+    doing: 'Removing a program from a machine',
+    icon: 'desktop-tower',
+  },
+  list_skills: { done: 'Looked at your skills', doing: 'Looking at your skills', icon: 'scroll' },
+  create_skill: { done: 'Wrote a skill', doing: 'Writing a skill', icon: 'scroll' },
+  update_skill: { done: 'Changed a skill', doing: 'Changing a skill', icon: 'scroll' },
+  delete_skill: { done: 'Deleted a skill', doing: 'Deleting a skill', icon: 'scroll' },
+  list_connectors: { done: 'Looked at your tools', doing: 'Looking at your tools', icon: 'plug' },
+  list_known_services: {
+    done: 'Looked at the services you can connect',
+    doing: 'Looking at the services you can connect',
+    icon: 'plug',
+  },
+  connect_service: { done: 'Connected a service', doing: 'Connecting a service', icon: 'plug' },
+  update_connector: {
+    done: 'Changed a connected service',
+    doing: 'Changing a connected service',
+    icon: 'plug',
+  },
+  remove_connector: {
+    done: 'Disconnected a service',
+    doing: 'Disconnecting a service',
+    icon: 'plug',
+  },
+  add_connector_account: {
+    done: 'Added an account to a service',
+    doing: 'Adding an account to a service',
+    icon: 'plug',
+  },
+  rename_connector_account: {
+    done: 'Renamed an account of a service',
+    doing: 'Renaming an account of a service',
+    icon: 'plug',
+  },
+  remove_connector_account: {
+    done: 'Removed an account of a service',
+    doing: 'Removing an account of a service',
+    icon: 'plug',
+  },
+  sign_in_connector_account: {
+    done: 'Signed in to a service',
+    doing: 'Signing in to a service',
+    icon: 'plug',
+  },
+  give_connector_key: {
+    done: 'Gave a service its key',
+    doing: 'Giving a service its key',
+    icon: 'key',
+  },
+  sign_out_connector_account: {
+    done: 'Signed out of a service',
+    doing: 'Signing out of a service',
+    icon: 'plug',
+  },
+  list_registered_clients: {
+    done: 'Looked at the services this Wica knows',
+    doing: 'Looking at the services this Wica knows',
+    icon: 'plug',
+  },
+  set_registered_client: {
+    done: 'Set up a service for this Wica',
+    doing: 'Setting up a service for this Wica',
+    icon: 'plug',
+  },
+  remove_registered_client: {
+    done: 'Removed the setup of a service',
+    doing: 'Removing the setup of a service',
+    icon: 'plug',
+  },
+  read_account: {
+    done: 'Looked at your account',
+    doing: 'Looking at your account',
+    icon: 'user-circle',
+  },
+  set_theme: { done: 'Changed the theme', doing: 'Changing the theme', icon: 'circle-half' },
+  finish_setup: { done: 'Finished the setup', doing: 'Finishing the setup', icon: 'check-circle' },
+  delete_my_account: {
+    done: 'Deleted your account',
+    doing: 'Deleting your account and everything in it, for good',
+    icon: 'trash',
+  },
+  list_accepted_texts: {
+    done: 'Looked at the texts you accepted',
+    doing: 'Looking at the texts you accepted',
+    icon: 'file-text',
+  },
+  list_contributions: {
+    done: 'Looked at what you gave to the commons',
+    doing: 'Looking at what you gave to the commons',
+    icon: 'globe',
+  },
+  export_my_data: {
+    done: 'Prepared a copy of your data',
+    doing: 'Preparing a copy of your data',
+    icon: 'download-simple',
+  },
+  list_texts_to_accept: {
+    done: 'Looked for texts to accept',
+    doing: 'Looking for texts to accept',
+    icon: 'file-text',
+  },
+  accept_text: {
+    done: 'Accepted a text for you',
+    doing: 'Accepting a text for you',
+    icon: 'file-text',
+  },
+  read_contributor: {
+    done: 'Looked at what you give to the commons',
+    doing: 'Looking at what you give to the commons',
+    icon: 'globe',
+  },
+  set_contributor: {
+    done: 'Changed what you give to the commons',
+    doing: 'Changing what you give to the commons',
+    icon: 'globe',
+  },
+  read_contribution: {
+    done: 'Looked at what you gave to the commons',
+    doing: 'Looking at what you gave to the commons',
+    icon: 'globe',
+  },
+  contribute_conversation: {
+    done: 'Gave a conversation to the commons',
+    doing: 'Giving a conversation to the commons',
+    icon: 'globe',
+  },
+  list_models: { done: 'Looked at the models', doing: 'Looking at the models', icon: 'brain' },
+  list_model_access: {
+    done: 'Looked at your models',
+    doing: 'Looking at your models',
+    icon: 'brain',
+  },
+  connect_model_key: {
+    done: 'Connected a model with a key',
+    doing: 'Connecting a model with a key',
+    icon: 'brain',
+  },
+  disconnect_model: { done: 'Disconnected a model', doing: 'Disconnecting a model', icon: 'brain' },
+  sign_in_to_model: {
+    done: 'Signed in to a model provider',
+    doing: 'Signing in to a model provider',
+    icon: 'brain',
+  },
+  add_model_server: { done: 'Added a model server', doing: 'Adding a model server', icon: 'brain' },
+  remove_model_server: {
+    done: 'Removed a model server',
+    doing: 'Removing a model server',
+    icon: 'brain',
+  },
+  list_agents: {
+    done: 'Looked at your Wicamarades',
+    doing: 'Looking at your Wicamarades',
+    icon: 'users',
+  },
+  read_agent: { done: 'Looked at a Wicamarade', doing: 'Looking at a Wicamarade', icon: 'users' },
+  list_sub_agents: {
+    done: 'Looked at the Wichilds',
+    doing: 'Looking at the Wichilds',
+    icon: 'tree-structure',
+  },
+  create_agent: { done: 'Made a Wicamarade', doing: 'Making a Wicamarade', icon: 'users' },
+  give_conversation_agent: {
+    done: 'Gave a question its Wicamarade',
+    doing: 'Giving a question its Wicamarade',
+    icon: 'users',
+  },
+  change_agent: {
+    done: 'Changed a Wicamarade',
+    doing: 'Changing a Wicamarade',
+    icon: 'pencil-simple',
+  },
+  change_conversation: {
+    done: 'Changed a conversation',
+    doing: 'Changing a conversation',
+    icon: 'pencil-simple',
+  },
+  list_what_to_give: {
+    done: 'Looked at what a Wicamarade can be given',
+    doing: 'Looking at what a Wicamarade can be given',
+    icon: 'plug',
+  },
+  start_conversation: {
+    done: 'Started a conversation',
+    doing: 'Starting a conversation',
+    icon: 'chat-circle-dots',
+  },
+  find_conversations: {
+    done: 'Searched your conversations',
+    doing: 'Searching your conversations',
+    icon: 'magnifying-glass',
+  },
+  read_conversation_details: {
+    done: 'Looked at a conversation',
+    doing: 'Looking at a conversation',
+    icon: 'chat-circle-dots',
+  },
+  read_messages: {
+    done: 'Read one of your conversations',
+    doing: 'Reading one of your conversations',
+    icon: 'chat-circle-dots',
+  },
+  read_answer: { done: 'Read an answer', doing: 'Reading an answer', icon: 'chat-circle-dots' },
+  read_waiting_call: {
+    done: 'Read what a request waiting for you would send',
+    doing: 'Reading what a request waiting for you would send',
+    icon: 'chat-circle-dots',
+  },
+  read_always_rule: {
+    done: 'Looked at what “Always allow” would let through',
+    doing: 'Looking at what “Always allow” would let through',
+    icon: 'chat-circle-dots',
+  },
+  send_to_conversation: {
+    done: 'Sent a message',
+    doing: 'Sending a message',
+    icon: 'chat-circle-dots',
+  },
+  rewrite_conversation: {
+    done: 'Rewrote a conversation',
+    doing: 'Rewriting a conversation',
+    icon: 'note-pencil',
+  },
+  interrupt_conversation: {
+    done: 'Interrupted a Wicamarade',
+    doing: 'Interrupting a Wicamarade',
+    icon: 'stop',
+  },
+  resume_conversation: {
+    done: 'Got a Wicamarade going again',
+    doing: 'Getting a Wicamarade going again',
+    icon: 'arrow-clockwise',
+  },
+  answer_question: {
+    done: 'Answered a question for you',
+    doing: 'Answering a question for you',
+    icon: 'question',
+  },
+  answer_tool_question: {
+    done: 'Answered a question for you',
+    doing: 'Answering a question for you',
+    icon: 'question',
+  },
+  trash_conversation: {
+    done: 'Put a conversation in the trash',
+    doing: 'Putting a conversation in the trash',
+    icon: 'trash',
+  },
+  list_trash: { done: 'Looked in the trash', doing: 'Looking in the trash', icon: 'trash' },
+  restore_conversation: {
+    done: 'Took a conversation out of the trash',
+    doing: 'Taking a conversation out of the trash',
+    icon: 'trash',
+  },
+  erase_conversation: {
+    done: 'Erased a conversation for good',
+    doing: 'Erasing a conversation for good',
+    icon: 'trash',
+  },
+  list_agent_timers: {
+    done: 'Looked at the timers',
+    doing: 'Looking at the timers',
+    icon: 'calendar-blank',
+  },
+  set_agent_timer: { done: 'Set a timer', doing: 'Setting a timer', icon: 'calendar-blank' },
+  cancel_agent_timer: {
+    done: 'Cancelled a timer',
+    doing: 'Cancelling a timer',
+    icon: 'calendar-blank',
+  },
+  read_agent_memory: {
+    done: 'Read what a Wicamarade remembers',
+    doing: 'Reading what a Wicamarade remembers',
+    icon: 'notebook',
+  },
+  write_agent_memory: {
+    done: 'Changed what a Wicamarade remembers',
+    doing: 'Changing what a Wicamarade remembers',
+    icon: 'notebook',
+  },
+  renew_agent_webhook: {
+    done: 'Made a new address to wake a Wicamarade',
+    doing: 'Making a new address to wake a Wicamarade',
+    icon: 'globe',
+  },
+  set_agent_budget: {
+    done: 'Set what a Wicamarade may spend',
+    doing: 'Setting what a Wicamarade may spend',
+    icon: 'coins',
+  },
+  set_agent_wake_limit: {
+    done: 'Set how often a Wicamarade may wake',
+    doing: 'Setting how often a Wicamarade may wake',
+    icon: 'coins',
+  },
+  read_notification_settings: {
+    done: 'Looked at your notifications',
+    doing: 'Looking at your notifications',
+    icon: 'bell',
+  },
+  list_notification_channels: {
+    done: 'Looked at your notifications',
+    doing: 'Looking at your notifications',
+    icon: 'bell',
+  },
+  set_notification_settings: {
+    done: 'Changed your notifications',
+    doing: 'Changing your notifications',
+    icon: 'bell',
+  },
+  list_requests: {
+    done: 'Looked at what waits for you',
+    doing: 'Looking at what waits for you',
+    icon: 'list-checks',
+  },
+  read_waiting_request: {
+    done: 'Read what a request waiting for you would send',
+    doing: 'Reading what a request waiting for you would send',
+    icon: 'list-checks',
+  },
+  propose_change: { done: 'Proposed a change', doing: 'Proposing a change', icon: 'lock-simple' },
+}

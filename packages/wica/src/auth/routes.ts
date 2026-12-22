@@ -8,16 +8,12 @@ import {
   sessionOf,
 } from './authenticator.ts'
 import { LINK_COOKIE, setCookie } from './cookies.ts'
-import { oauthServerRoutes } from './oauth-server.ts'
+import { authenticated, type AuthorizedEnv } from '../authz/port.ts'
+import type { ServiceEntry } from '../services/port.ts'
+import { Refusal } from '../refusal.ts'
+import { commandLineToken, oauthServerRoutes } from './oauth-server.ts'
 import { type AuthPages, defaultPages } from './pages.ts'
-import {
-  ALL_RIGHTS,
-  type Authenticator,
-  type AuthStores,
-  type Principal,
-  type SignInMethod,
-  within,
-} from './port.ts'
+import { type Authenticator, type AuthStores, type Principal, type SignInMethod } from './port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import { type ScimOptions, scimRoutes } from './scim.ts'
 import { signInContext } from './sign-in.ts'
@@ -49,12 +45,6 @@ export type AuthOptions = {
 
 /** The single person's identifier on a single-person instance. */
 export const SOLE_PERSON = 'local'
-
-const NAME_MAX = 100
-const nameOf = (value: unknown) =>
-  typeof value === 'string' && value.trim().length > 0 && value.trim().length <= NAME_MAX
-    ? value.trim()
-    : null
 
 const failed = (c: Context) => c.json({ error: 'StorageUnavailable' }, 503)
 
@@ -117,16 +107,6 @@ export function authentication(options: AuthOptions): {
     app.route(`/auth/methods/${method.id}`, method.routes(context))
   }
 
-  // Linking: the browser's next sign-in with the method adds its identity to this person.
-  app.post('/auth/link/:method', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const method = c.req.param('method')
-    if (!methods.some((m) => m.id === method)) return c.json({ error: 'UnknownMethod' }, 404)
-    c.header('set-cookie', setCookie(c.req.raw, LINK_COOKIE, method, { maxAgeSeconds: 600 }))
-    return c.body(null, 204)
-  })
-
   app.get('/auth/session', async (c) => {
     const principal = await principalOf(c)
     if (principal instanceof Response) return principal
@@ -136,7 +116,12 @@ export function authentication(options: AuthOptions): {
       })
     const person = await stores.people.get(principal.personId)
     if (!person.ok) return failed(c)
-    return c.json({ principal, person: { id: principal.personId, name: person.value?.name ?? '' } })
+    // Which program it is serves the calls it makes (ADR 0056), and it knows itself already.
+    const { program: _, ...shown } = { program: undefined, ...principal }
+    return c.json({
+      principal: shown,
+      person: { id: principal.personId, name: person.value?.name ?? '' },
+    })
   })
 
   app.delete('/auth/session', async (c) => {
@@ -148,86 +133,6 @@ export function authentication(options: AuthOptions): {
     }
     c.header('set-cookie', clearSession(c.req.raw))
     return c.body(null, 204)
-  })
-
-  app.patch('/auth/person', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const body = (await c.req.json().catch(() => ({}))) as { name?: unknown }
-    const name = nameOf(body.name)
-    if (name === null) return c.json({ error: 'InvalidName' }, 400)
-    const renamed = await stores.people.rename(person.personId, name)
-    return renamed.ok ? c.body(null, 204) : failed(c)
-  })
-
-  app.get('/auth/identities', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const found = await stores.people.identities(person.personId)
-    return found.ok ? c.json({ identities: found.value }) : failed(c)
-  })
-
-  app.delete('/auth/identities/:provider/:subject', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const identity = { provider: c.req.param('provider'), subject: c.req.param('subject') }
-    const removed = await stores.people.unlink(person.personId, identity)
-    if (!removed.ok) {
-      return removed.failure._tag === 'LastIdentity'
-        ? c.json({ error: 'LastIdentity' }, 409)
-        : failed(c)
-    }
-    return removed.value ? c.body(null, 204) : c.json({ error: 'NotFound' }, 404)
-  })
-
-  // API keys, for scripts. A key holds the rights it was created with, within its person's.
-  app.get('/auth/api-keys', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const keys = await stores.apiKeys.list(person.personId)
-    return keys.ok ? c.json({ keys: keys.value }) : failed(c)
-  })
-
-  app.post('/auth/api-keys', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const body = (await c.req.json().catch(() => ({}))) as { name?: unknown; rights?: unknown }
-    const name = nameOf(body.name)
-    if (name === null) return c.json({ error: 'InvalidName' }, 400)
-    const rights =
-      Array.isArray(body.rights) && body.rights.every((r) => typeof r === 'string')
-        ? (body.rights as string[])
-        : [ALL_RIGHTS]
-    if (rights.length === 0 || !within(rights, person.rights)) {
-      return c.json({ error: 'RightsTooWide' }, 403)
-    }
-    const token = randomToken(PREFIX.apiKey)
-    const key = { id: crypto.randomUUID(), name, rights, createdAt: now() }
-    const created = await stores.apiKeys.create({
-      ...key,
-      personId: person.personId,
-      tokenHash: await hashToken(token),
-    })
-    // The token is shown once: Wica keeps only its hash.
-    return created.ok ? c.json({ key, token }, 201) : failed(c)
-  })
-
-  app.patch('/auth/api-keys/:id', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const name = nameOf(((await c.req.json().catch(() => ({}))) as { name?: unknown }).name)
-    if (name === null) return c.json({ error: 'InvalidName' }, 400)
-    const renamed = await stores.apiKeys.rename(person.personId, c.req.param('id'), name)
-    if (!renamed.ok) return failed(c)
-    return renamed.value ? c.body(null, 204) : c.json({ error: 'NotFound' }, 404)
-  })
-
-  app.delete('/auth/api-keys/:id', async (c) => {
-    const person = await browserPerson(c)
-    if (person instanceof Response) return person
-    const revoked = await stores.apiKeys.revoke(person.personId, c.req.param('id'), now())
-    if (!revoked.ok) return failed(c)
-    return revoked.value ? c.body(null, 204) : c.json({ error: 'NotFound' }, 404)
   })
 
   // Guests are part of every server (ADR 0016): anyone may take a guest key, which signs in a
@@ -245,11 +150,9 @@ export function authentication(options: AuthOptions): {
   if (mode.kind === 'single-person') {
     // The command line opens the interface at this address with the launch token, which Wica
     // exchanges for a session cookie, as Jupyter does.
-    app.get('/auth/launch', async (c) => {
-      const token = c.req.query('token') ?? ''
+    const launched = async (c: Context, token: string, at: Date): Promise<Response | null> => {
       if (!(await sameSecret(token, mode.launchToken)))
         return c.json({ error: 'InvalidToken' }, 401)
-      const at = now()
       const existing = await stores.people.get(SOLE_PERSON)
       if (!existing.ok) return failed(c)
       if (existing.value === null) {
@@ -265,10 +168,27 @@ export function authentication(options: AuthOptions): {
         const named = await options.orgs.setInstanceAdmin(SOLE_PERSON, true)
         if (!named.ok) return failed(c)
       }
+      return null
+    }
+    app.get('/auth/launch', async (c) => {
+      const at = now()
+      const refused = await launched(c, c.req.query('token') ?? '', at)
+      if (refused) return refused
       const cookie = await openSession(stores, c.req.raw, SOLE_PERSON, at)
       if (!cookie.ok) return failed(c)
       c.header('set-cookie', cookie.value)
       return c.redirect(pages.home, 303)
+    })
+    // `wica acp` joins an editor to it with the same token, and acts as the command line does on
+    // any server (ADR 0056).
+    app.post('/auth/launch', async (c) => {
+      const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null
+      const at = now()
+      const refused = await launched(c, typeof body?.token === 'string' ? body.token : '', at)
+      if (refused) return refused
+      const access = await commandLineToken(stores, SOLE_PERSON, at)
+      c.header('cache-control', 'no-store')
+      return access.ok ? c.json({ access_token: access.value }) : failed(c)
     })
   }
 
@@ -286,4 +206,33 @@ export function authentication(options: AuthOptions): {
     app.route('/scim/v2', scimRoutes(stores, now, mode.scim, options.orgs))
 
   return { routes: app, authenticator }
+}
+
+/** What a signed-in person sets about how they sign in, which the services do (ADR 0056). */
+export function identityRoutes(options: {
+  readonly authenticator: Authenticator
+  readonly entry: ServiceEntry
+}): Hono<AuthorizedEnv> {
+  const { serve, reach } = options.entry
+  const app = new Hono<AuthorizedEnv>()
+  const asPerson = authenticated(options.authenticator)
+  // The browser's next sign-in with the method adds its identity to this person.
+  app.post(
+    '/link/:method',
+    asPerson,
+    reach('link_sign_in_method', (c, result) => {
+      if (result instanceof Refusal) return null
+      const { method } = result as { method: string }
+      c.header('set-cookie', setCookie(c.req.raw, LINK_COOKIE, method, { maxAgeSeconds: 600 }))
+      return c.body(null, 204)
+    }),
+  )
+  app.patch('/person', asPerson, serve('rename_person'))
+  app.get('/identities', asPerson, serve('list_sign_in_methods'))
+  app.delete('/identities/:provider/:subject', asPerson, serve('remove_sign_in_method'))
+  app.get('/api-keys', asPerson, serve('list_api_keys'))
+  app.post('/api-keys', asPerson, serve('create_api_key', 201))
+  app.patch('/api-keys/:key', asPerson, serve('rename_api_key'))
+  app.delete('/api-keys/:key', asPerson, serve('revoke_api_key'))
+  return app
 }

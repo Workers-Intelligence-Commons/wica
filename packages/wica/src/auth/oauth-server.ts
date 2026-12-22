@@ -1,6 +1,17 @@
 import { type Context, Hono } from 'hono'
 import type { Clock } from './authenticator.ts'
-import { ALL_RIGHTS, type AuthStores, type OAuthGrant, type Principal, within } from './port.ts'
+import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
+import { ok, type Result } from '../result.ts'
+import {
+  ALL_RIGHTS,
+  type AuthStores,
+  clientName,
+  type OAuthGrant,
+  type Principal,
+  type StorageFailure,
+  UNNAMED_PROGRAM,
+  within,
+} from './port.ts'
 import type { AuthPages } from './pages.ts'
 import { hashToken, pkceChallenge, PREFIX, randomToken, sameSecret } from './tokens.ts'
 
@@ -15,7 +26,6 @@ const REFRESH_TTL_MS = 30 * 24 * 60 * 60_000
 
 const LOOPBACK = new Set(['127.0.0.1', '[::1]', 'localhost'])
 
-/** A redirect URI a client may register: HTTPS, HTTP on loopback, or an application's scheme. */
 /** The client id and secret of a Basic header (RFC 6749 section 2.3.1), or `null`. */
 function decodeBasic(value: string): { id: string; secret: string | undefined } | null {
   try {
@@ -31,6 +41,7 @@ function decodeBasic(value: string): { id: string; secret: string | undefined } 
   }
 }
 
+/** A redirect URI a client may register: HTTPS, HTTP on loopback, or an application's scheme. */
 export function acceptableRedirect(uri: string): boolean {
   let url: URL
   try {
@@ -60,6 +71,47 @@ export function redirectMatches(given: string, registered: readonly string[]): b
     candidate.port = url.port
     return candidate.href === url.href
   })
+}
+
+const isLoopback = (uri: string) => {
+  if (!URL.canParse(uri)) return false
+  const url = new URL(uri)
+  return url.protocol === 'http:' && LOOPBACK.has(url.hostname)
+}
+
+const registerCommandLine = (stores: AuthStores, createdAt: Date) =>
+  stores.oauth.register({
+    id: COMMAND_LINE_CLIENT,
+    name: 'Wica command line',
+    redirectUris: [],
+    secretHash: null,
+    createdAt,
+  })
+
+/**
+ * An access token of the command line for the one person of a local Wica, whose launch token the
+ * command line holds: as from a remote server, the editor acts with it and never as the interface.
+ */
+export async function commandLineToken(
+  stores: AuthStores,
+  personId: string,
+  at: Date,
+): Promise<Result<string, StorageFailure>> {
+  const known = await stores.oauth.client(COMMAND_LINE_CLIENT)
+  if (!known.ok) return known
+  if (known.value === null) await registerCommandLine(stores, at)
+  const access = randomToken(PREFIX.accessToken)
+  const expires = new Date(at.getTime() + REFRESH_TTL_MS)
+  const issued = await stores.oauth.issue({
+    family: crypto.randomUUID(),
+    grant: { clientId: COMMAND_LINE_CLIENT, personId, rights: [ALL_RIGHTS] },
+    accessHash: await hashToken(access),
+    accessExpiresAt: expires,
+    // Nobody holds this one: the command line launches again instead of renewing.
+    refreshHash: await hashToken(randomToken(PREFIX.refreshToken)),
+    refreshExpiresAt: expires,
+  })
+  return issued.ok ? ok(access) : issued
 }
 
 const rightsOf = (scope: string | undefined) => {
@@ -106,6 +158,28 @@ export function oauthServerRoutes({
 }: OAuthServerOptions): Hono {
   const app = new Hono()
 
+  // A page of Wica itself is a redirect too: it shows the code to a person whose program
+  // cannot receive it, such as the command line over SSH.
+  const ownPage = (c: Context, u: string) => {
+    if (!URL.canParse(u)) return false
+    const url = new URL(u)
+    if (interfaceAddress === '') return url.origin === issuer(c)
+    const at = new URL(interfaceAddress)
+    const base = at.pathname.replace(/\/+$/u, '')
+    return (
+      url.origin === at.origin && (url.pathname === base || url.pathname.startsWith(`${base}/`))
+    )
+  }
+
+  /** The client of this id. Wica registers its own command line itself, when it first signs in. */
+  async function clientOfId(id: string) {
+    const found = await stores.oauth.client(id)
+    if (!found.ok || found.value !== null || id !== COMMAND_LINE_CLIENT) return found
+    // Two first sign-ins at once both register it; the one that fails finds the other's.
+    await registerCommandLine(stores, now())
+    return stores.oauth.client(id)
+  }
+
   app.get('/.well-known/oauth-authorization-server', (c) => {
     const origin = issuer(c)
     return c.json({
@@ -141,22 +215,10 @@ export function oauthServerRoutes({
   app.post('/oauth/register', async (c) => {
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
     const uris = body?.redirect_uris
-    // A page of Wica itself is a redirect too: it shows the code to a person whose program
-    // cannot receive it, such as the command line over SSH.
-    const ownPage = (u: string) => {
-      if (!URL.canParse(u)) return false
-      const url = new URL(u)
-      if (interfaceAddress === '') return url.origin === issuer(c)
-      const at = new URL(interfaceAddress)
-      const base = at.pathname.replace(/\/+$/u, '')
-      return (
-        url.origin === at.origin && (url.pathname === base || url.pathname.startsWith(`${base}/`))
-      )
-    }
     if (
       !Array.isArray(uris) ||
       uris.length === 0 ||
-      !uris.every((u) => typeof u === 'string' && (acceptableRedirect(u) || ownPage(u)))
+      !uris.every((u) => typeof u === 'string' && (acceptableRedirect(u) || ownPage(c, u)))
     ) {
       return c.json({ error: 'invalid_redirect_uri' }, 400)
     }
@@ -167,15 +229,16 @@ export function oauthServerRoutes({
     ) {
       return c.json({ error: 'invalid_client_metadata' }, 400)
     }
-    const name =
+    const id = crypto.randomUUID()
+    const given =
       typeof body?.client_name === 'string' && body.client_name.trim() !== ''
         ? body.client_name.trim().slice(0, 100)
-        : 'Unnamed application'
+        : UNNAMED_PROGRAM
     const secret = method === 'none' ? null : randomToken(PREFIX.clientSecret)
     const createdAt = now()
     const client = {
-      id: crypto.randomUUID(),
-      name,
+      id,
+      name: clientName({ id, name: given }),
       redirectUris: uris as string[],
       secretHash: secret === null ? null : await hashToken(secret),
       createdAt,
@@ -187,7 +250,7 @@ export function oauthServerRoutes({
         client_id: client.id,
         ...(secret === null ? {} : { client_secret: secret, client_secret_expires_at: 0 }),
         client_id_issued_at: Math.floor(createdAt.getTime() / 1000),
-        client_name: name,
+        client_name: client.name,
         redirect_uris: client.redirectUris,
         token_endpoint_auth_method: method,
         grant_types: ['authorization_code', 'refresh_token'],
@@ -199,13 +262,19 @@ export function oauthServerRoutes({
 
   app.get('/oauth/authorize', async (c) => {
     const query = c.req.query()
-    const client = query.client_id ? await stores.oauth.client(query.client_id) : null
+    const client = query.client_id ? await clientOfId(query.client_id) : null
     if (client !== null && !client.ok) return failed(c)
     if (client === null || client.value === null) return c.json({ error: 'invalid_client' }, 400)
     const registered = client.value.redirectUris
     const redirectUri = query.redirect_uri ?? (registered.length === 1 ? registered[0] : undefined)
     // Without a redirect the client registered, the error cannot go back to the client.
-    if (redirectUri === undefined || !redirectMatches(redirectUri, registered)) {
+    const matches =
+      redirectUri !== undefined &&
+      (client.value.id === COMMAND_LINE_CLIENT
+        ? // The code of the command line goes to this computer or to the person, never elsewhere.
+          ownPage(c, redirectUri) || isLoopback(redirectUri)
+        : redirectMatches(redirectUri, registered))
+    if (redirectUri === undefined || !matches) {
       return c.json({ error: 'invalid_redirect_uri' }, 400)
     }
     const state = query.state ?? null
@@ -239,7 +308,10 @@ export function oauthServerRoutes({
     const client = await stores.oauth.client(pending.value.clientId)
     if (!client.ok) return failed(c)
     return c.json({
-      client: { id: pending.value.clientId, name: client.value?.name ?? '' },
+      client: {
+        id: pending.value.clientId,
+        name: client.value === null ? '' : clientName(client.value),
+      },
       redirectUri: pending.value.redirectUri,
       rights: pending.value.rights,
     })

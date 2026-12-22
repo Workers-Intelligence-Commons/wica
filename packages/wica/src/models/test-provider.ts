@@ -91,12 +91,12 @@ function sampleInput(tool: PresentedTool): Record<string, unknown> {
 }
 
 /**
- * The call the person's last message asks for, when the whole message is a JSON object
+ * The call the last message asks for, when the whole message is a JSON object
  * `{ "tool": <name>, "input": <object> }`: so a person, or a test, picks the tool `tools` calls.
  */
 function askedCall(view: readonly ViewEntry[]): { tool: string; input: unknown } | null {
-  const message = view.findLast((e) => e.kind === 'message')
-  if (message === undefined || message.kind !== 'message') return null
+  const message = view.findLast((e) => e.kind === 'message' || e.kind === 'agent_message')
+  if (message?.kind !== 'message' && message?.kind !== 'agent_message') return null
   const text = message.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('')
   let asked: unknown
   try {

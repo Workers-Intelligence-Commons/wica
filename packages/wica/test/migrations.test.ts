@@ -7,6 +7,11 @@ import { drizzle as drizzleSqlite } from 'drizzle-orm/bun-sqlite'
 import { migrate as migrateSqlite } from 'drizzle-orm/bun-sqlite/migrator'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator'
+import { withEarlierPrograms } from '../src/auth/programs.ts'
+import { rightsOf } from '../src/authz/port.ts'
+import { postgresAgentsStorage, postgresPorts } from '../src/platform/postgres.ts'
+import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
+import type { WicaPorts } from '../src/wica.ts'
 
 // ADR 0025 renamed values that a database written before it holds. Rows written with the old
 // values are put in a migrated database, and the renaming migration runs on them again, as it
@@ -54,6 +59,39 @@ const reads = {
   wakes: 'SELECT seq, wake FROM agent_queue ORDER BY seq',
   health: 'SELECT id, count FROM health_probes',
 }
+
+/** A role set before it has no moment it was set at, and applies until its end as it did. */
+const oldRole = (until: string) =>
+  `INSERT INTO temporary_roles (organization_id, person_id, role, until) VALUES ('acme', 'ada', 'admin', ${until})`
+
+describe('the migration that lets temporary roles overlap', () => {
+  const read = 'SELECT organization_id, person_id, role FROM temporary_roles'
+  const kept = [{ organization_id: 'acme', person_id: 'ada', role: 'admin' }]
+
+  test('keeps those of Postgres', async () => {
+    const client = new PGlite()
+    for (const statement of statementsUpTo('postgres', 32)) await client.exec(statement)
+    await client.exec(oldRole("'2126-01-01T00:00:00Z'"))
+    for (const statement of statementsUpTo('postgres', 33).slice(
+      statementsUpTo('postgres', 32).length,
+    ))
+      await client.exec(statement)
+    expect((await client.query(`${read} WHERE set_at < until`)).rows).toEqual(kept)
+    await client.close()
+  })
+
+  test('keeps those of SQLite', () => {
+    const client = new Database(':memory:')
+    for (const statement of statementsUpTo('sqlite', 32)) client.run(statement)
+    client.run(oldRole('4922812800000'))
+    for (const statement of statementsUpTo('sqlite', 33).slice(statementsUpTo('sqlite', 32).length))
+      client.run(statement)
+    expect(
+      client.query(`${read} WHERE typeof(set_at) = 'integer' AND set_at < until`).all(),
+    ).toEqual(kept)
+    client.close()
+  })
+})
 
 describe('the migration that renames stored values to wica', () => {
   test('on Postgres', async () => {
@@ -279,6 +317,91 @@ describe('the migrations that give agents their Connectors and end branches', ()
     ])
       client.run(statement)
     expect(client.query(rewriteReads).all()).toEqual(afterRewrites(0))
+    client.close()
+  })
+})
+
+// ADR 0056 made the calls of a program follow the rules on tool calls. What was connected before
+// goes on sending messages and setting timers without asking, as it did.
+
+const beforeProgramRules = (at: string) => [
+  `INSERT INTO people (id, name, created_at) VALUES ('ada', 'Ada', ${at}), ('bob', 'Bob', ${at}), ('eve', 'Eve', ${at})`,
+  `INSERT INTO api_keys (id, person_id, token_hash, name, rights, created_at, revoked_at) VALUES
+     ('k1', 'ada', 'h1', 'The "script"', 'wica', ${at}, NULL),
+     ('k2', 'ada', 'h2', 'Ended', 'wica', ${at}, ${at}),
+     ('k3', 'bob', 'h3', 'Machines only', 'machines', ${at}, NULL)`,
+  `INSERT INTO oauth_clients (id, name, redirect_uris, created_at) VALUES ('notes', 'Notes', '[]', ${at})`,
+  `INSERT INTO oauth_tokens (token_hash, family, kind, client_id, person_id, rights, expires_at) VALUES
+     ('t1', 'f', 'access', 'notes', 'eve', 'agents', ${at}),
+     ('t2', 'f', 'refresh', 'notes', 'eve', 'agents', ${at})`,
+  `INSERT INTO agent_person_settings (person_id, notifications, rules) VALUES
+     ('ada', '{"kept":true}', '[{"tool":"x","answer":"deny","reason":"No."}]'), ('eve', '{"kept":true}', NULL)`,
+]
+const programRules =
+  'SELECT person_id AS person, notifications, rules FROM agent_person_settings ORDER BY person_id'
+/** Wica then starts on the database, and reads the rules of each person. */
+async function readEach(ports: WicaPorts, storage: ReturnType<typeof sqliteAgentsStorage>) {
+  const store = withEarlierPrograms(storage(async () => undefined).store, {
+    earlier: ports.auth.earlierPrograms,
+    rights: rightsOf(ports.authorization, ports.orgs),
+  })
+  for (const person of ['ada', 'bob', 'eve'])
+    expect((await store.permissionRules(person)).ok).toBe(true)
+}
+const programRule = (program: string, name: string) => ({
+  name,
+  program,
+  tool: ['send_to_conversation', 'set_agent_timer'],
+  answer: 'allow',
+})
+const expectProgramRules = (rows: unknown[]) =>
+  expect(
+    (rows as { person: string; notifications: string; rules: string }[]).map((row) => ({
+      ...row,
+      rules: JSON.parse(row.rules),
+    })),
+  ).toEqual([
+    {
+      person: 'ada',
+      notifications: '{"kept":true}',
+      rules: [programRule('key:k1', 'The "script"'), { tool: 'x', answer: 'deny', reason: 'No.' }],
+    },
+    {
+      person: 'eve',
+      notifications: '{"kept":true}',
+      rules: [programRule('client:notes', 'Notes')],
+    },
+  ])
+
+const addedRules = (dialect: string) =>
+  statementsUpTo(dialect, 34).slice(statementsUpTo(dialect, 33).length)
+
+describe('the migration that lets connected programs go on as they did', () => {
+  test('on Postgres', async () => {
+    const client = new PGlite()
+    for (const statement of [
+      ...statementsUpTo('postgres', 33),
+      ...beforeProgramRules("'2026-01-01T00:00:00Z'"),
+      ...addedRules('postgres'),
+    ])
+      await client.exec(statement)
+    const db = drizzlePglite(client)
+    await readEach(postgresPorts(db), postgresAgentsStorage(db))
+    expectProgramRules((await client.query(programRules)).rows)
+    await client.close()
+  })
+
+  test('on SQLite', async () => {
+    const client = new Database(':memory:')
+    for (const statement of [
+      ...statementsUpTo('sqlite', 33),
+      ...beforeProgramRules('1767225600000'),
+      ...addedRules('sqlite'),
+    ])
+      client.run(statement)
+    const db = drizzleSqlite(client)
+    await readEach(sqlitePorts(db), sqliteAgentsStorage(db))
+    expectProgramRules(client.query(programRules).all())
     client.close()
   })
 })

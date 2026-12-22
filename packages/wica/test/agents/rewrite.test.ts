@@ -13,6 +13,7 @@ import {
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { REWRITE_META, ranNote } from '../../src/agents/rewrite.ts'
+import { BLIND } from '../../src/agents/shown.ts'
 import { agentsFixture, texts } from './fixture.ts'
 
 const toolsOf = (request: ModelRequest | undefined) => request?.tools.map((t) => t.name) ?? []
@@ -400,7 +401,7 @@ describe('the note of a rewrite', () => {
       { id: '11', at, kind: 'permission', callId: 'd', answer: 'allow', decidedBy: 'wica' },
       { id: '12', at, kind: 'tool_result', callId: 'd', output: say('timeout'), isError: true },
     ]
-    const note = ranNote(items)?.split('\n') ?? []
+    const note = ranNote(items, BLIND)?.split('\n') ?? []
     expect(note.slice(1, 3)).toEqual([
       '- notion__create_page {"title":"Plan"} returned: Created.',
       '- mail__send {} still running in the background',
@@ -408,6 +409,6 @@ describe('the note of a rewrite', () => {
     expect(note[3]).toStartWith('- fetch "xxx')
     expect(note[3]).toEndWith('… failed: timeout')
     expect(note).toHaveLength(4)
-    expect(ranNote(items.slice(3, 6))).toBeNull()
+    expect(ranNote(items.slice(3, 6), BLIND)).toBeNull()
   })
 })

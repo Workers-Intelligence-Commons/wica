@@ -24,6 +24,7 @@ export const YOUR_SECTIONS = [
   'profile',
   'appearance',
   'sign-in',
+  'wicamarades',
   'models',
   'connectors',
   'skills',
@@ -31,6 +32,7 @@ export const YOUR_SECTIONS = [
   'notifications',
   'tool-approvals',
   'api-keys',
+  'programs',
   'data',
   'commons',
 ] as const
@@ -124,7 +126,13 @@ export type Route =
    * `menu`: the address named no section, so a narrow screen shows the list of sections, and a
    * wide one shows `place` beside it.
    */
-  | { readonly page: 'settings'; readonly place: SettingsPlace; readonly menu?: true }
+  | {
+      readonly page: 'settings'
+      readonly place: SettingsPlace
+      readonly menu?: true
+      /** The Wicamarade the section opens on, in the section of the person's Wicamarades. */
+      readonly agentId?: string
+    }
   /** What the person deleted, for 30 days (ADR 0027). */
   | { readonly page: 'trash' }
   /** The approval of a machine's pairing, with the code the machine shows. */
@@ -212,7 +220,9 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
     case 'settings/[...place]': {
       const parts = params['place']
       const place = placeOf(typeof parts === 'string' ? [parts] : (parts ?? []))
-      return place === null ? { page: 'not-found' } : { page: 'settings', place }
+      if (place === null) return { page: 'not-found' }
+      const agentId = one('of')
+      return agentId ? { page: 'settings', place, agentId } : { page: 'settings', place }
     }
     case 'trash':
       return { page: 'trash' }
@@ -292,7 +302,8 @@ function pathAtRoot(route: Route): string {
         : `/${segment(owner)}/c/${segment(route.conversationId)}`
     }
     case 'settings':
-      return route.menu ? '/settings' : settingsPath(route.place)
+      if (route.menu) return '/settings'
+      return `${settingsPath(route.place)}${route.agentId ? `?of=${segment(route.agentId)}` : ''}`
     case 'trash':
       return '/trash'
     case 'pair':

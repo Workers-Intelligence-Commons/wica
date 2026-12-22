@@ -210,6 +210,21 @@ describe('single-person instance', () => {
     expect((await fetch(send('POST', '/auth/guests'))).status).toBe(201)
   })
 
+  test('gives an editor of this computer a token for the same launch token, and only for it', async () => {
+    const { fetch } = await testWica(mode)
+    const launch = (token: string) => fetch(send('POST', '/auth/launch', { token }))
+    expect((await launch('wrong')).status).toBe(401)
+    const { access_token: token } = (await (await launch('launch-secret')).json()) as {
+      access_token: string
+    }
+    // A program's token, never the browser's session: what it may answer for the person is limited.
+    const asked = get('/auth/session', { authorization: `Bearer ${token}` })
+    expect(await principal(fetch, asked)).toMatchObject({
+      personId: SOLE_PERSON,
+      credential: 'oauth',
+    })
+  })
+
   test('a server with sign-in methods has no launch', async () => {
     const { fetch } = await testWica([trustingMethod()])
     expect((await fetch(get('/auth/launch?token=launch-secret'))).status).toBe(404)

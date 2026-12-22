@@ -13,6 +13,7 @@ import {
   TextInput,
 } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
+import { useBusy } from '../ui/busy.ts'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -38,6 +39,7 @@ import {
   Stack,
   submitOnEnter,
   TopBar,
+  Unread,
 } from '../ui/kit.tsx'
 
 /** Days a deleted conversation or agent waits in the trash. */
@@ -110,15 +112,15 @@ export function DeleteButton(props: {
     return (
       <Pressable
         role="button"
-        disabled={busy}
-        onPress={put}
-        style={classes('wic-menu-item wic-menu-danger wic-focus')}
+        aria-busy={busy}
+        onPress={busy ? undefined : put}
+        style={classes('wic-menu-item wic-menu-danger wic-busy wic-focus')}
       >
         <Icon name="trash" size={16} />
-        <WebText>{label}</WebText>
+        <WebText>Put it in the trash</WebText>
       </Pressable>
     )
-  return <IconButton icon="trash" tip="down" label={label} disabled={busy} onPress={put} />
+  return <IconButton icon="trash" tip="down" label={label} busy={busy} onPress={put} />
 }
 
 /** What a row of the trash says of what it holds: what it is, and when Wica erases it. */
@@ -147,7 +149,7 @@ export function Trash() {
         {trash.state === 'loading' ? (
           <Skeleton lines={4} label="Loading the trash" />
         ) : trash.state === 'failed' ? (
-          <Failure>{describe(trash.failure)}</Failure>
+          <Unread onRetry={trash.reload}>{describe(trash.failure)}</Unread>
         ) : (
           <Trashed
             conversations={trash.value.conversations}
@@ -168,6 +170,19 @@ export const trashedKind = (conversation: Pick<ConversationView, 'agent'>): stri
       ? 'Wicamarade'
       : 'Wichild'
 
+const nameOf = (conversation: Pick<ConversationView, 'title'>) => conversation.title || 'Untitled'
+
+/** How many names a sentence says before it counts the rest. */
+const NAMED = 5
+
+/** The names of some conversations in a sentence, the first few when there are many. */
+export function namesOf(conversations: readonly Pick<ConversationView, 'title'>[]): string {
+  const said = conversations.slice(0, NAMED).map((c) => `“${nameOf(c)}”`)
+  const more = conversations.length - said.length
+  if (more > 0) return `${said.join(', ')} and ${more} more`
+  return said.length < 2 ? said.join('') : `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`
+}
+
 function Trashed(props: {
   readonly conversations: readonly ConversationView[]
   readonly given: ReadonlySet<string>
@@ -176,7 +191,7 @@ function Trashed(props: {
   const client = useWicaClient()
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const [confirming, setConfirming] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const busy = useBusy()
   const [failure, setFailure] = useState<string | null>(null)
   /** The agents whose name another agent took, which come back under a new name, one by one. */
   const [renaming, setRenaming] = useState<readonly ConversationView[]>([])
@@ -194,62 +209,66 @@ function Trashed(props: {
   }
 
   /** Runs `act` on each chosen row, then says which failed. */
-  const each = async (
+  const each = (
+    key: string,
     act: (
       id: string,
     ) => Promise<{ readonly ok: true } | { readonly ok: false; failure: ClientFailure }>,
     rows: readonly ConversationView[] = chosen,
-  ) => {
-    setBusy(true)
-    setConfirming(false)
-    setFailure(null)
-    const failed: string[] = []
-    const taken: ConversationView[] = []
-    for (const row of rows) {
-      const done = await act(row.id)
-      if (done.ok) continue
-      if (done.failure._tag === 'NameTaken') taken.push(row)
-      else failed.push(row.title)
-    }
-    setSelected(new Set())
-    setRenaming(taken)
-    await props.reload()
-    setBusy(false)
-    if (failed.length > 0)
-      setFailure(`Wica could not do it for ${failed.map((t) => `“${t}”`).join(', ')}. Try again.`)
-  }
+  ) =>
+    busy.run(key, async () => {
+      setFailure(null)
+      const failed: ConversationView[] = []
+      const taken: ConversationView[] = []
+      for (const row of rows) {
+        const done = await act(row.id)
+        if (done.ok) continue
+        if (done.failure._tag === 'NameTaken') taken.push(row)
+        else failed.push(row)
+      }
+      // What failed stays chosen, ready to try again, and so does what a single row left alone.
+      const acted = new Set(rows.map((row) => row.id))
+      const stay = new Set(failed.map((row) => row.id))
+      setSelected(new Set([...selected].filter((id) => !acted.has(id) || stay.has(id))))
+      setRenaming(taken)
+      setConfirming(false)
+      await props.reload()
+      if (failed.length > 0) setFailure(`Wica could not do it for ${namesOf(failed)}. Try again.`)
+    })
 
   const agents = chosen.filter((c) => c.agent !== null).length
   const givenChosen = chosen.filter((c) => props.given.has(c.id)).length
 
   return (
     <Stack>
-      <Row>
+      {/* It stays at the top while the list scrolls, with what the chosen rows can do. */}
+      <WebView style={classes('wica-list-bar')} role="group" aria-label="The chosen items">
         <Checkbox
           label="Select all"
           checked={all}
           onChange={() => setSelected(all ? new Set() : new Set(conversations.map((c) => c.id)))}
         />
-        <Spacer />
-        {/* What acts on the selection shows once something is selected. */}
-        {chosen.length === 0 ? null : (
-          <Row gap={space[2]}>
-            <Aside>{`${chosen.length} selected`}</Aside>
-            <Button
-              variant="ink"
-              disabled={busy}
-              onClick={() => void each((id) => client.restore(id))}
-              label="Restore"
-            />
-            <Button
-              variant="quiet"
-              disabled={busy}
-              onClick={() => setConfirming(true)}
-              label="Erase now"
-            />
-          </Row>
-        )}
-      </Row>
+        <WebText role="status" style={classes('wica-list-bar-words')}>
+          {chosen.length === 0
+            ? 'Choose what to restore or erase now.'
+            : `${chosen.length} of ${conversations.length} chosen`}
+        </WebText>
+        <Row gap={space[2]}>
+          <Button
+            variant="ink"
+            busy={busy.on('restore')}
+            disabled={busy.any || chosen.length === 0}
+            onClick={() => void each('restore', (id) => client.restore(id))}
+            label="Restore"
+          />
+          <Button
+            variant="quiet"
+            disabled={busy.any || chosen.length === 0}
+            onClick={() => setConfirming(true)}
+            label="Erase now"
+          />
+        </Row>
+      </WebView>
       {failure === null ? null : <Failure>{failure}</Failure>}
       <Rows>
         {conversations.map((c) => (
@@ -264,9 +283,10 @@ function Trashed(props: {
             <Aside>{trashedLine(c, props.given.has(c.id))}</Aside>
             <Button
               variant="quiet"
-              disabled={busy}
+              busy={busy.on(c.id)}
+              disabled={busy.any}
               aria-label={`Restore “${c.title || 'Untitled'}”`}
-              onClick={() => void each((id) => client.restore(id), [c])}
+              onClick={() => void each(c.id, (id) => client.restore(id), [c])}
               label="Restore"
             />
           </RowItem>
@@ -286,8 +306,9 @@ function Trashed(props: {
       <Dialog title="Erase now" open={confirming} onClose={() => setConfirming(false)}>
         <Stack>
           <Heading level={3}>
-            {chosen.length === 1 ? `“${chosen[0]?.title ?? ''}”` : `${chosen.length} items`}
+            {chosen.length === 1 ? `“${nameOf(chosen[0]!)}”` : `${chosen.length} items`}
           </Heading>
+          {chosen.length === 1 ? null : <P>{namesOf(chosen)}.</P>}
           <P>
             {chosen.length === 1 ? 'It is' : 'They are'} erased now, with every message. You cannot
             get {chosen.length === 1 ? 'it' : 'them'} back.
@@ -301,8 +322,8 @@ function Trashed(props: {
           <Row>
             <Button
               variant="primary"
-              disabled={busy}
-              onClick={() => void each(client.erase)}
+              busy={busy.on('erase')}
+              onClick={() => void each('erase', client.erase)}
               label="Erase now"
             />
             <Button variant="quiet" onClick={() => setConfirming(false)} label="Cancel" />
@@ -339,7 +360,7 @@ export function InTrash(props: { readonly conversation: ConversationView }) {
         <Row>
           <Button
             variant="primary"
-            disabled={busy}
+            busy={busy}
             onClick={() => {
               setBusy(true)
               void client.restore(conversation.id).then((restored) => {
@@ -408,7 +429,8 @@ function RestoreUnderName(props: {
           <Row>
             <Button
               variant="primary"
-              disabled={busy || !name.trim()}
+              busy={busy}
+              disabled={!name.trim()}
               onClick={() => void restore()}
               label="Restore"
             />

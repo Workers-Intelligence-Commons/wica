@@ -42,6 +42,8 @@ export type ConversationRow = {
   machines: string | null
   skills: string | null
   models: string | null
+  /** The grants that end by themselves, as JSON text, or `null` for none (ADR 0056). */
+  temporaryGrants: string | null
   /** The agent's own rules as JSON text, or `null` for none. */
   rules: string | null
   toolsChanged: boolean
@@ -57,6 +59,7 @@ export const toConversation = ({
   machines,
   skills,
   models,
+  temporaryGrants,
   rules,
   ...row
 }: ConversationRow): Conversation => ({
@@ -68,6 +71,9 @@ export const toConversation = ({
     machine: listOf(machines),
     skill: listOf(skills),
     model: listOf(models),
+    ...(temporaryGrants === null
+      ? {}
+      : { temporary: JSON.parse(temporaryGrants) as Grants['temporary'] & object }),
   },
   rules: rules === null ? [] : (JSON.parse(rules) as PermissionRule[]),
 })
@@ -81,6 +87,7 @@ const grantColumns = (grants: Grants) => ({
   machines: listColumn(grants.machine),
   skills: listColumn(grants.skill),
   models: listColumn(grants.model),
+  temporaryGrants: grants.temporary?.length ? JSON.stringify(grants.temporary) : null,
 })
 const rulesColumn = (rules: readonly PermissionRule[]) =>
   rules.length === 0 ? null : JSON.stringify(rules)

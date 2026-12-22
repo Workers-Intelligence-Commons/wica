@@ -91,6 +91,9 @@ export function replyCalls(items: readonly Item[]): ReadonlyMap<string, Call> {
   let lastText: string | undefined
   for (const item of items) {
     if (item.kind === 'message') reasoning = item.reasoning
+    // A program's message keeps the level it asked for beside who sent it.
+    if (item.kind === 'agent_message')
+      reasoning = (item.meta?.['wake'] as { reasoning?: ReasoningLevel } | undefined)?.reasoning
     if (!RESPONSE.has(item.kind)) {
       lastText = undefined
       continue

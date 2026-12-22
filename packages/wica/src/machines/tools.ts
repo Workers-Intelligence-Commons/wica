@@ -9,6 +9,7 @@ import {
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
 import { annotations, toParts } from '@workers-intelligence-commons/harness/mcp'
+import { MACHINE_TOOL_META } from '../services/port.ts'
 import type { BackgroundMachineCalls } from './background.ts'
 import {
   callMachinesTool,
@@ -41,6 +42,7 @@ const SPECS: readonly ToolSpec[] = MACHINES_MCP_TOOLS.map((tool) => ({
   inputSchema: tool.inputSchema as Record<string, unknown>,
   modes: forwardsToMachine(tool.name) ? ['awaited', 'background'] : ['awaited'],
   annotations: annotations(tool.annotations),
+  meta: MACHINE_TOOL_META,
 }))
 
 /** The Machines MCP's tools for one conversation of `context.owner`. */

@@ -48,6 +48,7 @@ test("an agent of Wica reaches the editor's files through this machine while the
   let machineId = ''
   let seen = ''
   let afterLeaving = ''
+  const asked: { summary: string; eachTime: string | undefined }[] = []
   const h = await startLocalServer({
     script: (request, n) => {
       if (n === 0)
@@ -80,6 +81,10 @@ test("an agent of Wica reaches the editor's files through this machine while the
     env: h.env,
     home: h.home,
     attachPath: socket,
+    ask: async ({ summary, eachTime }) => {
+      asked.push({ summary, eachTime })
+      return 'once'
+    },
   })
   if (!machine.ok) throw new Error(`the machine did not start: ${machine.failure._tag}`)
   cleanups.push(machine.value.stop)
@@ -135,6 +140,14 @@ test("an agent of Wica reaches the editor's files through this machine while the
   // The path is taken from the session's folder, and the editor gives its own content.
   expect(read).toEqual(['/home/ada/project/notes.txt'])
   expect(seen).toContain('what the editor holds, unsaved')
+  // The editor acts outside what keeps commands away from Wica's own files, so the person is asked
+  // about the call, with what it holds, though the settings allow the program (ADR 0056).
+  expect(asked).toEqual([
+    {
+      summary: expect.stringContaining('Zed__read_text_file with {"path":"notes.txt"}'),
+      eachTime: expect.stringContaining('asks you each time'),
+    },
+  ])
 
   // Once the editor leaves, the machine no longer offers its tools.
   streams.leave()

@@ -293,6 +293,9 @@ function groupRoutes(
           .map((m) => m!.role)
           .toSorted((a, b) => rank(a) - rank(b))
         const role = roles[0]
+        // A role the directory confirms changes nothing, so it ends no temporary one (ADR 0056).
+        const lasting = await orgs.lastingRole(organization, personId)
+        if (lasting.ok && lasting.value === (role ?? null)) continue
         const changed =
           role === undefined
             ? await orgs.removeMember(organization, personId)

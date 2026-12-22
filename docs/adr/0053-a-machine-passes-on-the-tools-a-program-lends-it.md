@@ -1,6 +1,6 @@
 # 0053. A machine passes on the tools that a program running on it lends it, for the programs its person allows
 
-Status: enforced, 2026-12-16. Tests show that the machine passes on no tool of a program its settings deny, asks its person about a program its settings do not decide, and adds the program to the allowed programs on an "always" answer.
+Status: enforced, 2026-12-16. Tests show that the machine passes on no tool of a program its settings deny, asks its person about a program its settings do not decide, and adds the program to the allowed programs on an "always" answer. On the computer of a local Wica, [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) also has the machine ask its person before each use of a tool a program lends, whatever the settings allow, because nothing keeps that program away from Wica's files.
 
 ## Context
 

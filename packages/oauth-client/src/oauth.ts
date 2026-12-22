@@ -1,5 +1,5 @@
 // Signing a program of this computer, such as the command line, in to a remote server with Wica's
-// OAuth 2.1 server (ADR 0016): the program registers itself as a public client, opens Wica in
+// OAuth 2.1 server (ADR 0016): the program registers itself as a public client, unless Wica knows it already, opens Wica in
 // the browser, and receives the answer at a local address on this machine (RFC 8252), with PKCE.
 // A computer whose browser is elsewhere, such as a server reached over SSH, cannot receive that
 // answer: there the browser comes back to a page of Wica that shows the code, and the person
@@ -44,21 +44,35 @@ const challengeOf = async (verifier: string) =>
 
 const endpoint = (wica: string, path: string) => new URL(path, wica).href
 
-async function post(
+const post = (
   url: string,
   body: Record<string, string> | Record<string, unknown>,
   form: boolean,
   step: string,
   fetcher: typeof fetch,
-): Promise<Result<Record<string, unknown>>> {
-  let response: Response
-  try {
-    response = await fetcher(url, {
+) =>
+  ask(
+    url,
+    {
       method: 'POST',
       ...(form
         ? { body: new URLSearchParams(body as Record<string, string>) }
         : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-    })
+    },
+    step,
+    fetcher,
+  )
+
+/** Sends a request of the sign-in to Wica, whose every answer is a JSON object. */
+async function ask(
+  url: string,
+  init: RequestInit,
+  step: string,
+  fetcher: typeof fetch,
+): Promise<Result<Record<string, unknown>>> {
+  let response: Response
+  try {
+    response = await fetcher(url, init)
   } catch (cause) {
     return { ok: false, failure: { _tag: 'WicaUnreachable', cause } }
   }
@@ -119,8 +133,11 @@ function listenOnce(): Promise<{ server: Server; address: string; answer: Promis
 export type SignInOptions = {
   /** Wica's address, such as `https://wica.example`. */
   readonly wica: string
-  /** The name Wica shows the person when it asks them to approve, such as `Wica command line`. */
-  readonly clientName: string
+  /**
+   * Who signs in: a program that registers itself, under the name Wica shows the person when it
+   * asks them to approve, or one Wica already knows, by its identifier.
+   */
+  readonly client: { readonly name: string } | { readonly id: string }
   /** Shows the address to the person, for when no browser opens. */
   readonly show: (url: string) => void
   /**
@@ -161,19 +178,28 @@ export async function signIn(options: SignInOptions): Promise<Result<WicaTokens>
   options.signal?.addEventListener('abort', stop, { once: true })
   const timer = setTimeout(stop, timeoutMs)
   try {
-    const registered = await post(
-      endpoint(options.wica, '/oauth/register'),
-      {
-        client_name: options.clientName,
-        redirect_uris: [redirectUri],
-        token_endpoint_auth_method: 'none',
-      },
-      false,
-      'register',
-      fetcher,
-    )
-    if (!registered.ok) return registered
-    const clientId = String(registered.value.client_id)
+    let clientId: string
+    if ('id' in options.client) {
+      clientId = options.client.id
+      // Nothing to register, yet the browser must not open on an address that is not Wica's.
+      const metadata = endpoint(options.wica, '/.well-known/oauth-authorization-server')
+      const found = await ask(metadata, {}, 'register', fetcher)
+      if (!found.ok) return found
+    } else {
+      const registered = await post(
+        endpoint(options.wica, '/oauth/register'),
+        {
+          client_name: options.client.name,
+          redirect_uris: [redirectUri],
+          token_endpoint_auth_method: 'none',
+        },
+        false,
+        'register',
+        fetcher,
+      )
+      if (!registered.ok) return registered
+      clientId = String(registered.value.client_id)
+    }
     const verifier = randomText()
     const state = randomText()
     const authorize = new URL(endpoint(options.wica, '/oauth/authorize'))

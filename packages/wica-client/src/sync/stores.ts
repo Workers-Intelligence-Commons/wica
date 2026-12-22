@@ -25,6 +25,9 @@ export interface KeyValueStorage {
   keys(): Promise<readonly string[]>
 }
 
+/** Where the copies made before Wica hid the secrets of calls were kept. */
+const RAW_PREFIX = 'wica:replica:'
+
 /** A replica store that can also forget every replica, as signing out of the device does. */
 export type DeviceReplicaStore = ReplicaStore & { forgetAll(): Promise<void> }
 
@@ -37,14 +40,21 @@ const isSnapshot = (value: unknown): value is ReplicaSnapshot =>
 /**
  * Keeps each stream's replica in `storage` under `prefix`, so the client resumes from its
  * position after a reload and shows what it holds while offline (ADR 0011). A replica it cannot
- * read is taken as absent: Wica sends the stream again.
+ * read is taken as absent: Wica sends the stream again. Copies kept under `RAW_PREFIX` hold the
+ * secrets Wica now hides, so the first read forgets them.
  */
 export function storageReplicaStore(
   storage: KeyValueStorage,
-  prefix = 'wica:replica:',
+  prefix = 'wica:shown:',
 ): DeviceReplicaStore {
+  const forget = async (under: string) => {
+    for (const key of await storage.keys()) if (key.startsWith(under)) await storage.removeItem(key)
+  }
+  let cleaned: Promise<void> | undefined
   return {
     async load(stream) {
+      cleaned ??= forget(RAW_PREFIX)
+      await cleaned
       const text = await storage.getItem(prefix + stream)
       if (text === null) return null
       try {
@@ -59,8 +69,8 @@ export function storageReplicaStore(
       else await storage.setItem(prefix + stream, JSON.stringify(snapshot))
     },
     async forgetAll() {
-      const keys = await storage.keys()
-      for (const key of keys) if (key.startsWith(prefix)) await storage.removeItem(key)
+      await forget(RAW_PREFIX)
+      await forget(prefix)
     },
   }
 }

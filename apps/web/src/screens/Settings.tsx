@@ -3,14 +3,15 @@
 // and this Wica for its administrators. Each section has its own address.
 
 import type { AccountView } from '@workers-intelligence-commons/wica-client'
-import { useAccount, useResource } from '@workers-intelligence-commons/wica-react'
+import { useAccount, useResource, useSignInMethods } from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
-import { useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
 import { navigate, type Route, type SettingsPlace } from '../navigation.ts'
 import { Accounts } from '../settings/Accounts.tsx'
 import { ApiKeys } from '../settings/ApiKeys.tsx'
+import { Programs } from '../settings/Programs.tsx'
 import { Appearance } from '../settings/Appearance.tsx'
 import { Commons } from '../settings/Commons.tsx'
 import { Connectors } from '../settings/Connectors.tsx'
@@ -28,13 +29,22 @@ import {
   OrganizationToolApprovals,
   ToolApprovals,
 } from '../settings/ToolApprovals.tsx'
-import { type SettingsContext, sees, settingsTree, titleOf } from '../settings/tree.ts'
+import {
+  type SettingsContext,
+  type SettingsGroup,
+  sees,
+  settingsTree,
+  titleOf,
+} from '../settings/tree.ts'
 import { UsageLimits } from '../settings/UsageLimits.tsx'
+import { Wicamarades } from '../settings/Wicamarades.tsx'
 import { YourData } from '../settings/YourData.tsx'
+import { explains } from '../explain/explanations.ts'
 import { Room } from '../rooms/Room.tsx'
-import { Failure, Heading, HeadingRise, P } from '../ui/kit.tsx'
+import { Heading, HeadingRise, P, scrolls, Unread } from '../ui/kit.tsx'
+import { Icon } from '@workers-intelligence-commons/icons'
 import { color, space, text } from '../ui/theme.ts'
-import { WebText, WebView } from '../ui/web.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
 import { WICA_VERSION } from '../version.ts'
 
 /** The version of this Wica, quiet at the end of the list of sections, for a report or a question. */
@@ -50,15 +60,19 @@ const SIDE_BY_SIDE = 640
 
 export function Settings(props: {
   readonly place: SettingsPlace
+  /** The Wicamarade the address names, whose settings open at once. */
+  readonly agentId: string | null
   /** The address named no section. */
   readonly menu: boolean
   readonly onSignOut: (() => void) | null
 }) {
-  const [width, setWidth] = useState<number | null>(null)
+  const [box, setBox] = useState<{ readonly width: number; readonly height: number } | null>(null)
+  const setWidth = setBox
+  const width = box?.width ?? null
   const narrow = width !== null && width < SIDE_BY_SIDE
   const account = useAccount()
   // Whether Wica runs for one person without sign-in, and whether it is the official one.
-  const methods = useResource((client) => client.signInMethods())
+  const methods = useSignInMethods()
   const contributor = useResource((client) => client.contributor())
   const opened = props.place.group === 'organization' ? props.place.organizationId : null
   // An administrator may open an organization they do not belong to: its name comes from it.
@@ -70,6 +84,20 @@ export function Settings(props: {
     opened ?? '',
   )
 
+  // The line of the section shown is in sight in the list, even far down it.
+  const nav = useRef<unknown>(null)
+  const at = JSON.stringify(props.place)
+  const ready = account.state === 'ready' && methods.state === 'ready' && box !== null
+  useEffect(() => {
+    const list = nav.current as HTMLElement | null
+    const line = list?.querySelector<HTMLElement>('.wica-nav-current')
+    if (!ready || !list || !line || list.scrollHeight <= list.clientHeight) return
+    const from = line.getBoundingClientRect()
+    const to = list.getBoundingClientRect()
+    if (from.top < to.top || from.bottom > to.bottom)
+      list.scrollTop += from.top - to.top - (to.height - from.height) / 2
+  }, [at, ready])
+
   if (account.state === 'loading' || methods.state === 'loading')
     return (
       <Frame onWidth={setWidth}>
@@ -79,7 +107,7 @@ export function Settings(props: {
   if (account.state === 'failed')
     return (
       <Frame onWidth={setWidth}>
-        <Failure>{failureText(account.failure)}</Failure>
+        <Unread onRetry={account.reload}>{failureText(account.failure)}</Unread>
       </Frame>
     )
   const context: SettingsContext = {
@@ -101,6 +129,7 @@ export function Settings(props: {
       {...(alone
         ? {
             title: titleOf(props.place),
+            about: ownerOf(groups, props.place),
             back: {
               to: { page: 'settings', place: PROFILE, menu: true },
               label: 'Back to all settings',
@@ -113,35 +142,25 @@ export function Settings(props: {
         <WebView
           role="navigation"
           aria-label="Settings"
-          style={[styles.nav, narrow ? styles.navAlone : null]}
+          ref={nav}
+          {...explains('settings-list')}
+          style={[
+            styles.nav,
+            narrow ? styles.navAlone : classes('wica-nav-beside'),
+            // Beside a section, the list scrolls by itself, so it stays in sight however long
+            // the section is.
+            narrow || box === null ? null : { maxHeight: box.height - 2 * space[6] },
+          ]}
         >
-          {groups.map((group) => (
-            <View key={group.heading ?? 'you'} style={styles.group}>
-              {group.heading === null ? null : (
-                <WebText role="heading" aria-level={2} style={styles.groupHeading}>
-                  {group.heading}
-                  {group.role === null ? null : (
-                    <WebText style={styles.role}> {group.role}</WebText>
-                  )}
-                </WebText>
-              )}
-              <WebView role="list">
-                {group.sections.map(({ place, title }) => {
-                  const current = samePlace(place, props.place)
-                  return (
-                    <WebView role="listitem" key={JSON.stringify(place)}>
-                      <Link
-                        to={{ page: 'settings', place }}
-                        current={current}
-                        style={[styles.navLink, current ? styles.navCurrent : null]}
-                      >
-                        {title}
-                      </Link>
-                    </WebView>
-                  )
-                })}
-              </WebView>
-            </View>
+          {groups.map((group, i) => (
+            <NavGroup
+              key={group.heading ?? 'you'}
+              group={group}
+              place={props.place}
+              // One organization is always open: there is nothing to shorten.
+              folds={folded(group) && groups.filter(folded).length > 1}
+              follows={i > 0 && folded(groups[i - 1]!)}
+            />
           ))}
           <WicaVersion />
         </WebView>
@@ -154,6 +173,7 @@ export function Settings(props: {
               <HeadingRise.Provider value={alone ? 1 : 0}>
                 <Section
                   place={props.place}
+                  agentId={props.agentId}
                   context={context}
                   onSignOut={props.onSignOut}
                   onLeftAdministration={async () => {
@@ -182,11 +202,90 @@ export function Settings(props: {
   )
 }
 
+/** Whether a group is an organization's, which folds when the person has several. */
+const folded = (group: SettingsGroup) =>
+  group.sections.some(({ place }) => place.group === 'organization')
+
+/**
+ * The sections of one group, under its heading. An organization among several folds under its name,
+ * so that the list stays short enough to read whole; the one of the section shown opens by itself.
+ */
+function NavGroup(props: {
+  readonly group: SettingsGroup
+  readonly place: SettingsPlace
+  readonly folds: boolean
+  /** It comes after another that folds: the two stand as lines of one list. */
+  readonly follows: boolean
+}) {
+  const { group, folds } = props
+  const holdsCurrent = group.sections.some((s) => samePlace(s.place, props.place))
+  const [open, setOpen] = useState(holdsCurrent)
+  useEffect(() => {
+    if (holdsCurrent) setOpen(true)
+  }, [holdsCurrent])
+  const shown = !folds || open
+  const words = (
+    <>
+      {group.heading}
+      {group.role === null ? null : <WebText style={styles.role}> {group.role}</WebText>}
+    </>
+  )
+  return (
+    <View style={[styles.group, folds && props.follows ? styles.folding : null]}>
+      {group.heading === null ? null : folds ? (
+        <WebView role="heading" aria-level={2}>
+          <Pressable
+            role="button"
+            aria-expanded={open}
+            onPress={() => setOpen(!open)}
+            style={classes('wica-nav-fold wic-focus')}
+          >
+            <Icon name={open ? 'caret-down' : 'caret-right'} size={16} />
+            <WebText style={text.cue}>{words}</WebText>
+          </Pressable>
+        </WebView>
+      ) : (
+        <WebText role="heading" aria-level={2} style={styles.groupHeading}>
+          {words}
+        </WebText>
+      )}
+      {shown ? (
+        <WebView role="list">
+          {group.sections.map(({ place, title }) => {
+            const current = samePlace(place, props.place)
+            return (
+              <WebView role="listitem" key={JSON.stringify(place)}>
+                <Link
+                  to={{ page: 'settings', place }}
+                  current={current}
+                  classNames={
+                    current ? 'wica-nav-link wica-nav-current wic-focus' : 'wica-nav-link wic-focus'
+                  }
+                >
+                  {title}
+                </Link>
+              </WebView>
+            )
+          })}
+        </WebView>
+      ) : null}
+    </View>
+  )
+}
+
+/** The heading of the group a section is in, such as its organization; `null` for the person's own. */
+const ownerOf = (groups: readonly SettingsGroup[], place: SettingsPlace): string | null =>
+  place.group === 'you'
+    ? null
+    : (groups.find((g) => g.sections.some((s) => samePlace(s.place, place)))?.heading ?? null)
+
 const PROFILE: SettingsPlace = { group: 'you', section: 'profile' }
 
 function Frame(props: {
-  readonly onWidth: (width: number) => void
+  readonly onWidth: (box: { readonly width: number; readonly height: number }) => void
   readonly title?: string
+  /** Who the section acts for, under its title. */
+  readonly about?: string | null
   readonly back?: { readonly to: Route; readonly label: string; readonly word: string }
   readonly children?: React.ReactNode
 }) {
@@ -198,12 +297,13 @@ function Frame(props: {
       views={[]}
       explain="settings-room"
       find={false}
+      about={props.about}
       {...(props.back ? { back: props.back } : {})}
     >
       <ScrollView
-        style={styles.fill}
+        style={scrolls}
         contentContainerStyle={styles.body}
-        onLayout={(event) => props.onWidth(event.nativeEvent.layout.width)}
+        onLayout={(event) => props.onWidth(event.nativeEvent.layout)}
       >
         {props.children}
       </ScrollView>
@@ -224,6 +324,7 @@ function organizationScope(context: SettingsContext, id: string): Scope & { kind
 
 function Section(props: {
   readonly place: SettingsPlace
+  readonly agentId: string | null
   readonly context: SettingsContext
   readonly onSignOut: (() => void) | null
   readonly onLeftAdministration: () => Promise<void>
@@ -249,6 +350,8 @@ function Section(props: {
           return <Appearance />
         case 'sign-in':
           return <SignInWays name={account.name} />
+        case 'wicamarades':
+          return <Wicamarades key={props.agentId} opened={props.agentId} />
         case 'models':
           return <Models scope={you} singlePerson={context.singlePerson} />
         case 'connectors':
@@ -263,6 +366,8 @@ function Section(props: {
           return <ToolApprovals />
         case 'api-keys':
           return <ApiKeys />
+        case 'programs':
+          return <Programs />
         case 'data':
           return (
             <YourData
@@ -347,21 +452,10 @@ const styles = StyleSheet.create({
     textDecorationLine: 'none',
   },
   group: { gap: space[1] },
+  // Folded names follow one another as the lines of one list, not as groups of their own.
+  folding: { marginTop: -space[4] + space[1] },
   groupHeading: { ...text.cue, paddingHorizontal: space[3] },
   role: { ...text.aside, fontSize: 15 },
   version: { ...text.aside, paddingHorizontal: space[3] },
-  navLink: {
-    ...text.cue,
-    display: 'flex',
-    fontWeight: '400',
-    fontSize: 15,
-    lineHeight: 20,
-    alignItems: 'center',
-    minHeight: 44,
-    paddingVertical: space[2],
-    paddingHorizontal: space[3],
-    textDecorationLine: 'none',
-  },
-  navCurrent: { backgroundColor: color.ochre, color: color.onOchre, fontWeight: '700' },
   content: { flexGrow: 1, flexShrink: 1, flexBasis: 320, maxWidth: 760, gap: space[4] },
 })

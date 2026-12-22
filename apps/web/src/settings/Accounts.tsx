@@ -3,7 +3,11 @@
 // email.
 
 import type { AdminAccountView } from '@workers-intelligence-commons/wica-client'
-import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import {
+  useResource,
+  useSignInMethods,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import { Badge, Button, Dialog, NewPasswordField } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -23,7 +27,7 @@ import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
 import { Confirm, Description, Loaded, useChanges, useConfirm } from './frame.tsx'
 import { SignUp } from './SignUp.tsx'
-import { dateText } from './tree.ts'
+import { dateText, momentText } from './tree.ts'
 
 /** A change of someone's administration of this Wica, which asks first. */
 type AdminChange = { readonly account: AdminAccountView; readonly make: boolean }
@@ -38,7 +42,7 @@ export function Accounts(props: {
   const accounts = useResource((c) => c.accounts())
   // The administrators named here; those the configuration names stay administrators.
   const admins = useResource((c) => c.instanceAdmins())
-  const methods = useResource((c) => c.signInMethods())
+  const methods = useSignInMethods()
   const reload = async () => {
     await Promise.all([accounts.reload(), admins.reload()])
   }
@@ -55,6 +59,7 @@ export function Accounts(props: {
       ? (methods.value.methods.find((m) => m.id === method)?.label ?? method)
       : method
   const named = admins.state === 'ready' ? admins.value.admins : []
+  const temporary = admins.state === 'ready' ? admins.value.temporary : []
   return (
     <Stack>
       <Description>Every account on this Wica, and who may create one.</Description>
@@ -65,12 +70,19 @@ export function Accounts(props: {
           <Rows>
             {list.map((account) => {
               const fromConfiguration = account.administrator && !named.includes(account.id)
+              const ends = temporary.find((it) => it.personId === account.id)
               return (
                 <RowItem key={account.id}>
                   <View style={styles.account}>
                     <WebText style={text.cue}>{account.name}</WebText>
                     <Aside>{account.signIn.map(labelOf).join(', ')}</Aside>
                     <Aside>Created on {dateText(account.createdAt)}</Aside>
+                    {ends === undefined ? null : (
+                      <Aside>
+                        {ends.administrator ? 'Administrator' : 'Not an administrator'} until{' '}
+                        {momentText(ends.until)}
+                      </Aside>
+                    )}
                     <Row gap={space[2]}>
                       {fromConfiguration ? (
                         <Badge status="neutral">Administrator from the configuration</Badge>
@@ -171,7 +183,8 @@ function NewPassword(props: { readonly account: AdminAccountView; readonly onClo
             <Row>
               <Button
                 variant="primary"
-                disabled={changes.busy || !password}
+                busy={changes.busy}
+                disabled={!password}
                 onClick={() => void set()}
                 label="Set"
               />

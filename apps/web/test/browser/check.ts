@@ -9,6 +9,7 @@
 // - every element a person can click is at least 44 by 44 pixels, and can be scrolled to;
 // - the person's menu and every other popover lie inside the window, and nothing covers what they
 //   hold;
+// - nothing that floats is measured from a block of the page, so each opens where it is meant to;
 // - a toast covers nothing a person can click;
 // - the page names the icons of Wica, and the local server serves each of them.
 //
@@ -96,9 +97,11 @@ async function settled(page: Page) {
   await page.waitForLoadState('load')
   await page.evaluate(async () => {
     await document.fonts.ready
-    // An animation that never ends, such as a working crab's, is not waited for.
+    // An animation that never ends, such as a working crab's, or that follows the scrolling, such as
+    // a step leaving under a line, is not waited for.
     const ending = document
       .getAnimations()
+      .filter((a) => a.timeline instanceof DocumentTimeline)
       .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
     await Promise.all(ending.map((a) => a.finished.catch(() => undefined)))
   })
@@ -118,6 +121,8 @@ async function checkPlace(page: Page, name: string, width: number, rail = true) 
   await measured(page)
   report(await rule(page, 'reachable'))
   report(await rule(page, 'silent'))
+  report(await rule(page, 'cut'))
+  report(await rule(page, 'floats'))
   await checkPopovers(page, name, width, rail)
 }
 
@@ -152,6 +157,7 @@ async function checkPopovers(page: Page, name: string, width: number, rail: bool
     await settled(page)
     await shoot(page, `${name.replaceAll(/\W+/gu, '-')}-${width}-popover-${i + 1}`)
     report(await rule(page, 'popover'))
+    report(await rule(page, 'floats'))
     await page.keyboard.press('Escape')
     await page.locator('.wic-pop').waitFor({ state: 'detached' })
   }
@@ -247,18 +253,19 @@ async function run(browser: Browser, url: string, launch: string) {
   await page.goto(launch)
   // A new person meets setup first: each of its three steps is checked at every width, then
   // skipped.
-  for (const [i, name] of ['what it is', 'a model', 'tools', 'a first Wicamarade'].entries())
+  for (const [i, name] of ['a model', 'tools', 'a first Wicamarade'].entries())
     await step(`setup, ${name}`, async () => {
       // The tape sets the step's number and its total as separate words, so it is read as one.
       await page
         .locator('.wica-setup-tape')
-        .filter({ hasText: `Step ${i + 1} of 4` })
+        .filter({ hasText: `Step ${i + 1} of 3` })
         .waitFor()
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: heightAt(width) })
         await checkPlace(page, `setup, ${name}`, width, false)
       }
-      await page.getByRole('button', { name: 'Skip' }).click()
+      // Only the last step asks for something, so only it has a Skip beside its Next.
+      await page.getByRole('button', { name: i === 2 ? 'Skip' : 'Next' }).click()
     })
   await page.setViewportSize({ width: 1280, height: heightAt(1280) })
   await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
@@ -335,7 +342,7 @@ async function run(browser: Browser, url: string, launch: string) {
   await page.setViewportSize({ width: 1280, height: heightAt(1280) })
   await page.goto(new URL(paperwork, url).href)
   await page.getByRole('button', { name: 'Actions for Paperwork' }).click()
-  await page.getByRole('button', { name: 'Put “Paperwork” in the trash' }).click()
+  await page.getByRole('button', { name: 'Put it in the trash' }).click()
   await page.locator('.wica-toast').waitFor()
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: heightAt(width) })

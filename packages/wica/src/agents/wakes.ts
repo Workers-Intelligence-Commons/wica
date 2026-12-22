@@ -1,30 +1,117 @@
 // What each source of a wake-up hands the harness, and how the journal item of a wake-up names its
 // source. Pure.
 
-import type { Input, Item, Meta, Part } from '@workers-intelligence-commons/harness'
-import type { QueuedWake, SendOptions, Timer, Wake } from './port.ts'
+import type { Input, Item, Meta, Part, Trust } from '@workers-intelligence-commons/harness'
+import { quoted } from '../services/port.ts'
+import type { QueuedWake, Sender, SendOptions, Timer, Wake, WakeSource } from './port.ts'
 
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
-export function personMessage(parts: Part[], options: SendOptions = {}): Wake {
-  const { reasoning, actionId, model } = options
-  return {
-    source: {
-      kind: 'person',
-      ...(actionId === undefined ? {} : { actionId }),
-      ...(model === undefined ? {} : { model }),
-    },
-    input: { type: 'message', parts, ...(reasoning ? { reasoning } : {}) },
-    ...(actionId === undefined ? {} : { key: `message:${actionId}` }),
+/** The trust of what `from` writes: only the person's own words are the owner's. */
+export const trustOf = (from: Sender): Trust =>
+  from.kind === 'agent' ? from.trust : from.kind === 'program' ? 'known' : 'owner'
+
+/** Where what `from` does comes from, the person in the interface when absent. */
+export function sourceOf(from: Sender | undefined): WakeSource {
+  switch (from?.kind) {
+    case 'agent':
+      return { kind: 'agent', agentId: from.agentId }
+    case 'program':
+      return { kind: 'program', name: from.name }
+    case 'editor':
+      return { kind: 'person', editor: true }
+    default:
+      return { kind: 'person' }
   }
+}
+
+/** What a program is called where the agent or a person reads who wrote. */
+const programLabel = (name: string | null) =>
+  name === null ? 'program without a name' : `program ${quoted(name)}`
+
+/** A message of the person, or of the agent or the program that sends it in their place. */
+export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
+  const { reasoning, actionId, model, from } = options
+  const key = actionId === undefined ? {} : { key: `message:${actionId}` }
+  if (from?.kind === 'agent')
+    return {
+      source: sourceOf(from),
+      input: { type: 'agent_message', agent: from.agentId, trust: from.trust, parts },
+      ...key,
+    }
+  const chosen = {
+    ...(actionId === undefined ? {} : { actionId }),
+    ...(model === undefined ? {} : { model }),
+  }
+  if (from?.kind === 'program')
+    return {
+      // The harness gives a level of reasoning to the person's messages only, so the source keeps it.
+      source: {
+        kind: 'program',
+        name: from.name,
+        ...chosen,
+        ...(reasoning ? { reasoning } : {}),
+      },
+      input: {
+        type: 'agent_message',
+        agent: programLabel(from.name),
+        trust: trustOf(from),
+        parts,
+      },
+      ...key,
+    }
+  return {
+    source: { ...sourceOf(from), ...chosen } as WakeSource,
+    input: { type: 'message', parts, ...(reasoning ? { reasoning } : {}) },
+    ...key,
+  }
+}
+
+/** The source an item of a conversation keeps of the wake-up that wrote it. */
+export const wakeSourceOf = (item: Item): WakeSource | undefined =>
+  item.meta?.[WAKE_META] as WakeSource | undefined
+
+/** Whether someone sent `item` to the agent: the person, a program or another agent. */
+export const isSent = (item: Item) => item.kind === 'message' || item.kind === 'agent_message'
+
+/**
+ * Whether the conversation is open in an editor: the person wrote there last, so what its agent
+ * asks since is asked in front of them.
+ */
+export function openInEditor(items: readonly Item[]): boolean {
+  const last = items.findLast(isSent)
+  const source = last === undefined ? undefined : wakeSourceOf(last)
+  return source?.kind === 'person' && source.editor === true
+}
+
+/** The same message again, from whoever sent it first, under what `options` chooses for it now. */
+export function sentAgain(item: Item, options: Omit<SendOptions, 'from'>): Wake | null {
+  if (item.kind === 'message') return messageWake(item.parts, options)
+  if (item.kind !== 'agent_message') return null
+  const source = wakeSourceOf(item)
+  if (source?.kind === 'program')
+    return messageWake(item.parts, {
+      ...options,
+      reasoning: options.reasoning ?? source.reasoning,
+      from: { kind: 'program', name: source.name },
+    })
+  return messageWake(item.parts, {
+    ...options,
+    from: {
+      kind: 'agent',
+      agentId: item.agent,
+      trust: item.trust === 'untrusted' ? 'untrusted' : 'known',
+    },
+  })
 }
 
 export function permissionDecision(
   callId: string,
   decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
+  inWords?: true,
 ): Wake {
   return {
-    source: { kind: 'person' },
+    source: { kind: 'person', ...(inWords ? { sentence: true as const } : {}) },
     input: { type: 'permission', callId, decision, decidedBy: 'person' },
   }
 }
@@ -41,7 +128,7 @@ export function timerWake(timer: Timer, due: Date, missed: number): Wake {
       due: due.toISOString(),
       missed,
     },
-    // A timer the agent set carries the agent's own words, which may come from text it read.
+    // A timer an agent or a program set carries its own words, never the person's.
     input: {
       type: 'context',
       role: 'user',

@@ -3,7 +3,7 @@
 
 import type { WicaClient } from '@workers-intelligence-commons/wica-client'
 import { WicaProvider } from '@workers-intelligence-commons/wica-react'
-import { Button, Notice, Poster, Skeleton } from '@workers-intelligence-commons/components'
+import { Button, Poster, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useState } from 'react'
 import { View } from 'react-native'
 import {
@@ -16,19 +16,10 @@ import {
 import { LinkButton } from '../Link.tsx'
 import { serverAddress } from '../server.ts'
 import type { Route } from '../navigation.ts'
-import {
-  Failure,
-  Heading,
-  P,
-  Page,
-  PageBody,
-  Row,
-  Stack,
-  Standalone,
-  WicaMark,
-} from '../ui/kit.tsx'
+import { Failure, Heading, P, Page, PageBody, Row, Standalone, WicaMark } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { GuestAddresses } from '../shell/addresses.ts'
+import { Fold } from '../settings/frame.tsx'
 import { RoomTitle } from '../shell/title.tsx'
 import { Shell } from './Shell.tsx'
 import { GuestSidebar } from './Sidebar.tsx'
@@ -38,6 +29,7 @@ export function Guest(props: { readonly route: Route }) {
   const [consent, setConsent] = useState<boolean | null>(guestConsent)
   const [client, setClient] = useState<WicaClient | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const [tries, setTries] = useState(0)
 
   useEffect(() => {
     if (consent !== true) return
@@ -45,13 +37,13 @@ export function Guest(props: { readonly route: Route }) {
     void startGuest(serverAddress()).then((started) => {
       if (!current) return
       if (started === null)
-        setFailure('Wica could not let you in as a guest. Try again later, or sign in.')
+        setFailure('Wica could not open the guest chat. Try again in a moment, or sign in.')
       else setClient(started)
     })
     return () => {
       current = false
     }
-  }, [consent])
+  }, [consent, tries])
 
   if (consent !== true || failure !== null)
     return (
@@ -62,6 +54,7 @@ export function Guest(props: { readonly route: Route }) {
           answerGuestConsent(granted)
           setFailure(null)
           setConsent(granted)
+          setTries((n) => n + 1)
         }}
       />
     )
@@ -114,29 +107,37 @@ function GuestGate(props: {
       <Sheet>
         <WicaMark height={56} />
         <Heading>Try Wica</Heading>
-        <P>
-          You can talk to Wica without an account. Your conversations stay with this browser until
-          you sign in, then they move to your account. Wica forgets them after 30 days without a
-          message.
-        </P>
-        <Stack gap={space[3]}>
-          <Heading level={2}>{GUEST_CONSENT.title}</Heading>
-          <P>{GUEST_CONSENT.text}</P>
-          <Row>
-            <Button variant="primary" onClick={() => props.onAnswer(true)} label="I agree" />
-            <Button variant="quiet" onClick={() => props.onAnswer(false)} label="I decline" />
-          </Row>
-        </Stack>
         {props.declined ? (
-          <Notice title="no guest chat">
-            Without this, Wica cannot count your messages, so you cannot talk to it as a guest. You
-            can still sign in or create an account.
-          </Notice>
-        ) : null}
+          <P>
+            You declined, so Wica cannot count your messages and the guest chat stays closed. You
+            can still sign in, or change your mind.
+          </P>
+        ) : (
+          <P>{GUEST_CONSENT.text}</P>
+        )}
         <Failure>{props.failure}</Failure>
         <Row>
-          <LinkButton look="ink" to={{ page: 'sign-in', error: null }} label="Sign in or join" />
+          <Button
+            variant={props.declined ? 'ink' : 'primary'}
+            onClick={() => props.onAnswer(true)}
+            label={props.failure !== null ? 'Try again' : 'I agree'}
+          />
+          {props.declined ? null : (
+            <Button variant="quiet" onClick={() => props.onAnswer(false)} label="I decline" />
+          )}
         </Row>
+        <Row>
+          <LinkButton
+            look={props.declined ? 'primary' : 'ink'}
+            to={{ page: 'sign-in', error: null }}
+            label="Sign in or join"
+          />
+        </Row>
+        <Fold title="What Wica keeps of you">
+          {GUEST_CONSENT.more.map((words) => (
+            <P key={words}>{words}</P>
+          ))}
+        </Fold>
       </Sheet>
     </Standalone>
   )

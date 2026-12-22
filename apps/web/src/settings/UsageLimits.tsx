@@ -43,7 +43,7 @@ export function UsageLimits(props: { readonly scope: Scope }) {
     <Stack>
       <Description>
         {scope.kind === 'organization'
-          ? `The most ${scope.name} and each of its members may spend on models each month. An agent stops when its limit is reached, until the next month.`
+          ? `The most ${scope.name} and each of its members may spend on models each month. A Wicamarade stops when its limit is reached, until the next month.`
           : 'The most this Wica and each account may spend on models each month.'}
       </Description>
       <Loaded
@@ -110,7 +110,7 @@ function Limit(props: {
   const changes = useChanges(props.reload, props.organization)
   const options = [
     { value: 'amount' as const, label: 'An amount' },
-    ...(props.shareOf ? [{ value: 'share' as const, label: `A share of ${props.shareOf}` }] : []),
+    ...(props.shareOf ? [{ value: 'share' as const, label: 'A share' }] : []),
     { value: 'none' as const, label: 'No limit' },
   ]
   const save = async () => {
@@ -136,7 +136,11 @@ function Limit(props: {
       <Choice label={props.title} options={options} value={kind} onChange={setKind} />
       {kind === 'none' ? null : (
         <TextInput
-          label={kind === 'amount' ? 'US dollars per month' : 'Percent'}
+          label={
+            kind === 'amount'
+              ? 'US dollars per month'
+              : `Percent of ${props.shareOf ?? 'the limit'}`
+          }
           type="number"
           min={0}
           {...(kind === 'share' ? { max: 100 } : {})}
@@ -151,7 +155,7 @@ function Limit(props: {
       </Aside>
       <Failure>{changes.failure}</Failure>
       <Row gap={space[2]}>
-        <Button disabled={changes.busy} onClick={() => void save()} label="Save" />
+        <Button busy={changes.busy} onClick={() => void save()} label="Save" />
         {saved ? <Aside>Saved.</Aside> : null}
       </Row>
     </View>

@@ -9,11 +9,46 @@ import {
   memberships,
   organizations,
   setupTokens,
+  temporaryRoles,
 } from './schema.ts'
+import { type LastingRoles, type TemporaryRows, withTemporaryRoles } from '../../temporary.ts'
 
 const unavailable = (cause: unknown) => fail<OrgFailure>({ _tag: 'StorageUnavailable', cause })
 
-export function postgresOrgStore(db: PostgresDatabase): OrgStore {
+/** The organizations on Postgres; `now` ends the temporary roles. */
+export const postgresOrgStore = (
+  db: PostgresDatabase,
+  now: () => Date = () => new Date(),
+): OrgStore => withTemporaryRoles(lastingRoles(db), temporaryRows(db), now)
+
+const temporaryRows = (db: PostgresDatabase): TemporaryRows => ({
+  async put(row) {
+    await db
+      .insert(temporaryRoles)
+      .values(row)
+      .onConflictDoUpdate({
+        target: [temporaryRoles.organizationId, temporaryRoles.personId, temporaryRoles.until],
+        set: { role: row.role, setAt: row.setAt },
+      })
+  },
+  of: (personId) => db.select().from(temporaryRoles).where(eq(temporaryRoles.personId, personId)),
+  within: (organizationId) =>
+    db.select().from(temporaryRoles).where(eq(temporaryRoles.organizationId, organizationId)),
+  async end(personId, organizationId) {
+    await db
+      .delete(temporaryRoles)
+      .where(
+        organizationId === undefined
+          ? eq(temporaryRoles.personId, personId)
+          : and(
+              eq(temporaryRoles.personId, personId),
+              eq(temporaryRoles.organizationId, organizationId),
+            ),
+      )
+  },
+})
+
+function lastingRoles(db: PostgresDatabase): LastingRoles {
   /** The groups of `ids` with their members, ordered by id. */
   const withMembers = async (
     rows: readonly { id: string; name: string }[],

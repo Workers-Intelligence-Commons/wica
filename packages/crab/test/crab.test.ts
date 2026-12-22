@@ -12,7 +12,9 @@ import {
   HOUSE_PARTS,
   PALETTES,
   partsFor,
+  STATES,
   TOKENS,
+  type Decoration,
 } from '../src/index.ts'
 
 /** How many scraps of a drawing are the given part. */
@@ -113,8 +115,8 @@ describe('crab', () => {
 
   test('draws every pose and size without failing', () => {
     for (const size of [24, 32, 40, 128])
-      for (const pose of ['still', 'card'] as const) {
-        const d = drawCrab('agt_ca4d5fa2', { size, pose, house: pose === 'card' })
+      for (const pose of ['still', 'card', 'hold'] as const) {
+        const d = drawCrab('agt_ca4d5fa2', { size, pose, house: pose !== 'still' })
         expect(d.height).toBe(size)
         for (const s of d.scraps)
           for (const [x, y] of s.points) expect(Number.isFinite(x) && Number.isFinite(y)).toBe(true)
@@ -156,6 +158,28 @@ describe('crab', () => {
   })
 })
 
+type AgentHat = (typeof AGENT_HATS)[number]
+
+/** The scraps each hat and decoration is cut from, which a drawing ends with. */
+const HAT_SCRAPS: Record<AgentHat, number> = {
+  beret: 2,
+  cap: 3,
+  hardhat: 3,
+  antennae: 5,
+  propeller: 5,
+  tophat: 3,
+}
+const DECORATION_SCRAPS: Record<Decoration, number> = {
+  none: 0,
+  bowtie: 3,
+  scarf: 2,
+  stripes: 2,
+  spots: 4,
+  flower: 2,
+  note: 3,
+  spark: 1,
+}
+
 /** Whether a point lies inside a polygon, by counting the edges a ray from it crosses. */
 function inside(
   [x, y]: readonly [number, number],
@@ -168,6 +192,81 @@ function inside(
   })
   return crossings % 2 === 1
 }
+
+const frame = (d: ReturnType<typeof drawCrab>) => d.viewBox.split(' ').map(Number)
+
+/** A scrap's outline wherever it stands. */
+const shape = (outline: readonly (readonly [number, number])[]) => {
+  const [x, y] = outline[0]!
+  return outline.map(([a, b]) => `${(a - x).toFixed(2)},${(b - y).toFixed(2)}`).join(' ')
+}
+
+const worn = (options: Parameters<typeof drawCrab>[1], seed: string) =>
+  drawCrab(seed, options).scraps.map((s) => ({ key: `${s.token} ${shape(s.points)}`, s }))
+
+describe('a crab in a state', () => {
+  test('keeps its frame, so it neither moves nor changes size when its state changes', () => {
+    for (const size of [24, 40, 74, 128]) {
+      const frames = STATES.map((state) => drawCrab('agt_1', { size, state }).viewBox)
+      expect(new Set(frames).size).toBe(1)
+    }
+  })
+
+  test('shows its whole gesture, at every size', () => {
+    for (const seed of ids.slice(0, 200))
+      for (const size of [24, 40, 128])
+        for (const state of STATES) {
+          const d = drawCrab(seed, { size, state })
+          const [x, y, w, h] = frame(d) as [number, number, number, number]
+          for (const s of d.scraps.filter((scrap) => /swing|rise|mark/.test(scrap.part ?? '')))
+            for (const [px, py] of s.points) {
+              expect(px >= x && px <= x + w).toBe(true)
+              expect(py >= y && py <= y + h).toBe(true)
+            }
+        }
+  })
+
+  test('looks different in every state, at every size', () => {
+    for (const size of [24, 128])
+      expect(new Set(STATES.map((state) => crab('agt_1', { size, state }))).size).toBe(
+        STATES.length,
+      )
+  })
+
+  test('keeps its hat, its colours and its decoration', () => {
+    const seen = new Set<string>()
+    for (const seed of ids.slice(0, 300)) {
+      const parts = partsFor(seed)
+      seen.add(parts.decoration)
+      const bare = new Set(
+        worn({ size: 128, state: 'rest' }, seed)
+          .slice(-DECORATION_SCRAPS[parts.decoration] - HAT_SCRAPS[parts.hat as AgentHat])
+          .map(({ key }) => key),
+      )
+      for (const state of STATES) {
+        const now = new Set(worn({ size: 128, state }, seed).map(({ key }) => key))
+        for (const scrap of bare) expect(now).toContain(scrap)
+        const shell = drawCrab(seed, { size: 128, state }).scraps.map((s) => s.token)
+        expect(shell).toContain(PALETTES[parts.palette]!.shell)
+      }
+    }
+    expect(seen.size).toBe(DECORATIONS.length)
+  })
+
+  test('never touches the house crab', () => {
+    for (const state of STATES)
+      expect(crab('', { house: true, state })).toBe(crab('', { house: true }))
+  })
+
+  test('names its moving scraps for the page, the same in both drawings', () => {
+    const options = { size: 74, state: 'waiting' as const }
+    const html = renderToStaticMarkup(createElement(Crab, { seed: 'agt_1', ...options }))
+    for (const svg of [html, crab('agt_1', options)]) {
+      expect(svg).toContain('data-state="waiting"')
+      expect(svg).toContain('class="wica-crab-swing"')
+    }
+  })
+})
 
 describe('a crab on its own scrap of paper', () => {
   test('keeps every piece it shows on paper, so none vanishes on a ground of its inks', () => {

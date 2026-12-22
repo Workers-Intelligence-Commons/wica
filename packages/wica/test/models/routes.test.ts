@@ -311,13 +311,13 @@ describe('access to models through the client', () => {
     expect(wrong.events.at(-1)).toMatchObject({
       type: 'failed',
       code: 'refused',
-      reason: expect.stringContaining('The code is wrong.'),
+      reason: 'ChatGPT refused the code: invalid_grant.',
     })
     // The page the browser came back to says the same, with ChatGPT's code for it.
     expect(wrong.landed?.end).toEqual({
       type: 'failed',
       code: 'refused',
-      reason: 'ChatGPT refused the code: invalid_grant: The code is wrong..',
+      reason: 'ChatGPT refused the code: invalid_grant.',
     })
     expect(narrow.landed?.end).toMatchObject({ type: 'failed', code: 'refused' })
     expect(await connectionOf('openai')).toBeNull()

@@ -1,3 +1,4 @@
+import { Effect, Stream } from 'effect'
 import type { Item, PromiseJournal, ToolsPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { createAgents } from '../../src/agents/agents.ts'
@@ -11,6 +12,7 @@ import {
   type Notification,
   type NotificationChannel,
 } from '../../src/agents/port.ts'
+import type { LiveText } from '../../src/agents/runner.ts'
 import { fail, ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { databases } from '../storage.ts'
@@ -44,6 +46,10 @@ export async function agentsFixture(options: {
   readonly journal?: (journal: PromiseJournal) => PromiseJournal
   /** Decides instead of the fixed roles over `memberships`. */
   readonly authorization?: Authorization
+  /** How long the model takes before each event of its responses, on the clock. */
+  readonly modelMs?: number
+  /** Receives the text that streams while the model writes. */
+  readonly live?: LiveText
   /** Wraps the store the agents use, for instance to make one operation fail. */
   readonly store?: (store: AgentStore) => AgentStore
   /** Wica's own instructions, which open every conversation (ADR 0035). */
@@ -67,7 +73,13 @@ export async function agentsFixture(options: {
   const agents = createAgents({
     store: used,
     journal: options.journal ? options.journal(journal) : journal,
-    model: () => model,
+    model: () => ({
+      ...model,
+      stream: (request) =>
+        Stream.tap(model.stream(request), () =>
+          Effect.sync(() => clock.advance(options.modelMs ?? 0)),
+        ),
+    }),
     toolSources: options.toolSources ?? (() => []),
     channels: [channel],
     quotas: {
@@ -78,6 +90,7 @@ export async function agentsFixture(options: {
           : ok(wakes)
       },
       setCap: async () => ok(undefined),
+      ownLimits: async () => ok({ cap: null, dailyWakes: null }),
       setWakeLimit: async () => ok(undefined),
     },
     authorization:
@@ -97,6 +110,7 @@ export async function agentsFixture(options: {
       }),
     streamOf: (id) => `conversation:${id}`,
     log: sqliteSyncLog(db),
+    ...(options.live === undefined ? {} : { live: options.live }),
     now: () => clock.now,
     newId: () => `id${++ids}`,
     newToken: () => `token${++ids}`,

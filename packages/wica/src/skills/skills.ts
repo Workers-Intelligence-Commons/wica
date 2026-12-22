@@ -1,23 +1,17 @@
 // What the skills module does with skills beside storing them: the checks of the Agent Skills
-// format, the skills of one conversation (the `load_skill` tool of the harness, reading Wica's
-// storage), and the `create_skill` tool, which saves a private skill once the person approved it.
+// format, and the skills of one conversation (the `load_skill` tool of the harness, reading Wica's
+// storage).
 
-import type { PromiseTools, ToolRun, ToolSpec } from '@workers-intelligence-commons/harness'
 import {
   parseSkill,
   SkillFormatInvalid,
   type SkillsKit,
   skillsKit,
 } from '@workers-intelligence-commons/harness/skills'
-import type { Placement } from '../orgs/port.ts'
 import type { Skill, SkillStore } from './port.ts'
 
-export const CREATE_SKILL_TOOL = 'create_skill'
 /** The longest instructions a skill holds. */
 export const SKILL_BODY_MAX = 100_000
-
-/** Set on the `create_skill` tool, so permission rules can tell it apart. */
-export const SKILL_TOOL_META = { source: 'wica-skills' } as const
 
 type SkillText = Pick<Skill, 'name' | 'description' | 'body'>
 
@@ -86,87 +80,4 @@ export function conversationSkills(
       return skillMarkdown(found.value)
     },
   )
-}
-
-const CREATE_SPEC: ToolSpec = {
-  name: CREATE_SKILL_TOOL,
-  description:
-    "Saves a new skill in the person's private skills, once they approve it. A skill is a name, " +
-    'a description of when to use it, and instructions in Markdown; conversations that start ' +
-    'after it is saved can load it.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      name: {
-        type: 'string',
-        description: '1 to 64 lowercase letters, digits and single hyphens.',
-      },
-      description: {
-        type: 'string',
-        description: 'What the skill does and when to use it, up to 1024 characters.',
-      },
-      instructions: { type: 'string', description: 'The instructions, in Markdown.' },
-    },
-    required: ['name', 'description', 'instructions'],
-    additionalProperties: false,
-  },
-  modes: ['awaited'],
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: false,
-    openWorldHint: false,
-  },
-  meta: SKILL_TOOL_META,
-}
-
-const said = (text: string, isError = false): ToolRun => ({
-  type: 'done',
-  output: [{ type: 'text', text }],
-  ...(isError ? { isError: true } : {}),
-})
-
-/**
- * The `create_skill` tool, which saves a private skill of `personId`. No rule of Wica allows it,
- * so each call waits for the person's approval, which shows them the whole skill first.
- */
-export function createSkillTool(deps: {
-  readonly store: SkillStore
-  readonly personId: string
-  readonly now: () => Date
-  readonly newId: () => string
-}): PromiseTools {
-  return {
-    list: () => [CREATE_SPEC],
-    async run(request) {
-      if (request.tool !== CREATE_SKILL_TOOL) return said(`There is no tool ${request.tool}.`, true)
-      const { name, description, instructions } = (request.input ?? {}) as Record<string, unknown>
-      if (
-        typeof name !== 'string' ||
-        typeof description !== 'string' ||
-        typeof instructions !== 'string'
-      )
-        return said('name, description and instructions must be texts.', true)
-      const text = { name, description: description.trim(), body: instructions.trim() }
-      const problem = skillProblem(text)
-      if (problem) return said(`The skill was not saved: ${problem}`, true)
-      const at = deps.now()
-      const placement: Placement = {
-        owner: { kind: 'person', personId: deps.personId },
-        visibility: { level: 'private' },
-      }
-      const saved = await deps.store.create({
-        id: deps.newId(),
-        ...text,
-        placement,
-        createdBy: deps.personId,
-        createdAt: at,
-        updatedAt: at,
-      })
-      if (saved.ok) return said(`The skill ${name} is saved in the private skills.`)
-      return saved.failure._tag === 'NameTaken'
-        ? said(`A private skill named ${name} already exists.`, true)
-        : said("The skill was not saved: Wica's storage is unavailable.", true)
-    },
-  }
 }

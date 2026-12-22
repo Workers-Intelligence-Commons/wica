@@ -1,45 +1,18 @@
 import type {
   AgentRow,
   AgentView,
-  ClientFailure,
   ConversationRow,
   ConversationView,
   Item,
   NewAgentBody,
   ReasoningLevel,
-  Session,
 } from '@workers-intelligence-commons/wica-client'
 import { useLiveQuery } from '@tanstack/react-db'
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useSyncExternalStore } from 'react'
 import { type ActionState, useAction } from './action.ts'
 import { useWicaClient } from './context.ts'
+import { useSession } from './session.ts'
 import { type StreamSnapshot, streamStore } from './stream.ts'
-
-export type SessionState =
-  | { readonly state: 'loading' }
-  | { readonly state: 'ready'; readonly session: Session }
-  | { readonly state: 'failed'; readonly failure: ClientFailure }
-
-/** Who the interface acts as, asked once per client. */
-export function useSession(): SessionState {
-  const client = useWicaClient()
-  const [state, setState] = useState<SessionState>({ state: 'loading' })
-  useEffect(() => {
-    let current = true
-    void client.session().then((result) => {
-      if (!current) return
-      setState(
-        result.ok
-          ? { state: 'ready', session: result.value }
-          : { state: 'failed', failure: result.failure },
-      )
-    })
-    return () => {
-      current = false
-    }
-  }, [client])
-  return state
-}
 
 /** The person whose index the hooks read, once the session is known. */
 function usePerson(): string | null {
@@ -54,6 +27,8 @@ export type AgentsState = {
   readonly agents: readonly AgentRow[]
   /** The sub-agents each agent started, by the identifier of their parent. */
   readonly children: ReadonlyMap<string, readonly AgentRow[]>
+  /** The name of an agent or a sub-agent of the person, by its identifier. */
+  readonly nameOf: (id: string) => string | undefined
   readonly isLoading: boolean
 }
 
@@ -77,7 +52,9 @@ export function useAgents(): AgentsState {
       if (row.parentId === null) continue
       children.set(row.parentId, [...(children.get(row.parentId) ?? []), row])
     }
+    const names = new Map(all.map((row) => [row.id, row.name]))
     return {
+      nameOf: (id) => names.get(id),
       agents: all.filter((row) => row.kind === 'agent'),
       children,
       isLoading: person === null || query.isLoading,

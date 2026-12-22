@@ -6,6 +6,7 @@ import type { PromiseJournal } from '@workers-intelligence-commons/harness'
 import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { createAgents, type AgentsDeps } from './agents/agents.ts'
 import type { AgentStore } from './agents/port.ts'
+import { type KnownTo, shownLog } from './agents/shown.ts'
 import type { Principal } from './auth/port.ts'
 import type { Authorization } from './authz/port.ts'
 import { agentStreamRights } from './api/rights.ts'
@@ -36,6 +37,8 @@ export type AgentsRuntimeOptions = Omit<
 > & {
   /** Decides who reads which stream, and which tools each agent receives. */
   readonly authorization: Authorization
+  /** The values of the secrets each person may use, which their streams never show (ADR 0060). */
+  readonly knownTo: KnownTo
   /** The storage, whose journal wakes the readers of a stream it changed with `changed`. */
   readonly storage: (changed: (stream: string) => Promise<void>) => AgentsStorage
   readonly wake: Wake
@@ -103,7 +106,7 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     log,
   })
   const server: StreamServer = createSyncServer<Principal>({
-    log,
+    log: shownLog(log, { find: (id) => agents.find(id), knownTo: deps.knownTo }),
     wake,
     rights: agentStreamRights(agents, deps.authorization),
     timers: timers ?? realTimers,

@@ -10,13 +10,13 @@ import { afterEach, expect, test } from 'bun:test'
 import { reply } from '@workers-intelligence-commons/testing'
 import { scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
-import { hashToken } from '../../src/auth/tokens.ts'
 import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
 import type { MachineConnection, MachineStore } from '../../src/machines/port.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 import { chatText, fakeNet, json } from './fake-net.ts'
 
@@ -137,19 +137,11 @@ async function setUp() {
 
   async function person(personId: string) {
     await ports.auth.people.create({ id: personId, name: personId, at })
-    const token = `wica_key_${personId}`
-    await ports.auth.apiKeys.create({
-      id: `key-${personId}`,
-      name: 'tests',
-      rights: ['wica'],
-      createdAt: at,
-      personId,
-      tokenHash: await hashToken(token),
-    })
+    const session = await signedIn(ports.auth, personId)
     return async (method: string, path: string, body?: unknown) => {
       const response = await wica.app.request(path, {
         method,
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        headers: { ...session, 'content-type': 'application/json' },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })
       const text = await response.text()

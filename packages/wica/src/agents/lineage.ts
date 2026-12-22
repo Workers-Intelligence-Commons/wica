@@ -3,9 +3,9 @@
 
 import type { Input, InputBody } from '@workers-intelligence-commons/harness'
 import { LineageFailed, type PromiseLineage } from '@workers-intelligence-commons/lineage'
-import { delegate } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import type { Conversation, AgentStore, Wake } from './port.ts'
+import { withinMaker } from './starting.ts'
 
 export type LineageDeps = {
   readonly store: AgentStore
@@ -63,7 +63,6 @@ export function agentLineage(deps: LineageDeps): PromiseLineage {
         store.createConversation({
           id,
           owner: parentAgent.owner,
-          organizationId: parentAgent.organizationId,
           agent: 'sub-agent',
           parentId: parent,
           title: name,
@@ -74,8 +73,7 @@ export function agentLineage(deps: LineageDeps): PromiseLineage {
           webhookToken: null,
           rewrites: 0,
           // A sub-agent gets what its parent has, never more (ADR 0040).
-          grants: delegate(parentAgent, parentAgent.grants),
-          rules: parentAgent.rules,
+          ...withinMaker(parentAgent, parentAgent.grants),
           toolsChanged: false,
           createdAt: new Date(at),
           deletedAt: null,

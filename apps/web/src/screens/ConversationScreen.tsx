@@ -3,19 +3,26 @@
 // The person renames and deletes either one; a deleted one shows its place in the trash (ADR 0027).
 // A guest only talks. The same screen starts a new conversation from its first message.
 
-import type { ConversationView } from '@workers-intelligence-commons/wica-client'
+import type {
+  AgentRow,
+  ClientFailure,
+  ConversationRow,
+  ConversationView,
+} from '@workers-intelligence-commons/wica-client'
 import {
   useAction,
   useAgents,
   useConversations,
   useModels,
+  useResource,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
-import { MessageList, Skeleton } from '@workers-intelligence-commons/components'
+import { Button, MessageList, Skeleton } from '@workers-intelligence-commons/components'
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
+import { NEW_DRAFT } from '../conversation/kept.ts'
 import { describe } from '../failures.ts'
 import { Link, LinkButton } from '../Link.tsx'
 import { useIsGuest } from '../guest.ts'
@@ -24,45 +31,84 @@ import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { Room } from '../rooms/Room.tsx'
-import { AgentResources } from '../rooms/Grants.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
-import { Empty, Page, PageBody } from '../ui/kit.tsx'
+import { Empty, Page, PageBody, Row } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
-import { space } from '../ui/theme.ts'
+import { classes, WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
 
-export function ConversationScreen(props: { readonly conversationId: string }) {
-  const client = useWicaClient()
-  const [info, setInfo] = useState<ConversationView | null>(null)
-  const [failure, setFailure] = useState<string | null>(null)
-  useEffect(() => {
-    let current = true
-    void client.conversationInfo(props.conversationId).then((found) => {
-      if (!current) return
-      if (found.ok) setInfo(found.value)
-      else setFailure(describe(found.failure))
-    })
-    return () => {
-      current = false
-    }
-  }, [client, props.conversationId])
+/**
+ * The conversation as the person's own list holds it, which this device keeps: enough to open its
+ * room while Wica is out of reach, or before it answered. `null` for one the list does not name.
+ */
+export function listedConversation(
+  id: string,
+  agents: readonly AgentRow[],
+  conversations: readonly ConversationRow[],
+): ConversationView | null {
+  const agent = agents.find((row) => row.id === id)
+  const row = agent ?? conversations.find((c) => c.id === id)
+  if (row === undefined) return null
+  return {
+    id,
+    title: 'name' in row ? row.name : row.title,
+    agent: agent?.kind ?? null,
+    organizationId: row.organizationId,
+    model: row.model,
+    stopped: row.stopped,
+    journal: row.journal ?? id,
+    createdAt: row.createdAt,
+    deletedAt: row.deletedAt ?? null,
+  }
+}
 
-  if (failure)
+export function ConversationScreen(props: { readonly conversationId: string }) {
+  const { conversationId } = props
+  const found = useResource((client) => client.conversationInfo(conversationId), conversationId)
+  const { agents, children } = useAgents()
+  const { conversations } = useConversations()
+  const unreached = found.state === 'failed' && found.failure._tag === 'NetworkFailed'
+  const listed =
+    found.state === 'loading' || unreached
+      ? listedConversation(
+          conversationId,
+          [...agents, ...[...children.values()].flat()],
+          conversations,
+        )
+      : null
+  const info = found.state === 'ready' ? found.value : listed
+
+  if (info === null && found.state === 'failed') {
+    const gone = found.failure._tag === 'UnknownConversation' || found.failure._tag === 'Forbidden'
     return (
       <Page>
         <PageBody>
           <Blocking
-            title="No such conversation"
-            action={<LinkButton look="primary" to={{ page: 'home' }} label="Back to Home" />}
+            title={gone ? 'No such conversation' : 'This room did not open'}
+            action={
+              <Row>
+                {gone ? null : (
+                  <Button variant="primary" onClick={() => void found.reload()} label="Try again" />
+                )}
+                <LinkButton
+                  look={gone ? 'primary' : 'quiet'}
+                  to={{ page: 'home' }}
+                  label="Back to Home"
+                />
+              </Row>
+            }
           >
-            {failure}
+            {unreached
+              ? 'Wica is out of reach, and this device holds no copy of it. It opens by itself once Wica answers.'
+              : describe(found.failure)}
           </Blocking>
         </PageBody>
       </Page>
     )
+  }
   if (info === null) return <Skeleton lines={6} label="Loading the conversation" />
   if (info.deletedAt !== null) return <InTrash conversation={info} />
   return info.agent === null ? <WithoutAgent info={info} /> : <WithAgent info={info} />
@@ -92,14 +138,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
       crab={info.id}
       roomId={info.id}
       receiver={{ id: info.id, name }}
-      under={
-        tools ? (
-          <>
-            <RoomTray receiver={{ id: info.id, name }} />
-            <AgentResources receiver={{ id: info.id, name }} />
-          </>
-        ) : null
-      }
+      under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
       about={
         parent ? (
           <>
@@ -117,11 +156,12 @@ function WithAgent(props: { readonly info: ConversationView }) {
       actions={
         // The wall keeps the search alone; what the person does only sometimes waits here, in
         // words, and the trash stands last, apart from the others.
-        <Menu label={`Actions for ${name}`} tip="down">
+        <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
           {(close) => (
             <>
               <MenuRow
-                label={tools ? 'Close your tools' : `Give ${name} a tool`}
+                icon="plug"
+                label={tools ? 'Close your tools' : 'Give it a tool'}
                 onPress={() => {
                   setTools(!tools)
                   close()
@@ -130,16 +170,29 @@ function WithAgent(props: { readonly info: ConversationView }) {
               <Rename
                 row
                 label="Name of the Wicamarade"
-                icon={`Rename ${name}`}
+                icon="Rename it"
                 value={name}
                 save={async (value) => {
                   const renamed = await update.run(info.id, { name: value })
                   return renamed.ok ? null : describe(renamed.failure)
                 }}
               />
+              <MenuRow
+                icon="gear"
+                label="Its settings"
+                onPress={() => {
+                  close()
+                  navigate({
+                    page: 'settings',
+                    place: { group: 'you', section: 'wicamarades' },
+                    agentId: info.id,
+                  })
+                }}
+              />
               {stopped ? null : (
                 <MenuRow
-                  label={`Stop ${name} until you start it again`}
+                  icon="stop"
+                  label="Stop it until you restart it"
                   disabled={update.pending > 0}
                   onPress={() => {
                     void setStopped(true)
@@ -192,13 +245,13 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
       }
       actions={
         guest ? null : (
-          <Menu label={`Actions for ${title}`} tip="down">
+          <Menu label={`Actions for ${title}`} tip="down" explain="room-menu">
             {(close) => (
               <>
                 <Rename
                   row
                   label="Title of the conversation"
-                  icon="Rename this quick question"
+                  icon="Rename it"
                   value={title}
                   save={async (value) => {
                     const done = await client.updateConversation(info.id, { title: value })
@@ -208,6 +261,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
                   }}
                 />
                 <MenuRow
+                  icon="user-circle"
                   label="Give it a Wicamarade"
                   onPress={() => {
                     setGiving(true)
@@ -247,12 +301,19 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
  */
 export function useStartConversation(organizationId: string | null) {
   const client = useWicaClient()
+  const notice = useNotice()
   /** The conversation already started, so that a message sent again goes to it. */
   const started = useRef<string | null>(null)
+  /** Says why nothing was sent; the composer keeps the text when the promise rejects. */
+  const refused = (failure: ClientFailure) => {
+    const words = describe(failure)
+    notice({ text: words, warn: true })
+    return new Error(words)
+  }
   return async (text: string, choice: Parameters<typeof sentChoice>[0]) => {
     if (started.current === null) {
       const made = await client.startConversation(undefined, organizationId)
-      if (!made.ok) throw new Error(describe(made.failure))
+      if (!made.ok) throw refused(made.failure)
       started.current = made.value.id
     }
     const id = started.current
@@ -262,7 +323,7 @@ export function useStartConversation(organizationId: string | null) {
       ...(model === undefined ? {} : { model }),
       ...(reasoning === undefined ? {} : { reasoning }),
     })
-    if (!sent.ok) throw new Error(describe(sent.failure))
+    if (!sent.ok) throw refused(sent.failure)
     navigate({ page: 'conversation', conversationId: id }, { replace: true })
   }
 }
@@ -295,18 +356,20 @@ export function NewConversation(props: { readonly organizationId?: string | null
           ) : null}
         </MessageList>
         {guest ? null : (
-          <View style={styles.worksFor}>
+          <WebView style={classes('wica-works-for')}>
             <WorksFor
               value={organizationId}
               onChange={setOrganizationId}
-              hint="A quick question for an organization uses its models and counts against its limits."
+              hint="An organization’s models answer, within its limits."
             />
-          </View>
+          </WebView>
         )}
         <MessageComposer
           models={models}
           choice={choice}
           placeholder="Ask anything"
+          draft={NEW_DRAFT}
+          focus="keyboard"
           onSend={(text) => start(text, choice)}
         />
       </View>
@@ -316,6 +379,5 @@ export function NewConversation(props: { readonly organizationId?: string | null
 
 const styles = StyleSheet.create({
   body: { flex: 1, minHeight: 0 },
-  worksFor: { paddingHorizontal: space[4] },
   below: { textAlign: 'center' },
 })

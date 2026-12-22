@@ -19,6 +19,7 @@ const account = (roles: readonly RoleName[] = [], administrator = false): Accoun
   administrator,
   signedInAt: null,
   setupEndedAt: null,
+  theme: null,
   organizations: roles.map((role, i) => ({ id: `o${i}`, name: `Org ${i}`, role })),
 })
 
@@ -39,6 +40,7 @@ const YOU = [
   'Profile',
   'Appearance',
   'Sign-in',
+  'Wicamarades',
   'Models',
   'Connectors',
   'Skills',
@@ -46,6 +48,7 @@ const YOU = [
   'Notifications',
   'Tool approvals',
   'API keys',
+  'Connected programs',
   'Your data',
 ]
 

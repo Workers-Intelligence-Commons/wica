@@ -11,6 +11,8 @@ import { fail, ok, type Result } from '../result.ts'
 export type ToolFailure =
   | PolicyRefusal
   | { readonly _tag: 'NotConfirmed'; readonly action: ConfirmableAction }
+  /** The machine asks its person each time, for the reason `why`, and nobody could answer. */
+  | { readonly _tag: 'NobodyToAsk'; readonly why: string }
   | { readonly _tag: 'InvalidInput'; readonly message: string }
   | { readonly _tag: 'NotFound'; readonly what: string }
   | { readonly _tag: 'Failed'; readonly message: string }
@@ -45,6 +47,11 @@ export type Ask = (question: {
   readonly summary: string
   readonly always: readonly SettingsAddition[]
   readonly never: readonly SettingsAddition[]
+  /**
+   * Why the person is asked each time, whatever their settings allow, and what would change it
+   * (ADR 0056). No answer then holds for later: `always` is empty, and is not offered.
+   */
+  readonly eachTime?: string
 }) => Promise<Answer | null>
 
 /** The question of a machine where no one can answer: every undecided request is refused. */
@@ -99,15 +106,26 @@ export function settingsGuard<F extends { readonly _tag: string }>(
  * asks for the confirmation the settings require; an undecided request asks the person, whose
  * answer counts as this time's confirmation (ADR 0048). When nobody can answer, the request gets
  * the refusal the settings would give, so Wica hears it like any other.
+ *
+ * With `eachTime`, the reason why this computer cannot let the settings allow the request in
+ * advance, the person is asked even about what they allow, and their answer holds this time only.
  */
 export async function authorize(
   guard: Guard,
   decision: Decision,
   action: ConfirmableAction,
   summary: string,
+  eachTime?: string,
 ): Promise<Result<void, ToolFailure>> {
-  if (decision.kind === 'allow') return confirmed(guard, action, summary)
   if (decision.kind === 'deny') return fail(decision.refusal)
+  if (eachTime !== undefined) {
+    const never = decision.kind === 'ask' ? decision.deny : []
+    const answer = await (guard.ask ?? noOneToAsk)({ action, summary, always: [], never, eachTime })
+    if (answer === null) return fail({ _tag: 'NobodyToAsk', why: eachTime })
+    if (answer === 'never') await guard.remember?.(never)
+    return answer === 'once' ? ok(undefined) : fail({ _tag: 'NotConfirmed', action })
+  }
+  if (decision.kind === 'allow') return confirmed(guard, action, summary)
   const answer = await (guard.ask ?? noOneToAsk)({
     action,
     summary,
@@ -153,6 +171,8 @@ export function describeFailure(failure: ToolFailure): string {
       return `The machine's policy does not forward to ${failure.url}: ${failure.reason}.`
     case 'NotConfirmed':
       return `The person at the machine did not confirm this ${failure.action} action.`
+    case 'NobodyToAsk':
+      return `Nobody at the machine could be asked to allow this. ${failure.why}`
     case 'InvalidInput':
       return `Invalid input: ${failure.message}`
     case 'NotFound':

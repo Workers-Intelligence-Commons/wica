@@ -59,6 +59,7 @@ test('every page reads back from its address', () => {
       { page: 'agent', agentId: id, ownerId: OWNER },
       { page: 'conversation', conversationId: id, ownerId: OWNER },
       { page: 'pair', code: id },
+      { page: 'settings', place: { group: 'you', section: 'wicamarades' }, agentId: id },
       { page: 'consent', requestId: id },
       { page: 'sign-in-code', code: id, error: null },
       { page: 'sign-in-code', code: null, error: id },

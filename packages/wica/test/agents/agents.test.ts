@@ -6,8 +6,12 @@ import {
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
-import { MODEL_CALL_META } from '@workers-intelligence-commons/wica-client/api'
-import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { MODEL_CALL_META, TOOL_RUN_META } from '@workers-intelligence-commons/wica-client/api'
+import {
+  indexStream,
+  reasoningChannel,
+  replyChannel,
+} from '@workers-intelligence-commons/wica-client/protocol'
 import { memoryBlock } from '../../src/agents/compaction.ts'
 import { agentsRoutes } from '../../src/agents/routes.ts'
 import { WAKE_META } from '../../src/agents/wakes.ts'
@@ -81,9 +85,81 @@ describe('an agent', () => {
     await fx.settle()
     const items = await fx.items(agent.id)
     expect(items.find((i) => i.kind === 'text')?.meta).toEqual({
-      [MODEL_CALL_META]: { model: null, durationMs: 0 },
+      [MODEL_CALL_META]: { model: null, firstTextMs: 0, durationMs: 0 },
     })
     expect(items.find((i) => i.kind === 'message')?.meta).not.toHaveProperty(MODEL_CALL_META)
+    await fx.close()
+  })
+
+  test('streams the reasoning apart from the reply, and measures it and each tool run', async () => {
+    const streamed = new Map<string, string>()
+    const ended: string[] = []
+    let fx: Awaited<ReturnType<typeof agentsFixture>>
+    fx = await agentsFixture({
+      script: (_request, n) =>
+        n === 0
+          ? [{ type: 'reasoning', text: 'By date, then.' }, ...callTool('c1', 'look_up')]
+          : reply('In order.'),
+      // Two pieces of reasoning, the reasoning, the call and the usage: five events.
+      modelMs: 1000,
+      live: {
+        live: async (_stream, channel, offset, text) => {
+          expect(offset).toBe((streamed.get(channel) ?? '').length)
+          streamed.set(channel, (streamed.get(channel) ?? '') + text)
+        },
+        liveEnd: async (_stream, channel) => {
+          ended.push(channel)
+        },
+        liveWanted: () => () => {},
+      },
+      toolSources: () => [
+        toolsFromPromise({
+          list: () => [tool('look_up')],
+          run: async () => {
+            fx.clock.advance(4000)
+            return { type: 'done', output: say('found') }
+          },
+        }),
+      ],
+    })
+    value(await fx.agents.setPermissionRules('ada', [{ tool: 'look_up', answer: 'allow' }]))
+    const agent = value(await fx.agents.create('ada', { name: 'Archivist' }))
+    value(await fx.agents.send('ada', agent.id, say('Put them in order')))
+    await fx.settle()
+
+    const items = await fx.items(agent.id)
+    const of = (kind: string) => items.find((i) => i.kind === kind)!
+    const before = (kind: string) => items[items.indexOf(of(kind)) - 1]?.id
+    expect([...streamed]).toEqual([
+      [reasoningChannel(before('reasoning')), 'By date, then.'],
+      [replyChannel(before('text')), 'In order.'],
+    ])
+    expect(ended).toEqual([...streamed.keys()])
+    expect(of('tool_call').meta?.[MODEL_CALL_META]).toEqual({
+      model: null,
+      reasoningMs: 1000,
+      durationMs: 5000,
+    })
+    expect(of('tool_result').meta).toEqual({ [TOOL_RUN_META]: { durationMs: 4000 } })
+    await fx.close()
+  })
+
+  test('measures no run for an answer that came from the person', async () => {
+    const fx = await agentsFixture({
+      script: (_request, n) =>
+        n === 0
+          ? callTool('c1', 'ask_user', { kind: 'text', question: 'Which shed?' })
+          : reply('That one.'),
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Archivist' }))
+    value(await fx.agents.send('ada', agent.id, say('Open the shed')))
+    await fx.settle()
+    fx.clock.advance(60_000)
+    value(await fx.agents.answer('ada', agent.id, 'c1', { kind: 'text', text: 'The left one' }))
+    await fx.settle()
+    const result = (await fx.items(agent.id)).find((i) => i.kind === 'tool_result')
+    expect(result).toBeDefined()
+    expect(result?.meta?.[TOOL_RUN_META]).toBeUndefined()
     await fx.close()
   })
 

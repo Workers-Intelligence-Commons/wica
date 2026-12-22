@@ -3,7 +3,16 @@ import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 import { people } from '../../src/auth/adapters/sqlite/schema.ts'
 import type { Browser, WicaRoutes } from '../../src/auth/conformance.ts'
 import type { AuthStores, SignInMethod, SignUpMode } from '../../src/auth/port.ts'
-import { type AuthMode, authentication } from '../../src/auth/routes.ts'
+import { type AuthMode, authentication, identityRoutes } from '../../src/auth/routes.ts'
+import { authServices } from '../../src/auth/services.ts'
+import { Hono } from 'hono'
+import { fixedRolesAuthorization } from '../../src/authz/adapters/fixed-roles/authorization.ts'
+import { rightsOf } from '../../src/authz/port.ts'
+import { sqliteCallStore } from '../../src/services/adapters/sqlite/store.ts'
+import { serviceEntry } from '../../src/services/port.ts'
+import { createServices } from '../../src/services/services.ts'
+import { callerOfProgram } from '../../src/services.ts'
+import { ok } from '../../src/result.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
 import { sqliteOrgStore } from '../../src/orgs/adapters/sqlite/store.ts'
 import type { OrgStore } from '../../src/orgs/port.ts'
@@ -89,15 +98,31 @@ export async function testWica(
   await stores.signUp.setMode(signUp.mode ?? 'open', now())
   const resolved: AuthMode = 'kind' in mode ? mode : { kind: 'sign-in', methods: mode }
   const orgs = sqliteOrgStore(db)
-  const { routes } = authentication({
+  const { routes, authenticator } = authentication({
     stores,
     orgs,
     mode: resolved,
     now,
     ...(signUp.interfaceAddress ? { interfaceAddress: signUp.interfaceAddress } : {}),
   })
-  const fetch: Site = (request) => routes.fetch(request)
   const methods = resolved.kind === 'sign-in' ? resolved.methods : []
+  const rights = rightsOf(
+    fixedRolesAuthorization({ orgs, deactivated: async () => ok(false) }),
+    orgs,
+  )
+  const services = createServices({
+    services: authServices({ stores, methods, rights, now }),
+    calls: sqliteCallStore(db),
+    rights,
+    callerOf: async () => null,
+    placementOf: async () => ok(null),
+    rules: async () => ok(null),
+    now,
+    newId: () => crypto.randomUUID(),
+  })
+  const entry = serviceEntry(services, callerOfProgram)
+  const app = new Hono().route('/auth', identityRoutes({ authenticator, entry })).route('/', routes)
+  const fetch: Site = (request) => app.fetch(request)
   const wica: WicaRoutes = {
     fetch: async (request) => fetch(request),
     async personOf(browser) {

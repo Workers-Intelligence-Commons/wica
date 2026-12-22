@@ -184,15 +184,6 @@ describe('the line under a reply', () => {
   })
 })
 
-describe("the composer's model icon", () => {
-  test('opens its tooltip from the icon into the composer, never past the column on its left', async () => {
-    const css = await Bun.file(new URL('../src/shell.css', import.meta.url)).text()
-    expect(css).toMatch(
-      /#root \.wic-composer-box \.wic-tip-up > \.wic-tip \{\s*left: 0;\s*transform: none;/u,
-    )
-  })
-})
-
 describe("the composer's list of models", () => {
   test('names a model under its provider without repeating the provider', async () => {
     const { nameUnder, LEVEL_CHIPS } = await import('../src/composer/choice.ts')

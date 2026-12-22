@@ -1,9 +1,15 @@
 // The pieces every screen is made of, in React Native components with the design system's tokens:
 // headings and paragraphs, the failure of an action, rows of a list, and the frame of a page.
 
-import { Mark } from '@workers-intelligence-commons/components'
+import {
+  Button,
+  Mark,
+  Select,
+  cutWidth,
+  widestWord,
+} from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
-import { createContext, type ReactNode, useContext } from 'react'
+import { createContext, type ReactNode, useContext, useState } from 'react'
 import {
   Pressable,
   ScrollView,
@@ -13,6 +19,7 @@ import {
   View,
 } from 'react-native'
 import { color, space, text } from './theme.ts'
+import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { classes, WebText, WebView } from './web.ts'
 
 type TextChildren = { readonly children?: ReactNode; readonly style?: StyleProp<TextStyle> }
@@ -35,6 +42,29 @@ export function Heading(props: TextChildren & { readonly level?: 1 | 2 | 3 }) {
     >
       {props.children}
     </WebText>
+  )
+}
+
+/** The name of a page that stands alone, in the design system's cut lettering. */
+export function PageName(props: { readonly text: string }) {
+  return (
+    <WebView
+      style={classes('wica-page-name')}
+      // It shrinks under 56px only when its widest word would not fit, or, on a narrow screen, down
+      // to 36px to keep to one line (design system README).
+      ref={(element: unknown) => {
+        const style = (element as HTMLElement | null)?.style
+        style?.setProperty(
+          '--wic-word',
+          String((widestWord(props.text) as Record<string, string>)['--wic-word']),
+        )
+        style?.setProperty('--wic-line', cutWidth(props.text).toFixed(3))
+      }}
+    >
+      <WebText role="heading" aria-level={1} style={classes('wica-page-name-text')}>
+        {props.text}
+      </WebText>
+    </WebView>
   )
 }
 
@@ -90,6 +120,31 @@ export function Failure(props: { readonly children?: ReactNode }) {
   )
 }
 
+/**
+ * What a place says when it could not read what it shows, with the way to read it again. When Wica
+ * was out of reach, the place also reads it again by itself once Wica answers.
+ */
+export function Unread(props: {
+  readonly children?: ReactNode
+  readonly onRetry: () => Promise<unknown>
+}) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Row>
+      <Failure>{props.children}</Failure>
+      <Button
+        variant="quiet"
+        busy={busy}
+        onClick={() => {
+          setBusy(true)
+          void props.onRetry().finally(() => setBusy(false))
+        }}
+        label="Try again"
+      />
+    </Row>
+  )
+}
+
 /** Text split into paragraphs at its blank lines. */
 export function Paragraphs(props: { readonly text: string }) {
   return (
@@ -103,12 +158,20 @@ export function Paragraphs(props: { readonly text: string }) {
 
 /** Pieces side by side, wrapping on a narrow screen. */
 export function Row(props: { readonly children?: ReactNode; readonly gap?: number }) {
-  return <View style={[styles.row, { gap: props.gap ?? space[3] }]}>{props.children}</View>
+  return (
+    <View style={[classes('wica-pieces'), styles.row, { gap: props.gap ?? space[3] }]}>
+      {props.children}
+    </View>
+  )
 }
 
 /** Pieces one under the other. */
 export function Stack(props: { readonly children?: ReactNode; readonly gap?: number }) {
-  return <View style={{ gap: props.gap ?? space[4] }}>{props.children}</View>
+  return (
+    <View style={{ gap: props.gap ?? space[4], minWidth: 0, maxWidth: '100%' }}>
+      {props.children}
+    </View>
+  )
 }
 
 /** A list of things, one row each, such as secrets or machines. */
@@ -124,12 +187,20 @@ export function RowItem(props: {
   return (
     <WebView
       role="listitem"
-      style={styles.rowItem}
+      style={[classes('wica-item'), styles.rowItem]}
       {...(props.named === undefined ? {} : { dataSet: { named: props.named } })}
     >
       {props.children}
     </WebView>
   )
+}
+
+/**
+ * The words of a row, one line under the other, such as a name over what it is for: they take the
+ * room the row's buttons leave, and wrap in it.
+ */
+export function RowWords(props: { readonly children?: ReactNode }) {
+  return <View style={styles.rowWords}>{props.children}</View>
 }
 
 /** What pushes the rest of a row to its end. */
@@ -153,19 +224,31 @@ export function TopBar(props: { readonly title: string; readonly children?: Reac
   )
 }
 
+/**
+ * A box of a page that scrolls. React Native for Web moves its scroll views to a layer of their own
+ * with a transform that changes nothing to see, but makes every fixed box inside measure its place
+ * from the scroll view instead of the window.
+ */
+export const scrolls = StyleSheet.create({ box: { flex: 1, transform: 'none' } }).box
+
 /** The content of a page, in a column of reading width that scrolls. */
 export function PageBody(props: { readonly children?: ReactNode }) {
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={styles.body}>
+    <ScrollView style={scrolls} contentContainerStyle={styles.body}>
       <View style={styles.column}>{props.children}</View>
     </ScrollView>
   )
 }
 
 /** A page of its own, without the agents beside it: signing in, the texts to accept. */
-export function Standalone(props: { readonly children?: ReactNode }) {
+export function Standalone(props: {
+  readonly children?: ReactNode
+  /** The page already says that Wica does not answer. */
+  readonly saysReach?: boolean
+}) {
   return (
-    <ScrollView style={styles.fill} contentContainerStyle={styles.standalone}>
+    <ScrollView style={scrolls} contentContainerStyle={styles.standalone}>
+      {props.saysReach ? null : <ConnectionLine />}
       <WebView role="main" style={styles.standaloneColumn}>
         {props.children}
       </WebView>
@@ -173,9 +256,13 @@ export function Standalone(props: { readonly children?: ReactNode }) {
   )
 }
 
+/** The most options a choice shows as buttons: past them it is a list that opens. */
+const HANDFUL = 7
+
 /**
- * A choice among a handful of options, each a button that shows whether it is the chosen one: the
- * React Native form of the design system's `Select`.
+ * A choice among a handful of options, each a button that shows whether it is the chosen one.
+ * Among more, such as every organization of a person in many, it is the design system's `Select`,
+ * so that the choice never pushes the rest of the screen away.
  */
 export function Choice<V extends string>(props: {
   readonly label: string
@@ -184,9 +271,26 @@ export function Choice<V extends string>(props: {
   readonly value: V | null
   readonly onChange: (value: V) => void
   readonly disabled?: boolean
+  /** The option pressed whose change is under way: it shows it took. */
+  readonly busyWith?: V | undefined
   /** Leaves the label to screen readers, where the place already says what is chosen. */
   readonly labelHidden?: boolean
 }) {
+  if (props.options.length > HANDFUL && props.labelHidden !== true)
+    return (
+      <Select
+        label={props.label}
+        hint={props.hint}
+        value={props.value ?? ''}
+        disabled={props.disabled}
+        onChange={(event) => props.onChange(event.target.value as V)}
+        options={
+          props.value === null
+            ? [{ value: '', label: 'Choose one' }, ...props.options]
+            : props.options
+        }
+      />
+    )
   return (
     <View style={styles.choice}>
       {props.labelHidden ? null : <WebText style={text.cue}>{props.label}</WebText>}
@@ -194,14 +298,16 @@ export function Choice<V extends string>(props: {
       <WebView role="radiogroup" aria-label={props.label} style={[styles.row, { gap: space[2] }]}>
         {props.options.map((option) => {
           const chosen = option.value === props.value
+          const busy = option.value === props.busyWith
           return (
             <Pressable
               key={option.value}
               role="radio"
               aria-checked={chosen}
-              disabled={props.disabled === true}
-              onPress={() => props.onChange(option.value)}
-              style={classes(chosen ? 'wica-chip wica-chip-on wic-focus' : 'wica-chip wic-focus')}
+              aria-busy={busy}
+              disabled={props.disabled === true && !busy}
+              onPress={busy ? undefined : () => props.onChange(option.value)}
+              style={classes(`wica-chip wic-busy wic-focus${chosen ? ' wica-chip-on' : ''}`)}
             >
               <WebText style={classes('wica-chip-text')}>
                 {chosen ? <WebText aria-hidden>■ </WebText> : null}
@@ -220,14 +326,18 @@ export function OptionButton(props: {
   readonly label: string
   readonly description?: string | undefined
   readonly disabled?: boolean
+  /** It was pressed and its answer is on its way: it shows it took, and keeps the focus. */
+  readonly busy?: boolean
   readonly onPress: () => void
 }) {
+  const busy = props.busy === true
   return (
     <Pressable
       role="button"
-      disabled={props.disabled === true}
-      onPress={props.onPress}
-      style={classes('wica-option wic-focus')}
+      aria-busy={busy}
+      disabled={props.disabled === true && !busy}
+      onPress={busy ? undefined : props.onPress}
+      style={classes('wica-option wic-busy wic-focus')}
     >
       <WebView style={classes('wica-option-words')}>
         <WebText style={classes('wica-option-label')}>{props.label}</WebText>
@@ -275,6 +385,7 @@ export const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderColor: color.line,
   },
+  rowWords: { flexGrow: 1, flexShrink: 1, flexBasis: 280, minWidth: 0, gap: space[1] },
   spacer: { flexGrow: 1 },
   page: { flex: 1, minHeight: 0 },
   topBar: {

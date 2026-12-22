@@ -19,6 +19,16 @@ export function describe(failure: ClientFailure): string {
       return 'This conversation has no Wicamarade: give it one first.'
     case 'HasAgent':
       return 'This conversation already has a Wicamarade.'
+    case 'InvalidName':
+      return 'Give a name of 1 to 100 characters.'
+    case 'RightsTooWide':
+      return 'A key cannot do more than you can.'
+    case 'UnknownMethod':
+      return 'This Wica has no such way to sign in.'
+    case 'NotFound':
+      return 'This does not exist any more.'
+    case 'UnknownRequest':
+      return 'This does not wait for you any more.'
     case 'UnknownMessage':
       return 'This message is no longer in the conversation.'
     case 'AgentStopped':
@@ -27,7 +37,7 @@ export function describe(failure: ClientFailure): string {
     case 'InvalidLimit':
       return failure.reason ?? 'Wica refused this value.'
     case 'NotAMember':
-      return 'You are not a member of this organization.'
+      return 'Your role in this organization does not allow this. Ask one of its admins to change it.'
     case 'NotOffered':
       return failure.reason ?? 'This Wica does not offer this.'
     case 'OutdatedVersion':

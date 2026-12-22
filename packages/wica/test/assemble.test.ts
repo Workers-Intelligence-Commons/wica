@@ -335,14 +335,7 @@ test('every source of tools asks the one authorization, and gives nothing it ref
   while (pending.size > 0) await Promise.all(pending)
   const request = model.requests.find((r) => r.conversationId === agent.value.id)
   expect(request?.tools.map((t) => t.name)).toEqual([])
-  for (const action of [
-    'agent.tools',
-    'agent.create',
-    'machine.use',
-    'connector.use',
-    'skill.use',
-    'skill.manage',
-  ])
+  for (const action of ['agent.tools', 'agent.create', 'machine.use', 'connector.use', 'skill.use'])
     expect([action, asked.has(action)]).toEqual([action, true])
   await close()
 })

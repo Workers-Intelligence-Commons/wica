@@ -69,10 +69,10 @@ afterAll(async () => {
 /** A path of a route with its parameters filled with things that exist. */
 function filled(path: string): string {
   return path
-    .replace('/conversations/:id', `/conversations/${threadId}`)
-    .replace(':id', path.startsWith('/api/settings/consents') ? 'terms' : agentId)
+    .replace(':conversation', threadId)
+    .replace(':agent', agentId)
+    .replace(':text', 'terms')
     .replace(':timer', 'timer-1')
-    .replace(':name', 'model:anthropic')
     .replace(':org', 'acme')
     .replace(':person', 'local')
     .replace(':stream', encodeURIComponent(indexStream('local')))
