@@ -174,16 +174,16 @@ describe.each([360, 1440])('at %ipx', (width) => {
     ).toBe('Added Swim.')
     expect(wica.appsCalls('calendar')).toEqual(['show_week', 'add_event'])
 
-    // A tool of another server is refused, and nothing reaches it, even once the person agrees,
-    // since the rules leave the call to them and only the server knows what it offers to pages.
+    // A tool its server does not offer to pages is refused at once, though the rules leave the
+    // call to the person: nobody is asked about a call that could not run, and nothing reaches it.
     await frame.getByRole('button', { name: 'Send mail' }).click()
-    await asked.getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(
       await settledOn(
         () => frame.locator('#said').textContent(),
         (v) => (v ?? '').startsWith('Refused:'),
       ),
     ).toStartWith('Refused:')
+    expect(await asked.count()).toBe(0)
     expect(wica.appsCalls('mail')).toEqual([])
 
     // Its message reaches its Wicamarade as the page's, once for the person's click.
