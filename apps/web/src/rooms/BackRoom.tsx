@@ -14,7 +14,7 @@ import { Empty, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { markdownFileName, timeOf } from './backroom.ts'
 import type { DockView } from './Room.tsx'
-import { wholeConversation } from './whole.ts'
+import { usedInAll, wholeConversation } from './whole.ts'
 
 /** Every toast of the room, with its time, so that nothing is lost when a toast leaves. */
 function Told(props: { readonly place: string }) {
@@ -130,6 +130,7 @@ function WholeConversation(props: {
   const [copied, setCopied] = useState(false)
   const { title, replier } = props
   const text = useMemo(() => wholeConversation({ title, replier, items }), [title, replier, items])
+  const used = useMemo(() => usedInAll(items), [items])
   if (isLoading) return <Skeleton lines={4} label="Loading the conversation" />
   const download = () => {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
@@ -141,6 +142,7 @@ function WholeConversation(props: {
   }
   return (
     <WebView style={classes('wica-md')}>
+      {used === null ? null : <WebText style={classes('wica-md-used')}>{used}</WebText>}
       <WebView style={classes('wica-md-actions')}>
         <IconButton
           icon={copied ? 'check' : 'copy'}

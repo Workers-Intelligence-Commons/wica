@@ -426,7 +426,19 @@ export function demoModel(delayMs = 60): ModelPort {
         }
       }
       for (const part of parts) yield { type: 'part', part }
-      yield { type: 'usage', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
+      // It counts nothing, like the Test provider, unless the person asks about "units": then it
+      // reports what a provider would, so that a screen that totals them can be tried.
+      const asked = request.view.findLast((e) => e.kind === 'message')
+      const counted =
+        asked !== undefined &&
+        'parts' in asked &&
+        asked.parts.some((p) => p.type === 'text' && /\bunits\b/iu.test(p.text))
+      yield {
+        type: 'usage',
+        usage: counted
+          ? { input: 1200, output: 80, cacheRead: 300, cacheWrite: 0 }
+          : { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      }
     },
   })
 }
