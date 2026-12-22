@@ -117,6 +117,18 @@ export const hasStoppedReply = (turn: Turn): boolean =>
 export const hasWork = (turn: Turn): boolean =>
   turn.steps.some((s) => s.type !== 'compacted' && s.type !== 'interrupted')
 
+/**
+ * What a turn ended on, that its own words do not already say. A stop that landed while a step ran
+ * is said on the closed line of the work, so the sentence under it would say it twice; a stopped
+ * reply says so itself.
+ */
+export const endsDrawn = (turn: Turn): Turn['ends'] => {
+  const lineSaysStop = hasWork(turn) && !turn.running && turn.requests.length === 0
+  return turn.ends.filter(
+    (entry) => entry.type !== 'interrupted' || !(hasStoppedReply(turn) || lineSaysStop),
+  )
+}
+
 /** A step that went wrong; a call the person or a rule refused did not. */
 export const wentWrong = (step: Step): boolean =>
   step.type === 'failure' ||

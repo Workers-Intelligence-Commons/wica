@@ -6,7 +6,13 @@ import { describe, expect, test } from 'bun:test'
 import type { Item } from '@workers-intelligence-commons/wica-client'
 import { STOPPED_BY_META } from '@workers-intelligence-commons/wica-client/api'
 import { stoppedWords } from '../src/conversation/step-words.ts'
-import { hasStoppedReply, turnsOf, workLine, timesOf } from '../src/conversation/turns.ts'
+import {
+  endsDrawn,
+  hasStoppedReply,
+  turnsOf,
+  workLine,
+  timesOf,
+} from '../src/conversation/turns.ts'
 import { conversationView } from '../src/conversation/view.ts'
 
 let n = 0
@@ -91,6 +97,29 @@ describe('a stopped reply', () => {
     expect(ended({ kind: 'person' }).line.title).toBe('Stopped by you')
     // An older journal says nothing of who: it was the person.
     expect(ended().line.title).toBe('Stopped by you')
+  })
+
+  test('says who stopped it once: on the closed line when there is work, under the message when there is none', () => {
+    const stoppedByBoss = { meta: { [STOPPED_BY_META]: { kind: 'agent', agentId: 'boss' } } }
+    const call = item({ kind: 'tool_call', callId: 'c2', tool: 'lookup', input: {} })
+    const worked = read([
+      message('Look it up'),
+      call,
+      item({ kind: 'permission', callId: 'c2', answer: 'allow' }),
+      item({
+        kind: 'tool_result',
+        callId: 'c2',
+        isError: true,
+        output: [{ type: 'text', text: 'Interrupted.' }],
+      }),
+      item({ kind: 'interrupted', ...stoppedByBoss }),
+    ])
+    // The line says "Stopped by Boss", so the sentence under it would say it twice.
+    expect(worked.line.title).toBe('Stopped by Boss')
+    expect(endsDrawn(worked.turns[0]!)).toEqual([])
+    // Without any work, no line says it: the sentence under the message is the only one.
+    const bare = read([message('Hi'), item({ kind: 'interrupted', ...stoppedByBoss })])
+    expect(endsDrawn(bare.turns[0]!).map((e) => e.type)).toEqual(['interrupted'])
   })
 
   test('is the person who stopped it when the journal does not say', () => {

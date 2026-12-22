@@ -35,7 +35,7 @@ import {
   stoppedWords,
 } from './step-words.ts'
 import {
-  hasStoppedReply,
+  endsDrawn,
   hasWork,
   hiddenWords,
   opensByItself,
@@ -159,10 +159,8 @@ export function TurnView(props: {
       {turn.answer.map((entry, i) => props.draw(entry, i < turn.answer.length - 1))}
       {inWork ? null : now}
       {turn.requests.map((entry) => props.draw(entry, false))}
-      {/* A reply that was stopped says so itself. */}
-      {turn.ends
-        .filter((entry) => entry.type !== 'interrupted' || !hasStoppedReply(turn))
-        .map((entry) => props.draw(entry, false))}
+      {/* A reply that was stopped says so itself, and the closed line says a stop during a step. */}
+      {endsDrawn(turn).map((entry) => props.draw(entry, false))}
       {props.awaiting}
     </Turn>
   )
