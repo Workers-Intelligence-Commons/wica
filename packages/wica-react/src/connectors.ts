@@ -3,6 +3,7 @@
 
 import type {
   CatalogEntryView,
+  CatalogSuiteView,
   ClientFailure,
   ConnectorAccountPatchBody,
   ConnectorKeyBody,
@@ -16,9 +17,11 @@ import { type ActionState, useAction } from './action.ts'
 import { useWicaClient } from './context.ts'
 import { type Resource, useResource } from './resource.ts'
 
-/** The known servers a person connects with a sign-in and no address. */
-export const useConnectorCatalog = (): Resource<{ entries: CatalogEntryView[] }> =>
-  useResource((client) => client.connectorCatalog())
+/** The known servers a person connects with a sign-in and no address, and their suites. */
+export const useConnectorCatalog = (): Resource<{
+  entries: CatalogEntryView[]
+  suites: CatalogSuiteView[]
+}> => useResource((client) => client.connectorCatalog())
 
 export type ConnectorsState = {
   /** The Connectors the person may use or manage, with their accounts. */

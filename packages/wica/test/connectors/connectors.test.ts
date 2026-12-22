@@ -705,20 +705,24 @@ test('a known server connects from the catalog with no address, and offers only 
   const ada = await t.person('ada')
   const catalog = await ada('GET', '/api/connectors/catalog')
   const entries = catalog.body?.['entries'] as Record<string, unknown>[]
+  // This Wica holds no client of any vendor: Google's and Asana's services are not listed at all,
+  // and GitHub, which also takes a key, shows with the key only (ADR 0064).
   expect(entries.map((entry) => entry['id'])).toEqual([
     'notion',
     'github',
     'linear',
-    'google-drive',
-    'gmail',
-    'google-calendar',
+    'context7',
+    'sentry',
+    'atlassian',
+    'supabase',
+    'gitlab',
+    'cloudflare',
+    'stripe',
+    'huggingface',
+    'postman',
   ])
+  expect(entries.find((entry) => entry['id'] === 'github')?.['signIn']).toEqual(['key'])
   for (const entry of entries) expect(new URL(entry['url'] as string).protocol).toBe('https:')
-  expect(entries.filter((entry) => !entry['available']).map((entry) => entry['id'])).toEqual([
-    'google-drive',
-    'gmail',
-    'google-calendar',
-  ])
 
   const linear = await ada('POST', '/api/connectors', { catalogId: 'linear' })
   expect(linear.status).toBe(201)
@@ -749,11 +753,11 @@ test('a known server connects from the catalog with no address, and offers only 
     expect.objectContaining({ label: 'linear-work', auth: 'key', status: 'ready' }),
   )
 
-  // Google's servers take only a client registered with Google, which no administrator gave
-  // here, so no Connector is made that would wait for a sign-in forever.
+  // Google's servers take only a client registered with Google, which this server's settings do
+  // not hold, so no Connector is made that would wait for a sign-in forever.
   const drive = await ada('POST', '/api/connectors', { catalogId: 'google-drive' })
   expect([drive.status, drive.body?.['error']]).toEqual([404, 'NotOffered'])
-  // GitHub takes a key, or a registered client that nobody gave: it offers no sign-in yet.
+  // GitHub takes a key, or a registered client that the settings do not hold: it offers no sign-in.
   const github = await ada('POST', '/api/connectors', { catalogId: 'github' })
   expect((await ada('POST', `${firstAccount(github.body)}/sign-in`)).body?.['error']).toBe(
     'NotOffered',

@@ -28,7 +28,6 @@ export {
   useAccount,
   useAdminAccounts,
   useApiKeys,
-  useConnectorClients,
   useConsentAnswers,
   useContributions,
   useInstanceLimits,

@@ -5,6 +5,7 @@ import { openAiEmbeddings } from '../src/agents/adapters/openai-embeddings/embed
 import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
 import {
   channelsSetting,
+  connectorClientsSetting,
   dailyWakesSetting,
   defaultModelSetting,
   embeddingsSetting,
@@ -22,6 +23,23 @@ import {
 } from '../src/platform/settings.ts'
 
 const now = () => new Date()
+
+describe('the clients registered with the vendors of Connectors (ADR 0064)', () => {
+  test('hold one pair per vendor, all set or none, and ignore empty values', () => {
+    expect(connectorClientsSetting({})).toEqual({})
+    expect(
+      connectorClientsSetting({
+        WICA_CONNECTOR_GOOGLE_CLIENT_ID: 'g',
+        WICA_CONNECTOR_GOOGLE_CLIENT_SECRET: 'gs',
+        WICA_CONNECTOR_ASANA_CLIENT_ID: '',
+        WICA_CONNECTOR_ASANA_CLIENT_SECRET: '',
+      }),
+    ).toEqual({ google: { clientId: 'g', clientSecret: 'gs' } })
+    expect(() => connectorClientsSetting({ WICA_CONNECTOR_GITHUB_CLIENT_ID: 'x' })).toThrow(
+      'WICA_CONNECTOR_GITHUB_CLIENT_SECRET must be set with the others',
+    )
+  })
+})
 
 describe('the sign-in through a company directory', () => {
   test('turns LDAP on with its whole connection, and stops the start on a part missing', () => {
@@ -94,6 +112,17 @@ describe('the settings of a hosted instance', () => {
     expect(() => providerSignIns({ WICA_GITHUB_CLIENT_ID: 'x' })).toThrow(
       'WICA_GITHUB_CLIENT_SECRET must be set with the others',
     )
+    // The Connectors' clients are other settings than the identity providers': setting Google's
+    // sign-in turns no service of Google on, and the reverse.
+    expect(
+      connectorClientsSetting({ WICA_GOOGLE_CLIENT_ID: 'g', WICA_GOOGLE_CLIENT_SECRET: 'gs' }),
+    ).toEqual({})
+    expect(
+      providerSignIns({
+        WICA_CONNECTOR_GOOGLE_CLIENT_ID: 'c',
+        WICA_CONNECTOR_GOOGLE_CLIENT_SECRET: 'cs',
+      }),
+    ).toEqual([])
     expect(scimSetting({ WICA_SCIM_TOKEN: 't', WICA_SCIM_METHOD: 'oidc' })).toEqual({
       token: 't',
       method: 'oidc',

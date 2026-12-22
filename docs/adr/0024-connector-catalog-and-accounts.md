@@ -1,6 +1,6 @@
 # 0024. Known Connectors come from a catalog in the code, and each Connector holds several accounts
 
-Status: accepted, 2026-12-08
+Status: accepted, 2026-12-08. Its section "Services that need a registered client wait for an administrator" is replaced by [ADR 0064](0064-a-service-that-needs-a-registered-client-shows-only-where-the-server-holds-it.md), and [ADR 0062](0062-a-suite-connects-several-services-with-one-sign-in.md) adds suites to its catalog.
 
 ## Context
 

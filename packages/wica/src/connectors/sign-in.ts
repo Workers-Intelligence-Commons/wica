@@ -3,7 +3,8 @@
 // sign in with PKCE, and exchanges the code that comes back for tokens, which the secrets module
 // keeps (ADR 0013). The MCP SDK's `auth` does the protocol; this file keeps what it needs between
 // the two halves, and decides where each result goes. A service that accepts only a client
-// registered with it signs in through the client an administrator gave (`registered.ts`). Every
+// registered with it signs in through the client the server's settings hold (`registered.ts`),
+// and the services of a suite sign in together with one authorization (ADR 0062). Every
 // request of a sign-in to a Connector reached through a machine goes through that machine, for
 // the person who signs in, as the authorization lets them use it (ADR 0047).
 
@@ -18,7 +19,13 @@ import type { Principal } from '../authz/port.ts'
 import { secretWithheldReason } from '../machines/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { MasterKeyUnavailable, OAuthMaterial, Secrets } from '../secrets/port.ts'
-import { catalogEntry, signsInRegistered } from './catalog.ts'
+import {
+  catalogEntry,
+  type CatalogSuite,
+  type ConnectorClients,
+  signsInRegistered,
+  suiteScopes,
+} from './catalog.ts'
 import {
   type Connector,
   type ConnectorAccount,
@@ -53,7 +60,7 @@ export type UnknownSignIn = { readonly _tag: 'UnknownSignIn' }
 /** The person may no longer manage the Connector. */
 export type Forbidden = { readonly _tag: 'Forbidden' }
 
-/** The service needs a registered client, and no administrator gave one. */
+/** The service needs a registered client, and the server's settings hold none. */
 export type ClientMissing = { readonly _tag: 'ClientMissing' }
 /**
  * The machine the Connector is reached through did not carry a request: offline, refused to the
@@ -88,8 +95,10 @@ export type FinishFailure =
 
 export type SignInDeps = {
   readonly store: Pick<ConnectorStore, 'get' | 'updateAccount' | 'putSignIn' | 'takeSignIn'>
-  /** Keeps the tokens, and holds the clients registered with services. */
-  readonly secrets: Pick<Secrets, 'write' | 'material'>
+  /** Keeps the tokens. */
+  readonly secrets: Pick<Secrets, 'write' | 'remove'>
+  /** The clients registered with the vendors, from the server's settings (ADR 0064). */
+  readonly clients: ConnectorClients
   readonly now: () => Date
   /** Reaches the servers; the global `fetch` when absent. */
   readonly fetch?: typeof fetch
@@ -179,8 +188,23 @@ const material = (tokens: StoredOAuthTokens, now: Date): OAuthMaterial => ({
       : null,
 })
 
-/** What a registered sign-in keeps in place of the MCP SDK's discovery: the catalog entry. */
-type RegisteredDiscovery = { readonly registered: string }
+/**
+ * What a registered sign-in keeps in place of the MCP SDK's discovery: the catalog entry, and for
+ * a suite the other accounts that its tokens go to as well.
+ */
+type RegisteredDiscovery = {
+  readonly registered: string
+  readonly also?: readonly { readonly connectorId: string; readonly accountId: string }[]
+}
+
+/**
+ * The accounts of the other services of a suite that one sign-in signs in together with the
+ * account that starts it (ADR 0062). The authorization asks the access of the whole suite.
+ */
+export type SuiteSignIn = {
+  readonly suite: CatalogSuite
+  readonly also: readonly { readonly connector: Connector; readonly account: ConnectorAccount }[]
+}
 
 export type ConnectorSignIn = {
   /**
@@ -192,13 +216,15 @@ export type ConnectorSignIn = {
     account: ConnectorAccount,
     principal: Principal,
     redirectUrl: string,
+    suite?: SuiteSignIn,
   ): Promise<Result<{ readonly url: string }, StartFailure>>
   /**
    * Finishes the sign-in `state` of `principal`'s person with the code the authorization server sent back:
    * the tokens go to the secrets, under the Connector's owner, and the account is ready. The
    * sign-in is used up whatever happens; a failure leaves the account as it was. `mayManage`
    * says whether the person may still manage the Connector, or `null` when the rights could not
-   * be read.
+   * be read. The accounts that a suite's sign-in also reaches are signed in after it, each one
+   * apart: one that cannot be stays as it was.
    */
   finish(
     state: string,
@@ -244,7 +270,7 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       : null
   }
   return {
-    async start(connector, account, principal, redirectUrl) {
+    async start(connector, account, principal, redirectUrl, suite) {
       const personId = principal.personId
       const send = sendFor(connector, account, principal)
       if (send === null) return fail(noMachine)
@@ -267,12 +293,11 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       const state = newState()
       const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
       if (signsInRegistered(entry)) {
-        const client = await registeredClient(deps.secrets, entry.id)
-        if (!client.ok) return fail({ _tag: 'StorageUnavailable', cause: client.failure })
-        if (client.value === null) return fail({ _tag: 'ClientMissing' })
+        const client = registeredClient(deps.clients, entry)
+        if (client === null) return fail({ _tag: 'ClientMissing' })
         const request = await authorizationRequest(
-          entry.registered,
-          client.value.clientId,
+          suite ? { ...entry.registered, scopes: suiteScopes(suite.suite) } : entry.registered,
+          client.clientId,
           redirectUrl,
           state,
         )
@@ -285,8 +310,18 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
           verifier: request.verifier,
           redirectUrl,
           serverUrl: connector.url,
-          clientId: client.value.clientId,
-          discovery: JSON.stringify({ registered: entry.id } satisfies RegisteredDiscovery),
+          clientId: client.clientId,
+          discovery: JSON.stringify({
+            registered: entry.id,
+            ...(suite
+              ? {
+                  also: suite.also.map((it) => ({
+                    connectorId: it.connector.id,
+                    accountId: it.account.id,
+                  })),
+                }
+              : {}),
+          } satisfies RegisteredDiscovery),
           createdAt: now,
           expiresAt: new Date(now.getTime() + SIGN_IN_TTL_MS),
         })
@@ -354,30 +389,46 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       if ('registered' in kept) {
         const entry = catalogEntry(kept.registered)
         if (!signsInRegistered(entry)) return fail({ _tag: 'UnknownSignIn' })
-        const client = await registeredClient(deps.secrets, entry.id)
-        if (!client.ok) return fail({ _tag: 'StorageUnavailable', cause: client.failure })
+        const client = registeredClient(deps.clients, entry)
         // A client replaced since the sign-in started would not redeem its code.
-        if (client.value === null || client.value.clientId !== signIn.clientId)
+        if (client === null || client.clientId !== signIn.clientId)
           return fail({ _tag: 'UnknownSignIn' })
         const tokens = await exchangeCode(
           send,
           entry.registered,
-          client.value,
+          client,
           { code, verifier: signIn.verifier, redirectUrl: signIn.redirectUrl },
           deps.now(),
         )
         if (!tokens.ok) return fail(failed(tokens.failure.cause))
-        const written = await deps.secrets.write(credentialRef(connector, account), tokens.value)
-        if (!written.ok) return written
-        return deps.store.updateAccount(
-          account.id,
-          {
-            auth: 'oauth',
-            status: 'ready',
-            client: { tokenUrl: entry.registered.tokenUrl, clientId: client.value.clientId },
-          },
-          deps.now(),
-        )
+        const give = async (to: Connector, target: ConnectorAccount) => {
+          const written = await deps.secrets.write(credentialRef(to, target), tokens.value)
+          if (!written.ok) return written
+          const updated = await deps.store.updateAccount(
+            target.id,
+            {
+              auth: 'oauth',
+              status: 'ready',
+              client: { tokenUrl: entry.registered.tokenUrl, clientId: client.clientId },
+            },
+            deps.now(),
+          )
+          // The account keeps no tokens it does not show as signed in with.
+          if (!updated.ok) await deps.secrets.remove(credentialRef(to, target))
+          return updated
+        }
+        const signed = await give(connector, account)
+        if (!signed.ok) return signed
+        for (const other of kept.also ?? []) {
+          const sibling = await deps.store.get(other.connectorId)
+          const target = sibling.ok
+            ? sibling.value?.accounts.find((it) => it.id === other.accountId)
+            : undefined
+          if (!sibling.ok || !sibling.value || !target || sibling.value.machineId !== null) continue
+          if ((await mayManage(sibling.value)) !== true) continue
+          await give(sibling.value, target)
+        }
+        return signed
       }
       const discovery = kept
       // The SDK stamps a client with the authorization server that registered it, so that it is

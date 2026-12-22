@@ -7,6 +7,7 @@
 import type {
   AccountView,
   CatalogEntryView,
+  CatalogSuiteView,
   ConnectorAccountView,
   ConnectorView,
   MachineView,
@@ -28,7 +29,7 @@ import {
 import { useState } from 'react'
 import { Image, StyleSheet, View } from 'react-native'
 import { Menu, type MenuItem } from '../ui/Menu.tsx'
-import { OutLink, OutButton } from '../Link.tsx'
+import { OutLink } from '../Link.tsx'
 import {
   Aside,
   Choice,
@@ -168,17 +169,12 @@ export function Connectors(props: {
   const machines = useResource((c) => c.machines())
   const machineList = machines.state === 'ready' ? machines.value.machines : []
   const catalog = useConnectorCatalog()
-  const clients = useResource((c) =>
-    scope.kind === 'instance'
-      ? c.connectorClients()
-      : Promise.resolve({ ok: true as const, value: { clients: [] } }),
-  )
   const organization = scope.kind === 'organization' ? scope.name : undefined
   const canManage = scope.kind !== 'organization' || manages(scope.role)
   const outcome = signInOutcome(typeof location === 'undefined' ? '' : location.search)
 
   const reload = async () => {
-    await Promise.all([connectors.reload(), catalog.reload(), clients.reload(), machines.reload()])
+    await Promise.all([connectors.reload(), catalog.reload(), machines.reload()])
   }
   const changes = useChanges(reload, organization)
   const [window, setWindow] = useState<ConnectorWindowState | null>(null)
@@ -199,7 +195,7 @@ export function Connectors(props: {
   )
 
   const entries = catalog.state === 'ready' ? catalog.value.entries : []
-  const { entryOf, serviceName, signIn, connect } = useServiceSignIn({
+  const { entryOf, serviceName, signIn, connect, connectSuite } = useServiceSignIn({
     scope,
     connectors,
     entries,
@@ -306,40 +302,40 @@ export function Connectors(props: {
         <>
           <Heading level={3}>Add a service</Heading>
           <Loaded resource={catalog} label="Loading the services">
-            {({ entries: list }) => {
-              const soon = list.filter((entry) => !entry.available)
-              return (
-                <>
-                  <WebView role="list" style={classes('wica-services')}>
-                    {list
-                      .filter((entry) => entry.available)
-                      .map((entry) => (
-                        <WebView key={entry.id} role="listitem" style={classes('wica-service')}>
-                          <ServiceLogo name={entry.name} logo={entry.logo} />
-                          <WebView style={classes('wica-service-words')}>
-                            <WebText style={text.cue}>{entry.name}</WebText>
-                            <Help>{entry.description}</Help>
-                          </WebView>
-                          <Button
-                            busy={changes.on(entry.id)}
-                            disabled={changes.busy}
-                            onClick={() => void connect(entry)}
-                            label="Connect"
-                          />
-                        </WebView>
-                      ))}
+            {({ entries: list, suites }) => (
+              <WebView role="list" style={classes('wica-services')}>
+                {suites.map((suite) => (
+                  <WebView key={suite.id} role="listitem" style={classes('wica-service')}>
+                    <ServiceLogo name={suite.name} logo={suite.logo} />
+                    <WebView style={classes('wica-service-words')}>
+                      <WebText style={text.cue}>{suite.name}</WebText>
+                      <Help>{suite.description}</Help>
+                    </WebView>
+                    <Button
+                      busy={changes.on(suite.id)}
+                      disabled={changes.busy}
+                      onClick={() => void connectSuite(suite)}
+                      label="Connect all"
+                    />
                   </WebView>
-                  {soon.length === 0 ? null : (
-                    <Help>
-                      {`Coming soon: ${soon.map((e) => e.name).join(', ')}.`}
-                      {scope.kind === 'instance'
-                        ? ' Give their clients under Advanced to offer them.'
-                        : ''}
-                    </Help>
-                  )}
-                </>
-              )
-            }}
+                ))}
+                {list.map((entry) => (
+                  <WebView key={entry.id} role="listitem" style={classes('wica-service')}>
+                    <ServiceLogo name={entry.name} logo={entry.logo} />
+                    <WebView style={classes('wica-service-words')}>
+                      <WebText style={text.cue}>{entry.name}</WebText>
+                      <Help>{entry.description}</Help>
+                    </WebView>
+                    <Button
+                      busy={changes.on(entry.id)}
+                      disabled={changes.busy}
+                      onClick={() => void connect(entry)}
+                      label="Connect"
+                    />
+                  </WebView>
+                ))}
+              </WebView>
+            )}
           </Loaded>
         </>
       ) : null}
@@ -351,11 +347,6 @@ export function Connectors(props: {
             reload={reload}
             organization={organization}
           />
-          {scope.kind === 'instance' &&
-          clients.state === 'ready' &&
-          clients.value.clients.length > 0 ? (
-            <ServiceClients clients={clients.value.clients} reload={reload} />
-          ) : null}
         </Fold>
       ) : null}
       <Confirm
@@ -413,6 +404,7 @@ export function useServiceSignIn(given: {
   const signIn = async (
     connector: ConnectorView,
     connectorAccount: ConnectorAccountView,
+    suite?: true,
   ): Promise<boolean> => {
     const entry = entryOf(connector)
     if (entry?.signIn[0] === 'key') {
@@ -420,7 +412,7 @@ export function useServiceSignIn(given: {
       return true
     }
     const started = await changes.run(
-      () => client.signInConnector(connector.id, connectorAccount.id),
+      () => client.signInConnector(connector.id, connectorAccount.id, suite),
       (failure) =>
         failure._tag === 'SignInFailed'
           ? `${serviceName(connector)} refused the sign-in. Try again, or check the account on ${serviceName(connector)}'s side.`
@@ -467,7 +459,40 @@ export function useServiceSignIn(given: {
     }
   }
 
-  return { entryOf, serviceName, signIn, connect }
+  /**
+   * Connects every service of a suite at once, then signs the first one in, which signs in the
+   * others that wait with it (ADR 0062). A suite whose sign-in could not start is taken back
+   * only where this call made it, so a service the person had stays.
+   */
+  const connectSuite = async (suite: CatalogSuiteView) => {
+    const before = new Set(
+      connectors.state === 'ready' ? connectors.value.connectors.map((c) => c.id) : [],
+    )
+    const added = await changes.run(
+      () =>
+        client.addConnector({
+          catalogId: suite.id,
+          ...(scope.kind === 'person' ? {} : { owner: ownerOf(scope) }),
+        }),
+      (failure) => (failure._tag === 'NameTaken' ? taken(suite.name) : null),
+      suite.id,
+    )
+    const first = added?.accounts.find((a) => a.status === 'sign-in')
+    if (!added || !first) {
+      await connectors.reload()
+      return
+    }
+    if (!(await signIn(added, first, true))) {
+      const made = await client.connectors()
+      if (made.ok)
+        for (const c of made.value.connectors)
+          if (!before.has(c.id) && c.catalogId !== null && suite.services.includes(c.catalogId))
+            await client.removeConnector(c.id)
+      await connectors.reload()
+    }
+  }
+
+  return { entryOf, serviceName, signIn, connect, connectSuite }
 }
 
 const loading = (scope: Scope) =>
@@ -895,107 +920,6 @@ function ByAddress(props: {
         <Button variant="quiet" onClick={() => setOpen(false)} label="Cancel" />
       </Row>
     </Panel>
-  )
-}
-
-/**
- * The services whose sign-in needs a client registered with them (ADR 0024): an administrator
- * registers Wica with the service, then gives the client here. Until then they show "Coming soon".
- */
-function ServiceClients(props: {
-  readonly clients: readonly {
-    service: string
-    name: string
-    configured: boolean
-    redirectUrl: string
-    registration: string
-  }[]
-  readonly reload: () => Promise<void>
-}) {
-  return (
-    <>
-      <Heading level={3}>Services that need a client</Heading>
-      <P>
-        These services let people sign in only through an application registered with them. Register
-        this Wica on the service's page with the return address shown, then give the client it
-        issued.
-      </P>
-      {props.clients.map((service) => (
-        <ServiceClient key={service.service} service={service} reload={props.reload} />
-      ))}
-    </>
-  )
-}
-
-function ServiceClient(props: {
-  readonly service: {
-    service: string
-    name: string
-    configured: boolean
-    redirectUrl: string
-    registration: string
-  }
-  readonly reload: () => Promise<void>
-}) {
-  const client = useWicaClient()
-  const { service } = props
-  const changes = useChanges(props.reload)
-  const [clientId, setClientId] = useState('')
-  const [secret, setSecret] = useState('')
-  const remove = useConfirm(() => client.removeConnectorClient(service.service), props.reload)
-  const save = async () => {
-    if (changes.busy || !clientId.trim() || !secret.trim()) return
-    const saved = await changes.run(() =>
-      client.setConnectorClient(service.service, {
-        clientId: clientId.trim(),
-        clientSecret: secret.trim(),
-      }),
-    )
-    if (saved === null) return
-    setClientId('')
-    setSecret('')
-  }
-  return (
-    <WebView role="group" aria-label={service.name} style={styles.card}>
-      <Row gap={space[2]}>
-        <WebText style={text.cue}>{service.name}</WebText>
-        <Badge status={service.configured ? 'admitted' : 'pending'}>
-          {service.configured ? 'Client given' : 'No client yet'}
-        </Badge>
-        <Spacer />
-        {service.configured ? (
-          <Button variant="quiet" onClick={() => remove.ask(service.service)} label="Remove" />
-        ) : null}
-      </Row>
-      <Aside>Return address: {service.redirectUrl}</Aside>
-      <OutButton
-        href={service.registration}
-        newTab
-        look="quiet"
-        label={`Register with ${service.name}`}
-      />
-      <TextInput label="Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-      <SecretField
-        label="Client secret"
-        value={secret}
-        onChange={(e) => setSecret(e.target.value)}
-        {...submitOnEnter(() => void save())}
-      />
-      <Failure>{changes.failure}</Failure>
-      <Row>
-        <Button
-          busy={changes.busy}
-          disabled={!clientId.trim() || !secret.trim()}
-          onClick={() => void save()}
-          label={service.configured ? 'Replace the client' : 'Save the client'}
-        />
-      </Row>
-      <Confirm
-        {...remove.props}
-        title="Remove a client"
-        question={`Remove the client of ${service.name}? Nobody can connect ${service.name} until you give another one.`}
-      />
-    </WebView>
   )
 }
 

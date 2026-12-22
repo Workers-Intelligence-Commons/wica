@@ -202,21 +202,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Signing out of a service',
     icon: 'plug',
   },
-  list_registered_clients: {
-    done: 'Looked at the services this Wica knows',
-    doing: 'Looking at the services this Wica knows',
-    icon: 'plug',
-  },
-  set_registered_client: {
-    done: 'Set up a service for this Wica',
-    doing: 'Setting up a service for this Wica',
-    icon: 'plug',
-  },
-  remove_registered_client: {
-    done: 'Removed the setup of a service',
-    doing: 'Removing the setup of a service',
-    icon: 'plug',
-  },
   read_account: {
     done: 'Looked at your account',
     doing: 'Looking at your account',

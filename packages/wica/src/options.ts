@@ -15,6 +15,7 @@ import type { OrgStore } from './orgs/port.ts'
 import type { Authorization, RuleStore } from './authz/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
+import type { ConnectorClients } from './connectors/catalog.ts'
 import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
 import type { PageServicesOptions } from './connectors/pages.ts'
 import type { SkillStore } from './skills/port.ts'
@@ -55,6 +56,12 @@ export type ConnectorsOptions = {
   readonly machines?: ConnectorMachines
   /** What the pages of Connectors need (ADR 0059); absent, Wica shows no such page. */
   readonly pages?: Pick<PageServicesOptions, 'connectors' | 'decide' | 'isPublic'>
+  /**
+   * The clients registered with the vendors whose services accept only one, by vendor, from the
+   * server's settings (ADR 0064). A service whose only sign-in needs a missing client is not
+   * offered.
+   */
+  readonly clients?: ConnectorClients
 }
 
 /** What the machine endpoints need beyond storage: the platform's WebSocket and the suites. */

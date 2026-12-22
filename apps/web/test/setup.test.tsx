@@ -17,16 +17,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import './web-build.ts'
 
 const setup = await import('../src/setup/setup.ts')
-const {
-  Setup,
-  CARDS,
-  bornCard,
-  shownProviders,
-  readyText,
-  providerLine,
-  subscriptionOf,
-  soonText,
-} = await import('../src/setup/Setup.tsx')
+const { Setup, CARDS, bornCard, shownProviders, readyText, providerLine, subscriptionOf } =
+  await import('../src/setup/Setup.tsx')
 const { Blocking, HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { EMPTY_HALL } = await import('../src/rooms/Hall.tsx')
 const { emptyCard } = await import('../src/conversation/Conversation.tsx')
@@ -272,21 +264,6 @@ describe('the choices of setup', () => {
     )
     expect(providerLine(provider('o', { apiKey: { name: 'KEY', settings: [] } }))).toBe(
       'With an API key, which you copy from your account there.',
-    )
-  })
-
-  test('put every service that waits for the administrator on one paper', () => {
-    expect(soonText([{ name: 'Gmail' }])).toBe(
-      'Gmail, once the administrator of this Wica sets it up.',
-    )
-    expect(
-      soonText([{ name: 'Google Drive' }, { name: 'Gmail' }, { name: 'Google Calendar' }]),
-    ).toBe(
-      'Google Drive, Gmail and Google Calendar, once the administrator of this Wica sets them up.',
-    )
-    // The administrator is told where to set them up, not to wait for someone else.
-    expect(soonText([{ name: 'Gmail' }, { name: 'Google Calendar' }], true)).toBe(
-      'Gmail and Google Calendar: you can set them up for everyone later, in Settings.',
     )
   })
 })

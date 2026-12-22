@@ -319,12 +319,14 @@ export function wicaServices(options: WicaOptions): Services {
         },
         ...(connectors?.allow ? { allow: connectors.allow } : {}),
         ...(connectors?.machines ? { machines: connectors.machines } : {}),
+        ...(connectors?.clients ? { clients: connectors.clients } : {}),
         ...(secrets
           ? {
               secrets,
               signIn: connectorSignIn({
                 store: ports.connectors,
                 secrets,
+                clients: connectors?.clients ?? {},
                 now,
                 ...(connectors?.fetch ? { fetch: connectors.fetch } : {}),
                 ...(connectors?.machines ? { machines: connectors.machines } : {}),

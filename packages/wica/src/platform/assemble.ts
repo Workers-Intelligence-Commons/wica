@@ -356,6 +356,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       late.agents?.mcpNotification(agentId, server, body, notificationId),
     now,
     ...(options.connectors?.fetch ? { fetch: options.connectors.fetch } : {}),
+    ...(options.connectors?.clients ? { clients: options.connectors.clients } : {}),
     ...(reachMachines ? { machines: reachMachines } : {}),
     newId,
   })

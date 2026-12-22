@@ -1,7 +1,8 @@
 // What a person does with Connectors (ADR 0017, 0024, 0056): read the catalog of known servers, list
 // the Connectors they may use, add theirs or their organization's from the catalog or by address,
-// add accounts to them, sign each account in with OAuth or a key, and remove them. The
-// administrators of this Wica give the clients of the services that accept only a registered one.
+// add accounts to them, sign each account in with OAuth or a key, and remove them. A suite of
+// services is connected at once, with one sign-in (ADR 0062). The services that accept only a
+// registered client show where the server's settings hold it (ADR 0064).
 // Every service asks the authorization first (ADR 0020), and a secret goes in and never comes back
 // (ADR 0013). A Connector may be reached through a machine its adder may use, which Wica finds once
 // and keeps by its identifier (ADR 0047); it is checked again at every change, with the credentials
@@ -10,7 +11,7 @@
 import {
   apiPaths,
   type CatalogEntryView,
-  type ConnectorClientView,
+  type CatalogSuiteView,
   type ConnectorAccountView,
   type ConnectorPatchBody,
   type ConnectorView,
@@ -28,7 +29,7 @@ import {
   readVisibility,
   rightsOf,
 } from '../authz/port.ts'
-import { type OrgStore, ownVisibility, type Placement } from '../orgs/port.ts'
+import { type OrgStore, ownerKey, ownVisibility, type Placement } from '../orgs/port.ts'
 import { secretWithheldReason } from '../machines/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
 import {
@@ -47,11 +48,18 @@ import {
 } from '../services/port.ts'
 import {
   type CatalogEntry,
+  type CatalogSuite,
   catalogEntry,
+  catalogSuite,
   CONNECTOR_CATALOG,
+  CONNECTOR_SUITES,
+  type ConnectorClients,
   connectable,
-  REGISTERED_SERVICES,
+  methodsHere,
   signsInRegistered,
+  suiteEntries,
+  suiteHere,
+  suiteOf,
 } from './catalog.ts'
 import {
   type AccountStoreFailure,
@@ -66,14 +74,8 @@ import {
   type LabelTaken,
   type LastAccount,
 } from './port.ts'
-import {
-  carriedSecrets,
-  clientMaterial,
-  credentialed,
-  registeredClientRef,
-  registeredServices,
-} from './registered.ts'
-import type { ConnectorSignIn } from './sign-in.ts'
+import { carriedSecrets, credentialed } from './registered.ts'
+import type { ConnectorSignIn, SuiteSignIn } from './sign-in.ts'
 
 export type ConnectorServicesOptions = {
   readonly authorization: Authorization
@@ -82,6 +84,8 @@ export type ConnectorServicesOptions = {
   /** Absent, Connectors work without a credential only, and signing in is not offered. */
   readonly secrets?: Pick<Secrets, 'write' | 'remove' | 'list'>
   readonly signIn?: ConnectorSignIn
+  /** The clients registered with the vendors, from the server's settings (ADR 0064). */
+  readonly clients?: ConnectorClients
   readonly now: () => Date
   readonly newId: () => string
   /**
@@ -109,9 +113,6 @@ const CONNECTORS: KindRights = {
 }
 
 const KEY_MAX = 10_000
-/** A value given in a field: some text, not too long. */
-const isValue = (value: unknown): value is string =>
-  typeof value === 'string' && value.trim() !== '' && value.length <= KEY_MAX
 const RESERVED = 'Wica names its own tools with this name.'
 /** Why Wica refuses a catalog entry none of whose sign-ins it offers yet. */
 const UNAVAILABLE = 'Wica cannot connect this service yet.'
@@ -120,11 +121,18 @@ const LABEL_TAKEN = 'Another account has this label.'
 const isName = (value: unknown): value is string =>
   typeof value === 'string' && CONNECTOR_NAME.test(value)
 
-/** A new Connector as the request gives it: the server from the catalog or by its address. */
+/**
+ * A new Connector as the request gives it: the server from the catalog, a suite of the catalog,
+ * or a server by its address.
+ */
 type NewConnector = {
-  readonly server: { readonly entry: CatalogEntry } | { readonly url: string }
+  readonly server:
+    | { readonly entry: CatalogEntry }
+    | { readonly suite: CatalogSuite }
+    | { readonly url: string }
   readonly name: string
-  readonly label: string
+  /** A suite gives each service its own name as the label when this is absent. */
+  readonly label?: string
   /** The machine to go through, as the person named it. */
   readonly machine?: string
   readonly owner?: OwnerView
@@ -147,10 +155,13 @@ function readNew(value: unknown): NewConnector | null | 'unknown' {
   let name: string
   if (value.catalogId !== undefined) {
     if (typeof value.catalogId !== 'string' || value.url !== undefined) return null
-    const entry = catalogEntry(value.catalogId)
-    if (entry === undefined) return 'unknown'
-    server = { entry }
-    name = (value.name as string | undefined) ?? entry.id
+    const suite = catalogSuite(value.catalogId)
+    const entry = suite ? undefined : catalogEntry(value.catalogId)
+    if (suite === undefined && entry === undefined) return 'unknown'
+    // A suite names each of its Connectors after its service.
+    if (suite && value.name !== undefined) return null
+    server = suite ? { suite } : { entry: entry as CatalogEntry }
+    name = suite ? suite.id : ((value.name as string | undefined) ?? (entry as CatalogEntry).id)
   } else {
     if (typeof value.url !== 'string' || value.name === undefined) return null
     server = { url: value.url }
@@ -159,7 +170,11 @@ function readNew(value: unknown): NewConnector | null | 'unknown' {
   return {
     server,
     name,
-    label: (value.label as string | undefined) ?? name,
+    ...(value.label === undefined
+      ? 'suite' in server
+        ? {}
+        : { label: name }
+      : { label: value.label as string }),
     ...(value.machine === undefined ? {} : { machine: value.machine as string }),
     ...(owner ? { owner } : {}),
     ...(visibility ? { visibility } : {}),
@@ -209,15 +224,24 @@ export const connectorView = (connector: Connector, manage: boolean): ConnectorV
   updatedAt: connector.updatedAt.toISOString(),
 })
 
-const catalogView = (entry: CatalogEntry, registered: ReadonlySet<string>): CatalogEntryView => ({
+/** The entry as it is offered here: only the sign-ins that work on this Wica (ADR 0064). */
+const catalogView = (entry: CatalogEntry, clients: ConnectorClients): CatalogEntryView => ({
   id: entry.id,
   name: entry.name,
   description: entry.description,
   url: entry.url,
-  signIn: entry.signIn,
-  available: connectable(entry, registered),
+  signIn: methodsHere(entry, clients),
   logo: entry.logo,
   documentation: entry.documentation,
+})
+
+const suiteView = (suite: CatalogSuite): CatalogSuiteView => ({
+  id: suite.id,
+  name: suite.name,
+  description: suite.description,
+  logo: suite.logo,
+  documentation: suite.documentation,
+  services: suite.services,
 })
 
 /** Whether the server needs a credential: a known one always does; another one, once it did. */
@@ -243,6 +267,13 @@ const storeRefusal = (
   }
 }
 
+/**
+ * The set of accounts an account belongs to in a suite: the label the person gave them all, or none
+ * for the accounts a suite made without a label, which hold their service's own name.
+ */
+const setOf = (connector: Pick<Connector, 'name'>, held: Pick<ConnectorAccount, 'label'>) =>
+  held.label === connector.name ? '' : held.label
+
 /** Where an address leads, as the person reads it. */
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : quoted(url))
 
@@ -262,12 +293,15 @@ type Pending = {
   readonly account: string
   /** A server added by its address may work without a sign-in: the caller asked for one. */
   readonly asked?: boolean
+  /** The account signs in with the other services of its suite (ADR 0062). */
+  readonly suite?: true
 }
 const isPending = (state: unknown): state is Pending =>
   isRecord(state) && typeof state.connector === 'string' && typeof state.account === 'string'
 
 export function connectorServices(options: ConnectorServicesOptions): readonly Service[] {
   const { authorization, store, orgs, secrets, signIn, now } = options
+  const clients = options.clients ?? {}
   const allow = options.allow ?? ((url: URL) => url.protocol === 'https:')
   const reserved = new Set(options.reservedNames ?? [])
   const { may, deny, managed: managedBy, usable, placementRefusal } = rightsOf(authorization, orgs)
@@ -352,7 +386,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
   const next = (
     connector: Connector,
     account: ConnectorAccount,
-    { withKey = false, asked = false } = {},
+    { withKey = false, asked = false, suite = false } = {},
   ) => {
     const view = connectorView(connector, true)
     if (account.status === 'ready' && !(asked && account.auth === 'none')) return view
@@ -363,6 +397,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       connector: connector.id,
       account: account.id,
       ...(asked ? { asked } : {}),
+      ...(suite ? { suite: true as const } : {}),
     }
     return signs && !(withKey && takesKey)
       ? new Waiting(
@@ -370,7 +405,10 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
             for: 'sign-in',
             connector: connector.id,
             account: account.id,
-            name: entry?.name ?? connector.name,
+            name: suite
+              ? (suiteOf(entry?.id ?? '')?.name ?? entry?.name ?? connector.name)
+              : (entry?.name ?? connector.name),
+            ...(suite ? { suite: true as const } : {}),
           },
           pending,
           view,
@@ -389,7 +427,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     if (!found.value || !account) return new Refusal('UnknownConnector', 'It was removed.')
     const key = call.secrets?.[KEY_FIELD.name]
     return key === undefined
-      ? next(found.value, account, { asked: pending.asked === true })
+      ? next(found.value, account, { asked: pending.asked === true, suite: pending.suite === true })
       : keep(call.principal, found.value, account, key)
   }
 
@@ -421,14 +459,144 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     return changed.ok ? current(connector.id) : storeRefusal(changed.failure)
   }
 
-  // The clients registered with services, which only this Wica's administrators give (ADR 0024).
-  const administers = ({ principal }: ServiceCall) =>
-    deny(principal, 'instance.administer', { kind: 'instance' })
-  /** The service whose registered client the input names, once the caller administers Wica. */
-  const registeredEntry = async (input: Input) => {
-    if (!secrets) return new Refusal('NotOffered', 'This server keeps no secrets.')
-    const entry = typeof input.service === 'string' ? catalogEntry(input.service) : undefined
-    return entry?.registered === undefined ? new Refusal('UnknownCatalogEntry') : { entry, secrets }
+  /**
+   * Connects every service of `suite` for the owner `given` names, each as a Connector of its own
+   * with one account of the same label, and has the person sign them in together (ADR 0062). A
+   * service the owner has connected already gets the account, or keeps the one it has. Nothing is
+   * made when a name is taken or the rights refuse, and what was made is removed again when a
+   * step fails.
+   */
+  const connectSuite = async (call: ServiceCall, suite: CatalogSuite, given: NewConnector) => {
+    if (!suiteHere(suite, clients)) return new Refusal('NotOffered', UNAVAILABLE)
+    const { principal, person } = call
+    const owner = ownerFromView(given.owner ?? { kind: 'person', id: person })
+    const creating = await deny(principal, 'connector.manage', ownerResource(owner))
+    if (creating) return creating
+    const placement: Placement = { owner, visibility: given.visibility ?? ownVisibility(owner) }
+    const viewer = await orgs.viewer(person)
+    if (!viewer.ok) return new Refusal('StorageUnavailable')
+    const visible = await store.visibleTo({
+      personId: person,
+      organizationIds: [...viewer.value.organizations.keys()],
+    })
+    if (!visible.ok) return new Refusal('StorageUnavailable')
+    const mine = visible.value.filter((it) => ownerKey(it.placement.owner) === ownerKey(owner))
+    const plan: { entry: CatalogEntry; present: Connector | undefined; id: string }[] = []
+    for (const entry of suiteEntries(suite)) {
+      const present = mine.find((it) => it.catalogId === entry.id)
+      if (!present && (reserved.has(entry.id) || mine.some((it) => it.name === entry.id)))
+        return new Refusal('NameTaken')
+      const id = present?.id ?? options.newId()
+      if (!present) {
+        const placed = await placementRefusal(principal, 'connector', id, placement)
+        if (placed) return placed
+      }
+      plan.push({ entry, present, id })
+    }
+    const at = now()
+    const made: { connector: string; account: string | null }[] = []
+    const waiting: { connector: Connector; account: ConnectorAccount }[] = []
+    const undo = async () => {
+      for (const it of made.toReversed()) {
+        if (it.account === null) await store.remove(it.connector)
+        else await store.removeAccount(it.account)
+      }
+    }
+    for (const { entry, present, id } of plan) {
+      const label = given.label ?? present?.name ?? entry.id
+      const account: ConnectorAccount = {
+        id: options.newId(),
+        connectorId: id,
+        label,
+        auth: 'none',
+        status: 'sign-in',
+        client: null,
+        createdBy: person,
+        createdAt: at,
+        updatedAt: at,
+      }
+      if (present) {
+        const held = present.accounts.find((it) => it.label === label)
+        if (held) {
+          if (held.status === 'sign-in') waiting.push({ connector: present, account: held })
+          continue
+        }
+        const added = await store.addAccount(account)
+        if (!added.ok) {
+          await undo()
+          return storeRefusal(added.failure)
+        }
+        made.push({ connector: id, account: account.id })
+        waiting.push({ connector: present, account })
+        continue
+      }
+      const created = await store.create({
+        id,
+        name: entry.id,
+        url: entry.url,
+        catalogId: entry.id,
+        machineId: null,
+        placement,
+        accounts: [account],
+        createdBy: person,
+        createdAt: at,
+        updatedAt: at,
+      })
+      if (!created.ok) {
+        await undo()
+        return storeRefusal(created.failure)
+      }
+      made.push({ connector: id, account: null })
+      waiting.push({ connector: created.value, account })
+    }
+    const first = waiting[0]
+    if (!first) {
+      // Every service was signed in already.
+      const there = plan[0]
+      return there ? current(there.id) : new Refusal('InvalidRequest')
+    }
+    return next(first.connector, first.account, { suite: true })
+  }
+
+  /**
+   * What the sign-in of `account` also reaches when it signs in with its suite (ADR 0062): the
+   * accounts of the same owner's other services of the suite that wait for a sign-in under the
+   * same label (a service's own name, as the accounts a suite made without a label have, counts as
+   * one label), which the person may manage and which no machine carries. `undefined` when the
+   * service belongs to no suite.
+   */
+  const suiteTogether = async (
+    call: ServiceCall,
+    connector: Connector,
+    account: ConnectorAccount,
+    entry: CatalogEntry,
+  ): Promise<SuiteSignIn | undefined | Refusal> => {
+    const suite = suiteOf(entry.id)
+    if (!suite || !suiteHere(suite, clients)) return undefined
+    const viewer = await orgs.viewer(call.person)
+    if (!viewer.ok) return new Refusal('StorageUnavailable')
+    const visible = await store.visibleTo({
+      personId: call.person,
+      organizationIds: [...viewer.value.organizations.keys()],
+    })
+    if (!visible.ok) return new Refusal('StorageUnavailable')
+    const also: { connector: Connector; account: ConnectorAccount }[] = []
+    for (const other of visible.value) {
+      if (
+        other.id === connector.id ||
+        other.machineId !== null ||
+        other.catalogId === null ||
+        !suite.services.includes(other.catalogId) ||
+        ownerKey(other.placement.owner) !== ownerKey(connector.placement.owner)
+      )
+        continue
+      const waiting = other.accounts.find(
+        (held) => held.status === 'sign-in' && setOf(other, held) === setOf(connector, account),
+      )
+      if (waiting && (await may(call.principal, 'connector.manage', connectorResource(other))))
+        also.push({ connector: other, account: waiting })
+    }
+    return { suite, also }
   }
 
   return [
@@ -457,12 +625,15 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       kind: 'read',
       right: 'connector.use',
       description:
-        'List the known services Wica can connect without an address, such as Notion, GitHub or Google Drive, and how the person signs in to each.',
+        'List the known services Wica can connect without an address, such as Notion, GitHub or Google Drive, and how the person signs in to each, then the suites of services that connect with one sign-in, such as Google Workspace. Only what works on this Wica is listed.',
       input: NOTHING,
       async run() {
-        const registered = await registeredServices(secrets)
-        if (!registered.ok) return new Refusal('StorageUnavailable')
-        return { entries: CONNECTOR_CATALOG.map((entry) => catalogView(entry, registered.value)) }
+        return {
+          entries: CONNECTOR_CATALOG.filter((entry) => connectable(entry, clients)).map((entry) =>
+            catalogView(entry, clients),
+          ),
+          suites: CONNECTOR_SUITES.filter((suite) => suiteHere(suite, clients)).map(suiteView),
+        }
       },
     },
     {
@@ -492,6 +663,8 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         const agent = await options.agentName(principal.agentId)
         const given = readNew(input)
         if (agent === null || given === null || given === 'unknown') return null
+        // A suite makes several Connectors, which the agent is given one by one.
+        if ('suite' in given.server) return null
         // A service Wica knows has its name from Wica; another one has only its address.
         const service =
           'entry' in given.server
@@ -516,12 +689,10 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         const given = readNew(input)
         if (given === 'unknown') return new Refusal('UnknownCatalogEntry')
         if (given === null) return new Refusal('InvalidRequest')
-        if ('entry' in given.server) {
-          const registered = await registeredServices(secrets)
-          if (!registered.ok) return new Refusal('StorageUnavailable')
-          if (!connectable(given.server.entry, registered.value))
-            return new Refusal('NotOffered', UNAVAILABLE)
-        }
+        const { server } = given
+        if ('suite' in server) return connectSuite(call, server.suite, given)
+        if ('entry' in server && !connectable(server.entry, clients))
+          return new Refusal('NotOffered', UNAVAILABLE)
         if (reserved.has(given.name)) return new Refusal('NameTaken', RESERVED)
         const owner = ownerFromView(given.owner ?? { kind: 'person', id: person })
         const creating = await deny(principal, 'connector.manage', ownerResource(owner))
@@ -534,10 +705,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
           if (found instanceof Refusal) return found
           machineId = found
         }
-        const url = address(
-          'entry' in given.server ? given.server.entry.url : given.server.url,
-          machineId !== null,
-        )
+        const url = address('entry' in server ? server.entry.url : server.url, machineId !== null)
         if (url === null)
           return new Refusal('InvalidRequest', 'This server does not connect this address.')
         const placement: Placement = { owner, visibility: given.visibility ?? ownVisibility(owner) }
@@ -545,7 +713,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         const placed = await placementRefusal(principal, 'connector', id, placement)
         if (placed) return placed
         const at = now()
-        const catalogId = 'entry' in given.server ? given.server.entry.id : null
+        const catalogId = 'entry' in server ? server.entry.id : null
         const created = await store.create({
           id,
           name: given.name,
@@ -557,7 +725,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
             {
               id: options.newId(),
               connectorId: id,
-              label: given.label,
+              label: given.label ?? given.name,
               auth: 'none',
               // A known server needs a sign-in before its tools work.
               status: catalogId === null ? 'ready' : 'sign-in',
@@ -767,7 +935,18 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       kind: 'answer',
       right: 'connector.manage',
       description: "Start the person's sign-in with an account of a Connector.",
-      input: object({ connector: CONNECTOR_ID, account: ACCOUNT_ID }, ['connector', 'account']),
+      input: object(
+        {
+          connector: CONNECTOR_ID,
+          account: ACCOUNT_ID,
+          suite: {
+            type: 'boolean',
+            description:
+              "True to sign in with the other services of the Connector's suite that wait for it, as one sign-in.",
+          },
+        },
+        ['connector', 'account'],
+      ),
       async run(call, input) {
         const found = await managedAccount(call, input)
         if (found instanceof Refusal) return found
@@ -775,11 +954,17 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         const entry = entryOf(found.connector)
         if (entry && !entry.signIn.includes('oauth') && !signsInRegistered(entry))
           return new Refusal('NotOffered', 'This service does not offer this sign-in to Wica.')
+        const together =
+          input.suite === true && entry
+            ? await suiteTogether(call, found.connector, found.account, entry)
+            : undefined
+        if (together instanceof Refusal) return together
         const started = await signIn.start(
           found.connector,
           found.account,
           call.principal,
           new URL(apiPaths.connectorCallback(), call.address).href,
+          together,
         )
         if (started.ok) return started.value
         switch (started.failure._tag) {
@@ -858,73 +1043,6 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
           : { status: 'ready' as const }
         const changed = await store.updateAccount(found.account.id, signedOut, now())
         return changed.ok ? current(found.connector.id) : storeRefusal(changed.failure)
-      },
-    },
-    {
-      name: 'list_registered_clients',
-      kind: 'read',
-      administers: true,
-      right: administers,
-      description:
-        'For an administrator of this Wica: list the services that need a client registered with them, such as GitHub, and whether each has one.',
-      input: NOTHING,
-      async run(call) {
-        const registered = await registeredServices(secrets)
-        if (!registered.ok) return new Refusal('StorageUnavailable')
-        const callback = apiPaths.connectorCallback()
-        const redirectUrl =
-          call.address === undefined ? callback : new URL(callback, call.address).href
-        const clients: ConnectorClientView[] = REGISTERED_SERVICES.map((entry) => ({
-          service: entry.id,
-          name: entry.name,
-          configured: registered.value.has(entry.id),
-          redirectUrl,
-          registration: entry.registered?.registration ?? entry.documentation,
-        }))
-        return { clients }
-      },
-    },
-    {
-      name: 'set_registered_client',
-      kind: 'change',
-      administers: true,
-      right: administers,
-      description:
-        'For an administrator of this Wica: give the client registered with a service. The person gives its secret in a field only Wica reads.',
-      input: object(
-        {
-          service: text('The id of the service, from list_registered_clients.'),
-          clientId: text('The id of the client, which the service shows.'),
-        },
-        ['service', 'clientId'],
-      ),
-      secrets: [{ name: 'clientSecret', label: 'Client secret' }],
-      async run(call, input) {
-        const found = await registeredEntry(input)
-        if (found instanceof Refusal) return found
-        const { clientId } = input
-        const clientSecret = call.secrets?.clientSecret
-        if (!isValue(clientId) || !isValue(clientSecret)) return new Refusal('InvalidRequest')
-        const written = await found.secrets.write(
-          registeredClientRef(found.entry.id),
-          clientMaterial({ clientId: clientId.trim(), clientSecret: clientSecret.trim() }),
-        )
-        return written.ok ? null : new Refusal('StorageUnavailable')
-      },
-    },
-    {
-      name: 'remove_registered_client',
-      kind: 'always',
-      administers: true,
-      right: administers,
-      description:
-        'For an administrator of this Wica: remove the client registered with a service.',
-      input: object({ service: text('The id of the service.') }, ['service']),
-      async run(call, input) {
-        const found = await registeredEntry(input)
-        if (found instanceof Refusal) return found
-        const removed = await found.secrets.remove(registeredClientRef(found.entry.id))
-        return removed.ok ? null : new Refusal('StorageUnavailable')
       },
     },
   ]

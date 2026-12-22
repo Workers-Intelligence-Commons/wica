@@ -2,6 +2,8 @@
 # repository root with `fly deploy . --config packaging/fly/fly.toml`: `.` makes the build context
 # the root, where packaging/docker/Dockerfile copies from. The Postgres on Neon arrives in
 # DATABASE_URL, which `fly secrets set` holds; the other settings are in packaging/docker/.env.example.
+# The secrets of the sign-in clients and of the Connectors' clients (WICA_CONNECTOR_*_CLIENT_SECRET,
+# ADR 0064) go to `fly secrets set` too, never here.
 # This file deploys nothing and buys nothing by itself.
 app = "wica-api"
 primary_region = "cdg"

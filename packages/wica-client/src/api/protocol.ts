@@ -876,7 +876,7 @@ export type ConnectorView = {
 /**
  * How a person signs in to a known server: `oauth`, the MCP sign-in, which needs no setup; `key`,
  * a key or token made on the service and pasted; `registered-oauth`, an OAuth sign-in through a
- * client registered with the service beforehand, which an administrator of this Wica gives.
+ * client registered with the service beforehand, which the server's settings hold (ADR 0064).
  */
 export type ConnectorSignInMethod = 'oauth' | 'key' | 'registered-oauth'
 
@@ -887,13 +887,11 @@ export type CatalogEntryView = {
   readonly description: string
   /** The service's official remote server. */
   readonly url: string
-  /** The methods the server accepts, the one to offer first. */
-  readonly signIn: readonly ConnectorSignInMethod[]
   /**
-   * Whether Wica can connect the service now: it offers one of its sign-in methods. A service that
-   * needs a registered client waits for an administrator to give it, and shows "Coming soon".
+   * The methods the server accepts and this Wica offers, the one to offer first. Never empty: a
+   * service none of whose methods works on this Wica is not listed (ADR 0064).
    */
-  readonly available: boolean
+  readonly signIn: readonly ConnectorSignInMethod[]
   /** The service's mark: one SVG path on a 24 by 24 grid, and its colour as `#rrggbb`. */
   readonly logo: { readonly path: string; readonly color: string }
   /** The service's page about its server. */
@@ -901,23 +899,21 @@ export type CatalogEntryView = {
 }
 
 /**
- * A service whose sign-in goes through a client registered with it, which an administrator of
- * this Wica gives (ADR 0024); until then the catalog shows the service as not available.
+ * Several known services of one vendor that connect with one sign-in (ADR 0062). Each stays a
+ * Connector of its own, and can still be connected alone. Listed only where every one of them can
+ * be connected.
  */
-export type ConnectorClientView = {
-  /** The catalog entry of the service. */
-  readonly service: string
+export type CatalogSuiteView = {
+  readonly id: string
   readonly name: string
-  /** Whether an administrator gave the client; its secret never comes back. */
-  readonly configured: boolean
-  /** The address to register with the service as the client's redirect address. */
-  readonly redirectUrl: string
-  /** The service's page where an administrator registers the client. */
-  readonly registration: string
+  readonly description: string
+  /** The suite's mark: one SVG path on a 24 by 24 grid, and its colour as `#rrggbb`. */
+  readonly logo: { readonly path: string; readonly color: string }
+  /** The vendor's page about its servers. */
+  readonly documentation: string
+  /** The ids of its services, which are entries of the catalog. */
+  readonly services: readonly string[]
 }
-
-/** The client a service issued, which Wica keeps as a secret of the instance. */
-export type ConnectorClientBody = { readonly clientId: string; readonly clientSecret: string }
 
 /**
  * A skill in the Agent Skills format (agentskills.io): agents see its name and description, and
@@ -1215,6 +1211,8 @@ export type Wait =
       readonly connector: string
       readonly account: string
       readonly name: string
+      /** The sign-in also signs in the other services of its suite that wait for it (ADR 0062). */
+      readonly suite?: true
     }
   /** A sign-in of the person at a provider of models, for the access of `owner`. */
   | {
@@ -1657,9 +1655,6 @@ export const apiPaths = {
   /** The credential Wica holds for an account, which removing signs it out. */
   connectorCredential: (connectorId: string, accountId: string) =>
     `${API_PREFIX}/connectors/${segment(connectorId)}/accounts/${segment(accountId)}/credential`,
-  /** The clients registered with services, which this Wica's administrators give. */
-  connectorClients: () => `${API_PREFIX}/connectors/clients`,
-  connectorClient: (service: string) => `${API_PREFIX}/connectors/clients/${segment(service)}`,
   /** Where an authorization server sends the person back after a Connector's sign-in. */
   connectorCallback: () => `${API_PREFIX}/connectors/callback`,
   /** The person's account: their name, their roles, and its deletion. */

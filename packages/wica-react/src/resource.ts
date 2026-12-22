@@ -5,7 +5,6 @@ import type {
   CandidateView,
   ClientFailure,
   ClientResult,
-  ConnectorClientView,
   ConsentAnswerView,
   ContributionView,
   ConversationView,
@@ -139,10 +138,6 @@ export const useOrganizationLimits = (organizationId: string): Resource<Organiza
 /** The usage limits of this Wica and every account, for its admins. */
 export const useInstanceLimits = (): Resource<InstanceLimitsView> =>
   useResource((client) => client.instanceLimits())
-
-/** The services that need a registered client, and whether one was given, for the admins. */
-export const useConnectorClients = (): Resource<{ clients: ConnectorClientView[] }> =>
-  useResource((client) => client.connectorClients())
 
 /** How people sign in to this Wica, and whether it runs for one person. */
 export const useSignInMethods = (): Resource<SignInMethods> =>

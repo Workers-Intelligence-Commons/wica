@@ -1,0 +1,27 @@
+# 0063. A sentence of the person answers a request that waits
+
+Status: not yet followed, 2026-12-22. It replaces, in [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md), the words "which the agent can neither give nor report", for a call that the person answers in a sentence.
+
+## Context
+
+A person who dictates often answers a request for permission by saying it, for example "yes, go ahead", instead of pressing a button. Until now that sentence waited behind the request, and nothing happened until the person pressed Allow or Refuse.
+
+## Decision
+
+### A sentence sent while a request waits answers it
+
+When the person writes to their agent while one of its calls waits for their agreement, the call does not run, and the agent reads the sentence at once. Wica reads none of its words.
+
+### The agent may then make that same call once
+
+If the agent understands the sentence as agreement, it may make the same call again, with the same tool and the same input, and that call runs once without a new request. Any other call, or the same call a second time, asks again, and no sentence makes a lasting rule.
+
+### Some calls still need the button
+
+A call that Wica always asks about keeps waiting for the button, because a sentence understood wrongly cannot be undone there: erasing for good, making a secret, a permission change, and a command on a machine.
+
+## Consequences
+
+A person can answer every ordinary request by voice.
+
+An agent that misreads a sentence can run a call once that the person did not mean to allow. The call is the one the person saw in the request, and the person can stop the agent.

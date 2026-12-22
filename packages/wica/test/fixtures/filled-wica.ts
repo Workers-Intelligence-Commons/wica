@@ -5,7 +5,6 @@
 import type { Database } from 'bun:sqlite'
 import { asPerson } from '../../src/authz/port.ts'
 import { credentialRef } from '../../src/connectors/port.ts'
-import { registeredClientRef } from '../../src/connectors/registered.ts'
 import { modelSecretName } from '../../src/models/port.ts'
 import type { Placement } from '../../src/orgs/port.ts'
 import { ownerKey, visibilityKey } from '../../src/orgs/port.ts'
@@ -116,7 +115,6 @@ export async function filled(): Promise<Whole> {
     }),
   )
   did(await ports.machines.putLocalServer('ada', { name: 'files', command: 'true', args: [] }))
-  await secret(registeredClientRef('github'))
   for (const provider of ['google', 'github'])
     did(await ports.auth.people.link('ada', { provider, subject: 's' }, at))
   did(

@@ -3,6 +3,7 @@
 // streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
 // machine's own Durable Object, through which the Worker and the people's objects reach it.
 
+import type { ConnectorClients } from '../connectors/catalog.ts'
 import type { ModelWays } from '../models/providers.ts'
 import type { InstanceModel } from '../models/port.ts'
 import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
@@ -125,6 +126,8 @@ export type PersonAgentsOptions = {
   readonly model?: InstanceModel
   /** The ways to the providers this deployment turns on (ADR 0050); none when absent. */
   readonly modelWays?: ModelWays
+  /** The clients registered with the vendors of Connectors, from the settings (ADR 0064). */
+  readonly connectorClients?: ConnectorClients
   /** Wake-ups an agent may take per day when it has no limit of its own. */
   readonly dailyWakes: number
   /** What tokens cost, in the unit the caps count. */
@@ -252,6 +255,7 @@ export function personAgents(options: PersonAgentsOptions): {
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
     ...(options.modelWays ? { modelWays: options.modelWays } : {}),
+    ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
     quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
     ...(options.channels ? { channels: options.channels } : {}),
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),

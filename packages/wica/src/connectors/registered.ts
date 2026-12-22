@@ -1,8 +1,8 @@
 // The services whose authorization server accepts only a client registered with it beforehand,
-// such as Google's and GitHub's (ADR 0024). An administrator of this Wica gives the client of each
-// service, which Wica keeps as a secret of the instance (ADR 0013). A person then signs in with
-// the authorization code and PKCE (RFC 6749 and 7636) through that client, and Wica refreshes the
-// tokens through it too.
+// such as Google's and GitHub's (ADR 0024). Whoever runs the server registers Wica with each
+// vendor and sets the client in the server's settings (ADR 0064), one per vendor. A person then
+// signs in with the authorization code and PKCE (RFC 6749 and 7636) through that client, and Wica
+// refreshes the tokens through it too.
 
 import { challengeOf, randomToken } from '../pkce.ts'
 import { fail, ok, type Result } from '../result.ts'
@@ -11,12 +11,11 @@ import {
   type Refresh,
   RefreshRefused,
   type SecretRef,
-  type Secrets,
-  type UseFailure,
 } from '../secrets/port.ts'
 import {
   type CatalogEntry,
   catalogEntry,
+  type ConnectorClients,
   type RegisteredOAuth,
   signsInRegistered,
 } from './catalog.ts'
@@ -29,8 +28,8 @@ import {
 
 /**
  * The secrets the requests of `connector` carry for `accounts` (ADR 0054): the credential of each,
- * and the client an administrator registered with the Connector's service, which signs the
- * accounts in and refreshes their tokens. None when `accounts` is empty.
+ * and the client of its vendor, which signs the accounts in and refreshes their tokens. None when
+ * `accounts` is empty.
  */
 export function carriedSecrets(
   connector: Pick<Connector, 'placement' | 'catalogId'>,
@@ -40,7 +39,7 @@ export function carriedSecrets(
   const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
   return [
     ...accounts.map((account) => credentialRef(connector, account)),
-    ...(signsInRegistered(entry) ? [registeredClientRef(entry.id)] : []),
+    ...(signsInRegistered(entry) ? [registeredClientRef(entry.registered.vendor)] : []),
   ]
 }
 
@@ -48,49 +47,25 @@ export function carriedSecrets(
 export const credentialed = (connector: Pick<Connector, 'accounts'>): readonly ConnectorAccount[] =>
   connector.accounts.filter((account) => account.auth !== 'none')
 
-/** Where the client of the catalog entry `serviceId` is kept: a secret of the instance. */
-export const registeredClientRef = (serviceId: string): SecretRef => ({
+/**
+ * Names the client of `vendor` for the rule of ADR 0054. The server's settings hold it, and whoever
+ * runs the server may replace it, so it counts as a secret of the instance: only the machine of an
+ * administrator of this Wica may carry it.
+ */
+export const registeredClientRef = (vendor: string): SecretRef => ({
   owner: { kind: 'instance' },
-  name: `connector-client:${serviceId}`,
+  name: `connector-client:${vendor}`,
 })
 
-const PREFIX = 'connector-client:'
-
-/** A client an administrator registered with a service. */
+/** A client registered with a vendor. */
 export type RegisteredClient = { readonly clientId: string; readonly clientSecret: string }
 
-/** The ids of the catalog entries whose client an administrator gave. */
-export async function registeredServices(
-  secrets: Pick<Secrets, 'list'> | undefined,
-): Promise<Result<ReadonlySet<string>, { readonly _tag: 'StorageUnavailable'; cause: unknown }>> {
-  if (!secrets) return ok(new Set())
-  const listed = await secrets.list({ kind: 'instance' })
-  if (!listed.ok) return listed
-  return ok(
-    new Set(
-      listed.value
-        .filter((info) => info.name.startsWith(PREFIX))
-        .map((info) => info.name.slice(PREFIX.length)),
-    ),
-  )
-}
-
-/** Keeps the client of a service: its secret as the key, its identifier beside it. */
-export const clientMaterial = (client: RegisteredClient) =>
-  ({ kind: 'key', key: client.clientSecret, env: { clientId: client.clientId } }) as const
-
-/** The client of a service, for a call to its token endpoint; `null` when none was given. */
-export async function registeredClient(
-  secrets: Pick<Secrets, 'material'>,
-  serviceId: string,
-): Promise<Result<RegisteredClient | null, UseFailure>> {
-  const found = await secrets.material(registeredClientRef(serviceId))
-  if (!found.ok) return found.failure._tag === 'SecretNotFound' ? ok(null) : found
-  const material = found.value
-  const clientId = material.kind === 'key' ? material.env?.clientId : undefined
-  if (material.kind !== 'key' || clientId === undefined) return ok(null)
-  return ok({ clientId, clientSecret: material.key })
-}
+/** The client of the vendor of `entry`, or `null` when the server's settings hold none. */
+export const registeredClient = (
+  clients: ConnectorClients,
+  entry: { readonly registered?: Pick<RegisteredOAuth, 'vendor'> },
+): RegisteredClient | null =>
+  entry.registered === undefined ? null : (clients[entry.registered.vendor] ?? null)
 
 /** A new PKCE verifier and the address where the person signs in with it. */
 export async function authorizationRequest(
@@ -213,20 +188,19 @@ export const clientRefresh =
     refreshAt(send, client.tokenUrl, client, current, now())
 
 /**
- * Refreshes the tokens of an account of `entry` through the client registered now: a client an
- * administrator removed or replaced signs the account out, as a refused refresh token does.
+ * Refreshes the tokens of an account of `entry` through the client the settings hold now: a client
+ * removed from the settings signs the account out, as a refused refresh token does.
  */
 export function registeredRefresh(
   entry: CatalogEntry & { readonly registered: RegisteredOAuth },
-  secrets: Pick<Secrets, 'material'>,
+  clients: ConnectorClients,
   send: typeof fetch,
   now: () => Date,
 ): Refresh {
   return async (current) => {
     if (current.refreshToken === null) throw new RefreshRefused('the secret has no refresh token')
-    const client = await registeredClient(secrets, entry.id)
-    if (!client.ok) throw new Error(`the client of ${entry.name} could not be read`)
-    if (client.value === null) throw new RefreshRefused(`${entry.name} has no client any more`)
-    return refreshAt(send, entry.registered.tokenUrl, client.value, current, now())
+    const client = registeredClient(clients, entry)
+    if (client === null) throw new RefreshRefused(`${entry.name} has no client any more`)
+    return refreshAt(send, entry.registered.tokenUrl, client, current, now())
   }
 }

@@ -480,7 +480,7 @@ function ModelChoices() {
 }
 
 /** Whether a service of the catalog has an account ready among the person's own services. */
-const readyFor = (entry: CatalogEntryView, connectors: readonly ConnectorView[]) =>
+const readyFor = (entry: Pick<CatalogEntryView, 'id'>, connectors: readonly ConnectorView[]) =>
   connectors.some(
     (c) =>
       c.catalogId === entry.id &&
@@ -488,28 +488,10 @@ const readyFor = (entry: CatalogEntryView, connectors: readonly ConnectorView[])
       c.accounts.some((a) => a.status === 'ready'),
   )
 
-/** A service that cannot be connected yet, and that the person has not connected before. */
-const waits = (entry: CatalogEntryView, connectors: readonly ConnectorView[]) =>
-  !entry.available && !readyFor(entry, connectors)
-
 /**
- * The one paper for every service that waits for this Wica's administrator (ADR 0024). The
- * administrator reads where they set the services up, never a sentence about someone else.
+ * Step 2: the services of Wica's catalog, each on its card; a suite takes one card for all its
+ * services, which Settings still lists one by one.
  */
-export function soonText(
-  entries: readonly Pick<CatalogEntryView, 'name'>[],
-  administrator = false,
-): string {
-  const names = entries.map((entry) => entry.name)
-  const list =
-    names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
-  const them = names.length === 1 ? 'it' : 'them'
-  return administrator
-    ? `${list}: you can set ${them} up for everyone later, in Settings.`
-    : `${list}, once the administrator of this Wica sets ${them} up.`
-}
-
-/** Step 2: the services of Wica's catalog, each on its card; those that wait share one. */
 function ToolChoices(props: {
   readonly account: AccountView
   readonly connectors: Resource<{ connectors: ConnectorView[] }>
@@ -524,6 +506,7 @@ function ToolChoices(props: {
   /** The service the person last tried to connect, whose card says what went wrong. */
   const [trying, setTrying] = useState<string | null>(null)
   const entries = catalog.state === 'ready' ? catalog.value.entries : []
+  const suites = catalog.state === 'ready' ? catalog.value.suites : []
   const service = useServiceSignIn({
     scope: { kind: 'person' },
     connectors,
@@ -537,7 +520,7 @@ function ToolChoices(props: {
   if (catalog.state === 'failed')
     return <Unread onRetry={catalog.reload}>{describe(catalog.failure)}</Unread>
   const own = connectors.state === 'ready' ? connectors.value.connectors : []
-  const soon = entries.filter((entry) => waits(entry, own))
+  const inSuite = new Set(suites.flatMap((suite) => suite.services))
   return (
     <>
       {outcome ? (
@@ -545,8 +528,40 @@ function ToolChoices(props: {
           <WebText>{outcome}</WebText>
         </WebView>
       ) : null}
+      {suites.map((suite) => {
+        const connected = suite.services.every((id) => readyFor({ id }, own))
+        return (
+          <Paper key={suite.id} label={suite.name}>
+            <PaperHead
+              logo={<ServiceLogo name={suite.name} logo={suite.logo} />}
+              name={suite.name}
+            />
+            <WebText style={classes('wica-paper-text')}>{suite.description}</WebText>
+            <WebView style={classes('wica-paper-act')}>
+              {connected ? (
+                <Badge status="admitted">Connected</Badge>
+              ) : (
+                <Button
+                  busy={changes.busy && trying === suite.id}
+                  disabled={changes.busy}
+                  onClick={() => {
+                    setTrying(suite.id)
+                    void service.connectSuite(suite)
+                  }}
+                  label={
+                    trying === suite.id && changes.failure !== null ? 'Try again' : 'Connect all'
+                  }
+                />
+              )}
+            </WebView>
+            {trying === suite.id && changes.failure !== null ? (
+              <Failure>{changes.failure}</Failure>
+            ) : null}
+          </Paper>
+        )
+      })}
       {entries
-        .filter((entry) => !waits(entry, own))
+        .filter((entry) => !inSuite.has(entry.id))
         .map((entry) => (
           <Paper key={entry.id} label={entry.name}>
             <PaperHead
@@ -574,14 +589,6 @@ function ToolChoices(props: {
             ) : null}
           </Paper>
         ))}
-      {soon.length === 0 ? null : (
-        <Paper label="Coming soon">
-          <WebText style={classes('wica-paper-name')}>Coming soon</WebText>
-          <WebText style={classes('wica-paper-text')}>
-            {soonText(soon, props.account.administrator)}
-          </WebText>
-        </Paper>
-      )}
       {changes.failure === null || trying !== null ? null : <Failure>{changes.failure}</Failure>}
       {window ? (
         <ConnectorWindow

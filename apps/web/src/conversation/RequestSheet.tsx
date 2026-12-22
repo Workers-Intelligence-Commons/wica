@@ -117,8 +117,8 @@ function KeptCall(props: {
         {...(props.asker ? { asker: props.asker } : {})}
         whole={whole}
         wait={call.wait}
-        onSignIn={async (connectorId, accountId) => {
-          const started = await signIn.run(connectorId, accountId)
+        onSignIn={async (connectorId, accountId, suite) => {
+          const started = await signIn.run(connectorId, accountId, suite)
           if (started.ok) location.assign(started.value.url)
         }}
         onModelSignIn={setModelSignIn}

@@ -53,7 +53,9 @@
   // The Durable Objects migrate their own SQLite from these files.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   // Set WICA_API_KEY, WICA_ACCOUNTS_SECRET, WICA_MASTER_KEY and the sign-in clients' secrets as
-  // secrets, never here. The other settings of packaging/docker/.env.example apply here too, except
+  // secrets, never here. That holds for the secrets of the Connectors' clients too, the
+  // WICA_CONNECTOR_<GOOGLE|GITHUB|ASANA>_CLIENT_SECRET (ADR 0064); their CLIENT_ID may go in the
+  // vars below, and each pair is set together. The other settings of packaging/docker/.env.example apply here too, except
   // LDAP and SAML, Anthropic's linked billing, which the official instance offers from its own
   // servers, and WICA_MACHINE_SUITE names only a suite of WebCrypto.
   "vars": {
