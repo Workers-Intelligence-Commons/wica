@@ -44,20 +44,47 @@ function Told(props: { readonly place: string }) {
   )
 }
 
-/** What the Wicamarade wrote to keep: its memory. */
-function TextsWritten(props: { readonly agentId: string }) {
-  const memory = useResource((client) => client.memory(props.agentId), props.agentId)
-  if (memory.state === 'loading') return <Skeleton lines={3} label="Loading its texts" />
-  if (memory.state === 'failed')
-    return <Unread onRetry={memory.reload}>{describe(memory.failure)}</Unread>
-  if (memory.value.text.trim() === '') return <Empty>It wrote nothing to keep yet.</Empty>
+/** One note of the Wicamarade, with its text (ADR 0058). */
+function NoteText(props: { readonly path: string; readonly name: string }) {
+  const note = useResource((client) => client.note(props.path), props.path)
+  if (note.state === 'loading') return <Skeleton lines={2} label="Loading a note" />
+  if (note.state === 'failed')
+    return <Unread onRetry={note.reload}>{describe(note.failure)}</Unread>
   return (
     <WebView style={classes('wica-doc')}>
       <Icon name="notebook" size={20} />
-      <WebText style={classes('wica-doc-title')}>Its notes</WebText>
-      <WebText style={classes('wica-pre')}>{memory.value.text}</WebText>
+      <WebText style={classes('wica-doc-title')}>{props.name}</WebText>
+      <WebText style={classes('wica-pre')}>{note.value.text}</WebText>
     </WebView>
   )
+}
+
+/** The notes of one folder of the Wicamarade, then those of the folders under it. */
+function NoteFolder(props: { readonly folder: string; readonly root: string }) {
+  const listed = useResource((client) => client.notes(props.folder), props.folder)
+  if (listed.state === 'loading') return <Skeleton lines={3} label="Loading its notes" />
+  if (listed.state === 'failed')
+    return <Unread onRetry={listed.reload}>{describe(listed.failure)}</Unread>
+  const notes = listed.value.notes ?? []
+  const folders = listed.value.folders.filter((f): f is string => typeof f === 'string')
+  if (props.folder === props.root && notes.length === 0 && folders.length === 0)
+    return <Empty>It wrote nothing to keep yet.</Empty>
+  return (
+    <>
+      {notes.map((note) => (
+        <NoteText key={note.path} path={note.path} name={note.path.slice(props.root.length)} />
+      ))}
+      {folders.map((folder) => (
+        <NoteFolder key={folder} folder={folder} root={props.root} />
+      ))}
+    </>
+  )
+}
+
+/** What the Wicamarade wrote to keep: its notes, its general note among them. */
+function TextsWritten(props: { readonly agentId: string }) {
+  const root = `agent/${props.agentId}/`
+  return <NoteFolder folder={root} root={root} />
 }
 
 /** The person's machines, which their Wicamarades reach. */

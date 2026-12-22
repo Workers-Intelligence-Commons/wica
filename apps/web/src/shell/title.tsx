@@ -2,7 +2,7 @@
 // the page, then Wica, with the count of what waits for the person in front when something does,
 // such as "(2) Hall · Wica". It changes as soon as a room is renamed or something new waits.
 
-import { useAgents, useConversations } from '@workers-intelligence-commons/wica-react'
+import { useAgents, useChannels, useConversations } from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
 import { useIsGuest } from '../guest.ts'
 import type { Route } from '../navigation.ts'
@@ -66,13 +66,15 @@ export function PageTitle(props: { readonly route: Route | null; readonly page?:
  * and the rooms' watchers keep them current.
  */
 export function RoomTitle(props: { readonly route: Route }) {
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
+  const { channels } = useChannels()
   const { conversations } = useConversations()
   const waiting = useWaitingCount()
   // A guest's conversations are not called quick questions.
   const guest = useIsGuest()
   const names: RoomNames = (id) =>
-    [...agents, ...[...children.values()].flat()].find((a) => a.id === id)?.name ??
+    agents.find((a) => a.id === id)?.name ??
+    channels.find((c) => c.id === id)?.title ??
     (conversations.find((c) => c.id === id)?.title || undefined)
   const page =
     guest && props.route.page === 'conversation' && props.route.conversationId === null

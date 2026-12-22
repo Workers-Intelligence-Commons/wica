@@ -1,12 +1,13 @@
 // What this browser keeps of a conversation because Wica's journal does not hold it: the message
-// the person began and did not send, and the messages they sent that the Wicamarade has not read
-// yet. Signing out forgets it all.
+// the person began and did not send, the messages they sent that the Wicamarade has not read yet,
+// and what the crab of a paused Wicamarade does during its break. Signing out forgets it all.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
 
 const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
+const pauseKey = (conversationId: string) => `${PREFIX}pause:${conversationId}`
 
 const read = (key: string): string | null => {
   try {
@@ -80,6 +81,13 @@ export function notReadYet(sent: readonly Sent[], items: readonly Item[]): reado
     return false
   })
 }
+
+/** What the crab of a paused conversation does during this break, drawn when it began. */
+export const pauseOf = (conversationId: string): string | null => read(pauseKey(conversationId))
+
+/** Keeps what the crab does during this break, or forgets it with `null` once the break ends. */
+export const keepPause = (conversationId: string, activity: string | null) =>
+  write(pauseKey(conversationId), activity)
 
 /** Forgets everything kept here, for a browser the person signs out of. */
 export function forgetKept() {

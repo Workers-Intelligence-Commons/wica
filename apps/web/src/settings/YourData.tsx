@@ -54,11 +54,10 @@ export function YourData(props: {
 /** The conversations the person gave to the commons, by their title. */
 function Given() {
   const contributions = useResource((c) => c.contributions())
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const { conversations } = useConversations()
   const titles = new Map<string, string>([
     ...agents.map((a) => [a.id, a.name] as const),
-    ...[...children.values()].flat().map((a) => [a.id, a.name] as const),
     ...conversations.map((c) => [c.id, c.title] as const),
   ])
   return (
@@ -132,9 +131,9 @@ function DeleteAccount(props: {
   const client = useWicaClient()
   const { signedInAt } = props
   const fresh = () => signedInAt !== null && Date.now() - Date.parse(signedInAt) < FRESH_SIGN_IN_MS
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const { conversations } = useConversations()
-  const count = agents.length + [...children.values()].flat().length + conversations.length
+  const count = agents.length + conversations.length
   const [asking, setAsking] = useState(false)
   // A sign-in older than 5 minutes asks for a new one before the deletion is offered.
   const [signInFirst, setSignInFirst] = useState(() => !fresh())

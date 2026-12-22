@@ -133,7 +133,8 @@ test('a member who becomes a viewer reads what they made for the organization, a
     ['PATCH', `/agents/${made.id}`, { name: 'Renamed' }],
     ['POST', `/conversations/${made.id}/messages`, { text: 'Hello again' }],
     ['POST', `/agents/${made.id}/timers`, { note: 'new', inMinutes: 5 }],
-    ['PUT', `/agents/${made.id}/memory`, { text: 'remember' }],
+    // Its notes replace its memory (ADR 0058).
+    ['PUT', '/notes/note', { path: `agent/${made.id}/general.md`, text: 'remember' }],
     ['DELETE', `/conversations/${made.id}`, {}],
   ]
   for (const [method, path, body] of writes) {

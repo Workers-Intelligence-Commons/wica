@@ -13,8 +13,8 @@ import {
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' })
 
 /**
- * Conversations, with an agent or none (ADR 0023). An agent and its conversation share one row, so
- * each agent has exactly one conversation.
+ * Conversations, with an agent or none (ADR 0023), channels and the seats of their agents (ADR
+ * 0057). An agent and its direct conversation with its person share one row.
  */
 export const conversations = pgTable(
   'conversations',
@@ -22,9 +22,12 @@ export const conversations = pgTable(
     id: text('id').primaryKey(),
     owner: text('owner').notNull(),
     organizationId: text('organization_id'),
-    /** `agent` or `sub-agent`; `null` for a conversation without agent. */
+    /** `agent`, `channel` or `seat` (ADR 0057); `null` for a conversation without agent. */
     agent: text('agent'),
-    parentId: text('parent_id'),
+    /** The agent that made this one (ADR 0057). */
+    madeBy: text('parent_id'),
+    /** Where a channel or a seat stands (ADR 0057), as JSON text; `null` for the others. */
+    place: text('place'),
     title: text('title').notNull(),
     instructions: text('instructions').notNull(),
     model: text('model'),
@@ -33,6 +36,12 @@ export const conversations = pgTable(
     webhookToken: text('webhook_token'),
     /** How many times the person rewrote the conversation (ADR 0033), which names its journal. */
     rewrites: integer('rewrites').notNull().default(0),
+    /** The journal the person sees and the agent continues, by its number (ADR 0061). */
+    branch: integer('branch').notNull().default(0),
+    /** The branches of the thread (ADR 0061), as JSON text; `null` for none. */
+    branches: text('branches'),
+    /** The journals of the thread's earlier conversations (ADR 0057), as JSON text; `null` for none. */
+    earlier: text('earlier'),
     /**
      * What the agent gets of each kind (ADR 0033, 0040), as JSON lists of identifiers; `null`
      * for every one its person may use.
@@ -47,6 +56,10 @@ export const conversations = pgTable(
     rules: text('rules'),
     /** The conversation's tools changed since its journal opened (ADR 0033). */
     toolsChanged: boolean('tools_changed').notNull().default(false),
+    /** How the person arranges their list (ADR 0057): its folder, a favorite, hidden. */
+    folder: text('folder'),
+    favorite: boolean('favorite').notNull().default(false),
+    hidden: boolean('hidden').notNull().default(false),
     createdAt: at('created_at').notNull(),
 
     memory: text('memory').notNull(),
@@ -62,7 +75,7 @@ export const conversations = pgTable(
   },
   (t) => [
     index('conversations_owner_agent').on(t.owner, t.agent),
-    index('conversations_parent').on(t.parentId),
+    index('conversations_parent').on(t.madeBy),
     index('conversations_deleted').on(t.deletedAt),
     uniqueIndex('conversations_webhook_token').on(t.webhookToken),
   ],
@@ -116,45 +129,6 @@ export const agentHeldNotifications = pgTable(
     until: at('until').notNull(),
   },
   (t) => [index('agent_held_notifications_until').on(t.until)],
-)
-
-export const agentLineageBudgets = pgTable('agent_lineage_budgets', {
-  tree: text('tree').primaryKey(),
-  spent: integer('spent').notNull(),
-})
-
-/** The charges a tree's budget took, one per key, so that a call is charged once. */
-export const agentLineageCharges = pgTable(
-  'agent_lineage_charges',
-  {
-    tree: text('tree').notNull(),
-    key: text('key').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.tree, t.key] })],
-)
-
-export const agentLineageQuestions = pgTable(
-  'agent_lineage_questions',
-  {
-    asker: text('asker').notNull(),
-    callId: text('call_id').notNull(),
-    addressee: text('addressee').notNull(),
-    mode: text('mode').notNull(),
-  },
-  (t) => [
-    primaryKey({ columns: [t.asker, t.callId] }),
-    index('agent_lineage_questions_addressee').on(t.addressee),
-  ],
-)
-
-export const agentLineageResults = pgTable(
-  'agent_lineage_results',
-  {
-    conversationId: text('conversation_id').notNull(),
-    callId: text('call_id').notNull(),
-    result: text('result').notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.conversationId, t.callId] })],
 )
 
 export const agentEmbeddings = pgTable(

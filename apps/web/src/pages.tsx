@@ -50,7 +50,7 @@ export function HallPage() {
   )
 }
 
-/** The room of a Wicamarade or a Wichild. */
+/** The room of a Wicamarade. */
 export function AgentPage() {
   const route = useRoute()
   if (route.page !== 'agent') return <NotFoundPage />

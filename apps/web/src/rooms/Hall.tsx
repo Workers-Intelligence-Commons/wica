@@ -139,14 +139,14 @@ export function Hall(props: {
   const mayStart = props.mayStart !== false
   const phone = useLayout() === 'phone'
   const [tools, setTools] = useState(false)
-  const { agents, children, isLoading } = useAgents()
+  const { agents, isLoading } = useAgents()
   const { conversations } = useConversations()
   const states = useRoomStates()
   const connection = useConnection()
   const cost = useMonthCost(props.organizationId)
   const [creating, setCreating] = useState(false)
   const [everyOther, setEveryOther] = useState(false)
-  const all = [...agents, ...[...children.values()].flat()]
+  const all = agents
   // What waits comes from every organization: it needs the person wherever it is.
   const waiting = waitingOf(all, states)
   const [focal, ...rest] = waiting

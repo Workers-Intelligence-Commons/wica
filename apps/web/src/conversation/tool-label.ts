@@ -20,8 +20,16 @@ const OWN: Readonly<Record<string, ToolSaid>> = {
     doing: 'Shortening the conversation',
     icon: 'note-pencil',
   },
-  read_memory: { done: 'Read its memory', doing: 'Reading its memory', icon: 'notebook' },
-  write_memory: { done: 'Wrote to its memory', doing: 'Writing to its memory', icon: 'notebook' },
+  list_notes: {
+    done: 'Looked through its notes',
+    doing: 'Looking through its notes',
+    icon: 'notebook',
+  },
+  search_notes: { done: 'Searched its notes', doing: 'Searching its notes', icon: 'notebook' },
+  read_note: { done: 'Read a note', doing: 'Reading a note', icon: 'notebook' },
+  save_note: { done: 'Wrote a note', doing: 'Writing a note', icon: 'notebook' },
+  edit_note: { done: 'Changed a note', doing: 'Changing a note', icon: 'notebook' },
+  move_note: { done: 'Moved a note', doing: 'Moving a note', icon: 'notebook' },
   notify: { done: 'Sent you a notification', doing: 'Sending you a notification', icon: 'bell' },
   set_timer: { done: 'Set a timer', doing: 'Setting a timer', icon: 'calendar-blank' },
   list_timers: {

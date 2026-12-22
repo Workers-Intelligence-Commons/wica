@@ -1,0 +1,617 @@
+// Channels (ADR 0057): a conversation of the person and several agents, and the conversation of
+// two agents. A channel keeps the messages everyone reads, the person's and the agents' replies,
+// and Wica never runs it itself; each agent in it has a seat, its own journal of the channel,
+// which Wica runs as that agent. This module decides who answers a message, writes the messages
+// into the channel, hands each seat what it reads, and holds the agents back at a limit until the
+// person lets them go on.
+
+import type { Item, Part, Trust } from '@workers-intelligence-commons/harness'
+import { SAID_IN_CHANNEL_META } from '@workers-intelligence-commons/wica-client/api'
+import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
+import { fail, ok, type Result } from '../result.ts'
+import {
+  type AgentFailure,
+  type AgentStore,
+  type Conversation,
+  currentJournal,
+  type HeldMessage,
+  type Place,
+  type Wake,
+} from './port.ts'
+import { WAKE_META } from './wakes.ts'
+
+/** How many replies agents give one another in a channel before the person must let them go on. */
+export const REPLY_LIMIT = 10
+
+/** The seat of `agentId` in the channel `channelId`: one per agent and channel. */
+export const seatId = (channelId: string, agentId: string) => `${channelId}:${agentId}`
+
+type ChannelPlace = Extract<Place, { kind: 'channel' }>
+
+/** The channel's place, or `null` for any other conversation. */
+export const channelPlace = (conversation: Pick<Conversation, 'place'>): ChannelPlace | null =>
+  conversation.place?.kind === 'channel' ? conversation.place : null
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')
+
+/**
+ * The members a message names, in the order they joined: a name as a whole word, case ignored,
+ * with or without an `@` before it.
+ */
+export function namedIn(
+  text: string,
+  members: readonly { readonly id: string; readonly name: string }[],
+): string[] {
+  return members
+    .filter(({ name }) => {
+      const trimmed = name.trim()
+      if (trimmed === '') return false
+      return new RegExp(`(?<![\\p{L}\\p{N}_])@?${escaped(trimmed)}(?![\\p{L}\\p{N}_])`, 'iu').test(
+        text,
+      )
+    })
+    .map(({ id }) => id)
+}
+
+/**
+ * Who answers a message in a channel, and who only reads it. A message of the person goes to the
+ * agents it names, or to the host when it names none. A message of an agent goes to the other
+ * agents it names; in a conversation of two agents, one that names nobody goes to the other one.
+ */
+export function recipients(
+  place: Pick<ChannelPlace, 'members' | 'host' | 'between'>,
+  from: string | null,
+  named: readonly string[],
+): { readonly wake: string[]; readonly told: string[] } {
+  const others = place.members.filter((id) => id !== from)
+  const asked = named.filter((id) => others.includes(id))
+  const wake =
+    asked.length > 0
+      ? asked
+      : from === null
+        ? place.host === null
+          ? []
+          : [place.host]
+        : place.between
+          ? others
+          : []
+  return { wake, told: others.filter((id) => !wake.includes(id)) }
+}
+
+/**
+ * The place after an agent's reply: it counts toward the limit, and past it the agents it would
+ * wake wait for the person.
+ */
+export function afterReply(
+  place: ChannelPlace,
+  held: HeldMessage,
+): { readonly place: ChannelPlace; readonly holds: boolean } {
+  const replies = place.replies + 1
+  const holds = held.to.length > 0 && replies >= REPLY_LIMIT
+  return { place: { ...place, replies, held: holds ? held : place.held }, holds }
+}
+
+const textOf = (parts: readonly Part[]) =>
+  parts
+    .map((p) => (p.type === 'text' ? p.text : ''))
+    .join('')
+    .trim()
+
+/** The text of a seat's reply: the texts the agent wrote since what started its turn. */
+export function replyOf(
+  items: readonly Item[],
+): { readonly id: string; readonly text: string } | null {
+  const start = items.findLastIndex(
+    (item) =>
+      item.kind === 'message' ||
+      item.kind === 'agent_message' ||
+      (item.kind === 'context' && item.defer !== true),
+  )
+  const texts = items.slice(start + 1).filter((item) => item.kind === 'text')
+  const last = texts.at(-1)
+  if (last === undefined) return null
+  const text = texts
+    .map((item) => (item.kind === 'text' ? item.text : ''))
+    .join('\n\n')
+    .trim()
+  return text === '' ? null : { id: last.id, text }
+}
+
+/** The message of the channel that an item of a seat's journal is, by its identifier there. */
+export const saidOf = (item: Item): string | undefined =>
+  (item.meta?.[WAKE_META] as { readonly said?: string } | undefined)?.said
+
+/** Who said what in the channel, as a seat reads the channel's past when it joins. */
+export function pastOf(items: readonly Item[], nameOf: (id: string) => string): string {
+  return items
+    .flatMap((item) => {
+      if (item.kind === 'message') return [`The person: ${textOf(item.parts)}`]
+      if (item.kind === 'agent_message') return [`${nameOf(item.agent)}: ${textOf(item.parts)}`]
+      return []
+    })
+    .join('\n\n')
+}
+
+/** What the channel module needs from the agents module. */
+export type ChannelsDeps = {
+  /** The store, which shows a seat with its agent's settings. */
+  readonly store: AgentStore
+  /** The journals, by their own identifier. */
+  readonly journals: {
+    read(id: string): Promise<readonly Item[]>
+    append(id: string, expectedLast: string | null, items: readonly Item[]): Promise<unknown>
+  }
+  readonly now: () => Date
+  readonly newId: () => string
+  /** Queues `wake` for the seat and runs its queue in the background. */
+  readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
+}
+
+/** Who writes a message in a channel: the person, or one of its agents. */
+export type ChannelAuthor =
+  | { readonly kind: 'person'; readonly actionId?: string | undefined }
+  | { readonly kind: 'agent'; readonly agentId: string; readonly trust: Trust }
+
+const storage = (cause: unknown): Result<never, AgentFailure> =>
+  fail({ _tag: 'StorageUnavailable', cause })
+
+export function createChannels(deps: ChannelsDeps) {
+  const { store } = deps
+
+  async function read(id: string): Promise<Result<readonly Item[], AgentFailure>> {
+    return deps.journals.read(id).then(
+      (items) => ok(items),
+      (cause: unknown) => storage(cause),
+    )
+  }
+
+  /** Writes `item` at the end of the channel's journal once, whatever was written meanwhile. */
+  async function post(channel: Conversation, item: Item): Promise<Result<void, AgentFailure>> {
+    const target = currentJournal(channel)
+    for (let tries = 0; tries < 5; tries++) {
+      const items = await read(target)
+      if (!items.ok) return items
+      if (items.value.some((it) => it.id === item.id)) return ok(undefined)
+      const written = await deps.journals
+        .append(target, items.value.at(-1)?.id ?? null, [item])
+        .then(() => null)
+        .catch((cause: unknown) => cause)
+      if (written === null) return ok(undefined)
+    }
+    return storage('the channel could not be written')
+  }
+
+  const names = async (ids: readonly string[]) => {
+    const found = new Map<string, string>()
+    for (const id of ids) {
+      const agent = await store.conversation(id)
+      if (agent.ok && agent.value !== null) found.set(id, agent.value.title)
+    }
+    return found
+  }
+
+  /** The seat of `agentId` in the channel, made the first time the agent is there. */
+  async function seatOf(
+    channel: Conversation,
+    agentId: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const id = seatId(channel.id, agentId)
+    const found = await store.conversation(id)
+    if (!found.ok) return found
+    if (found.value !== null) return ok(found.value)
+    const agent = await store.conversation(agentId)
+    if (!agent.ok) return agent
+    if (agent.value === null) return fail({ _tag: 'UnknownConversation', conversationId: agentId })
+    const made = await store.createConversation({
+      ...agent.value,
+      id,
+      agent: 'seat',
+      madeBy: null,
+      place: { kind: 'seat', channel: channel.id, agent: agentId },
+      title: '',
+      instructions: '',
+      webhookToken: null,
+      rewrites: 0,
+      branch: 0,
+      branches: [],
+      earlier: [],
+      toolsChanged: false,
+      folder: null,
+      favorite: false,
+      hidden: false,
+      createdAt: deps.now(),
+      deletedAt: null,
+    })
+    if (!made.ok) return made
+    return store
+      .conversation(id)
+      .then((seat) =>
+        seat.ok && seat.value !== null ? ok(seat.value) : seat.ok ? storage('no seat') : seat,
+      )
+  }
+
+  /**
+   * Tells the agent where it now is: the channel, who is there, how a message reaches it, and
+   * what was said before it came.
+   */
+  async function welcome(
+    channel: Conversation,
+    agentId: string,
+  ): Promise<Result<void, AgentFailure>> {
+    const place = channelPlace(channel)
+    if (place === null) return ok(undefined)
+    const seat = await seatOf(channel, agentId)
+    if (!seat.ok) return seat
+    const items = await read(currentJournal(channel))
+    if (!items.ok) return items
+    const known = await names(place.members)
+    const nameOf = (id: string) => known.get(id) ?? id
+    const others = place.members.filter((id) => id !== agentId).map(nameOf)
+    const past = pastOf(items.value, nameOf)
+    const text = [
+      place.between
+        ? `This is your conversation with the agent ${others.join(', ')}, which the person can read and write in. What you write here is read by both.`
+        : `You are in the channel "${channel.title}" with the person and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
+      'A message that names you, or one that names nobody when you are the host, is for you to answer. Name an agent to ask it something. You read the others, never their reasoning or their tools.',
+      ...(past === '' ? [] : [`What was said before you came:\n\n${past}`]),
+    ].join('\n\n')
+    const told = await deps.wake(seat.value, {
+      source: { kind: 'wica' },
+      input: {
+        type: 'context',
+        role: 'user',
+        trust: 'known',
+        defer: true,
+        parts: [{ type: 'text', text }],
+      },
+      key: `joined:${seat.value.id}:${items.value.length}`,
+    })
+    return told
+  }
+
+  /** Hands a message of the channel to the seats it wakes, and to the others to read. */
+  async function deliver(
+    channel: Conversation,
+    message: Item,
+    author: ChannelAuthor,
+    to: { readonly wake: readonly string[]; readonly told: readonly string[] },
+    rewrites?: ReadonlyMap<string, { readonly before: string; readonly from: number }>,
+    again = false,
+  ): Promise<void> {
+    const parts =
+      message.kind === 'message' || message.kind === 'agent_message' ? message.parts : []
+    // A message held at the limit was read already: when the person lets it go, it wakes anew.
+    const key = `channel:${message.id}${again ? ':again' : ''}`
+    const authorName =
+      author.kind === 'person'
+        ? 'The person'
+        : ((await names([author.agentId])).get(author.agentId) ?? author.agentId)
+    for (const agentId of [...to.wake, ...to.told]) {
+      const seat = await seatOf(channel, agentId)
+      if (!seat.ok) continue
+      const rewrite = rewrites?.get(agentId)
+      const woken = to.wake.includes(agentId)
+      const said = message.id
+      const wake: Wake = woken
+        ? author.kind === 'person'
+          ? { source: { kind: 'person', said }, input: { type: 'message', parts: [...parts] }, key }
+          : {
+              source: { kind: 'agent', agentId: author.agentId, said },
+              input: {
+                type: 'agent_message',
+                agent: author.agentId,
+                trust: author.trust,
+                parts: [...parts],
+              },
+              key,
+            }
+        : {
+            source: { kind: 'wica', said },
+            input: {
+              type: 'context',
+              role: 'user',
+              trust: author.kind === 'person' ? 'owner' : author.trust,
+              defer: true,
+              parts: [
+                { type: 'text', text: `${authorName} wrote in the channel: ${textOf(parts)}` },
+              ],
+            },
+            key,
+          }
+      await deps.wake(seat.value, rewrite === undefined ? wake : { ...wake, rewrite })
+    }
+  }
+
+  /** The members of the channel with their names, for finding whom a message names. */
+  async function membersOf(place: ChannelPlace) {
+    const known = await names(place.members)
+    return place.members.map((id) => ({ id, name: known.get(id) ?? '' }))
+  }
+
+  /**
+   * Writes a message into the channel and hands it on. The person's message lets the agents go
+   * on: their count of replies starts again. An agent's message counts toward the limit, past
+   * which the agents it would wake wait for the person.
+   */
+  async function say(
+    channel: Conversation,
+    parts: readonly Part[],
+    author: ChannelAuthor,
+    id?: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const place = channelPlace(channel)
+    if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
+    const at = deps.now().toISOString()
+    const itemId =
+      id ??
+      (author.kind === 'person' && author.actionId !== undefined
+        ? `message:${author.actionId}`
+        : deps.newId())
+    const meta = {
+      [SAID_IN_CHANNEL_META]: true,
+      [WAKE_META]:
+        author.kind === 'person'
+          ? { kind: 'person', ...(author.actionId ? { actionId: author.actionId } : {}) }
+          : { kind: 'agent', agentId: author.agentId },
+    }
+    const item: Item =
+      author.kind === 'person'
+        ? { id: itemId, at, kind: 'message', parts: [...parts], meta }
+        : {
+            id: itemId,
+            at,
+            kind: 'agent_message',
+            agent: author.agentId,
+            trust: author.trust,
+            parts: [...parts],
+            meta,
+          }
+    const posted = await post(channel, item)
+    if (!posted.ok) return posted
+    const from = author.kind === 'person' ? null : author.agentId
+    const to = recipients(place, from, namedIn(textOf(parts), await membersOf(place)))
+    if (author.kind === 'person') {
+      const changed = await store.updateConversation(channel.id, {
+        place: { ...place, replies: 0, held: null },
+      })
+      if (!changed.ok) return changed
+      await deliver(changed.value, item, author, to)
+      return changed
+    }
+    const held: HeldMessage = {
+      from: author.agentId,
+      message: item.id,
+      text: textOf(parts),
+      to: to.wake,
+    }
+    const next = afterReply(place, held)
+    const changed = await store.updateConversation(channel.id, { place: next.place })
+    if (!changed.ok) return changed
+    await deliver(
+      changed.value,
+      item,
+      author,
+      next.holds ? { wake: [], told: [...to.told, ...to.wake] } : to,
+    )
+    return changed
+  }
+
+  return {
+    seatOf,
+    welcome,
+    say,
+    membersOf,
+    deliver,
+    read,
+    post,
+
+    /** Posts the reply a seat's agent just finished into its channel, once. */
+    async replied(seat: Conversation): Promise<Result<void, AgentFailure>> {
+      if (seat.place?.kind !== 'seat') return ok(undefined)
+      const { channel: channelId, agent: agentId } = seat.place
+      const channel = await store.conversation(channelId)
+      if (!channel.ok) return channel
+      const place = channel.value === null ? null : channelPlace(channel.value)
+      if (channel.value === null || place === null || channel.value.deletedAt !== null)
+        return ok(undefined)
+      if (!place.members.includes(agentId)) return ok(undefined)
+      const items = await read(currentJournal(seat))
+      if (!items.ok) return items
+      const reply = replyOf(items.value)
+      if (reply === null) return ok(undefined)
+      const id = `said:${seat.id}:${reply.id}`
+      const present = await read(currentJournal(channel.value))
+      if (!present.ok) return present
+      if (present.value.some((item) => item.id === id)) return ok(undefined)
+      const trust: Trust = 'known'
+      const said = await say(
+        channel.value,
+        [{ type: 'text', text: reply.text }],
+        { kind: 'agent', agentId, trust },
+        id,
+      )
+      return said.ok ? ok(undefined) : said
+    },
+
+    /** Wakes the agents a held message would have woken, and starts the count again. */
+    async goOn(channel: Conversation): Promise<Result<Conversation, AgentFailure>> {
+      const place = channelPlace(channel)
+      if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
+      const changed = await store.updateConversation(channel.id, {
+        place: { ...place, replies: 0, held: null },
+      })
+      if (!changed.ok || place.held === null) return changed
+      const { held } = place
+      const items = await read(currentJournal(channel))
+      if (!items.ok) return items
+      const message = items.value.find((item) => item.id === held.message)
+      if (message === undefined) return changed
+      await deliver(
+        changed.value,
+        message,
+        { kind: 'agent', agentId: held.from, trust: 'known' },
+        { wake: held.to, told: [] },
+        undefined,
+        true,
+      )
+      return changed
+    },
+
+    /**
+     * Rewrites the channel from the person's message `itemId` (ADR 0033): the channel goes on from
+     * a new journal that keeps what came before it, with `parts` in its place, and the journal of
+     * every agent there is rewritten at the same point. The branches of the channel keep which
+     * journal each agent had there, so that showing one shows theirs.
+     */
+    async rewrite(
+      channel: Conversation,
+      itemId: string,
+      parts: readonly Part[] | undefined,
+      actionId?: string,
+    ): Promise<Result<Conversation, AgentFailure>> {
+      const place = channelPlace(channel)
+      if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channel.id })
+      const items = await read(currentJournal(channel))
+      if (!items.ok) return items
+      const named = items.value.findIndex((item) => item.id === itemId)
+      // Making a reply again rewrites from the person's message it answers, as it was.
+      const at = items.value.findLastIndex((item, i) => i <= named && item.kind === 'message')
+      const original = items.value[at]
+      if (named < 0 || original === undefined || original.kind !== 'message')
+        return fail({ _tag: 'UnknownMessage', conversationId: channel.id, itemId })
+      const kept = items.value.slice(0, at)
+      const rewrites = channel.rewrites + 1
+      const target = journalId(channel.id, rewrites)
+      const present = await read(target)
+      if (!present.ok) return present
+      if (present.value.length === 0 && kept.length > 0) {
+        const copied = await deps.journals
+          .append(target, null, kept)
+          .then(() => null)
+          .catch((cause: unknown) => cause)
+        if (copied !== null) return storage(copied)
+      }
+      // Each agent's journal is rewritten before the message it read at that point.
+      const seatRewrites = new Map<string, { before: string; from: number }>()
+      const seatsNow: Record<string, number> = {}
+      const seatsNext: Record<string, number> = {}
+      for (const agentId of place.members) {
+        const seat = await store.conversation(seatId(channel.id, agentId))
+        if (!seat.ok) return seat
+        if (seat.value === null) continue
+        seatsNow[agentId] = seat.value.branch
+        const journal = await read(currentJournal(seat.value))
+        if (!journal.ok) return journal
+        const before = journal.value.find((item) => saidOf(item) === original.id)?.id
+        if (before === undefined) continue
+        seatRewrites.set(agentId, { before, from: seat.value.rewrites })
+        seatsNext[agentId] = seat.value.rewrites + 1
+      }
+      const sent = kept.filter((item) => item.kind === 'message' || item.kind === 'agent_message')
+      const branches = { ...place.seatBranches }
+      branches[String(channel.branch)] = { ...seatsNow, ...branches[String(channel.branch)] }
+      branches[String(rewrites)] = { ...seatsNow, ...seatsNext }
+      const changed = await store.updateConversation(channel.id, {
+        rewrites,
+        branch: rewrites,
+        branches: [
+          ...channel.branches,
+          { journal: rewrites, parent: channel.branch, at: sent.length },
+        ],
+        place: { ...place, replies: 0, held: null, seatBranches: branches },
+      })
+      if (!changed.ok) return changed
+      const message: Item = {
+        id: actionId === undefined ? deps.newId() : `message:${actionId}`,
+        at: deps.now().toISOString(),
+        kind: 'message',
+        parts: [...(parts ?? original.parts)],
+        meta: {
+          [SAID_IN_CHANNEL_META]: true,
+          [WAKE_META]: { kind: 'person', ...(actionId ? { actionId } : {}) },
+        },
+      }
+      const posted = await post(changed.value, message)
+      if (!posted.ok) return posted
+      const to = recipients(place, null, namedIn(textOf(message.parts), await membersOf(place)))
+      await deliver(changed.value, message, { kind: 'person' }, to, seatRewrites)
+      return changed
+    },
+  }
+}
+
+export type Channels = ReturnType<typeof createChannels>
+
+/** What a seat keeps of its own: its journals and where it is; the rest is its agent's. */
+const SEAT_OWN = ['rewrites', 'branch', 'branches', 'earlier', 'toolsChanged'] as const
+
+/**
+ * The store that shows a seat as its agent in that channel: the agent's settings, model, rights
+ * and budget, with the seat's own journals. A change of the journals goes to the seat, and any
+ * other change to its agent, so the agent stays one whatever channel it works in.
+ */
+export function seated(store: AgentStore): AgentStore {
+  const compose = async (seat: Conversation): ReturnType<AgentStore['conversation']> => {
+    if (seat.place?.kind !== 'seat') return ok(seat)
+    const agent = await store.conversation(seat.place.agent)
+    if (!agent.ok) return agent
+    if (agent.value === null) return ok(null)
+    const channel = await store.conversation(seat.place.channel)
+    if (!channel.ok) return channel
+    return ok({
+      ...agent.value,
+      id: seat.id,
+      place: seat.place,
+      rewrites: seat.rewrites,
+      branch: seat.branch,
+      branches: seat.branches,
+      earlier: seat.earlier,
+      toolsChanged: seat.toolsChanged,
+      webhookToken: null,
+      // An agent hidden, or the channel hidden, tells the person nothing of it there.
+      hidden: agent.value.hidden || channel.value?.hidden === true,
+      createdAt: seat.createdAt,
+      deletedAt: seat.deletedAt ?? agent.value.deletedAt,
+    })
+  }
+  return {
+    ...store,
+    async conversation(id) {
+      const found = await store.conversation(id)
+      if (!found.ok || found.value === null) return found
+      return compose(found.value)
+    },
+    async updateConversation(id, change) {
+      const found = await store.conversation(id)
+      if (!found.ok) return found
+      const seat = found.value
+      if (seat?.place?.kind !== 'seat') return store.updateConversation(id, change)
+      const own: Record<string, unknown> = {}
+      const agents: Record<string, unknown> = {}
+      for (const [field, value] of Object.entries(change))
+        ((SEAT_OWN as readonly string[]).includes(field) ? own : agents)[field] = value
+      if (Object.keys(agents).length > 0) {
+        const changed = await store.updateConversation(seat.place.agent, agents)
+        if (!changed.ok) return changed
+      }
+      const changed = await store.updateConversation(id, own)
+      if (!changed.ok) return changed
+      const composed = await compose(changed.value)
+      if (!composed.ok) return composed
+      return composed.value === null
+        ? fail({ _tag: 'UnknownConversation', conversationId: id })
+        : ok(composed.value)
+    },
+  }
+}
+
+/** The channel's place once `agentId` left it: another agent hosts it when that one did. */
+export function withoutMember(place: ChannelPlace, agentId: string): ChannelPlace {
+  const members = place.members.filter((id) => id !== agentId)
+  const host = place.host === agentId ? (members[0] ?? null) : place.host
+  const held =
+    place.held === null || place.held.from === agentId
+      ? null
+      : { ...place.held, to: place.held.to.filter((id) => id !== agentId) }
+  return { ...place, members, host, held }
+}

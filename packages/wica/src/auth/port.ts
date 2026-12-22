@@ -65,8 +65,11 @@ export type Principal =
       readonly kind: 'agent'
       readonly agentId: string
       readonly personId: string
-      /** The agent that started this one, for a sub-agent. */
-      readonly parentAgentId?: string
+      /**
+       * The conversation it acts in when it is not its direct one with its person, such as its
+       * seat in a channel (ADR 0057).
+       */
+      readonly conversationId?: string
       readonly rights: readonly Right[]
       readonly grants: Grants
     }

@@ -38,7 +38,10 @@ import {
   type ContributorBody,
   type ContributorView,
   type ConversationEntry,
+  type ArrangementBody,
+  type ChannelPatchBody,
   type ConversationPatchBody,
+  type NewChannelBody,
   type ConversationView,
   type DecisionBody,
   type WaitingCallView,
@@ -47,10 +50,12 @@ import {
   type RestoreBody,
   GUEST_HEADER,
   INDEX_AGENT_PREFIX,
+  INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   type AgentResourcesView,
   type GuestKeyView,
   type IndexAgent,
+  type IndexChannel,
   type InstanceLimitsView,
   type OwnSpendingView,
   type IndexConversation,
@@ -91,6 +96,9 @@ import {
   type RequestView,
   type ToolAnswerBody,
   type VisibilityView,
+  type NoteHeadView,
+  type NoteView,
+  type NotesView,
 } from './api/protocol.ts'
 import { fail, ok, type Result } from './result.ts'
 import { streamCollectionOptions } from './sync/collection.ts'
@@ -142,6 +150,9 @@ export type AgentRow = IndexAgent
 
 /** A row of the conversations collection: a conversation without agent of the person's index. */
 export type ConversationRow = IndexConversation
+
+/** A row of the channels collection: a channel of the person's index (ADR 0057). */
+export type ChannelRow = IndexChannel
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -515,7 +526,19 @@ export function createWicaClient(options: WicaClientOptions) {
       call<AgentView>('PUT', apiPaths.agentGrant(agentId, kind, id)),
     takeFromAgent: (agentId: string, kind: GrantKind, id: string) =>
       call<AgentView>('DELETE', apiPaths.agentGrant(agentId, kind, id)),
-    children: (agentId: string) => call<{ agents: AgentView[] }>('GET', apiPaths.children(agentId)),
+
+    // Channels (ADR 0057)
+    /** A channel of the person with agents of theirs; the first answers what names nobody. */
+    createChannel: (body: NewChannelBody) =>
+      call<ConversationView>('POST', apiPaths.channels(), body),
+    /** Renames a channel, adds agents or takes them out, or chooses its host. */
+    changeChannel: (channelId: string, body: ChannelPatchBody) =>
+      call<ConversationView>('PATCH', apiPaths.channel(channelId), body),
+    /** Lets the agents of a channel answer each other again, past the limit of their replies. */
+    letGoOn: (channelId: string) => call<ConversationView>('POST', apiPaths.goOn(channelId)),
+    /** Puts a conversation in a folder, among the favorites, or hides it (ADR 0057). */
+    arrange: (conversationId: string, body: ArrangementBody) =>
+      call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
 
     // Conversations, with an agent or none (ADR 0023)
     /**
@@ -537,6 +560,12 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConversationView>('GET', apiPaths.conversation(conversationId)),
     updateConversation: (conversationId: string, body: ConversationPatchBody) =>
       call<ConversationView>('PATCH', apiPaths.conversation(conversationId), body),
+    /**
+     * Shows another version of the conversation from a message on (ADR 0061): the branch
+     * `journal`, as `journalId` names it, which the agent then continues.
+     */
+    showBranch: (conversationId: string, journal: string) =>
+      call<ConversationView>('PUT', apiPaths.branch(conversationId), { journal }),
     /**
      * Gives a conversation without agent an agent: Wica creates the agent, whose conversation opens
      * with the instructions and tools Wica gives it (ADR 0035), then holds this conversation's. This
@@ -629,19 +658,29 @@ export function createWicaClient(options: WicaClientOptions) {
      */
     restore: (conversationId: string, body: RestoreBody = {}) =>
       call<ConversationView>('POST', apiPaths.restore(conversationId), body),
-    /** Erases a conversation of the trash at once, with its sub-agents, timers and webhook. */
+    /** Erases a conversation of the trash at once, with its timers and webhook. */
     erase: (conversationId: string) =>
       call('DELETE', apiPaths.trashed(conversationId), undefined, none),
 
-    // Timers, memory, webhook and limits
+    // Timers, webhook and limits
     timers: (agentId: string) => call<{ timers: TimerView[] }>('GET', apiPaths.timers(agentId)),
     setTimer: (agentId: string, body: TimerBody) =>
       call<TimerView>('POST', apiPaths.timers(agentId), body),
     cancelTimer: (agentId: string, timerId: string) =>
       call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
-    memory: (agentId: string) => call<{ text: string }>('GET', apiPaths.memory(agentId)),
-    setMemory: (agentId: string, text: string) =>
-      call('PUT', apiPaths.memory(agentId), { text }, none),
+    /** The notes and folders of a folder of notes (ADR 0058); the roots without one. */
+    notes: (folder = '') =>
+      call<NotesView>('GET', `${apiPaths.notes()}?folder=${encodeURIComponent(folder)}`),
+    /** A note, whole, by its path, its root first, such as `agent/<id>/general.md`. */
+    note: (path: string) =>
+      call<NoteView>('GET', `${apiPaths.note()}?path=${encodeURIComponent(path)}`),
+    /** Writes a whole note, replacing the version read, or creating it without one. */
+    writeNote: (path: string, text: string, version?: number) =>
+      call<NoteHeadView>('PUT', apiPaths.note(), {
+        path,
+        text,
+        ...(version === undefined ? {} : { version }),
+      }),
     newWebhook: (agentId: string) =>
       call<{ token: string; url: string }>('POST', apiPaths.webhook(agentId), {}),
     setBudget: (agentId: string, cap: Cap | null) =>
@@ -961,7 +1000,7 @@ export function createWicaClient(options: WicaClientOptions) {
     /** A stream followed over its WebSocket, shared by everything in the client that reads it. */
     stream,
 
-    /** The person's agents, sub-agents included, kept current. */
+    /** The person's agents, kept current. */
     agents: (personId: string): Collection<AgentRow, string> =>
       collectionOf<AgentRow>(
         indexStream(personId),
@@ -976,6 +1015,15 @@ export function createWicaClient(options: WicaClientOptions) {
         indexStream(personId),
         INDEX_CONVERSATION_PREFIX,
         (_key, value) => value as ConversationRow,
+        (row) => row.id,
+      ),
+
+    /** The person's channels, conversations of two agents included, kept current (ADR 0057). */
+    channels: (personId: string): Collection<ChannelRow, string> =>
+      collectionOf<ChannelRow>(
+        indexStream(personId),
+        INDEX_CHANNEL_PREFIX,
+        (_key, value) => value as ChannelRow,
         (row) => row.id,
       ),
 

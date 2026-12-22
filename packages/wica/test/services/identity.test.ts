@@ -68,8 +68,8 @@ test('what waited in the part a rewrite removed no longer waits, and the rest go
     script: (request) =>
       JSON.stringify(request).slice(-400).includes('GO')
         ? callTool(`call_${++turn}`, 'use_wica_tool', {
-            tool: 'create_agent',
-            input: { name: `Agent ${turn}` },
+            tool: 'rename_person',
+            input: { name: `Zoe ${turn}` },
           })
         : reply('Done.'),
   })

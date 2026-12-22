@@ -405,3 +405,171 @@ describe('the migration that lets connected programs go on as they did', () => {
     client.close()
   })
 })
+
+// ADR 0061 keeps each version of a rewritten conversation as a branch. A conversation rewritten
+// before shows the journal its last rewrite made, and goes on from it.
+
+const beforeBranches = (at: string, no: string) => [
+  `INSERT INTO conversations (id, owner, title, instructions, tool_mode, stopped, rewrites, created_at, memory, queue_seq, stop_requested) VALUES
+     ('a1', 'ada', 'Garden', '', 'fixed', ${no}, 2, ${at}, '', 0, ${no}),
+     ('c1', 'ada', 'Taxes', '', 'fixed', ${no}, 0, ${at}, '', 0, ${no})`,
+]
+
+const branchReads = 'SELECT id, rewrites, branch, branches, earlier FROM conversations ORDER BY id'
+
+const afterBranches = [
+  { id: 'a1', rewrites: 2, branch: 2, branches: null, earlier: null },
+  { id: 'c1', rewrites: 0, branch: 0, branches: null, earlier: null },
+]
+
+describe('the migration that keeps branches and threads', () => {
+  test('on Postgres', async () => {
+    const client = new PGlite()
+    const upTo = statementsUpTo('postgres', 35)
+    for (const statement of [
+      ...upTo,
+      ...beforeBranches(pgTime(0), 'false'),
+      ...statementsUpTo('postgres', 36).slice(upTo.length),
+    ])
+      await client.exec(statement)
+    expect((await client.query(branchReads)).rows).toEqual(afterBranches)
+    await client.close()
+  })
+
+  test('on SQLite', () => {
+    const client = new Database(':memory:')
+    const upTo = statementsUpTo('sqlite', 35)
+    for (const statement of [
+      ...upTo,
+      ...beforeBranches(sqliteTime(0), '0'),
+      ...statementsUpTo('sqlite', 36).slice(upTo.length),
+    ])
+      client.run(statement)
+    expect(client.query(branchReads).all()).toEqual(afterBranches)
+    client.close()
+  })
+})
+
+// ADR 0057 makes every agent of the same kind. A sub-agent becomes an agent like the others under
+// its own name, or with a number when another agent of its person has it, and one that ended its
+// task is put away; its person's index says so, as a change their clients read.
+
+/** An entry of Ada's index as Wica wrote it before the migration. */
+const entry = (id: string, kind: string, parent: string, name: string, position: number) =>
+  `('index:ada', 'agent:${id}', ${position}, '${JSON.stringify({
+    id,
+    kind,
+    parentId: parent === 'NULL' ? null : parent,
+    name,
+    stopped: false,
+  })}')`
+
+const beforeAgents = (at: string, yes: string, no: string) => {
+  return [
+    `INSERT INTO conversations (id, owner, agent, parent_id, title, instructions, tool_mode, stopped, created_at, memory, queue_seq, stop_requested) VALUES
+       ('a1', 'ada', 'agent', NULL, 'Seeds', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+       ('s1', 'ada', 'sub-agent', 'a1', 'seeds', '', 'fixed', ${yes}, ${at}, '', 0, ${no}),
+       ('s2', 'ada', 'sub-agent', 'a1', 'Helper', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+       ('s3', 'ada', 'sub-agent', 's2', 'Seeds', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+       ('b1', 'bob', 'agent', NULL, 'Seeds', '', 'fixed', ${no}, ${at}, '', 0, ${no})`,
+    `INSERT INTO sync_streams (stream, head, floor) VALUES ('index:ada', 4, 0)`,
+    `INSERT INTO sync_changes (stream, position, key, value) VALUES
+       ('index:ada', 1, 'agent:a1', NULL), ('index:ada', 2, 'agent:s1', NULL),
+       ('index:ada', 3, 'agent:s2', NULL), ('index:ada', 4, 'agent:s3', NULL)`,
+    `INSERT INTO sync_entries (stream, key, position, value) VALUES
+       ${entry('a1', 'agent', 'NULL', 'Seeds', 1)}, ${entry('s1', 'sub-agent', 'a1', 'seeds', 2)},
+       ${entry('s2', 'sub-agent', 'a1', 'Helper', 3)}, ${entry('s3', 'sub-agent', 's2', 'Seeds', 4)}`,
+  ]
+}
+
+const agentReads = {
+  conversations:
+    'SELECT id, agent, parent_id AS "madeBy", title, hidden FROM conversations ORDER BY id',
+  head: `SELECT head FROM sync_streams WHERE stream = 'index:ada'`,
+  entries: `SELECT key, position, value FROM sync_entries ORDER BY key`,
+}
+
+function expectAgents(
+  conversations: unknown[],
+  head: unknown,
+  entries: { key: string; position: number; value: string }[],
+  yes: unknown,
+  no: unknown,
+) {
+  expect(conversations).toEqual([
+    { id: 'a1', agent: 'agent', madeBy: null, title: 'Seeds', hidden: no },
+    { id: 'b1', agent: 'agent', madeBy: null, title: 'Seeds', hidden: no },
+    // The one that ended its task is put away; the others take a number after the agent's.
+    { id: 's1', agent: 'agent', madeBy: 'a1', title: 'seeds 2', hidden: yes },
+    { id: 's2', agent: 'agent', madeBy: 'a1', title: 'Helper', hidden: no },
+    { id: 's3', agent: 'agent', madeBy: 's2', title: 'Seeds 3', hidden: no },
+  ])
+  expect(head).toEqual({ head: 7 })
+  expect(entries.map(({ value, ...rest }) => ({ ...rest, value: JSON.parse(value) }))).toEqual([
+    {
+      key: 'agent:a1',
+      position: 1,
+      value: { id: 'a1', kind: 'agent', parentId: null, name: 'Seeds', stopped: false },
+    },
+    {
+      key: 'agent:s1',
+      position: 5,
+      value: { id: 's1', kind: 'agent', name: 'seeds 2', stopped: false, hidden: true },
+    },
+    {
+      key: 'agent:s2',
+      position: 6,
+      value: { id: 's2', kind: 'agent', name: 'Helper', stopped: false },
+    },
+    {
+      key: 'agent:s3',
+      position: 7,
+      value: { id: 's3', kind: 'agent', name: 'Seeds 3', stopped: false },
+    },
+  ])
+}
+
+describe('the migration that makes every agent of the same kind', () => {
+  test('on Postgres', async () => {
+    const client = new PGlite()
+    const upTo = statementsUpTo('postgres', 37)
+    for (const statement of [
+      ...upTo,
+      ...beforeAgents(pgTime(0), 'true', 'false'),
+      ...statementsUpTo('postgres', 38).slice(upTo.length),
+    ])
+      await client.exec(statement)
+    const [conversations, head, entries] = await Promise.all(
+      [agentReads.conversations, agentReads.head, agentReads.entries].map(
+        async (query) => (await client.query(query)).rows,
+      ),
+    )
+    expectAgents(
+      conversations as unknown[],
+      (head as unknown[])[0],
+      entries as { key: string; position: number; value: string }[],
+      true,
+      false,
+    )
+    await client.close()
+  })
+
+  test('on SQLite', () => {
+    const client = new Database(':memory:')
+    const upTo = statementsUpTo('sqlite', 37)
+    for (const statement of [
+      ...upTo,
+      ...beforeAgents(sqliteTime(0), '1', '0'),
+      ...statementsUpTo('sqlite', 38).slice(upTo.length),
+    ])
+      client.run(statement)
+    expectAgents(
+      client.query(agentReads.conversations).all(),
+      client.query(agentReads.head).get(),
+      client.query(agentReads.entries).all() as { key: string; position: number; value: string }[],
+      1,
+      0,
+    )
+    client.close()
+  })
+})

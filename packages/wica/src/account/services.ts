@@ -38,7 +38,8 @@ const conversationOf = (
 ) => ({
   id: agent.id,
   agent: agent.agent,
-  parentId: agent.parentId,
+  madeBy: agent.madeBy,
+  place: agent.place,
   title: agent.title,
   instructions: agent.instructions,
   grants: agent.grants,

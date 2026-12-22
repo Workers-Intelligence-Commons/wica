@@ -25,9 +25,7 @@ import {
   newConversationRow,
   toConversation,
   toHeld,
-  toQuestion,
   toQueuedWake,
-  toResult,
   toRules,
   toSettings,
   toTimer,
@@ -39,10 +37,6 @@ import {
   agentEmbeddings,
   agentHeldNotifications,
   agentJournals,
-  agentLineageBudgets,
-  agentLineageCharges,
-  agentLineageQuestions,
-  agentLineageResults,
   agentPersonSettings,
   agentQueue,
   conversations,
@@ -59,7 +53,8 @@ const rowColumns = {
   owner: conversations.owner,
   organizationId: conversations.organizationId,
   agent: conversations.agent,
-  parentId: conversations.parentId,
+  madeBy: conversations.madeBy,
+  place: conversations.place,
   title: conversations.title,
   instructions: conversations.instructions,
   model: conversations.model,
@@ -67,6 +62,9 @@ const rowColumns = {
   stopped: conversations.stopped,
   webhookToken: conversations.webhookToken,
   rewrites: conversations.rewrites,
+  branch: conversations.branch,
+  branches: conversations.branches,
+  earlier: conversations.earlier,
   connectors: conversations.connectors,
   machines: conversations.machines,
   skills: conversations.skills,
@@ -74,6 +72,9 @@ const rowColumns = {
   temporaryGrants: conversations.temporaryGrants,
   rules: conversations.rules,
   toolsChanged: conversations.toolsChanged,
+  folder: conversations.folder,
+  favorite: conversations.favorite,
+  hidden: conversations.hidden,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -125,23 +126,6 @@ function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
   }
   tx.insert(agentQueue).values(row).run()
   return toQueuedWake(row)
-}
-
-/** The conversation `id` and the sub-agents under it, the conversation first. */
-function treeOf(tx: Tx, id: string): Conversation[] {
-  const root = conversationRow(tx, id)
-  if (root === undefined) return []
-  const tree = [toConversation(root)]
-  for (let i = 0; i < tree.length; i++) {
-    const children = tx
-      .select(rowColumns)
-      .from(conversations)
-      .where(eq(conversations.parentId, (tree[i] as Conversation).id))
-      .orderBy(asc(conversations.createdAt), asc(conversations.id))
-      .all()
-    tree.push(...children.map(toConversation))
-  }
-  return tree
 }
 
 /**
@@ -223,19 +207,6 @@ export function sqliteAgentStore(
               kind === null ? isNull(conversations.agent) : eq(conversations.agent, kind),
             ),
           )
-          .orderBy(asc(conversations.createdAt), asc(conversations.id))
-          .all()
-        return ok(rows.map(toConversation))
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async childrenOf(parentId) {
-      try {
-        const rows = db
-          .select(rowColumns)
-          .from(conversations)
-          .where(eq(conversations.parentId, parentId))
           .orderBy(asc(conversations.createdAt), asc(conversations.id))
           .all()
         return ok(rows.map(toConversation))
@@ -336,40 +307,25 @@ export function sqliteAgentStore(
     },
 
     async trash(id, at) {
-      let before: Conversation[] = []
+      let before: Conversation | undefined
       const result = await withIndex(
         (tx, index) => {
-          const tree = treeOf(tx, id)
-          const [root] = tree
-          if (root === undefined) return null
-          // Going in, the ones already in the trash keep their date; coming out, only the ones
-          // that went in with the conversation come out.
-          const moved = tree.filter((c) =>
-            at === null
-              ? c.deletedAt !== null && c.deletedAt.getTime() === root.deletedAt?.getTime()
-              : c.deletedAt === null,
-          )
-          before = moved
-          if (moved.length > 0)
-            tx.update(conversations)
-              .set({ deletedAt: at })
-              .where(
-                inArray(
-                  conversations.id,
-                  moved.map((c) => c.id),
-                ),
-              )
-              .run()
-          for (const conversation of moved)
-            for (const entry of indexChanges({ ...conversation, deletedAt: at }))
-              index(entry.stream, entry.change)
-          return moved.includes(root) ? { ...root, deletedAt: at } : root
+          const row = conversationRow(tx, id)
+          if (row === undefined) return null
+          const conversation = toConversation(row)
+          // Going in, one already in the trash keeps its date.
+          if ((at === null) === (conversation.deletedAt === null)) return conversation
+          before = conversation
+          tx.update(conversations).set({ deletedAt: at }).where(eq(conversations.id, id)).run()
+          const after = { ...conversation, deletedAt: at }
+          for (const entry of indexChanges(after)) index(entry.stream, entry.change)
+          return after
         },
         () => {
-          for (const conversation of before)
+          if (before)
             db.update(conversations)
-              .set({ deletedAt: conversation.deletedAt })
-              .where(eq(conversations.id, conversation.id))
+              .set({ deletedAt: before.deletedAt })
+              .where(eq(conversations.id, id))
               .run()
         },
       )
@@ -424,19 +380,6 @@ export function sqliteAgentStore(
           tx.delete(agentHeldNotifications)
             .where(inArray(agentHeldNotifications.agentId, list))
             .run()
-          tx.delete(agentLineageQuestions)
-            .where(
-              or(
-                inArray(agentLineageQuestions.asker, list),
-                inArray(agentLineageQuestions.addressee, list),
-              ),
-            )
-            .run()
-          tx.delete(agentLineageResults)
-            .where(inArray(agentLineageResults.conversationId, list))
-            .run()
-          tx.delete(agentLineageBudgets).where(inArray(agentLineageBudgets.tree, list)).run()
-          tx.delete(agentLineageCharges).where(inArray(agentLineageCharges.tree, list)).run()
           tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list)).run()
           tx.delete(agentJournals)
             .where(inArray(agentJournals.conversationId, journalHeads(list, erased)))
@@ -764,117 +707,6 @@ export function sqliteAgentStore(
         db.insert(agentPersonSettings)
           .values({ personId, notifications: null, rules: text })
           .onConflictDoUpdate({ target: agentPersonSettings.personId, set: { rules: text } })
-          .run()
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-
-    async lineageSpent(tree) {
-      try {
-        const row = db
-          .select({ spent: agentLineageBudgets.spent })
-          .from(agentLineageBudgets)
-          .where(eq(agentLineageBudgets.tree, tree))
-          .get()
-        return ok(row?.spent ?? 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async spendLineage(tree, key, budget) {
-      try {
-        return ok(
-          db.transaction((tx) => {
-            const charged = tx
-              .select({ key: agentLineageCharges.key })
-              .from(agentLineageCharges)
-              .where(and(eq(agentLineageCharges.tree, tree), eq(agentLineageCharges.key, key)))
-              .get()
-            if (charged !== undefined) return true
-            if (budget < 1) return false
-            const row = tx
-              .insert(agentLineageBudgets)
-              .values({ tree, spent: 1 })
-              .onConflictDoUpdate({
-                target: agentLineageBudgets.tree,
-                set: { spent: sql`${agentLineageBudgets.spent} + 1` },
-                setWhere: sql`${agentLineageBudgets.spent} < ${budget}`,
-              })
-              .returning({ spent: agentLineageBudgets.spent })
-              .get()
-            if (row === undefined) return false
-            tx.insert(agentLineageCharges).values({ tree, key }).run()
-            return true
-          }),
-        )
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async openQuestion(question) {
-      try {
-        db.insert(agentLineageQuestions).values(question).onConflictDoNothing().run()
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async closeQuestion(asker, callId) {
-      try {
-        const row = db
-          .delete(agentLineageQuestions)
-          .where(
-            and(eq(agentLineageQuestions.asker, asker), eq(agentLineageQuestions.callId, callId)),
-          )
-          .returning()
-          .get()
-        return ok(row ? toQuestion(row) : null)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async questionsOf(conversationId) {
-      try {
-        const rows = db
-          .select()
-          .from(agentLineageQuestions)
-          .where(
-            or(
-              eq(agentLineageQuestions.asker, conversationId),
-              eq(agentLineageQuestions.addressee, conversationId),
-            ),
-          )
-          .orderBy(asc(agentLineageQuestions.asker), asc(agentLineageQuestions.callId))
-          .all()
-        return ok(rows.map(toQuestion))
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async lineageResult(conversationId, callId) {
-      try {
-        const row = db
-          .select({ result: agentLineageResults.result })
-          .from(agentLineageResults)
-          .where(
-            and(
-              eq(agentLineageResults.conversationId, conversationId),
-              eq(agentLineageResults.callId, callId),
-            ),
-          )
-          .get()
-        return ok(row ? toResult(row.result) : null)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async keepLineageResult(conversationId, callId, result) {
-      try {
-        db.insert(agentLineageResults)
-          .values({ conversationId, callId, result: JSON.stringify(result) })
-          .onConflictDoNothing()
           .run()
         return ok(undefined)
       } catch (cause) {

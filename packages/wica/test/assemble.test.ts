@@ -264,7 +264,7 @@ test("a person's agent reaches their machines and Connectors, a guest's thread n
 })
 
 test('every source of tools asks the one authorization, and gives nothing it refuses', async () => {
-  // The walk of the tool sources (ADR 0040): Wica's own tools, lineage, the Machines MCP, the
+  // The walk of the tool sources (ADR 0040): Wica's own tools, the Machines MCP, the
   // Connectors, the person's other sources, the skills and creating one. With every right to use
   // a tool refused, the agent still talks to its model, which sees no tool at all.
   const source = toolsFromPromise({
@@ -335,7 +335,7 @@ test('every source of tools asks the one authorization, and gives nothing it ref
   while (pending.size > 0) await Promise.all(pending)
   const request = model.requests.find((r) => r.conversationId === agent.value.id)
   expect(request?.tools.map((t) => t.name)).toEqual([])
-  for (const action of ['agent.tools', 'agent.create', 'machine.use', 'connector.use', 'skill.use'])
+  for (const action of ['agent.tools', 'machine.use', 'connector.use', 'skill.use'])
     expect([action, asked.has(action)]).toEqual([action, true])
   await close()
 })

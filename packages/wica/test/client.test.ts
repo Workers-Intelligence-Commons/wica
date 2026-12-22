@@ -149,15 +149,23 @@ describe('the client against a single-person instance', () => {
     expect(messages[0]?.meta).toMatchObject({ wake: { kind: 'person', actionId: sent.id } })
   })
 
-  test('sets timers, memory and settings', async () => {
+  test('sets timers, notes and settings', async () => {
     const agent = value(await client.createAgent({ name: 'Reminders' }))
     const timer = value(await client.setTimer(agent.id, { note: 'Check the mail', inMinutes: 60 }))
     expect(timer).toMatchObject({ note: 'Check the mail', setBy: 'person', everyMs: null })
     expect(value(await client.timers(agent.id)).timers.map((t) => t.id)).toEqual([timer.id])
     expect(value(await client.cancelTimer(agent.id, timer.id))).toEqual({ cancelled: true })
 
-    value(await client.setMemory(agent.id, 'Ada prefers mornings.'))
-    expect(value(await client.memory(agent.id))).toEqual({ text: 'Ada prefers mornings.' })
+    const general = `agent/${agent.id}/general.md`
+    value(await client.writeNote(general, 'Ada prefers mornings.'))
+    expect(value(await client.note(general))).toMatchObject({
+      path: general,
+      text: 'Ada prefers mornings.',
+      version: 1,
+    })
+    expect(value(await client.notes(`agent/${agent.id}/`)).notes?.map((n) => n.path)).toEqual([
+      general,
+    ])
 
     const settings = {
       targets: [

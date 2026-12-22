@@ -109,6 +109,21 @@ const origins = {
     value(await fx.store.requestStop(id, { kind: 'agent', agentId: 'boss' }))
     return { kind: 'agent', agentId: 'boss' } as Stopper
   },
+  // An agent stops what it made through the same stop as the person (ADR 0057), which says so.
+  'by the agent that made it, in the process that runs the reply': async (
+    fx: Awaited<ReturnType<typeof agentsFixture>>,
+    id: string,
+  ) => {
+    value(await fx.agents.interrupt('ada', id, { kind: 'agent', agentId: 'boss' }))
+    return { kind: 'agent', agentId: 'boss' } as Stopper
+  },
+  'by the agent that made it, from another process': async (
+    fx: Awaited<ReturnType<typeof agentsFixture>>,
+    id: string,
+  ) => {
+    value(await fx.another().interrupt('ada', id, { kind: 'agent', agentId: 'boss' }))
+    return { kind: 'agent', agentId: 'boss' } as Stopper
+  },
 } as const
 
 describe('a stopped reply', () => {

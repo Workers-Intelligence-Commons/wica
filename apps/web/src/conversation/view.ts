@@ -12,6 +12,7 @@ import {
   REWRITE_META,
   STOPPED_BY_META,
   type Stopper,
+  SAID_IN_CHANNEL_META,
   WAIT_QUESTION,
   type WaitQuestion,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -503,8 +504,10 @@ function entryOf(
 /** Whether the agent goes on working after this item, until the model answers. */
 function startsWork(item: Item): boolean {
   switch (item.kind) {
-    case 'message':
     case 'agent_message':
+      // In a channel, a Wicamarade's message is its reply, which ends its work (ADR 0057).
+      return item.meta?.[SAID_IN_CHANNEL_META] === undefined
+    case 'message':
     case 'resumed':
     case 'tool_result':
     case 'tool_outcome':

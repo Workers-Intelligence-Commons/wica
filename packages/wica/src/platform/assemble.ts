@@ -45,6 +45,7 @@ import { rulesOf, toolsFor } from '../agents/assemble.ts'
 import { asAgent, rightsOf } from '../authz/port.ts'
 import { withEarlierPrograms } from '../auth/programs.ts'
 import { agentSkills } from '../skills/tools.ts'
+import { generalNoteOf } from '../notes/services.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
 import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
@@ -210,7 +211,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     period: settings.kind === 'caps' ? (settings.period ?? { kind: 'month' }) : { kind: 'month' },
     dailyWakes: settings.dailyWakes ?? DEFAULT_DAILY_WAKES,
   })
-  // The agents are built below with a model and tools that need them back: a sub-agent's path
+  // The agents are built below with a model and tools that need them back: an agent's budget path
   // reads the store, and a background call's outcome wakes its agent.
   const late: {
     agents?: Agents
@@ -406,6 +407,17 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     model,
     toolSources,
     ...(options.wicaRules ? { wicaRules: options.wicaRules } : {}),
+    // An agent made before notes keeps its pinned memory as its general note (ADR 0058).
+    generalNote: async (agentId) =>
+      generalNoteOf(
+        ports.notes,
+        agentId,
+        async () => {
+          const memory = await late.store?.memory(agentId)
+          return memory?.ok ? memory.value : ''
+        },
+        now(),
+      ),
     skills: agentSkills({
       store: ports.skills,
       orgs: ports.orgs,
@@ -422,6 +434,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           serviceTools({
             services: servicesOf,
             mode: agent.toolMode,
+            withAgent: agent.agent !== null,
             openedWith: async (id) => {
               const opened = (await journal.read(id)).find(({ kind }) => kind === 'opened')
               return opened?.kind === 'opened' ? opened.tools.map(({ name }) => name) : []

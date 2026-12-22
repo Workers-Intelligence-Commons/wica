@@ -1,7 +1,7 @@
 // Compaction as Wica shapes it (ADR 0014). The harness compacts by itself when the context
-// fills; an agent also compacts on request, keeping what it names. The pinned memory enters the
-// context only through the summary a compaction writes, so the prompt cache holds between two
-// compactions.
+// fills; an agent also compacts on request, keeping what it names. Its general note (ADR 0058)
+// enters the context again only through the summary a compaction writes, so the prompt cache holds
+// between two compactions.
 
 import type {
   Item,
@@ -31,11 +31,11 @@ export const isSummaryRequest = (request: ModelRequest): boolean =>
   lastEntryText(request)?.startsWith(SUMMARY_PROMPT_START) === true
 
 export const memoryBlock = (memory: string): string =>
-  `\n\nPinned memory, the notes you keep across compactions:\n${memory}`
+  `\n\nYour general note, which you keep at own/general.md:\n${memory}`
 
 /**
- * The model, with the agent's pinned memory added at the end of every summary it writes. The
- * memory is read when the summary is asked for, so the summary carries its latest version.
+ * The model, with the agent's general note (ADR 0058) added at the end of every summary it writes.
+ * The note is read when the summary is asked for, so the summary carries its latest version.
  */
 export function withPinnedMemory(model: ModelPort, memoryOf: () => Promise<string>): ModelPort {
   return {

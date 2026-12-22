@@ -88,7 +88,8 @@ export const overlaid = (
 }
 
 /**
- * What both grants give, at every moment: a sub-agent's are its own within its parent's. What one
+ * What both grants give, at every moment: an agent another one makes gets its own within its
+ * maker's. What one
  * takes away stays away, and what one gives until a moment is given only while the other gives it
  * too, so no longer than the first of the two ends.
  */
@@ -158,29 +159,33 @@ export const AGENT_ACTIONS: readonly Action[] = ACTIONS
 export type AgentConversation = {
   readonly id: string
   readonly owner: string
-  readonly parentId: string | null
   readonly grants: Grants
+  /** For the seat of an agent in a channel, that agent, whose identity it acts under (ADR 0057). */
+  readonly place:
+    | { readonly kind: 'seat'; readonly agent: string }
+    | { readonly kind: 'channel' }
+    | null
 }
 
 /**
  * The principal of a conversation's agent: it acts on behalf of its person with their rights, and
  * only with the resources its person gave it. A conversation without agent acts the
- * same way, with every resource its person may use.
+ * same way, with every resource its person may use. A seat acts as its agent, in the seat.
  */
 export function asAgent(agent: AgentConversation): Principal & { readonly kind: 'agent' } {
+  const seat = agent.place?.kind === 'seat' ? agent.place : null
   return {
     kind: 'agent',
-    agentId: agent.id,
+    agentId: seat?.agent ?? agent.id,
     personId: agent.owner,
-    ...(agent.parentId === null ? {} : { parentAgentId: agent.parentId }),
+    ...(seat === null ? {} : { conversationId: agent.id }),
     rights: AGENT_ACTIONS,
     grants: agent.grants,
   }
 }
 
 /**
- * The grants of a sub-agent `parent` starts: what it asks within what `parent` has, since a
- * sub-agent never gets more than its parent.
+ * The grants of an agent another one makes: what it asks within what its maker has (ADR 0057).
  */
 export function delegate(parent: Pick<AgentConversation, 'grants'>, wanted: Grants): Grants {
   return narrower(parent.grants, wanted)

@@ -644,6 +644,21 @@
   color: var(--ink-muted);
 }
 /* What adds a room stays in sight under the list, however long the list is. */
+#root .wica-side-folder {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+#root .wica-side-folder .wica-side-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#root .wica-held {
+  flex-shrink: 0;
+  padding: var(--space-2) var(--space-4) 0;
+}
 #root .wica-side-end {
   flex-shrink: 0;
   padding: var(--space-2);
@@ -853,6 +868,219 @@
   }
   to {
     transform: translateX(2px);
+  }
+}
+
+/* A crab on a break does one silly thing (ADR 0057): the gum bubble swells, the yo-yo goes down
+   and up, the balls hop, the paper plane glides. */
+#root [data-state='gum'] .wica-crab-bubble {
+  transform-origin: 64px 80px;
+  animation: wica-swell 2.6s ease-in-out infinite;
+}
+#root [data-state='yoyo'] .wica-crab-toy {
+  animation: wica-yoyo 1.4s ease-in-out infinite alternate;
+}
+#root [data-state='juggle'] .wica-crab-ball {
+  animation: wica-hop 0.7s ease-in-out infinite alternate;
+}
+#root [data-state='juggle'] .wica-crab-ball:nth-of-type(2n) {
+  animation-delay: 0.35s;
+}
+#root [data-state='plane'] .wica-crab-plane {
+  animation: wica-glide 2.2s ease-in-out infinite alternate;
+}
+@keyframes wica-swell {
+  0%,
+  100% {
+    transform: scale(0.7);
+  }
+  60% {
+    transform: scale(1.05);
+  }
+}
+@keyframes wica-yoyo {
+  from {
+    transform: translateY(-34px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes wica-hop {
+  from {
+    transform: translateY(4px);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+@keyframes wica-glide {
+  from {
+    transform: translate(-3px, 2px);
+  }
+  to {
+    transform: translate(4px, -3px);
+  }
+}
+
+/* ---------- A Wicamarade asleep or on a break stands at the shore (ADR 0057), between the
+   conversation and the field: a sky of the page's paper, a low sun, the sea, then the sand where
+   it stands and where its words are, and a thought in a bubble above them. */
+#root .wica-shore {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: minmax(104px, auto) auto;
+  column-gap: var(--space-4);
+  margin: var(--space-3) var(--space-4) var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  background: var(--paper-raised);
+  clip-path: polygon(0 1%, 100% 0, 99.6% 99%, 0.4% 100%);
+}
+#root .wica-shore-scene {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto 0;
+  width: 100%;
+  height: 124px;
+}
+#root .wica-shore-crab {
+  grid-row: 1 / 3;
+  align-self: end;
+}
+#root .wica-shore-crab > svg {
+  display: block;
+  width: 128px;
+  height: auto;
+}
+#root .wica-shore-thought {
+  grid-column: 2;
+  grid-row: 1;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+}
+#root .wica-shore-dot {
+  width: 14px;
+  height: 14px;
+  margin-top: 18px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper-raised);
+}
+#root .wica-shore-dot-small {
+  width: 9px;
+  height: 9px;
+  margin-top: 34px;
+}
+#root .wica-shore-bubble {
+  max-width: 330px;
+  padding: 6px 14px 7px;
+  border: 2px solid var(--ink);
+  background: var(--paper-raised);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-size: 17px;
+  line-height: 24px;
+  transform: rotate(-1deg);
+}
+#root .wica-shore-words {
+  grid-column: 2;
+  grid-row: 2;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+}
+#root .wica-shore-title {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-shore-text {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 26px;
+  color: var(--ink);
+}
+#root .wica-shore-action {
+  flex-direction: row;
+  margin-top: var(--space-1);
+}
+@media (max-width: 767px) {
+  #root .wica-shore {
+    column-gap: var(--space-2);
+    margin-inline: var(--space-2);
+    padding-inline: var(--space-2);
+  }
+  #root .wica-shore-crab > svg {
+    width: 84px;
+  }
+  #root .wica-shore-bubble {
+    font-size: 15px;
+    line-height: 22px;
+  }
+}
+
+/* ---------- The thread of a place (ADR 0057): a large red line, cut by hand, gives the date and
+   time each conversation after the first began. */
+#root .wica-thread-day {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-5);
+}
+#root .wica-thread-day::before,
+#root .wica-thread-day::after {
+  content: '';
+  flex: 1;
+  height: 5px;
+  background: var(--red);
+  clip-path: polygon(0 30%, 100% 0, 100% 80%, 0 100%);
+}
+#root .wica-thread-day-words {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 28px;
+  color: var(--ink);
+  text-align: center;
+}
+#root .wica-thread-more {
+  flex-direction: row;
+  justify-content: center;
+  margin-bottom: var(--space-4);
+}
+
+/* ---------- The versions of a message (ADR 0061): under the message, shown when the person points
+   at it or reaches it; a touch screen, which has no pointing, keeps them in sight. */
+#root .wica-versions {
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-end;
+  gap: var(--space-1);
+}
+#root .wica-versions-count {
+  min-width: 3.5ch;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  text-align: center;
+}
+#root .wica-versions-before svg {
+  transform: scaleX(-1);
+}
+@media (hover: hover) {
+  #root [data-entry]:not(:hover):not(:focus-within) > .wica-versions {
+    opacity: 0;
+  }
+  #root .wica-versions {
+    transition: opacity var(--motion-paste) var(--ease-lift);
   }
 }
 
@@ -2561,6 +2789,7 @@
   z-index: 3;
   display: flex;
   flex-direction: row;
+  flex-wrap: wrap;
   margin-top: var(--space-4);
   padding: var(--space-1) var(--space-2);
   background: var(--paper);

@@ -12,7 +12,8 @@ import {
   type Principal,
 } from '../../src/authz/port.ts'
 import { callerOfProgram } from '../../src/services.ts'
-import { quotaPath } from '../../src/quotas/port.ts'
+import type { AgentStore } from '../../src/agents/port.ts'
+import { budgetPath } from '../../src/agents/runner.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 
 const ada = asPerson('ada')
@@ -36,6 +37,13 @@ const conversation = async (t: Whole, id: string) => {
   const found = await t.wica.agents.find(id)
   if (!found.ok || found.value === null) throw new Error(`no conversation ${id}`)
   return found.value
+}
+/** The node of the caps where what the conversation `id` spends counts. */
+const spendsAt = async (t: Whole, id: string) => {
+  const store = { conversation: (other: string) => t.wica.agents.find(other) }
+  const path = await budgetPath(store as unknown as AgentStore, await conversation(t, id))
+  if (!path.ok) throw new Error('no budget path')
+  return `/${path.value.join('/')}`
 }
 const FIELDS: Record<GrantedKind, string> = {
   connector: 'connectors',
@@ -121,9 +129,10 @@ const LIMITS: Readonly<
   give_to_agent: 'what it gives of each kind is held above',
   take_from_agent: 'what it takes of each kind is held above',
   change_agent: 'a stopped agent makes nothing',
+  put_away_agent: 'a paused agent makes nothing',
+  write_to_agent: 'a message gives no permission (ADR 0057)',
   set_agent_timer: 'wakes it and limits nothing',
   cancel_agent_timer: 'wakes it no more and limits nothing',
-  write_agent_memory: 'what it remembers limits nothing',
   renew_agent_webhook: 'an address to wake it limits nothing',
   ...Object.fromEntries(
     ['add_rule', 'set_rules', 'remove_rule'].map((name) => [
@@ -150,7 +159,8 @@ const LIMITS: Readonly<
         cap: { kind: 'amount', amount: 5 },
       }),
     async holds(t, id) {
-      const node = `/${quotaPath({ personId: 'ada', agentId: id }).join('/')}`
+      // What it spends counts where its maker's does, until the person gives it its own (ADR 0057).
+      const node = await spendsAt(t, id)
       expect(await t.ports.quotas.caps([node])).toEqual({
         ok: true,
         value: [{ kind: 'amount', amount: 5 }],
@@ -161,7 +171,7 @@ const LIMITS: Readonly<
     limit: (t) =>
       t.wica.services.byPerson(ada, 'set_agent_wake_limit', { agent: t.agent, daily: 3 }),
     async holds(t, id) {
-      const node = `/${quotaPath({ personId: 'ada', agentId: id }).join('/')}`
+      const node = await spendsAt(t, id)
       expect(await t.ports.quotas.wakeLimit(node)).toEqual({ ok: true, value: 3 })
     },
   },

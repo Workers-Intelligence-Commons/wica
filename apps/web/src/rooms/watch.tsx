@@ -169,7 +169,7 @@ export function RoomsProvider(props: {
   readonly currentRoom: string | null
   readonly children: ReactNode
 }) {
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const [states, setStates] = useState<ReadonlyMap<string, RoomState>>(new Map())
   // The rooms report together: with many Wicamarades, one drawing for each report that arrives at
   // the same time would make React give up after fifty.
@@ -200,7 +200,7 @@ export function RoomsProvider(props: {
   // The room the person is in follows first. A browser connects its streams to one server one after
   // the other, and the room shows nothing but a skeleton until its own stream answers, so with the
   // room last in the list, every other Wicamarade's stream would come before it.
-  const all = [...agents, ...[...children.values()].flat()].toSorted(
+  const all = [...agents].toSorted(
     (a, b) => Number(b.id === props.currentRoom) - Number(a.id === props.currentRoom),
   )
   const programs = useProgramsWaiting()

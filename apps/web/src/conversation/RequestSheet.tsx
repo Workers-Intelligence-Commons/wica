@@ -59,15 +59,10 @@ function ModelSignInWindow(props: { readonly wait: ModelSignIn; readonly onClose
  * call it keeps, and the person's Wicamarades, whom a tool of another kind may name too.
  */
 function useNames(kept: RequestView | undefined): Readonly<Record<string, string>> {
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   return useMemo(
-    () => ({
-      ...Object.fromEntries(
-        [...agents, ...[...children.values()].flat()].map((a) => [a.id, a.name]),
-      ),
-      ...kept?.names,
-    }),
-    [kept, agents, children],
+    () => ({ ...Object.fromEntries(agents.map((a) => [a.id, a.name])), ...kept?.names }),
+    [kept, agents],
   )
 }
 

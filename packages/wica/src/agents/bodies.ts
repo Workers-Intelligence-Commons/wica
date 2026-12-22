@@ -372,10 +372,6 @@ export function readNewConversation(
   return isName(body.title) ? { title: body.title.trim(), ...placed } : null
 }
 
-export function readMemory(body: unknown): string | null {
-  return isRecord(body) && isText(body.text) ? body.text : null
-}
-
 export function readConsent(body: unknown): { version: string } | null {
   return isRecord(body) && isName(body.version) ? { version: body.version } : null
 }

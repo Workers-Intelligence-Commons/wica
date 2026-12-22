@@ -38,6 +38,9 @@ import m0032 from '@workers-intelligence-commons/wica/migrations/sqlite/0032_per
 import m0033 from '@workers-intelligence-commons/wica/migrations/sqlite/0033_temporary_roles_that_overlap.sql'
 import m0034 from '@workers-intelligence-commons/wica/migrations/sqlite/0034_programs_keep_what_they_did.sql'
 import m0035 from '@workers-intelligence-commons/wica/migrations/sqlite/0035_stop_says_who.sql'
+import m0036 from '@workers-intelligence-commons/wica/migrations/sqlite/0036_threads_and_branches.sql'
+import m0037 from '@workers-intelligence-commons/wica/migrations/sqlite/0037_notes.sql'
+import m0038 from '@workers-intelligence-commons/wica/migrations/sqlite/0038_everyone_is_an_agent.sql'
 
 export const migrations = {
   journal,
@@ -78,5 +81,8 @@ export const migrations = {
     m0033,
     m0034,
     m0035,
+    m0036,
+    m0037,
+    m0038,
   },
 }

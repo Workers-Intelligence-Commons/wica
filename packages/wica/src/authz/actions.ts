@@ -12,8 +12,8 @@ import type { Result } from '../result.ts'
 export const ACTIONS = [
   // Conversations, with an agent or none (ADR 0023), and agents.
   /**
-   * See a conversation, its agent and its sub-agents; on a person, list their agents and
-   * conversations and search them.
+   * See a conversation and its agent; on a person, list their agents, channels and conversations
+   * and search them.
    */
   'conversation.see',
   /**
@@ -26,12 +26,16 @@ export const ACTIONS = [
   /** Rename, stop and contribute a conversation, and give it an agent. */
   'conversation.manage',
   /**
-   * Time and budget an agent, give it a webhook, write its pinned memory, choose what it uses and
+   * Time and budget an agent, give it a webhook, choose what it uses and
    * the rules of its tool calls.
    */
   'agent.manage',
-  /** Give an agent its own tools: its history, its memory, its notifications and its questions. */
+  /** Give an agent its own tools: its history, its notes, its notifications and its questions. */
   'agent.tools',
+  /** Read the notes kept for a person, an organization or the instance (ADR 0058). */
+  'note.read',
+  /** Write, edit and move those notes. */
+  'note.write',
   /** Create an agent: on a person, one of theirs; on an organization, one that spends for it. */
   'agent.create',
   // What agents use.

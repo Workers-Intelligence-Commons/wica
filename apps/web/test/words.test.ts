@@ -1,5 +1,5 @@
 // The words of the interface (the wica-interface skill, "Words"): outside Settings, the person
-// reads Wicamarade and Wichild, never the words of how Wica works, such as agent, token or MCP.
+// reads Wicamarade, never the words of how Wica works, such as agent, token or MCP.
 // The check reads every sentence the sources write: their texts between tags and their strings
 // that hold a space, which code names such as the page `agent` never do.
 

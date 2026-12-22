@@ -2,7 +2,7 @@
 // triangle pointing up while it waits for the person, a short bar once stopped, nothing when idle.
 // The dot's word is its accessible name and its tooltip.
 
-import { Crab, partsFor, PALETTES } from '@workers-intelligence-commons/wica-crab'
+import { Crab, partsFor, PALETTES, type Pause } from '@workers-intelligence-commons/wica-crab'
 import { type Presence, PRESENCE_WORDS } from './presence.ts'
 import { useRoomState } from './watch.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -31,8 +31,11 @@ export function LiveCrab(props: {
   readonly id: string
   readonly size: number
   readonly scrap?: boolean
+  /** What it does on a break the person gave it, in place of sleeping (ADR 0057). */
+  readonly pause?: Pause
 }) {
-  const state = useRoomState(props.id)?.crab ?? 'rest'
+  const seen = useRoomState(props.id)?.crab ?? 'rest'
+  const state = props.pause !== undefined && seen === 'asleep' ? props.pause : seen
   return <Crab seed={props.id} size={props.size} state={state} scrap={props.scrap ?? false} />
 }
 
@@ -43,11 +46,18 @@ export function Avatar(props: {
   readonly size?: number
   /** On its own scrap, for a ground cut from one of its inks, such as the current row. */
   readonly scrap?: boolean
+  /** What it does on a break the person gave it. */
+  readonly pause?: Pause
 }) {
   const seen = useRoomState(props.id)?.presence
   return (
     <WebView style={classes('wica-avatar')}>
-      <LiveCrab id={props.id} size={props.size ?? 28} scrap={props.scrap ?? false} />
+      <LiveCrab
+        id={props.id}
+        size={props.size ?? 28}
+        scrap={props.scrap ?? false}
+        {...(props.pause === undefined ? {} : { pause: props.pause })}
+      />
       <PresenceDot presence={props.presence ?? seen ?? 'idle'} />
     </WebView>
   )

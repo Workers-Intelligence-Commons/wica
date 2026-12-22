@@ -6,6 +6,16 @@ import type { Item, Part, ReasoningLevel, ToolMode } from '@workers-intelligence
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
 import type { Change, Entry } from '../sync/protocol.ts'
+export { asleepAt, SLEEP_AFTER_MS, sleepsAt, waitsForSomething } from './sleep.ts'
+import type { BranchRecord } from './branches.ts'
+export {
+  type BranchRecord,
+  lineOf,
+  rootOf,
+  sameConversation,
+  type Versions,
+  versionsOf,
+} from './branches.ts'
 
 export type { AskUserAnswer, Item, Part, PermissionRule, ReasoningLevel, ToolMode }
 
@@ -82,6 +92,10 @@ export type ApiErrorTag =
   | 'NotAnAgent'
   | 'HasAgent'
   | 'UnknownMessage'
+  | 'UnknownNote'
+  | 'NoteChanged'
+  | 'UnknownBranch'
+  | 'Working'
   | 'AgentStopped'
   | 'InvalidTimer'
   | 'InvalidLimit'
@@ -127,6 +141,8 @@ export type ApiErrorTag =
   | 'StorageUnavailable'
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
+  UnknownNote: 404,
+  NoteChanged: 409,
   InvalidRequest: 400,
   Unauthenticated: 401,
   Forbidden: 403,
@@ -134,6 +150,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotAnAgent: 409,
   HasAgent: 409,
   UnknownMessage: 404,
+  UnknownBranch: 404,
+  Working: 409,
   AgentStopped: 409,
   InvalidTimer: 422,
   InvalidLimit: 422,
@@ -201,11 +219,23 @@ export const AGENTS_RIGHT = 'agents'
 // ---------------------------------------------------------------------------------------------
 // Records
 
-/** An agent, as the API shows it. Its conversation has the same identifier. */
-export type AgentView = {
+/**
+ * How the person arranges their list (ADR 0057), which changes nothing but what they see: the
+ * folder a room is in, whether it is a favorite, kept at the top, and whether it is hidden, which
+ * sends no notification of it. Absent from the entries written before, as `null` and `false`.
+ */
+export type Arranged = {
+  readonly folder?: string | null
+  readonly favorite?: boolean
+  readonly hidden?: boolean
+}
+
+/** An agent, as the API shows it. Its direct conversation has the same identifier. */
+export type AgentView = Arranged & {
   readonly id: string
-  readonly kind: 'agent' | 'sub-agent'
-  readonly parentId: string | null
+  readonly kind: 'agent'
+  /** The agent that made it (ADR 0057), whose budget it spends from; `null` for the others. */
+  readonly madeBy: string | null
   readonly name: string
   /**
    * The instructions the person wrote for an agent made before ADR 0035, which it keeps; empty for
@@ -239,6 +269,10 @@ export type AgentView = {
   }[]
   /** The journal the interface shows and the agent continues, as `journalId` names it. */
   readonly journal: string
+  /** The journals of the earlier conversations of the thread, oldest first (ADR 0057). */
+  readonly earlier: readonly string[]
+  /** The branches a rewrite made in the thread (ADR 0061). */
+  readonly branches: readonly BranchRecord[]
   /** An ISO 8601 date. */
   readonly createdAt: string
   /** When the agent went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
@@ -249,19 +283,34 @@ export type AgentView = {
  * A conversation, with an agent or none (ADR 0023), as the API shows it. Every conversation
  * takes the same actions; those of an agent need `agent` to be set.
  */
-export type ConversationView = {
+export type ConversationView = Arranged & {
   readonly id: string
   readonly title: string
-  /** The kind of agent whose conversation this is; `null` for a conversation without agent. */
-  readonly agent: 'agent' | 'sub-agent' | null
+  /**
+   * What the conversation is (ADR 0057): an agent's direct conversation, a channel, or the journal
+   * an agent keeps of a channel; `null` for a conversation without agent.
+   */
+  readonly agent: 'agent' | 'channel' | 'seat' | null
   readonly organizationId: string | null
   readonly model: string | null
   readonly stopped: boolean
+  /** A channel's agents, by identifier, in the order they joined. */
+  readonly members?: readonly string[]
+  /** The agent of a channel that answers a message that names nobody. */
+  readonly host?: string | null
+  /** A channel of two agents, which the first of them began. */
+  readonly between?: boolean
+  /** The agents of a channel wait for the person to let them go on, past their limit. */
+  readonly held?: boolean
   /**
    * The journal the interface shows and the conversation continues, as `journalId` names it: a
    * rewrite by the person (ADR 0033) moves it to a new one.
    */
   readonly journal: string
+  /** The journals of the earlier conversations of the thread, oldest first (ADR 0057). */
+  readonly earlier: readonly string[]
+  /** The branches a rewrite made in the thread (ADR 0061). */
+  readonly branches: readonly BranchRecord[]
   /** An ISO 8601 date. */
   readonly createdAt: string
   /** When the conversation went in the trash, an ISO 8601 date; `null` outside it (ADR 0027). */
@@ -1094,6 +1143,29 @@ export type NewConversationBody = {
 /** What can change on a conversation. */
 export type ConversationPatchBody = { readonly title?: string; readonly stopped?: boolean }
 
+/** A new channel (ADR 0057): its name, its agents by id, and the one that hosts it. */
+export type NewChannelBody = {
+  readonly name: string
+  readonly agents: readonly string[]
+  readonly host?: string
+}
+
+/** What changes in a channel; what is left out stays. */
+export type ChannelPatchBody = {
+  readonly name?: string
+  readonly add?: readonly string[]
+  readonly remove?: readonly string[]
+  readonly host?: string
+}
+
+/** How the person arranges a conversation in their list (ADR 0057); left out stays. */
+export type ArrangementBody = {
+  /** The folder by its name; empty takes it out of its folder. */
+  readonly folder?: string
+  readonly favorite?: boolean
+  readonly hidden?: boolean
+}
+
 /**
  * An earlier message of the person, edited, or a reply made again: Wica rewrites the conversation
  * in place from that message (ADR 0033). `id` names the action, as in `SendBody`, so that the edit
@@ -1355,10 +1427,9 @@ export type StreamRead =
 export type ConversationEntry = { readonly seq: number; readonly item: Item }
 
 /** The value of an agent's entry, keyed `agent:<id>`, in its person's index stream. */
-export type IndexAgent = {
+export type IndexAgent = Arranged & {
   readonly id: string
-  readonly kind: 'agent' | 'sub-agent'
-  readonly parentId: string | null
+  readonly kind: 'agent'
   readonly name: string
   readonly model: string | null
   readonly organizationId: string | null
@@ -1366,6 +1437,13 @@ export type IndexAgent = {
   readonly hasWebhook: boolean
   /** The journal to show, as `journalId` names it; absent from entries written before rewrites. */
   readonly journal?: string
+  /**
+   * The journals of the earlier conversations of the thread, oldest first, as `journalId` names
+   * them (ADR 0057); absent from entries written before threads.
+   */
+  readonly earlier?: readonly string[]
+  /** The branches a rewrite made in the thread (ADR 0061); absent from entries written before. */
+  readonly branches?: readonly BranchRecord[]
   /** An ISO 8601 date. */
   readonly createdAt: string
   /**
@@ -1436,7 +1514,7 @@ export const REWRITE_META = 'rewrite'
 export const INDEX_AGENT_PREFIX = 'agent:'
 
 /** The value of a conversation without agent's entry, keyed `conversation:<id>`, in the index. */
-export type IndexConversation = {
+export type IndexConversation = Arranged & {
   readonly id: string
   readonly title: string
   readonly organizationId: string | null
@@ -1444,6 +1522,13 @@ export type IndexConversation = {
   readonly stopped: boolean
   /** The journal to show, as `journalId` names it; absent from entries written before rewrites. */
   readonly journal?: string
+  /**
+   * The journals of the earlier conversations of the thread, oldest first, as `journalId` names
+   * them (ADR 0057); absent from entries written before threads.
+   */
+  readonly earlier?: readonly string[]
+  /** The branches a rewrite made in the thread (ADR 0061); absent from entries written before. */
+  readonly branches?: readonly BranchRecord[]
   /** An ISO 8601 date. */
   readonly createdAt: string
   /**
@@ -1458,6 +1543,47 @@ export type IndexConversation = {
  * its entry with the agent's.
  */
 export const INDEX_CONVERSATION_PREFIX = 'conversation:'
+
+/**
+ * The value of a channel's entry, keyed `channel:<id>`, in its person's index stream (ADR 0057): a
+ * conversation of the person and several agents, or of two agents, `between`.
+ */
+export type IndexChannel = Arranged & {
+  readonly id: string
+  readonly title: string
+  /** Its agents, in the order they joined. */
+  readonly members: readonly string[]
+  /** The agent that answers a message that names nobody; `null` with no agent left. */
+  readonly host: string | null
+  /** A conversation between two agents, which the agent `host` began. */
+  readonly between: boolean
+  /**
+   * The agents replied to each other as many times as Wica lets them without the person: they wait
+   * until the person lets them go on, or writes there.
+   */
+  readonly held: boolean
+  readonly organizationId: string | null
+  readonly stopped: boolean
+  /** The journal to show, as `journalId` names it. */
+  readonly journal: string
+  /** The journals of the earlier conversations of the thread, oldest first (ADR 0057). */
+  readonly earlier?: readonly string[]
+  /** The branches a rewrite made in the thread (ADR 0061). */
+  readonly branches?: readonly BranchRecord[]
+  /** An ISO 8601 date. */
+  readonly createdAt: string
+  /** When the channel went in the trash, an ISO 8601 date; `null` outside it. */
+  readonly deletedAt: string | null
+}
+
+/** The key prefix of channels in an index stream. */
+export const INDEX_CHANNEL_PREFIX = 'channel:'
+
+/**
+ * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an
+ * agent's, as Wica wrote it there for everyone in the channel.
+ */
+export const SAID_IN_CHANNEL_META = 'channel'
 
 // ---------------------------------------------------------------------------------------------
 // Paths
@@ -1542,10 +1668,31 @@ export const fixedFirstSegments = [
   'c',
 ] as const
 
+/** A note as a list or a write gives it (ADR 0058): its path, its root first, and its version. */
+export type NoteHeadView = {
+  readonly path: string
+  readonly version: number
+  readonly updated: string
+  readonly links?: readonly string[]
+}
+
+/** A note with its text. */
+export type NoteView = NoteHeadView & { readonly text: string }
+
+/** A folder of notes: its notes, and the folders under it, each by its path. */
+export type NotesView = {
+  readonly notes?: readonly NoteHeadView[]
+  readonly folders: readonly (string | { readonly folder: string; readonly what: string })[]
+}
+
 export const apiPaths = {
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,
-  children: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/children`,
+  channels: () => `${API_PREFIX}/channels`,
+  channel: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}`,
+  goOn: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}/go-on`,
+  arrangement: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/arrangement`,
   /** The conversations without agent: start one, or search them by title. */
   conversations: () => `${API_PREFIX}/conversations`,
   conversation: (conversationId: string) =>
@@ -1555,6 +1702,9 @@ export const apiPaths = {
   /** Edits an earlier message, or makes a reply again: rewrites the conversation in place. */
   rewrite: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/rewrite`,
+  /** The branch of the conversation the person sees and its agent continues (ADR 0061). */
+  branch: (conversationId: string) =>
+    `${API_PREFIX}/conversations/${segment(conversationId)}/branch`,
   /** Gives a conversation without agent an agent. */
   conversationAgent: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/agent`,
@@ -1592,7 +1742,8 @@ export const apiPaths = {
   timers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/timers`,
   timer: (agentId: string, timerId: string) =>
     `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}`,
-  memory: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/memory`,
+  notes: () => `${API_PREFIX}/notes`,
+  note: () => `${API_PREFIX}/notes/note`,
   webhook: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/webhook`,
   budget: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/budget`,
   wakeLimit: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/wake-limit`,

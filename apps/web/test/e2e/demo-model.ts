@@ -3,8 +3,7 @@
 // approval when it says "tool", calls a tool whose server asks the person to fill a form (MCP
 // elicitation) when it says "form", a call that holds a secret and waits for the permission when it
 // says "vault", a reply in Markdown a few letters at a time when it says "markdown", a reply of
-// long words, links, code and formulas when it says "wide", and gives a task to another
-// Wicamarade, which asks the person a question, when it says "delegate".
+// long words, links, code and formulas when it says "wide".
 //
 // Four messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
 // "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
@@ -341,16 +340,6 @@ function respond(request: ModelRequest): AssistantPart[] {
     return [
       { type: 'text', text: 'I will do it.' },
       { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
-    ]
-  if (/\bdelegate\b/iu.test(words))
-    return [
-      { type: 'text', text: 'I will have someone look at it.' },
-      {
-        type: 'tool_call',
-        callId,
-        tool: 'create_child',
-        input: { name: 'Seeds', task: 'Please ask which day suits for sowing.' },
-      },
     ]
   if (/\bask\b/iu.test(words))
     return [

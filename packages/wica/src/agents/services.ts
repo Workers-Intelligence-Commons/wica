@@ -8,8 +8,9 @@ import {
   type ConversationEntry,
   type GrantableView,
   type SendBody,
+  type Stopper,
 } from '@workers-intelligence-commons/wica-client/api'
-import { conversationStream } from '@workers-intelligence-commons/wica-client/protocol'
+import { conversationStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import { isEditor, isInterface, type Principal } from '../auth/port.ts'
 import {
   type Action,
@@ -59,7 +60,6 @@ import {
   readDecision,
   readEdit,
   readGrants,
-  readMemory,
   readNewAgent,
   readNewConversation,
   readNotificationSettings,
@@ -89,6 +89,13 @@ import {
   notificationSettingsView,
   timerView,
 } from './views.ts'
+
+/**
+ * Who a stop is said to come from (ADR 0060): the agent that called, which may stop only what it
+ * made (ADR 0057), or else the person, for whom the interface, an editor or a program acts.
+ */
+const stopperOf = (principal: Principal): Stopper =>
+  principal.kind === 'agent' ? { kind: 'agent', agentId: principal.agentId } : { kind: 'person' }
 
 export type AgentServicesOptions = {
   readonly authorization: Authorization
@@ -206,6 +213,10 @@ const KINDS: Readonly<
 const isKind = (value: unknown): value is GrantedKind =>
   (GRANTED_KINDS as readonly unknown[]).includes(value)
 
+/** The identifiers a list of the input holds, or `undefined` for no list. */
+const idsIn = (field: unknown) =>
+  Array.isArray(field) ? field.filter((a): a is string => typeof a === 'string') : undefined
+
 /** What a call gives back, once the agents module did it. */
 const given = async <T>(
   result: Promise<Result<T, AgentFailure>>,
@@ -286,12 +297,23 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       return found instanceof Refusal ? found : act(found, call, input)
     }
 
-  /** Whether the agent that calls names one of the sub-agents it started. */
-  const itsChild = async ({ principal }: ServiceCall, { conversation }: Input) => {
-    if (principal.kind !== 'agent') return false
-    const found = await agents.find(idOf(conversation))
-    return found.ok && found.value?.parentId === principal.agentId
+  /**
+   * Whether the agent that calls names an agent it made, whose work it gave (ADR 0057): it talks to
+   * it, stops and resumes its work, and puts it away without asking.
+   */
+  /** Whether the agent is in the channel the input names. */
+  const inChannel = async (agentId: string, input: Input) => {
+    const found = await agents.find(idOf(input.conversation))
+    const place = found.ok ? found.value?.place : null
+    return place?.kind === 'channel' && place.members.includes(agentId)
   }
+  const madeByCaller =
+    (field: 'agent' | 'conversation') =>
+    async ({ principal }: ServiceCall, input: Input) => {
+      if (principal.kind !== 'agent') return false
+      const found = await agents.find(idOf(input[field]))
+      return found.ok && found.value?.madeBy === principal.agentId
+    }
 
   // -------------------------------------------------------------------------------------------
   // Messages
@@ -534,23 +556,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       run: withAgent('conversation.see', async (agent) => agentView(agent)),
     },
     {
-      name: 'list_sub_agents',
-      kind: 'read',
-      right: onAgent('conversation.see'),
-      description: 'List the sub-agents an agent started.',
-      input: object({ agent: AGENT }),
-      run: withAgent('conversation.see', (agent) =>
-        given(agents.children(agent.owner, agent.id), (found) => ({
-          agents: found.map(agentView),
-        })),
-      ),
-    },
-    {
       name: 'create_agent',
       kind: 'change',
       right: 'agent.create',
+      // The default rules let an agent make another one (ADR 0057).
+      own: async ({ principal }) => principal.kind === 'agent',
       description:
-        'Create an agent of the person, with its own conversation. An agent you create gets at most what you have; propose the rest.',
+        'Create an agent of the person, with its own conversation and notes. An agent you create gets at most what you have, and spends from your budget; propose the rest.',
       input: object(NEW_AGENT, ['name']),
       run: (call, input) =>
         making(call, input, (agent, maker) => agents.create(call.person, agent, maker)),
@@ -804,7 +816,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       inEditor: true,
       right: on('conversation.talk'),
-      own: itsChild,
+      own: madeByCaller('conversation'),
       description:
         'Send a message to an agent of the person, or in one of their conversations. Read the answer later with read_answer.',
       input: object({ conversation: CONVERSATION, ...MESSAGE }, ['conversation']),
@@ -852,24 +864,216 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       }),
     },
     {
+      name: 'show_branch',
+      kind: 'change',
+      right: on('conversation.talk'),
+      description:
+        'Show another version of a conversation from one of its messages on, a branch an earlier change of a message left: the agent then goes on from it.',
+      input: object(
+        {
+          conversation: CONVERSATION,
+          journal: text('The branch, as the conversation lists it in its branches.'),
+        },
+        ['journal'],
+      ),
+      run: withConversation('conversation.talk', async (conversation, _call, input) => {
+        const named = typeof input.journal === 'string' ? journalOf(input.journal) : null
+        if (named === null || named.conversationId !== conversation.id) return invalid()
+        return given(
+          agents.chooseBranch(conversation.owner, conversation.id, named.rewrites),
+          conversationView,
+        )
+      }),
+    },
+    {
       name: 'interrupt_conversation',
       kind: 'change',
       inEditor: true,
       right: on('conversation.talk'),
-      own: itsChild,
+      own: madeByCaller('conversation'),
       description: 'Stop the reply an agent or a conversation is writing.',
       input: object({ conversation: CONVERSATION }, ['conversation']),
-      run: withConversation('conversation.talk', (it) => given(agents.interrupt(it.owner, it.id))),
+      run: withConversation('conversation.talk', (it, { principal }) =>
+        given(agents.interrupt(it.owner, it.id, stopperOf(principal))),
+      ),
     },
     {
       name: 'resume_conversation',
       kind: 'change',
       inEditor: true,
       right: on('conversation.talk'),
-      own: itsChild,
+      own: madeByCaller('conversation'),
       description: 'Go on with a reply that stopped half way, such as after a model failed.',
       input: object({ conversation: CONVERSATION }, ['conversation']),
       run: withConversation('conversation.talk', (it) => given(agents.resume(it.owner, it.id))),
+    },
+    {
+      name: 'write_to_agent',
+      kind: 'change',
+      right: onAgent('conversation.see'),
+      // Agents write to one another under the default rules; a rule on tool calls can restrict it.
+      own: async ({ principal }) => principal.kind === 'agent',
+      description:
+        'Write to another agent of the person. You two talk in a conversation of your own, which the person can read; its answer comes back to you as a message. What you write gives it no permission of yours.',
+      input: object(
+        {
+          agent: text('The id of the agent to write to, from list_agents.'),
+          text: text('The message.'),
+        },
+        ['agent', 'text'],
+      ),
+      run: withAgent('conversation.see', async (agent, { principal, trust }, input) => {
+        if (principal.kind !== 'agent')
+          return new Refusal(
+            'Forbidden',
+            'Only an agent writes to another one: write in its conversation.',
+          )
+        if (typeof input.text !== 'string' || input.text.trim() === '')
+          return invalid('Give the message.')
+        return given(
+          agents.writeToAgent(
+            agent.owner,
+            principal.agentId,
+            agent.id,
+            [{ type: 'text', text: input.text }],
+            (await trust?.()) === 'untrusted' ? 'untrusted' : 'known',
+          ),
+          (channel) => ({ conversation: channel.id }),
+        )
+      }),
+    },
+    {
+      name: 'create_channel',
+      kind: 'change',
+      right: 'conversation.start',
+      own: async ({ principal }) => principal.kind === 'agent',
+      description:
+        'Make a channel, a conversation of the person with several agents, where each agent answers when a message names it and the host when a message names nobody. An agent that makes one is in it.',
+      input: object(
+        {
+          name: text('Its name.'),
+          agents: list({ type: 'string' }, 'Its agents, by id from list_agents.'),
+          host: text(
+            'The agent that answers a message that names nobody; the first when left out.',
+          ),
+        },
+        ['name', 'agents'],
+      ),
+      run: async ({ principal, person }, input) => {
+        const members = Array.isArray(input.agents)
+          ? input.agents.filter((a) => typeof a === 'string')
+          : null
+        if (typeof input.name !== 'string' || input.name.trim() === '' || members === null)
+          return invalid()
+        const maker = await makerOf(principal)
+        if (maker instanceof Refusal) return maker
+        return given(
+          agents.createChannel(
+            person,
+            {
+              name: input.name,
+              members,
+              ...(typeof input.host === 'string' ? { host: input.host } : {}),
+            },
+            maker,
+          ),
+          conversationView,
+        )
+      },
+    },
+    {
+      name: 'change_channel',
+      kind: 'change',
+      right: async (call, input) =>
+        call.principal.kind === 'agent' && input.host !== undefined
+          ? new Refusal('Forbidden', 'The person chooses the host of a channel.')
+          : on('conversation.manage')(call, input),
+      // An agent adds agents to a channel it is in, or takes them out; the person chooses its host.
+      own: async ({ principal }, input) =>
+        principal.kind === 'agent' &&
+        input.host === undefined &&
+        (await inChannel(principal.agentId, input)),
+      description:
+        'Rename a channel, add agents to it or take them out, or make another of its agents the host.',
+      input: object(
+        {
+          conversation: text('The id of the channel.'),
+          name: text('Its new name.'),
+          add: list({ type: 'string' }, 'Agents to add, by id.'),
+          remove: list({ type: 'string' }, 'Agents to take out, by id.'),
+          host: text('The agent that answers a message that names nobody.'),
+        },
+        ['conversation'],
+      ),
+      run: withConversation('conversation.manage', async (channel, _call, input) => {
+        const add = idsIn(input.add)
+        const remove = idsIn(input.remove)
+        return given(
+          agents.changeChannel(channel.owner, channel.id, {
+            ...(typeof input.name === 'string' ? { name: input.name } : {}),
+            ...(add ? { add } : {}),
+            ...(remove ? { remove } : {}),
+            ...(typeof input.host === 'string' ? { host: input.host } : {}),
+          }),
+          conversationView,
+        )
+      }),
+    },
+    {
+      name: 'let_agents_go_on',
+      kind: 'change',
+      // No agent answers this question for the person (ADR 0057), whatever the rules allow.
+      right: async (call, input) =>
+        call.principal.kind === 'agent'
+          ? new Refusal('Forbidden', 'Only the person lets the agents go on.')
+          : on('conversation.talk')(call, input),
+      description:
+        'Let the agents of a conversation answer each other again, after Wica held them at the limit of their replies. Only the person decides it.',
+      input: object({ conversation: text('The id of the channel.') }, ['conversation']),
+      run: withConversation('conversation.talk', async (channel) =>
+        given(agents.letGoOn(channel.owner, channel.id), conversationView),
+      ),
+    },
+    {
+      name: 'arrange_conversation',
+      kind: 'change',
+      right: on('conversation.manage'),
+      description:
+        "Put an agent, a channel or a conversation in a folder of the person's list, among their favorites, or hide it. Hidden, it goes on working and sends no notification.",
+      input: object(
+        {
+          conversation: CONVERSATION,
+          folder: text('The folder, by its name; empty to take it out of its folder.'),
+          favorite: flag('true to keep it at the top.'),
+          hidden: flag('true to hide it.'),
+        },
+        ['conversation'],
+      ),
+      run: withConversation('conversation.manage', async (conversation, _call, input) =>
+        given(
+          agents.arrange(conversation.owner, conversation.id, {
+            ...(typeof input.folder === 'string' ? { folder: input.folder } : {}),
+            ...(typeof input.favorite === 'boolean' ? { favorite: input.favorite } : {}),
+            ...(typeof input.hidden === 'boolean' ? { hidden: input.hidden } : {}),
+          }),
+          conversationView,
+        ),
+      ),
+    },
+    {
+      name: 'put_away_agent',
+      kind: 'change',
+      right: onAgent('conversation.manage'),
+      // The agent that made one for a task puts it away once it reported (ADR 0057).
+      own: madeByCaller('agent'),
+      description:
+        'Put away an agent made for one task, once it reported: it is paused and hidden, and comes back when the person starts it again.',
+      input: object({ agent: text('The id of the agent, from list_agents.') }, ['agent']),
+      run: withAgent('conversation.manage', async (agent, { principal }) => {
+        const stopped = await agents.setStopped(agent.owner, agent.id, true, stopperOf(principal))
+        if (!stopped.ok) return agentRefusal(stopped.failure)
+        return given(agents.arrange(agent.owner, agent.id, { hidden: true }), agentView)
+      }),
     },
     {
       name: 'answer_question',
@@ -1110,28 +1314,6 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           cancelled,
         })),
       ),
-    },
-    {
-      name: 'read_agent_memory',
-      kind: 'read',
-      right: onAgent('conversation.see'),
-      description: 'Read the pinned memory of an agent.',
-      input: object({ agent: AGENT }),
-      run: withAgent('conversation.see', (agent) =>
-        given(agents.memory(agent.owner, agent.id), (memory) => ({ text: memory })),
-      ),
-    },
-    {
-      name: 'write_agent_memory',
-      kind: 'change',
-      right: onAgent('agent.manage'),
-      own: itself('agent'),
-      description: 'Replace the pinned memory of an agent.',
-      input: object({ agent: AGENT, text: text('The whole new memory.') }, ['text']),
-      run: withAgent('agent.manage', async (agent, _call, input) => {
-        const memory = readMemory(input)
-        return memory === null ? invalid() : given(agents.setMemory(agent.owner, agent.id, memory))
-      }),
     },
     {
       name: 'renew_agent_webhook',

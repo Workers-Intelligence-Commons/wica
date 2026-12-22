@@ -22,9 +22,10 @@ import {
   type Resource,
 } from '../../port.ts'
 
-const VIEWER: readonly Action[] = ['conversation.see', 'organization.see']
+const VIEWER: readonly Action[] = ['conversation.see', 'organization.see', 'note.read']
 const MEMBER: readonly Action[] = [
   ...VIEWER,
+  'note.write',
   'conversation.talk',
   'conversation.start',
   'agent.tools',

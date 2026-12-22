@@ -8,15 +8,20 @@ export { type ActionState, useAction } from './action.ts'
 export { WicaProvider, useWicaClient } from './context.ts'
 export {
   type AgentsState,
+  type ChannelsState,
   type ConversationState,
   type ConversationsState,
+  type ThreadState,
   useAgents,
+  useChannels,
   useConversation,
   useConversations,
   useEdit,
   useRegenerate,
   useGiveAgent,
+  useJournalItems,
   useSend,
+  useThread,
 } from './hooks.ts'
 export { useConnection } from './connection.ts'
 export { type SessionState, useSession } from './session.ts'

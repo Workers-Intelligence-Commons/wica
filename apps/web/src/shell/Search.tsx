@@ -1,4 +1,4 @@
-// The search across every room, from the rail: the Wicamarades and Wichilds by their names, and
+// The search across every room, from the rail: the Wicamarades by their names, and
 // the quick questions by the words of their titles (ADR 0023), whatever organization they are in;
 // then the rooms where the words were said, with the newest message that holds them.
 
@@ -90,7 +90,7 @@ function SaidRow(props: {
 }
 
 export function SearchDialog(props: { readonly open: boolean; readonly onClose: () => void }) {
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const { conversations } = useConversations()
   const [search, setSearch] = useState('')
   const route = useRoute()
@@ -104,7 +104,7 @@ export function SearchDialog(props: { readonly open: boolean; readonly onClose: 
     opened.current = at
   }, [at])
   const field = useFocusWhenOpen(props.open)
-  const all = [...agents, ...[...children.values()].flat()]
+  const all = agents
   const wicamarades = all.filter((a) => matchesTitle(a.name, search))
   const questions = conversations.filter((c) => matchesTitle(c.title, search))
   const named = wicamarades.length + questions.length

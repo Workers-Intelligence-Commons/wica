@@ -291,8 +291,14 @@ test('the cost of a response follows the reasoning level it was asked at', () =>
   expect(cost(usage, { ...base, reasoning: 'low' })).toBe(1)
 })
 
-test('a sub-agent whose parent cannot be read has no budget path, rather than its own', async () => {
-  const sub = { id: 's1', owner: 'ada', parentId: 'a1', organizationId: null } as Conversation
+test('an agent whose maker cannot be read has no budget path, rather than its own', async () => {
+  const sub = {
+    id: 's1',
+    owner: 'ada',
+    madeBy: 'a1',
+    place: null,
+    organizationId: null,
+  } as unknown as Conversation
   const flaky = {
     conversation: async () => fail({ _tag: 'StorageUnavailable', cause: 'down' }),
   } as unknown as AgentStore

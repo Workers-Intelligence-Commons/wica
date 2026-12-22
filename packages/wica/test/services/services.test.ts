@@ -46,7 +46,7 @@ const acting = (name: string, kind: ServiceKind, extra: Partial<Service> = {}): 
 const caller = (callId = 'c1', asked: Partial<Caller['asked']> = {}): Caller => ({
   caller: 'agent:a1',
   callId,
-  principal: asAgent({ id: 'a1', owner: 'ada', parentId: null, grants: EVERY_GRANT }),
+  principal: asAgent({ id: 'a1', owner: 'ada', place: null, grants: EVERY_GRANT }),
   asked: {
     conversationId: 'a1',
     organizationId: null,

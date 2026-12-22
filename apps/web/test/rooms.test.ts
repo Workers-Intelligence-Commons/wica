@@ -56,7 +56,7 @@ describe('the live line', () => {
     expect(toolLabel('notion_work__searchPages')).toBe('Notion work › search pages')
     expect(toolAsk('write_note')).toBe('May it use the tool “Write note”?')
     expect(toolAsk('notion_work__create_page')).toBe('May it use Notion work to create page?')
-    expect(toolAsk('read_memory')).toBe('Reading its memory: allow it?')
+    expect(toolAsk('read_note')).toBe('Reading a note: allow it?')
   })
 
   test('shows what a call would send as named lines, never as JSON', () => {
