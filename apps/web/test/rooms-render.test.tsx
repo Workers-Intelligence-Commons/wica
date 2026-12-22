@@ -407,7 +407,7 @@ describe('the hall', () => {
 })
 
 describe('the New Wicamarade dialog', () => {
-  test('asks for a name and no instructions, because Wica writes them (ADR 0035)', () => {
+  test('asks for a name and, if the person likes, what it should know, but no instructions, because Wica writes them (ADR 0035)', () => {
     // Nothing reads the client while the page is drawn on the server, so an empty one does.
     const out = html(
       <WicaProvider client={{} as WicaClient}>
@@ -418,7 +418,9 @@ describe('the New Wicamarade dialog', () => {
     expect(out).toContain('>Name<')
     expect(out).toContain('You shape it by talking to it.')
     expect(out).not.toMatch(/instructions/iu)
-    expect(out).not.toContain('<textarea')
+    // One text, which it reads once as it is born, and nothing else to write.
+    expect(out.match(/<textarea/gu)).toHaveLength(1)
+    expect(out).toContain('What it should know (optional)')
   })
 })
 
