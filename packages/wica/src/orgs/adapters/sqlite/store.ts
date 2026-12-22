@@ -52,6 +52,8 @@ const temporaryRows = (db: SqliteDatabase): TemporaryRows => ({
   },
 })
 
+const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
+
 function lastingRoles(db: SqliteDatabase): LastingRoles {
   /** The groups of `ids` with their members, ordered by id. */
   const withMembers = async (
@@ -67,7 +69,7 @@ function lastingRoles(db: SqliteDatabase): LastingRoles {
           .where(inArray(directoryGroupMembers.groupId, run))
           .orderBy(asc(directoryGroupMembers.personId))),
       )
-    members.sort((a, b) => (a.personId < b.personId ? -1 : a.personId > b.personId ? 1 : 0))
+    members.sort((a, b) => byText(a.personId, b.personId))
     return rows
       .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map((r) => ({
@@ -310,12 +312,23 @@ function lastingRoles(db: SqliteDatabase): LastingRoles {
           .values({ id: group.id, name: group.name })
           .onConflictDoUpdate({ target: directoryGroups.id, set: { name: group.name } })
         const kept = [...new Set(group.members)]
-        const current = await groupOf(group.id)
-        const gone = (current?.members ?? []).filter((m) => !kept.includes(m))
-        await removeMembers(group.id, gone)
-        await addMembers(group.id, kept)
-        const stored = await groupOf(group.id)
-        return stored ? ok(stored) : unavailable(new Error('the group vanished'))
+        const had = (
+          await db
+            .select({ personId: directoryGroupMembers.personId })
+            .from(directoryGroupMembers)
+            .where(eq(directoryGroupMembers.groupId, group.id))
+        ).map((row) => row.personId)
+        await removeMembers(
+          group.id,
+          had.filter((m) => !kept.includes(m)),
+        )
+        await addMembers(
+          group.id,
+          kept.filter((m) => !had.includes(m)),
+        )
+        // The group as `group` reads it back, without one more trip to the database, which costs
+        // a round trip each on D1.
+        return ok({ id: group.id, name: group.name, members: kept.toSorted(byText) })
       } catch (cause) {
         return unavailable(cause)
       }
