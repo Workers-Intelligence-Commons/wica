@@ -28,7 +28,7 @@ A new third-party package, or a package swapped for another, is a choice the own
 
 ## Development calls only one model
 
-While Wica is in development, the only model it may call is Qwen4 35B, which OpenRouter names `qwen/qwen4-35b-a3b`. This holds for every call made to try, test or demonstrate Wica. The demonstration model calls no provider, so it stays allowed. Only the owner of the repository allows another model, so when a task seems to need one, ask whoever gave you the task and make no call meanwhile.
+While Wica is in development, the only model it may call is Mistral 5 Nano, which OpenRouter names `mistralai/mistral-5-nano`. This holds for every call made to try, test or demonstrate Wica. The demonstration model calls no provider, so it stays allowed. Only the owner of the repository allows another model, so when a task seems to need one, ask whoever gave you the task and make no call meanwhile.
 
 ## Rules are enforced by checks
 
