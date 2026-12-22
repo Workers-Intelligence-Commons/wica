@@ -98,4 +98,32 @@ describe.each([360, 1440])('at %ipx', (width) => {
     // Setup stayed where it was.
     await step(2).waitFor()
   })
+
+  test('keeps its bottom bar at the bottom of the screen, and clear of the last paper, as the person scrolls', async () => {
+    const fresh = await context.newPage()
+    await fresh.goto(wica.interface)
+    await fresh.locator('.wica-setup-tape').waitFor()
+    const height = await fresh.evaluate(() => innerHeight)
+    const foot = fresh.locator('.wica-setup-foot')
+    const bottom = async () => {
+      const box = await foot.boundingBox()
+      return (box?.y ?? 0) + (box?.height ?? 0)
+    }
+    expect(await bottom()).toBeCloseTo(height, 0)
+    // The papers are more than the screen shows, so that scrolling means something.
+    await fresh.mouse.move(width / 2, height / 3)
+    for (const wheel of [150, 250, 5000]) {
+      await fresh.mouse.wheel(0, wheel)
+      await fresh.waitForTimeout(150)
+      expect(await bottom()).toBeCloseTo(height, 0)
+    }
+    // At the end of the page, the last paper ends above the bar, not under it.
+    const last = fresh.locator('.wica-setup-choices > *').last()
+    const [end, top] = [(await last.boundingBox())!, (await foot.boundingBox())!]
+    expect(end.y + end.height).toBeLessThanOrEqual(top.y)
+    expect(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    )
+    await fresh.close()
+  })
 })
