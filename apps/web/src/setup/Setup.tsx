@@ -87,7 +87,12 @@ export function Setup(props: {
     <WebView role="main" style={classes('wica-setup')}>
       <ConnectionLine />
       <WebView style={classes('wica-setup-head')}>
-        <WicaMark height={36} />
+        <WebView style={classes('wica-setup-mark')}>
+          <WicaMark height={36} />
+          <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
+            Setting up Wica
+          </WebText>
+        </WebView>
         <WebView style={classes('wica-setup-end')}>
           <Button
             variant="quiet"

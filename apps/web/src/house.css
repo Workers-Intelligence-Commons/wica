@@ -37,6 +37,21 @@
   gap: var(--space-4);
   padding: var(--space-4) var(--space-8) 0;
 }
+/* The logo, and where the person is, in words. */
+#root .wica-setup-mark {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+#root .wica-setup-title {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 24px;
+  color: var(--ink);
+}
 #root .wica-setup-end {
   display: flex;
 }
