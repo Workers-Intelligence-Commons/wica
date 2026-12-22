@@ -14,6 +14,7 @@ import {
   WicaProvider,
   useAccount,
   useAgents,
+  useChannels,
   useConversations,
   useModels,
   useSignInMethods,
@@ -390,11 +391,12 @@ function SignedIn(props: {
  * address of a new quick question that names another owner.
  */
 function useFollowRoom(route: Route, personId: string) {
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
+  const { channels } = useChannels()
   const { conversations } = useConversations()
   const place = useOrganizationPlace()
   const id = roomOf(route)
-  const rows = [...agents, ...[...children.values()].flat(), ...conversations]
+  const rows = [...agents, ...channels, ...conversations]
   const named =
     route.page === 'conversation' && route.conversationId === null && route.ownerId !== undefined
       ? route.ownerId === personId

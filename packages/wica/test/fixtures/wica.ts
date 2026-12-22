@@ -135,7 +135,6 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     quotas: {
       takeWake: async () => ok(0),
       setCap: async () => ok(undefined),
-      ownLimits: async () => ok({ cap: null, dailyWakes: null }),
       setWakeLimit: async () => ok(undefined),
     },
     now,

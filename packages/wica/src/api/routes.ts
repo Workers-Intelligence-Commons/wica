@@ -27,6 +27,17 @@ const pageOf = ({ after, limit, ...rest }: Input): Input => ({
   ...(after === undefined ? {} : { after: Number(after) }),
   ...(limit === undefined ? {} : { limit: Number(limit) }),
 })
+/** The lines a reader of a note asks for, which an address gives as text. */
+const lines = ({ from, to, ...rest }: Input): Input => ({
+  ...rest,
+  ...(from === undefined ? {} : { from: Number(from) }),
+  ...(to === undefined ? {} : { to: Number(to) }),
+})
+/** A search of the notes, whose case an address gives as text. */
+const noteSearch = ({ ignore_case, ...rest }: Input): Input => ({
+  ...rest,
+  ...(ignore_case === undefined ? {} : { ignore_case: ignore_case === 'true' }),
+})
 /** The rules of one level, whatever the body says of it. */
 const personRules = (input: Input): Input => ({ ...input, level: 'person' })
 const agentRules = ({ agent, ...input }: Input): Input => ({ ...input, level: 'agent', id: agent })
@@ -48,15 +59,13 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.get('/agents/:agent/resources', serve('list_what_to_give'))
   app.get('/agents/:agent/permissions', serve('read_rules', 200, agentRules))
   app.put('/agents/:agent/permissions', serve('set_rules', 200, agentRules))
-  app.get('/agents/:agent/children', serve('list_sub_agents'))
   app.get('/agents/:agent/timers', serve('list_agent_timers'))
   app.post('/agents/:agent/timers', serve('set_agent_timer', 201))
   app.delete('/agents/:agent/timers/:timer', serve('cancel_agent_timer'))
-  app.get('/agents/:agent/memory', serve('read_agent_memory'))
-  app.put('/agents/:agent/memory', serve('write_agent_memory'))
   app.post('/agents/:agent/webhook', serve('renew_agent_webhook', 201))
   app.put('/agents/:agent/budget', serve('set_agent_budget'))
   app.put('/agents/:agent/wake-limit', serve('set_agent_wake_limit'))
+  app.post('/agents/:agent/put-away', serve('put_away_agent'))
 
   app.post('/conversations', serve('start_conversation', 201))
   app.get(
@@ -68,6 +77,18 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.delete('/conversations/:conversation', serve('trash_conversation'))
   app.put('/conversations/:conversation/agent', serve('give_conversation_agent'))
   app.post('/conversations/:conversation/rewrite', serve('rewrite_conversation'))
+  app.put('/conversations/:conversation/branch', serve('show_branch'))
+  app.put('/conversations/:conversation/arrangement', serve('arrange_conversation'))
+  app.post('/channels', serve('create_channel', 201))
+  app.patch('/channels/:conversation', serve('change_channel'))
+  app.post('/channels/:conversation/go-on', serve('let_agents_go_on'))
+  // The notes (ADR 0058), each named by its path, its root first.
+  app.get('/notes', serve('list_notes'))
+  app.get('/notes/search', serve('search_notes', 200, noteSearch))
+  app.get('/notes/note', serve('read_note', 200, lines))
+  app.put('/notes/note', serve('save_note'))
+  app.patch('/notes/note', serve('edit_note'))
+  app.post('/notes/move', serve('move_note'))
   app.get('/conversations/:conversation/messages', serve('read_messages', 200, pageOf))
   app.get('/conversations/:conversation/answer', serve('read_answer', 200, pageOf))
   app.post('/conversations/:conversation/messages', serve('send_to_conversation'))

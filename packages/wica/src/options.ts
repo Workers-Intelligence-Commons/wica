@@ -1,5 +1,6 @@
 // What a composition root gives Wica: the adapters it chose and the options of its platform.
 
+import type { NoteStore } from './notes/port.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
 import type { Agents } from './agents/port.ts'
 import type { StreamServer } from './api/port.ts'
@@ -42,6 +43,8 @@ export type WicaPorts = {
   /** The sign-ins to providers of models in progress, and the warnings given (ADR 0022). */
   readonly models: ModelAccessStore
   readonly skills: SkillStore
+  /** The notes of agents, people, organizations and the instance (ADR 0058). */
+  readonly notes: NoteStore
 }
 
 /** How Wica reaches the Connectors people add (ADR 0017). */

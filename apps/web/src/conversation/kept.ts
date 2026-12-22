@@ -1,6 +1,7 @@
 // What this browser keeps of a conversation because Wica's journal does not hold it: the message
 // the person began and did not send, the messages they sent that the Wicamarade has not read yet,
-// and the text of the replies they stopped, which only ever streamed. Signing out forgets it all.
+// the text of the replies they stopped, which only ever streamed, and what the crab of a paused
+// Wicamarade does during its break. Signing out forgets it all.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
 
@@ -8,6 +9,7 @@ const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
 const stoppedKey = (conversationId: string) => `${PREFIX}stopped:${conversationId}`
+const pauseKey = (conversationId: string) => `${PREFIX}pause:${conversationId}`
 
 /** How many stopped replies of a conversation are kept, the oldest leaving first. */
 const STOPPED_KEPT = 20
@@ -91,6 +93,13 @@ export const stoppedOf = (conversationId: string): ReadonlyMap<string, string> =
 
 export const keepStopped = (conversationId: string, stopped: ReadonlyMap<string, string>) =>
   write(stoppedKey(conversationId), JSON.stringify([...stopped].slice(-STOPPED_KEPT)))
+
+/** What the crab of a paused conversation does during this break, drawn when it began. */
+export const pauseOf = (conversationId: string): string | null => read(pauseKey(conversationId))
+
+/** Keeps what the crab does during this break, or forgets it with `null` once the break ends. */
+export const keepPause = (conversationId: string, activity: string | null) =>
+  write(pauseKey(conversationId), activity)
 
 /** Forgets everything kept here, for a browser the person signs out of. */
 export function forgetKept() {

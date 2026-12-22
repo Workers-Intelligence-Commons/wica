@@ -4,6 +4,7 @@ import type {
   ConversationView,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
+import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import {
   type Conversation,
   currentJournal,
@@ -17,8 +18,8 @@ import {
  */
 export const agentView = (agent: Conversation): AgentView => ({
   id: agent.id,
-  kind: agent.agent ?? 'agent',
-  parentId: agent.parentId,
+  kind: 'agent',
+  madeBy: agent.madeBy,
   name: agent.title,
   instructions: agent.instructions,
   model: agent.model,
@@ -31,9 +32,24 @@ export const agentView = (agent: Conversation): AgentView => ({
   skills: agent.grants.skill,
   models: agent.grants.model,
   temporary: agent.grants.temporary ?? [],
+  ...arrangedOf(agent),
   journal: currentJournal(agent),
+  ...threadOf(agent),
   createdAt: agent.createdAt.toISOString(),
   deletedAt: agent.deletedAt?.toISOString() ?? null,
+})
+
+/** How the person arranged it in their list (ADR 0057). */
+export const arrangedOf = ({ folder, favorite, hidden }: Conversation) => ({
+  folder,
+  favorite,
+  hidden,
+})
+
+/** The earlier conversations and the branches of a conversation's thread (ADR 0057, 0061). */
+export const threadOf = (conversation: Conversation) => ({
+  earlier: conversation.earlier.map((n) => journalId(conversation.id, n)),
+  branches: conversation.branches,
 })
 
 /** A conversation, with an agent or none, as the API shows it. */
@@ -44,7 +60,17 @@ export const conversationView = (conversation: Conversation): ConversationView =
   organizationId: conversation.organizationId,
   model: conversation.model,
   stopped: conversation.stopped,
+  ...arrangedOf(conversation),
+  ...(conversation.place?.kind === 'channel'
+    ? {
+        members: conversation.place.members,
+        host: conversation.place.host,
+        between: conversation.place.between,
+        held: conversation.place.held !== null,
+      }
+    : {}),
   journal: currentJournal(conversation),
+  ...threadOf(conversation),
   createdAt: conversation.createdAt.toISOString(),
   deletedAt: conversation.deletedAt?.toISOString() ?? null,
 })

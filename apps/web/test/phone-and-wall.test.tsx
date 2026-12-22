@@ -189,7 +189,7 @@ describe('a row of the list of rooms', () => {
       'Searching your notes…',
     )
     expect(rowLine(state, 'waiting', true)).toBe('Waits for you')
-    expect(rowLine(state, 'stopped', true)).toBe('Stopped')
+    expect(rowLine(state, 'stopped', true)).toBe('On a break')
   })
 
   test("takes a tool dropped on it, for the row's Wicamarade, and carries its ink", () => {

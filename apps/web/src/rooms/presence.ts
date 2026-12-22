@@ -8,7 +8,7 @@ export type Presence = 'waiting' | 'working' | 'stopped' | 'idle'
 export const PRESENCE_WORDS: Readonly<Record<Presence, string>> = {
   waiting: 'Waits for you',
   working: 'Working',
-  stopped: 'Stopped',
+  stopped: 'On a break',
   idle: 'Idle',
 }
 

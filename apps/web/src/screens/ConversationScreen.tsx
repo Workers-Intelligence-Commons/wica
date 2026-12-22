@@ -24,7 +24,7 @@ import { MessageComposer, sentChoice, useChoice } from '../composer/MessageCompo
 import { Conversation } from '../conversation/Conversation.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
 import { describe } from '../failures.ts'
-import { Link, LinkButton } from '../Link.tsx'
+import { LinkButton } from '../Link.tsx'
 import { useIsGuest } from '../guest.ts'
 import { navigate, pathOf } from '../navigation.ts'
 import { useNotice } from '../notices.tsx'
@@ -37,6 +37,8 @@ import { Empty, Page, PageBody, Row } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { classes, WebView } from '../ui/web.ts'
 import { NewAgent } from './NewAgent.tsx'
+import { ChannelRoom } from './ChannelRoom.tsx'
+import { ArrangeRows } from '../rooms/Arrange.tsx'
 import { WorksFor } from './WorksFor.tsx'
 import { DeleteButton, InTrash } from './Trash.tsx'
 
@@ -60,6 +62,8 @@ export function listedConversation(
     model: row.model,
     stopped: row.stopped,
     journal: row.journal ?? id,
+    earlier: row.earlier ?? [],
+    branches: row.branches ?? [],
     createdAt: row.createdAt,
     deletedAt: row.deletedAt ?? null,
   }
@@ -68,16 +72,12 @@ export function listedConversation(
 export function ConversationScreen(props: { readonly conversationId: string }) {
   const { conversationId } = props
   const found = useResource((client) => client.conversationInfo(conversationId), conversationId)
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const { conversations } = useConversations()
   const unreached = found.state === 'failed' && found.failure._tag === 'NetworkFailed'
   const listed =
     found.state === 'loading' || unreached
-      ? listedConversation(
-          conversationId,
-          [...agents, ...[...children.values()].flat()],
-          conversations,
-        )
+      ? listedConversation(conversationId, agents, conversations)
       : null
   const info = found.state === 'ready' ? found.value : listed
 
@@ -111,6 +111,7 @@ export function ConversationScreen(props: { readonly conversationId: string }) {
   }
   if (info === null) return <Skeleton lines={6} label="Loading the conversation" />
   if (info.deletedAt !== null) return <InTrash conversation={info} />
+  if (info.agent === 'channel') return <ChannelRoom info={info} />
   return info.agent === null ? <WithoutAgent info={info} /> : <WithAgent info={info} />
 }
 
@@ -119,12 +120,10 @@ function WithAgent(props: { readonly info: ConversationView }) {
   const { info } = props
   const client = useWicaClient()
   const notice = useNotice()
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const update = useAction(client.updateAgent)
   const models = useModels(info.organizationId ?? undefined)
-  const all = [...agents, ...[...children.values()].flat()]
-  const agent = all.find((a) => a.id === info.id)
-  const parent = agent?.parentId ? all.find((a) => a.id === agent.parentId) : undefined
+  const agent = agents.find((a) => a.id === info.id)
   const stopped = agent?.stopped ?? info.stopped
   const setStopped = (value: boolean) => update.run(info.id, { stopped: value })
   const name = agent?.name ?? info.title
@@ -139,13 +138,6 @@ function WithAgent(props: { readonly info: ConversationView }) {
       roomId={info.id}
       receiver={{ id: info.id, name }}
       under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
-      about={
-        parent ? (
-          <>
-            started by <Link to={{ page: 'agent', agentId: parent.id }}>{parent.name}</Link>
-          </>
-        ) : null
-      }
       views={backRoomViews({
         conversationId: info.id,
         agentId: info.id,
@@ -192,7 +184,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
               {stopped ? null : (
                 <MenuRow
                   icon="stop"
-                  label="Stop it until you restart it"
+                  label="Pause it until you resume it"
                   disabled={update.pending > 0}
                   onPress={() => {
                     void setStopped(true)
@@ -200,6 +192,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
                   }}
                 />
               )}
+              <ArrangeRows id={info.id} arranged={agent ?? info} close={close} />
               <MenuRule />
               <DeleteButton row close={close} id={info.id} name={name} />
             </>
@@ -267,6 +260,11 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
                     setGiving(true)
                     close()
                   }}
+                />
+                <ArrangeRows
+                  id={info.id}
+                  arranged={conversations.find((c) => c.id === info.id) ?? info}
+                  close={close}
                 />
                 <MenuRule />
                 <DeleteButton row close={close} id={info.id} name={title} />

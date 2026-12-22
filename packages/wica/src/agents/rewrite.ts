@@ -15,6 +15,20 @@ export type RewriteNote = 'opening' | 'ran'
 export const OPENING_NOTE =
   'The person changed this conversation at an earlier point. What follows is the conversation up to that point; what came after it is gone.'
 
+/** What begins a new conversation of a thread, after a silence (ADR 0057). */
+export const THREAD_NOTE =
+  'This is a new conversation with the person, in the same thread as earlier ones. Nothing was said or done here for a while, so what came before is not in front of you.'
+
+/** What heads the agent's general note where a conversation begins (ADR 0058). */
+export const GENERAL_NOTE_HEAD = 'Your general note:'
+
+/**
+ * What follows the note of a new conversation that takes up an earlier one of the thread at a
+ * message the person changed (ADR 0061).
+ */
+export const TAKEN_UP_NOTE =
+  'The person took up an earlier conversation of this thread at one of its messages, which they changed. What follows is that conversation up to that message.'
+
 /** Characters of a call's arguments, and of its outcome, that the note keeps. */
 const SHORT = 200
 

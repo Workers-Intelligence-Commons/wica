@@ -12,12 +12,11 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
   return result.value
 }
 
-/** A sub-agent of `parent`, as lineage creates it. */
-const subAgent = (parent: Conversation, id: string): Conversation => ({
-  ...parent,
+/** An agent another one made (ADR 0057). */
+const madeBy = (maker: Conversation, id: string): Conversation => ({
+  ...maker,
   id,
-  agent: 'sub-agent',
-  parentId: parent.id,
+  madeBy: maker.id,
   title: `Helper ${id}`,
   webhookToken: null,
 })
@@ -52,43 +51,25 @@ describe('the trash', () => {
     await fx.close()
   })
 
-  test('takes the sub-agents with their agent, and lists only the agent', async () => {
+  test('takes an agent alone, without the agents it made, which stay when it is emptied', async () => {
     const fx = await agentsFixture({ script: () => reply('x') })
     const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
-    value(await fx.store.createConversation(subAgent(agent, `${agent.id}/c1`)))
+    const made = `${agent.id}-made`
+    value(await fx.store.createConversation(madeBy(agent, made)))
     value(await fx.agents.trash('ada', agent.id))
     expect(value(await fx.agents.trashed('ada')).map((c) => c.id)).toEqual([agent.id])
-    expect(value(await fx.store.conversation(`${agent.id}/c1`))?.deletedAt).toEqual(fx.clock.now)
-    value(await fx.agents.restore('ada', agent.id))
-    expect(value(await fx.store.conversation(`${agent.id}/c1`))?.deletedAt).toBeNull()
-    await fx.close()
-  })
-
-  test('brings a sub-agent back with the agent above it, so that emptying the trash keeps both', async () => {
-    const fx = await agentsFixture({ script: () => reply('x') })
-    const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
-    const childId = `${agent.id}/c1`
-    value(await fx.store.createConversation(subAgent(agent, childId)))
-    // Deleted on its own first, the sub-agent shows in the trash beside its agent.
-    value(await fx.agents.trash('ada', childId))
-    fx.clock.advance(60_000)
-    value(await fx.agents.trash('ada', agent.id))
-    expect(value(await fx.agents.trashed('ada')).map((c) => c.id)).toEqual([agent.id, childId])
-    value(await fx.agents.restore('ada', childId))
-    expect(value(await fx.agents.trashed('ada'))).toEqual([])
-    expect(value(await fx.store.conversation(agent.id))?.deletedAt).toBeNull()
+    expect(value(await fx.store.conversation(made))?.deletedAt).toBeNull()
     fx.clock.advance(31 * DAY)
     value(await fx.agents.tick())
-    expect(value(await fx.store.conversation(childId))?.deletedAt).toBeNull()
-    expect(value(await fx.store.conversation(agent.id))).not.toBeNull()
+    // Erasing an agent leaves the agents it made (ADR 0057).
+    expect(value(await fx.store.conversation(agent.id))).toBeNull()
+    expect(value(await fx.store.conversation(made))?.deletedAt).toBeNull()
     await fx.close()
   })
 
-  test('erases at once only what is in it, with its sub-agents, its journal and the titles of the index', async () => {
+  test('erases at once only what is in it, with its journal and the titles of the index', async () => {
     const fx = await agentsFixture({ script: () => reply('The papers are in order.') })
     const agent = value(await fx.agents.create('ada', { name: 'Secret plans' }))
-    const child = subAgent(agent, `${agent.id}/c1`)
-    value(await fx.store.createConversation(child))
     value(await fx.agents.send('ada', agent.id, say('Sort the papers')))
     await fx.settle()
     expect(await fx.agents.erase('ada', agent.id)).toEqual({
@@ -102,7 +83,6 @@ describe('the trash', () => {
     })
     value(await fx.agents.erase('ada', agent.id))
     expect(value(await fx.agents.find(agent.id))).toBeNull()
-    expect(value(await fx.agents.find(child.id))).toBeNull()
     expect(await fx.items(agent.id)).toEqual([])
     const index = value(await fx.log.snapshot(indexStream('ada')))
     expect(index.entries).toEqual([])
@@ -175,7 +155,7 @@ describe("an owner's erasure", () => {
   test('erases every conversation of the owner, in the trash or not, their settings and their index, and nobody else', async () => {
     const fx = await agentsFixture({ script: () => reply('x') })
     const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
-    value(await fx.store.createConversation(subAgent(agent, `${agent.id}/c1`)))
+    value(await fx.store.createConversation(madeBy(agent, `${agent.id}-made`)))
     const loose = value(await fx.agents.startConversation('ada', 'Tax'))
     value(await fx.agents.trash('ada', loose.id))
     const bobs = value(await fx.agents.create('bob', { name: 'Garden' }))

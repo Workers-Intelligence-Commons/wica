@@ -25,7 +25,7 @@ Wica is a place, not a report. Each Wicamarade has a room, Home is the hall wher
 
 - **The hall (Home)** has one door per Wicamarade of the current organisation, each in the Wicamarade's ink with its crab. A door whose Wicamarade waits for the person is bigger and in front, with the request pinned beside it. A door for a new Wicamarade closes the row.
 - **A room** has a wall at the top: the Wicamarade's name in cut lettering, its crab standing on a cut bar of its ink, a way back to the hall, the toast slot and the room's search. Under the wall come the conversation, then the composer.
-- **The wall holds what the person does on most visits, and nothing else.** What a room offers only sometimes, such as giving a tool, renaming, stopping the Wicamarade or putting it in the trash, waits in one menu of words behind the three dots; the trash stands last there, after a rule, in red-ink, so that a hand aiming at another row cannot reach it. A row of bare icons leaves the person guessing, and on a phone there is no hover to ask. The design system's README holds this rule for every app, under "Shown or hidden", and its Menu draws the menu.
+- **The wall holds what the person does on most visits, and nothing else.** What a room offers only sometimes, such as giving a tool, renaming, pausing the Wicamarade or putting it in the trash, waits in one menu of words behind the three dots; the trash stands last there, after a rule, in red-ink, so that a hand aiming at another row cannot reach it. A row of bare icons leaves the person guessing, and on a phone there is no hover to ask. The design system's README holds this rule for every app, under "Shown or hidden", and its Menu draws the menu.
 - **Moving** into a room plays the door every time. The room opens like a door from the side it was entered, in under 500 ms, and the crab walks in. Under `prefers-reduced-motion` the room simply appears.
 
 Test: from any screen, the person can say which place they are in and how to get back to the hall by reading the screen alone, because it shows either a wall with a name and a way back, or the hall itself. A screen with no wall that is neither the hall nor setup fails. On a room's wall, count the icons that are not the way back, the search or the dock: more than the button of the menu fails.
@@ -59,7 +59,7 @@ From: "v1 lacks a clear hierarchy: you do not know where the eyes should go firs
 The screen is layered from the outside in, and each thing lives in the outermost layer it belongs to.
 
 1. **The rail** (far left on desktop, the top bar on the phone) holds everything global: Home with the count of what waits, the organisations, search across everything, the month's cost as a small meter, Settings, and the person's menu (profile, sign out).
-2. **The sidebar** holds only the rooms of the current organisation: its Wicamarades, their Wichilds folded under them, the quick questions, and under the list, quietly and always in sight however long the list is, "New Wicamarade" and "Quick question".
+2. **The sidebar** holds only the rooms of the current organisation: its Wicamarades, the quick questions, and under the list, quietly and always in sight however long the list is, "New Wicamarade" and "Quick question".
 3. **The main column** is the room the person is in.
 4. **The right dock** is the back room of a Wicamarade's room. The hall and Settings have no dock.
 
@@ -220,7 +220,7 @@ The same Wicamarade shows the same state in every place at once. It keeps its ha
 
 - Working is a filled round ochre dot that breathes.
 - Waiting for the person is a red triangle pointing up.
-- Stopped is a short muted bar.
+- On a break, which the person gave it, is a short muted bar.
 - Idle shows no dot.
 - None of these shapes is one of the design system's status glyphs `■ ✕ ○`, which mean admitted, refused and pending, so a glyph keeps one meaning on every screen.
 - The state's word is in the tooltip and the accessible name.
@@ -230,12 +230,12 @@ From: "left sidebar: Wicamarades first with their crab avatar, a presence dot ne
 
 ## Words
 
-- An agent is a **Wicamarade** (plural Wicamarades) in every text the person reads. A sub-agent is a **Wichild** (plural Wichilds), folded under the Wicamarade that started it. A conversation without a Wicamarade is a **quick question**.
+- An agent is a **Wicamarade** (plural Wicamarades) in every text the person reads, whoever made it: a Wicamarade another one made is a Wicamarade like the others, in the same list ([ADR 0057](../../../docs/adr/0057-an-agent-has-many-conversations-and-channels-gather-several.md)). A conversation without a Wicamarade is a **quick question**.
 - Words such as agent, sub-agent, harness, journal, session, token, environment, MCP or tool call never appear in the interface. Where the person must deal with the thing, use the word of daily life: a machine, a tool, a model, a key. A Connector keeps its name only in Settings.
 - Texts are in English, plain, and say what the person can do and what will happen, never how Wica works ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
 
 Test: search the interface strings for those words, and every hit outside Settings fails. This belongs in a check over the strings.
-From: "agents are called Wicamarades in the interface"; sub-agents are called Wichilds.
+From: "agents are called Wicamarades in the interface"; every agent is of the same kind, so none is shown as a child of another.
 
 ## A sentence is not an aside
 

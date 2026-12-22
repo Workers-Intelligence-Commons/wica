@@ -22,6 +22,7 @@ import {
   TOOL_RUN_META,
   type ToolRunMeta,
 } from '@workers-intelligence-commons/wica-client/api'
+import { asleepAt } from '@workers-intelligence-commons/wica-client/api'
 import { reasoningChannel, replyChannel } from '@workers-intelligence-commons/wica-client/protocol'
 import { Effect, Stream } from 'effect'
 import type { QuotaPath, Quotas } from '../quotas/port.ts'
@@ -34,6 +35,8 @@ import {
   type Conversation,
   type AgentStore,
   type QueuedWake,
+  type Rewrite,
+  selfOf,
   type StorageUnavailable,
   type Wake,
 } from './port.ts'
@@ -59,14 +62,21 @@ export type RunnerDeps = {
    */
   readonly journal: PromiseJournal
   /**
-   * Rewrites the agent's conversation (ADR 0033) into a new journal that holds its current one
-   * up to `before`, or all of it, with its tools listed again, and answers the agent as it is
-   * after. Without it, Wica rewrites nothing.
+   * Rewrites the agent's conversation (ADR 0033, 0061) into a new journal that holds a journal up
+   * to the point `rewrite` names, or the current one whole without it, with its tools listed
+   * again, and answers the agent as it is after. Without it, Wica rewrites nothing.
    */
   readonly rewrite?: (
     agent: Conversation,
-    before: string | undefined,
+    rewrite: Rewrite | undefined,
   ) => Promise<Result<Conversation, { readonly _tag: string }>>
+  /**
+   * Begins a new conversation at the end of the agent's thread (ADR 0057) and answers the agent as
+   * it is after. Without it, a conversation never ends after a silence.
+   */
+  readonly begin?: (agent: Conversation) => Promise<Result<Conversation, { readonly _tag: string }>>
+  /** Called once a turn of the conversation ended with nothing waiting, such as to hand its reply on. */
+  readonly replied?: (agent: Conversation) => Promise<unknown>
   /**
    * The harness of an agent over `journal`, as the composition assembles it. `hear` receives what
    * the model sends as it arrives.
@@ -115,21 +125,28 @@ const countsAsWake = (wake: Wake) =>
   wake.source.kind === 'agent'
 
 /**
- * The node of the tree of caps an agent's spending and wake-ups count at. It fails when a parent
- * cannot be read, rather than count at a node under the root agent and escape its caps.
+ * The node of the tree of caps an agent's spending and wake-ups count at. It fails when a maker
+ * cannot be read, rather than count at another node and escape its caps.
  */
 export async function budgetPath(
   store: AgentStore,
   agent: Conversation,
 ): Promise<Result<QuotaPath, StorageUnavailable>> {
-  // A sub-agent spends from the agent at the root of its tree.
+  // An agent spends from the agent that made it, until the person gives it a budget of its own
+  // (ADR 0057); a seat spends as its agent.
+  const self = selfOf(agent)
   let root = agent
-  for (let depth = 0; root.parentId !== null && depth < 100; depth++) {
-    const parent = await store.conversation(root.parentId)
-    if (!parent.ok) return parent
-    // A sub-agent whose parent is gone is the root of what is left of its tree.
-    if (parent.value === null) break
-    root = parent.value
+  if (self !== agent.id) {
+    const found = await store.conversation(self)
+    if (!found.ok) return found
+    if (found.value !== null) root = found.value
+  }
+  for (let depth = 0; root.madeBy !== null && depth < 100; depth++) {
+    const maker = await store.conversation(root.madeBy)
+    if (!maker.ok) return maker
+    // An agent whose maker is gone spends from its own budget.
+    if (maker.value === null) break
+    root = maker.value
   }
   return ok(
     quotaPath({
@@ -233,6 +250,8 @@ export function createRunner(deps: RunnerDeps): Runner {
   const lease = () => new Date(deps.now().getTime() + leaseMs)
 
   async function notify(agent: Conversation, title: string, text: string) {
+    // What the person hid goes on working, and tells them nothing (ADR 0057).
+    if (agent.hidden) return
     // A notification that cannot be sent must not stop the agent's queue.
     await deps.notifier.notify({
       personId: agent.owner,
@@ -370,7 +389,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       }
     }
     return {
-      text: 'Compacted. What came before this call is now a summary, followed by your pinned memory.',
+      text: 'Compacted. What came before this call is now a summary, followed by your general note.',
       isError: false,
     }
   }
@@ -526,6 +545,7 @@ export function createRunner(deps: RunnerDeps): Runner {
           )
           return true
         case 'done':
+          await deps.replied?.(agent)
           return true
       }
     }
@@ -576,9 +596,18 @@ export function createRunner(deps: RunnerDeps): Runner {
         charged.add(counted)
       }
       if (deps.rewrite !== undefined && rewrites(agent, next)) {
-        const rewritten = await deps.rewrite(agent, next.rewrite?.before)
+        const rewritten = await deps.rewrite(agent, next.rewrite)
         if (!rewritten.ok) return 'blocked'
         agent = rewritten.value
+      } else if (deps.begin !== undefined && beginsAnew(agent, next)) {
+        // After a silence the agent fell asleep, and what wakes it begins a new conversation.
+        const items = await deps.journal.read(agent.id).catch(() => null)
+        if (items === null) return 'blocked'
+        if (asleepAt(items, deps.now())) {
+          const begun = await deps.begin(agent)
+          if (!begun.ok) return 'blocked'
+          agent = begun.value
+        }
       }
       if (!(await turn(agent, next))) return 'blocked'
       charged.delete(counted)
@@ -637,6 +666,17 @@ const rewrites = (agent: Conversation, wake: Wake) =>
   wake.rewrite !== undefined
     ? wake.rewrite.from === agent.rewrites
     : agent.toolsChanged && isOutsideMessage(wake)
+
+/**
+ * Whether `wake` may begin a new conversation of the agent's thread (ADR 0057): something said to
+ * the agent, or a timer, never a rewrite, an answer to a call, or Wica's own work.
+ */
+const beginsAnew = (agent: Conversation, wake: Wake) =>
+  agent.agent !== null &&
+  wake.rewrite === undefined &&
+  (wake.input.type === 'message' ||
+    wake.input.type === 'agent_message' ||
+    (wake.input.type === 'context' && wake.source.kind !== 'wica'))
 
 const unexpectedEnd = {
   _tag: 'AdapterCrashed',

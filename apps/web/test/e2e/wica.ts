@@ -115,8 +115,11 @@ export async function startDemoWica(
     readonly file?: string
     /** Milliseconds between two words of the demonstration model. */
     readonly delayMs?: number
+    /** Wica's clock, the computer's when absent, such as one a test moves on. */
+    readonly now?: () => Date
   } = {},
 ) {
+  const clock = options.now ?? now
   const web = options.web ?? { folder: dist, base: '' }
   const client = new Database(options.file ?? ':memory:')
   const db = drizzle(client)
@@ -188,7 +191,7 @@ export async function startDemoWica(
   const secrets = createSecrets({
     store: ports.secrets,
     masterKey: environmentMasterKey({ current: MASTER_KEY }),
-    now,
+    now: clock,
     fetch: notion.fetch,
   })
   // The secret the "vault" message sends, kept as Wica keeps a Connector's, so that Wica hides it.
@@ -209,7 +212,7 @@ export async function startDemoWica(
           ? { kind: 'sign-in', methods }
           : { kind: 'single-person', launchToken: LAUNCH_TOKEN, name: 'Ada' },
     },
-    now,
+    now: clock,
     // A model the person chose in the composer, such as one of the Test provider, answers;
     // otherwise the demonstration model, which also shows a server's form.
     defaultModel: { id: 'demo', port: demoModel(options.delayMs) },

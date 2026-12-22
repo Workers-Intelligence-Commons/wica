@@ -922,28 +922,6 @@ describe('a room at 360 pixels', () => {
   })
 })
 
-describe('a Wicamarade that gave a task to another', () => {
-  test('says whom it waits for, with the way there, and the task reads without identifiers', async () => {
-    const { context, page } = await open(1280)
-    await newRoom(page, 'Chief')
-    await say(page, 'Please delegate this')
-    const waits = page.locator('.wica-awaiting')
-    await waits.locator('.wica-row-asks', { hasText: 'Waits for you' }).waitFor({ timeout: 15_000 })
-    expect(await waits.textContent()).toContain('Chief waits for:')
-    await page
-      .getByRole('link', { name: /^Chief, Waits for Seeds/ })
-      .first()
-      .waitFor()
-    await waits.getByRole('link', { name: /^Seeds: Waits for you/ }).click()
-    await page.getByRole('heading', { level: 1, name: 'Seeds' }).waitFor()
-    await page.getByText('Chief gave this task').waitFor()
-    const log = (await page.locator('.wic-messages').textContent())!
-    expect(log).toContain('Please ask which day suits for sowing.')
-    expect(log).not.toMatch(/conversation "|answer tool|[0-9a-f]{8}-[0-9a-f]{4}/u)
-    await context.close()
-  })
-})
-
 describe('asking what a button is', () => {
   for (const width of [1280, 360])
     test(`explains that button, beside it and never over it, at ${width} pixels`, async () => {

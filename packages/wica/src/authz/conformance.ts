@@ -300,7 +300,7 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         await close()
       })
 
-      test('an agent uses only the resources its person gave it, and a sub-agent only what its parent has', async () => {
+      test('an agent uses only the resources its person gave it, and one an agent makes only what its maker has', async () => {
         const { may, close } = await world(open)
         const m1 = placed('machine', byPerson('bob'), privately, 'm1')
         const m2 = placed('machine', byPerson('bob'), privately, 'm2')
@@ -328,7 +328,7 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         expect(await may(agent, 'machine.manage', bobs)).toBe(true)
         expect(await may(lent, 'machine.manage', bobs)).toBe(true)
         expect(await may(none, 'connector.manage', bobs)).toBe(true)
-        // A sub-agent asks for more than its parent has, and gets their intersection.
+        // An agent another makes asks for more than its maker has, and gets their intersection.
         const child = delegate({ grants: given }, { ...EVERY_GRANT, machine: ['m1', 'm2'] })
         expect(child).toEqual({ connector: [], machine: ['m1'], skill: [], model: [access] })
         expect(await may(agentOf('bob', ['wica'], child), 'machine.use', m2)).toBe(false)
@@ -340,7 +340,7 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         await close()
       })
 
-      test('what is given or taken until a moment ends then, and a sub-agent never keeps it longer', async () => {
+      test('what is given or taken until a moment ends then, and an agent made by another never keeps it longer', async () => {
         expect([givesAt(one(12), 11), givesAt(one(12), 12)]).toEqual([true, false])
         expect([givesAt(one(12, false), 11), givesAt(one(12, false), 12)]).toEqual([false, true])
         // Both sides must give it: the first end is the end.
@@ -356,7 +356,7 @@ export function authorizationConformance(stores: Record<string, OpenOrgs>): void
         expect([givesAt(taken, 11), givesAt(taken, 12)]).toEqual([false, true])
       })
 
-      test('what is given and taken over one another ends one by one, for a sub-agent too', async () => {
+      test('what is given and taken over one another ends one by one, for an agent made by another too', async () => {
         // Given until 14 over a list without it, then taken away until 10.
         const given = over(one(14), 10, false)
         expect(seen(given)).toEqual([false, true, true, false])

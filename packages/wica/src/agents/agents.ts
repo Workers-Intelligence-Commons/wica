@@ -1,5 +1,5 @@
-// The agents module assembled: the service Wica's API uses, over the runner, the notifier,
-// lineage and the harness of each agent.
+// The agents module assembled: the service Wica's API uses, over the runner, the notifier and the
+// harness of each agent.
 
 import {
   type Item,
@@ -12,15 +12,13 @@ import {
   type ToolsPort,
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
-import { LineageFailed, lineageFromPromise } from '@workers-intelligence-commons/lineage'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
-import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
-import { calledTool } from '@workers-intelligence-commons/wica-client/api'
+import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
+import { calledTool, rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
 import {
   alwaysAllows,
   asPerson,
   type Authorization,
-  delegate,
   EVERY_GRANT,
   type Grants,
   type RuleStore,
@@ -30,14 +28,15 @@ import type { Quotas } from '../quotas/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { SyncLog } from '../sync/port.ts'
 import { type AgentServices, type AgentSkills, assemble, spares } from './assemble.ts'
-import { agentLineage } from './lineage.ts'
 import { createNotifier } from './notifier.ts'
+import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
   type Maker,
   TRASH_DAYS,
   currentJournal,
   journalsOf,
   type Conversation,
+  type ConversationChange,
   type AgentFailure,
   type ChannelTarget,
   type Agents,
@@ -46,13 +45,23 @@ import {
   type HandedConversation,
   type NewAgent,
   type NotificationChannel,
+  type Rewrite,
   type Wake,
 } from './port.ts'
-import { OPENING_NOTE, REWRITE_META, type RewriteNote, ranNote } from './rewrite.ts'
+import {
+  GENERAL_NOTE_HEAD,
+  OPENING_NOTE,
+  REWRITE_META,
+  type RewriteNote,
+  ranNote,
+  TAKEN_UP_NOTE,
+  THREAD_NOTE,
+} from './rewrite.ts'
+import { READ_HISTORY, SEARCH_HISTORY } from './tools.ts'
 import { type KnownTo, sightOver } from './shown.ts'
 import { Known } from '../secrets/port.ts'
-import { type Budget, type Limits, rulesOfProgram, withinMaker } from './starting.ts'
-import { budgetPath, createRunner, DEADLINE_TIMER, type LiveText, type Runner } from './runner.ts'
+import { type Limits, rulesOfProgram, withinMaker } from './starting.ts'
+import { budgetPath, createRunner, DEADLINE_TIMER, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
 import { firing, plan } from './timers.ts'
 import {
@@ -90,10 +99,15 @@ export type AgentsDeps = {
   readonly toolSources: (agent: Conversation) => readonly ToolsPort[]
   /** The skills each agent may use; absent, agents have no skills. */
   readonly skills?: (agent: Conversation) => Promise<AgentSkills>
+  /**
+   * The general note of an agent (ADR 0058), which every new conversation of it starts with and
+   * every compaction keeps. Absent, its pinned memory stands for it.
+   */
+  readonly generalNote?: (agentId: string) => Promise<string>
   /** The services of Wica as each agent's tools (ADR 0056); absent, agents reach none. */
   readonly services?: AgentServices
   readonly channels: readonly NotificationChannel[]
-  readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit' | 'ownLimits'>
+  readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
    * Decides whether a person may create an agent that spends for an organization, and which tools
    * each agent receives (ADR 0020).
@@ -125,10 +139,7 @@ export type AgentsDeps = {
    * work runs on as a promise nobody awaits.
    */
   readonly background?: (work: Promise<unknown>) => void
-  /** Messages between agents one tree of sub-agents may send. */
-  readonly lineageBudget?: number
   readonly waitMs?: number
-  readonly maxDepth?: number
   readonly maxSteps?: number
 }
 
@@ -264,7 +275,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /** The runner, for the platform that drains queues itself, and for tests. */
   readonly drain: (agentId: string) => Promise<void>
 } {
-  const { store } = deps
+  // A seat runs as its agent, with its own journals (ADR 0057).
+  const store = seated(deps.store)
   /** Each conversation's current journal, under the conversation's identifier. */
   const journal = currentJournals(deps.journal, store)
   const background = deps.background ?? ((work: Promise<unknown>) => void work.catch(() => {}))
@@ -275,43 +287,35 @@ export function createAgents(deps: AgentsDeps): Agents & {
     newId: deps.newId,
   })
 
-  // Lineage hands inputs over while a sender's own turn runs, so they run in the background. The
-  // runner it hands them to needs lineage itself, so it is reached once built.
-  const late: { runner?: Runner } = {}
-  const lineage = lineageFromPromise(
-    agentLineage({
-      store,
-      deliver: async (agentId, input) => {
-        const queued = await store.enqueue(agentId, input, deps.now())
-        if (!queued.ok) throw new LineageFailed({ message: "Wica's storage failed" })
-        if (late.runner) background(late.runner.drain(agentId))
-      },
-      interrupt: async (agentId) => late.runner?.stop(agentId),
-      budget: deps.lineageBudget ?? 100,
-      instructions: (parent) => parent.instructions,
-    }),
-  )
+  /** The general note of the agent, its pinned memory without the notes module. */
+  const generalNote = async (agentId: string): Promise<string> => {
+    if (deps.generalNote) return deps.generalNote(agentId).catch(() => '')
+    const memory = await store.memory(agentId)
+    return memory.ok ? memory.value : ''
+  }
   const assembled = assemble({
     store,
+    generalNote,
+    journals: deps.journal,
     notifier,
     model: deps.model,
     toolSources: deps.toolSources,
     ...(deps.skills ? { skills: deps.skills } : {}),
     ...(deps.services ? { services: deps.services } : {}),
-    lineage,
     wicaRules: deps.wicaRules ?? [],
     ...(deps.rules ? { rules: deps.rules } : {}),
     authorization: deps.authorization,
     ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
     ...(deps.instructions === undefined ? {} : { instructions: deps.instructions }),
     ...(deps.waitMs === undefined ? {} : { waitMs: deps.waitMs }),
-    ...(deps.maxDepth === undefined ? {} : { maxDepth: deps.maxDepth }),
   })
   const runner = createRunner({
     store,
     journal,
     harness: assembled.harness,
-    rewrite: (agent, before) => rewriteJournal(agent, before),
+    rewrite: (agent, rewrite) => rewriteJournal(agent, rewrite),
+    begin: (agent) => beginConversation(agent),
+    replied: (agent) => channels.replied(agent),
     model: assembled.model,
     notifier,
     quotas: deps.quotas,
@@ -321,7 +325,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.live ? { live: deps.live } : {}),
     ...(deps.maxSteps === undefined ? {} : { maxSteps: deps.maxSteps }),
   })
-  late.runner = runner
+
+  const channels = createChannels({
+    store,
+    journals: {
+      read: (id) => deps.journal.read(id),
+      append: (id, expectedLast, items) => deps.journal.append(id, expectedLast, [...items]),
+    },
+    now: deps.now,
+    newId: deps.newId,
+    wake: (seat, wake) => wakeAgent(seat, wake),
+  })
 
   /** The conversation, if it is the person's. */
   async function owned(
@@ -358,22 +372,28 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return found
   }
 
-  /** Queues a wake-up and runs the conversation's queue in the background. */
+  /**
+   * Queues a wake-up and runs the conversation's queue in the background. What reaches a paused
+   * conversation waits in its queue until it is resumed (ADR 0057).
+   */
   async function wakeAgent(agent: Conversation, value: Wake): Promise<Result<void, AgentFailure>> {
     if (agent.deletedAt !== null) return fail({ _tag: 'InTrash', conversationId: agent.id })
-    if (agent.stopped) return fail({ _tag: 'AgentStopped', conversationId: agent.id })
     const queued = await store.enqueue(agent.id, value, deps.now())
     if (!queued.ok) return queued
     background(runner.drain(agent.id))
     return ok(undefined)
   }
 
-  /** A conversation of the person, within what limits its maker when the person did not make it. */
+  /**
+   * A conversation of the person, within what limits its maker when the person did not make it,
+   * and spending from the agent that made it, when one did (ADR 0057).
+   */
   function newConversation(
     personId: string,
     request: NewAgent,
     agent: Conversation['agent'],
     limits: Limits | null,
+    madeBy: string | null = null,
   ): Conversation {
     const asked: Grants =
       agent === null
@@ -394,7 +414,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       owner: personId,
       ...(limits === null ? asIs : withinMaker(limits, asked)),
       agent,
-      parentId: null,
+      madeBy,
+      place: null,
       title: request.name,
       // Wica writes the instructions of the conversations it makes now (ADR 0035).
       instructions: '',
@@ -403,7 +424,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
       stopped: false,
       webhookToken: null,
       rewrites: 0,
+      branch: 0,
+      branches: [],
+      earlier: [],
       toolsChanged: false,
+      folder: null,
+      favorite: false,
+      hidden: false,
       createdAt: deps.now(),
       deletedAt: null,
     }
@@ -411,7 +438,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * Fails with `NameTaken` when another agent of the person, out of the trash, has `name` (ADR
-   * 0034). Sub-agents do not count.
+   * 0034).
    */
   async function nameFree(
     personId: string,
@@ -437,21 +464,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return store.updateConversation(conversation.id, { grants, toolsChanged: rewrite })
   }
 
-  /** Narrows every sub-agent below `parent` to what its parent has (ADR 0040). */
-  async function narrowBelow(parent: Conversation): Promise<Result<void, AgentFailure>> {
-    const children = await store.childrenOf(parent.id)
-    if (!children.ok) return children
-    for (const child of children.value) {
-      const grants = delegate(parent, child.grants)
-      if (sameGrants(grants, child.grants)) continue
-      const changed = await regrant(child, grants)
-      if (!changed.ok) return changed
-      const below = await narrowBelow(changed.value)
-      if (!below.ok) return below
-    }
-    return ok(undefined)
-  }
-
   /** Refuses an organization the person may not create agents for. */
   async function mayPlace(
     personId: string,
@@ -468,18 +480,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * What limits a conversation made for `organizationId`, once the person may place it there:
-   * nothing more when the person makes it, else its maker's limits and budget.
+   * nothing more when the person makes it, else its maker's limits; and the agent that made it,
+   * whose budget it spends from (ADR 0057).
    */
   async function limitsFor(
     personId: string,
     organizationId: string | null | undefined,
     maker: Maker | undefined,
   ): Promise<
-    Result<{ readonly limits: Limits | null; readonly budget: Budget | null }, AgentFailure>
+    Result<{ readonly limits: Limits | null; readonly madeBy: string | null }, AgentFailure>
   > {
     if (maker === undefined) {
       const placed = await mayPlace(personId, organizationId ?? null)
-      return placed.ok ? ok({ limits: null, budget: null }) : placed
+      return placed.ok ? ok({ limits: null, madeBy: null }) : placed
     }
     if (maker.kind === 'program') {
       const placed = await mayPlace(personId, organizationId ?? null)
@@ -488,7 +501,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!personal.ok) return personal
       const rules = rulesOfProgram(personal.value, maker.program)
       const limits = { grants: maker.grants, rules, organizationId: organizationId ?? null }
-      return ok({ limits, budget: null })
+      return ok({ limits, madeBy: null })
     }
     const found = await owned(personId, maker.conversationId)
     if (!found.ok) return found
@@ -496,27 +509,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return fail({ _tag: 'OutsidePlace' })
     const placed = await mayPlace(personId, found.value.organizationId)
     if (!placed.ok) return placed
-    const path = await budgetPath(store, found.value)
-    if (!path.ok) return path
-    const own = await deps.quotas.ownLimits(path.value)
-    if (!own.ok) return fail({ _tag: 'StorageUnavailable', cause: own.failure })
-    return ok({ limits: found.value, budget: own.value })
-  }
-
-  /** Stores a new conversation, its budget first: it never exists without the limits it has. */
-  async function keep(
-    conversation: Conversation,
-    budget: Budget | null,
-  ): Promise<Result<Conversation, AgentFailure>> {
-    if (budget !== null && (budget.cap !== null || budget.dailyWakes !== null)) {
-      const path = await budgetPath(store, conversation)
-      if (!path.ok) return path
-      const capped = await deps.quotas.setCap(path.value, budget.cap)
-      if (!capped.ok) return fail({ _tag: 'StorageUnavailable', cause: capped.failure })
-      const limited = await deps.quotas.setWakeLimit(path.value, budget.dailyWakes)
-      if (!limited.ok) return fail({ _tag: 'StorageUnavailable', cause: limited.failure })
-    }
-    return store.createConversation(conversation)
+    return ok({ limits: found.value, madeBy: found.value.id })
   }
 
   /** The conversation's current journal, or the failure to read it. */
@@ -600,18 +593,62 @@ export function createAgents(deps: AgentsDeps): Agents & {
     )
 
   /**
-   * Rewrites the agent's conversation in place (ADR 0033): opens its next journal with its
-   * instructions and tools as they are now, writes there its current journal up to `before`, or
-   * all of it without `before`, then a note listing the tool calls that ran in the part cut, and
-   * makes that journal the current one. The runner calls it while it holds the agent, so nothing
+   * What begins every new conversation of the thread (ADR 0057): that earlier ones exist and how
+   * to reach them, then the agent's general note (ADR 0058).
+   */
+  async function newConversationNote(agent: Conversation, before: number): Promise<string> {
+    const general = agent.agent === null ? '' : (await generalNote(agent.id)).trim()
+    return [
+      `${THREAD_NOTE} This thread holds ${before === 1 ? 'one earlier conversation' : `${before} earlier conversations`}: search them with ${SEARCH_HISTORY} and read one with ${READ_HISTORY} when you need what was said there.`,
+      ...(general === '' ? [] : [`${GENERAL_NOTE_HEAD}\n${general}`]),
+    ].join('\n\n')
+  }
+
+  /**
+   * Begins a new conversation at the end of the thread (ADR 0057), once nothing was said or done
+   * there for a while: opens the next journal with the agent's instructions and tools and the note
+   * that begins a conversation, and makes it the one the person sees, the journal left becoming
+   * the thread's last earlier conversation. The runner calls it while it holds the agent; run again
+   * after a failure, it goes on where it stopped.
+   */
+  async function beginConversation(
+    agent: Conversation,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const rewrites = agent.rewrites + 1
+    const target = journalId(agent.id, rewrites)
+    const ended = [...agent.earlier, agent.branch]
+    const text = await newConversationNote(agent, ended.length)
+    const present = await readOf(deps.journal, target)
+    if (!present.ok) return present
+    if (present.value.length === 0) {
+      await writeContext(agent, target, text, `conversation:${rewrites}`, 'opening')
+      const written = await readOf(deps.journal, target)
+      if (!written.ok) return written
+      if (written.value.length === 0)
+        return fail({ _tag: 'StorageUnavailable', cause: 'the new conversation was not opened' })
+    }
+    return store.updateConversation(agent.id, { rewrites, branch: rewrites, earlier: ended })
+  }
+
+  /**
+   * Rewrites the agent's conversation (ADR 0033, 0061): opens its next journal with its
+   * instructions and tools as they are now, writes there a journal up to `rewrite.before`, then a
+   * note listing the tool calls that ran in the part cut, and makes that journal the one the person
+   * sees. A rewrite of the journal the person sees keeps it as a branch; one of an earlier
+   * conversation of the thread begins a new conversation at the end of the thread instead. Without
+   * `rewrite`, the journal the person sees is written whole into the next one, which replaces it,
+   * so that its tools are listed again. The runner calls it while it holds the agent, so nothing
    * else writes the journals meanwhile; run again after a failure, it goes on where it stopped.
    */
   async function rewriteJournal(
     agent: Conversation,
-    before: string | undefined,
+    rewrite: Rewrite | undefined,
   ): Promise<Result<Conversation, AgentFailure>> {
-    const items = await readOf(deps.journal, currentJournal(agent))
+    const source = rewrite?.journal ?? agent.branch
+    const anew = rewrite?.journal !== undefined && agent.earlier.includes(rewrite.journal)
+    const items = await readOf(deps.journal, journalId(agent.id, source))
     if (!items.ok) return items
+    const before = rewrite?.before
     const cut =
       before === undefined ? items.value.length : items.value.findIndex((i) => i.id === before)
     if (cut < 0) return ok(agent)
@@ -620,11 +657,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const start = items.value[0]?.kind === 'opened' ? 1 : 0
     const kept = items.value.slice(start, Math.max(cut, start))
     const rewrites = agent.rewrites + 1
-    const target = currentJournal({ id: agent.id, rewrites })
+    const target = journalId(agent.id, rewrites)
+    const opening = anew
+      ? `${await newConversationNote(agent, agent.earlier.length + 1)}\n\n${TAKEN_UP_NOTE}`
+      : OPENING_NOTE
     const opened = await openWith(
       agent,
       target,
-      { text: OPENING_NOTE, key: `rewrite:${rewrites}`, note: 'opening' },
+      { text: opening, key: `rewrite:${rewrites}`, note: 'opening' },
       kept,
     )
     if (!opened.ok) return opened
@@ -641,10 +681,35 @@ export function createAgents(deps: AgentsDeps): Agents & {
     }
     // The model may give its next calls the identifiers of the ones it no longer sees. The harness
     // gives each call of a journal its own identifier, so none of these is a call that stays.
-    const gone = callsIn(items.value.slice(cut))
-    const forgotten = (await deps.services?.forget(agent.id, gone)) ?? ok(undefined)
-    if (!forgotten.ok) return fail({ _tag: 'StorageUnavailable', cause: forgotten.failure })
-    return store.updateConversation(agent.id, { rewrites, toolsChanged: false })
+    // Those of an earlier conversation stay, as that conversation does.
+    if (!anew) {
+      const gone = callsIn(items.value.slice(cut))
+      const forgotten = (await deps.services?.forget(agent.id, gone)) ?? ok(undefined)
+      if (!forgotten.ok) return fail({ _tag: 'StorageUnavailable', cause: forgotten.failure })
+    }
+    const change: ConversationChange = anew
+      ? { earlier: [...agent.earlier, agent.branch] }
+      : rewrite === undefined
+        ? // The new journal takes the place of the one it copies, among the branches too.
+          {
+            branches: agent.branches.map((b) => ({
+              ...b,
+              journal: b.journal === source ? rewrites : b.journal,
+              parent: b.parent === source ? rewrites : b.parent,
+            })),
+          }
+        : {
+            branches: [
+              ...agent.branches,
+              { journal: rewrites, parent: source, at: kept.filter(isSent).length },
+            ],
+          }
+    return store.updateConversation(agent.id, {
+      ...change,
+      rewrites,
+      branch: rewrites,
+      toolsChanged: false,
+    })
   }
 
   /**
@@ -666,25 +731,31 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return fail({ _tag: 'StorageUnavailable', cause: copied })
   }
 
-  /** The conversation and the sub-agents under it, the conversation first. */
-  async function treeOf(root: Conversation): Promise<Result<Conversation[], AgentFailure>> {
-    const tree = [root]
-    for (let i = 0; i < tree.length; i++) {
-      const children = await store.childrenOf((tree[i] as Conversation).id)
-      if (!children.ok) return children
-      tree.push(...children.value)
-    }
-    return ok(tree)
+  /**
+   * The conversation and the seats that go with it (ADR 0057): those of an agent in every channel
+   * it is in, or those of a channel's agents. The conversation comes first.
+   */
+  async function withSeats(root: Conversation): Promise<Result<Conversation[], AgentFailure>> {
+    if (root.agent !== 'agent' && root.agent !== 'channel') return ok([root])
+    const seats = await store.agentsOf(root.owner, 'seat')
+    if (!seats.ok) return seats
+    return ok([
+      root,
+      ...seats.value.filter(
+        ({ place }) =>
+          place?.kind === 'seat' && (place.agent === root.id || place.channel === root.id),
+      ),
+    ])
   }
 
   /**
-   * Erases the conversation and the sub-agents under it: their journals' streams first, then
+   * Erases the conversation and the seats that go with it: their journals' streams first, then
    * their rows, timers and webhook addresses with their index entries, then the history of the
    * index stream, which still holds their titles. Each step erases what is left, so running again
    * after a failure finishes the erasure.
    */
   async function eraseTree(root: Conversation): Promise<Result<void, AgentFailure>> {
-    const tree = await treeOf(root)
+    const tree = await withSeats(root)
     if (!tree.ok) return tree
     for (const conversation of tree.value)
       for (const id of journalsOf(conversation)) {
@@ -696,6 +767,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
         const forgotten = await deps.services.forget(id)
         if (!forgotten.ok) return fail({ _tag: 'StorageUnavailable', cause: forgotten.failure })
       }
+    if (root.agent === 'agent') {
+      const left = await leaveChannels(root)
+      if (!left.ok) return left
+    }
     const rows = await store.erase(tree.value.map((c) => c.id))
     if (!rows.ok) return rows
     const trimmed = await deps.log.trim(indexStream(root.owner), 0)
@@ -704,26 +779,116 @@ export function createAgents(deps: AgentsDeps): Agents & {
       : fail({ _tag: 'StorageUnavailable', cause: trimmed.failure.cause })
   }
 
-  /** Stops the work of the conversations, as they go in the trash. */
-  function stopTree(tree: readonly Conversation[]) {
-    for (const conversation of tree) background(runner.stop(conversation.id))
+  /**
+   * The person's agents `ids`, live, in one organization: the organization a channel of them
+   * spends for. Fails with `NotAnAgent` for one that is no agent, and `OutsidePlace` when they are
+   * in different organizations.
+   */
+  async function membersFor(
+    personId: string,
+    ids: readonly string[],
+    organizationId?: string | null,
+  ): Promise<Result<string | null, AgentFailure>> {
+    let place = organizationId
+    for (const id of ids) {
+      const agent = await live(personId, id)
+      if (!agent.ok) return agent
+      if (agent.value.agent !== 'agent') return fail({ _tag: 'NotAnAgent', conversationId: id })
+      if (place === undefined) place = agent.value.organizationId
+      else if (place !== agent.value.organizationId) return fail({ _tag: 'OutsidePlace' })
+    }
+    return ok(place ?? null)
   }
 
-  /** Puts the conversation and the sub-agents under it in the trash, and stops their work. */
+  /** The person's channel out of the trash. */
+  async function liveChannel(
+    personId: string,
+    channelId: string,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const found = await live(personId, channelId)
+    if (found.ok && channelPlace(found.value) === null)
+      return fail({ _tag: 'UnknownConversation', conversationId: channelId })
+    return found
+  }
+
+  /** Makes a channel of `members` with its host, and gives each agent its seat there. */
+  async function openChannel(
+    personId: string,
+    title: string,
+    members: readonly string[],
+    host: string | null,
+    between: boolean,
+    madeBy: string | null,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const organizationId = await membersFor(personId, members)
+    if (!organizationId.ok) return organizationId
+    const made = await store.createConversation({
+      id: deps.newId(),
+      owner: personId,
+      organizationId: organizationId.value,
+      agent: 'channel',
+      madeBy,
+      place: { kind: 'channel', members: [...members], host, between, replies: 0, held: null },
+      title,
+      instructions: '',
+      model: null,
+      toolMode: 'fixed',
+      stopped: false,
+      webhookToken: null,
+      rewrites: 0,
+      branch: 0,
+      branches: [],
+      earlier: [],
+      // A channel runs nothing itself: each agent there uses what it has.
+      grants: { connector: [], machine: [], skill: [], model: [] },
+      rules: [],
+      toolsChanged: false,
+      folder: null,
+      favorite: false,
+      hidden: false,
+      createdAt: deps.now(),
+      deletedAt: null,
+    })
+    if (!made.ok) return made
+    for (const member of members) {
+      const welcomed = await channels.welcome(made.value, member)
+      if (!welcomed.ok) return welcomed
+    }
+    return made
+  }
+
+  /**
+   * Takes an erased agent out of the channels it was in: the conversations stay, and another of
+   * their agents becomes the host where it was one (ADR 0057).
+   */
+  async function leaveChannels(agent: Conversation): Promise<Result<void, AgentFailure>> {
+    const all = await store.agentsOf(agent.owner, 'channel')
+    if (!all.ok) return all
+    for (const channel of all.value) {
+      const place = channelPlace(channel)
+      if (place === null || !place.members.includes(agent.id)) continue
+      const changed = await store.updateConversation(channel.id, {
+        place: withoutMember(place, agent.id),
+      })
+      if (!changed.ok) return changed
+    }
+    return ok(undefined)
+  }
+
+  /** Puts the conversation in the trash, and stops its work and that of its seats. */
   async function putInTrash(id: string): Promise<Result<Conversation, AgentFailure>> {
     const trashed = await store.trash(id, deps.now())
     if (!trashed.ok) return trashed
-    const tree = await treeOf(trashed.value)
-    if (tree.ok) stopTree(tree.value)
+    const tree = await withSeats(trashed.value)
+    if (tree.ok) for (const c of tree.value) background(runner.stop(c.id))
     return trashed
   }
 
-  /** Takes the conversation out of the trash, with what went in with it, and runs what waited. */
+  /** Takes the conversation out of the trash, and runs what waited in its queues and its seats'. */
   async function restoreTree(id: string): Promise<Result<Conversation, AgentFailure>> {
     const restored = await store.trash(id, null)
     if (!restored.ok) return restored
-    // What waited in their queues while they were in the trash runs now.
-    const tree = await treeOf(restored.value)
+    const tree = await withSeats(restored.value)
     if (tree.ok) for (const c of tree.value) background(runner.drain(c.id))
     return restored
   }
@@ -732,13 +897,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
   async function emptyTrash(): Promise<Result<Date | null, AgentFailure>> {
     const due = await store.trashedBefore(new Date(deps.now().getTime() - TRASH_MS), PURGE_BATCH)
     if (!due.ok) return due
-    const erased = new Set<string>()
     for (const conversation of due.value) {
-      // A sub-agent that went with its parent is already erased.
-      if (erased.has(conversation.id)) continue
-      const tree = await treeOf(conversation)
-      if (!tree.ok) return tree
-      for (const c of tree.value) erased.add(c.id)
       const done = await eraseTree(conversation)
       if (!done.ok) return done
     }
@@ -750,7 +909,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /** Every conversation of the person, those in the trash included. */
   async function everything(personId: string): Promise<Result<Conversation[], AgentFailure>> {
     const found: Conversation[] = []
-    for (const kind of ['agent', 'sub-agent', null] as const) {
+    for (const kind of ['agent', 'channel', 'seat', null] as const) {
       const some = await store.agentsOf(personId, kind)
       if (!some.ok) return some
       found.push(...some.value)
@@ -784,9 +943,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!started.ok) return started
       const free = await nameFree(personId, request.name, null)
       if (!free.ok) return free
-      const { limits, budget } = started.value
+      const { limits, madeBy } = started.value
       const named = { ...request, name: request.name.trim() }
-      return keep(newConversation(personId, named, 'agent', limits), budget)
+      return store.createConversation(newConversation(personId, named, 'agent', limits, madeBy))
     },
     async list(personId) {
       const agents = await store.agentsOf(personId, 'agent')
@@ -794,11 +953,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     get: owned,
     find: (agentId) => store.conversation(agentId),
-    async children(personId, agentId) {
-      const agent = await owned(personId, agentId)
-      if (!agent.ok) return agent
-      return store.childrenOf(agentId)
-    },
     async rename(personId, agentId, title) {
       const agent = await live(personId, agentId)
       if (!agent.ok) return agent
@@ -825,19 +979,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
           new Date(it.until) > deps.now() &&
           (timed !== undefined || lists(before, it.kind, it.id) === lists(listed, it.kind, it.id)),
       )
+      // What an agent was given is its own: what its maker has changes nothing (ADR 0057).
       const grants = { ...listed, temporary } as Grants
-      // A sub-agent never gets more than its parent.
-      if (agent.value.parentId !== null) {
-        const parent = await store.conversation(agent.value.parentId)
-        if (!parent.ok) return parent
-        if (parent.value !== null) Object.assign(grants, delegate(parent.value, grants))
-      }
       if (sameGrants(grants, agent.value.grants)) return agent
-      const changed = await regrant(agent.value, grants)
-      if (!changed.ok) return changed
-      // Each sub-agent below narrows to what its parent has now.
-      const narrowed = await narrowBelow(changed.value)
-      return narrowed.ok ? changed : narrowed
+      return regrant(agent.value, grants)
     },
     async setRules(personId, agentId, rules) {
       const agent = await live(personId, agentId)
@@ -861,15 +1006,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async trashed(personId) {
       const all = await everything(personId)
       if (!all.ok) return all
-      const byId = new Map(all.value.map((c) => [c.id, c]))
-      // A sub-agent that went in with its parent is listed with it, not apart.
-      const withParent = (c: Conversation) => {
-        const parent = c.parentId === null ? undefined : byId.get(c.parentId)
-        return parent?.deletedAt != null && parent.deletedAt.getTime() === c.deletedAt?.getTime()
-      }
       return ok(
         all.value
-          .filter((c) => c.deletedAt !== null && !withParent(c))
+          .filter((c) => c.deletedAt !== null && c.agent !== 'seat')
           .toSorted((a, b) => (b.deletedAt?.getTime() ?? 0) - (a.deletedAt?.getTime() ?? 0)),
       )
     },
@@ -883,45 +1022,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const conversation = await owned(personId, conversationId)
       if (!conversation.ok) return conversation
       if (conversation.value.deletedAt === null) return conversation
-      // A sub-agent comes back with the agents above it that are in the trash, so that erasing
-      // them later cannot take it away with them.
-      const chain = [conversation.value]
-      for (let c = conversation.value; c.parentId !== null;) {
-        const parent = await store.conversation(c.parentId)
-        if (!parent.ok) return parent
-        if (parent.value === null || parent.value.deletedAt === null) break
-        c = parent.value
-        chain.unshift(c)
-      }
       // An agent that comes back must not share its name with another of the person's agents
-      // (ADR 0034): the one asked for may come back under a new name.
+      // (ADR 0034): it may come back under a new name.
       const renamed = name === undefined ? undefined : name.trim()
-      for (const c of chain) {
-        if (c.agent !== 'agent') continue
-        const title = c.id === conversationId && renamed !== undefined ? renamed : c.title
-        const free = await nameFree(personId, title, c.id)
+      if (conversation.value.agent === 'agent') {
+        const free = await nameFree(personId, renamed ?? conversation.value.title, conversationId)
         if (!free.ok) return free
-      }
-      if (renamed !== undefined && conversation.value.agent === 'agent') {
-        const changed = await store.updateConversation(conversationId, { title: renamed })
-        if (!changed.ok) return changed
-      }
-      // From the top down: each one may bring back the ones below it that went in with it.
-      let restored: Conversation | null = null
-      for (const c of chain) {
-        const current = await store.conversation(c.id)
-        if (!current.ok) return current
-        if (current.value === null || current.value.deletedAt === null) {
-          restored = current.value
-          continue
+        if (renamed !== undefined) {
+          const changed = await store.updateConversation(conversationId, { title: renamed })
+          if (!changed.ok) return changed
         }
-        const back = await restoreTree(c.id)
-        if (!back.ok) return back
-        restored = back.value
       }
-      return restored === null
-        ? fail({ _tag: 'UnknownConversation', conversationId })
-        : ok(restored)
+      return restoreTree(conversationId)
     },
     async erase(personId, conversationId) {
       const conversation = await owned(personId, conversationId)
@@ -932,11 +1044,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async eraseOwner(ownerId) {
       const all = await everything(ownerId)
       if (!all.ok) return all
-      // Each one goes in the trash first, which stops its work and its timers, then goes. A
-      // sub-agent whose parent is already gone goes on its own.
-      const ids = new Set(all.value.map((c) => c.id))
-      const roots = all.value.filter((c) => c.parentId === null || !ids.has(c.parentId))
-      for (const conversation of roots) {
+      // Each one goes in the trash first, which stops its work and its timers, then goes, with the
+      // seats that go with it.
+      for (const conversation of all.value) {
+        if (conversation.agent === 'seat') continue
         if (conversation.deletedAt === null) {
           const trashed = await putInTrash(conversation.id)
           if (!trashed.ok) return trashed
@@ -983,9 +1094,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async startConversation(personId, title, organizationId, maker) {
       const started = await limitsFor(personId, organizationId, maker)
       if (!started.ok) return started
-      const { limits, budget } = started.value
+      const { limits, madeBy } = started.value
       const asked = { name: title, organizationId: organizationId ?? null }
-      return keep(newConversation(personId, asked, null, limits), budget)
+      return store.createConversation(newConversation(personId, asked, null, limits, madeBy))
     },
     searchConversations: (personId, query) => store.searchConversations(personId, query, 50),
     async giveAgent(personId, conversationId, request, maker) {
@@ -1017,6 +1128,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
           },
           'agent',
           started.value.limits,
+          started.value.madeBy,
         ),
         id,
       }
@@ -1025,7 +1137,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       // The journal is written before the agent exists, so no one reads it half written.
       const opened = await openGivenAgent(agent, source.value, items.value)
       if (!opened.ok) return opened
-      const created = await keep(agent, started.value.budget)
+      const created = await store.createConversation(agent)
       if (created.ok) return created
       // Another request may have created it first.
       const found = await store.conversation(id)
@@ -1034,19 +1146,36 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async rewrite(personId, conversationId, edit) {
       const source = await live(personId, conversationId)
       if (!source.ok) return source
+      if (source.value.agent === 'channel')
+        return channels.rewrite(source.value, edit.itemId, edit.parts, edit.actionId)
       if (source.value.stopped) return fail({ _tag: 'AgentStopped', conversationId })
       const items = await journalOf(conversationId)
       if (!items.ok) return items
-      const named = items.value.findIndex((item) => item.id === edit.itemId)
-      // The same edit sent again after its rewrite ran finds its message in the new journal.
-      if (named < 0 && edit.actionId !== undefined && sentBy(items.value, edit.actionId))
-        return ok(source.value)
+      // The message may be in the journal the person sees, or in an earlier conversation of the
+      // thread, the latest first (ADR 0061).
+      let found: { readonly items: readonly Item[]; readonly journal?: number } = {
+        items: items.value,
+      }
+      if (!items.value.some((item) => item.id === edit.itemId)) {
+        // The same edit sent again after its rewrite ran finds its message in the new journal.
+        if (edit.actionId !== undefined && sentBy(items.value, edit.actionId))
+          return ok(source.value)
+        for (const branch of source.value.earlier.toReversed()) {
+          const before = await readOf(deps.journal, journalId(conversationId, branch))
+          if (!before.ok) return before
+          if (before.value.some((item) => item.id === edit.itemId)) {
+            found = { items: before.value, journal: branch }
+            break
+          }
+        }
+      }
+      const named = found.items.findIndex((item) => item.id === edit.itemId)
       // Regenerating names an item of the reply, which answers the last message before it.
       const at =
         edit.parts === undefined
-          ? items.value.findLastIndex((item, i) => i <= named && isSent(item))
+          ? found.items.findLastIndex((item, i) => i <= named && isSent(item))
           : named
-      const original = named < 0 ? undefined : items.value[at]
+      const original = named < 0 ? undefined : found.items[at]
       const chosen = { reasoning: edit.reasoning, actionId: edit.actionId, model: edit.model }
       const message =
         original === undefined
@@ -1056,20 +1185,165 @@ export function createAgents(deps: AgentsDeps): Agents & {
             : messageWake([...edit.parts], { ...chosen, from: edit.from })
       if (original === undefined || message === null)
         return fail({ _tag: 'UnknownMessage', conversationId, itemId: edit.itemId })
-      const queued = await store.enqueue(
-        conversationId,
-        { ...message, rewrite: { before: original.id, from: source.value.rewrites } },
-        deps.now(),
-      )
+      const rewrite: Rewrite = {
+        before: original.id,
+        from: source.value.rewrites,
+        ...(found.journal === undefined ? {} : { journal: found.journal }),
+      }
+      const queued = await store.enqueue(conversationId, { ...message, rewrite }, deps.now())
       if (!queued.ok) return queued
       // The work under way stops first; then the queue runs the rewrite and the message.
       background(runner.stop(conversationId))
       return ok(source.value)
     },
+    async chooseBranch(personId, conversationId, branch) {
+      const found = await live(personId, conversationId)
+      if (!found.ok) return found
+      const conversation = found.value
+      if (branch === conversation.branch) return found
+      const known =
+        branch === rootOf(conversation.branches, conversation.branch) ||
+        conversation.branches.some((b) => b.journal === branch)
+      // Only the branches of the open conversation of the thread can be shown (ADR 0061).
+      if (!known || !sameConversation(conversation.branches, branch, conversation.branch))
+        return fail({ _tag: 'UnknownBranch', conversationId, branch })
+      // The agent continues the branch the person sees, so the branch changes only between two
+      // pieces of its work: holding the agent's claim keeps the runner out meanwhile.
+      const holder = `${deps.holder}:branch`
+      const lease = new Date(deps.now().getTime() + 60_000)
+      const claimed = await store.claim(conversationId, holder, deps.now(), lease)
+      if (!claimed.ok)
+        return claimed.failure._tag === 'ClaimTaken'
+          ? fail({ _tag: 'Working', conversationId })
+          : fail(claimed.failure)
+      const changed = await store.updateConversation(conversationId, { branch })
+      await store.release(conversationId, holder)
+      // What was queued meanwhile runs on the branch chosen.
+      if (changed.ok) background(runner.drain(conversationId))
+      // Each agent of a channel goes on from its own journal of the branch shown (ADR 0057).
+      const seats = channelPlace(conversation)?.seatBranches?.[String(branch)] ?? {}
+      for (const [agentId, seatBranch] of Object.entries(seats))
+        await this.chooseBranch(personId, seatId(conversationId, agentId), seatBranch)
+      return changed
+    },
+
+    async createChannel(personId, request, maker) {
+      const by = maker?.kind === 'agent' ? maker.conversationId : null
+      const members = [...new Set([...(by === null ? [] : [by]), ...request.members])]
+      if (members.length === 0) return fail({ _tag: 'NotAnAgent', conversationId: '' })
+      const host = request.host ?? members[0] ?? null
+      if (host !== null && !members.includes(host))
+        return fail({ _tag: 'NotAnAgent', conversationId: host })
+      return openChannel(personId, request.name.trim(), members, host, false, by)
+    },
+    async changeChannel(personId, channelId, change) {
+      const channel = await liveChannel(personId, channelId)
+      if (!channel.ok) return channel
+      let place = channelPlace(channel.value)
+      if (place === null) return fail({ _tag: 'UnknownConversation', conversationId: channelId })
+      const added = (change.add ?? []).filter((id) => !place?.members.includes(id))
+      const placed = await membersFor(
+        personId,
+        added,
+        place.members.length > 0 ? channel.value.organizationId : undefined,
+      )
+      if (!placed.ok) return placed
+      for (const id of change.remove ?? []) place = withoutMember(place, id)
+      place = {
+        ...place,
+        members: [...place.members, ...added],
+        host: place.host ?? added[0] ?? null,
+      }
+      if (change.host !== undefined) {
+        if (!place.members.includes(change.host))
+          return fail({ _tag: 'NotAnAgent', conversationId: change.host })
+        place = { ...place, host: change.host }
+      }
+      const title = change.name?.trim()
+      const changed = await store.updateConversation(channelId, {
+        place,
+        ...(title ? { title } : {}),
+      })
+      if (!changed.ok) return changed
+      for (const id of added) {
+        const welcomed = await channels.welcome(changed.value, id)
+        if (!welcomed.ok) return welcomed
+      }
+      return changed
+    },
+    async letGoOn(personId, channelId) {
+      const channel = await liveChannel(personId, channelId)
+      return channel.ok ? channels.goOn(channel.value) : channel
+    },
+    async writeToAgent(personId, fromAgentId, toAgentId, parts, trust) {
+      if (fromAgentId === toAgentId) return fail({ _tag: 'NotAnAgent', conversationId: toAgentId })
+      const all = await store.agentsOf(personId, 'channel')
+      if (!all.ok) return all
+      const pair = [fromAgentId, toAgentId]
+      let channel = all.value.find((c) => {
+        const place = channelPlace(c)
+        return (
+          c.deletedAt === null &&
+          place?.between === true &&
+          place.members.length === 2 &&
+          pair.every((id) => place.members.includes(id))
+        )
+      })
+      if (channel === undefined) {
+        const from = await live(personId, fromAgentId)
+        if (!from.ok) return from
+        const to = await live(personId, toAgentId)
+        if (!to.ok) return to
+        const opened = await openChannel(
+          personId,
+          `${from.value.title} and ${to.value.title}`,
+          pair,
+          fromAgentId,
+          true,
+          fromAgentId,
+        )
+        if (!opened.ok) return opened
+        channel = opened.value
+      }
+      return channels.say(channel, parts, { kind: 'agent', agentId: fromAgentId, trust })
+    },
+    async arrange(personId, conversationId, arrangement) {
+      const found = await owned(personId, conversationId)
+      if (!found.ok) return found
+      if (found.value.agent === 'seat') return fail({ _tag: 'UnknownConversation', conversationId })
+      const folder =
+        arrangement.folder === undefined ? {} : { folder: arrangement.folder?.trim() || null }
+      return store.updateConversation(conversationId, {
+        ...folder,
+        ...(arrangement.favorite === undefined ? {} : { favorite: arrangement.favorite }),
+        ...(arrangement.hidden === undefined ? {} : { hidden: arrangement.hidden }),
+      })
+    },
 
     async send(personId, agentId, parts, options) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
+      if (agent.value.agent === 'channel') {
+        if (agent.value.deletedAt !== null)
+          return fail({ _tag: 'InTrash', conversationId: agentId })
+        const from = options?.from
+        // An agent writes there as itself, and only where it is; the person writes as themselves,
+        // in Wica or in their editor. A program writes in no channel, where its words would read
+        // as the person's.
+        if (
+          from?.kind === 'program' ||
+          (from?.kind === 'agent' && !channelPlace(agent.value)?.members.includes(from.agentId))
+        )
+          return fail({ _tag: 'Forbidden', conversationId: agentId })
+        const said = await channels.say(
+          agent.value,
+          parts,
+          from?.kind === 'agent'
+            ? { kind: 'agent', agentId: from.agentId, trust: from.trust }
+            : { kind: 'person', actionId: options?.actionId },
+        )
+        return said.ok ? ok(undefined) : said
+      }
       // A conversation started with no title takes it from its first message, before the message
       // goes in, so a failure leaves nothing sent.
       const title = agent.value.title === '' ? titleOf(parts) : ''
@@ -1140,6 +1414,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async interrupt(personId, agentId) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
+      for (const member of channelPlace(agent.value)?.members ?? [])
+        background(runner.stop(seatId(agentId, member)))
       background(runner.stop(agentId))
       return ok(undefined)
     },
@@ -1174,17 +1450,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
       return store.timersOf(agentId)
-    },
-
-    async memory(personId, agentId) {
-      const agent = await ownAgent(personId, agentId)
-      if (!agent.ok) return agent
-      return store.memory(agentId)
-    },
-    async setMemory(personId, agentId, text) {
-      const agent = await ownAgent(personId, agentId)
-      if (!agent.ok) return agent
-      return store.setMemory(agentId, text)
     },
 
     async newWebhook(personId, agentId) {
@@ -1228,24 +1493,35 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async setBudget(personId, agentId, cap) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      const path = await budgetPath(store, agent.value)
+      // A budget given to an agent another one made is its own: it no longer spends from its
+      // maker's (ADR 0057).
+      const own = cap === null ? agent.value : { ...agent.value, madeBy: null }
+      const path = await budgetPath(store, own)
       if (!path.ok) return path
       const set = await deps.quotas.setCap(path.value, cap)
-      if (set.ok) return ok(undefined)
-      return set.failure._tag === 'StorageUnavailable'
-        ? fail(set.failure)
-        : fail({ _tag: 'InvalidLimit', reason: set.failure._tag })
+      if (!set.ok)
+        return set.failure._tag === 'StorageUnavailable'
+          ? fail(set.failure)
+          : fail({ _tag: 'InvalidLimit', reason: set.failure._tag })
+      if (own.madeBy === agent.value.madeBy) return ok(undefined)
+      const changed = await store.updateConversation(agentId, { madeBy: null })
+      return changed.ok ? ok(undefined) : changed
     },
     async setWakeLimit(personId, agentId, daily) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      const path = await budgetPath(store, agent.value)
+      // A limit given to an agent another one made is its own, as a budget is (ADR 0057).
+      const own = daily === null ? agent.value : { ...agent.value, madeBy: null }
+      const path = await budgetPath(store, own)
       if (!path.ok) return path
       const set = await deps.quotas.setWakeLimit(path.value, daily)
-      if (set.ok) return ok(undefined)
-      return set.failure._tag === 'StorageUnavailable'
-        ? fail(set.failure)
-        : fail({ _tag: 'InvalidLimit', reason: set.failure._tag })
+      if (!set.ok)
+        return set.failure._tag === 'StorageUnavailable'
+          ? fail(set.failure)
+          : fail({ _tag: 'InvalidLimit', reason: set.failure._tag })
+      if (own.madeBy === agent.value.madeBy) return ok(undefined)
+      const changed = await store.updateConversation(agentId, { madeBy: null })
+      return changed.ok ? ok(undefined) : changed
     },
 
     notificationSettings: (personId) => store.notificationSettings(personId),

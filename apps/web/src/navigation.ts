@@ -1,7 +1,7 @@
 // The interface's addresses (ADR 0041). The files of `src/app` are its pages, which Expo Router
 // matches against the address; `routeOf` reads the page they matched as a `Route`, and `pathOf`
 // writes a `Route` back as its address. A room's address starts with the id of its owner, the
-// person or the organization: `/<owner>/<agent>` for a Wicamarade or a Wichild, and
+// person or the organization: `/<owner>/<agent>` for a Wicamarade, and
 // `/<owner>/c/<conversation>` for a quick question. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
 // `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent` and `/reset-password`.
@@ -109,7 +109,7 @@ export type Route =
   /** The choice of a new password, with the token of the link Wica emailed. */
   | { readonly page: 'reset-password'; readonly token: string }
   /**
-   * The room of a Wicamarade or a Wichild. `ownerId`: the owner its address named, absent when the
+   * The room of a Wicamarade. `ownerId`: the owner its address named, absent when the
    * address named none, as the earlier `/a/<agent>` did.
    */
   | { readonly page: 'agent'; readonly agentId: string; readonly ownerId?: string }

@@ -22,7 +22,7 @@ The root layout of that folder reads the page that Expo Router matched as a `Rou
 
 ### A room's address starts with the id of its owner
 
-A room's address starts with the id of the person or of the organization that owns the room. A Wicamarade's room, or a Wichild's, is at `/<owner>/<agent>`, and a quick question at `/<owner>/c/<conversation>`. A new quick question starts at `/<owner>/new`, in the space of that owner. So the address tells the person which space the room belongs to, and every link to a room has the same shape, which a person can read as an owner followed by a room.
+A room's address starts with the id of the person or of the organization that owns the room. A Wicamarade's room is at `/<owner>/<agent>`, and a quick question at `/<owner>/c/<conversation>`. A new quick question starts at `/<owner>/new`, in the space of that owner. So the address tells the person which space the room belongs to, and every link to a room has the same shape, which a person can read as an owner followed by a room.
 
 The earlier addresses `/a/<agent>`, `/c/<conversation>` and `/new` still lead to their page, so a link saved before this record keeps working. As soon as the interface knows the owner of the room, it replaces the earlier address in the browser with the room's new one. The interface does the same for a room shown at an address that names another owner than its own.
 

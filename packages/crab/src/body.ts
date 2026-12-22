@@ -129,7 +129,8 @@ export function drawBody(o: BodyOptions): Body {
   const low = o.card ? CARD_CLAWS : CLAWS
   const right = gesture.right === 'raised' ? raisedRight(CARD_CLAWS) : low
   for (const name of ['arm', 'mitten', 'finger'] as const) {
-    if (gesture.left !== 'away') add(p.claws, cut(low[name], name, amp))
+    if (gesture.left === 'raised') add(p.claws, cut(raisedRight(CARD_CLAWS)[name], name, amp))
+    else if (gesture.left !== 'away') add(p.claws, cut(low[name], name, amp))
     if (gesture.right !== 'away')
       add(
         p.claws,

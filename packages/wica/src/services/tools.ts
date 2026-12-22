@@ -24,7 +24,6 @@ import {
   type WaitQuestion,
 } from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
-import { LINEAGE_META } from '@workers-intelligence-commons/lineage'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import { Effect, Result } from 'effect'
 import {
@@ -197,6 +196,8 @@ function runOf(name: string, outcome: CallOutcome): ToolRun {
 export function serviceTools(options: {
   readonly services: () => Services
   readonly mode: 'fixed' | 'open'
+  /** Whether the conversation has an agent, which has the services marked `direct` from the start. */
+  readonly withAgent?: boolean
   readonly callerOf: (callId: string) => Promise<Caller>
   /** The names of the tools the conversation was opened with; none before it is open. */
   readonly openedWith: (conversationId: string) => Promise<readonly string[]>
@@ -211,8 +212,17 @@ export function serviceTools(options: {
             .filter((service) => !proposed(service))
             .map(specOf),
         ]
-      const holds = (await options.openedWith(conversationId)).includes(EARLIER.name)
-      return holds ? [FIND, USE, EARLIER] : [FIND, USE]
+      const opened = await options.openedWith(conversationId)
+      const holds = opened.includes(EARLIER.name)
+      // A conversation opened before keeps the tools it was opened with (ADR 0033).
+      const direct =
+        options.withAgent === true
+          ? all()
+              .filter((service) => service.direct === true)
+              .filter((service) => opened.length === 0 || opened.includes(service.name))
+              .map(specOf)
+          : []
+      return holds ? [FIND, USE, EARLIER, ...direct] : [FIND, USE, ...direct]
     },
     async run(request: ToolRequest) {
       if (request.tool === FIND_TOOLS) {
@@ -240,7 +250,7 @@ export function serviceTools(options: {
   }
 }
 
-/** Set on the tools a conversation has over itself, such as its memory and its timers. */
+/** Set on the tools a conversation has over itself, such as its history and its timers. */
 export const AGENT_TOOL_META = { source: 'wica-agent' } as const
 
 /** Set on the tools that act on the person's machines. */
@@ -266,7 +276,6 @@ export function kindOfTool(ruled: RuledTool): ServiceKind | null {
   if (tool === LOAD_SKILL_TOOL) return 'read'
   const reads = hints.readOnlyHint === true
   switch (sourceOf(ruled)) {
-    case LINEAGE_META.source:
     case AGENT_TOOL_META.source:
       return reads ? 'read' : 'own'
     case MACHINE_TOOL_META.source:

@@ -8,11 +8,10 @@ import type {
   Part,
   ReasoningLevel,
   ToolMode,
-  ToolRun,
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
-import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
+import type { BranchRecord, ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
 export type Maker =
@@ -35,12 +34,61 @@ export type UnknownConversation = {
 }
 
 /**
- * The agent a conversation belongs to (ADR 0023):
- * - `agent`: one of the person's agents;
- * - `sub-agent`: started by another agent through lineage; shown under its parent, ends with its
- *   task.
+ * What a conversation is (ADR 0023, 0057), when it is not a conversation without agent:
+ * - `agent`: one of the person's agents, and its direct conversation with them, under the same
+ *   identifier;
+ * - `channel`: a channel, which keeps what the person and its agents said there, and which Wica
+ *   never runs itself;
+ * - `seat`: the journal one agent keeps of one channel, which Wica runs as that agent.
+ *
+ * Every agent is of the same kind: there are no sub-agents (ADR 0057).
  */
-export type AgentKind = 'agent' | 'sub-agent'
+export type AgentKind = 'agent' | 'channel' | 'seat'
+
+/**
+ * Where a channel or a seat stands (ADR 0057). A conversation between two agents is a channel of
+ * two, `between`, whose host is the agent that began it.
+ */
+export type Place =
+  | {
+      readonly kind: 'channel'
+      /** Its agents, in the order they joined. */
+      readonly members: readonly string[]
+      /** The agent that answers a message that names nobody; `null` with no agent left. */
+      readonly host: string | null
+      /** A conversation between two agents, rather than a channel the person named. */
+      readonly between: boolean
+      /** Replies of agents since the person last wrote there, which a limit stops. */
+      readonly replies: number
+      /** A message of an agent that the limit holds back until the person lets them go on. */
+      readonly held: HeldMessage | null
+      /**
+       * The journal each agent had in the channel, by the journal of the channel the person saw
+       * then, so that showing a branch of the channel shows the agents' own (ADR 0033, 0061).
+       */
+      readonly seatBranches?: Readonly<Record<string, Readonly<Record<string, number>>>>
+    }
+  | {
+      readonly kind: 'seat'
+      /** The channel the seat is in. */
+      readonly channel: string
+      /** The agent whose journal of the channel it is. */
+      readonly agent: string
+    }
+
+/** A message of an agent in a channel, which waits for the person to let the agents go on. */
+export type HeldMessage = {
+  readonly from: string
+  /** The identifier of the message in the channel. */
+  readonly message: string
+  readonly text: string
+  /** The agents it would wake. */
+  readonly to: readonly string[]
+}
+
+/** The agent a seat runs as, or the conversation's own identifier for any other conversation. */
+export const selfOf = (conversation: Pick<Conversation, 'id' | 'place'>): string =>
+  conversation.place?.kind === 'seat' ? conversation.place.agent : conversation.id
 
 /**
  * A conversation, the unit Wica stores (ADR 0023). It has an agent or none. An agent and its
@@ -59,13 +107,19 @@ export type Conversation = {
   readonly organizationId: string | null
   /** The kind of agent whose conversation this is; `null` for a conversation without agent. */
   readonly agent: AgentKind | null
-  /** The agent that started a sub-agent; `null` for the others. */
-  readonly parentId: string | null
+  /**
+   * The agent that made this one (ADR 0057), whose budget it spends from until the person gives it
+   * a budget of its own; `null` for the others.
+   */
+  readonly madeBy: string | null
+  /** For a channel or a seat, where it stands; `null` for the others. */
+  readonly place: Place | null
   /** The conversation's title, which is its agent's name when it has one. */
   readonly title: string
   /**
-   * The instructions the person wrote for an agent made before ADR 0035, or for a sub-agent its
-   * parent's; empty for the others. They follow Wica's own instructions in every journal of the
+   * The instructions the person wrote for an agent made before ADR 0035, or those an earlier
+   * sub-agent received from its maker; empty for the others. They follow Wica's own instructions
+   * in every journal of the
    * conversation.
    */
   readonly instructions: string
@@ -75,8 +129,23 @@ export type Conversation = {
   readonly stopped: boolean
   /** The secret part of the agent's webhook address, or `null` when it has none. */
   readonly webhookToken: string | null
-  /** How many times the person rewrote the conversation; its current journal follows from it. */
+  /**
+   * How many journals the conversation made after its first, by rewrites (ADR 0033, 0061) and by
+   * new conversations of its thread (ADR 0057): the highest number `journalId` gave one.
+   */
   readonly rewrites: number
+  /**
+   * The journal the person sees and the agent continues, by its number: the branch of the open
+   * conversation of the thread they chose (ADR 0061).
+   */
+  readonly branch: number
+  /** Every branch a rewrite made in the thread, oldest first (ADR 0061). */
+  readonly branches: readonly Branch[]
+  /**
+   * The journals of the earlier conversations of the thread, oldest first, each as it was when
+   * the next one began (ADR 0057).
+   */
+  readonly earlier: readonly number[]
   /**
    * What the agent gets of each kind (ADR 0033, 0040): its Connectors, machines, skills and model
    * accesses, by identifier, or `null` for every one its person may use. A conversation without
@@ -94,6 +163,14 @@ export type Conversation = {
    * Connectors: the person's next message rewrites it, so that the tools are listed again.
    */
   readonly toolsChanged: boolean
+  /**
+   * How the person arranges their list (ADR 0057), which changes nothing but what they see: the
+   * folder it is in, or `null`; whether it is a favorite, kept at the top; whether it is hidden,
+   * which sends no notification of it.
+   */
+  readonly folder: string | null
+  readonly favorite: boolean
+  readonly hidden: boolean
   readonly createdAt: Date
   /**
    * When the conversation went in its person's trash (ADR 0027), `null` outside it. A
@@ -102,9 +179,12 @@ export type Conversation = {
   readonly deletedAt: Date | null
 }
 
+/** A journal a rewrite made (ADR 0061), as `BranchRecord` says. */
+export type Branch = BranchRecord
+
 /** The journal the harness continues and the interface shows. */
-export const currentJournal = (conversation: Pick<Conversation, 'id' | 'rewrites'>): string =>
-  journalId(conversation.id, conversation.rewrites)
+export const currentJournal = (conversation: Pick<Conversation, 'id' | 'branch'>): string =>
+  journalId(conversation.id, conversation.branch)
 
 /**
  * Every journal a conversation may hold, the current one included, and the next one, which a
@@ -134,10 +214,18 @@ export type ConversationChange = Partial<
   Pick<
     Conversation,
     | 'title'
+    | 'madeBy'
+    | 'place'
+    | 'folder'
+    | 'favorite'
+    | 'hidden'
     | 'model'
     | 'stopped'
     | 'webhookToken'
     | 'rewrites'
+    | 'branch'
+    | 'branches'
+    | 'earlier'
     | 'grants'
     | 'rules'
     | 'toolsChanged'
@@ -177,6 +265,8 @@ export type WakeSource =
        * of that answer carries this, and the agent reads the sentence (ADR 0056).
        */
       readonly sentence?: true
+      /** The message of a channel this is, by its identifier there (ADR 0057). */
+      readonly said?: string
       readonly actionId?: string
       /** The model the person chose for this message, which the agent calls from then on. */
       readonly model?: string
@@ -194,7 +284,12 @@ export type WakeSource =
   | { readonly kind: 'deadline' }
   | { readonly kind: 'webhook' }
   | { readonly kind: 'mcp'; readonly server: string }
-  | { readonly kind: 'agent'; readonly agentId: string }
+  | {
+      readonly kind: 'agent'
+      readonly agentId: string
+      /** The message of a channel this is, by its identifier there (ADR 0057). */
+      readonly said?: string
+    }
   /**
    * A program the person connected, under the name they know it by; `null` when it has none. The
    * rest is what it chose for its message, as the person does for theirs.
@@ -208,8 +303,11 @@ export type WakeSource =
     }
   /** The end of a background call, such as one on a machine. */
   | { readonly kind: 'background'; readonly callId: string }
-  /** Work Wica itself asks for, such as the outcome of a compaction the agent requested. */
-  | { readonly kind: 'wica' }
+  /**
+   * Work Wica itself asks for, such as the outcome of a compaction the agent requested, or what was
+   * said in a channel, `said`, for an agent there to read (ADR 0057).
+   */
+  | { readonly kind: 'wica'; readonly said?: string }
 
 /**
  * A rewrite of the conversation by the person (ADR 0033), which the input of its wake-up follows:
@@ -217,7 +315,16 @@ export type WakeSource =
  * the rewrite cuts at. It happens only while the conversation still has `from` rewrites, so a
  * wake-up run again after a failure rewrites once.
  */
-export type Rewrite = { readonly before: string; readonly from: number }
+export type Rewrite = {
+  readonly before: string
+  readonly from: number
+  /**
+   * The journal that holds `before`, by its number, when it is an earlier conversation of the
+   * thread: the rewrite then begins a new conversation at the end of the thread (ADR 0061).
+   * Absent, `before` is in the journal the person sees, and the rewrite makes a branch of it.
+   */
+  readonly journal?: number
+}
 
 /** An input that waits for its agent, with where it comes from. */
 export type Wake = {
@@ -321,21 +428,14 @@ export type SentConfirmation = {
 /** A notification held until the end of quiet hours. */
 export type HeldNotification = Notification & { readonly id: string; readonly until: Date }
 
-/** A question or task one conversation gave another through lineage, still unanswered. */
-export type LineageQuestion = {
-  readonly asker: string
-  readonly callId: string
-  readonly addressee: string
-  readonly mode: 'awaited' | 'background'
-}
-
 export type ClaimTaken = { readonly _tag: 'ClaimTaken'; readonly holder: string }
 
 /**
  * Storage of conversations, their agents, queues, timers, pinned memories and notification
  * settings. On failure nothing has changed. Creating or changing a conversation writes its entry
- * into its person's index stream in the same transaction: `agent:<id>` for an agent or a
- * sub-agent, `conversation:<id>` for a conversation without agent.
+ * into its person's index stream in the same transaction: `agent:<id>` for an agent,
+ * `channel:<id>` for a channel, `conversation:<id>` for a conversation without agent; a seat has
+ * no entry.
  */
 export interface AgentStore {
   createConversation(conversation: Conversation): Promise<Result<Conversation, StorageUnavailable>>
@@ -345,8 +445,6 @@ export interface AgentStore {
     owner: string,
     kind: AgentKind | null,
   ): Promise<Result<readonly Conversation[], StorageUnavailable>>
-  /** The sub-agents `parentId` started, oldest first. */
-  childrenOf(parentId: string): Promise<Result<readonly Conversation[], StorageUnavailable>>
   updateConversation(
     id: string,
     change: ConversationChange,
@@ -369,10 +467,9 @@ export interface AgentStore {
   ): Promise<Result<readonly Conversation[], StorageUnavailable>>
 
   /**
-   * Puts the conversation and the sub-agents under it in the trash at `at`, as one step; one
-   * already in the trash keeps its date. With `null`, takes out of the trash the conversation and
-   * the sub-agents under it that went in at the same date as it. Their index entries change with
-   * them. Returns the conversation as it is after.
+   * Puts the conversation in the trash at `at`; one already in the trash keeps its date. With
+   * `null`, takes it out of the trash. Its index entry changes with it. Returns the conversation as
+   * it is after.
    */
   trash(
     id: string,
@@ -387,7 +484,7 @@ export interface AgentStore {
   firstTrashedAt(): Promise<Result<Date | null, StorageUnavailable>>
   /**
    * Erases the conversations `ids`, as one step: their rows, queues, timers, pinned memories,
-   * held notifications, lineage questions, results and budgets, embeddings and journal heads, and
+   * held notifications, embeddings and journal heads, and
    * their entries in their persons' index streams. Their journals' own streams are the caller's to
    * erase. An identifier no conversation has changes nothing.
    */
@@ -395,7 +492,10 @@ export interface AgentStore {
   /** Forgets the person's notification settings, permission rules and held notifications. */
   forgetPerson(personId: string): Promise<Result<void, StorageUnavailable>>
 
-  /** The pinned memory of the agent, empty when it wrote none. */
+  /**
+   * The pinned memory of the agent, empty when it wrote none: what an agent made before notes kept,
+   * which becomes its general note (ADR 0058).
+   */
   memory(agentId: string): Promise<Result<string, StorageUnavailable>>
   setMemory(agentId: string, text: string): Promise<Result<void, StorageUnavailable>>
 
@@ -472,37 +572,6 @@ export interface AgentStore {
     rules: readonly PermissionRule[],
   ): Promise<Result<void, StorageUnavailable>>
 
-  /** Messages between agents the tree whose root is `tree` has spent. */
-  lineageSpent(tree: string): Promise<Result<number, StorageUnavailable>>
-  /**
-   * Spends one message for the charge `key` if fewer than `budget` were spent, as one step. Under
-   * a key already charged, it returns `true` and spends nothing; a refusal charges nothing.
-   */
-  spendLineage(
-    tree: string,
-    key: string,
-    budget: number,
-  ): Promise<Result<boolean, StorageUnavailable>>
-  openQuestion(question: LineageQuestion): Promise<Result<void, StorageUnavailable>>
-  /** Removes and returns the question, as one step, so that it is answered once. */
-  closeQuestion(
-    asker: string,
-    callId: string,
-  ): Promise<Result<LineageQuestion | null, StorageUnavailable>>
-  /** The open questions the conversation asked or was asked. */
-  questionsOf(
-    conversationId: string,
-  ): Promise<Result<readonly LineageQuestion[], StorageUnavailable>>
-  lineageResult(
-    conversationId: string,
-    callId: string,
-  ): Promise<Result<ToolRun | null, StorageUnavailable>>
-  keepLineageResult(
-    conversationId: string,
-    callId: string,
-    result: ToolRun,
-  ): Promise<Result<void, StorageUnavailable>>
-
   /** The stored vector of each item that has one, by item identifier. */
   embeddings(
     conversationId: string,
@@ -546,13 +615,13 @@ export interface Embeddings {
 export type AgentFailure =
   | StorageUnavailable
   | UnknownConversation
-  /** The conversation has no agent, so no timer, no pinned memory and no sub-agent. */
+  /** The conversation has no agent, so no timer and no pinned memory. */
   | { readonly _tag: 'NotAnAgent'; readonly conversationId: string }
   /** The conversation belongs to someone else. */
   | { readonly _tag: 'Forbidden'; readonly conversationId: string }
   /** No target of the person waits for this confirmation. */
   | { readonly _tag: 'UnknownConfirmation' }
-  /** The conversation is stopped; it takes no input until it is started again. */
+  /** The conversation is paused, and its messages cannot be changed until it is resumed. */
   | { readonly _tag: 'AgentStopped'; readonly conversationId: string }
   | { readonly _tag: 'InvalidTimer'; readonly reason: string }
   /** A budget or a wake-up limit the quotas refused. */
@@ -573,6 +642,10 @@ export type AgentFailure =
   | { readonly _tag: 'NameTaken'; readonly name: string }
   /** Wica has no such thing, such as a notification channel it does not send on. */
   | { readonly _tag: 'NotOffered'; readonly reason: string }
+  /** The conversation has no such branch in its open conversation (ADR 0061). */
+  | { readonly _tag: 'UnknownBranch'; readonly conversationId: string; readonly branch: number }
+  /** The agent works, and what was asked waits for the end of its work. */
+  | { readonly _tag: 'Working'; readonly conversationId: string }
   /** The person had Wica send as many confirmation emails as it sends in a day. */
   | { readonly _tag: 'DailyLimitReached'; readonly reason: string }
 
@@ -598,6 +671,30 @@ export type SendOptions = {
    * never taken for the person's own words.
    */
   readonly from?: Sender | undefined
+}
+
+/** A channel the person or an agent makes (ADR 0057). */
+export type NewChannel = {
+  readonly name: string
+  /** Its agents, by identifier; the one that makes it is among them. */
+  readonly members: readonly string[]
+  /** The agent that answers a message that names nobody; absent, the first member. */
+  readonly host?: string
+}
+
+/** What changes in a channel: its name, its agents, its host. */
+export type ChannelChange = {
+  readonly name?: string
+  readonly add?: readonly string[]
+  readonly remove?: readonly string[]
+  readonly host?: string
+}
+
+/** How the person arranges their list (ADR 0057); absent fields stay as they are. */
+export type Arrangement = {
+  readonly folder?: string | null
+  readonly favorite?: boolean
+  readonly hidden?: boolean
 }
 
 /** What a person asks of a new agent, or of the agent they give a conversation. */
@@ -661,36 +758,77 @@ export type EditedMessage = {
 export interface Agents {
   /**
    * A new agent of the person. Fails with `NameTaken` when another of the person's agents has
-   * its name (ADR 0034); sub-agents do not count. One made by `maker` starts within its maker's
-   * limits (ADR 0056), and fails with `OutsidePlace` when asked for another organization than the
-   * agent that makes it.
+   * its name (ADR 0034). One made by `maker` starts within its maker's limits (ADR 0056); one an
+   * agent makes spends from its maker's budget until the person gives it its own (ADR 0057). It
+   * fails with `OutsidePlace` when asked for another organization than the agent that makes it.
    */
   create(
     personId: string,
     agent: NewAgent,
     maker?: Maker,
   ): Promise<Result<Conversation, AgentFailure>>
-  /** The person's agents, without sub-agents and without those in the trash. */
+  /** The person's agents, without those in the trash. */
   list(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
-   * Every conversation of the person, those in the trash included: their agents, the sub-agents
-   * those started and their conversations without agent, each kind oldest first.
+   * A channel of the person with agents of theirs (ADR 0057), each of which then keeps its own
+   * journal of it and reads what was said there. An agent that makes one is among its agents.
+   * Fails with `NotAnAgent` for a member that is no agent, and `OutsidePlace` for agents of
+   * different organizations.
+   */
+  createChannel(
+    personId: string,
+    channel: NewChannel,
+    maker?: Maker,
+  ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Renames a channel, adds agents to it or takes them out, or makes another of its agents the
+   * host. An agent added reads what was said before it came.
+   */
+  changeChannel(
+    personId: string,
+    channelId: string,
+    change: ChannelChange,
+  ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Lets the agents of a channel go on after the limit of their replies held them (ADR 0057):
+   * the message held wakes those it named. Only the person decides it.
+   */
+  letGoOn(personId: string, channelId: string): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Writes the message of the agent `fromAgentId` to the agent `toAgentId`, in the conversation of
+   * the two, which begins with this message and has the writer as its host (ADR 0057).
+   */
+  writeToAgent(
+    personId: string,
+    fromAgentId: string,
+    toAgentId: string,
+    parts: readonly Part[],
+    trust: 'known' | 'untrusted',
+  ): Promise<Result<Conversation, AgentFailure>>
+  /** Puts a conversation in a folder, among the favorites, or hides it: nothing else changes. */
+  arrange(
+    personId: string,
+    conversationId: string,
+    arrangement: Arrangement,
+  ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Every conversation of the person, those in the trash included: their agents, their channels,
+   * the seats of these and their conversations without agent, each kind oldest first.
    */
   everything(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
    * The person's trash: the conversations, with an agent or none, that the person deleted, last
-   * deleted first. The sub-agents that went in with their agent are not listed apart.
+   * deleted first.
    */
   trashed(personId: string): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
-   * Puts the conversation in its person's trash, with the sub-agents under it (ADR 0027): its
+   * Puts the conversation in its person's trash (ADR 0027): its
    * work stops, it takes no input, its timers and its webhook address wait, and Wica erases it
    * after `TRASH_DAYS` days. A conversation already in the trash stays as it was.
    */
   trash(personId: string, conversationId: string): Promise<Result<Conversation, AgentFailure>>
   /**
-   * Takes the conversation out of the trash as it was, with the sub-agents that went in with it,
-   * its agent renamed to `name` when given. Fails with `NameTaken` when its agent would share its
+   * Takes the conversation out of the trash as it was, its agent renamed to `name` when given. Fails with `NameTaken` when its agent would share its
    * name with another agent of the person (ADR 0034). A conversation outside the trash stays as it
    * was.
    */
@@ -700,8 +838,7 @@ export interface Agents {
     name?: string,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
-   * Erases a conversation of the trash at once, with the sub-agents under it, their timers and
-   * their webhook addresses; fails with `NotInTrash` for a conversation outside the trash.
+   * Erases a conversation of the trash at once, with its timers and its webhook address; fails with `NotInTrash` for a conversation outside the trash.
    */
   erase(personId: string, conversationId: string): Promise<Result<void, AgentFailure>>
   /**
@@ -717,11 +854,6 @@ export interface Agents {
    * a caller acts as its owner.
    */
   find(conversationId: string): Promise<Result<Conversation | null, AgentFailure>>
-  /** The sub-agents an agent started, which Wica shows under it. */
-  children(
-    personId: string,
-    agentId: string,
-  ): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
    * Gives the conversation a new title, which is its agent's name when it has one; fails with
    * `NameTaken` when another agent of the person has that name (ADR 0034).
@@ -734,7 +866,7 @@ export interface Agents {
   /**
    * Sets what the agent gets of each kind given (ADR 0033, 0040); the kinds not given stay. A
    * change rewrites the agent's conversation at the person's next message, so that its tools are
-   * listed again, and narrows its sub-agents, which never get more than their parent.
+   * listed again.
    */
   setGrants(
     personId: string,
@@ -747,8 +879,10 @@ export interface Agents {
     agentId: string,
     rules: readonly PermissionRule[],
   ): Promise<Result<Conversation, AgentFailure>>
-  /** A stopped conversation takes no input until it is started again; its queue waits. */
-
+  /**
+   * Pauses the conversation, or resumes it (ADR 0057): a paused agent stops what it does and does
+   * not wake up; what it receives waits in its queue until it is resumed.
+   */
   setStopped(
     personId: string,
     conversationId: string,
@@ -810,17 +944,29 @@ export interface Agents {
     maker?: Maker,
   ): Promise<Result<Conversation, AgentFailure>>
   /**
-   * Edits an earlier message of the person, or regenerates a reply (ADR 0033): stops the
-   * conversation's work, then rewrites it in place, keeping its identifier, agent and title. It
-   * goes on from a new journal that holds its journal up to that message with its tools listed
-   * again and, when the part cut held tool calls that ran, a note that lists them; then the
-   * edited message, or the message as it was, starts a run. Returns the conversation once the
-   * rewrite is queued.
+   * Edits an earlier message of the person, or regenerates a reply (ADR 0033, 0061): stops the
+   * conversation's work, then rewrites it, keeping its identifier, agent and title. It goes on
+   * from a new journal that holds the journal of that message up to it, with its tools listed
+   * again and, when the part cut held tool calls that ran, a note that lists them; then the edited
+   * message, or the message as it was, starts a run. A message of the journal the person sees
+   * makes a branch, and the journal it leaves stays as another; a message of an earlier
+   * conversation of the thread begins a new conversation at the end of the thread. Returns the
+   * conversation once the rewrite is queued.
    */
   rewrite(
     personId: string,
     conversationId: string,
     edit: EditedMessage,
+  ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Shows the person the branch `branch` of the open conversation of the thread (ADR 0061), which
+   * the agent then continues. Fails with `UnknownBranch` for a journal that is not one, and with
+   * `Working` while the agent works, since its work goes on in the branch it began in.
+   */
+  chooseBranch(
+    personId: string,
+    conversationId: string,
+    branch: number,
   ): Promise<Result<Conversation, AgentFailure>>
 
   /**
@@ -901,9 +1047,6 @@ export interface Agents {
     timerId: string,
   ): Promise<Result<boolean, AgentFailure>>
   timers(personId: string, agentId: string): Promise<Result<readonly Timer[], AgentFailure>>
-
-  memory(personId: string, agentId: string): Promise<Result<string, AgentFailure>>
-  setMemory(personId: string, agentId: string, text: string): Promise<Result<void, AgentFailure>>
 
   /** Gives the agent a webhook address, or a new one, and returns its secret part. */
   newWebhook(personId: string, agentId: string): Promise<Result<string, AgentFailure>>

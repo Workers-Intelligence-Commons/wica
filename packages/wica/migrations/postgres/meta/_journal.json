@@ -246,6 +246,27 @@
       "when": 1797717885306,
       "tag": "0034_programs_keep_what_they_did",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797931086056,
+      "tag": "0035_threads_and_branches",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797932887431,
+      "tag": "0036_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797936972461,
+      "tag": "0037_everyone_is_an_agent",
+      "breakpoints": true
     }
   ]
 }

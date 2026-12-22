@@ -29,6 +29,7 @@ import { MACHINES_SERVER } from './machines/tools.ts'
 import { ownerKey } from './orgs/port.ts'
 import { ok } from './result.ts'
 import { skillServices } from './skills/services.ts'
+import { noteServices } from './notes/services.ts'
 import {
   type CallKey,
   type CallRecord,
@@ -274,6 +275,21 @@ export function wicaServices(options: WicaOptions): Services {
   if (agents)
     all.push(
       ...skillServices({ authorization, store: ports.skills, orgs, now, newId }),
+      ...noteServices({
+        authorization,
+        store: ports.notes,
+        orgs,
+        now,
+        async conversation(id) {
+          const found = await agents.agents.find(id)
+          return found.ok ? found.value : null
+        },
+        async agentsOf(personId) {
+          const found = await agents.agents.list(personId)
+          return found.ok ? found.value.filter((a) => a.agent !== null && a.deletedAt === null) : []
+        },
+        journalOf: currentJournal,
+      }),
       ...connectorServices({
         authorization,
         store: ports.connectors,

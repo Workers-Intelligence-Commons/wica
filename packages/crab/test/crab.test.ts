@@ -218,7 +218,9 @@ describe('a crab in a state', () => {
         for (const state of STATES) {
           const d = drawCrab(seed, { size, state })
           const [x, y, w, h] = frame(d) as [number, number, number, number]
-          for (const s of d.scraps.filter((scrap) => /swing|rise|mark/.test(scrap.part ?? '')))
+          for (const s of d.scraps.filter((scrap) =>
+            /swing|rise|mark|bubble|string|toy|ball|plane/.test(scrap.part ?? ''),
+          ))
             for (const [px, py] of s.points) {
               expect(px >= x && px <= x + w).toBe(true)
               expect(py >= y && py <= y + h).toBe(true)

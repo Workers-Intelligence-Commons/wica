@@ -1,5 +1,5 @@
 // The tools Wica gives each conversation over itself (ADR 0014 and 0023): search its history and
-// compact on request; and to an agent, over its own time: its pinned memory, its timers,
+// compact on request; and to an agent, over its own time: its earlier conversations, its timers,
 // notifying the person, and reading the person's conversations without agent.
 
 import type {
@@ -9,6 +9,7 @@ import type {
   ToolRun,
   ToolSpec,
 } from '@workers-intelligence-commons/harness'
+import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { AGENT_TOOL_META } from '../services/port.ts'
 import type { AgentStore, Conversation, Embeddings, Urgency } from './port.ts'
 import { itemText, searchable, searchItems } from './history.ts'
@@ -16,9 +17,8 @@ import type { Notifier } from './notifier.ts'
 import { plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
+export const READ_HISTORY = 'read_history'
 export const COMPACT = 'compact_conversation'
-export const READ_MEMORY = 'read_memory'
-export const WRITE_MEMORY = 'write_memory'
 export const NOTIFY = 'notify'
 export const SET_TIMER = 'set_timer'
 export const LIST_TIMERS = 'list_timers'
@@ -47,7 +47,7 @@ const spec = (
 const SPECS: Record<string, ToolSpec> = {
   [SEARCH_HISTORY]: spec(
     SEARCH_HISTORY,
-    'Search your whole conversation, including what came before a compaction, by words and by meaning. Returns the best matching items with their time.',
+    'Search this conversation and the earlier conversations of its thread, including what came before a compaction, by words and by meaning. Returns the best matching items with their conversation and their time.',
     {
       query: { type: 'string', description: 'What to look for.' },
       limit: {
@@ -60,25 +60,24 @@ const SPECS: Record<string, ToolSpec> = {
     ['query'],
     true,
   ),
-  [COMPACT]: spec(
-    COMPACT,
-    'Compact your conversation now, for example at the end of a task: what came before this call is replaced by a summary, followed by your pinned memory. Name what the summary must keep in full.',
-    { keep: { type: 'string', description: 'What the summary must keep in full.' } },
-    [],
-    false,
-  ),
-  [READ_MEMORY]: spec(
-    READ_MEMORY,
-    'Read your pinned memory: notes that last through compactions. It enters your context only at a compaction, so read it here to see its current text.',
-    {},
-    [],
+  [READ_HISTORY]: spec(
+    READ_HISTORY,
+    'Read an earlier conversation of this thread, or this one, as text: what the person, the agents and you said there. Conversations are numbered from 1, the oldest; search_history gives the number of each one it finds.',
+    {
+      conversation: {
+        type: 'integer',
+        minimum: 1,
+        description: 'Which conversation, from 1 for the oldest.',
+      },
+    },
+    ['conversation'],
     true,
   ),
-  [WRITE_MEMORY]: spec(
-    WRITE_MEMORY,
-    'Replace your pinned memory with this text. It enters your context at the next compaction.',
-    { text: { type: 'string', description: 'The whole new memory.' } },
-    ['text'],
+  [COMPACT]: spec(
+    COMPACT,
+    'Compact your conversation now, for example at the end of a task: what came before this call is replaced by a summary, followed by your general note. Name what the summary must keep in full.',
+    { keep: { type: 'string', description: 'What the summary must keep in full.' } },
+    [],
     false,
   ),
   [NOTIFY]: spec(
@@ -134,14 +133,13 @@ const SPECS: Record<string, ToolSpec> = {
   ),
 }
 
-/** The tools a conversation lists: without agent, no memory, no timer and no notification. */
+/** The tools a conversation lists: without agent, no thread to read, no timer and no notification. */
 export function agentToolNames(agent: Conversation['agent']): readonly string[] {
   const own = [SEARCH_HISTORY, COMPACT]
   if (agent === null) return own
   return [
     ...own,
-    READ_MEMORY,
-    WRITE_MEMORY,
+    READ_HISTORY,
     NOTIFY,
     SET_TIMER,
     LIST_TIMERS,
@@ -162,6 +160,11 @@ const failed = (what: string) => done(`Could not ${what}: Wica's storage did not
 export type AgentToolsDeps = {
   readonly store: AgentStore
   readonly readJournal: (conversationId: string) => Promise<readonly Item[]>
+  /**
+   * A journal by its own identifier, as `journalId` names it, such as one of an earlier
+   * conversation of the thread (ADR 0057); absent, only the current one is read.
+   */
+  readonly readJournalAt?: (journal: string) => Promise<readonly Item[]>
   readonly notifier: Notifier
   readonly embeddings?: Embeddings
 }
@@ -180,14 +183,46 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
   const names = agentToolNames(agent.agent)
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
+  /**
+   * The conversations of the thread, oldest first, each with its items: the earlier ones as they
+   * ended, then the current one (ADR 0057).
+   */
+  async function thread(): Promise<(readonly Item[])[]> {
+    const current = await deps.readJournal(agent.id)
+    const readAt = deps.readJournalAt
+    if (readAt === undefined) return [current]
+    const earlier = await Promise.all(agent.earlier.map((n) => readAt(journalId(agent.id, n))))
+    return [...earlier, current]
+  }
+
   async function searchHistory(input: Input): Promise<ToolRun> {
     const query = str(input, 'query') ?? ''
     const limit = num(input, 'limit') ?? 10
-    const items = await deps.readJournal(agent.id)
+    const conversations = await thread()
+    const numbered = new Map(
+      conversations.flatMap((items, n) => items.map((item) => [item.id, n + 1] as const)),
+    )
+    const items = conversations.flat()
     const meaning = deps.embeddings ? await vectors(items, query, deps.embeddings) : undefined
     const hits = searchItems(items, query, { limit, ...(meaning ? { meaning } : {}) })
-    if (hits.length === 0) return done('Nothing in the conversation matches.')
-    return done(hits.map((h) => `[${h.at}] (${h.kind}) ${h.text}`).join('\n\n'))
+    if (hits.length === 0) return done('Nothing in the conversations of this thread matches.')
+    const where = (id: string) =>
+      conversations.length > 1 ? `conversation ${numbered.get(id) ?? conversations.length}, ` : ''
+    return done(hits.map((h) => `[${where(h.id)}${h.at}] (${h.kind}) ${h.text}`).join('\n\n'))
+  }
+
+  async function readHistory(input: Input): Promise<ToolRun> {
+    const n = num(input, 'conversation') ?? 0
+    const conversations = await thread()
+    const items = Number.isInteger(n) ? conversations[n - 1] : undefined
+    if (items === undefined)
+      return done(
+        `This thread has ${conversations.length === 1 ? 'one conversation' : `${conversations.length} conversations`}, numbered from 1.`,
+        true,
+      )
+    const began = items.find((item) => item.kind !== 'opened')?.at
+    const head = `Conversation ${n} of ${conversations.length}${began ? `, begun ${began}` : ''}.`
+    return done(`${head}\n\n${transcript(items) || 'Nothing was said there.'}`)
   }
 
   /** Vectors of the query and of every item, embedding the items not stored yet. */
@@ -210,19 +245,10 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
     switch (request.tool) {
       case SEARCH_HISTORY:
         return searchHistory(input)
+      case READ_HISTORY:
+        return readHistory(input)
       case COMPACT:
         return { type: 'running' }
-      case READ_MEMORY: {
-        const memory = await deps.store.memory(agent.id)
-        if (!memory.ok) return failed('read the memory')
-        return done(memory.value === '' ? 'Your pinned memory is empty.' : memory.value)
-      }
-      case WRITE_MEMORY: {
-        const written = await deps.store.setMemory(agent.id, str(input, 'text') ?? '')
-        return written.ok
-          ? done('Pinned memory written. It enters your context at the next compaction.')
-          : failed('write the memory')
-      }
       case NOTIFY: {
         const urgency = (str(input, 'urgency') ?? 'normal') as Urgency
         const sent = await deps.notifier.notify({

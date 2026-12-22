@@ -1,5 +1,5 @@
-// The harness of one agent: its model with the pinned memory, its tools (Wica's own, lineage,
-// and the sources the composition gives, such as the Machines MCP and Connectors), the
+// The harness of one agent: its model with its general note, its tools (Wica's own and the
+// sources the composition gives, such as the Machines MCP and Connectors), the
 // permissions of Wica's rules and of its person, and the journal on the sync streams' storage.
 
 import {
@@ -22,12 +22,6 @@ import {
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
-import {
-  LINEAGE_META,
-  type LineagePort,
-  lineagePermissions,
-  lineageTools,
-} from '@workers-intelligence-commons/lineage'
 import { ASK_USER_TOOL, askUserTools } from '@workers-intelligence-commons/question-tools'
 import { Effect, Result as Outcome, Stream } from 'effect'
 import {
@@ -50,11 +44,14 @@ import {
   type Conversation,
   conversationResource,
   type Embeddings,
+  selfOf,
 } from './port.ts'
 import { agentTools } from './tools.ts'
 
 export type AssembleDeps = {
   readonly store: AgentStore
+  /** Every journal under its own identifier, for the earlier conversations of a thread. */
+  readonly journals?: Pick<PromiseJournal, 'read'>
   readonly notifier: Notifier
   readonly embeddings?: Embeddings
   /** The model an agent calls, with its person's credential and the quotas already around it. */
@@ -68,7 +65,8 @@ export type AssembleDeps = {
   readonly skills?: (agent: Conversation) => Promise<AgentSkills>
   /** The services of Wica as the agent's tools, and who answers for them (ADR 0056). */
   readonly services?: AgentServices
-  readonly lineage: LineagePort
+  /** The general note of an agent (ADR 0058), which every compaction keeps. */
+  readonly generalNote: (agentId: string) => Promise<string>
   /** Rules of Wica, the widest level of the cascade. */
   readonly wicaRules: readonly PermissionRule[]
   /**
@@ -80,11 +78,9 @@ export type AssembleDeps = {
   readonly instructions?: string
   /** How long a call waits for a permission or an awaited outcome before it fails. */
   readonly waitMs?: number
-  /** How deep a tree of sub-agents grows; no limit when absent. */
-  readonly maxDepth?: number
   /**
-   * Decides which of its own tools and lineage an agent receives. The sources of `toolSources`
-   * come already gated.
+   * Decides which of its own tools an agent receives. The sources of `toolSources` come already
+   * gated.
    */
   readonly authorization: Authorization
 }
@@ -167,12 +163,11 @@ export function toolsFor(
 }
 
 /**
- * Rules after the person's: Wica's own tools, lineage and loading a skill pass; anything else, such
- * as saving a skill, waits for the person.
+ * Rules after the person's: Wica's own tools and loading a skill pass; anything else, such as
+ * saving a skill, waits for the person.
  */
 const DEFAULT_RULES: readonly PermissionRule[] = [
   { name: 'wica-agent-tools', meta: AGENT_TOOL_META, answer: 'allow' },
-  { name: 'lineage-tools', meta: LINEAGE_META, answer: 'allow' },
   { name: 'ask-user', tool: ASK_USER_TOOL, answer: 'allow' },
   // Loading a skill only reads instructions the person may already use.
   { name: 'load-skill', tool: LOAD_SKILL_TOOL, answer: 'allow' },
@@ -272,15 +267,8 @@ export function assemble(deps: AssembleDeps): {
   ) => Promise<Harness>
   readonly model: (agent: Conversation) => ModelPort
 } {
-  const lineageOptions = {
-    port: deps.lineage,
-    ...(deps.maxDepth === undefined ? {} : { maxDepth: deps.maxDepth }),
-  }
   const model = (agent: Conversation) =>
-    withPinnedMemory(deps.model(agent), async () => {
-      const memory = await deps.store.memory(agent.id)
-      return memory.ok ? memory.value : ''
-    })
+    withPinnedMemory(deps.model(agent), () => deps.generalNote(selfOf(agent)))
 
   return {
     model,
@@ -291,6 +279,7 @@ export function assemble(deps: AssembleDeps): {
         agentTools(agent, {
           store: deps.store,
           readJournal,
+          ...(deps.journals ? { readJournalAt: (id: string) => deps.journals!.read(id) } : {}),
           notifier: deps.notifier,
           ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
         }),
@@ -301,15 +290,7 @@ export function assemble(deps: AssembleDeps): {
       const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
       if (deps.services)
         ownTools.push(gate('agent.tools', itself, deps.services.tools(agent, journal)))
-      const space: Resource = { kind: 'person', id: agent.owner }
-      const tools =
-        agent.agent === null
-          ? combineTools(...ownTools, ...deps.toolSources(agent))
-          : combineTools(
-              ...ownTools,
-              gate('agent.create', space, lineageTools(lineageOptions)),
-              ...deps.toolSources(agent),
-            )
+      const tools = combineTools(...ownTools, ...deps.toolSources(agent))
       const checked = (port: ToolsPort) =>
         deps.services ? deps.services.checked(agent, journal, port) : port
       const instructions = [deps.instructions, agent.instructions].filter(Boolean).join('\n\n')
@@ -319,10 +300,7 @@ export function assemble(deps: AssembleDeps): {
           () => readJournal(agent.id),
         ),
         tools: checked(tools),
-        permissions: lineagePermissions({
-          ...lineageOptions,
-          otherwise: permissionsOf(deps, agent, readJournal),
-        }),
+        permissions: permissionsOf(deps, agent, readJournal),
         journal,
         instructions,
         ...(skills

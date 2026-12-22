@@ -90,7 +90,6 @@ export async function agentsFixture(options: {
           : ok(wakes)
       },
       setCap: async () => ok(undefined),
-      ownLimits: async () => ok({ cap: null, dailyWakes: null }),
       setWakeLimit: async () => ok(undefined),
     },
     authorization:

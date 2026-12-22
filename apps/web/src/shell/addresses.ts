@@ -3,7 +3,12 @@
 // owner, as the earlier `/a/<agent>`, `/c/<conversation>` and `/new` did, or another owner than its
 // own, takes its own address in place of the one shown, as soon as its owner is known.
 
-import { useAgents, useConversations, useSession } from '@workers-intelligence-commons/wica-react'
+import {
+  useAgents,
+  useChannels,
+  useConversations,
+  useSession,
+} from '@workers-intelligence-commons/wica-react'
 import { useEffect } from 'react'
 import { enterSpace, goTo, learnOwners, pathOf, type Route } from '../navigation.ts'
 
@@ -23,10 +28,11 @@ const pathPart = (path: string) => {
  * page draws, before the links of the page take their addresses.
  */
 export function useAddressBook(route: Route, self: string | null, organizationId: string | null) {
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
+  const { channels } = useChannels()
   const { conversations } = useConversations()
   if (self !== null) {
-    learnOwners([...agents, ...[...children.values()].flat(), ...conversations], self)
+    learnOwners([...agents, ...channels, ...conversations], self)
     enterSpace(organizationId ?? self)
   }
   const own = route.page === 'agent' || route.page === 'conversation' ? pathOf(route) : null

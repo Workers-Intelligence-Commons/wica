@@ -1,6 +1,8 @@
 import type {
   AgentRow,
+  BranchRecord,
   AgentView,
+  ChannelRow,
   ConversationRow,
   ConversationView,
   Item,
@@ -23,11 +25,9 @@ function usePerson(): string | null {
 }
 
 export type AgentsState = {
-  /** The person's agents, oldest first, without the sub-agents. */
+  /** The person's agents, oldest first, whoever made them (ADR 0057). */
   readonly agents: readonly AgentRow[]
-  /** The sub-agents each agent started, by the identifier of their parent. */
-  readonly children: ReadonlyMap<string, readonly AgentRow[]>
-  /** The name of an agent or a sub-agent of the person, by its identifier. */
+  /** The name of an agent of the person, by its identifier. */
   readonly nameOf: (id: string) => string | undefined
   readonly isLoading: boolean
 }
@@ -46,20 +46,37 @@ export function useAgents(): AgentsState {
   const query = useLiveQuery(() => (person === null ? undefined : client.agents(person)))
   const rows = query.data
   return useMemo(() => {
-    const all = [...(rows ?? [])].filter(kept).toSorted(byCreation)
-    const children = new Map<string, AgentRow[]>()
-    for (const row of all) {
-      if (row.parentId === null) continue
-      children.set(row.parentId, [...(children.get(row.parentId) ?? []), row])
-    }
-    const names = new Map(all.map((row) => [row.id, row.name]))
+    const agents = [...(rows ?? [])].filter(kept).toSorted(byCreation)
+    const names = new Map(agents.map((row) => [row.id, row.name]))
     return {
       nameOf: (id) => names.get(id),
-      agents: all.filter((row) => row.kind === 'agent'),
-      children,
+      agents,
       isLoading: person === null || query.isLoading,
     }
   }, [rows, person, query.isLoading])
+}
+
+export type ChannelsState = {
+  /** The person's channels out of the trash, oldest first, conversations of two agents included. */
+  readonly channels: readonly ChannelRow[]
+  readonly isLoading: boolean
+}
+
+/** The person's channels (ADR 0057), kept current from their index stream. */
+export function useChannels(): ChannelsState {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.channels(person)))
+  const rows = query.data
+  return useMemo(
+    () => ({
+      channels: [...(rows ?? [])]
+        .filter(kept)
+        .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt)),
+      isLoading: person === null || query.isLoading,
+    }),
+    [rows, person, query.isLoading],
+  )
 }
 
 export type ConversationState = StreamSnapshot & {
@@ -73,15 +90,59 @@ export type ConversationState = StreamSnapshot & {
  * (ADR 0033) moves it to a new one, which the hooks follow without a change of page.
  */
 export function useJournal(conversationId: string): string {
+  return useThread(conversationId).journal
+}
+
+export type ThreadState = {
+  /** The journal the conversation shows now. */
+  readonly journal: string
+  /** The journals of the earlier conversations of its thread, oldest first (ADR 0057). */
+  readonly earlier: readonly string[]
+  /** The branches of the conversation it shows now (ADR 0061). */
+  readonly branches: readonly BranchRecord[]
+}
+
+/** Where a conversation's thread stands, as its person's index says, kept current. */
+export function useThread(conversationId: string): ThreadState {
   const client = useWicaClient()
   const owner = useOwner()
   const agents = useLiveQuery(() => (owner === null ? undefined : client.agents(owner)))
   const others = useLiveQuery(() => (owner === null ? undefined : client.conversations(owner)))
-  const rows: readonly { readonly id: string; readonly journal?: string }[] = [
+  const channels = useLiveQuery(() => (owner === null ? undefined : client.channels(owner)))
+  const row: ThreadRow | undefined = [
     ...(agents.data ?? []),
     ...(others.data ?? []),
-  ]
-  return rows.find((row) => row.id === conversationId)?.journal ?? conversationId
+    ...(channels.data ?? []),
+  ].find((found) => found.id === conversationId)
+  const journal = row?.journal ?? conversationId
+  const earlier = row?.earlier
+  const branches = row?.branches
+  return useMemo(
+    () => ({ journal, earlier: earlier ?? [], branches: branches ?? [] }),
+    [journal, earlier, branches],
+  )
+}
+
+type ThreadRow = {
+  readonly id: string
+  readonly journal?: string
+  readonly earlier?: readonly string[]
+  readonly branches?: readonly BranchRecord[]
+}
+
+/** The items of one journal, such as an earlier conversation of a thread, in journal order. */
+export function useJournalItems(journal: string): {
+  readonly items: readonly Item[]
+  readonly isLoading: boolean
+} {
+  const client = useWicaClient()
+  const query = useLiveQuery(() => client.conversation(journal))
+  const rows = query.data
+  const items = useMemo(
+    () => [...(rows ?? [])].toSorted((a, b) => a.seq - b.seq).map((row) => row.item),
+    [rows],
+  )
+  return { items, isLoading: query.isLoading }
 }
 
 /**

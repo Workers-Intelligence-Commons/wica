@@ -31,8 +31,8 @@ export type { ProposalView, SecretField, Wait } from '@workers-intelligence-comm
  * Who decides that a call of an agent goes through, before any rule a person or an administrator
  * set:
  * - `read`: it only reads, so it passes;
- * - `own`: it acts on the agent's own conversation, memory, timers or sub-agents, or it notifies or
- *   asks the person, so it passes;
+ * - `own`: it acts on the agent's own conversation, notes or timers, or on an agent it made, or it
+ *   notifies or asks the person, so it passes;
  * - `change`: the person decides until a rule answers;
  * - `always`: the person decides each time, whatever the rules allow;
  * - `permission`: it changes a permission, which an agent only proposes;
@@ -136,8 +136,8 @@ export type Service = {
     | Action
     | ((call: ServiceCall, input: Readonly<Record<string, unknown>>) => Promise<Refusal | null>)
   /**
-   * Whether this call of an agent acts only on what is its own, its conversation, its memory, its
-   * timers or its sub-agents, so that it passes as one of kind `own` does.
+   * Whether this call of an agent acts only on what is its own, its conversation, its notes, its
+   * timers or an agent it made, so that it passes as one of kind `own` does.
    */
   readonly own?: (call: ServiceCall, input: Readonly<Record<string, unknown>>) => Promise<boolean>
   /**
@@ -149,6 +149,11 @@ export type Service = {
   readonly ruled?: Pick<PermissionRequest, 'annotations' | 'meta'>
   /** The JSON schema of what it takes. */
   readonly input: Readonly<Record<string, unknown>>
+  /**
+   * Whether an agent has it as a tool of its own from the start of a conversation, rather than
+   * finding it, as the tools of its notes (ADR 0058). A conversation without agent never has it.
+   */
+  readonly direct?: true
   /**
    * Fields of its input that hold a secret: an agent never writes one. The person gives them in
    * Wica's own field, which is also their agreement to the call. A function when they depend on

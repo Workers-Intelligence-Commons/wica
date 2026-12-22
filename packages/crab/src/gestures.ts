@@ -4,6 +4,13 @@ import { bar, cut, mirror, move, ngon, type Point } from './geometry.ts'
 import type { Palette } from './parts.ts'
 import type { Token } from './tokens.ts'
 
+/**
+ * What a crab does while its person paused it (ADR 0057): one silly thing, drawn at random when
+ * the pause begins.
+ */
+export const PAUSES = ['gum', 'yoyo', 'juggle', 'plane'] as const
+export type Pause = (typeof PAUSES)[number]
+
 export const STATES = [
   'rest',
   'working',
@@ -13,6 +20,7 @@ export const STATES = [
   'done',
   'failed',
   'asleep',
+  ...PAUSES,
 ] as const
 export type State = (typeof STATES)[number]
 
@@ -21,7 +29,7 @@ export type Add = (token: Token, points: readonly Point[], part?: string) => voi
 
 export interface Gesture {
   /** Where each claw is: on the ground, raised, or drawn by `front`. */
-  left: 'rest' | 'away'
+  left: 'rest' | 'raised' | 'away'
   right: 'rest' | 'raised' | 'away'
   /** Open eyes look up (negative) or down by `look`, and `gaze` replaces the crab's own. */
   eyes: { look: number; gaze?: -1 | 0 | 1 } | 'happy' | 'shut'
@@ -195,6 +203,70 @@ export const GESTURES: Record<State, Gesture> = {
     front: (add) => {
       add('ink', z(101, 20, 1), 'rise1')
       add('ink', z(115, 0, 1.5), 'rise2')
+    },
+  },
+  // A bubble of gum, grown in front of the mouth.
+  gum: {
+    ...REST,
+    air: 'left',
+    front: (add, palette) => {
+      add(palette.shell === 'red' ? 'ochre' : 'red', ngon(64, 80, 17, 16, 14), 'bubble')
+      add('paper-raised', bar(54, 76, 58, 70, 4), 'bubble')
+    },
+  },
+  // A yo-yo that goes down and up from the raised claw, eyes on it.
+  yoyo: {
+    ...REST,
+    right: 'raised',
+    eyes: { look: 0.35, gaze: 1 },
+    hand: { x: 111, y: 54 },
+    air: 'left',
+    front: (add) => {
+      add('ink', bar(114, 40, 120, 88, 1.8), 'string')
+      add('red', ngon(120, 96, 10, 10, 10), 'toy')
+      add('ochre', ngon(120, 96, 4, 4, 7), 'toy')
+    },
+  },
+  // Both claws up, three balls in the air, eyes up.
+  juggle: {
+    ...REST,
+    left: 'raised',
+    right: 'raised',
+    eyes: { look: -0.34, gaze: 0 },
+    hand: { x: 111, y: 54 },
+    front: (add) => {
+      add('red', ngon(22, -2, 7, 7, 8), 'ball')
+      add('ochre', ngon(44, -2, 6, 6, 8), 'ball')
+      add('ink', ngon(96, -3, 7, 7, 8), 'ball')
+    },
+  },
+  // A paper plane, let go from the raised claw.
+  plane: {
+    ...REST,
+    right: 'raised',
+    eyes: { look: -0.34, gaze: 1 },
+    hand: { x: 111, y: 54 },
+    air: 'left',
+    front: (add) => {
+      add(
+        'ink',
+        [
+          [88, 8],
+          [136, -8],
+          [118, 20],
+          [110, 12],
+        ],
+        'plane',
+      )
+      add(
+        'paper-raised',
+        [
+          [93, 8],
+          [129, -4],
+          [110, 10],
+        ],
+        'plane',
+      )
     },
   },
 }

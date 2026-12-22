@@ -56,7 +56,8 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   owner: 'ada',
   organizationId: null,
   agent: 'agent',
-  parentId: null,
+  madeBy: null,
+  place: null,
   title: 'Paperwork',
   instructions: 'Keep the papers in order.',
   model: null,
@@ -64,12 +65,41 @@ const agent = (overrides: Partial<Conversation> = {}): Conversation => ({
   stopped: false,
   webhookToken: null,
   rewrites: 0,
+  branch: 0,
+  branches: [],
+  earlier: [],
   grants: { ...EVERY_GRANT, connector: [] },
   rules: [],
   toolsChanged: false,
+  folder: null,
+  favorite: false,
+  hidden: false,
   createdAt: at(0),
   deletedAt: null,
   ...overrides,
+})
+
+/** A channel of `ada` with the agents a1 and a2, and the seat of a1 in it (ADR 0057). */
+const aChannel = (overrides: Partial<Conversation> = {}): Conversation =>
+  agent({
+    id: 'ch1',
+    agent: 'channel',
+    title: 'Garden meeting',
+    place: {
+      kind: 'channel',
+      members: ['a1', 'a2'],
+      host: 'a1',
+      between: false,
+      replies: 0,
+      held: null,
+    },
+    ...overrides,
+  })
+const seat = agent({
+  id: 'ch1:a1',
+  agent: 'seat',
+  title: 'Garden meeting',
+  place: { kind: 'seat', channel: 'ch1', agent: 'a1' },
 })
 
 const message = (text: string, key?: string): Wake => ({
@@ -120,23 +150,56 @@ export function agentStoreConformance(
 
   for (const [name, open] of Object.entries(adapters)) {
     describe(`AgentStore on ${name}`, () => {
-      test('keeps conversations, lists agents by kind and finds sub-agents under their parent', async () => {
+      test('keeps conversations, channels and seats, and lists them by kind', async () => {
         const { value: store, close } = await open()
         value(await store.createConversation(agent()))
-        value(await store.createConversation(agent({ id: 'a2', createdAt: at(1) })))
-        value(
-          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
-        )
+        value(await store.createConversation(agent({ id: 'a2', createdAt: at(1), madeBy: 'a1' })))
+        value(await store.createConversation(aChannel()))
+        value(await store.createConversation(seat))
         value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
         value(await store.createConversation(agent({ id: 'b1', owner: 'bob' })))
         expect(value(await store.conversation('a1'))).toEqual(agent())
+        expect(value(await store.conversation('a2'))?.madeBy).toBe('a1')
+        expect(value(await store.conversation('ch1'))).toEqual(aChannel())
+        expect(value(await store.conversation('ch1:a1'))).toEqual(seat)
         expect(value(await store.conversation('c1'))).toEqual(
           agent({ id: 'c1', agent: null, title: 'Tax' }),
         )
         expect(value(await store.conversation('nobody'))).toBeNull()
         expect(value(await store.agentsOf('ada', 'agent')).map((a) => a.id)).toEqual(['a1', 'a2'])
-        expect(value(await store.agentsOf('ada', 'sub-agent')).map((a) => a.id)).toEqual(['s1'])
-        expect(value(await store.childrenOf('a1')).map((a) => a.id)).toEqual(['s1'])
+        expect(value(await store.agentsOf('ada', 'channel')).map((a) => a.id)).toEqual(['ch1'])
+        expect(value(await store.agentsOf('ada', 'seat')).map((a) => a.id)).toEqual(['ch1:a1'])
+        const held = { from: 'a2', message: 'm1', text: 'Your turn.', to: ['a1'] }
+        const before = aChannel().place
+        const place = before?.kind === 'channel' ? { ...before, replies: 10, held } : null
+        value(await store.updateConversation('ch1', { place, madeBy: null }))
+        expect(value(await store.conversation('ch1'))).toEqual(aChannel({ place }))
+        await close()
+      })
+
+      test('keeps how the person arranged their list, and gives it to the index', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(aChannel()))
+        const arranged = { folder: 'Garden', favorite: true, hidden: true }
+        expect(value(await store.updateConversation('a1', arranged))).toEqual(agent(arranged))
+        value(await store.updateConversation('ch1', { favorite: true }))
+        expect(value(await store.conversation('a1'))).toEqual(agent(arranged))
+        const entries = value(await log.snapshot(indexStream('ada'))).entries
+        expect(entries.find((e) => e.key === 'agent:a1')?.value).toMatchObject(arranged)
+        expect(entries.find((e) => e.key === 'channel:ch1')?.value).toMatchObject({
+          favorite: true,
+        })
+        value(
+          await store.updateConversation('a1', { folder: null, favorite: false, hidden: false }),
+        )
+        const back = value(await log.snapshot(indexStream('ada'))).entries.find(
+          (e) => e.key === 'agent:a1',
+        )?.value
+        // Nothing arranged is what an entry written before arranging says.
+        expect(back).not.toHaveProperty('folder')
+        expect(back).not.toHaveProperty('favorite')
+        expect(back).not.toHaveProperty('hidden')
         await close()
       })
 
@@ -176,26 +239,62 @@ export function agentStoreConformance(
         await close()
       })
 
-      test('writes every conversation into the index stream, by whether it has an agent', async () => {
+      test('keeps the branch shown, the branches and the earlier conversations of a thread', async () => {
         const { value: store, log, close } = await open()
         value(await store.createConversation(agent()))
-        value(
-          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
-        )
+        const thread = {
+          rewrites: 3,
+          branch: 3,
+          branches: [{ journal: 2, parent: 1, at: 4 }],
+          earlier: [0],
+        }
+        expect(value(await store.updateConversation('a1', thread))).toEqual(agent(thread))
+        expect(value(await store.conversation('a1'))).toEqual(agent(thread))
+        // The person's clients read the thread from the index.
+        const entry = value(await log.snapshot(indexStream('ada'))).entries[0]?.value
+        expect(entry).toMatchObject({
+          journal: 'a1~3',
+          earlier: ['a1'],
+          branches: [{ journal: 2, parent: 1, at: 4 }],
+        })
+        value(await store.updateConversation('a1', { branch: 2 }))
+        expect(value(await store.conversation('a1'))).toEqual(agent({ ...thread, branch: 2 }))
+        await close()
+      })
+
+      test('writes every conversation into the index stream by what it is, and no seat', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(aChannel()))
+        value(await store.createConversation(seat))
         value(await store.createConversation(agent({ id: 'c1', agent: null, title: 'Tax' })))
         value(await store.updateConversation('a1', { title: 'Papers', webhookToken: 'secret' }))
-        value(await store.updateConversation('c1', { title: 'Taxes', rewrites: 1 }))
+        value(await store.updateConversation('c1', { title: 'Taxes', rewrites: 1, branch: 1 }))
+        value(await store.updateConversation('ch1:a1', { rewrites: 1, branch: 1 }))
         const snapshot = value(await log.snapshot(indexStream('ada')))
         expect(snapshot.head).toBe(5)
         expect(snapshot.entries.map((e) => e.key)).toEqual([
           'agent:a1',
-          'agent:s1',
+          'channel:ch1',
           'conversation:c1',
         ])
+        expect(snapshot.entries[1]?.value).toEqual({
+          id: 'ch1',
+          title: 'Garden meeting',
+          members: ['a1', 'a2'],
+          host: 'a1',
+          between: false,
+          held: false,
+          model: null,
+          organizationId: null,
+          stopped: false,
+          journal: 'ch1',
+          createdAt: at(0).toISOString(),
+          deletedAt: null,
+        })
         expect(snapshot.entries[0]?.value).toEqual({
           id: 'a1',
           kind: 'agent',
-          parentId: null,
           name: 'Papers',
           model: null,
           organizationId: null,
@@ -436,33 +535,6 @@ export function agentStoreConformance(
         await close()
       })
 
-      test("spends a tree's budget up to its limit, once per key, and closes each question once", async () => {
-        const { value: store, close } = await open()
-        expect(value(await store.spendLineage('root', 'k1', 2))).toBe(true)
-        // A key already charged is not charged again, even once the budget is spent.
-        expect(value(await store.spendLineage('root', 'k1', 2))).toBe(true)
-        expect(value(await store.spendLineage('root', 'k2', 2))).toBe(true)
-        expect(value(await store.spendLineage('root', 'k1', 2))).toBe(true)
-        expect(value(await store.spendLineage('root', 'k3', 2))).toBe(false)
-        expect(value(await store.lineageSpent('root'))).toBe(2)
-        // A refused charge leaves its key uncharged: with more budget, it spends.
-        expect(value(await store.spendLineage('root', 'k3', 3))).toBe(true)
-        expect(value(await store.lineageSpent('root'))).toBe(3)
-        expect(value(await store.lineageSpent('other'))).toBe(0)
-        const question = { asker: 'a1', callId: 'c1', addressee: 's1', mode: 'awaited' as const }
-        value(await store.openQuestion(question))
-        expect(value(await store.questionsOf('s1'))).toEqual([question])
-        expect(value(await store.questionsOf('a1'))).toEqual([question])
-        expect(value(await store.closeQuestion('a1', 'c1'))).toEqual(question)
-        expect(value(await store.closeQuestion('a1', 'c1'))).toBeNull()
-        const run = { type: 'done' as const, output: [{ type: 'text' as const, text: 'ok' }] }
-        expect(value(await store.lineageResult('a1', 'c1'))).toBeNull()
-        value(await store.keepLineageResult('a1', 'c1', run))
-        value(await store.keepLineageResult('a1', 'c1', { type: 'running' }))
-        expect(value(await store.lineageResult('a1', 'c1'))).toEqual(run)
-        await close()
-      })
-
       test('keeps the vectors of the items it was given', async () => {
         const { value: store, close } = await open()
         expect(value(await store.embeddings('a1')).size).toBe(0)
@@ -475,46 +547,35 @@ export function agentStoreConformance(
         await close()
       })
 
-      test('puts a conversation in the trash with the sub-agents under it, and takes out only those that went in with it', async () => {
+      test('puts a conversation in the trash, where it keeps its date, and takes it out', async () => {
         const { value: store, log, close } = await open()
         value(await store.createConversation(agent()))
-        value(
-          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
-        )
-        value(
-          await store.createConversation(agent({ id: 's2', agent: 'sub-agent', parentId: 's1' })),
-        )
-        value(
-          await store.createConversation(agent({ id: 's3', agent: 'sub-agent', parentId: 'a1' })),
-        )
-        value(await store.createConversation(agent({ id: 'a2' })))
-        // s3 went in on its own first: it keeps its date, and stays when a1 comes out.
-        expect(value(await store.trash('s3', at(5))).deletedAt).toEqual(at(5))
+        value(await store.createConversation(agent({ id: 'a2', madeBy: 'a1' })))
+        value(await store.createConversation(agent({ id: 'a3' })))
+        expect(value(await store.trash('a2', at(5))).deletedAt).toEqual(at(5))
         expect(value(await store.trash('a1', at(10))).deletedAt).toEqual(at(10))
+        // One already in the trash keeps its date.
+        expect(value(await store.trash('a2', at(12))).deletedAt).toEqual(at(5))
         const dates = async () =>
           Object.fromEntries(
             await Promise.all(
-              ['a1', 's1', 's2', 's3', 'a2'].map(async (id) => [
+              ['a1', 'a2', 'a3'].map(async (id) => [
                 id,
                 value(await store.conversation(id))?.deletedAt ?? null,
               ]),
             ),
           )
-        expect(await dates()).toEqual({ a1: at(10), s1: at(10), s2: at(10), s3: at(5), a2: null })
+        expect(await dates()).toEqual({ a1: at(10), a2: at(5), a3: null })
         const entry = value(await log.snapshot(indexStream('ada'))).entries.find(
-          (e) => e.key === 'agent:s2',
+          (e) => e.key === 'agent:a1',
         )
         expect(entry?.value).toMatchObject({ deletedAt: at(10).toISOString() })
         expect(value(await store.firstTrashedAt())).toEqual(at(5))
-        expect(value(await store.trashedBefore(at(10), 10)).map((c) => c.id)).toEqual([
-          's3',
-          'a1',
-          's1',
-          's2',
-        ])
-        expect(value(await store.trashedBefore(at(9), 10)).map((c) => c.id)).toEqual(['s3'])
+        expect(value(await store.trashedBefore(at(10), 10)).map((c) => c.id)).toEqual(['a2', 'a1'])
+        expect(value(await store.trashedBefore(at(9), 10)).map((c) => c.id)).toEqual(['a2'])
+        // An agent made by another goes and comes back on its own.
         expect(value(await store.trash('a1', null)).deletedAt).toBeNull()
-        expect(await dates()).toEqual({ a1: null, s1: null, s2: null, s3: at(5), a2: null })
+        expect(await dates()).toEqual({ a1: null, a2: at(5), a3: null })
         const unknown = await store.trash('nobody', at(1))
         expect(unknown.ok ? undefined : unknown.failure._tag).toBe('UnknownConversation')
         await close()
@@ -538,18 +599,13 @@ export function agentStoreConformance(
       test("erases conversations with everything they hold, and the person's settings apart", async () => {
         const { value: store, log, close } = await open()
         value(await store.createConversation(agent({ webhookToken: 'hook' })))
-        value(
-          await store.createConversation(agent({ id: 's1', agent: 'sub-agent', parentId: 'a1' })),
-        )
+        value(await store.createConversation(aChannel()))
+        value(await store.createConversation(seat))
         value(await store.createConversation(agent({ id: 'a2' })))
         value(await store.setMemory('a1', 'remember'))
         value(await store.enqueue('a1', message('hello'), at(1)))
         value(await store.setTimer(timer()))
         value(await store.putEmbeddings('a1', new Map([['i1', [1]]])))
-        value(
-          await store.openQuestion({ asker: 'a1', callId: 'c', addressee: 's1', mode: 'awaited' }),
-        )
-        value(await store.spendLineage('a1', 'k', 5))
         value(
           await store.holdNotification({
             id: 'n1',
@@ -562,15 +618,14 @@ export function agentStoreConformance(
           }),
         )
         value(await store.setPermissionRules('ada', [{ tool: 'x', answer: 'allow' }]))
-        value(await store.erase(['a1', 's1', 'nobody']))
+        value(await store.erase(['a1', 'ch1', 'ch1:a1', 'nobody']))
         expect(value(await store.conversation('a1'))).toBeNull()
-        expect(value(await store.conversation('s1'))).toBeNull()
+        expect(value(await store.conversation('ch1'))).toBeNull()
+        expect(value(await store.conversation('ch1:a1'))).toBeNull()
         expect(value(await store.agentByWebhook('hook'))).toBeNull()
         expect(value(await store.queued('a1'))).toEqual([])
         expect(value(await store.timersOf('a1'))).toEqual([])
         expect(value(await store.embeddings('a1')).size).toBe(0)
-        expect(value(await store.questionsOf('s1'))).toEqual([])
-        expect(value(await store.lineageSpent('a1'))).toBe(0)
         expect(value(await store.dueNotifications(at(40)))).toEqual([])
         expect(value(await store.agentsWithQueue())).toEqual([])
         expect(value(await log.snapshot(indexStream('ada'))).entries.map((e) => e.key)).toEqual([

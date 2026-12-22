@@ -1,6 +1,6 @@
 // What limits a conversation that an agent or a program makes (ADR 0056): decided here alone, for an
-// agent it creates, one it gives a conversation, a conversation it starts and a sub-agent, so that
-// none is ever freer than its maker. A new kind of limit comes here.
+// agent it creates, one it gives a conversation and a conversation it starts, so that none is ever
+// freer than its maker. A new kind of limit comes here.
 
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { delegate, type Grants, type TimedRule } from '../authz/port.ts'

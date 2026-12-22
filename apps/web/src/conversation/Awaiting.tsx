@@ -49,9 +49,9 @@ export function Awaiting(props: {
   readonly awaited: readonly Awaited[]
   readonly onStop: () => Promise<boolean>
 }) {
-  const { agents, children } = useAgents()
+  const { agents } = useAgents()
   const states = useRoomStates()
-  const all = [...agents, ...[...children.values()].flat()]
+  const all = agents
   return (
     <WebView role="status" style={classes('wica-awaiting')}>
       <WebView style={classes('wica-awaiting-head')}>

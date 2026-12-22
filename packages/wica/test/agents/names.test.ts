@@ -1,5 +1,5 @@
 // ADR 0034: two agents of the same person never share a name, case and surrounding spaces
-// ignored; sub-agents are left out, and the trash frees a name.
+// ignored, whoever made them (ADR 0057), and the trash frees a name.
 
 import { describe, expect, test } from 'bun:test'
 import { reply } from '@workers-intelligence-commons/testing'
@@ -45,19 +45,14 @@ describe("an agent's name", () => {
     await fx.close()
   })
 
-  test('leaves sub-agents out', async () => {
+  test('counts the agents another agent made, as any other (ADR 0057)', async () => {
     const fx = await agentsFixture({ script: () => reply('ok') })
-    const parent = value(await fx.agents.create('ada', { name: 'Boss' }))
-    value(
-      await fx.store.createConversation({
-        ...parent,
-        id: 'sub1',
-        agent: 'sub-agent',
-        parentId: parent.id,
-        title: 'Helper',
-      }),
-    )
-    value(await fx.agents.create('ada', { name: 'helper' }))
+    const maker = value(await fx.agents.create('ada', { name: 'Boss' }))
+    const byBoss = { kind: 'agent', conversationId: maker.id } as const
+    const helper = value(await fx.agents.create('ada', { name: 'Helper' }, byBoss))
+    expect(helper).toMatchObject({ agent: 'agent', madeBy: maker.id })
+    expect(await fx.agents.create('ada', { name: 'helper' })).toEqual(taken('helper'))
+    expect(await fx.agents.create('ada', { name: 'BOSS' }, byBoss)).toEqual(taken('BOSS'))
     await fx.close()
   })
 

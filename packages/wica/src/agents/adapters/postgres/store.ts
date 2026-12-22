@@ -14,7 +14,7 @@ import {
 import { fail, ok, type Result } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
-import type { AgentStore, Conversation, StorageUnavailable, Wake } from '../../port.ts'
+import type { AgentStore, StorageUnavailable, Wake } from '../../port.ts'
 import {
   changedColumns,
   encodeWake,
@@ -24,9 +24,7 @@ import {
   newConversationRow,
   toConversation,
   toHeld,
-  toQuestion,
   toQueuedWake,
-  toResult,
   toRules,
   toSettings,
   toTimer,
@@ -36,10 +34,6 @@ import {
   agentEmbeddings,
   agentHeldNotifications,
   agentJournals,
-  agentLineageBudgets,
-  agentLineageCharges,
-  agentLineageQuestions,
-  agentLineageResults,
   agentPersonSettings,
   agentQueue,
   conversations,
@@ -56,7 +50,8 @@ const rowColumns = {
   owner: conversations.owner,
   organizationId: conversations.organizationId,
   agent: conversations.agent,
-  parentId: conversations.parentId,
+  madeBy: conversations.madeBy,
+  place: conversations.place,
   title: conversations.title,
   instructions: conversations.instructions,
   model: conversations.model,
@@ -64,6 +59,9 @@ const rowColumns = {
   stopped: conversations.stopped,
   webhookToken: conversations.webhookToken,
   rewrites: conversations.rewrites,
+  branch: conversations.branch,
+  branches: conversations.branches,
+  earlier: conversations.earlier,
   connectors: conversations.connectors,
   machines: conversations.machines,
   skills: conversations.skills,
@@ -71,6 +69,9 @@ const rowColumns = {
   temporaryGrants: conversations.temporaryGrants,
   rules: conversations.rules,
   toolsChanged: conversations.toolsChanged,
+  folder: conversations.folder,
+  favorite: conversations.favorite,
+  hidden: conversations.hidden,
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
@@ -83,22 +84,6 @@ const notTrashed = (tx: Tx) =>
       .from(conversations)
       .where(and(eq(conversations.id, agentTimers.agentId), isNotNull(conversations.deletedAt))),
   )
-
-/** The conversation `id` and the sub-agents under it, the conversation first. */
-async function treeOf(tx: Tx, id: string): Promise<Conversation[]> {
-  const root = await conversationRow(tx, id)
-  if (root === undefined) return []
-  const tree = [toConversation(root)]
-  for (let i = 0; i < tree.length; i++) {
-    const children = await tx
-      .select(rowColumns)
-      .from(conversations)
-      .where(eq(conversations.parentId, (tree[i] as Conversation).id))
-      .orderBy(asc(conversations.createdAt), asc(conversations.id))
-    tree.push(...children.map(toConversation))
-  }
-  return tree
-}
 
 const conversationRow = async (tx: Tx, id: string) => {
   const [row] = await tx.select(rowColumns).from(conversations).where(eq(conversations.id, id))
@@ -204,18 +189,6 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
-    async childrenOf(parentId) {
-      try {
-        const rows = await db
-          .select(rowColumns)
-          .from(conversations)
-          .where(eq(conversations.parentId, parentId))
-          .orderBy(asc(conversations.createdAt), asc(conversations.id))
-        return ok(rows.map(toConversation))
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
     async updateConversation(id, change) {
       const result = await withIndex(async (tx, index) => {
         const row = await conversationRow(tx, id)
@@ -285,36 +258,20 @@ export function postgresAgentStore(
 
     async trash(id, at) {
       const result = await withIndex(async (tx, index) => {
-        // The root's row is locked first, so two requests move the same tree one after the other.
-        await tx
-          .select({ id: conversations.id })
+        // The row is locked first, so two requests move it one after the other.
+        const [row] = await tx
+          .select(rowColumns)
           .from(conversations)
           .where(eq(conversations.id, id))
           .for('update')
-        const tree = await treeOf(tx, id)
-        const [root] = tree
-        if (root === undefined) return null
-        // Going in, the ones already in the trash keep their date; coming out, only the ones
-        // that went in with the conversation come out.
-        const moved = tree.filter((c) =>
-          at === null
-            ? c.deletedAt !== null && c.deletedAt.getTime() === root.deletedAt?.getTime()
-            : c.deletedAt === null,
-        )
-        if (moved.length > 0)
-          await tx
-            .update(conversations)
-            .set({ deletedAt: at })
-            .where(
-              inArray(
-                conversations.id,
-                moved.map((c) => c.id),
-              ),
-            )
-        for (const conversation of moved)
-          for (const entry of indexChanges({ ...conversation, deletedAt: at }))
-            await index(entry.stream, entry.change)
-        return moved.includes(root) ? { ...root, deletedAt: at } : root
+        if (row === undefined) return null
+        const conversation = toConversation(row)
+        // Going in, one already in the trash keeps its date.
+        if ((at === null) === (conversation.deletedAt === null)) return conversation
+        await tx.update(conversations).set({ deletedAt: at }).where(eq(conversations.id, id))
+        const after = { ...conversation, deletedAt: at }
+        for (const entry of indexChanges(after)) await index(entry.stream, entry.change)
+        return after
       })
       if (!result.ok) return result
       return result.value === null
@@ -360,19 +317,6 @@ export function postgresAgentStore(
         await tx.delete(agentQueue).where(inArray(agentQueue.agentId, list))
         await tx.delete(agentTimers).where(inArray(agentTimers.agentId, list))
         await tx.delete(agentHeldNotifications).where(inArray(agentHeldNotifications.agentId, list))
-        await tx
-          .delete(agentLineageQuestions)
-          .where(
-            or(
-              inArray(agentLineageQuestions.asker, list),
-              inArray(agentLineageQuestions.addressee, list),
-            ),
-          )
-        await tx
-          .delete(agentLineageResults)
-          .where(inArray(agentLineageResults.conversationId, list))
-        await tx.delete(agentLineageBudgets).where(inArray(agentLineageBudgets.tree, list))
-        await tx.delete(agentLineageCharges).where(inArray(agentLineageCharges.tree, list))
         await tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list))
         await tx
           .delete(agentJournals)
@@ -684,124 +628,6 @@ export function postgresAgentStore(
           .insert(agentPersonSettings)
           .values({ personId, notifications: null, rules: text })
           .onConflictDoUpdate({ target: agentPersonSettings.personId, set: { rules: text } })
-
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-
-    async lineageSpent(tree) {
-      try {
-        const [row] = await db
-          .select({ spent: agentLineageBudgets.spent })
-          .from(agentLineageBudgets)
-          .where(eq(agentLineageBudgets.tree, tree))
-
-        return ok(row?.spent ?? 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async spendLineage(tree, key, budget) {
-      try {
-        // A refusal rolls back the charge, so that the key stays uncharged.
-        const refused = Symbol('refused')
-        return ok(
-          await db
-            .transaction(async (tx) => {
-              const [charged] = await tx
-                .insert(agentLineageCharges)
-                .values({ tree, key })
-                .onConflictDoNothing()
-                .returning({ key: agentLineageCharges.key })
-              if (charged === undefined) return true
-              const [row] =
-                budget < 1
-                  ? []
-                  : await tx
-                      .insert(agentLineageBudgets)
-                      .values({ tree, spent: 1 })
-                      .onConflictDoUpdate({
-                        target: agentLineageBudgets.tree,
-                        set: { spent: sql`${agentLineageBudgets.spent} + 1` },
-                        setWhere: sql`${agentLineageBudgets.spent} < ${budget}`,
-                      })
-                      .returning({ spent: agentLineageBudgets.spent })
-              if (row === undefined) throw refused
-              return true
-            })
-            .catch((error: unknown) => {
-              if (error === refused) return false
-              throw error
-            }),
-        )
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async openQuestion(question) {
-      try {
-        await db.insert(agentLineageQuestions).values(question).onConflictDoNothing()
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async closeQuestion(asker, callId) {
-      try {
-        const [row] = await db
-          .delete(agentLineageQuestions)
-          .where(
-            and(eq(agentLineageQuestions.asker, asker), eq(agentLineageQuestions.callId, callId)),
-          )
-          .returning()
-
-        return ok(row ? toQuestion(row) : null)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async questionsOf(conversationId) {
-      try {
-        const rows = await db
-          .select()
-          .from(agentLineageQuestions)
-          .where(
-            or(
-              eq(agentLineageQuestions.asker, conversationId),
-              eq(agentLineageQuestions.addressee, conversationId),
-            ),
-          )
-          .orderBy(asc(agentLineageQuestions.asker), asc(agentLineageQuestions.callId))
-        return ok(rows.map(toQuestion))
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async lineageResult(conversationId, callId) {
-      try {
-        const [row] = await db
-          .select({ result: agentLineageResults.result })
-          .from(agentLineageResults)
-          .where(
-            and(
-              eq(agentLineageResults.conversationId, conversationId),
-              eq(agentLineageResults.callId, callId),
-            ),
-          )
-
-        return ok(row ? toResult(row.result) : null)
-      } catch (cause) {
-        return unavailable(cause)
-      }
-    },
-    async keepLineageResult(conversationId, callId, result) {
-      try {
-        await db
-          .insert(agentLineageResults)
-          .values({ conversationId, callId, result: JSON.stringify(result) })
-          .onConflictDoNothing()
 
         return ok(undefined)
       } catch (cause) {

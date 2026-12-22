@@ -1,22 +1,31 @@
 // The sidebar (the wica-interface skill, "Global things on the outermost layer"): only the rooms
 // of the organization the person is in. Its Wicamarades first, each with its crab, the dot of its
-// presence, what it does now and its unread replies, its Wichilds folded under it (ADR 0014); then
+// presence, what it does now and its unread replies, whoever made it (ADR 0057); then
 // its quick questions (ADR 0023); and at the end, quietly, the ways to a new Wicamarade and to a
 // quick question. A tool dropped on a Wicamarade's row goes to it, as on its door. On a phone the
 // list is the hall itself, and each row also says the start of the newest reply.
 
 import type { AgentRow, ConversationRow } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
-import { useAgents, useConversations } from '@workers-intelligence-commons/wica-react'
+import type { ChannelRow as ChannelIndexRow } from '@workers-intelligence-commons/wica-client'
+import {
+  useAgents,
+  useChannels,
+  useConversations,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Pressable } from 'react-native'
 import { plainText } from '../markdown/plain.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
 import { Avatar, inkOf } from '../rooms/Avatar.tsx'
 import { PRESENCE_WORDS } from '../rooms/presence.ts'
+import { usePauseActivity } from '../conversation/pause.ts'
 import { giftPlace, type Receiver } from '../rooms/Tools.tsx'
-import { type RoomState, useRoomState } from '../rooms/watch.tsx'
+import { type RoomState, useRoomState, useRoomStates } from '../rooms/watch.tsx'
+import { NewChannel } from '../screens/ChannelRoom.tsx'
+import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
 import { NewAgent } from '../screens/NewAgent.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -106,6 +115,8 @@ export function WicamaradeRow(props: {
   const state = useRoomState(agent.id)
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
   const sub = rowLine(state, presence, props.preview === true)
+  // On a break, its crab does in the list what it does at the shore of its room (ADR 0057).
+  const pause = usePauseActivity(agent.id, presence === 'stopped')
   const unread = state?.unread ?? 0
   const words = [agent.name, sub, unread > 0 ? `${unread} unread` : ''].filter(Boolean)
   return (
@@ -123,6 +134,7 @@ export function WicamaradeRow(props: {
         presence={presence}
         size={props.depth > 0 ? 24 : 28}
         scrap={props.current}
+        {...(presence === 'stopped' ? { pause } : {})}
       />
       <WebView style={classes('wica-row-text')}>
         <WebText style={classes('wica-row-title')}>{agent.name}</WebText>
@@ -133,6 +145,28 @@ export function WicamaradeRow(props: {
           {unread}
         </WebText>
       ) : null}
+    </RoomRow>
+  )
+}
+
+/** A channel's row: who is in it is in its room; the row says when they wait for the person. */
+export function ChannelRow(props: {
+  readonly channel: ChannelIndexRow
+  readonly current: boolean
+}) {
+  const { channel } = props
+  const sub = channel.held ? PRESENCE_WORDS.waiting : ''
+  return (
+    <RoomRow
+      to={{ page: 'conversation', conversationId: channel.id }}
+      current={props.current}
+      label={[channel.title, sub].filter(Boolean).join(', ')}
+    >
+      <Icon name="users" size={20} />
+      <WebView style={classes('wica-row-text')}>
+        <WebText style={classes('wica-row-title')}>{channel.title || 'Untitled'}</WebText>
+        {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
+      </WebView>
     </RoomRow>
   )
 }
@@ -152,61 +186,49 @@ export function RoomList(props: {
 }) {
   const hall = props.look === 'hall'
   const mayStart = props.mayStart !== false
-  const { agents, children, isLoading } = useAgents()
+  const { agents, isLoading } = useAgents()
   const { conversations } = useConversations()
   const [creating, setCreating] = useState(false)
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set())
   const current =
     props.route.page === 'agent'
       ? props.route.agentId
       : props.route.page === 'conversation'
         ? props.route.conversationId
         : null
-  const here = agents.filter((a) => inOrganization(a, props.organizationId))
+  const { channels } = useChannels()
+  const states = useRoomStates()
+  const [showHidden, setShowHidden] = useState(false)
+  const [startingChannel, setStartingChannel] = useState(false)
+  const client = useWicaClient()
   const questions = conversations
-    .filter((c) => inOrganization(c, props.organizationId))
+    .filter((c) => inOrganization(c, props.organizationId) && c.hidden !== true)
     .slice(0, QUICK_QUESTIONS_SHOWN)
+  const listed = arrangedList(
+    [
+      ...agents.map((row) => ({ kind: 'agent' as const, row })),
+      ...channels.map((row) => ({ kind: 'channel' as const, row })),
+    ].filter(({ row }) => inOrganization(row, props.organizationId)),
+    (id) => states.get(id)?.presence === 'waiting',
+  )
 
-  /** Whether the room `id` or one of the Wichilds under it is open. */
-  const holdsCurrent = (id: string): boolean =>
-    id === current || (children.get(id) ?? []).some((child) => holdsCurrent(child.id))
-
-  const rows = (list: readonly AgentRow[], depth: number): React.ReactNode[] =>
-    list.flatMap((agent) => {
-      const under = children.get(agent.id) ?? []
-      const open = unfolded.has(agent.id) || holdsCurrent(agent.id)
-      return [
-        <WebView key={agent.id} role="listitem" style={classes('wica-row-wrap')}>
+  const rows = (list: readonly Listed[]): React.ReactNode[] =>
+    list.map((entry) => (
+      <WebView key={entry.row.id} role="listitem" style={classes('wica-row-wrap')}>
+        {entry.kind === 'agent' ? (
           <WicamaradeRow
-            agent={agent}
-            current={agent.id === current}
-            depth={depth}
+            agent={entry.row}
+            current={entry.row.id === current}
+            depth={0}
             preview={hall}
           />
-          {under.length === 0 ? null : (
-            <IconButton
-              icon={open ? 'caret-down' : 'caret-right'}
-              size={16}
-              tip="left"
-              label={
-                open
-                  ? `Fold the Wichilds of ${agent.name}`
-                  : `Show the ${under.length === 1 ? 'Wichild' : `${under.length} Wichilds`} of ${agent.name}`
-              }
-              expanded={open}
-              look="wica-row-fold"
-              onPress={() => {
-                const next = new Set(unfolded)
-                if (open) next.delete(agent.id)
-                else next.add(agent.id)
-                setUnfolded(next)
-              }}
-            />
-          )}
-        </WebView>,
-        ...(open ? rows(under, depth + 1) : []),
-      ]
-    })
+        ) : (
+          <ChannelRow channel={entry.row} current={entry.row.id === current} />
+        )}
+      </WebView>
+    ))
+  /** Hides every room of a folder, which the person sees again from the count of hidden ones. */
+  const hideFolder = (list: readonly Listed[]) =>
+    Promise.all(list.map(({ row }) => client.arrange(row.id, { hidden: true })))
 
   // The room the person is in is whole in the list, however long the list is.
   const lists = useRef<HTMLElement | null>(null)
@@ -238,9 +260,60 @@ export function RoomList(props: {
         {isLoading ? (
           <Skeleton lines={4} label="Loading your Wicamarades" />
         ) : (
-          <WebView role="list" aria-label="Wicamarades">
-            {rows(here, 0)}
-          </WebView>
+          <>
+            {listed.favorites.length === 0 ? null : (
+              <>
+                <WebText style={classes('wica-side-label')}>Favorites</WebText>
+                <WebView role="list" aria-label="Favorites">
+                  {rows(listed.favorites)}
+                </WebView>
+              </>
+            )}
+            {listed.folders.map(([folder, list]) => (
+              <Fragment key={folder}>
+                <WebView style={classes('wica-side-folder')}>
+                  <WebText style={classes('wica-side-label')}>{folder}</WebText>
+                  <IconButton
+                    icon="eye-slash"
+                    size={16}
+                    tip="left"
+                    label={`Hide the folder ${folder}`}
+                    onPress={() => void hideFolder(list)}
+                  />
+                </WebView>
+                <WebView role="list" aria-label={folder}>
+                  {rows(list)}
+                </WebView>
+              </Fragment>
+            ))}
+            {listed.favorites.length + listed.folders.length === 0 ||
+            listed.rest.length === 0 ? null : (
+              <WebText style={classes('wica-side-label')}>Others</WebText>
+            )}
+            <WebView role="list" aria-label="Wicamarades">
+              {rows(listed.rest)}
+            </WebView>
+            {listed.hidden.length === 0 ? null : (
+              <>
+                <Pressable
+                  role="button"
+                  aria-expanded={showHidden}
+                  style={classes('wica-row wica-row-quiet wic-focus')}
+                  onPress={() => setShowHidden(!showHidden)}
+                >
+                  <Icon name={showHidden ? 'eye' : 'eye-slash'} size={20} />
+                  <WebText style={classes('wica-row-title')}>
+                    {hiddenWords(listed.hidden.length, listed.hiddenWaiting)}
+                  </WebText>
+                </Pressable>
+                {showHidden ? (
+                  <WebView role="list" aria-label="Hidden">
+                    {rows(listed.hidden)}
+                  </WebView>
+                ) : null}
+              </>
+            )}
+          </>
         )}
         {questions.length === 0 ? null : (
           <>
@@ -275,6 +348,14 @@ export function RoomList(props: {
             <Icon name="plus" size={20} />
             <WebText style={classes('wica-row-title')}>New Wicamarade</WebText>
           </Pressable>
+          <Pressable
+            role="button"
+            style={classes('wica-row wica-row-quiet wic-focus')}
+            onPress={() => setStartingChannel(true)}
+          >
+            <Icon name="users" size={20} />
+            <WebText style={classes('wica-row-title')}>New channel</WebText>
+          </Pressable>
           <RoomRow
             to={{ page: 'conversation', conversationId: null }}
             current={props.route.page === 'conversation' && props.route.conversationId === null}
@@ -286,6 +367,12 @@ export function RoomList(props: {
           </RoomRow>
         </WebView>
       ) : null}
+      <NewChannel
+        key={`channel-${props.organizationId ?? ''}`}
+        open={startingChannel}
+        organizationId={props.organizationId}
+        onClose={() => setStartingChannel(false)}
+      />
       <NewAgent
         key={props.organizationId ?? ''}
         open={creating}

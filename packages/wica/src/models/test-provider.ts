@@ -58,7 +58,7 @@ const QUESTION = {
 }
 
 /** Tools the Test provider prefers to call: they change nothing. */
-const HARMLESS = ['list_timers', 'read_memory', 'search_history']
+const HARMLESS = ['list_timers', 'list_notes', 'search_history']
 /** Tools never called as the tool of `tools`: a question waits for the person. */
 const SKIPPED = new Set(['ask_user', CALL_TOOL.name])
 

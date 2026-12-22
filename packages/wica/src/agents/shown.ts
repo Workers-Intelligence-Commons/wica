@@ -231,7 +231,7 @@ export function sightOf(deps: {
   readonly knownTo: KnownTo
 }) {
   return async (
-    conversation: Pick<Conversation, 'owner' | 'id' | 'rewrites'>,
+    conversation: Pick<Conversation, 'owner' | 'id' | 'branch'>,
     items?: readonly Item[],
   ): Promise<Result<Sight, SightFailure>> => {
     const known = await deps.knownTo(conversation.owner)

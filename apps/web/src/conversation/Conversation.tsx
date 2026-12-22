@@ -4,7 +4,15 @@
 // (the wica-interface skill). Editing an earlier message or answering again rewrites the conversation in place
 // (ADR 0033), which the page shows once Wica did it. An action that fails says so in a toast.
 
-import type { ConversationView, ModelsView } from '@workers-intelligence-commons/wica-client'
+import {
+  type ConversationView,
+  journalId,
+  journalOf,
+  type ModelsView,
+  sleepsAt,
+  type Versions as Found,
+  versionsOf,
+} from '@workers-intelligence-commons/wica-client'
 import {
   type Resource,
   useAction,
@@ -14,10 +22,10 @@ import {
   useEdit,
   useRegenerate,
   useSend,
+  useThread,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import {
-  Button,
   Message,
   MessageList,
   Skeleton,
@@ -41,7 +49,7 @@ import { crabStateOf } from '../rooms/crab-state.ts'
 import { LiveCrab } from '../rooms/Avatar.tsx'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
-import { Empty, Help, P, Paragraphs, Row } from '../ui/kit.tsx'
+import { Empty, Help, P, Paragraphs } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
@@ -57,6 +65,10 @@ import { TurnView } from './TurnView.tsx'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
 import { conversationView, type Entry, heldBehindRequest, isRequest, stoppedTexts } from './view.ts'
 import { type Pinnable, useFolds } from './folds.ts'
+import { beganAt, EarlierConversations } from './Earlier.tsx'
+import { Shore } from './Shore.tsx'
+import { usePauseActivity } from './pause.ts'
+import { Versions } from './Versions.tsx'
 import { reveal, useEndInSight } from './in-sight.ts'
 import { keepSent, keepStopped, notReadYet, type Sent, sentOf, stoppedOf } from './kept.ts'
 
@@ -88,7 +100,10 @@ export function Conversation(props: {
   readonly replier: string
   /** The Wicamarade whose crab stands beside its turns; `null` for a quick question. */
   readonly crab: string | null
-  /** Whether the conversation was stopped by its person, and takes no input until started again. */
+  /**
+   * Whether the person paused the Wicamarade (ADR 0057): what they write waits until they resume
+   * it.
+   */
   readonly stopped?: boolean
   readonly onRestart?: () => Promise<unknown>
   readonly placeholder?: string
@@ -104,8 +119,9 @@ export function Conversation(props: {
   const answer = useAction(client.answer)
   const interrupt = useAction(client.interrupt)
   const resume = useAction(client.resume)
-  const { agents, children } = useAgents()
-  const everyone = [...agents, ...[...children.values()].flat()]
+  const showBranch = useAction(client.showBranch)
+  const thread = useThread(id)
+  const { agents: everyone } = useAgents()
   const senderName = (from: string) => everyone.find((a) => a.id === from)?.name ?? null
   const models = props.models.state === 'ready' ? props.models.value : null
   const choice = useChoice(models, { model: props.conversation.model, reasoning: null })
@@ -135,6 +151,22 @@ export function Conversation(props: {
   const held = useMemo(() => heldBehindRequest(view.entries), [view.entries])
   const times = useMemo(() => timesOf(conversation.items, turns), [conversation.items, turns])
   const calls = useMemo(() => replyCalls(conversation.items), [conversation.items])
+  /** The versions of each message that has several, by the message's item. */
+  const versions = useMemo(() => {
+    const at = new Map(
+      versionsOf(thread.branches, journalOf(thread.journal).rewrites).map((v) => [v.at, v]),
+    )
+    const found = new Map<string, Found>()
+    conversation.items
+      .filter((item) => item.kind === 'message' || item.kind === 'agent_message')
+      .forEach((item, n) => {
+        const of = at.get(n)
+        if (of !== undefined) found.set(item.id, of)
+      })
+    return found
+  }, [thread, conversation.items])
+  const asleep = useAsleep(conversation.items, props.crab !== null && !paused && !view.working)
+  const activity = usePauseActivity(id, paused)
 
   // Only the entries that appear while the page is open arrive pasted.
   const initial = useRef<Set<string> | null>(null)
@@ -169,7 +201,8 @@ export function Conversation(props: {
     regenerate.failure ??
     answer.failure ??
     interrupt.failure ??
-    resume.failure
+    resume.failure ??
+    showBranch.failure
   // A failed action is passing news: the person goes on, and tries again if they want.
   useEffect(() => {
     if (failure) notice({ text: describe(failure), warn: true })
@@ -229,6 +262,19 @@ export function Conversation(props: {
 
   const stop = async () => (await interrupt.run(id)).ok
 
+  /** The versions control under a message that has several. */
+  const versionsUnder = (entry: Entry): ReactNode => {
+    const found = versions.get(entry.key)
+    return found === undefined ? null : (
+      <Versions
+        versions={found}
+        // A switch waits until the Wicamarade stops working on the version shown.
+        busy={showBranch.pending > 0 || working}
+        onShow={(journal) => void showBranch.run(id, journalId(id, journal))}
+      />
+    )
+  }
+
   /** One entry, in a box the page finds by its key. `midway`: the work goes on after this reply. */
   const draw = (entry: Entry, midway: boolean): ReactNode => {
     if (entry.type === 'person' && editing === entry.key)
@@ -275,6 +321,7 @@ export function Conversation(props: {
           senderName={senderName}
           // A step of the work arrives with its row.
           entering={!midway && entering(entry)}
+          versions={versionsUnder(entry)}
           actions={
             entry.type === 'assistant' ? (
               <ReplyFooter actions={actionsOf(entry)} details={details(entry)} />
@@ -309,8 +356,30 @@ export function Conversation(props: {
           <Help>
             The messages of this room are not on this device yet. They show as soon as Wica answers.
           </Help>
-        ) : view.entries.length === 0 && unread.length === 0 ? (
+        ) : view.entries.length === 0 && unread.length === 0 && thread.earlier.length === 0 ? (
           <HouseCrab>{emptyCard(props.crab === null ? null : props.replier)}</HouseCrab>
+        ) : null}
+        {thread.earlier.length > 0 ? (
+          <EarlierConversations
+            journals={thread.earlier}
+            currentBegan={beganAt(conversation.items)}
+            crab={props.crab}
+            replier={props.replier}
+            isRoom={(room) => everyone.some((a) => a.id === room)}
+            draw={(entry, journal) => (
+              <WebView key={entry.key} dataSet={{ entry: entry.key }}>
+                <EntryView
+                  entry={entry}
+                  conversationId={journal}
+                  replier={props.replier}
+                  provider={providerName}
+                  senderName={senderName}
+                  entering={false}
+                  actions={null}
+                />
+              </WebView>
+            )}
+          />
         ) : null}
         {turns.map((turn) => (
           <Fragment key={turn.key}>
@@ -342,7 +411,8 @@ export function Conversation(props: {
                   times={times}
                   conversationId={id}
                   crab={props.crab}
-                  state={turn.newest ? crabStateOf(view, paused) : 'rest'}
+                  // A Wicamarade on a break or asleep stands at the shore, under the conversation.
+                  state={turn.newest && !paused && !asleep ? crabStateOf(view, false) : 'rest'}
                   replier={props.replier}
                   provider={providerName}
                   draw={draw}
@@ -369,71 +439,64 @@ export function Conversation(props: {
             <Message from="user" labelHidden entering>
               <Paragraphs text={message.text} />
             </Message>
-            {view.working || view.waiting ? (
+            {paused || view.working || view.waiting ? (
               <WebText role="status" style={classes('wica-not-read')}>
-                {view.waiting
-                  ? `Sent. ${props.replier} reads it once you answer above.`
-                  : `Sent. ${props.replier} reads it right after this.`}
+                {paused
+                  ? `Sent. ${props.replier} reads it once you resume it.`
+                  : view.waiting
+                    ? `Sent. ${props.replier} reads it once you answer above.`
+                    : `Sent. ${props.replier} reads it right after this.`}
               </WebText>
             ) : null}
           </WebView>
         ))}
       </MessageList>
       <RequestPointer box={box} waiting={view.waiting} replier={props.replier} />
-      {props.stopped ? (
-        <WebView role="status" style={classes('wica-room-bar')}>
-          <Row>
-            <P>{props.replier} is stopped: it does nothing until you start it again.</P>
-            {props.onRestart ? (
-              <Button
-                variant="primary"
-                onClick={() => void props.onRestart?.()}
-                label="Start it again"
-              />
-            ) : null}
-          </Row>
-        </WebView>
-      ) : (
-        <>
-          <WebView
-            style={classes(
-              view.waiting || view.resumable
-                ? 'wica-composer wica-composer-quiet'
-                : 'wica-composer',
-            )}
-          >
-            <MessageComposer
-              models={props.models}
-              choice={choice}
-              draft={id}
-              focus="keyboard"
-              {...(question ||
-              view.entries.some(
-                (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
-              )
-                ? { placeholder: 'Or answer in your own words' }
-                : props.placeholder === undefined
-                  ? {}
-                  : { placeholder: props.placeholder })}
-              onSend={async (text) => {
-                // The composer keeps the text when the promise rejects.
-                if (question?.type === 'question') {
-                  const { callId } = question
-                  const given = await answer.run(id, { callId, answer: { kind: 'text', text } })
-                  if (!given.ok) throw new Error(describe(given.failure))
-                } else {
-                  const { model, reasoning } = sentChoice(choice)
-                  const after = conversation.items.at(-1)?.id ?? null
-                  const taken = await send.run(text, reasoning, model)
-                  if (!taken.ok) throw new Error(describe(taken.failure))
-                  setSent((before) => [...before, { id: taken.value.id, text, after }])
-                }
-                end.toEnd()
-              }}
-            />
-          </WebView>
-        </>
-      )}
+      {props.crab !== null && (paused || asleep) ? (
+        <Shore
+          // A new activity is a new break, with its own thought.
+          key={paused ? activity : 'asleep'}
+          id={props.crab}
+          name={props.replier}
+          doing={paused ? activity : 'asleep'}
+          {...(paused && props.onRestart ? { onResume: () => void props.onRestart?.() } : {})}
+        />
+      ) : null}
+      <WebView
+        style={classes(
+          view.waiting || view.resumable ? 'wica-composer wica-composer-quiet' : 'wica-composer',
+        )}
+      >
+        <MessageComposer
+          models={props.models}
+          choice={choice}
+          draft={id}
+          focus="keyboard"
+          {...(question ||
+          view.entries.some(
+            (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
+          )
+            ? { placeholder: 'Or answer in your own words' }
+            : props.placeholder === undefined
+              ? {}
+              : { placeholder: props.placeholder })}
+          onSend={async (text) => {
+            // The composer keeps the text when the promise rejects.
+            if (question?.type === 'question') {
+              const { callId } = question
+              const given = await answer.run(id, { callId, answer: { kind: 'text', text } })
+              if (!given.ok) throw new Error(describe(given.failure))
+            } else {
+              const { model, reasoning } = sentChoice(choice)
+              const after = conversation.items.at(-1)?.id ?? null
+              const taken = await send.run(text, reasoning, model)
+              if (!taken.ok) throw new Error(describe(taken.failure))
+              setSent((before) => [...before, { id: taken.value.id, text, after }])
+            }
+            end.toEnd()
+          }}
+        />
+      </WebView>
     </View>
   )
 }
@@ -458,6 +521,26 @@ function useStoppedTexts(
     setKept(next)
   }, [id, items, live, kept])
   return kept
+}
+
+/**
+ * Whether the Wicamarade fell asleep after the silence that ends a conversation (ADR 0057), checked
+ * again when that moment comes. `can`: it may fall asleep now, as it does not work and is not on a
+ * break.
+ */
+function useAsleep(items: ReturnType<typeof useConversation>['items'], can: boolean): boolean {
+  const at = can ? sleepsAt(items) : null
+  const [now, setNow] = useState(() => Date.now())
+  const when = at?.getTime() ?? null
+  useEffect(() => {
+    if (when === null) return
+    const wait = when - Date.now()
+    if (wait <= 0) return
+    // A timer waits at most about 24 days; a longer wait is checked again then.
+    const timer = setTimeout(() => setNow(Date.now()), Math.min(wait + 50, 2 ** 31 - 1))
+    return () => clearTimeout(timer)
+  }, [when])
+  return when !== null && Math.max(now, Date.now()) >= when
 }
 
 /** The composer in place of a message of the person, whose edit rewrites the conversation. */
@@ -507,26 +590,34 @@ export function EntryView(props: {
   readonly senderName?: (conversationId: string) => string | null
   readonly entering: boolean
   readonly actions: ReactNode
+  /** The versions of a message that has several, under it. */
+  readonly versions?: ReactNode
 }) {
   const { entry, entering, actions } = props
   const asks = `${props.replier} asks you`
   switch (entry.type) {
     case 'person':
       return (
-        <Message from="user" labelHidden entering={entering} actions={actions}>
-          <Parts parts={entry.files} />
-          <Paragraphs text={entry.text} />
-        </Message>
+        <>
+          <Message from="user" labelHidden entering={entering} actions={actions}>
+            <Parts parts={entry.files} />
+            <Paragraphs text={entry.text} />
+          </Message>
+          {props.versions}
+        </>
       )
     case 'agent':
       return (
-        <Message
-          from="assistant"
-          label={senderLabel(entry.kind, props.senderName?.(entry.from) ?? programOf(entry.from))}
-          entering={entering}
-        >
-          <Markdown text={entry.text} />
-        </Message>
+        <>
+          <Message
+            from="assistant"
+            label={senderLabel(entry.kind, props.senderName?.(entry.from) ?? programOf(entry.from))}
+            entering={entering}
+          >
+            <Markdown text={entry.text} />
+          </Message>
+          {props.versions}
+        </>
       )
     case 'assistant':
       return (

@@ -14,6 +14,8 @@ import {
 } from '@workers-intelligence-commons/wica-client/protocol'
 import { memoryBlock } from '../../src/agents/compaction.ts'
 import { agentsRoutes } from '../../src/agents/routes.ts'
+import { budgetPath } from '../../src/agents/runner.ts'
+import { quotaPath } from '../../src/quotas/port.ts'
 import { WAKE_META } from '../../src/agents/wakes.ts'
 import { agentsFixture, texts } from './fixture.ts'
 
@@ -259,6 +261,22 @@ describe('an agent', () => {
     await fx.close()
   })
 
+  test('sends no notification of an agent the person hid, which goes on working (ADR 0057)', async () => {
+    const fx = await agentsFixture({
+      script: (_request, n) =>
+        n === 0
+          ? callTool('c1', 'ask_user', { kind: 'text', question: 'Which year?' })
+          : reply('ok'),
+    })
+    const agent = value(await fx.agents.create('ada', { name: 'Taxes' }))
+    value(await fx.agents.arrange('ada', agent.id, { hidden: true }))
+    value(await fx.agents.send('ada', agent.id, say('file my taxes')))
+    await fx.settle()
+    expect(fx.channel.sent).toEqual([])
+    expect((await fx.items(agent.id)).some((i) => i.kind === 'tool_call')).toBe(true)
+    await fx.close()
+  })
+
   test('asks the person a question, notifies them, and goes on with their answer', async () => {
     const fx = await agentsFixture({
       script: (request, n) =>
@@ -339,7 +357,7 @@ describe('an agent', () => {
       },
     })
     const agent = value(await fx.agents.create('ada', { name: 'Vault' }))
-    value(await fx.agents.setMemory('ada', agent.id, 'Ada prefers short answers.'))
+    value(await fx.store.setMemory(agent.id, 'Ada prefers short answers.'))
     value(await fx.agents.send('ada', agent.id, say('find the code')))
     await fx.settle()
     value(await fx.agents.send('ada', agent.id, say('now compact')))
@@ -407,71 +425,76 @@ describe('an agent', () => {
     await fx.close()
   })
 
-  test('starts sub-agents that Wica shows under it', async () => {
-    const fx = await agentsFixture({
-      script: (request, n) => {
-        if (request.conversationId.includes('/')) return reply('child at work')
-        return n === 0
-          ? callTool('c1', 'create_child', { name: 'helper', task: 'add 2 and 2' })
-          : reply('waiting')
-      },
-    })
+  test('has no tool to start a sub-agent: an agent it makes is an agent like the others (ADR 0057)', async () => {
+    const fx = await agentsFixture({ script: () => reply('ok') })
     const agent = value(await fx.agents.create('ada', { name: 'Lead' }))
-    value(await fx.agents.send('ada', agent.id, say('delegate')))
+    value(await fx.agents.send('ada', agent.id, say('hello')))
     await fx.settle()
-    const children = value(await fx.agents.children('ada', agent.id))
-    expect(children.map((c) => [c.id, c.agent, c.parentId, c.title])).toEqual([
-      [`${agent.id}/c1`, 'sub-agent', agent.id, 'helper'],
-    ])
-    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
-    const childItems = await fx.items(`${agent.id}/c1`)
-    const task = childItems.find((i) => i.kind === 'agent_message')
-    expect(task?.meta?.[WAKE_META]).toEqual({ kind: 'agent', agentId: agent.id })
+    const opened = (await fx.items(agent.id)).find((i) => i.kind === 'opened')
+    const tools = opened?.kind === 'opened' ? opened.tools.map((t) => t.name) : []
+    for (const lineage of ['create_child', 'send_message', 'ask', 'answer', 'stop_conversation'])
+      expect(tools).not.toContain(lineage)
+    const made = value(
+      await fx.agents.create(
+        'ada',
+        { name: 'Helper' },
+        { kind: 'agent', conversationId: agent.id },
+      ),
+    )
+    expect(made).toMatchObject({ agent: 'agent', madeBy: agent.id })
+    expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id, made.id])
     await fx.close()
   })
 })
 
 describe('the resources an agent gets (ADR 0040)', () => {
-  test('a sub-agent gets at most what its parent has, and narrows when its parent does', async () => {
-    const fx = await agentsFixture({
-      script: (request, n) => {
-        if (request.conversationId.includes('/')) return reply('child at work')
-        return n === 0
-          ? callTool('c1', 'create_child', { name: 'helper', task: 'look around' })
-          : reply('waiting')
-      },
-    })
+  test('an agent another makes starts with at most what its maker has, then keeps its own (ADR 0057)', async () => {
+    const fx = await agentsFixture({ script: () => reply('ok') })
     const agent = value(
       await fx.agents.create('ada', { name: 'Lead', connectors: ['n1', 'n2'], machines: ['m1'] }),
     )
-    expect(agent.grants).toEqual({
-      connector: ['n1', 'n2'],
-      machine: ['m1'],
-      skill: null,
-      model: null,
-    })
-    value(await fx.agents.send('ada', agent.id, say('delegate')))
-    await fx.settle()
-    const childId = `${agent.id}/c1`
-    const child = async () => value(await fx.agents.get('ada', childId))
-    // The sub-agent starts with its parent's resources.
-    expect((await child()).grants).toEqual(agent.grants)
-    // Asked for more than its parent has, it gets only what both hold.
-    value(await fx.agents.setGrants('ada', childId, { machine: ['m1', 'm2'], skill: ['s1'] }))
-    expect((await child()).grants).toEqual({
-      connector: ['n1', 'n2'],
-      machine: ['m1'],
-      skill: ['s1'],
-      model: null,
-    })
-    // The parent loses a Connector and a machine: its sub-agent loses them too.
+    const made = value(
+      await fx.agents.create(
+        'ada',
+        { name: 'Helper', connectors: ['n1', 'n3'], machines: ['m1', 'm2'] },
+        { kind: 'agent', conversationId: agent.id },
+      ),
+    )
+    const helper = async () => value(await fx.agents.get('ada', made.id))
+    // Asked for more than its maker has, it gets only what both hold.
+    expect(made.grants).toEqual({ connector: ['n1'], machine: ['m1'], skill: null, model: null })
+    // Its maker loses a Connector and a machine: it keeps what it was given.
     value(await fx.agents.setGrants('ada', agent.id, { connector: ['n2'], machine: [] }))
-    expect((await child()).grants).toEqual({
-      connector: ['n2'],
-      machine: [],
+    expect((await helper()).grants).toEqual(made.grants)
+    // The person gives it more than its maker has.
+    value(await fx.agents.setGrants('ada', made.id, { machine: ['m1', 'm2'], skill: ['s1'] }))
+    expect((await helper()).grants).toEqual({
+      connector: ['n1'],
+      machine: ['m1', 'm2'],
       skill: ['s1'],
       model: null,
     })
+    await fx.close()
+  })
+})
+
+describe('an agent another one made (ADR 0057)', () => {
+  test("spends from its maker's budget until the person gives it its own", async () => {
+    const fx = await agentsFixture({ script: () => reply('ok') })
+    const maker = value(await fx.agents.create('ada', { name: 'Lead' }))
+    const made = value(
+      await fx.agents.create(
+        'ada',
+        { name: 'Helper' },
+        { kind: 'agent', conversationId: maker.id },
+      ),
+    )
+    const path = async () =>
+      value(await budgetPath(fx.store, value(await fx.agents.get('ada', made.id))))
+    expect(await path()).toEqual(quotaPath({ personId: 'ada', agentId: maker.id }))
+    value(await fx.agents.setBudget('ada', made.id, { kind: 'amount', amount: 2 }))
+    expect(await path()).toEqual(quotaPath({ personId: 'ada', agentId: made.id }))
+    expect(value(await fx.agents.get('ada', made.id)).madeBy).toBeNull()
     await fx.close()
   })
 })

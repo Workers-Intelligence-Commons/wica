@@ -303,10 +303,27 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'users',
   },
   read_agent: { done: 'Looked at a Wicamarade', doing: 'Looking at a Wicamarade', icon: 'users' },
-  list_sub_agents: {
-    done: 'Looked at the Wichilds',
-    doing: 'Looking at the Wichilds',
-    icon: 'tree-structure',
+  write_to_agent: {
+    done: 'Wrote to a Wicamarade',
+    doing: 'Writing to a Wicamarade',
+    icon: 'paper-plane-right',
+  },
+  create_channel: { done: 'Made a channel', doing: 'Making a channel', icon: 'users' },
+  change_channel: { done: 'Changed a channel', doing: 'Changing a channel', icon: 'users' },
+  let_agents_go_on: {
+    done: 'Let the Wicamarades go on',
+    doing: 'Letting the Wicamarades go on',
+    icon: 'users',
+  },
+  arrange_conversation: {
+    done: 'Arranged your list',
+    doing: 'Arranging your list',
+    icon: 'list',
+  },
+  put_away_agent: {
+    done: 'Put a Wicamarade away',
+    doing: 'Putting a Wicamarade away',
+    icon: 'eye-slash',
   },
   create_agent: { done: 'Made a Wicamarade', doing: 'Making a Wicamarade', icon: 'users' },
   give_conversation_agent: {
@@ -370,6 +387,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Rewriting a conversation',
     icon: 'note-pencil',
   },
+  show_branch: {
+    done: 'Showed another version of a conversation',
+    doing: 'Showing another version of a conversation',
+    icon: 'note-pencil',
+  },
   interrupt_conversation: {
     done: 'Interrupted a Wicamarade',
     doing: 'Interrupting a Wicamarade',
@@ -417,16 +439,16 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Cancelling a timer',
     icon: 'calendar-blank',
   },
-  read_agent_memory: {
-    done: 'Read what a Wicamarade remembers',
-    doing: 'Reading what a Wicamarade remembers',
+  list_notes: {
+    done: 'Looked through notes',
+    doing: 'Looking through notes',
     icon: 'notebook',
   },
-  write_agent_memory: {
-    done: 'Changed what a Wicamarade remembers',
-    doing: 'Changing what a Wicamarade remembers',
-    icon: 'notebook',
-  },
+  search_notes: { done: 'Searched notes', doing: 'Searching notes', icon: 'notebook' },
+  read_note: { done: 'Read a note', doing: 'Reading a note', icon: 'notebook' },
+  save_note: { done: 'Wrote a note', doing: 'Writing a note', icon: 'notebook' },
+  edit_note: { done: 'Changed a note', doing: 'Changing a note', icon: 'notebook' },
+  move_note: { done: 'Moved a note', doing: 'Moving a note', icon: 'notebook' },
   renew_agent_webhook: {
     done: 'Made a new address to wake a Wicamarade',
     doing: 'Making a new address to wake a Wicamarade',

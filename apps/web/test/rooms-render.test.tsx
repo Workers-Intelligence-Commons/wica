@@ -77,7 +77,7 @@ describe('the presence dot', () => {
     for (const [presence, word] of [
       ['working', 'Working'],
       ['waiting', 'Waits for you'],
-      ['stopped', 'Stopped'],
+      ['stopped', 'On a break'],
     ] as const) {
       const out = html(<PresenceDot presence={presence} />)
       expect(out).toContain(`aria-label="${word}"`)
@@ -204,7 +204,6 @@ describe('the model icon of the composer', () => {
 const agent = (id: string): AgentRow => ({
   id,
   kind: 'agent',
-  parentId: null,
   name: id,
   model: null,
   organizationId: null,
@@ -395,7 +394,7 @@ describe('a menu behind the three dots', () => {
 describe('a row of the trash', () => {
   test('names what it holds in the words of the interface', () => {
     expect(trashedKind({ agent: 'agent' })).toBe('Wicamarade')
-    expect(trashedKind({ agent: 'sub-agent' })).toBe('Wichild')
+    expect(trashedKind({ agent: 'channel' })).toBe('channel')
     expect(trashedKind({ agent: null })).toBe('quick question')
   })
 

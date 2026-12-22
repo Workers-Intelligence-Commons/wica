@@ -31,8 +31,16 @@ export function describe(failure: ClientFailure): string {
       return 'This does not wait for you any more.'
     case 'UnknownMessage':
       return 'This message is no longer in the conversation.'
+    case 'UnknownBranch':
+      return 'This version is no longer in the conversation.'
+    case 'UnknownNote':
+      return 'This note is not there any more.'
+    case 'NoteChanged':
+      return 'This note changed meanwhile. Open it again to see the new text.'
+    case 'Working':
+      return 'It is working. Try again once it is done.'
     case 'AgentStopped':
-      return 'This conversation is stopped. Start it again first.'
+      return 'It is on a break. Resume it first.'
     case 'InvalidTimer':
     case 'InvalidLimit':
       return failure.reason ?? 'Wica refused this value.'

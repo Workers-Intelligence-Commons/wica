@@ -3,21 +3,22 @@
 
 import {
   INDEX_AGENT_PREFIX,
+  INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
 } from '@workers-intelligence-commons/wica-client/api'
-import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
-import type { ToolRun } from '@workers-intelligence-commons/harness'
+import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { Grants } from '../../authz/port.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
+  type Branch,
   currentJournal,
   journalsOf,
   type Conversation,
   type ConversationChange,
   type HeldNotification,
-  type LineageQuestion,
   type NotificationSettings,
+  type Place,
   type QueuedWake,
   type Timer,
   type Urgency,
@@ -29,7 +30,9 @@ export type ConversationRow = {
   owner: string
   organizationId: string | null
   agent: string | null
-  parentId: string | null
+  madeBy: string | null
+  /** Where a channel or a seat stands (ADR 0057), as JSON. */
+  place: string | null
   title: string
   instructions: string
   model: string | null
@@ -37,6 +40,10 @@ export type ConversationRow = {
   stopped: boolean
   webhookToken: string | null
   rewrites: number
+  branch: number
+  /** The branches (ADR 0061) and the earlier conversations of the thread (ADR 0057), as JSON. */
+  branches: string | null
+  earlier: string | null
   /** JSON lists of identifiers, or `null` (ADR 0040). */
   connectors: string | null
   machines: string | null
@@ -47,6 +54,9 @@ export type ConversationRow = {
   /** The agent's own rules as JSON text, or `null` for none. */
   rules: string | null
   toolsChanged: boolean
+  folder: string | null
+  favorite: boolean
+  hidden: boolean
   createdAt: Date
   deletedAt: Date | null
 }
@@ -61,9 +71,15 @@ export const toConversation = ({
   models,
   temporaryGrants,
   rules,
+  branches,
+  earlier,
+  place,
   ...row
 }: ConversationRow): Conversation => ({
   ...row,
+  place: place === null ? null : (JSON.parse(place) as Place),
+  branches: branches === null ? [] : (JSON.parse(branches) as Branch[]),
+  earlier: earlier === null ? [] : (JSON.parse(earlier) as number[]),
   agent: row.agent as Conversation['agent'],
   toolMode: row.toolMode as Conversation['toolMode'],
   grants: {
@@ -91,16 +107,24 @@ const grantColumns = (grants: Grants) => ({
 })
 const rulesColumn = (rules: readonly PermissionRule[]) =>
   rules.length === 0 ? null : JSON.stringify(rules)
+/** A list kept as JSON text, `null` when empty. */
+const listOrNull = (list: readonly unknown[]) => (list.length === 0 ? null : JSON.stringify(list))
 
 /** The columns of a conversation's row that hold the conversation itself. */
 export const conversationColumns = ({
   grants,
   rules,
+  branches,
+  earlier,
+  place,
   ...conversation
 }: Conversation): ConversationRow => ({
   ...conversation,
+  place: place === null ? null : JSON.stringify(place),
   ...grantColumns(grants),
   rules: rulesColumn(rules),
+  branches: listOrNull(branches),
+  earlier: listOrNull(earlier),
 })
 
 /**
@@ -125,25 +149,44 @@ export const newConversationRow = (conversation: Conversation) => ({
 export const changedColumns = ({
   grants,
   rules,
+  branches,
+  earlier,
+  place,
   ...change
 }: ConversationChange): Partial<ConversationRow> =>
   Object.fromEntries(
     Object.entries({
       ...change,
+      ...(place === undefined ? {} : { place: place === null ? null : JSON.stringify(place) }),
       ...(grants === undefined ? {} : grantColumns(grants)),
       ...(rules === undefined ? {} : { rules: rulesColumn(rules) }),
+      ...(branches === undefined ? {} : { branches: listOrNull(branches) }),
+      ...(earlier === undefined ? {} : { earlier: listOrNull(earlier) }),
     }).filter(([, v]) => v !== undefined),
   ) as Partial<ConversationRow>
 
 /** The key of a conversation's entry in its person's index stream. */
 const indexKey = (conversation: Conversation) =>
-  `${conversation.agent === null ? INDEX_CONVERSATION_PREFIX : INDEX_AGENT_PREFIX}${conversation.id}`
+  `${
+    conversation.agent === null
+      ? INDEX_CONVERSATION_PREFIX
+      : conversation.agent === 'channel'
+        ? INDEX_CHANNEL_PREFIX
+        : INDEX_AGENT_PREFIX
+  }${conversation.id}`
+
+/** How the person arranged it (ADR 0057), absent when as it was before anyone arranged anything. */
+const arranged = ({ folder, favorite, hidden }: Conversation) => ({
+  ...(folder === null ? {} : { folder }),
+  ...(favorite ? { favorite } : {}),
+  ...(hidden ? { hidden } : {}),
+})
 
 /**
  * The changes to the person's index stream a conversation leads to, from what it was `before`, if
- * anything. An agent or a sub-agent is an `agent:` entry, which sub-agents' clients show under
- * their parent; a conversation without agent is a `conversation:` entry, which giving it an agent
- * replaces. A conversation given to another owner leaves its former owner's index. The webhook
+ * anything. An agent is an `agent:` entry, a channel a `channel:` entry and a
+ * conversation without agent a `conversation:` entry, which giving it an agent replaces. A seat,
+ * the journal an agent keeps of a channel, has none: the person reads the channel. A conversation given to another owner leaves its former owner's index. The webhook
  * address stays out: the index is read by every client of the person. A conversation in the trash
  * keeps its entry, which names when it went in.
  */
@@ -151,16 +194,24 @@ export function indexChanges(
   conversation: Conversation,
   before?: Conversation,
 ): { stream: string; change: ChangeInput }[] {
+  if (conversation.agent === 'seat') return []
   const stream = indexStream(conversation.owner)
   const shared = {
+    ...arranged(conversation),
     id: conversation.id,
     organizationId: conversation.organizationId,
     model: conversation.model,
     stopped: conversation.stopped,
     journal: currentJournal(conversation),
+    // Absent when the thread holds nothing more, as in the entries written before threads.
+    ...(conversation.earlier.length === 0
+      ? {}
+      : { earlier: conversation.earlier.map((n) => journalId(conversation.id, n)) }),
+    ...(conversation.branches.length === 0 ? {} : { branches: conversation.branches as Json }),
     createdAt: conversation.createdAt.toISOString(),
   }
   const deletedAt = conversation.deletedAt?.toISOString() ?? null
+  const { place } = conversation
   const value: Json =
     conversation.agent === null
       ? {
@@ -168,14 +219,23 @@ export function indexChanges(
           title: conversation.title,
           deletedAt,
         }
-      : {
-          ...shared,
-          kind: conversation.agent,
-          parentId: conversation.parentId,
-          name: conversation.title,
-          hasWebhook: conversation.webhookToken !== null,
-          deletedAt,
-        }
+      : place?.kind === 'channel'
+        ? {
+            ...shared,
+            title: conversation.title,
+            members: [...place.members],
+            host: place.host,
+            between: place.between,
+            held: place.held !== null,
+            deletedAt,
+          }
+        : {
+            ...shared,
+            kind: 'agent',
+            name: conversation.title,
+            hasWebhook: conversation.webhookToken !== null,
+            deletedAt,
+          }
   const changes: { stream: string; change: ChangeInput }[] = [
     { stream, change: { key: indexKey(conversation), value } },
   ]
@@ -240,15 +300,6 @@ export const toHeld = (row: {
   urgency: string
   until: Date
 }): HeldNotification => ({ ...row, urgency: row.urgency as Urgency })
-
-export const toQuestion = (row: {
-  asker: string
-  callId: string
-  addressee: string
-  mode: string
-}): LineageQuestion => ({ ...row, mode: row.mode as LineageQuestion['mode'] })
-
-export const toResult = (text: string): ToolRun => JSON.parse(text) as ToolRun
 
 /** Words of a search, each matched case ignored as a part of the title. */
 export const titleWords = (query: string): string[] =>

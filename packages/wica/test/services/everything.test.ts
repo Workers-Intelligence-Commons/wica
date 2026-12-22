@@ -53,6 +53,7 @@ const WITHOUT_SERVICE: Readonly<Record<string, string>> = {
 /** The services no route reaches, each with why. */
 const WITHOUT_ROUTE: Readonly<Record<string, string>> = {
   propose_change: 'only an agent proposes',
+  write_to_agent: 'only an agent writes to another one; the person writes in its conversation',
   sign_in_connector_account: "the page's button signs in at once, with start_connector_sign_in",
 }
 
@@ -113,8 +114,12 @@ test('every service has a name of its own, words, and what it changes when it is
     expect([service.name, service.description.length > 10]).toEqual([service.name, true])
     if (service.kind === 'permission')
       expect([service.name, typeof service.says]).toEqual([service.name, 'function'])
-    // The tools a conversation has over itself answer before the services.
-    expect([service.name, given.includes(service.name)]).toEqual([service.name, false])
+    // The tools a conversation has over itself answer before the services, so none bears the
+    // name of a service, unless it is that service, given as a tool of its own (ADR 0058).
+    expect([service.name, given.includes(service.name)]).toEqual([
+      service.name,
+      service.direct === true,
+    ])
   }
   await t.close()
 })

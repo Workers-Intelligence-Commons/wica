@@ -166,9 +166,9 @@ export function Trash() {
 export const trashedKind = (conversation: Pick<ConversationView, 'agent'>): string =>
   conversation.agent === null
     ? 'quick question'
-    : conversation.agent === 'agent'
-      ? 'Wicamarade'
-      : 'Wichild'
+    : conversation.agent === 'channel'
+      ? 'channel'
+      : 'Wicamarade'
 
 const nameOf = (conversation: Pick<ConversationView, 'title'>) => conversation.title || 'Untitled'
 
@@ -313,7 +313,7 @@ function Trashed(props: {
             {chosen.length === 1 ? 'It is' : 'They are'} erased now, with every message. You cannot
             get {chosen.length === 1 ? 'it' : 'them'} back.
             {agents > 0
-              ? ` A Wicamarade erased also ends its Wichilds, its timers and the addresses other services wake it through.`
+              ? ` A Wicamarade erased also ends its timers and the addresses other services wake it through.`
               : ''}
             {givenChosen > 0
               ? ' What you gave to the commons stays there: the association erases it on request, as its texts say.'
