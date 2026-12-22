@@ -367,7 +367,7 @@ describe('the whole conversation in the back room', () => {
         .getByRole('button', { name: 'Open the back room' })
         .click()
         .catch(() => undefined)
-      await page.getByRole('tab', { name: 'The whole conversation' }).click()
+      await page.getByRole('tab', { name: 'The whole conversation, to copy or download' }).click()
       const used = page.locator('.wica-md-used')
       await used.waitFor()
       expect(await used.textContent()).toBe('1,580 units used in all: 1,500 read and 80 written.')

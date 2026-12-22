@@ -188,10 +188,10 @@ export function backRoomViews(room: {
   ]
   if (agentId !== null)
     views.push({
-      id: 'texts',
+      id: 'notes',
       icon: 'file-text',
-      label: `Texts ${replier} wrote`,
-      word: 'Texts',
+      label: `What ${replier} keeps in its notes`,
+      word: 'Notes',
       render: () => <TextsWritten agentId={agentId} />,
     })
   views.push({
@@ -202,10 +202,10 @@ export function backRoomViews(room: {
     render: () => <Machines />,
   })
   views.push({
-    id: 'markdown',
+    id: 'transcript',
     icon: 'markdown-logo',
-    label: 'The whole conversation',
-    word: 'Full text',
+    label: 'The whole conversation, to copy or download',
+    word: 'Transcript',
     render: () => (
       <WholeConversation conversationId={conversationId} title={title} replier={replier} />
     ),
