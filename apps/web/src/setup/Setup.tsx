@@ -219,7 +219,14 @@ export function Setup(props: {
           aria-label={STEP_WORDS[step]}
           style={classes('wica-setup-choices')}
         >
-          {step === 'model' ? <ModelChoices /> : null}
+          {step === 'model' ? (
+            <ModelChoices
+              onConnected={() => {
+                const after = stepAfter(step)
+                if (after !== null) go({ step: after, born: null })
+              }}
+            />
+          ) : null}
           {step === 'tools' ? (
             <ToolChoices account={props.account} connectors={connectors} />
           ) : null}
@@ -377,7 +384,7 @@ function showRow(row: HTMLElement) {
 }
 
 /** Step 1: the providers to connect, each on its card, and the list of every provider. */
-function ModelChoices() {
+function ModelChoices(props: { readonly onConnected: () => void }) {
   const access = useModelAccess({ kind: 'person' })
   const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
   const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)
@@ -463,6 +470,11 @@ function ModelChoices() {
             setSignInTo(null)
             void access.reload()
           }}
+          // The sign-in happened on the provider's page, in another tab: setup goes on without a click.
+          onConnected={() => {
+            setSignInTo(null)
+            props.onConnected()
+          }}
         />
       ) : null}
       <Dialog
@@ -473,7 +485,15 @@ function ModelChoices() {
           void access.reload()
         }}
       >
-        {all ? <Models scope={{ kind: 'person' }} /> : null}
+        {all ? (
+          <Models
+            scope={{ kind: 'person' }}
+            onSignedIn={() => {
+              setAll(false)
+              props.onConnected()
+            }}
+          />
+        ) : null}
       </Dialog>
     </>
   )

@@ -4,10 +4,36 @@
 
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { useResource } from '@workers-intelligence-commons/wica-react'
+import { useState } from 'react'
 import { describe, signInBackWords } from '../failures.ts'
 import { Blocking } from '../rooms/HouseCrab.tsx'
 import { LinkButton } from '../Link.tsx'
 import { Heading, P, Row, Standalone, WicaMark } from '../ui/kit.tsx'
+
+/**
+ * Closes the tab the provider sent the browser back to. The tab the person came from is still in
+ * what they were doing, so this tab only asks to go; a browser may refuse to close a tab that a
+ * link opened, and then the page says so.
+ */
+function CloseTab() {
+  const [refused, setRefused] = useState(false)
+  return (
+    <>
+      <Row>
+        <Button
+          variant="primary"
+          onClick={() => {
+            window.close()
+            // A tab that closes takes the page with it, so this runs only when it stayed open.
+            setTimeout(() => setRefused(true), 300)
+          }}
+          label="Close this tab"
+        />
+      </Row>
+      {refused ? <P>Your browser keeps this tab open. Close it yourself.</P> : null}
+    </>
+  )
+}
 
 export function SignInBack(props: { readonly state: string }) {
   const back = useResource((client) => client.modelSignInBack(props.state), props.state)
@@ -44,9 +70,13 @@ export function SignInBack(props: { readonly state: string }) {
           <Heading>{words.title}</Heading>
           <P>{words.said}</P>
           <P>{words.next}</P>
-          <Row>
-            <LinkButton look="primary" to={{ page: 'home' }} label="Go to Wica" />
-          </Row>
+          {back.state === 'ready' && back.value.end?.type === 'done' ? (
+            <CloseTab />
+          ) : (
+            <Row>
+              <LinkButton look="primary" to={{ page: 'home' }} label="Go to Wica" />
+            </Row>
+          )}
         </>
       )}
     </Standalone>

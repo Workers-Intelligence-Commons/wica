@@ -84,6 +84,31 @@ function pretendNotion(origin: () => string) {
   }
 }
 
+/**
+ * A pretend OpenRouter, so that a model's sign-in can be tried to the end: it answers the two
+ * addresses Wica reads after the person signed in, as OpenRouter's would, and any other address
+ * goes on to `rest`. Its sign-in page is not served here: a browser check answers it itself.
+ */
+export const PRETEND_OPENROUTER_CODE = 'pretend-openrouter-code'
+function pretendOpenRouter(rest: typeof fetch): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init)
+    const asked = new URL(request.url)
+    if (asked.origin !== 'https://openrouter.ai') return rest(input, init)
+    if (asked.pathname === '/api/v1/auth/keys') {
+      const { code } = (await request.json()) as { code?: string }
+      return code === PRETEND_OPENROUTER_CODE
+        ? Response.json({ key: 'pretend-openrouter-key' })
+        : Response.json({ error: { message: 'Invalid code' } }, { status: 403 })
+    }
+    if (asked.pathname === '/api/v1/models')
+      return Response.json({
+        data: [{ id: 'pretend/model', name: 'Pretend model', context_length: 32_000 }],
+      })
+    return new Response(null, { status: 404 })
+  }) as typeof fetch
+}
+
 /** A text of the association that every account accepts before going on. */
 const terms = {
   id: 'terms',
@@ -234,7 +259,7 @@ export async function startDemoWica(
     // otherwise the demonstration model, which also shows a server's form.
     defaultModel: { id: 'demo', port: demoModel(options.delayMs) },
     // No provider is reached: a key typed here goes nowhere.
-    modelFetch: notion.fetch,
+    modelFetch: pretendOpenRouter(notion.fetch),
     quotas: { kind: 'none' },
     toolSources: () => [demoTools(options.delayMs)],
     wicaRules: openTools.map(({ name }) => ({ name, tool: name, answer: 'allow' as const })),
