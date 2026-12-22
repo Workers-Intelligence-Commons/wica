@@ -99,6 +99,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     launchToken,
     ...(settings.model ? { model: defaultModel(settings.model) } : {}),
     modelWays: settings.modelWays,
+    connectorClients: settings.connectorClients,
     suites: SUITES,
     suite: settings.suite,
     web: settings.web,

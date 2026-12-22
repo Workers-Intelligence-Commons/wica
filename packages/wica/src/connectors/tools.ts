@@ -25,7 +25,7 @@ import type { Conversation } from '../agents/port.ts'
 import { asAgent, type Authorization } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import { type Refresher, SecretUseError, type Secrets } from '../secrets/port.ts'
-import { catalogEntry, signsInRegistered } from './catalog.ts'
+import { catalogEntry, type ConnectorClients, signsInRegistered } from './catalog.ts'
 import {
   type Audience,
   type Connector,
@@ -70,6 +70,8 @@ export type ConnectorToolsDeps = {
   ) => Promise<Result<readonly string[], { readonly _tag: string }>>
   /** Absent, only the Connectors without a credential work. */
   readonly secrets?: Pick<Secrets, 'fetch' | 'material'>
+  /** The clients registered with the vendors, from the server's settings (ADR 0064). */
+  readonly clients?: ConnectorClients
   /** Wakes the agent with a server's notification. */
   readonly notify: (
     agentId: string,
@@ -212,8 +214,8 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
 
   /**
    * How an account's tokens refresh, through `way`, where the Connector's requests go: through the
-   * client an administrator registered with its service, read at each refresh, or through the
-   * client Wica registered itself.
+   * client the server's settings hold for its vendor, or through the client Wica registered
+   * itself.
    */
   const refresherOf = (
     connector: Connector,
@@ -221,8 +223,8 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
     way: typeof fetch,
   ): Refresher => {
     const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
-    return signsInRegistered(entry) && deps.secrets
-      ? registeredRefresh(entry, deps.secrets, way, deps.now)
+    return signsInRegistered(entry)
+      ? registeredRefresh(entry, deps.clients ?? {}, way, deps.now)
       : clientRefresh(client, way, deps.now)
   }
 

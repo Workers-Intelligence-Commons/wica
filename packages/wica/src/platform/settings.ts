@@ -16,6 +16,7 @@ import {
   oidcSignIn,
 } from '../auth/adapters/oauth-client/presets.ts'
 import type { SignInMethod } from '../auth/port.ts'
+import { CLIENT_VENDORS, type ConnectorClients } from '../connectors/catalog.ts'
 import type { GroupRole, ScimOptions } from '../auth/scim.ts'
 import { ROLES, type Role } from '../orgs/port.ts'
 import type { ConsentText, Instance } from '../consent/port.ts'
@@ -34,6 +35,7 @@ import type { DefaultModelOptions } from './models.ts'
 import type { ModelWays } from '../models/providers.ts'
 
 export type { ModelWays }
+export type { ConnectorClients }
 import { type LinkedBillingApp, workloadIdentityToken } from '../models/sign-ins/linked-billing.ts'
 
 export type Settings = Readonly<Record<string, string | undefined>>
@@ -115,6 +117,32 @@ export function providerSignIns(settings: Settings): SignInMethod[] {
     throw new Error('WICA_OIDC_ROLES_CLAIM needs WICA_OIDC_ORGS_CLAIM')
   if (oidc) methods.push(oidcSignIn({ id: 'oidc', ...oidc, label: oidc.label ?? 'Single sign-on' }))
   return methods
+}
+
+/**
+ * The names of the two settings that hold the client of a vendor of Connectors (ADR 0064):
+ * `WICA_CONNECTOR_<VENDOR>_CLIENT_ID` and `WICA_CONNECTOR_<VENDOR>_CLIENT_SECRET`, where the vendor
+ * is `GOOGLE` for the whole Google Workspace suite, `GITHUB` or `ASANA`.
+ */
+export const connectorClientSettings = (vendor: string) => ({
+  clientId: `WICA_CONNECTOR_${vendor.toUpperCase()}_CLIENT_ID`,
+  clientSecret: `WICA_CONNECTOR_${vendor.toUpperCase()}_CLIENT_SECRET`,
+})
+
+/**
+ * The clients registered with the vendors whose services accept only a registered client, each set
+ * with both its identifier and its secret or not at all (ADR 0064). The Connectors' services that
+ * need one show only where it is set. They are not the identity providers' clients: a person
+ * signs in to Wica through those, and Wica signs in to a vendor through these, with other scopes
+ * and another redirect address.
+ */
+export function connectorClientsSetting(settings: Settings): ConnectorClients {
+  const clients: Record<string, { clientId: string; clientSecret: string }> = {}
+  for (const vendor of CLIENT_VENDORS) {
+    const found = group(settings, connectorClientSettings(vendor))
+    if (found) clients[vendor] = found
+  }
+  return clients
 }
 
 /**

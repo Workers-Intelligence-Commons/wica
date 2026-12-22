@@ -229,7 +229,6 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'remove_connector',
       'remove_connector_account',
       'sign_out_connector_account',
-      'remove_registered_client',
       'disconnect_model',
       'remove_model_server',
       'remove_sign_in_method',

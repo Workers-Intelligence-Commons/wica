@@ -21,7 +21,10 @@ import {
   type MasterKey,
   type SqliteSyncDatabase,
 } from '@workers-intelligence-commons/wica'
-import type { ModelWays } from '@workers-intelligence-commons/wica/platform/settings'
+import type {
+  ConnectorClients,
+  ModelWays,
+} from '@workers-intelligence-commons/wica/platform/settings'
 import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
 import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
 import {
@@ -204,6 +207,8 @@ export type LocalServerOptions = {
   readonly now?: () => Date
   /** The ways to the providers the person turned on (ADR 0050); none when absent. */
   readonly modelWays?: ModelWays
+  /** The clients registered with the vendors of Connectors (ADR 0064); none when absent. */
+  readonly connectorClients?: ConnectorClients
 }
 
 export type LocalServer = {
@@ -230,6 +235,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
     ...(options.modelWays ? { modelWays: options.modelWays } : {}),
+    ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
     // A single-person instance has no quota (ADR 0003).
     quotas: { kind: 'none' },
     channels: [ntfyChannel(), ...(options.email ? [emailChannel({ sender: options.email })] : [])],

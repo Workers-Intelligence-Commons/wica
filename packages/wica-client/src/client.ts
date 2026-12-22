@@ -24,8 +24,7 @@ import {
   type Cap,
   type CandidateView,
   type CatalogEntryView,
-  type ConnectorClientBody,
-  type ConnectorClientView,
+  type CatalogSuiteView,
   type ConnectorAccountPatchBody,
   type ConnectorKeyBody,
   type ConnectorPatchBody,
@@ -746,21 +745,15 @@ export function createWicaClient(options: WicaClientOptions) {
       call<ConnectorView>('PATCH', apiPaths.connector(connectorId), body),
     removeConnector: (connectorId: string) =>
       call('DELETE', apiPaths.connector(connectorId), undefined, none),
-    /** The known servers a person connects with a sign-in and no address. */
-    connectorCatalog: () =>
-      call<{ entries: CatalogEntryView[] }>('GET', apiPaths.connectorCatalog()),
     /**
-     * The services that need a client registered with them, and whether an administrator of this
-     * Wica gave it (ADR 0024); for those administrators only.
+     * The known servers a person connects with a sign-in and no address, and the suites of them
+     * that connect with one sign-in. Only what works on this Wica is listed (ADR 0064).
      */
-    connectorClients: () =>
-      call<{ clients: ConnectorClientView[] }>('GET', apiPaths.connectorClients()),
-    /** Gives the client a service issued; Wica keeps its secret and never sends it back. */
-    setConnectorClient: (service: string, body: ConnectorClientBody) =>
-      call('PUT', apiPaths.connectorClient(service), body, none),
-    /** Forgets the client of a service, which then waits for a new one. */
-    removeConnectorClient: (service: string) =>
-      call('DELETE', apiPaths.connectorClient(service), undefined, none),
+    connectorCatalog: () =>
+      call<{ entries: CatalogEntryView[]; suites: CatalogSuiteView[] }>(
+        'GET',
+        apiPaths.connectorCatalog(),
+      ),
     /** Adds an account to a Connector; answers the Connector with its accounts. */
     addConnectorAccount: (connectorId: string, body: NewConnectorAccountBody) =>
       call<ConnectorView>('POST', apiPaths.connectorAccounts(connectorId), body),
@@ -776,8 +769,12 @@ export function createWicaClient(options: WicaClientOptions) {
      * Starts the OAuth sign-in of an account: the person opens `url`, signs in there, and comes
      * back to Wica's settings.
      */
-    signInConnector: (connectorId: string, accountId: string) =>
-      call<{ url: string }>('POST', apiPaths.connectorSignIn(connectorId, accountId), {}),
+    signInConnector: (connectorId: string, accountId: string, suite?: true) =>
+      call<{ url: string }>(
+        'POST',
+        apiPaths.connectorSignIn(connectorId, accountId),
+        suite ? { suite } : {},
+      ),
     setConnectorKey: (connectorId: string, accountId: string, body: ConnectorKeyBody) =>
       call<ConnectorView>('PUT', apiPaths.connectorKey(connectorId, accountId), body),
     /** Forgets the credential Wica holds for an account. */

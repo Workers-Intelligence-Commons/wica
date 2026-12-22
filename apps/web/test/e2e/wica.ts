@@ -22,6 +22,7 @@ import {
   environmentMasterKey,
 } from '@workers-intelligence-commons/wica/platform/secrets'
 import { inProcessLinks, inProcessWake } from '@workers-intelligence-commons/wica/platform/process'
+import { connectorClientsSetting } from '@workers-intelligence-commons/wica/platform/settings'
 import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
 import {
   sqliteAccountsDatabase,
@@ -115,6 +116,12 @@ export async function startDemoWica(
     readonly file?: string
     /** Milliseconds between two words of the demonstration model. */
     readonly delayMs?: number
+    /**
+     * The settings of the server that hold the clients of the services that need one (ADR 0064),
+     * such as `WICA_CONNECTOR_GOOGLE_CLIENT_ID`. Absent, this server holds none, and those
+     * services do not show. The values are pretend: no vendor is reached.
+     */
+    readonly connectorSettings?: Readonly<Record<string, string>>
   } = {},
 ) {
   const web = options.web ?? { folder: dist, base: '' }
@@ -218,7 +225,10 @@ export async function startDemoWica(
     quotas: { kind: 'none' },
     toolSources: () => [demoTools(options.delayMs)],
     wicaRules: openTools.map(({ name }) => ({ name, tool: name, answer: 'allow' as const })),
-    connectors: { fetch: notion.fetch },
+    connectors: {
+      fetch: notion.fetch,
+      clients: connectorClientsSetting(options.connectorSettings ?? {}),
+    },
     machines: {
       links: machineLinks,
       routes: { host: machineLinks, suites: webSuites, suite: defaultSuite },

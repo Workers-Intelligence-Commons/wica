@@ -15,6 +15,7 @@ import type { OrgStore } from './orgs/port.ts'
 import type { Authorization, RuleStore } from './authz/port.ts'
 import type { QuotaStore } from './quotas/port.ts'
 import type { Secrets, SecretStore } from './secrets/port.ts'
+import type { ConnectorClients } from './connectors/catalog.ts'
 import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
 import type { SkillStore } from './skills/port.ts'
 import type { GuestsApart } from './account/port.ts'
@@ -52,6 +53,12 @@ export type ConnectorsOptions = {
   readonly fetch?: typeof fetch
   /** Reaches the servers of the Connectors behind a machine (ADR 0047); absent, none is. */
   readonly machines?: ConnectorMachines
+  /**
+   * The clients registered with the vendors whose services accept only one, by vendor, from the
+   * server's settings (ADR 0064). A service whose only sign-in needs a missing client is not
+   * offered.
+   */
+  readonly clients?: ConnectorClients
 }
 
 /** What the machine endpoints need beyond storage: the platform's WebSocket and the suites. */

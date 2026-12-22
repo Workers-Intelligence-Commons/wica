@@ -31,9 +31,6 @@ export function connectorRoutes(options: ConnectorRoutesOptions): Hono<Authorize
   app.post('/', serve('connect_service', 201))
   // Before `/:connector`, which would read these as an id.
   app.get('/catalog', serve('list_known_services'))
-  app.get('/clients', serve('list_registered_clients'))
-  app.put('/clients/:service', serve('set_registered_client'))
-  app.delete('/clients/:service', serve('remove_registered_client'))
   app.get(
     '/callback',
     reach('finish_connector_sign_in', async (c, done) => {

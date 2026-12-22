@@ -523,7 +523,7 @@ export function WaitSheet(props: {
   /** Who asks, as the tape of the sheet says it. */
   readonly from: string
   readonly asker?: Asker
-  readonly onSignIn: (connectorId: string, accountId: string) => Promise<unknown>
+  readonly onSignIn: (connectorId: string, accountId: string, suite?: true) => Promise<unknown>
   readonly onModelSignIn: (wait: Extract<Wait, { for: 'model-sign-in' }>) => void
   readonly onAnswer: (answer: WaitAnswer) => Promise<unknown>
 }) {
@@ -566,7 +566,9 @@ export function WaitSheet(props: {
                 busy={busy.on('sign-in')}
                 disabled={busy.any}
                 onClick={() =>
-                  void busy.run('sign-in', () => props.onSignIn(wait.connector, wait.account))
+                  void busy.run('sign-in', () =>
+                    props.onSignIn(wait.connector, wait.account, wait.suite),
+                  )
                 }
                 label="Sign in"
               />

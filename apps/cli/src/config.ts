@@ -4,9 +4,13 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { DefaultModelOptions } from '@workers-intelligence-commons/wica/platform/models'
-import type { ModelWays } from '@workers-intelligence-commons/wica/platform/settings'
+import type {
+  ConnectorClients,
+  ModelWays,
+} from '@workers-intelligence-commons/wica/platform/settings'
 import {
   defaultModelSetting,
+  connectorClientsSetting,
   modelWaysSetting,
   smtpSetting,
 } from '@workers-intelligence-commons/wica/platform/settings'
@@ -83,7 +87,12 @@ WICA_EMAIL_FROM. Two ways to the providers stay off until you set them to true:
 WICA_OFFER_CHATGPT_PLAN offers your ChatGPT plan, which OpenAI opens to
 open-source applications that run on their user's computer, and
 WICA_OFFER_OPENCODE_GO offers OpenCode Go, which its terms open to coding agents
-that a person runs for their own use, not for others.
+that a person runs for their own use, not for others. A service that accepts only a
+client registered with it shows in Connectors once you set its client, one pair per
+vendor: WICA_CONNECTOR_GOOGLE_CLIENT_ID and WICA_CONNECTOR_GOOGLE_CLIENT_SECRET for
+the whole Google Workspace suite, and the same with GITHUB or ASANA. Register Wica with
+the vendor first, with the return address http://127.0.0.1:<port>/api/connectors/callback
+(the port is the one --port gives).
 
 ${SETTINGS_FILE}`,
   acp: `Usage: wica acp [--server <address>]
@@ -284,6 +293,8 @@ export type LocalServerSettings = {
   readonly smtp: SmtpOptions | null
   /** The ways to the providers the person turned on (ADR 0050); none unless set. */
   readonly modelWays: ModelWays
+  /** The clients registered with the vendors of Connectors, which turn their services on. */
+  readonly connectorClients: ConnectorClients
 }
 
 export function readLocalServerSettings(
@@ -299,10 +310,12 @@ export function readLocalServerSettings(
   let smtp: SmtpOptions | null
   let model: DefaultModelOptions | null
   let modelWays: ModelWays
+  let connectorClients: ConnectorClients
   try {
     smtp = smtpSetting(env)
     model = defaultModelSetting(env)
     modelWays = modelWaysSetting(env)
+    connectorClients = connectorClientsSetting(env)
   } catch (error) {
     throw new UsageError(`${(error as Error).message}.`, 'start')
   }
@@ -316,5 +329,6 @@ export function readLocalServerSettings(
         : fileURLToPath(new URL('../../web/dist', import.meta.url))),
     smtp,
     modelWays,
+    connectorClients,
   }
 }

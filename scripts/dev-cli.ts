@@ -17,6 +17,10 @@
 //
 //   WICA_OFFER_OPENCODE_GO=true    # OpenCode Go, for coding agents
 //   WICA_OFFER_CHATGPT_PLAN=true   # your ChatGPT plan, for an open-source app on your computer
+//
+// A Connector whose service accepts only a registered client shows once its pair is set
+// (ADR 0064): WICA_CONNECTOR_GOOGLE_CLIENT_ID and WICA_CONNECTOR_GOOGLE_CLIENT_SECRET, or the
+// same with GITHUB or ASANA.
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
