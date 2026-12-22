@@ -20,19 +20,42 @@ describe('a message sent while the Wicamarade works', () => {
   const sent = { id: 's', text: 'And the tea?', after: 'm1' }
 
   test('waits until the conversation holds it', () => {
-    expect(notReadYet([sent], [message('m1', 'Hello')])).toEqual([sent])
-    expect(notReadYet([sent], [message('m1', 'Hello'), message('m2', 'And the tea?')])).toEqual([])
+    expect(notReadYet([sent], [message('m1', 'Hello')], 'c')).toEqual([sent])
+    expect(
+      notReadYet([sent], [message('m1', 'Hello'), message('m2', 'And the tea?')], 'c'),
+    ).toEqual([])
   })
 
   test('is not taken for the same words said before, nor for its twin', () => {
     const before = [message('m0', 'And the tea?'), message('m1', 'Hello')]
-    expect(notReadYet([sent], before)).toEqual([sent])
+    expect(notReadYet([sent], before, 'c')).toEqual([sent])
     const twin = { ...sent, id: 't' }
-    expect(notReadYet([sent, twin], [...before, message('m2', 'And the tea?')])).toEqual([twin])
+    expect(notReadYet([sent, twin], [...before, message('m2', 'And the tea?')], 'c')).toEqual([
+      twin,
+    ])
   })
 
   test('goes with the conversation it followed once that one is rewritten', () => {
-    expect(notReadYet([sent], [message('other', 'Hello')])).toEqual([])
+    expect(notReadYet([sent], [message('other', 'Hello')], 'c')).toEqual([])
+  })
+})
+
+describe('a message sent before the person edited an earlier one', () => {
+  const first = { id: 's', text: 'Put my receipts in order', after: null, journal: 'c' }
+
+  test('is not waiting in the new version, which never held those words', () => {
+    const items = [message('n1', 'Say hello'), reply('r1', 'Hello!')]
+    expect(notReadYet([first], items, 'c~1')).toEqual([])
+  })
+
+  test('still waits in the version it was sent in', () => {
+    expect(notReadYet([first], [], 'c')).toEqual([first])
+  })
+
+  test('is also dropped when the edited message was not the first', () => {
+    const second = { id: 's2', text: 'Tea next', after: 'r1', journal: 'c' }
+    const items = [message('m1', 'Hello'), reply('r1', 'Hi'), message('n2', 'Coffee instead')]
+    expect(notReadYet([second], items, 'c~1')).toEqual([])
   })
 })
 

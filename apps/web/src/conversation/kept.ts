@@ -46,8 +46,16 @@ export const draftOf = (place: string): string => read(draftKey(place)) ?? ''
 export const keepDraft = (place: string, text: string) =>
   write(draftKey(place), text.trim() === '' ? null : text)
 
-/** A message Wica took, and the last item the conversation held when the person sent it. */
-export type Sent = { readonly id: string; readonly text: string; readonly after: string | null }
+/**
+ * A message Wica took, the last item the conversation held when the person sent it, and the journal
+ * it was sent in (absent from what an earlier version of this page kept).
+ */
+export type Sent = {
+  readonly id: string
+  readonly text: string
+  readonly after: string | null
+  readonly journal?: string
+}
 
 export const sentOf = (conversationId: string): readonly Sent[] =>
   readJson<readonly Sent[]>(sentKey(conversationId), [])
@@ -66,11 +74,18 @@ const words = (item: Item) =>
 /**
  * The messages of `sent` the conversation does not hold yet, oldest first. Each is looked for after
  * the item it followed, and one item accounts for one message, so the same words sent twice wait
- * twice. A conversation rewritten since no longer holds that item, and the message with it.
+ * twice. A conversation rewritten since no longer holds that item, and the message with it: a
+ * message sent in another journal than `journal`, the one shown now, belongs to a version the person
+ * left, so it is not waiting here (ADR 0061).
  */
-export function notReadYet(sent: readonly Sent[], items: readonly Item[]): readonly Sent[] {
+export function notReadYet(
+  sent: readonly Sent[],
+  items: readonly Item[],
+  journal: string,
+): readonly Sent[] {
   const found = new Set<string>()
   return sent.filter((message) => {
+    if (message.journal !== undefined && message.journal !== journal) return false
     const from = message.after === null ? -1 : items.findIndex((i) => i.id === message.after)
     if (message.after !== null && from === -1) return false
     const item = items

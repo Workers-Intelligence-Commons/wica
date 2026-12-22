@@ -288,6 +288,29 @@ describe('the versions of a message', () => {
     await context.close()
   })
 
+  test('leave no copy of the message they replace, after switching or a reload', async () => {
+    const { context, page, versions } = await edited(1440, false)
+    const users = page.locator('.wic-message-user')
+    const texts = async () => (await users.allTextContents()).map((t) => t.trim())
+    expect(await texts()).toHaveLength(1)
+    expect(await users.first().textContent()).toContain('chillies')
+    await page.reload()
+    await versions.waitFor({ state: 'attached' })
+    expect(await texts()).toHaveLength(1)
+    await idle(page)
+    await versions.getByRole('button', { name: 'Show the version before' }).click()
+    await reply(page, 'You said: tomatoes').waitFor()
+    await idle(page, 'Show the version after')
+    await versions.getByRole('button', { name: 'Show the version after' }).click()
+    await reply(page, 'You said: chillies').waitFor()
+    await page.waitForFunction(
+      () => document.querySelector('.wica-versions')?.textContent?.includes('2 / 2') === true,
+    )
+    expect(await texts()).toHaveLength(1)
+    expect(await users.first().textContent()).toContain('chillies')
+    await context.close()
+  })
+
   test('show when the keyboard reaches them, and Enter switches, at 1440 px, dark', async () => {
     const { context, page, versions } = await edited(1440, true)
     await page.mouse.move(0, 0)

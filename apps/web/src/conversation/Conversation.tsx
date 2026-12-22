@@ -143,7 +143,10 @@ export function Conversation(props: {
   }, [working, client])
   /** The messages Wica took that the conversation does not hold yet. */
   const [sent, setSent] = useState<readonly Sent[]>(() => sentOf(id))
-  const unread = useMemo(() => notReadYet(sent, conversation.items), [sent, conversation.items])
+  const unread = useMemo(
+    () => notReadYet(sent, conversation.items, thread.journal),
+    [sent, conversation.items, thread.journal],
+  )
   useEffect(() => {
     if (!conversation.isLoading) keepSent(id, unread)
   }, [id, unread, conversation.isLoading])
@@ -493,7 +496,10 @@ export function Conversation(props: {
               const after = conversation.items.at(-1)?.id ?? null
               const taken = await send.run(text, reasoning, model)
               if (!taken.ok) throw new Error(describe(taken.failure))
-              setSent((before) => [...before, { id: taken.value.id, text, after }])
+              setSent((before) => [
+                ...before,
+                { id: taken.value.id, text, after, journal: thread.journal },
+              ])
             }
             end.toEnd()
           }}
