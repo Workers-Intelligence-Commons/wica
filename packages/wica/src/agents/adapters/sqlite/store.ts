@@ -85,6 +85,15 @@ const notTrashed = (tx: Tx) =>
       .where(and(eq(conversations.id, agentTimers.agentId), isNotNull(conversations.deletedAt))),
   )
 
+/**
+ * A timer of an agent that is not waiting for another reason. One parameter holds the agents, as
+ * JSON, so that their number never meets the limit of parameters of a statement.
+ */
+const notWaiting = (waiting: readonly string[] | undefined) =>
+  waiting === undefined || waiting.length === 0
+    ? undefined
+    : sql`${agentTimers.agentId} NOT IN (SELECT value FROM json_each(${JSON.stringify(waiting)}))`
+
 const conversationRow = (tx: Tx, id: string) =>
   tx.select(rowColumns).from(conversations).where(eq(conversations.id, id)).get()
 
@@ -620,12 +629,12 @@ export function sqliteAgentStore(
         return unavailable(cause)
       }
     },
-    async dueTimers(now, limit) {
+    async dueTimers(now, limit, waiting) {
       try {
         const rows = db
           .select()
           .from(agentTimers)
-          .where(and(lte(agentTimers.nextAt, now), notTrashed(db)))
+          .where(and(lte(agentTimers.nextAt, now), notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt), asc(agentTimers.agentId), asc(agentTimers.id))
           .limit(limit)
           .all()
@@ -634,12 +643,12 @@ export function sqliteAgentStore(
         return unavailable(cause)
       }
     },
-    async nextTimerAt() {
+    async nextTimerAt(waiting) {
       try {
         const row = db
           .select({ nextAt: agentTimers.nextAt })
           .from(agentTimers)
-          .where(notTrashed(db))
+          .where(and(notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt))
           .limit(1)
           .get()

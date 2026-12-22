@@ -125,6 +125,16 @@ function actionsOn(viewer: Viewer, placement: Placement): Set<Action> {
   return granted
 }
 
+/**
+ * What `granted` leaves a person on a resource made for an organization where they are a viewer
+ * (ADR 0040): what a viewer does there, which is reading. They made it when they were a member,
+ * and it is theirs again when they become one again.
+ */
+function whereViewing(viewer: Viewer, madeFor: string | undefined, granted: Set<Action>) {
+  if (madeFor === undefined || viewer.organizations.get(madeFor) !== 'viewer') return granted
+  return new Set([...granted].filter((a) => ROLE_ACTIONS.viewer.has(a)))
+}
+
 /** Whether `viewer` administers the organization: its admins and owners, and the instance's. */
 const administers = (viewer: Viewer, organizationId: string): boolean =>
   viewer.instanceAdmin ||
@@ -244,7 +254,9 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
       default:
         if (action === 'resource.place')
           return ok(resource.kind !== 'conversation' && mayPlace(viewer, resource.placement))
-        return ok(actionsOn(viewer, resource.placement).has(action))
+        return ok(
+          whereViewing(viewer, resource.madeFor, actionsOn(viewer, resource.placement)).has(action),
+        )
     }
   }
 

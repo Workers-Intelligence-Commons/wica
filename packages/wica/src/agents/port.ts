@@ -121,13 +121,22 @@ export type HandedConversation = {
 
 /**
  * A conversation as the authorization sees it (ADR 0004): owned by its person and visible to them
- * alone, whether it has an agent or not. A guest's conversation is owned by the guest's owner id.
+ * alone, whether it has an agent or not, and made for the organization it spends for, which has a
+ * say in what its person does there (ADR 0040). A guest's conversation is owned by the guest's
+ * owner id.
  */
-export const conversationResource = (conversation: Pick<Conversation, 'id' | 'owner'>): Resource =>
-  placed('conversation', conversation.id, {
-    owner: { kind: 'person', personId: conversation.owner },
-    visibility: { level: 'private' },
-  })
+export const conversationResource = (
+  conversation: Pick<Conversation, 'id' | 'owner' | 'organizationId'>,
+): Resource =>
+  placed(
+    'conversation',
+    conversation.id,
+    {
+      owner: { kind: 'person', personId: conversation.owner },
+      visibility: { level: 'private' },
+    },
+    conversation.organizationId,
+  )
 
 /** What can change on a conversation after it was created. */
 export type ConversationChange = Partial<
@@ -435,14 +444,19 @@ export interface AgentStore {
   timersOf(agentId: string): Promise<Result<readonly Timer[], StorageUnavailable>>
   /**
    * Timers due at `now`, oldest due first, at most `limit`. The timers of a conversation in the
-   * trash wait with it, so they are left out.
+   * trash wait with it, so they are left out, and so are those of the agents in `waiting`, which
+   * wait as well, whatever their number.
    */
-  dueTimers(now: Date, limit: number): Promise<Result<readonly Timer[], StorageUnavailable>>
+  dueTimers(
+    now: Date,
+    limit: number,
+    waiting?: readonly string[],
+  ): Promise<Result<readonly Timer[], StorageUnavailable>>
   /**
    * When the next timer is due, for a platform that sets an alarm; `null` without timers. The
-   * timers of a conversation in the trash are left out.
+   * timers of a conversation in the trash and of the agents in `waiting` are left out.
    */
-  nextTimerAt(): Promise<Result<Date | null, StorageUnavailable>>
+  nextTimerAt(waiting?: readonly string[]): Promise<Result<Date | null, StorageUnavailable>>
   /**
    * Fires `timer` as one step: if it is still due at `timer.nextAt`, moves it to `next` (removes
    * it when `null`) and queues `wake`. `false` when someone else fired or changed it first, and

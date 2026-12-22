@@ -35,6 +35,7 @@ import { createNotifier } from './notifier.ts'
 import {
   type Maker,
   TRASH_DAYS,
+  conversationResource,
   currentJournal,
   journalsOf,
   type Conversation,
@@ -168,6 +169,9 @@ const DAILY_CONFIRMATIONS = 5
 const DAY_MS = 86_400_000
 /** How long a conversation stays in the trash before Wica erases it. */
 const TRASH_MS = TRASH_DAYS * DAY_MS
+
+/** How long timers that wait go unlooked at: a person may be allowed to talk again at any moment. */
+const WAITING_AGAIN_MS = 60_000
 /** Conversations one tick erases from the trash at most; the next tick goes on. */
 const PURGE_BATCH = 50
 
@@ -758,22 +762,59 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok(found)
   }
 
-  async function fireTimers(): Promise<Result<void, AgentFailure>> {
+  /**
+   * Whether the person of the conversation `agentId` may talk to it now, which the one
+   * authorization decides (ADR 0040); a conversation that is gone is no one's to hold.
+   */
+  async function mayWake(agentId: string): Promise<Result<boolean, AgentFailure>> {
+    const found = await store.conversation(agentId)
+    if (!found.ok) return found
+    const conversation = found.value
+    if (conversation === null) return ok(true)
+    const allowed = await deps.authorization.may(
+      asPerson(conversation.owner),
+      'conversation.talk',
+      conversationResource(conversation),
+    )
+    return allowed.ok
+      ? ok(allowed.value)
+      : fail({ _tag: 'StorageUnavailable', cause: allowed.failure.cause })
+  }
+
+  /**
+   * Fires what is due, once each (ADR 0007). The timers of an agent whose person may not talk to it
+   * wait where they are, not fired and not moved, so they fire once when the person may again, as
+   * after a time Wica was down. Returns the agents whose timers wait.
+   */
+  async function fireTimers(): Promise<Result<ReadonlySet<string>, AgentFailure>> {
     const now = deps.now()
-    const due = await store.dueTimers(now, 100)
-    if (!due.ok) return due
-    for (const timer of due.value) {
-      const fired = firing(timer, now)
-      if (fired === null) continue
-      const last = new Date(timer.nextAt.getTime() + fired.missed * (timer.everyMs ?? 0))
-      const value =
-        timer.id === DEADLINE_TIMER
-          ? deadlineWake(timer.nextAt)
-          : timerWake(timer, last, fired.missed)
-      const result = await store.fireTimer(timer, fired.next, value, now)
-      if (!result.ok) return result
+    const waiting = new Set<string>()
+    for (;;) {
+      const due = await store.dueTimers(now, 100, [...waiting])
+      if (!due.ok) return due
+      let held = false
+      for (const timer of due.value) {
+        if (waiting.has(timer.agentId)) continue
+        const allowed = await mayWake(timer.agentId)
+        if (!allowed.ok) return allowed
+        if (!allowed.value) {
+          waiting.add(timer.agentId)
+          held = true
+          continue
+        }
+        const fired = firing(timer, now)
+        if (fired === null) continue
+        const last = new Date(timer.nextAt.getTime() + fired.missed * (timer.everyMs ?? 0))
+        const value =
+          timer.id === DEADLINE_TIMER
+            ? deadlineWake(timer.nextAt)
+            : timerWake(timer, last, fired.missed)
+        const result = await store.fireTimer(timer, fired.next, value, now)
+        if (!result.ok) return result
+      }
+      // What was held is left out of the next look, which ends once none is held.
+      if (!held) return ok(waiting)
     }
-    return ok(undefined)
   }
 
   return {
@@ -1342,16 +1383,19 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async tick() {
       const fired = await fireTimers()
       if (!fired.ok) return fired
+      const waiting = fired.value
       const released = await notifier.releaseHeld()
       if (!released.ok) return released
-      const waiting = await store.agentsWithQueue()
-      if (!waiting.ok) return waiting
-      for (const agentId of waiting.value) background(runner.drain(agentId))
+      const queued = await store.agentsWithQueue()
+      if (!queued.ok) return queued
+      for (const agentId of queued.value) background(runner.drain(agentId))
       const trashDue = await emptyTrash()
       if (!trashDue.ok) return trashDue
-      const timerDue = await store.nextTimerAt()
+      const timerDue = await store.nextTimerAt([...waiting])
       if (!timerDue.ok) return timerDue
-      return ok(earlier(timerDue.value, trashDue.value))
+      // The timers that wait have no moment of their own, so they are looked at again.
+      const again = waiting.size === 0 ? null : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
+      return ok(earlier(earlier(timerDue.value, trashDue.value), again))
     },
   }
 }
