@@ -54,6 +54,18 @@ describe('whom a message of a channel goes to', () => {
     expect(recipients({ ...place, host: null }, null, [])).toEqual({ wake: [], told: ['a', 'b'] })
   })
 
+  test("the person's message that names nobody goes to the only agent whose request waits, else to the host (ADR 0063)", () => {
+    const place = { members: ['a', 'b', 'c'], host: 'a', between: false }
+    expect(recipients(place, null, [], ['b'])).toEqual({ wake: ['b'], told: ['a', 'c'] })
+    // One that names an agent goes to it, whoever waits.
+    expect(recipients(place, null, ['c'], ['b'])).toEqual({ wake: ['c'], told: ['a', 'b'] })
+    // Several wait, or none: the host answers, as before.
+    expect(recipients(place, null, [], ['b', 'c'])).toEqual({ wake: ['a'], told: ['b', 'c'] })
+    expect(recipients(place, null, [], [])).toEqual({ wake: ['a'], told: ['b', 'c'] })
+    // An agent's message does not answer the person's request.
+    expect(recipients(place, 'a', [], ['b'])).toEqual({ wake: [], told: ['b', 'c'] })
+  })
+
   test("an agent's message wakes whom it names, and in a conversation of two the other one", () => {
     const place = { members: ['a', 'b', 'c'], host: 'a', between: false }
     expect(recipients(place, 'a', ['c'])).toEqual({ wake: ['c'], told: ['b'] })

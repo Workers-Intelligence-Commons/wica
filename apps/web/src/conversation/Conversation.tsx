@@ -522,7 +522,7 @@ export function Conversation(props: {
             draft={id}
             focus="keyboard"
             {...(question ||
-            view.entries.some(
+            [...view.entries, ...asked.map(({ request }) => request)].some(
               (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
             )
               ? { placeholder: 'Or answer in your own words' }

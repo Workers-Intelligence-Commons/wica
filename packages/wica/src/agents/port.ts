@@ -1004,6 +1004,17 @@ export interface Agents {
     options?: SendOptions,
   ): Promise<Result<void, AgentFailure>>
   /**
+   * The seats of the channel `conversationId` whose request waits for the person and that the
+   * sentence `parts` is for, which the person has just sent there: the Wicamarade it names, or the
+   * only one that waits (ADR 0063). The sentence answers the request of each. Empty for a
+   * conversation that is not a channel.
+   */
+  seatsAnswered(
+    personId: string,
+    conversationId: string,
+    parts: readonly Part[],
+  ): Promise<Result<Conversation[], AgentFailure>>
+  /**
    * What a call that waits for the person's permission would send, whole, so that they can judge
    * it, and the tool it calls as the journal names it; `null` when the call does not wait for it.
    */

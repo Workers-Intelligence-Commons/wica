@@ -232,6 +232,28 @@ describe('a Wicamarade of a channel that asks the person', () => {
       await context.close()
     })
 
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`is answered by a sentence that names nobody, which it reads and the host does not, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids } = await twoWicamarades(width, dark, quiet)
+      const [gardener, cook] = names
+      const channel = await api(page, 'POST', '/api/channels', {
+        name: `Stew ${cook}`,
+        agents: ids,
+      })
+      await page.goto(`${quiet.url}/c/${channel.id}`)
+      await say(page, `${cook}, write this down with the tool: stew on Sunday`)
+      await page.getByText('May it use the tool “Write note”?').waitFor()
+      // The field says the sentence answers it.
+      await page.getByPlaceholder('Or answer in your own words').waitFor()
+      await say(page, 'Yes, go ahead')
+      await page.getByText('May it use the tool “Write note”?').waitFor({ state: 'detached' })
+      // The one that asked read the sentence, and the host, who is not the one it was for, did not.
+      await said(page, cook, 'You said: Yes, go ahead').waitFor()
+      expect(await said(page, gardener, 'Yes, go ahead').count()).toBe(0)
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
+
   test('is answered in the channel itself', async () => {
     const { context, page, names, ids } = await twoWicamarades(1440, false, quiet)
     const [, cook] = names

@@ -5,7 +5,7 @@
 // into the channel, hands each seat what it reads, and holds the agents back at a limit until the
 // person lets them go on.
 
-import type { Item, Part, Trust } from '@workers-intelligence-commons/harness'
+import { type Item, type Part, replay, type Trust } from '@workers-intelligence-commons/harness'
 import { SAID_IN_CHANNEL_META } from '@workers-intelligence-commons/wica-client/api'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok, type Result } from '../result.ts'
@@ -54,26 +54,32 @@ export function namedIn(
 
 /**
  * Who answers a message in a channel, and who only reads it. A message of the person goes to the
- * agents it names, or to the host when it names none. A message of an agent goes to the other
+ * agents it names; when it names none, to the one agent whose request waits for the person, since
+ * the sentence answers it (ADR 0063); else to the host. A message of an agent goes to the other
  * agents it names; in a conversation of two agents, one that names nobody goes to the other one.
+ * `waiting`: the agents whose request waits for the person.
  */
 export function recipients(
   place: Pick<ChannelPlace, 'members' | 'host' | 'between'>,
   from: string | null,
   named: readonly string[],
+  waiting: readonly string[] = [],
 ): { readonly wake: string[]; readonly told: string[] } {
   const others = place.members.filter((id) => id !== from)
   const asked = named.filter((id) => others.includes(id))
+  const answered = from === null ? waiting.filter((id) => others.includes(id)) : []
   const wake =
     asked.length > 0
       ? asked
-      : from === null
-        ? place.host === null
-          ? []
-          : [place.host]
-        : place.between
-          ? others
-          : []
+      : answered.length === 1
+        ? answered
+        : from === null
+          ? place.host === null
+            ? []
+            : [place.host]
+          : place.between
+            ? others
+            : []
   return { wake, told: others.filter((id) => !wake.includes(id)) }
 }
 
@@ -327,6 +333,38 @@ export function createChannels(deps: ChannelsDeps) {
     return place.members.map((id) => ({ id, name: known.get(id) ?? '' }))
   }
 
+  /** The members of the channel whose seat holds a call that waits for the person's permission. */
+  async function askingIn(channel: Conversation, place: ChannelPlace): Promise<string[]> {
+    const asking: string[] = []
+    for (const agentId of place.members) {
+      const seat = await store.conversation(seatId(channel.id, agentId))
+      if (!seat.ok || seat.value === null) continue
+      const items = await read(currentJournal(seat.value))
+      if (!items.ok) continue
+      const waits = replay(items.value).calls.some(
+        (call) => call.permission === 'pending' && call.result !== 'final' && !call.outcome,
+      )
+      if (waits) asking.push(agentId)
+    }
+    return asking
+  }
+
+  /** Whom a message of the person in the channel is for, and whose request it answers. */
+  async function audience(channel: Conversation, place: ChannelPlace, parts: readonly Part[]) {
+    const asking = await askingIn(channel, place)
+    const named = namedIn(textOf(parts), await membersOf(place))
+    const to = recipients(place, null, named, asking)
+    // A sentence answers the request of the one it names, or of the only one that asks; when
+    // several ask and it names nobody, it goes to the host and answers none: the person says which.
+    const answers =
+      named.length > 0
+        ? named.filter((id) => asking.includes(id))
+        : asking.length === 1
+          ? asking
+          : []
+    return { to, answers }
+  }
+
   /**
    * Writes a message into the channel and hands it on. The person's message lets the agents go
    * on: their count of replies starts again. An agent's message counts toward the limit, past
@@ -368,7 +406,10 @@ export function createChannels(deps: ChannelsDeps) {
     const posted = await post(channel, item)
     if (!posted.ok) return posted
     const from = author.kind === 'person' ? null : author.agentId
-    const to = recipients(place, from, namedIn(textOf(parts), await membersOf(place)))
+    const to =
+      author.kind === 'person'
+        ? (await audience(channel, place, parts)).to
+        : recipients(place, from, namedIn(textOf(parts), await membersOf(place)))
     if (author.kind === 'person') {
       const changed = await store.updateConversation(channel.id, {
         place: { ...place, replies: 0, held: null },
@@ -400,6 +441,26 @@ export function createChannels(deps: ChannelsDeps) {
     welcome,
     say,
     membersOf,
+
+    /**
+     * The seats of the channel whose request waits for the person and that a sentence of theirs
+     * is for, named or the only one that waits (ADR 0063): the sentence answers each request.
+     */
+    async answeredBy(
+      channel: Conversation,
+      parts: readonly Part[],
+    ): Promise<Result<Conversation[], AgentFailure>> {
+      const place = channelPlace(channel)
+      if (place === null) return ok([])
+      const { answers } = await audience(channel, place, parts)
+      const seats: Conversation[] = []
+      for (const agentId of answers) {
+        const seat = await store.conversation(seatId(channel.id, agentId))
+        if (!seat.ok) return seat
+        if (seat.value !== null) seats.push(seat.value)
+      }
+      return ok(seats)
+    },
     deliver,
     read,
     post,

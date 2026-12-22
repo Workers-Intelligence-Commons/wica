@@ -1398,6 +1398,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       }
       return wakeAgent(agent.value, messageWake([...parts], options))
     },
+    async seatsAnswered(personId, conversationId, parts) {
+      const found = await owned(personId, conversationId)
+      if (!found.ok) return found
+      return channels.answeredBy(found.value, parts)
+    },
     async waitingInput(personId, conversationId, callId) {
       const found = await live(personId, conversationId)
       if (!found.ok) return found

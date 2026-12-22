@@ -2,7 +2,12 @@
 // 0040, 0056). A conversation, with an agent or none, takes the same calls. What an agent is given is
 // a permission, so another agent only proposes to change it.
 
-import { type Item, REASONING_LEVELS, replay } from '@workers-intelligence-commons/harness'
+import {
+  type Item,
+  type Part,
+  REASONING_LEVELS,
+  replay,
+} from '@workers-intelligence-commons/harness'
 import {
   type AgentResourcesView,
   type ConversationEntry,
@@ -406,7 +411,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     })
     if (!sent.ok) return agentRefusal(sent.failure)
     // A person who writes while a request waits for them answers it with their sentence.
-    if (isInterface(call.principal)) await answerWithWords(call, conversation)
+    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts)
     return { sent: true, after: before.at(-1)?.seq ?? 0 }
   }
 
@@ -416,7 +421,22 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
    * person must answer themselves keeps waiting. Where this cannot be done, the sentence stays a
    * message and the request keeps waiting, so nothing is lost.
    */
-  const answerWithWords = async (call: ServiceCall, conversation: Conversation) => {
+  const answerWithWords = async (
+    call: ServiceCall,
+    conversation: Conversation,
+    parts: readonly Part[],
+  ) => {
+    // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
+    // of the seat it is for (ADR 0063).
+    if (conversation.place?.kind === 'channel') {
+      const seats = await agents.seatsAnswered(conversation.owner, conversation.id, parts)
+      if (seats.ok) for (const seat of seats.value) await answerIn(call, seat)
+      return
+    }
+    await answerIn(call, conversation)
+  }
+
+  const answerIn = async (call: ServiceCall, conversation: Conversation) => {
     const entries = await entriesOf(conversation)
     if (entries === null) return
     const { calls } = replay(entries.map(({ item }) => item))

@@ -12,6 +12,8 @@ A person who dictates often answers a request for permission by saying it, for e
 
 When the person writes to their agent while one of its calls waits for their agreement, the call does not run, and the agent reads the sentence at once. Wica reads none of its words.
 
+In a channel, the sentence answers the request of the agent it names, or else of the only agent whose request waits there, and that agent reads it. When several wait and the sentence names none, it goes to the host as any sentence does and answers no request, so the person names the one.
+
 ### The agent may then make that same call once
 
 If the agent understands the sentence as agreement, it may make the same call again, with the same tool and the same input, and that call runs once without a new request. Any other call, or the same call a second time, asks again, and no sentence makes a lasting rule.
