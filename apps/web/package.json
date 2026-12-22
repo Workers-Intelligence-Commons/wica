@@ -10,7 +10,7 @@
     "build": "bun scripts/build.ts",
     "dev": "bun scripts/dev.ts",
     "demo": "bun test/e2e/wica.ts",
-    "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts ./test/browser/turns.browser.ts ./test/browser/organizations.browser.ts ./test/browser/many.browser.ts ./test/browser/guidance.browser.ts ./test/browser/addresses.browser.ts ./test/browser/two-origins.browser.ts ./test/browser/wica-tools.browser.ts ./test/browser/stopped.browser.ts ./test/browser/pages.browser.ts ./test/browser/connectors.browser.ts ./test/browser/thread.browser.ts ./test/browser/channels.browser.ts",
+    "browser": "bun test/browser/check.ts && bun test ./test/browser/rooms.browser.ts ./test/browser/turns.browser.ts ./test/browser/organizations.browser.ts ./test/browser/many.browser.ts ./test/browser/guidance.browser.ts ./test/browser/addresses.browser.ts ./test/browser/two-origins.browser.ts ./test/browser/wica-tools.browser.ts ./test/browser/stopped.browser.ts ./test/browser/pages.browser.ts ./test/browser/connectors.browser.ts ./test/browser/thread.browser.ts ./test/browser/channels.browser.ts ./test/browser/models.browser.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
     "dev:web": "bun scripts/dev-fonts.ts && BROWSER=none EXPO_PUBLIC_WICA_SERVER_URL=${WICA_SERVER_URL:-http://localhost:3000} bun run start"
   },

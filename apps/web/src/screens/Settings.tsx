@@ -19,6 +19,7 @@ import { failureText, type Scope } from '../settings/frame.tsx'
 import { Machines } from '../settings/Machines.tsx'
 import { Members } from '../settings/Members.tsx'
 import { Models } from '../settings/Models.tsx'
+import { DefaultModel } from '../settings/DefaultModel.tsx'
 import { Notifications } from '../settings/Notifications.tsx'
 import { Organizations } from '../settings/Organizations.tsx'
 import { Profile } from '../settings/Profile.tsx'
@@ -353,7 +354,12 @@ function Section(props: {
         case 'wicamarades':
           return <Wicamarades key={props.agentId} opened={props.agentId} />
         case 'models':
-          return <Models scope={you} singlePerson={context.singlePerson} />
+          return (
+            <>
+              <Models scope={you} singlePerson={context.singlePerson} />
+              <DefaultModel scope={you} />
+            </>
+          )
         case 'connectors':
           return <Connectors scope={you} account={account} singlePerson={context.singlePerson} />
         case 'skills':
@@ -392,7 +398,12 @@ function Section(props: {
         case 'skills':
           return <Skills key={scope.id} scope={scope} account={account} />
         case 'models':
-          return <Models key={scope.id} scope={scope} />
+          return (
+            <>
+              <Models key={scope.id} scope={scope} />
+              <DefaultModel key={`default-${scope.id}`} scope={scope} />
+            </>
+          )
         case 'usage-limits':
           return <UsageLimits key={scope.id} scope={scope} />
         case 'tool-approvals':
@@ -408,7 +419,12 @@ function Section(props: {
         case 'organizations':
           return <Organizations />
         case 'models':
-          return <Models scope={instance} />
+          return (
+            <>
+              <Models scope={instance} />
+              <DefaultModel scope={instance} />
+            </>
+          )
         case 'connectors':
           return <Connectors scope={instance} account={account} />
         case 'skills':
