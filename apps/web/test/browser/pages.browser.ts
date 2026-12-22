@@ -200,6 +200,20 @@ describe.each([360, 1440])('at %ipx', (width) => {
     ).toBe('Told.')
     await page.getByText('The page sent: The week is fine.').first().waitFor()
     await measured('connector-done')
+
+    // The person let it run once: coming back to the room, and opening Wica again, does not ask.
+    await page.goto(`${wica.interface}/`)
+    await page.goto(`${wica.interface}/a/${room}`)
+    await page.locator('.wica-page').first().getByText('Page from calendar').waitFor()
+    const again = page.frameLocator('iframe.wica-page-frame').first()
+    await again.getByRole('heading', { name: 'This week' }).waitFor()
+    await expect(
+      await settledOn(
+        () => again.locator('#reach').textContent(),
+        (v) => v === 'cookie refused | storage refused | parent refused',
+      ),
+    ).toBe('cookie refused | storage refused | parent refused')
+    expect(await page.getByRole('button', { name: 'Let it run' }).count()).toBe(0)
   })
 
   test("the frame's own document shows nothing where it would carry Wica's identity", async () => {

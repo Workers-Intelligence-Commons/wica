@@ -31,6 +31,7 @@ import { classes, WebText, WebView } from '../ui/web.ts'
 import { WICA_VERSION } from '../version.ts'
 import { browserActivation, pageLimits } from './limits.ts'
 import type { ShownPage } from './pages.ts'
+import { browserStorage, hasLetRun, letRun } from './let-run.ts'
 import { framedDocument, pagePolicy } from './policy.ts'
 
 /** The height of a page that has not said its own, and the most a page takes in the stream. */
@@ -235,12 +236,6 @@ function answered(answer: PageAnswer): Awaited<ReturnType<NonNullable<PageHandle
   return { refused: 'The person did not agree.' }
 }
 
-/**
- * The pages the person let run, by conversation and call, kept while the interface stays open: a
- * frame drawn again, as a turn that ends draws its parts again, keeps the person's choice.
- */
-const letRun = new Set<string>()
-
 const themeNow = () =>
   matchMedia('(prefers-color-scheme: dark)').matches ? ('dark' as const) : ('light' as const)
 
@@ -261,7 +256,7 @@ export function PageFrame(props: {
   const loaded = usePage(conversationId, page, maker)
   const closes = useClosesEveryWay()
   const choice = `${conversationId}/${page.callId}`
-  const [allowed, setAllowed] = useState(() => letRun.has(choice))
+  const [allowed, setAllowed] = useState(() => hasLetRun(browserStorage(), choice))
   const [closed, setClosed] = useState(false)
   const [height, setHeight] = useState(FIRST_HEIGHT)
   const [asking, setAsking] = useState<Asking | null>(null)
@@ -468,7 +463,7 @@ export function PageFrame(props: {
             variant="quiet"
             label="Let it run"
             onClick={() => {
-              letRun.add(choice)
+              letRun(browserStorage(), choice)
               setAllowed(true)
             }}
           />
