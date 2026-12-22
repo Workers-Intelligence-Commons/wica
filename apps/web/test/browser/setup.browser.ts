@@ -1,8 +1,10 @@
-// Setup in a real browser, on a phone and on a wide screen: connecting a model opens the provider's
-// page in another tab, and once the connection is done the person is back in setup, on the next
-// step, without doing anything; and setup's bottom bar stays at the bottom of the screen whatever
-// the page's length. The provider is a pretend OpenRouter (test/e2e/wica.ts): its sign-in page is
-// answered here, so no provider is reached.
+// Setup in a real browser, on a phone and on a wide screen: the house crab welcomes the person with
+// the providers under its card and no composer; connecting one opens the provider's page in
+// another tab, and once the connection is done the crab asks about the person's days in the same
+// conversation, without the person doing anything; the person's own model then answers there,
+// and finishing setup leads home. The provider is a pretend OpenRouter (test/e2e/wica.ts): its
+// sign-in page is answered here, and its model always says the same words, so no provider is
+// reached.
 //
 //   bun run browser            # in apps/web: builds dist/, runs check.ts, then these files
 
@@ -13,7 +15,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
-import { PRETEND_OPENROUTER_CODE, startDemoWica } from '../e2e/wica.ts'
+import { PRETEND_OPENROUTER_CODE, PRETEND_REPLY, startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { installRules } from './rules.ts'
 
@@ -70,60 +72,46 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await wica?.stop()
   })
 
-  const step = (n: number) => page.locator('.wica-setup-tape').filter({ hasText: `Step ${n} of 3` })
+  const card = (words: string) => page.locator('.wica-house-turn').filter({ hasText: words })
 
-  test('a model connected on its provider page brings the person back to setup, on the next step', async () => {
-    await step(1).waitFor()
-    // OpenRouter is not among the cards: it is in the list of every provider.
-    await page.getByRole('button', { name: 'See them all' }).click()
+  test('the house crab welcomes the person, and asks about their days once a model of theirs is connected', async () => {
+    await card('Welcome to Wica').waitFor()
+    // Nobody can answer yet: the providers stand where the composer would.
+    expect(await page.getByRole('textbox').count()).toBe(0)
     await page
-      .locator('[data-named="openrouter"]')
+      .getByRole('group', { name: 'OpenRouter' })
       .getByRole('button', { name: 'Sign in with OpenRouter' })
       .click()
     const opened = context.waitForEvent('page')
     await page.getByRole('link', { name: "Open OpenRouter's page" }).click()
     const provider = await opened
-    // The person did nothing more: the tab they first used goes on to the tools,
-    await step(2).waitFor()
+    // The person did nothing more: the tab they first used goes on in the same conversation.
+    await card('Tell me a bit about your days').waitFor()
     expect(await page.getByRole('dialog').count()).toBe(0)
-    // and the tab of the provider's answer offers one button, which closes it, not one that opens
-    // Wica again on its first step.
     await provider.getByText('OpenRouter is connected').waitFor()
-    expect(await provider.getByRole('link', { name: 'Go to Wica' }).count()).toBe(0)
-    expect(await provider.getByRole('button').allTextContents()).toEqual(['Close this tab'])
-    await Promise.all([
-      provider.waitForEvent('close'),
-      provider.getByRole('button', { name: 'Close this tab' }).click(),
-    ])
-    // Setup stayed where it was.
-    await step(2).waitFor()
+    await provider.close()
+    expect(await page.getByRole('group', { name: 'OpenRouter' }).count()).toBe(0)
+    // The welcome is still there, above the question.
+    await card('Welcome to Wica').waitFor()
   })
 
-  test('keeps its bottom bar at the bottom of the screen, and clear of the last paper, as the person scrolls', async () => {
-    const fresh = await context.newPage()
-    await fresh.goto(wica.interface)
-    await fresh.locator('.wica-setup-tape').waitFor()
-    const height = await fresh.evaluate(() => innerHeight)
-    const foot = fresh.locator('.wica-setup-foot')
-    const bottom = async () => {
-      const box = await foot.boundingBox()
-      return (box?.y ?? 0) + (box?.height ?? 0)
-    }
-    expect(await bottom()).toBeCloseTo(height, 0)
-    // The papers are more than the screen shows, so that scrolling means something.
-    await fresh.mouse.move(width / 2, height / 3)
-    for (const wheel of [150, 250, 5000]) {
-      await fresh.mouse.wheel(0, wheel)
-      await fresh.waitForTimeout(150)
-      expect(await bottom()).toBeCloseTo(height, 0)
-    }
-    // At the end of the page, the last paper ends above the bar, not under it.
-    const last = fresh.locator('.wica-setup-choices > *').last()
-    const [end, top] = [(await last.boundingBox())!, (await foot.boundingBox())!]
-    expect(end.y + end.height).toBeLessThanOrEqual(top.y)
-    expect(await fresh.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    )
-    await fresh.close()
+  test("the person's own model answers in the conversation, which keeps the composer at the bottom", async () => {
+    const field = page.getByRole('textbox')
+    await field.fill('I work in a bakery, and on Sundays I do my paperwork.')
+    await field.press('Enter')
+    await card(PRETEND_REPLY.slice(0, 40)).waitFor()
+    const height = await page.evaluate(() => innerHeight)
+    const box = (await field.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(height)
+    expect(box.y).toBeGreaterThan(height / 2)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+
+  test('finishing setup leads home, and setup does not come back', async () => {
+    await page.getByRole('button', { name: 'Finish setup' }).click()
+    await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
+    await page.reload()
+    await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
+    expect(await page.locator('.wica-setup').count()).toBe(0)
   })
 })

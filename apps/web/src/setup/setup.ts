@@ -1,81 +1,83 @@
-// When setup shows, and where a person is in it (the wica-interface skill, "The house crab"). Setup
-// shows to a person who reaches no model of their own and has no Wicamarade yet, until they finish
-// or skip it, which Wica keeps on the server for every device. Between two visits of the same
-// browser, the step reached is kept here, so a sign-in to a service that leaves the page and comes
-// back lands on the same step.
+// When setup shows, and which providers it offers first. Setup is one conversation with the house
+// crab: it shows to a person who has no model of their own and no Wicamarade yet, and again to a
+// person who began it, until they finish or skip it, which Wica keeps on the server for every
+// device. Wica lends no model to set things up, so only access the person pays for counts.
 
-import type { ModelsView } from '@workers-intelligence-commons/wica-client'
+import type { ModelsView, ProviderAccessView } from '@workers-intelligence-commons/wica-client'
 
-export const STEPS = ['model', 'tools', 'wicamarade'] as const
-export type SetupStep = (typeof STEPS)[number]
-
-/** The words of each stone of the progress. */
-export const STEP_WORDS: Readonly<Record<SetupStep, string>> = {
-  model: 'Model',
-  tools: 'Tools',
-  wicamarade: 'First Wicamarade',
-}
-
-/** Where the person is in setup: the step, and the Wicamarade born at the last step, if any. */
-export type SetupPlace = { readonly step: SetupStep; readonly born: string | null }
-
-export const FIRST_PLACE: SetupPlace = { step: 'model', born: null }
+/** Whether a model reaches the person through access of their own, which they pay for. */
+export const ownModels = (models: ModelsView): boolean =>
+  models.models.some((model) => model.access === 'person')
 
 /**
- * Whether any model reaches the person through access someone pays for: their own, an
- * organization's or this Wica's. The Test provider, always there, does not count.
- */
-export const reachesModels = (models: ModelsView): boolean =>
-  models.models.some((model) => model.access !== null)
-
-/**
- * Whether setup shows: never once it ended; always while a step of it is kept, so that it goes on
- * where it was; otherwise only to a person with no model access and no Wicamarade.
+ * Whether setup shows: never once it ended; always once the conversation with the house crab
+ * began, so that it goes on where it was; otherwise only to a person with no model of their own
+ * and no Wicamarade.
  */
 export function setupDue(given: {
   readonly setupEndedAt: string | null
-  readonly kept: SetupPlace | null
+  /** Whether the conversation with the house crab began. */
+  readonly started: boolean
   readonly wicamarades: number
   readonly models: ModelsView
 }): boolean {
   if (given.setupEndedAt !== null) return false
-  if (given.kept !== null) return true
-  return given.wicamarades === 0 && !reachesModels(given.models)
+  if (given.started) return true
+  return given.wicamarades === 0 && !ownModels(given.models)
 }
 
-/** The step after `step`, `null` after the last one. */
-export const stepAfter = (step: SetupStep): SetupStep | null =>
-  STEPS[STEPS.indexOf(step) + 1] ?? null
+/** The providers setup offers first, in this order, each when this Wica offers its sign-in. */
+const FIRST = ['openai', 'openrouter', 'anthropic'] as const
 
-/** The step before `step`, `null` before the first one. */
-export const stepBefore = (step: SetupStep): SetupStep | null =>
-  STEPS[STEPS.indexOf(step) - 1] ?? null
+/** A provider whose terms open it only to a person's own use, which setup sets apart. */
+const APART = 'opencode-go'
 
-const keyOf = (personId: string) => `wica:setup:${personId}`
-
-const isStep = (value: unknown): value is SetupStep =>
-  typeof value === 'string' && (STEPS as readonly string[]).includes(value)
-
-/** The place this browser kept for the person, `null` when setup did not start here. */
-export function keptPlace(personId: string): SetupPlace | null {
-  if (typeof localStorage === 'undefined') return null
-  try {
-    const kept = JSON.parse(localStorage.getItem(keyOf(personId)) ?? 'null') as {
-      step?: unknown
-      born?: unknown
-    } | null
-    if (kept === null || !isStep(kept.step)) return null
-    return { step: kept.step, born: typeof kept.born === 'string' ? kept.born : null }
-  } catch {
-    return null
+/**
+ * The providers setup offers, in three groups: first those a person joins by signing in, ChatGPT
+ * with its subscription, OpenRouter and Anthropic, each when this Wica offers its sign-in; then
+ * those that need a key, in the order Wica gives; and apart, OpenCode Go. A provider that is
+ * always there, such as Test or this Wica's own models, is not among them: setup runs only on
+ * the person's own access.
+ */
+export function setupProviders(providers: readonly ProviderAccessView[]): {
+  readonly first: readonly ProviderAccessView[]
+  readonly keys: readonly ProviderAccessView[]
+  readonly apart: readonly ProviderAccessView[]
+} {
+  const offered = providers.filter((p) => p.connection?.kind !== 'always')
+  const first = FIRST.flatMap((id) =>
+    offered.filter(
+      (p) => p.id === id && p.signIn !== null && (id !== 'openai' || p.signIn.subscription),
+    ),
+  )
+  const rest = offered.filter((p) => !first.includes(p))
+  return {
+    first,
+    keys: rest.filter((p) => p.id !== APART && p.apiKey !== null),
+    apart: rest.filter((p) => p.id === APART),
   }
 }
 
-export function keepPlace(personId: string, place: SetupPlace) {
-  if (typeof localStorage !== 'undefined')
-    localStorage.setItem(keyOf(personId), JSON.stringify(place))
-}
+/** The name a person knows a provider of the first group by: ChatGPT for OpenAI's plan. */
+export const setupName = (provider: Pick<ProviderAccessView, 'id' | 'name' | 'signIn'>) =>
+  provider.id === 'openai' && provider.signIn?.subscription ? 'ChatGPT' : provider.name
 
-export function forgetPlace(personId: string) {
-  if (typeof localStorage !== 'undefined') localStorage.removeItem(keyOf(personId))
+/** What each provider is, in daily words, on its paper. */
+export function providerWords(provider: Pick<ProviderAccessView, 'id' | 'signIn'>): string {
+  switch (provider.id) {
+    case 'openai':
+      return provider.signIn?.subscription
+        ? 'Use the ChatGPT subscription you already pay for.'
+        : "OpenAI's models, with a key from your OpenAI account."
+    case 'openrouter':
+      return 'Many models in one account, which you top up as you go.'
+    case 'anthropic':
+      return provider.signIn
+        ? 'Claude, billed to your Claude organization.'
+        : 'Claude, with a key from your Anthropic account.'
+    case APART:
+      return 'For coding, on a Wica that runs for you alone, as its terms ask.'
+    default:
+      return 'With a key, which you copy from your account there.'
+  }
 }

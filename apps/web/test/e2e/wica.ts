@@ -86,8 +86,9 @@ function pretendNotion(origin: () => string) {
 
 /**
  * A pretend OpenRouter, so that a model's sign-in can be tried to the end: it answers the two
- * addresses Wica reads after the person signed in, as OpenRouter's would, and any other address
- * goes on to `rest`. Its sign-in page is not served here: a browser check answers it itself.
+ * addresses Wica reads after the person signed in, as OpenRouter's would, and its model always
+ * says the same words; any other address goes on to `rest`. Its sign-in page is not served
+ * here: a browser check answers it itself.
  */
 export const PRETEND_OPENROUTER_CODE = 'pretend-openrouter-code'
 function pretendOpenRouter(rest: typeof fetch): typeof fetch {
@@ -105,8 +106,27 @@ function pretendOpenRouter(rest: typeof fetch): typeof fetch {
       return Response.json({
         data: [{ id: 'pretend/model', name: 'Pretend model', context_length: 32_000 }],
       })
+    if (asked.pathname === '/api/v1/chat/completions') return pretendReply(PRETEND_REPLY)
     return new Response(null, { status: 404 })
   }) as typeof fetch
+}
+
+/** What the pretend OpenRouter's model always answers, so that setup can be seen going on. */
+export const PRETEND_REPLY =
+  'Thank you, that helps. From what you tell me, a Wicamarade could keep your paperwork in order: it would read the letters you get, and remind you of what is due. Shall I make it?'
+
+/** A streamed answer of Chat Completions that says `text`, a few words at a time. */
+function pretendReply(text: string): Response {
+  const chunk = (body: object) => `data: ${JSON.stringify(body)}\n\n`
+  const words = text.split(/(?<=\s)/u)
+  const lines = [
+    ...words.map((word) =>
+      chunk({ choices: [{ index: 0, delta: { content: word }, finish_reason: null }] }),
+    ),
+    chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }),
+    'data: [DONE]\n\n',
+  ]
+  return new Response(lines.join(''), { headers: { 'content-type': 'text/event-stream' } })
 }
 
 /** A text of the association that every account accepts before going on. */

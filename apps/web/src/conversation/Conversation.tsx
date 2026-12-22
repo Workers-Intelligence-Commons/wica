@@ -123,6 +123,13 @@ export function Conversation(props: {
    * request that waits shows as something to read, for an admin of `organization` to answer.
    */
   readonly onlyReads?: { readonly words: string; readonly organization: string }
+  /**
+   * Set for setup, the conversation with the house crab: its turns stand under the house crab,
+   * which holds what it says on its card, and `instead`, when set, stands where the composer
+   * would, at the end of the conversation, such as the providers to connect before anyone can
+   * answer.
+   */
+  readonly house?: { readonly instead: ReactNode | null }
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
@@ -415,7 +422,10 @@ export function Conversation(props: {
           <Help>
             The messages of this room are not on this device yet. They show as soon as Wica answers.
           </Help>
-        ) : view.entries.length === 0 && unread.length === 0 && thread.earlier.length === 0 ? (
+        ) : props.house === undefined &&
+          view.entries.length === 0 &&
+          unread.length === 0 &&
+          thread.earlier.length === 0 ? (
           <HouseCrab>
             {props.onlyReads === undefined
               ? emptyCard(props.crab === null ? null : props.replier)
@@ -469,9 +479,12 @@ export function Conversation(props: {
               {says(turn) ? (
                 <WebView
                   dataSet={{ turn: turn.key }}
-                  style={classes(now ? 'wica-now' : 'wica-past')}
+                  style={classes(
+                    `${now ? 'wica-now' : 'wica-past'}${props.house ? ' wica-house-turn' : ''}`,
+                  )}
                 >
                   <TurnView
+                    house={props.house !== undefined}
                     turn={turn}
                     folds={folds}
                     view={of?.view ?? view}
@@ -533,6 +546,7 @@ export function Conversation(props: {
             ) : null}
           </WebView>
         ))}
+        {props.house?.instead ?? null}
       </MessageList>
       <RequestPointer
         box={box}
@@ -549,7 +563,7 @@ export function Conversation(props: {
           {...(paused && props.onRestart ? { onResume: () => void props.onRestart?.() } : {})}
         />
       ) : null}
-      {props.onlyReads !== undefined ? (
+      {props.house?.instead ? null : props.onlyReads !== undefined ? (
         <WebView style={classes('wica-composer wica-composer-quiet')}>
           <WebText style={classes('wica-reads')}>{props.onlyReads.words}</WebText>
         </WebView>

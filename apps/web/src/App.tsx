@@ -41,7 +41,7 @@ import { SignIn } from './screens/SignIn.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { startsWorkFor } from './settings/tree.ts'
 import { Setup } from './setup/Setup.tsx'
-import { FIRST_PLACE, forgetPlace, keptPlace, setupDue } from './setup/setup.ts'
+import { setupDue } from './setup/setup.ts'
 import { RoomsProvider } from './rooms/watch.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
@@ -226,7 +226,7 @@ function Session(props: { readonly page: ReactNode }) {
       .then(() => location.assign(pathOf({ page: 'sign-in', error: null })))
   return (
     <Consents onSignOut={signOut}>
-      <SetupFirst personId={session.session.personId}>
+      <SetupFirst>
         <OrganizationProvider>
           <RoomsProvider currentRoom={roomOf(route)}>
             <FollowTheme client={client} />
@@ -252,24 +252,23 @@ function Session(props: { readonly page: ReactNode }) {
 /**
  * Setup, full screen, before anything else, for a person it is due to (see `setupDue`); the
  * person's pages otherwise. Whether it shows is decided once per page, so that a model connected
- * at its first step does not end it.
+ * during setup does not end it.
  */
-function SetupFirst(props: { readonly personId: string; readonly children: ReactNode }) {
+function SetupFirst(props: { readonly children: ReactNode }) {
   const account = useAccount()
   const { agents, isLoading } = useAgents()
+  const { house, isLoading: housesLoading } = useConversations()
   const models = useModels()
-  const kept = useMemo(() => keptPlace(props.personId), [props.personId])
   const [ended, setEnded] = useState(false)
   const decided = useRef<boolean | null>(null)
   if (decided.current === null && account.state !== 'loading') {
     if (account.state === 'failed' || account.value.setupEndedAt !== null) decided.current = false
-    else if (kept !== null) decided.current = true
-    else if (!isLoading && models.state !== 'loading')
+    else if (!isLoading && !housesLoading && models.state !== 'loading')
       decided.current =
         models.state === 'ready' &&
         setupDue({
           setupEndedAt: account.value.setupEndedAt,
-          kept,
+          started: house !== null,
           wicamarades: agents.length,
           models: models.value,
         })
@@ -286,11 +285,8 @@ function SetupFirst(props: { readonly personId: string; readonly children: React
     <>
       <PageTitle route={null} page="Setup" />
       <Setup
-        personId={props.personId}
         account={account.value}
-        place={kept ?? FIRST_PLACE}
         onEnd={(to) => {
-          forgetPlace(props.personId)
           setEnded(true)
           navigate(to)
         }}

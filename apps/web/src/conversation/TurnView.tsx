@@ -59,6 +59,8 @@ export function TurnView(props: {
   readonly conversationId: string
   /** The Wicamarade whose crab stands beside the turn; `null` for a quick question. */
   readonly crab: string | null
+  /** Whether the house crab answers, as in setup: it stands beside the turn in place of `crab`. */
+  readonly house?: boolean
   /** What its crab does. */
   readonly state: State
   readonly replier: string
@@ -129,9 +131,11 @@ export function TurnView(props: {
   ) : null
   return (
     <Turn
-      {...(props.crab === null
-        ? {}
-        : { figure: <Crab seed={props.crab} size={CRAB} state={props.state} /> })}
+      {...(props.house
+        ? { figure: <Crab house pose="hold" size={CRAB} /> }
+        : props.crab === null
+          ? {}
+          : { figure: <Crab seed={props.crab} size={CRAB} state={props.state} /> })}
     >
       {inWork ? (
         <Work

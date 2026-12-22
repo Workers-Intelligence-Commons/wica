@@ -1,9 +1,9 @@
 // The browser checks of the interface, which `bun run ready` runs: the rules of the wica-interface
 // skill that only a drawn page can show. It builds the web export, starts the local server from
 // code with its files in a temporary folder, opens the interface in Chromium at 360, 768, 1280 and
-// 1920 pixels, and checks, on each step of setup, the hall, a room with its dock closed and open, a room while a reply
-// in Markdown streams, every page of Settings, and the page a model provider sends the browser
-// back to:
+// 1920 pixels, and checks setup, the hall, a room with its dock closed and open, a room while a
+// reply in Markdown streams, every page of Settings, and the page a model provider sends the
+// browser back to:
 //
 // - scrolling is vertical only, and nothing in a reply reaches past its edges;
 // - every element a person can click is at least 44 by 44 pixels, and can be scrolled to;
@@ -251,22 +251,17 @@ async function run(browser: Browser, url: string, launch: string) {
       problems.push(`the page was refused: ${message.text()}`)
   })
   await page.goto(launch)
-  // A new person meets setup first: each of its three steps is checked at every width, then
-  // skipped.
-  for (const [i, name] of ['a model', 'tools', 'a first Wicamarade'].entries())
-    await step(`setup, ${name}`, async () => {
-      // The tape sets the step's number and its total as separate words, so it is read as one.
-      await page
-        .locator('.wica-setup-tape')
-        .filter({ hasText: `Step ${i + 1} of 3` })
-        .waitFor()
-      for (const width of WIDTHS) {
-        await page.setViewportSize({ width, height: heightAt(width) })
-        await checkPlace(page, `setup, ${name}`, width, false)
-      }
-      // Only the last step asks for something, so only it has a Skip beside its Next.
-      await page.getByRole('button', { name: i === 2 ? 'Skip' : 'Next' }).click()
-    })
+  // A new person meets setup first: the house crab's welcome, with the providers under it, is
+  // checked at every width, then skipped.
+  await step('setup', async () => {
+    await page.locator('.wica-house-turn').first().waitFor()
+    await page.locator('.wica-setup-providers').waitFor()
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: heightAt(width) })
+      await checkPlace(page, 'setup', width, false)
+    }
+    await page.getByRole('button', { name: 'Skip setup' }).click()
+  })
   await page.setViewportSize({ width: 1280, height: heightAt(1280) })
   await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
   const garden = await makeWicamarade(page, 'Garden')

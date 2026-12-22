@@ -199,9 +199,13 @@ function useOwner(): string | null {
 }
 
 export type ConversationsState = {
-  /** The conversations without agent out of the trash, newest first. */
-
+  /**
+   * The conversations without agent out of the trash, newest first, but the house crab's, which
+   * setup alone shows.
+   */
   readonly conversations: readonly ConversationRow[]
+  /** The conversation in which the house crab sets Wica up with the person, once it began. */
+  readonly house: ConversationRow | null
   readonly isLoading: boolean
 }
 
@@ -211,15 +215,16 @@ export function useConversations(): ConversationsState {
   const owner = useOwner()
   const query = useLiveQuery(() => (owner === null ? undefined : client.conversations(owner)))
   const rows = query.data
-  return useMemo(
-    () => ({
-      conversations: [...(rows ?? [])]
-        .filter(kept)
+  return useMemo(() => {
+    const live = [...(rows ?? [])].filter(kept)
+    return {
+      conversations: live
+        .filter((row) => row.house !== true)
         .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      house: live.find((row) => row.house === true) ?? null,
       isLoading: owner === null || query.isLoading,
-    }),
-    [rows, owner, query.isLoading],
-  )
+    }
+  }, [rows, owner, query.isLoading])
 }
 
 /**

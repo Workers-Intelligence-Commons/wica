@@ -15,142 +15,98 @@
   overflow-wrap: anywhere;
 }
 
-/* ---------- Setup: the crab with its card, the papers of the step, the stones and the buttons. */
+/* ---------- Setup: one conversation with the house crab, full screen. What the crab says stands
+   on the card it holds; the providers to connect lie under its welcome, each on its paper. */
 #root .wica-setup {
   position: relative;
   display: flex;
   flex-direction: column;
-  /* The screen is the height of the window and does not scroll itself: the stage scrolls down
-     inside it, never across, and the foot under it stays at the bottom of the window. */
+  /* The screen is the height of the window and does not scroll itself: the conversation scrolls
+     down inside it, never across, and its composer stays at the bottom of the window. */
   width: 100%;
   height: 100dvh;
   overflow: hidden;
   background: var(--paper);
   isolation: isolate;
 }
-/* Everything above the foot: the logo and the step. It ends where the foot begins, so the foot
-   never covers its last paper. */
-#root .wica-setup-stage {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-}
 #root .wica-setup-head {
   display: flex;
   flex-direction: row;
-  padding: var(--space-6) var(--space-8) 0;
-}
-#root .wica-setup-floor {
-  display: flex;
-  flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-12);
-  /* As tall as its papers, so the stage scrolls rather than cutting them off. */
-  flex: 1 0 auto;
-  min-height: min-content;
-  padding: 0 var(--space-8);
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-8) 0;
 }
-/* The crab walks to the other side for the second step: its papers take the side it left. */
-#root .wica-setup-tools .wica-setup-floor {
-  flex-direction: row-reverse;
+#root .wica-setup-end {
+  display: flex;
 }
-/* The crab and its card stay in sight while a long row of papers scrolls past them. */
-#root .wica-setup-carrier {
-  flex: none;
-  align-self: flex-start;
-  position: sticky;
-  top: 0;
+#root .wica-setup-failure {
+  padding: var(--space-2) var(--space-8) 0;
 }
-#root .wica-setup-crab {
-  --crab: clamp(200px, 38vh, 340px);
-}
-#root .wica-setup-crab .wica-house-card {
-  width: 380px;
-  padding: var(--space-6) var(--space-6) calc(var(--space-4) + var(--crab) * 0.08);
-}
-#root .wica-setup-card {
+#root .wica-setup-talk {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
+  flex: 1 1 auto;
+  min-height: 0;
   width: 100%;
-}
-#root .wica-setup-title {
-  font-family: var(--font-gothic);
-  font-weight: 800;
-  font-size: 32px;
-  line-height: 1.15;
-  color: var(--ink);
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-#root .wica-setup-title:focus {
-  outline: none;
-}
-#root .wica-setup-text {
-  font-family: var(--font-serif);
-  font-size: 19px;
-  line-height: 28px;
-  color: var(--ink);
-}
-/* The papers lie in two columns, the second set lower by the same step all the way down, so
-   that they read as pinned on purpose rather than as a grid; the papers of a row share their
-   height, and their actions sit on one line at the bottom. */
-#root .wica-setup-choices {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 270px));
-  align-content: center;
-  align-items: stretch;
-  gap: var(--space-8) var(--space-6);
-  flex: 0 1 564px;
-  padding: var(--space-6) 0 calc(var(--space-6) + var(--space-8));
-}
-#root .wica-setup-choices > .wica-paper:nth-child(2n) {
-  top: var(--space-8);
-}
-#root .wica-setup-choices > :not(.wica-paper) {
-  grid-column: 1 / -1;
-}
-#root .wica-setup-wicamarade .wica-setup-choices {
-  flex: none;
-  grid-template-columns: minmax(0, 360px);
-  padding-bottom: var(--space-6);
-}
-/* What the step says first: the person can simply go on. */
-#root .wica-setup-ready {
-  font-family: var(--font-gothic);
-  font-weight: 700;
-  font-size: 18px;
-  line-height: 25px;
-  color: var(--ink);
-}
-#root .wica-setup-later {
-  font-family: var(--font-serif);
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--ink);
-}
-#root .wica-setup-outcome {
-  flex-basis: 100%;
-  font-family: var(--font-gothic);
-  font-weight: 700;
-  font-size: 15px;
-  color: var(--ink);
+  max-width: 960px;
+  margin: 0 auto;
 }
 
-/* A paper of a step: a scrap cut and pasted, tilted behind its text, which stays level. */
+/* The house crab stands beside what it says, larger than a Wicamarade's crab, and what it says is
+   on a paper card: a scrap cut and pasted, tilted behind its text, which stays level. */
+#root .wica-house-turn .wic-turn-figured {
+  --turn-figure: 120px;
+}
+#root .wica-house-turn .wic-message-assistant {
+  position: relative;
+  isolation: isolate;
+  padding: var(--space-6) var(--space-6) var(--space-4);
+  font-size: 19px;
+  line-height: 28px;
+}
+#root .wica-house-turn .wic-message-assistant::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(var(--ink), var(--ink)) top / 100% 6px no-repeat,
+    var(--paper-raised);
+  clip-path: polygon(0 1.5%, 100% 0, 99% 98.5%, 0.8% 100%);
+  transform: rotate(var(--tilt-1));
+}
+
+/* The providers under the crab's welcome: papers in rows, each group under its own words. */
+#root .wica-setup-providers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-2) 0 var(--space-8);
+}
+#root .wica-setup-papers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: var(--space-6);
+}
+#root .wica-setup-group {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--ink);
+  padding-top: var(--space-4);
+}
+
+/* A paper: a scrap cut and pasted, tilted behind its text, which stays level. */
 #root .wica-paper {
   position: relative;
   isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  width: 270px;
-  max-width: 100%;
+  min-width: 0;
   box-sizing: border-box;
   padding: var(--space-6) var(--space-4) var(--space-4);
   animation: wic-paste var(--motion-paste) var(--ease-paste) both;
@@ -172,14 +128,8 @@
 #root .wica-paper:nth-child(2) {
   animation-delay: 50ms;
 }
-#root .wica-paper:nth-child(3) {
+#root .wica-paper:nth-child(n + 3) {
   animation-delay: 100ms;
-}
-#root .wica-paper:nth-child(4) {
-  animation-delay: 150ms;
-}
-#root .wica-paper:nth-child(n + 5) {
-  animation-delay: 200ms;
 }
 #root .wica-paper-head {
   display: flex;
@@ -206,7 +156,7 @@
   font-family: var(--font-serif);
   font-size: 16px;
   line-height: 23px;
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 #root .wica-paper-act {
   display: flex;
@@ -217,189 +167,36 @@
   margin-top: auto;
   padding-top: var(--space-1);
 }
-#root .wica-paper .wic-field {
-  width: 100%;
-}
 
-/* The first Wicamarade, born: its crab under its name, pasted while the person watches. */
-#root .wica-born {
-  align-items: center;
-  padding-top: var(--space-12);
-}
-#root .wica-born-plate {
-  top: var(--space-4);
-}
-#root .wica-born-crab {
-  display: flex;
-  animation: wic-paste var(--motion-sheet) var(--ease-paste) both;
-}
-
-/* The progress, the note on where to find this again, Skip and Next. */
-/* The way on is under the stage, so it stays at the bottom of the window while the stage scrolls. */
-#root .wica-setup-foot {
-  flex: none;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-3) var(--space-6);
-  padding: var(--space-4) var(--space-8) var(--space-6);
-  background: var(--paper);
-}
-#root .wica-stones {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-4);
-}
-#root .wica-stone-item {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-}
-#root .wica-stone-word {
-  font-family: var(--font-gothic);
-  font-weight: 700;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--ink-muted);
-}
-#root .wica-stone-now .wica-stone-word {
-  color: var(--ink);
-}
-#root .wica-stone {
-  width: 14px;
-  height: 14px;
-  background: var(--line-strong);
-  clip-path: polygon(10% 0, 100% 15%, 90% 100%, 0 85%);
-}
-#root .wica-stone-done .wica-stone {
-  background: var(--ink);
-}
-#root .wica-stone-now .wica-stone {
-  width: 18px;
-  height: 18px;
-  background: var(--red);
-}
-#root .wica-setup-buttons {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-4);
-}
-#root .wica-setup-buttons .wic-btn {
-  min-height: 44px;
-}
-#root .wica-setup-failure {
-  flex-basis: 100%;
-  display: flex;
-  justify-content: flex-end;
-}
-
-/* A tablet: the crab a little smaller, its papers beside it in one or two columns. */
+/* A tablet: papers in two columns. */
 @media (max-width: 1279px) {
-  #root .wica-setup-floor {
-    gap: var(--space-6);
-    padding: 0 var(--space-6);
-  }
-  #root .wica-setup-crab .wica-house-card {
-    width: 300px;
-  }
-  /* One column fills the side the crab leaves, every paper as wide as the others and as far
-     from the next. */
-  #root .wica-setup-choices {
-    grid-template-columns: minmax(0, 420px);
-    flex: 1 1 auto;
-    justify-content: start;
-    gap: var(--space-6);
-    padding-bottom: var(--space-6);
-  }
-  #root .wica-setup-choices > .wica-paper:nth-child(2n) {
-    top: 0;
-  }
-  #root .wica-paper {
-    width: 100%;
-    padding: var(--space-4) var(--space-4) var(--space-3);
-  }
-  #root .wica-paper-text {
-    font-size: 15px;
-    line-height: 21px;
+  #root .wica-setup-papers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-/* A phone: one column, the crab and its card first, the papers under it, the buttons at the
-   bottom of the screen, always in reach of the thumb. */
+/* A phone: the crab smaller beside its card, the papers in one column. */
 @media (max-width: 767px) {
   #root .wica-setup-head {
-    padding: var(--space-4) var(--space-4) 0;
+    padding: var(--space-3) var(--space-4) 0;
   }
-  #root .wica-setup-floor,
-  #root .wica-setup-tools .wica-setup-floor {
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
-    gap: var(--space-4);
-    padding: 0 var(--space-4);
+  #root .wica-setup-failure {
+    padding: var(--space-2) var(--space-4) 0;
   }
-  #root .wica-setup-carrier {
-    align-self: center;
-    position: static;
+  #root .wica-house-turn .wic-turn-figured {
+    --turn-figure: 64px;
   }
-  /* The whole crab stands above its papers, never cut by them: it holds its card where the
-     thumb does not reach, and the papers come under its feet. On a phone it gives up part of the
-     screen to the first choice, which the person must see without scrolling. */
-  #root .wica-setup-crab {
-    --crab: min(20vh, 170px);
-    padding: var(--space-2) 0;
-  }
-  #root .wica-setup-crab .wica-house-card {
-    width: min(420px, calc(100vw - 40px));
-    padding: var(--space-4) var(--space-4) calc(var(--space-3) + var(--crab) * 0.08);
-  }
-  #root .wica-setup-title {
-    font-size: 25px;
-  }
-  #root .wica-setup-text {
+  #root .wica-house-turn .wic-message-assistant {
+    padding: var(--space-4) var(--space-4) var(--space-3);
     font-size: 17px;
     line-height: 25px;
   }
-  #root .wica-setup-choices,
-  #root .wica-setup-wicamarade .wica-setup-choices {
+  #root .wica-setup-papers {
     grid-template-columns: minmax(0, 1fr);
-    flex: none;
-    width: 100%;
-    max-width: 420px;
-    gap: var(--space-6);
-    padding: 0 0 var(--space-4);
+    gap: var(--space-4);
   }
-  #root .wica-setup-foot {
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border-top: 1px solid var(--line);
-    background: var(--paper);
-  }
-  #root .wica-stones {
-    flex-basis: 100%;
-    justify-content: center;
-    gap: var(--space-3);
-  }
-  /* On a phone the three words of the steps do not fit beside each other: the stones alone say how
-     far the person is, and the card's tape names the step. */
-  #root .wica-stone-word {
-    display: none;
-  }
-  #root .wica-stone-word {
-    font-size: 13px;
-  }
-  #root .wica-setup-later {
-    display: none;
-  }
-  #root .wica-setup-buttons {
-    flex: 1;
-    justify-content: flex-end;
+  #root .wica-paper {
+    padding: var(--space-4) var(--space-4) var(--space-3);
   }
 }
 
@@ -498,7 +295,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   #root .wica-paper,
-  #root .wica-born-crab,
   #root .wica-explainer {
     animation: none;
   }
