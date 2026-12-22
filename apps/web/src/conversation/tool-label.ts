@@ -63,6 +63,11 @@ const OWN: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking for what it can do in Wica',
     icon: 'wrench',
   },
+  stay_silent: {
+    done: 'Chose not to answer another Wicamarade',
+    doing: 'Choosing not to answer another Wicamarade',
+    icon: 'hand-palm',
+  },
   ask_user: { done: 'Asked you a question', doing: 'Asking you a question', icon: 'question' },
   create_child: {
     done: 'Gave a task to another Wicamarade',

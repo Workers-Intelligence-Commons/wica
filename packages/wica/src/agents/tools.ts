@@ -20,6 +20,7 @@ import { AGENT_TOOL_META } from '../services/port.ts'
 import type { AgentStore, Conversation, Embeddings, Urgency } from './port.ts'
 import { itemText, searchable, searchItems } from './history.ts'
 import type { Notifier } from './notifier.ts'
+import { STAY_SILENT, turnStart } from './silence.ts'
 import { plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
@@ -116,6 +117,13 @@ const SPECS: Record<string, ToolSpec> = {
     false,
   ),
   [LIST_TIMERS]: spec(LIST_TIMERS, 'List your timers.', {}, [], true),
+  [STAY_SILENT]: spec(
+    STAY_SILENT,
+    'Choose not to answer the message another agent just sent you, for example when it only thanks you or needs nothing more. Nothing you write in this turn is posted, and the exchange between you ends there. Use it only for a message from an agent: the person who wrote to you waits for an answer.',
+    {},
+    [],
+    false,
+  ),
   // A page the agent writes shows in Wica's closed frame (ADR 0059): it reaches no address, so it
   // holds everything it needs, and it speaks MCP Apps to send a message or receive its data.
   [SHOW_PAGE]: spec(
@@ -165,11 +173,16 @@ const SPECS: Record<string, ToolSpec> = {
 }
 
 /** The tools a conversation lists: without agent, no thread to read, no timer and no notification. */
-export function agentToolNames(agent: Conversation['agent']): readonly string[] {
+export function agentToolNames(
+  conversation: Pick<Conversation, 'agent' | 'place'>,
+): readonly string[] {
+  const agent = conversation.agent
   const own = [SEARCH_HISTORY, COMPACT, SHOW_PAGE, UPDATE_PAGE]
   if (agent === null) return own
   return [
     ...own,
+    // Only a seat in a channel receives the messages of other agents (ADR 0057).
+    ...(conversation.place?.kind === 'seat' ? [STAY_SILENT] : []),
     READ_HISTORY,
     NOTIFY,
     SET_TIMER,
@@ -213,7 +226,7 @@ const num = (input: Input, key: string): number | undefined =>
  * turn waits, and delivers the outcome.
  */
 export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTools {
-  const names = agentToolNames(agent.agent)
+  const names = agentToolNames(agent)
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   /**
@@ -282,6 +295,16 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         return readHistory(input)
       case COMPACT:
         return { type: 'running' }
+      case STAY_SILENT: {
+        const items = await deps.readJournal(agent.id)
+        // The call is in the journal already, so the turn it ends is the one asked about.
+        if (items[turnStart(items)]?.kind !== 'agent_message')
+          return done(
+            'The person wrote to you and waits for an answer: answer them. You may stay silent only for the message of another agent.',
+            true,
+          )
+        return done('You stay silent: nothing of this turn is posted, and the exchange ends here.')
+      }
       case NOTIFY: {
         const urgency = (str(input, 'urgency') ?? 'normal') as Urgency
         const sent = await deps.notifier.notify({

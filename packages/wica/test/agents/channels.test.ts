@@ -4,8 +4,9 @@
 
 import { describe, expect, test } from 'bun:test'
 import type { Item, ModelRequest } from '@workers-intelligence-commons/harness'
-import { reply } from '@workers-intelligence-commons/testing'
+import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { namedIn, recipients, REPLY_LIMIT, seatId } from '../../src/agents/channels.ts'
+import { STAY_SILENT } from '../../src/agents/silence.ts'
 import type { Conversation } from '../../src/agents/port.ts'
 import { agentsFixture } from './fixture.ts'
 
@@ -239,6 +240,77 @@ describe('agents that talk to each other (ADR 0057)', () => {
     const helperSeat = await fx.items(seatId(between.id, helper.id))
     const first = helperSeat.find((i) => i.kind === 'agent_message' || i.kind === 'message')
     expect(first).toMatchObject({ kind: 'agent_message', agent: lead.id, trust: 'known' })
+    await fx.close()
+  })
+
+  test('end their exchange when the agent that receives a message chooses not to answer it', async () => {
+    const fx = await agentsFixture({
+      script: (request, n) => {
+        const last = request.view.at(-1)
+        // The helper reads the lead's message and, on its own, stays silent; the words it writes
+        // after that are for its own conversation, not for the lead.
+        if (last?.kind === 'tool_result') return reply('Nothing to add, so I leave it there.')
+        return n === 0 ? callTool('c1', STAY_SILENT) : reply('and on')
+      },
+    })
+    const lead = value(await fx.agents.create('ada', { name: 'Lead' }))
+    const helper = value(await fx.agents.create('ada', { name: 'Helper' }))
+    const between = value(
+      await fx.agents.writeToAgent('ada', lead.id, helper.id, say('Thanks, that is all.'), 'known'),
+    )
+    await fx.settle()
+    const names = { [lead.id]: 'Lead', [helper.id]: 'Helper' }
+    // The exchange ended there: no reply was posted, and the lead was not woken again.
+    expect(said(await fx.items(between.id), names)).toEqual(['Lead: Thanks, that is all.'])
+    expect(fx.model.requests.map(runsAs).every((id) => id === helper.id)).toBe(true)
+    const place = value(await fx.agents.get('ada', between.id)).place
+    expect(place).toMatchObject({ kind: 'channel', held: null })
+    await fx.close()
+  })
+
+  test('still answer the person, who waits for an answer, when the agent asks to stay silent', async () => {
+    const fx = await agentsFixture({
+      script: (request, n) =>
+        n === 0 ? callTool('c1', STAY_SILENT) : reply(`Here: ${lastText(request).slice(0, 30)}`),
+    })
+    const lead = value(await fx.agents.create('ada', { name: 'Lead' }))
+    const helper = value(await fx.agents.create('ada', { name: 'Helper' }))
+    const channel = value(
+      await fx.agents.createChannel('ada', {
+        name: 'Seeds',
+        members: [lead.id, helper.id],
+        host: lead.id,
+      }),
+    )
+    await fx.settle()
+    value(await fx.agents.send('ada', channel.id, say('Lead, what do we sow?')))
+    await fx.settle()
+    const lines = said(await fx.items(channel.id), { [lead.id]: 'Lead', [helper.id]: 'Helper' })
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toStartWith('Lead: Here:')
+    await fx.close()
+  })
+
+  test('tell the agent it may stay silent, in its tools and where it joins', async () => {
+    const fx = await agentsFixture({ script: () => reply('ok') })
+    const lead = value(await fx.agents.create('ada', { name: 'Lead' }))
+    const helper = value(await fx.agents.create('ada', { name: 'Helper' }))
+    const between = value(
+      await fx.agents.writeToAgent('ada', lead.id, helper.id, say('Hi'), 'known'),
+    )
+    await fx.settle()
+    const request = fx.model.requests.find((r) => runsAs(r) === helper.id)
+    expect(request?.tools.map((t) => t.name)).toContain(STAY_SILENT)
+    const joined = (await fx.items(seatId(between.id, helper.id))).filter(
+      (i) => i.kind === 'context',
+    )
+    expect(JSON.stringify(joined)).toContain(STAY_SILENT)
+    // An agent that talks to the person alone has no message of another agent to leave unanswered.
+    const alone = value(await fx.agents.create('ada', { name: 'Alone' }))
+    value(await fx.agents.send('ada', alone.id, say('hello')))
+    await fx.settle()
+    const own = fx.model.requests.find((r) => r.conversationId === alone.id)
+    expect(own?.tools.map((t) => t.name)).not.toContain(STAY_SILENT)
     await fx.close()
   })
 
