@@ -94,6 +94,12 @@ export function turnsOf(view: ConversationView): readonly Turn[] {
   return pieces.map((piece, i) => turnOf(piece, i === pieces.length - 1, view.working))
 }
 
+/** Whether a turn holds a reply that was stopped, which says so itself. */
+export const hasStoppedReply = (turn: Turn): boolean =>
+  [...turn.steps, ...turn.answer].some(
+    (entry) => (entry.type === 'reasoning' || entry.type === 'assistant') && entry.stopped,
+  )
+
 /**
  * Whether a turn has a line of work. A note that the conversation was shortened is no work of the
  * Wicamarade's: alone, it stands in the turn as it is.
@@ -149,6 +155,7 @@ export const nowWords = (view: ConversationView) => (view.doing ?? '').replace(/
 function titleOf(turn: Turn, view: ConversationView, times: Times, acted: boolean): string {
   if (turn.requests.length > 0) return 'Waits for you'
   if (turn.running) return nowWords(view)
+  if (hasStoppedReply(turn)) return 'Stopped'
   const others = turn.newest && turn.answer.length === 0 ? awaitingWords(view.awaited) : null
   if (others !== null) return others
   const ms = times.turns.get(turn.key)

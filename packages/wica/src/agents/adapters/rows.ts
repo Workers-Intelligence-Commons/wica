@@ -19,6 +19,7 @@ import {
   type LineageQuestion,
   type NotificationSettings,
   type QueuedWake,
+  type Stopper,
   type Timer,
   type Urgency,
   type Wake,
@@ -111,6 +112,14 @@ export const journalHeads = (ids: readonly string[], erased: readonly Conversati
   ...new Set([...ids, ...erased.flatMap(journalsOf)]),
 ]
 
+/** The text a stop request keeps of who asked; the person, who asks most often, is `null`. */
+export const stopByColumn = (by: Stopper): string | null =>
+  by.kind === 'person' ? null : JSON.stringify(by)
+
+/** Who asked for a stop, from the columns of a request that exists. */
+export const stopperOf = (stopBy: string | null): Stopper =>
+  stopBy === null ? { kind: 'person' } : (JSON.parse(stopBy) as Stopper)
+
 /** The columns a new conversation's row starts with, beyond the conversation itself. */
 export const newConversationRow = (conversation: Conversation) => ({
   ...conversationColumns(conversation),
@@ -119,6 +128,7 @@ export const newConversationRow = (conversation: Conversation) => ({
   claimHolder: null,
   claimUntil: null,
   stopRequested: false,
+  stopBy: null,
 })
 
 /** The columns `change` sets; absent fields stay as they are. */

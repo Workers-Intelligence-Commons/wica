@@ -1,16 +1,12 @@
 // What this browser keeps of a conversation because Wica's journal does not hold it: the message
-// the person began and did not send, the messages they sent that the Wicamarade has not read yet,
-// and the text of the replies they stopped, which only ever streamed. Signing out forgets it all.
+// the person began and did not send, and the messages they sent that the Wicamarade has not read
+// yet. Signing out forgets it all.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
 
 const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
-const stoppedKey = (conversationId: string) => `${PREFIX}stopped:${conversationId}`
-
-/** How many stopped replies of a conversation are kept, the oldest leaving first. */
-const STOPPED_KEPT = 20
 
 const read = (key: string): string | null => {
   try {
@@ -84,13 +80,6 @@ export function notReadYet(sent: readonly Sent[], items: readonly Item[]): reado
     return false
   })
 }
-
-/** The texts of the stopped replies, by the item each was written after. */
-export const stoppedOf = (conversationId: string): ReadonlyMap<string, string> =>
-  new Map(readJson<[string, string][]>(stoppedKey(conversationId), []))
-
-export const keepStopped = (conversationId: string, stopped: ReadonlyMap<string, string>) =>
-  write(stoppedKey(conversationId), JSON.stringify([...stopped].slice(-STOPPED_KEPT)))
 
 /** Forgets everything kept here, for a browser the person signs out of. */
 export function forgetKept() {

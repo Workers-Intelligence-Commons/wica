@@ -352,13 +352,19 @@ export function agentStoreConformance(
         await close()
       })
 
-      test('reads a stop request once', async () => {
+      test('reads a stop request once, and says who asked for it', async () => {
         const { value: store, close } = await open()
         value(await store.createConversation(agent()))
-        expect(value(await store.takeStop('a1'))).toBe(false)
-        value(await store.requestStop('a1'))
-        expect(value(await store.takeStop('a1'))).toBe(true)
-        expect(value(await store.takeStop('a1'))).toBe(false)
+        expect(value(await store.takeStop('a1'))).toBeNull()
+        expect(value(await store.stopAsked('a1'))).toBeNull()
+        value(await store.requestStop('a1', { kind: 'person' }))
+        expect(value(await store.stopAsked('a1'))).toEqual({ kind: 'person' })
+        expect(value(await store.stopAsked('a1'))).toEqual({ kind: 'person' })
+        expect(value(await store.takeStop('a1'))).toEqual({ kind: 'person' })
+        expect(value(await store.takeStop('a1'))).toBeNull()
+        value(await store.requestStop('a1', { kind: 'agent', agentId: 'boss' }))
+        expect(value(await store.takeStop('a1'))).toEqual({ kind: 'agent', agentId: 'boss' })
+        expect(value(await store.stopAsked('a1'))).toBeNull()
         await close()
       })
 

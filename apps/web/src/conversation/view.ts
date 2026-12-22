@@ -10,6 +10,8 @@ import {
 import {
   calledTool,
   REWRITE_META,
+  STOPPED_BY_META,
+  type Stopper,
   WAIT_QUESTION,
   type WaitQuestion,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -52,6 +54,8 @@ export type Entry =
       readonly key: string
       readonly text: string
       readonly streaming: boolean
+      /** Who stopped the reply this thought ended, once the journal says so (ADR 0060). */
+      readonly stopped?: Stopper
     }
   /** What the agent wrote; `streaming` while the model still writes it. */
   | {
@@ -59,6 +63,8 @@ export type Entry =
       readonly key: string
       readonly text: string
       readonly streaming: boolean
+      /** Who stopped the reply this text ended, once the journal says so (ADR 0060). */
+      readonly stopped?: Stopper
     }
   /**
    * What Wica put in the conversation other than the person's words: a wake-up by a timer, a
@@ -221,31 +227,6 @@ function ranText(parts: readonly Part[]): string {
   return ['Before your change, these tools ran. What they did stays done:', ...calls].join('\n')
 }
 
-/** The key under which the stopped thought that follows the item `after` is kept. */
-export const stoppedThoughtKey = (after: string) => `thought:${after}`
-
-/**
- * The texts written now that the person then stopped: those of `written`, by live channel, whose
- * item is followed by a stop. They only streamed, so the journal does not hold them. A reply is
- * kept under the id of the item it follows, and a thought under `stoppedThoughtKey` of it.
- */
-export function stoppedTexts(
-  items: readonly Item[],
-  written: ReadonlyMap<string, string>,
-): ReadonlyMap<string, string> {
-  return new Map(
-    items.flatMap((item, i) => {
-      if (items[i + 1]?.kind !== 'interrupted') return []
-      const reply = written.get(replyChannel(item.id))
-      const thought = written.get(reasoningChannel(item.id))?.trim()
-      return [
-        ...(reply ? [[item.id, reply] as const] : []),
-        ...(thought ? [[stoppedThoughtKey(item.id), thought] as const] : []),
-      ]
-    }),
-  )
-}
-
 /** What an interrupt writes as the result of each call it stops, just before its own item. */
 const STOPPED = 'Interrupted.'
 
@@ -319,13 +300,12 @@ const OF_OTHERS = new Set([GIVE_TASK, ASK_ANOTHER])
 
 /**
  * The entries of a conversation, in journal order, with the thought and the text being written
- * placed after the item they follow. `stopped`: the texts of the replies the person stopped, by the item each was
- * written after, which stand before the mention of the stop.
+ * placed after the item they follow. A reply that was stopped is in the journal, its last item
+ * marked.
  */
 export function conversationView(
   items: readonly Item[],
   live: ReadonlyMap<string, string>,
-  stopped: ReadonlyMap<string, string> = new Map(),
 ): ConversationView {
   const calls = callsOf(items)
   const results = new Map<string, { output: Part[] }>()
@@ -357,13 +337,6 @@ export function conversationView(
   placeLive(null, -1)
   let before: string | null = null
   for (const [i, item] of items.entries()) {
-    const stop = item.kind === 'interrupted' ? before : null
-    const thought = stop === null ? undefined : stopped.get(stoppedThoughtKey(stop))
-    if (thought)
-      entries.push({ type: 'reasoning', key: thoughtKey(before), text: thought, streaming: false })
-    const cut = stop === null ? undefined : stopped.get(stop)
-    if (cut)
-      entries.push({ type: 'assistant', key: `stopped:${before}`, text: cut, streaming: false })
     const entry = entryOf(item, before, results, permissions, asking, calls)
     before = item.id
     if (entry) entries.push(entry)
@@ -405,6 +378,12 @@ export function conversationView(
     resumable: last?.kind === 'model_failed',
   }
 }
+
+/** Who stopped the reply that `item` ends, when it ends one the journal marks as stopped. */
+const stoppedBy = (item: Item): { readonly stopped?: Stopper } =>
+  'stopped' in item && item.stopped === true
+    ? { stopped: (item.meta?.[STOPPED_BY_META] as Stopper | undefined) ?? { kind: 'person' } }
+    : {}
 
 /** The items a model call leaves, whether it ended, failed or was stopped. */
 const WRITTEN = new Set<Item['kind']>([
@@ -457,12 +436,18 @@ function entryOf(
     }
     case 'reasoning':
       return item.text?.trim()
-        ? { type: 'reasoning', key: thoughtKey(before), text: item.text.trim(), streaming: false }
+        ? {
+            type: 'reasoning',
+            key: thoughtKey(before),
+            text: item.text.trim(),
+            streaming: false,
+            ...stoppedBy(item),
+          }
         : null
     case 'text':
       return item.text.trim() === ''
         ? null
-        : { type: 'assistant', key, text: item.text, streaming: false }
+        : { type: 'assistant', key, text: item.text, streaming: false, ...stoppedBy(item) }
     case 'tool_call': {
       const result = results.get(item.callId)
       // A tool of Wica shows as itself, whichever way the agent reached it.
@@ -514,12 +499,14 @@ function startsWork(item: Item): boolean {
     case 'message':
     case 'agent_message':
     case 'resumed':
-    case 'reasoning':
     case 'tool_result':
     case 'tool_outcome':
     // The call that asked runs again with the answer.
     case 'tool_answer':
       return true
+    // A reply the person stopped at its thought is over.
+    case 'reasoning':
+      return item.stopped !== true
     case 'context':
       return item.defer !== true
     case 'tool_call':

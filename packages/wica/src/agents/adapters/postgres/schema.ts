@@ -55,6 +55,8 @@ export const conversations = pgTable(
     claimHolder: text('claim_holder'),
     claimUntil: at('claim_until'),
     stopRequested: boolean('stop_requested').notNull(),
+    /** Who asked for the stop, as JSON text; `null` when the person did or none is asked. */
+    stopBy: text('stop_by'),
     /** When the conversation went in the trash (ADR 0027); `null` outside it. */
     deletedAt: at('deleted_at'),
   },

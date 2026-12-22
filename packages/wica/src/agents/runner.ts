@@ -19,6 +19,7 @@ import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import {
   MODEL_CALL_META,
   type ModelCallMeta,
+  STOPPED_BY_META,
   TOOL_RUN_META,
   type ToolRunMeta,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -35,6 +36,7 @@ import {
   type AgentStore,
   type QueuedWake,
   type StorageUnavailable,
+  type Stopper,
   type Wake,
 } from './port.ts'
 import { COMPACT } from './tools.ts'
@@ -91,6 +93,11 @@ export type RunnerDeps = {
   readonly leaseMs?: number
   /** Model calls one input may lead to before Wica ends the turn and tells the person. */
   readonly maxSteps?: number
+  /**
+   * How often, in milliseconds, a running step looks for a stop that another process stored. A
+   * stop given to this process reaches the step at once.
+   */
+  readonly stopWatchMs?: number
 }
 
 export type Runner = {
@@ -98,8 +105,11 @@ export type Runner = {
   deliver(agentId: string, wake: Wake): Promise<boolean>
   /** Runs the agent's queue until it is empty, unless someone else runs it. */
   drain(agentId: string): Promise<void>
-  /** Interrupts the agent's work, here or wherever it runs, at its next step. */
-  stop(agentId: string): Promise<void>
+  /**
+   * Stops the agent's work, here or wherever it runs, as `by` asks (ADR 0060). A reply being
+   * written stops where it is and stays in the conversation.
+   */
+  stop(agentId: string, by: Stopper): Promise<void>
 }
 
 /** Wake-ups an agent's daily limit counts: those it did not get from the person or its own work. */
@@ -141,9 +151,14 @@ export async function budgetPath(
 }
 
 type StepResult =
-  | { readonly kind: 'final'; readonly final: FinalState; readonly last: Item | undefined }
+  | {
+      readonly kind: 'final'
+      readonly final: FinalState
+      readonly last: Item | undefined
+      /** Who stopped the step while it ran, when someone did. */
+      readonly stoppedBy: Stopper | undefined
+    }
   | { readonly kind: 'failed'; readonly failure: SendFailure }
-  | { readonly kind: 'aborted' }
 
 /** The times of a step's model calls and tool runs, which its journal writes on their items. */
 type CallClock = {
@@ -199,22 +214,32 @@ function callClock(model: string | null, now: () => Date): CallClock {
   }
 }
 
+/** The items, with who stopped the reply on the one that ends a reply that was stopped. */
+const stampStopper = (items: readonly Item[], by: Stopper | undefined): Item[] =>
+  items.map((item) =>
+    by !== undefined && 'stopped' in item && item.stopped === true
+      ? ({ ...item, meta: { ...item.meta, [STOPPED_BY_META]: by } } as Item)
+      : item,
+  )
+
 /**
- * A journal whose first write of a call carries the wake-up's source on the input's item, and
- * whose writes of a model's response and of a tool's result carry what was measured of them.
+ * A journal whose first write of a call carries the wake-up's source on the input's item, whose
+ * writes of a model's response and of a tool's result carry what was measured of them, and whose
+ * write of a stopped reply carries who stopped it.
  */
 function journalFor(
   base: PromiseJournal,
   input: Input,
   wake: Wake | undefined,
   clock: CallClock,
+  stoppedBy: () => Stopper | undefined,
 ): PromiseJournal {
   let first = wake !== undefined
   return {
     read: (id) => base.read(id),
     setMeta: (id, itemId, meta) => base.setMeta(id, itemId, meta),
     append: (id, expectedLast, items) => {
-      const stamped = clock.stamp(items)
+      const stamped = stampStopper(clock.stamp(items), stoppedBy())
       if (!first || wake === undefined) return base.append(id, expectedLast, stamped)
       first = false
       return base.append(id, expectedLast, withWakeSource(stamped, input, wake))
@@ -222,10 +247,37 @@ function journalFor(
   }
 }
 
+/**
+ * Calls `stop` with who asked each time a stop is stored for the agent, which another process may
+ * have stored, until the returned function. Without it, only a stop given to this process would
+ * reach the step it runs.
+ */
+function watchStop(
+  store: Pick<AgentStore, 'stopAsked'>,
+  agentId: string,
+  everyMs: number,
+  stop: (by: Stopper) => void,
+): () => void {
+  let ended = false
+  let handle: ReturnType<typeof setTimeout> | undefined
+  const look = async () => {
+    const asked = await store.stopAsked(agentId).catch(() => undefined)
+    if (ended) return
+    if (asked?.ok && asked.value !== null) stop(asked.value)
+    else handle = setTimeout(() => void look(), everyMs)
+  }
+  handle = setTimeout(() => void look(), everyMs)
+  return () => {
+    ended = true
+    clearTimeout(handle)
+  }
+}
+
 export function createRunner(deps: RunnerDeps): Runner {
   const leaseMs = deps.leaseMs ?? 10 * 60_000
   const maxSteps = deps.maxSteps ?? 200
-  const running = new Map<string, AbortController>()
+  /** What stops the step each agent runs here, as whoever asks for the stop. */
+  const running = new Map<string, (by: Stopper) => void>()
   const draining = new Set<string>()
   /** The queued wake-ups already counted against their daily limit, by agent and position. */
   const charged = new Set<string>()
@@ -243,20 +295,29 @@ export function createRunner(deps: RunnerDeps): Runner {
     })
   }
 
-  /** One call to `send`, ended early when the agent is stopped here. */
+  /**
+   * One call to `send`. When the agent is stopped, here or by a stop another process stored, the
+   * harness ends the call and keeps what the reply had written (ADR 0060).
+   */
   async function step(
     agent: Conversation,
     input: Input,
     wake: Wake | undefined,
   ): Promise<StepResult> {
     const clock = callClock(agent.model, deps.now)
+    let stoppedBy: Stopper | undefined
     const harness = await deps.harness(
       agent,
-      journalFor(deps.journal, input, wake, clock),
+      journalFor(deps.journal, input, wake, clock, () => stoppedBy),
       clock.hear,
     )
     const controller = new AbortController()
-    running.set(agent.id, controller)
+    const stopHere = (by: Stopper) => {
+      stoppedBy ??= by
+      controller.abort()
+    }
+    running.set(agent.id, stopHere)
+    const watching = watchStop(deps.store, agent.id, deps.stopWatchMs ?? 500, stopHere)
     const stream = deps.streamOf(currentJournal(agent))
     let last: Item | undefined
     /** What each live channel sent: the reply's and the reasoning's, until their item is written. */
@@ -281,17 +342,11 @@ export function createRunner(deps: RunnerDeps): Runner {
         for (const [channel, text] of written) await deps.live?.live(stream, channel, 0, text)
       }),
     )
-    const aborted = new Promise<'aborted'>((resolve) =>
-      controller.signal.addEventListener('abort', () => resolve('aborted'), { once: true }),
-    )
-    const events = harness.send(agent.id, input)[Symbol.asyncIterator]()
+    const sent = harness.send(agent.id, input, { stop: controller.signal })
+    const events = sent[Symbol.asyncIterator]()
     try {
       for (;;) {
-        const next = await Promise.race([events.next(), aborted])
-        if (next === 'aborted') {
-          void events.return?.()
-          return { kind: 'aborted' }
-        }
+        const next = await events.next()
         if (next.done) return { kind: 'failed', failure: unexpectedEnd }
         const event = next.value
         switch (event.type) {
@@ -306,7 +361,7 @@ export function createRunner(deps: RunnerDeps): Runner {
             await say(reasoningChannel(last?.id), event.text)
             break
           case 'final':
-            return { kind: 'final', final: event.final, last }
+            return { kind: 'final', final: event.final, last, stoppedBy }
           case 'failed':
             return { kind: 'failed', failure: event.failure }
           default:
@@ -314,9 +369,10 @@ export function createRunner(deps: RunnerDeps): Runner {
         }
       }
     } finally {
+      watching()
       unlisten?.()
       await endLive()
-      if (running.get(agent.id) === controller) running.delete(agent.id)
+      if (running.get(agent.id) === stopHere) running.delete(agent.id)
     }
   }
 
@@ -427,8 +483,11 @@ export function createRunner(deps: RunnerDeps): Runner {
         await deps.store.dequeue(agent.id, pending)
         pending = undefined
       }
-      const stopped = await deps.store.takeStop(agent.id)
-      if (result.kind === 'aborted' || (stopped.ok && stopped.value)) {
+      const stopAsked = await deps.store.takeStop(agent.id)
+      // A step the stop ended already wrote the interruption; one a stop reached between two
+      // steps, or after the last one, gets it now.
+      if (result.stoppedBy !== undefined) return true
+      if (stopAsked.ok && stopAsked.value !== null) {
         input = { type: 'interrupt', at: deps.now().toISOString() }
         current = { source: { kind: 'person' }, input: { type: 'interrupt' } }
         const interrupted = await step(agent, input, current)
@@ -542,7 +601,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       if (found.value === null) return 'idle'
       let agent = found.value
       const stop = await deps.store.takeStop(agentId)
-      if (stop.ok && stop.value) {
+      if (stop.ok && stop.value !== null) {
         const at = deps.now().toISOString()
         await step(
           agent,
@@ -620,9 +679,9 @@ export function createRunner(deps: RunnerDeps): Runner {
       return true
     },
     drain,
-    async stop(agentId) {
-      await deps.store.requestStop(agentId)
-      running.get(agentId)?.abort()
+    async stop(agentId, by) {
+      await deps.store.requestStop(agentId, by)
+      running.get(agentId)?.(by)
       await drain(agentId)
     },
   }

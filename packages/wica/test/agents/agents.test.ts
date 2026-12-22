@@ -229,7 +229,7 @@ describe('an agent', () => {
     expect(items.map((i) => i.kind)).toContain('interrupted')
     const result = items.find((i): i is ItemOf<'tool_result'> => i.kind === 'tool_result')
     expect(result?.output).toEqual(say('Interrupted.'))
-    expect(value(await fx.store.takeStop(agentId))).toBe(false)
+    expect(value(await fx.store.takeStop(agentId))).toBeNull()
     await fx.close()
   })
 

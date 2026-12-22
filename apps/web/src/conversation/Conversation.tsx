@@ -55,10 +55,11 @@ import { RequestSheet } from './RequestSheet.tsx'
 import { callDetails, replyCalls } from './stats.ts'
 import { TurnView } from './TurnView.tsx'
 import { timesOf, type Turn, turnsOf } from './turns.ts'
-import { conversationView, type Entry, heldBehindRequest, isRequest, stoppedTexts } from './view.ts'
+import { stoppedWords } from './step-words.ts'
+import { conversationView, type Entry, heldBehindRequest, isRequest } from './view.ts'
 import { type Pinnable, useFolds } from './folds.ts'
 import { reveal, useEndInSight } from './in-sight.ts'
-import { keepSent, keepStopped, notReadYet, type Sent, sentOf, stoppedOf } from './kept.ts'
+import { keepSent, notReadYet, type Sent, sentOf } from './kept.ts'
 
 /**
  * What the house crab holds up in an empty conversation: in a Wicamarade's room, the way to learn
@@ -113,13 +114,12 @@ export function Conversation(props: {
   const [editing, setEditing] = useState<string | null>(null)
   /** The reply being asked again, by its item. */
   const [again, setAgain] = useState<string | null>(null)
-  const stopped = useStoppedTexts(id, conversation.items, conversation.live)
   const paused = props.stopped === true
   const view = useMemo(() => {
-    const now = conversationView(conversation.items, conversation.live, stopped)
+    const now = conversationView(conversation.items, conversation.live)
     // A Wicamarade stopped until it is started again does nothing, whatever its journal ends on.
     return paused ? { ...now, working: false, doing: null, awaited: [] } : now
-  }, [conversation.items, conversation.live, stopped, paused])
+  }, [conversation.items, conversation.live, paused])
   // What the Wicamarade just did may have changed how Wica looks, such as the dark theme.
   const { working } = view
   useEffect(() => {
@@ -348,6 +348,7 @@ export function Conversation(props: {
                   draw={draw}
                   entering={entering}
                   isRoom={(room) => everyone.some((a) => a.id === room)}
+                  senderName={senderName}
                   stop={<StopButton replier={props.replier} onStop={stop} />}
                   awaiting={
                     turn.newest && view.awaited.length > 0 ? (
@@ -438,28 +439,6 @@ export function Conversation(props: {
   )
 }
 
-/**
- * The texts of the replies the person stopped, by the item each was written after. They only ever
- * streamed, so the page keeps the last text of each live channel, and this browser those a stop cut.
- */
-function useStoppedTexts(
-  id: string,
-  items: ReturnType<typeof useConversation>['items'],
-  live: ReadonlyMap<string, string>,
-): ReadonlyMap<string, string> {
-  const [kept, setKept] = useState(() => stoppedOf(id))
-  const written = useRef(new Map<string, string>())
-  useEffect(() => {
-    for (const [channel, text] of live) written.current.set(channel, text)
-    const cut = [...stoppedTexts(items, written.current)].filter(([after]) => !kept.has(after))
-    if (cut.length === 0) return
-    const next = new Map([...kept, ...cut])
-    keepStopped(id, next)
-    setKept(next)
-  }, [id, items, live, kept])
-  return kept
-}
-
 /** The composer in place of a message of the person, whose edit rewrites the conversation. */
 function EditMessage(props: {
   readonly text: string
@@ -539,6 +518,11 @@ export function EntryView(props: {
           actions={entry.streaming ? null : actions}
         >
           <Markdown text={entry.text} streaming={entry.streaming} />
+          {entry.stopped === undefined ? null : (
+            <WebView dataSet={{ stopped: 'reply' }}>
+              <Empty>{stoppedWords(entry.stopped, props.senderName ?? (() => null))}.</Empty>
+            </WebView>
+          )}
         </Message>
       )
     case 'wake':
@@ -562,9 +546,7 @@ export function EntryView(props: {
         </Message>
       )
     case 'interrupted':
-      return (
-        <Empty>{`Stopped by you. ${props.replier} does not remember what it had begun.`}</Empty>
-      )
+      return <Empty>Stopped by you.</Empty>
     // These are steps of the work, which the turn draws.
     case 'tool':
     case 'reasoning':

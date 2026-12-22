@@ -31,6 +31,8 @@ import {
   toRules,
   toSettings,
   toTimer,
+  stopByColumn,
+  stopperOf,
   titleWords,
 } from '../rows.ts'
 import {
@@ -508,26 +510,42 @@ export function postgresAgentStore(
         return unavailable(cause)
       }
     },
-    async requestStop(agentId) {
+    async requestStop(agentId, by) {
       try {
         await db
           .update(conversations)
-          .set({ stopRequested: true })
+          .set({ stopRequested: true, stopBy: stopByColumn(by) })
           .where(eq(conversations.id, agentId))
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async takeStop(agentId) {
+    async stopAsked(agentId) {
       try {
         const [row] = await db
-          .update(conversations)
-          .set({ stopRequested: false })
+          .select({ by: conversations.stopBy })
+          .from(conversations)
           .where(and(eq(conversations.id, agentId), eq(conversations.stopRequested, true)))
-          .returning({ id: conversations.id })
 
-        return ok(row !== undefined)
+        return ok(row === undefined ? null : stopperOf(row.by))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async takeStop(agentId) {
+      try {
+        const [asked] = await db
+          .select({ by: conversations.stopBy })
+          .from(conversations)
+          .where(and(eq(conversations.id, agentId), eq(conversations.stopRequested, true)))
+        if (asked === undefined) return ok(null)
+        await db
+          .update(conversations)
+          .set({ stopRequested: false, stopBy: null })
+          .where(eq(conversations.id, agentId))
+
+        return ok(stopperOf(asked.by))
       } catch (cause) {
         return unavailable(cause)
       }

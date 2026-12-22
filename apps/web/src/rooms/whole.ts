@@ -158,10 +158,10 @@ function sectionOf(item: Item, replier: string, toolOf: (callId: string) => stri
         body: [...prose(item.parts), `Trust: ${item.trust}`],
       }
     case 'text':
-      return { heading: replier, body: [item.text] }
+      return { heading: item.stopped === true ? `${replier}, stopped` : replier, body: [item.text] }
     case 'reasoning':
       return {
-        heading: `${replier}, reasoning`,
+        heading: `${replier}, reasoning${item.stopped === true ? ', stopped' : ''}`,
         body: [
           ...(item.text === undefined ? [] : [item.text]),
           ...(item.opaque === undefined

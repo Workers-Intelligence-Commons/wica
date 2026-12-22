@@ -12,7 +12,7 @@ import type {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
-import type { ToolRule } from '@workers-intelligence-commons/wica-client/api'
+import type { Stopper, ToolRule } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
 export type Maker =
@@ -172,6 +172,8 @@ export type Timer = {
 }
 
 /** Where a wake-up comes from. The journal item of the wake-up carries it in its `meta.wake`. */
+export type { Stopper }
+
 export type WakeSource =
   /**
    * The person; `actionId` names the action the person's client sent, so the client confirms the
@@ -432,10 +434,15 @@ export interface AgentStore {
   ): Promise<Result<void, StorageUnavailable | ClaimTaken>>
   /** Gives the right back; when `holder` does not have it, nothing changes. */
   release(agentId: string, holder: string): Promise<Result<void, StorageUnavailable>>
-  /** Records a request to stop the agent's current work, which `takeStop` reads once. */
-  requestStop(agentId: string): Promise<Result<void, StorageUnavailable>>
-  /** Whether a stop was requested since the last call, and clears it. */
-  takeStop(agentId: string): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Records a request by `by` to stop the agent's current work, which `takeStop` reads once and
+   * `stopAsked` reads without clearing. A later request replaces the one before.
+   */
+  requestStop(agentId: string, by: Stopper): Promise<Result<void, StorageUnavailable>>
+  /** Who asked for a stop since the last `takeStop`, or `null`, and leaves the request. */
+  stopAsked(agentId: string): Promise<Result<Stopper | null, StorageUnavailable>>
+  /** Who asked for a stop since the last call, or `null`, and clears the request. */
+  takeStop(agentId: string): Promise<Result<Stopper | null, StorageUnavailable>>
 
   /** Adds or replaces the timer with this identifier. */
   setTimer(timer: Timer): Promise<Result<void, StorageUnavailable>>

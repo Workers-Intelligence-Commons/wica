@@ -1398,6 +1398,17 @@ export type ModelCallMeta = {
   readonly durationMs: number
 }
 
+/** The key of the item metadata in which Wica records who stopped a reply (ADR 0060). */
+export const STOPPED_BY_META = 'stoppedBy'
+
+/**
+ * Who stopped a reply, under `STOPPED_BY_META` on the item of the reply that carries `stopped`: the
+ * person, or another agent such as the one that started this one.
+ */
+export type Stopper =
+  | { readonly kind: 'person' }
+  | { readonly kind: 'agent'; readonly agentId: string }
+
 /** The key of the item metadata in which Wica records what it measured of a tool's run. */
 export const TOOL_RUN_META = 'run'
 
