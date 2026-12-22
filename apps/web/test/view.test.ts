@@ -294,14 +294,21 @@ describe('a rewritten conversation (ADR 0033)', () => {
     expect(types([opening, message('Hi')])).toEqual(['person'])
   })
 
-  test('tells the person which tools ran in the part cut', () => {
-    const ran = context('Before the change, these ran:\n- send_mail {} returned: sent', 'ran')
-    expect(conversationView([ran], none).entries).toMatchObject([
-      {
-        type: 'wake',
-        text: 'Before your change, these tools ran. What they did stays done:\n- send_mail {} returned: sent',
-      },
-    ])
+  test('tells the person which tools ran in the part cut, as calls and not as their text', () => {
+    const ran = context(
+      [
+        'Before the person changed this conversation, it went on past this point, and these tool calls ran there. What they did stays done:',
+        '- notion__search {"query":"greenhouse receipts"} returned: [{"page":"Glass panes","price":96}]',
+        '- send_mail {"to":"a@b.c"} failed: no server',
+      ].join('\n'),
+      'ran',
+    )
+    const [entry] = conversationView([ran], none).entries
+    expect(entry).toMatchObject({
+      type: 'wake',
+      ran: [{ tool: 'notion__search' }, { tool: 'send_mail' }],
+    })
+    expect(entry && 'text' in entry ? entry.text : '').not.toMatch(/[{}[\]"]|notion__/u)
   })
 })
 

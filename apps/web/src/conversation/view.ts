@@ -26,6 +26,7 @@ import {
   GIVE_TASK,
 } from './another.ts'
 import { pagesIn, type ShownPage } from '../pages/pages.ts'
+import { type RanCall, ranCallsOf } from './ran.ts'
 import { toolDoing } from './tool-label.ts'
 
 /**
@@ -72,7 +73,13 @@ export type Entry =
    * What Wica put in the conversation other than the person's words: a wake-up by a timer, a
    * webhook or a server, or the note that an agent's conversation goes on from another.
    */
-  | { readonly type: 'wake'; readonly key: string; readonly text: string }
+  | {
+      readonly type: 'wake'
+      readonly key: string
+      readonly text: string
+      /** For the note of the calls that ran before a rewrite: the calls it lists (ADR 0033). */
+      readonly ran?: readonly RanCall[]
+    }
   | {
       readonly type: 'tool'
       readonly key: string
@@ -226,12 +233,6 @@ function wakeText(item: Item, parts: readonly Part[]): string {
     default:
       return textOf(parts)
   }
-}
-
-/** The note of the tool calls that ran before a rewrite, in the person's words. */
-function ranText(parts: readonly Part[]): string {
-  const [, ...calls] = textOf(parts).split('\n')
-  return ['Before your change, these tools ran. What they did stays done:', ...calls].join('\n')
 }
 
 /** What an interrupt writes as the result of each call it stops, just before its own item. */
@@ -437,7 +438,13 @@ function entryOf(
       // calls that ran before the change is the person's to read too (ADR 0033).
       const rewrite = item.meta?.[REWRITE_META]
       if (rewrite === 'opening') return null
-      if (rewrite === 'ran') return { type: 'wake', key, text: ranText(item.parts) }
+      if (rewrite === 'ran')
+        return {
+          type: 'wake',
+          key,
+          text: 'Before your change, these tools ran. What they did stays done.',
+          ran: ranCallsOf(textOf(item.parts)),
+        }
       // A deferred context, such as the note that an agent's conversation goes on from another,
       // waits for the next model call, and the person sees it in place.
       return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null

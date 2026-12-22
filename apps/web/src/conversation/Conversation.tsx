@@ -71,6 +71,7 @@ import { Shore } from './Shore.tsx'
 import { usePauseActivity } from './pause.ts'
 import { Versions } from './Versions.tsx'
 import { reveal, useEndInSight } from './in-sight.ts'
+import { RanBefore } from './RanBefore.tsx'
 import { keepSent, notReadYet, type Sent, sentOf } from './kept.ts'
 
 /**
@@ -624,7 +625,11 @@ export function EntryView(props: {
         </Message>
       )
     case 'wake':
-      return <Empty>{entry.text}</Empty>
+      return entry.ran === undefined ? (
+        <Empty>{entry.text}</Empty>
+      ) : (
+        <RanBefore calls={entry.ran} replier={props.replier} />
+      )
     case 'approval':
     case 'question':
     case 'server-question':

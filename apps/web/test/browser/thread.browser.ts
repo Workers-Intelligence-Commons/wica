@@ -311,6 +311,30 @@ describe('the versions of a message', () => {
     await context.close()
   })
 
+  test('say in one closed line what ran before the change, and open on sentences', async () => {
+    const { context, page } = await room('Garden', 1440, false)
+    await say(page, 'Put my greenhouse receipts in order')
+    await page.getByText('The one from March is missing').first().waitFor()
+    const message = page.locator('.wic-message-user', { hasText: 'greenhouse receipts' })
+    await message.hover()
+    await page.getByRole('button', { name: 'Edit this message' }).click()
+    await page.locator('.wica-edit textarea').fill('Say hello to the garden')
+    await page.getByRole('button', { name: 'Send the edit' }).click()
+    await reply(page, 'You said: Say hello to the garden').waitFor()
+    const line = page.locator('.wic-work-line', { hasText: 'Before your change' })
+    await line.waitFor()
+    const main = page.locator('main')
+    const mainText = async () => (await main.innerText()).replace(/\s+/gu, ' ')
+    // Closed: no tool's name, bracket, brace or quotation mark of the calls shows.
+    expect(await line.getAttribute('aria-expanded')).toBe('false')
+    expect(await mainText()).not.toMatch(/notion__|\{"|"query"|returned:/u)
+    await line.click()
+    expect(await line.getAttribute('aria-expanded')).toBe('true')
+    expect(await mainText()).toMatch(/Searched Notion/u)
+    expect(await mainText()).not.toMatch(/notion__|\{"|"query"|returned:/u)
+    await context.close()
+  })
+
   test('show when the keyboard reaches them, and Enter switches, at 1440 px, dark', async () => {
     const { context, page, versions } = await edited(1440, true)
     await page.mouse.move(0, 0)
