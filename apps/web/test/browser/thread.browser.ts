@@ -257,11 +257,11 @@ async function edited(width: number, dark: boolean) {
 }
 
 /** Waits until the Wicamarade stops working, which lets the versions switch. */
-const idle = (page: Page) =>
-  page.waitForFunction(() => {
-    const button = document.querySelector('[aria-label="Show the version before"]')
+const idle = (page: Page, label = 'Show the version before') =>
+  page.waitForFunction((name) => {
+    const button = document.querySelector(`[aria-label="${name}"]`)
     return button !== null && !(button as HTMLButtonElement).disabled
-  })
+  }, label)
 
 const shown = (locator: ReturnType<Page['locator']>) =>
   locator.evaluate((e) => Number(getComputedStyle(e).opacity) > 0.5)
@@ -302,6 +302,8 @@ describe('the versions of a message', () => {
     await page.waitForFunction(
       () => document.querySelector('.wica-versions')?.textContent?.includes('1 / 2') === true,
     )
+    // The button after stays off while the Wicamarade goes on from the version switched to.
+    await idle(page, 'Show the version after')
     await after.focus()
     await page.keyboard.press('Enter')
     await page.locator('.wic-message-user', { hasText: 'chillies' }).waitFor()
