@@ -68,7 +68,7 @@ Pausing is a separate action. A paused agent does not wake up, and what it recei
 
 ### Agents that talk to each other stop at a limit
 
-An exchange between agents stops after a set number of replies without a word from the person, and Wica asks the person whether it goes on. No agent can answer that question for them. Without this limit, two agents could answer each other without end, and each reply can cost money. The budgets still apply.
+An agent that receives a message from another agent may choose not to answer it, and the exchange then ends without a word from the person. An exchange between agents stops after a set number of replies without a word from the person, and Wica asks the person whether it goes on. No agent can answer that question for them. Without this limit, two agents could answer each other without end, and each reply can cost money. The budgets still apply.
 
 ## Consequences
 
