@@ -5,6 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import { ICONS } from '@workers-intelligence-commons/icons'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
+import type { RoomState } from '../src/rooms/watch.tsx'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 // oxlint-disable-next-line import/no-unassigned-import
@@ -12,7 +13,7 @@ import './web-build.ts'
 
 const { Room } = await import('../src/rooms/Room.tsx')
 const { fullScreen, isRoom, Shell } = await import('../src/screens/Shell.tsx')
-const { waitingElsewhere } = await import('../src/rooms/watch.tsx')
+const { waitingElsewhere, withSeatsWaiting } = await import('../src/rooms/watch.tsx')
 const { rowLine, WicamaradeRow } = await import('../src/shell/RoomList.tsx')
 const { Text } = await import('react-native')
 const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
@@ -187,6 +188,39 @@ describe('Wica on a phone', () => {
     expect(waitingElsewhere(new Map(), null, ['chat'])).toBe(1)
     expect(waitingElsewhere(new Map(), 'chat', ['chat'])).toBe(0)
   })
+
+  test('makes a Wicamarade that asks in a channel wait in its own row, which leads to that channel', () => {
+    const { seat: _seat, ...asking } = seat('kitchen')
+    const own = {
+      ...asking,
+      presence: 'idle' as const,
+      crab: 'rest' as const,
+      requests: [] as never,
+    }
+    const kitchen = [{ id: 'kitchen', title: 'Kitchen garden' }]
+    const seen = withSeatsWaiting(
+      new Map<string, RoomState>([
+        ['cook', own],
+        ['kitchen:cook', seat('kitchen')],
+      ]),
+      kitchen,
+    )
+    expect(seen.get('cook')).toMatchObject({
+      presence: 'waiting',
+      asksIn: { channel: 'kitchen', title: 'Kitchen garden' },
+    })
+    // What it asks in its own room needs no channel to answer in.
+    const inItsRoom = { ...own, presence: 'waiting' as const, crab: 'waiting' as const }
+    expect(
+      withSeatsWaiting(
+        new Map<string, RoomState>([
+          ['cook', inItsRoom],
+          ['kitchen:cook', seat('kitchen')],
+        ]),
+        kitchen,
+      ).get('cook')?.asksIn,
+    ).toBeUndefined()
+  })
 })
 
 describe('a row of the list of rooms', () => {
@@ -212,6 +246,11 @@ describe('a row of the list of rooms', () => {
     )
     expect(rowLine(state, 'waiting', true)).toBe('Waits for you')
     expect(rowLine(state, 'stopped', true)).toBe('On a break')
+    // A request made in a channel is answered there, so the row says where.
+    expect(rowLine(state, 'waiting', true, 'Kitchen garden')).toBe('Asks you in Kitchen garden')
+    expect(rowLine({ ...state, doing: 'Sorting…' }, 'working', true, 'Kitchen garden')).toBe(
+      'Sorting…',
+    )
   })
 
   test("takes a tool dropped on it, for the row's Wicamarade, and carries its ink", () => {

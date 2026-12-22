@@ -91,6 +91,15 @@ export type Held = { readonly kind: 'held'; readonly channel: ChannelRow }
 /** What waits, those that wait as a whole channel too. */
 export type Waits = Waiting | Held
 
+/**
+ * Who asks, as the sheet and the line of the hall say it: where it asks too when that is a channel,
+ * since its own room holds no request.
+ */
+export const asksWords = (waiting: Extract<Waiting, { kind: 'request' }>) =>
+  waiting.seat === undefined
+    ? `${waiting.agent.name} asks you`
+    : `${waiting.agent.name} asks you in ${waiting.seat.channel.title || 'Untitled'}`
+
 /** The Wicamarade a thing that waits is about; `undefined` for a channel that waits as a whole. */
 export const agentOf = (waiting: Waits): AgentRow | undefined =>
   waiting.kind === 'held' ? undefined : waiting.agent
@@ -514,7 +523,7 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
         {waiting.kind === 'request' ? (
           <RequestSheet
             conversationId={waiting.seat?.conversationId ?? agent.id}
-            from={`${agent.name} asks you`}
+            from={asksWords(waiting)}
             request={waiting.request}
           />
         ) : waiting.kind === 'failure' ? (
@@ -603,7 +612,7 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
   const way = waiting.kind === 'failure' ? 'Start it again' : 'Answer here'
   const line =
     waiting.kind === 'request'
-      ? `${waiting.agent.name} asks you`
+      ? asksWords(waiting)
       : waiting.kind === 'failure'
         ? `${waiting.agent.name} stopped: ${lowerFirst(failureWords(waiting.failure).text)}`
         : `${waiting.agent.name} answered`
@@ -628,7 +637,7 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
       {open && waiting.kind === 'request' ? (
         <RequestSheet
           conversationId={waiting.seat?.conversationId ?? waiting.agent.id}
-          from={`${waiting.agent.name} asks you`}
+          from={asksWords(waiting)}
           request={waiting.request}
         />
       ) : null}

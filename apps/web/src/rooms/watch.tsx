@@ -50,6 +50,11 @@ export type RoomState = {
    * there waits for the person in the channel, and shows in the hall, the count and its rows.
    */
   readonly seat?: { readonly channel: string; readonly agent: string }
+  /**
+   * Set on a Wicamarade's own room when it waits only because of a request it made in a channel:
+   * the channel where the person answers, and where its row leads.
+   */
+  readonly asksIn?: { readonly channel: string; readonly title: string }
 }
 
 type Rooms = {
@@ -294,7 +299,7 @@ export function RoomsProvider(props: {
     organizationId != null && reading.has(organizationId)
   const held = useMemo(() => channels.filter((c) => c.held).map((c) => c.id), [channels])
   // What a Wicamarade asks in a channel makes it wait wherever its row, door or dot shows.
-  const seen = useMemo(() => withSeatsWaiting(states), [states])
+  const seen = useMemo(() => withSeatsWaiting(states, channels), [states, channels])
   const value = useMemo(
     () => ({ states: seen, held, report, programs }),
     [seen, held, report, programs],
@@ -329,20 +334,35 @@ export function RoomsProvider(props: {
 /** The states, where a Wicamarade that asks in a channel waits as it does for its own room. */
 export function withSeatsWaiting(
   states: ReadonlyMap<string, RoomState>,
+  channels: readonly { readonly id: string; readonly title: string }[] = [],
 ): ReadonlyMap<string, RoomState> {
-  const asking = new Set(
-    [...states.values()].flatMap((state) =>
-      state.seat !== undefined && state.requests.length > 0 ? [state.seat.agent] : [],
-    ),
-  )
+  /** The channel where each Wicamarade asks, the first one when it asks in several. */
+  const asking = new Map<string, { channel: string; title: string }>()
+  for (const state of states.values())
+    if (state.seat !== undefined && state.requests.length > 0 && !asking.has(state.seat.agent)) {
+      const { channel } = state.seat
+      asking.set(state.seat.agent, {
+        channel,
+        title: channels.find((c) => c.id === channel)?.title || 'Untitled',
+      })
+    }
   if (asking.size === 0) return states
   return new Map(
-    [...states].map(([id, state]) => [
-      id,
-      asking.has(id) && state.seat === undefined && state.presence !== 'waiting'
-        ? { ...state, presence: 'waiting' as const, crab: 'waiting' as const, doing: null }
-        : state,
-    ]),
+    [...states].map(([id, state]) => {
+      const channel = asking.get(id)
+      return [
+        id,
+        channel !== undefined && state.seat === undefined && state.presence !== 'waiting'
+          ? {
+              ...state,
+              presence: 'waiting' as const,
+              crab: 'waiting' as const,
+              doing: null,
+              asksIn: channel,
+            }
+          : state,
+      ]
+    }),
   )
 }
 

@@ -97,8 +97,11 @@ export function rowLine(
   state: RoomState | undefined,
   presence: RoomState['presence'],
   preview: boolean,
+  /** The title of the channel where the Wicamarade asks, when it waits only for that. */
+  asksIn?: string,
 ): string {
   if (state?.doing) return state.doing
+  if (presence === 'waiting' && asksIn !== undefined) return `Asks you in ${asksIn}`
   if (presence === 'waiting' || presence === 'stopped') return PRESENCE_WORDS[presence]
   return preview && state?.lastReply ? plainText(state.lastReply.text) : ''
 }
@@ -114,14 +117,21 @@ export function WicamaradeRow(props: {
   const { agent } = props
   const state = useRoomState(agent.id)
   const presence = state?.presence ?? (agent.stopped ? 'stopped' : 'idle')
-  const sub = rowLine(state, presence, props.preview === true)
+  // A Wicamarade that waits only for a request it made in a channel is answered there, not in its
+  // own room, which says nothing of it.
+  const channel = presence === 'waiting' ? state?.asksIn : undefined
+  const sub = rowLine(state, presence, props.preview === true, channel?.title)
   // On a break, its crab does in the list what it does at the shore of its room (ADR 0057).
   const pause = usePauseActivity(agent.id, presence === 'stopped')
   const unread = state?.unread ?? 0
   const words = [agent.name, sub, unread > 0 ? `${unread} unread` : ''].filter(Boolean)
   return (
     <RoomRow
-      to={{ page: 'agent', agentId: agent.id }}
+      to={
+        channel === undefined
+          ? { page: 'agent', agentId: agent.id }
+          : { page: 'conversation', conversationId: channel.channel }
+      }
       current={props.current}
       depth={props.depth}
       label={words.join(', ')}

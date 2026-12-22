@@ -15,7 +15,7 @@ const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { choiceWords } = await import('../src/composer/MessageComposer.tsx')
-const { waitingOf, withHeld, roomOf, doorsOf, alsoWaiting, doorWords, offersTools } =
+const { waitingOf, withHeld, roomOf, doorsOf, alsoWaiting, doorWords, offersTools, asksWords } =
   await import('../src/rooms/Hall.tsx')
 const { EntryView } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
@@ -258,6 +258,10 @@ describe('the hall', () => {
     expect(waiting.map((w) => [w.kind, w.agent.id])).toEqual([['request', 'cook']])
     expect(roomOf(waiting[0]!)).toEqual({ page: 'conversation', conversationId: 'kitchen' })
     expect(waiting[0]).toMatchObject({ seat: { conversationId: 'kitchen:cook' } })
+    // The hall says where it asks, since the Wicamarade's own room holds no request.
+    expect(asksWords(waiting[0] as never)).toBe('cook asks you in Kitchen')
+    const own = waitingOf([agent('cook')], new Map([['cook', state(1, 0)]]))
+    expect(asksWords(own[0] as never)).toBe('cook asks you')
   })
 
   test('lists a channel whose Wicamarades wait to go on, after the requests and before the replies', () => {

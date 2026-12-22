@@ -179,13 +179,19 @@ describe('a Wicamarade of a channel that asks the person', () => {
       expect(await page.getByText('Thinking', { exact: true }).count()).toBe(0)
       // Its rows say it waits, and so does the count of Home, from another room.
       await page.goto(quiet.url)
-      const row = (name: string) =>
-        page.getByRole('link', { name: new RegExp(`^${name}, Waits for you`) })
-      await row(cook).first().waitFor()
-      await row(title).first().waitFor()
+      const row = (name: string, line: string) =>
+        page.getByRole('link', { name: new RegExp(`^${name}, ${line}`) })
+      // Cook's row says where it asks, since its own room holds no request.
+      await row(cook, `Asks you in ${title}`).first().waitFor()
+      await row(title, 'Waits for you').first().waitFor()
       await page.locator('[aria-label="Home: one thing waits for you"]').first().waitFor()
-      // The hall holds the same request, and answers it.
-      await page.getByText(`${cook} asks you`, { exact: true }).first().waitFor()
+      // The hall holds the same request, and says where it is asked.
+      await page.getByText(`${cook} asks you in ${title}`, { exact: true }).first().waitFor()
+      // Pressing Cook's row leads to where the request waits, not to its empty room.
+      await row(cook, `Asks you in ${title}`).first().click()
+      await page.waitForURL(`**/c/${channel.id}`)
+      await page.getByText('May it use the tool “Write note”?').waitFor()
+      await page.goto(quiet.url)
       await page
         .getByRole('button', { name: /^Allow/ })
         .first()
