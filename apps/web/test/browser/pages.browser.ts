@@ -165,7 +165,11 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await measured('connector-asks')
     // Nothing reached the server while the person had not agreed.
     expect(wica.appsCalls('calendar')).toEqual(['show_week'])
-    await asked.getByRole('button', { name: 'Allow', exact: true }).click()
+    // The room still settles as the question appears, and a pointer press that lands as it moves is
+    // lost: the keyboard presses the button wherever it is.
+    const allow = asked.getByRole('button', { name: 'Allow', exact: true })
+    await allow.focus()
+    await page.keyboard.press('Enter')
     await expect(
       await settledOn(
         () => frame.locator('#said').textContent(),
