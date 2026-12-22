@@ -126,12 +126,12 @@ The design system's README holds this rule for every app of the association: wha
 
 - Statistics, identifiers, model and token details, tool inputs and outputs, and advanced settings are all useful only sometimes.
 - Reasoning and tools are steps of the work, folded behind its line (see "The whole conversation, in the order it happened"). The reply's details (model, thinking level, time, tokens, cost) are behind an info icon ([ADR 0033](../../../docs/adr/0033-cache-kept-unless-the-person-rewrites.md)).
-- The composer's model and thinking level sit behind one icon, whose tooltip names the current choice.
+- The composer's model button shows the logo of the provider whose credit the call uses, the model's short name and the thinking level in words, for example OpenRouter's logo then "Qwen4 35B · Medium". Choosing in its menu sets the model and thinking level the Wicamarade uses from then on. On a phone the button keeps the same words and wraps under the message field if they do not fit.
 - The composer offers no one-tap reply chips, on any screen size.
 - Everything behind a hover is also reachable by click or tap and by keyboard focus. Every icon alone has an accessible name and a tooltip with the same words. How a tooltip shows, hides and stays on the screen is the design system's rule, and its IconButton and Tip draw it.
 
-Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) The composer shows no model name, no thinking level and no reply chip outside the icon's tooltip and menu.
-From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; the reasoning then left its icon for its place in the conversation; the model and thinking level sit behind one icon; no one-tap reply chips at all.
+Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) Without hovering, the composer shows the provider's logo, the model's name and the thinking level, and no reply chip.
+From: "information useful only sometimes (stats, reasoning, ids, advanced settings) is an icon alone, details on hover or click"; the reasoning then left its icon for its place in the conversation; the model button shows the provider's logo, so the person knows whose credit a reply uses, with the model and the thinking level, and choosing there sets the Wicamarade's model; no one-tap reply chips at all.
 
 ## Toasts, unless the person must act
 
@@ -170,7 +170,7 @@ Technical settings (models, keys, Connectors, machines, limits) are explained on
 - What only some people need sits in an "Advanced" fold at the end of the section.
 - The sections of an organization fold under its name when the person is in several, and those of the one shown are open.
 
-Tests: (1) On the hall and in any room, no control sets a model, a key, a Connector, a machine or a limit, except the composer's model icon and the drag or click that gives a tool to a Wicamarade. (2) Each section's first paragraph contains none of the words listed under "Words".
+Tests: (1) On the hall and in any room, no control sets a model, a key, a Connector, a machine or a limit, except the composer's model button and the drag or click that gives a tool to a Wicamarade. (2) Each section's first paragraph contains none of the words listed under "Words".
 From: "technical settings are explained clearly during setup, then hidden in settings; daily use is getting things done and talking to the Wicamarade."
 
 ## Many of everything
