@@ -20,6 +20,8 @@ import { findChromium } from './check.ts'
 // A browser takes longer than a function; a step that waits gives up well before the test does.
 setDefaultTimeout(30_000)
 const STEP_MS = 5_000
+/** A step of a test that loads several Wicas and pages while the other files run. */
+const BUSY_MS = 15_000
 
 const dist = fileURLToPath(new URL('../../dist/index.html', import.meta.url))
 
@@ -581,10 +583,17 @@ describe('a request of a Wicamarade', () => {
     const sheet = page.locator('.wic-question')
     await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
     await sheet.waitFor({ state: 'detached' })
+    await toast(page).getByText('change it in Settings, under Tool approvals').waitFor()
     await page.getByText('Done. The tool answered: Noted').first().waitFor({ timeout: 15_000 })
     await say(page, 'Use the tool once more')
     await page.getByText('Done. The tool answered: Noted').nth(1).waitFor({ timeout: 15_000 })
     expect(await sheet.count()).toBe(0)
+    // Where the toast says, the rule stays once the toast is gone, and can be removed.
+    await page.goto(`${wica.url}/settings`)
+    await page.getByRole('link', { name: 'Tool approvals', exact: true }).first().click()
+    const kept = page.getByRole('listitem').filter({ hasText: 'Write note' })
+    await kept.getByText('Allow without asking').waitFor()
+    await kept.getByRole('button', { name: 'Remove' }).waitFor()
     // The other tests of this file are asked about the tool again.
     const { rules } = (await api(page, 'GET', '/api/settings/permissions')).body as {
       rules: { tool?: unknown; onlyAgents?: unknown }[]
@@ -1066,6 +1075,17 @@ describe('what a press shows', () => {
   })
 })
 
+/** What adds a room is whole on a screen 500 pixels high, with nothing over it. */
+const addsARoom = async (page: Page) => {
+  for (const button of ['New Wicamarade', 'Quick question']) {
+    const row = page.locator('.wica-side-end .wica-row', { hasText: button })
+    const box = (await row.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(500)
+    // A trial click fails when another element stands over the row.
+    await row.click({ trial: true })
+  }
+}
+
 describe('what must stay on the screen', () => {
   test('is the composer of a phone, with the tools open and a toast over them', async () => {
     const { context, page } = await open(360, 740)
@@ -1083,15 +1103,26 @@ describe('what must stay on the screen', () => {
   for (const width of [1280, 360])
     test(`is what adds a room, under a long list, at ${width} pixels`, async () => {
       const { context, page } = await open(width, 500)
-      for (const button of ['New Wicamarade', 'Quick question']) {
-        const row = page.locator('.wica-side-end .wica-row', { hasText: button })
-        const box = (await row.boundingBox())!
-        expect(box.y + box.height).toBeLessThanOrEqual(500)
-        // A trial click fails when another element stands over the row.
-        await row.click({ trial: true })
-      }
+      await addsARoom(page)
       await context.close()
     })
+
+  test('is what adds a room, under a request as tall as the screen of a phone', () =>
+    inOwnWica(async () => {
+      const { context, page } = await open(360, 500)
+      await makeWaiting(page, 'Letters')
+      await page.goto(wica.url)
+      await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
+      await addsARoom(page)
+      // The end of the list is not left under it: scrolled to, the last room is above it.
+      await page
+        .locator('.wica-hall-phone')
+        .evaluate((hall) => (hall.scrollTop = hall.scrollHeight))
+      const last = (await page.locator('.wica-side-lists .wica-row').last().boundingBox())!
+      const bar = (await page.locator('.wica-side-end').boundingBox())!
+      expect(last.y + last.height).toBeLessThanOrEqual(bar.y)
+      await context.close()
+    }))
 })
 
 describe('finding a room', () => {
@@ -1302,33 +1333,40 @@ describe('the hall on a tablet', () => {
 
 describe('the hall with two Wicamarades that wait', () => {
   for (const width of [360, 1440]) {
-    test(`gives each its door into its room, at ${width} pixels`, () =>
-      inOwnWica(async () => {
-        const { context, page } = await open(width)
-        const waiting: Record<string, string> = { Letters: await makeWaiting(page, 'Letters') }
-        await page.goto(wica.url)
-        await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
-        waiting.Parcels = await makeWaiting(page, 'Parcels')
-        await page.goto(wica.url)
-        // Both requests are in the hall: the older leads and the other is listed under it.
-        await page.locator('.wica-other-link').first().waitFor({ timeout: 15_000 })
-        // On a phone the hall is a list of rows; wider, a row of doors, in the hall and not the sidebar.
-        const where =
-          width < 768
-            ? '.wica-hall-phone .wica-side-lists'
-            : '[role="main"] :is(.wica-doors, .wica-focal-door)'
-        for (const [name, id] of Object.entries(waiting)) {
-          const door = page
-            .locator(`${where} [role="link"][aria-label*="${name}"]`)
-            .filter({ visible: true })
-            .first()
-          await door.waitFor({ timeout: STEP_MS })
-          await door.click()
-          await page.waitForURL((url) => url.pathname.endsWith(`/${id}`))
-          await page.goBack()
-          await page.locator('.wica-other-link, .wica-focal-door').first().waitFor()
-        }
-        await context.close()
-      }))
+    test(
+      `gives each its door into its room, at ${width} pixels`,
+      () =>
+        inOwnWica(async () => {
+          const { context, page } = await open(width)
+          // Six files run at once: on a computer that busy, a door already drawn took over 5 seconds
+          // to take its click, as did plain loads of the page.
+          context.setDefaultTimeout(BUSY_MS)
+          const waiting: Record<string, string> = { Letters: await makeWaiting(page, 'Letters') }
+          await page.goto(wica.url)
+          await page.getByRole('button', { name: 'Allow' }).first().waitFor()
+          waiting.Parcels = await makeWaiting(page, 'Parcels')
+          await page.goto(wica.url)
+          // Both requests are in the hall: the older leads and the other is listed under it.
+          await page.locator('.wica-other-link').first().waitFor()
+          // On a phone the hall is a list of rows; wider, a row of doors, in the hall and not the sidebar.
+          const where =
+            width < 768
+              ? '.wica-hall-phone .wica-side-lists'
+              : '[role="main"] :is(.wica-doors, .wica-focal-door)'
+          for (const [name, id] of Object.entries(waiting)) {
+            const door = page
+              .locator(`${where} [role="link"][aria-label*="${name}"]`)
+              .filter({ visible: true })
+              .first()
+            await door.waitFor()
+            await door.click()
+            await page.waitForURL((url) => url.pathname.endsWith(`/${id}`))
+            await page.goBack()
+            await page.locator('.wica-other-link, .wica-focal-door').first().waitFor()
+          }
+          await context.close()
+        }),
+      4 * BUSY_MS,
+    )
   }
 })

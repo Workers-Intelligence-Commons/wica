@@ -21,7 +21,7 @@ import {
 import type { PageAddresses, PageAnswer } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { reveal } from '../conversation/in-sight.ts'
+import { holdStill, reveal } from '../conversation/in-sight.ts'
 import { Approval, type CallDecision } from '../conversation/Question.tsx'
 import { describe } from '../failures.ts'
 import { basePath } from '../navigation.ts'
@@ -412,6 +412,12 @@ export function PageFrame(props: {
     brought.current = true
     reveal(sheet.current)
   }, [ready, props.newest])
+
+  // While the person can act in the page, what changes above it does not move it under their hand.
+  useEffect(
+    () => (ready && !closed && holder.current !== null ? holdStill(holder.current) : undefined),
+    [ready, closed],
+  )
 
   // New data from the Wicamarade reaches the page as a new result.
   useEffect(() => {

@@ -24,6 +24,8 @@ export function pageName(route: Route, names: RoomNames = () => undefined): stri
         : (names(route.conversationId) ?? 'Quick question')
     case 'settings':
       return 'Settings'
+    case 'house':
+      return 'The house crab'
     case 'trash':
       return 'Trash'
     case 'sign-in':

@@ -8,7 +8,6 @@ import {
   type Harness,
   type Input,
   type Item,
-  type ModelEvent,
   type ModelPort,
   type ModelUsage,
   type PromiseJournal,
@@ -28,6 +27,7 @@ import { reasoningChannel, replyChannel } from '@workers-intelligence-commons/wi
 import { Effect, Stream } from 'effect'
 import type { QuotaPath, Quotas } from '../quotas/port.ts'
 import { quotaPath } from '../quotas/port.ts'
+import type { CallListener } from './assemble.ts'
 import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './compaction.ts'
 import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
@@ -80,13 +80,13 @@ export type RunnerDeps = {
   /** Called once a turn of the conversation ended with nothing waiting, such as to hand its reply on. */
   readonly replied?: (agent: Conversation) => Promise<unknown>
   /**
-   * The harness of an agent over `journal`, as the composition assembles it. `hear` receives what
-   * the model sends as it arrives.
+   * The harness of an agent over `journal`, as the composition assembles it. `listener` hears its
+   * calls to the model.
    */
   readonly harness: (
     agent: Conversation,
     journal: PromiseJournal,
-    hear?: (event: ModelEvent) => void,
+    listener?: CallListener,
   ) => Promise<Harness>
   /** The model that writes the summary of a compaction the agent asked for. */
   readonly model: (agent: Conversation) => Promise<ModelPort>
@@ -179,8 +179,11 @@ type StepResult =
 
 /** The times of a step's model calls and tool runs, which its journal writes on their items. */
 type CallClock = {
-  /** Records when the model sent its first text and its reasoning since the last write. */
-  readonly hear: (event: ModelEvent) => void
+  /**
+   * Records the model called, and when it sent its first text and its reasoning since the last
+   * write.
+   */
+  readonly listener: CallListener
   /**
    * The items, with what was measured on the item that carries a model call's usage and on the
    * results of the tools the step ran.
@@ -191,18 +194,25 @@ type CallClock = {
 /**
  * Measures each model call and each tool run of a step from Wica's last write before it, after
  * which the harness goes on to the call or the run, until the write of what came of it. The
- * step's first write holds its input, which measures nothing.
+ * step's first write holds its input, which measures nothing. The model is the one the agent names
+ * until the listener hears which one answers.
  */
-function callClock(model: string | null, now: () => Date): CallClock {
+function callClock(named: string | null, now: () => Date): CallClock {
+  let model = named
   let since = now().getTime()
   let firstText: number | undefined
   let reasoning: { readonly from: number; readonly to: number } | undefined
   let input = true
   return {
-    hear: (event) => {
-      const at = now().getTime()
-      if (event.type === 'text_delta') firstText ??= at - since
-      if (event.type === 'reasoning_delta') reasoning = { from: reasoning?.from ?? at, to: at }
+    listener: {
+      calls: (chosen) => {
+        model = chosen
+      },
+      hear: (event) => {
+        const at = now().getTime()
+        if (event.type === 'text_delta') firstText ??= at - since
+        if (event.type === 'reasoning_delta') reasoning = { from: reasoning?.from ?? at, to: at }
+      },
     },
     stamp: (items) => {
       const at = now().getTime()
@@ -334,7 +344,7 @@ export function createRunner(deps: RunnerDeps): Runner {
     const harness = await deps.harness(
       agent,
       journalFor(deps.journal, input, wake, clock, () => stoppedBy),
-      clock.hear,
+      clock.listener,
     )
     const controller = new AbortController()
     const stopHere = (by: Stopper) => {

@@ -37,9 +37,13 @@ export const isRoom = (route: Route) =>
 export const withRooms = (route: Route) =>
   route.page === 'home' || route.page === 'agent' || route.page === 'conversation'
 
-/** Whether the page takes the whole screen without the rail: a conversation's room, on a phone. */
+/**
+ * Whether the page takes the whole screen without the rail: a conversation's room, on a phone, and
+ * the conversation with the house crab, as setup does.
+ */
 export const fullScreen = (route: Route, layout: Layout) =>
-  layout === 'phone' && (route.page === 'agent' || route.page === 'conversation')
+  route.page === 'house' ||
+  (layout === 'phone' && (route.page === 'agent' || route.page === 'conversation'))
 
 /** Past the rail and the list of rooms, for a person who moves with the keyboard. */
 const toComposer = () =>

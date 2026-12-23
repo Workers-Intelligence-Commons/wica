@@ -334,9 +334,21 @@ export async function postgresLinks(
     else sendQuietly({ k: 'gone', from: self, machine })
   })
 
-  /** Forgets what nobody confirmed lately, and fails the calls of processes that went silent. */
+  let swept = Date.now()
+  /**
+   * Forgets what nobody confirmed lately, and fails the calls of processes that went silent. A
+   * process that stood still, such as on a busy or suspended computer, heard nobody meanwhile: the
+   * time it lost is not the others' silence, so it gives it back to them.
+   */
   const sweep = () => {
     const now = Date.now()
+    const lost = Math.max(0, now - swept - presenceMs)
+    swept = now
+    if (lost > 0) {
+      for (const [machine, held] of presence)
+        presence.set(machine, { ...held, until: held.until + lost })
+      for (const [process, until] of alive) alive.set(process, until + lost)
+    }
     for (const [machine, held] of presence) if (held.until < now) presence.delete(machine)
     for (const [process, until] of alive) if (until < now) alive.delete(process)
     for (const [key, { holder, requester }] of requesters) {
@@ -347,7 +359,12 @@ export async function postgresLinks(
     for (const [key, { from, responder }] of responders) {
       if (alive.has(from)) continue
       responders.delete(key)
-      responder.lost()
+      // It may be alive after all: told, it fails its requests instead of waiting for their end.
+      responder.lost({
+        _tag: 'Refused',
+        reason: LINK_REASON,
+        message: 'that it no longer heard this process',
+      })
     }
     for (const [id, waiting] of outgoing) {
       if (waiting.started && !alive.has(waiting.holder)) {

@@ -162,6 +162,7 @@ export function Conversation(props: {
   /** The reply being asked again, by its item. */
   const [again, setAgain] = useState<string | null>(null)
   const paused = props.stopped === true
+  const readsFor = props.onlyReads?.organization
   useHasMessageField(props.onlyReads === undefined)
   const feeds = props.seats?.feeds
   const own = useMemo(
@@ -229,7 +230,15 @@ export function Conversation(props: {
   const box = useRef<unknown>(null)
   // A channel is read once its seats are too, so that nothing of it arrives after the rest.
   const loading = conversation.isLoading || props.seats?.loading === true
-  const end = useEndInSight(box, !loading, editing !== null)
+  // What stands under the conversation in setup, such as the providers, is taller than a screen: the
+  // crab's last words lead, and what they ask for is under them.
+  const under = props.house?.instead != null
+  const end = useEndInSight(box, !loading, editing !== null || under)
+  useEffect(() => {
+    if (loading || !under) return
+    const drawn = (box.current as HTMLElement | null)?.querySelectorAll('.wica-house-turn')
+    reveal(drawn?.[drawn.length - 1] ?? null)
+  }, [loading, under])
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>
@@ -325,7 +334,8 @@ export function Conversation(props: {
   /** The versions control under a message that has several. */
   const versionsUnder = (entry: Entry): ReactNode => {
     const found = versions.get(entry.key)
-    return found === undefined ? null : (
+    // Showing another version changes the conversation for everyone, so a reader is not offered it.
+    return found === undefined || readsFor !== undefined ? null : (
       <Versions
         versions={found}
         // A switch waits until the Wicamarade stops working on the version shown.
@@ -356,7 +366,14 @@ export function Conversation(props: {
           }}
         />
       )
-    if (of === undefined && failed?.type === 'failure' && entry.key === failed.key && !paused)
+    // A reader reads what stopped it, without the sheet that fixes it.
+    if (
+      of === undefined &&
+      readsFor === undefined &&
+      failed?.type === 'failure' &&
+      entry.key === failed.key &&
+      !paused
+    )
       return (
         <WebView key={entry.key} style={classes('wica-stopped-here')}>
           <FailureSheet
@@ -384,7 +401,7 @@ export function Conversation(props: {
           says={of !== undefined}
           provider={providerName}
           senderName={senderName}
-          readsFor={props.onlyReads?.organization}
+          readsFor={readsFor}
           // A step of the work arrives with its row.
           entering={!midway && entering(entry)}
           versions={of === undefined ? versionsUnder(entry) : null}
@@ -471,7 +488,9 @@ export function Conversation(props: {
                   )}
                   {held.has(turn.start.key) ? (
                     <WebText role="status" style={classes('wica-not-read')}>
-                      {`Sent. ${props.replier} reads it once you answer above.`}
+                      {readsFor === undefined
+                        ? `Sent. ${props.replier} reads it once you answer above.`
+                        : `Sent. ${props.replier} reads it once an admin answers above.`}
                     </WebText>
                   ) : null}
                 </WebView>
@@ -508,11 +527,14 @@ export function Conversation(props: {
                     entering={entering}
                     isRoom={(room) => everyone.some((a) => a.id === room)}
                     senderName={senderName}
+                    readsFor={readsFor}
                     stop={
-                      <StopButton
-                        replier={of?.feed.name ?? props.replier}
-                        onStop={of === null ? stop : () => stopSeat(of.feed.seat)}
-                      />
+                      readsFor !== undefined ? null : (
+                        <StopButton
+                          replier={of?.feed.name ?? props.replier}
+                          onStop={of === null ? stop : () => stopSeat(of.feed.seat)}
+                        />
+                      )
                     }
                     awaiting={
                       turn.newest && (of?.view ?? view).awaited.length > 0 ? (
@@ -520,7 +542,13 @@ export function Conversation(props: {
                           conversationId={of?.feed.seat ?? id}
                           replier={of?.feed.name ?? props.replier}
                           awaited={(of?.view ?? view).awaited}
-                          onStop={of === null ? stop : () => stopSeat(of.feed.seat)}
+                          onStop={
+                            readsFor !== undefined
+                              ? undefined
+                              : of === null
+                                ? stop
+                                : () => stopSeat(of.feed.seat)
+                          }
                         />
                       ) : null
                     }
@@ -560,7 +588,10 @@ export function Conversation(props: {
           id={props.crab}
           name={props.replier}
           doing={paused ? activity : 'asleep'}
-          {...(paused && props.onRestart ? { onResume: () => void props.onRestart?.() } : {})}
+          readsFor={readsFor}
+          {...(paused && props.onRestart && readsFor === undefined
+            ? { onResume: () => void props.onRestart?.() }
+            : {})}
         />
       ) : null}
       {props.house?.instead ? null : props.onlyReads !== undefined ? (

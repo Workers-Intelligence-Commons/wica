@@ -197,6 +197,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
 
   test('connecting a program asks once what it may do without asking, with nothing chosen ahead', async () => {
     const redirect = `${wica.url}/program-came-back`
+    const verifier = 'v'.repeat(43)
     const registered = await fetch(`${wica.url}/oauth/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -212,7 +213,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
       response_type: 'code',
       client_id: client,
       redirect_uri: redirect,
-      code_challenge: 'a'.repeat(43),
+      code_challenge: new Bun.CryptoHasher('sha256').update(verifier).digest('base64url'),
       code_challenge_method: 'S256',
     }).toString()
     await page.goto(asked.href)
@@ -223,6 +224,18 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await page.getByText('Without asking', { exact: true }).click()
     await allow.click()
     await page.waitForURL((url) => url.pathname === '/program-came-back')
+    // The program finishes its sign-in with the code the browser brought back.
+    const signedIn = await fetch(`${wica.url}/oauth/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: client,
+        redirect_uri: redirect,
+        code: new URL(page.url()).searchParams.get('code') ?? '',
+        code_verifier: verifier,
+      }),
+    })
+    expect(signedIn.status).toBe(200)
     // The answer became a rule for that program alone, which the person finds in Settings.
     await page.goto(`${wica.interface}/settings/tool-approvals`)
     await page.getByText('Notes on my desk', { exact: false }).first().waitFor()
@@ -264,7 +277,9 @@ describe.each([360, 1440])('at %ipx', (width) => {
   })
 
   test('creating a key asks what it may do without asking, with nothing chosen ahead', async () => {
+    // The keys are among the programs that use them; the page they had alone leads there.
     await page.goto(`${wica.interface}/settings/api-keys`)
+    await page.waitForURL((url) => url.pathname.endsWith('/settings/programs'))
     // The page has drawn the keys it holds, so what is typed in it stays.
     await page.getByText('Garden script', { exact: true }).waitFor()
     await page.getByLabel('Name', { exact: true }).fill('Backup')
@@ -275,9 +290,17 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await picture('12-new-key')
     await create.click()
     await page.getByRole('dialog').getByText('wica_', { exact: false }).waitFor()
+    await page.getByRole('dialog').getByRole('button', { name: 'I copied it' }).click()
+    // The new key is in the list of the same page, where it is renamed.
+    const row = (name: string) => page.getByRole('listitem').filter({ hasText: name })
+    await row('Backup').getByRole('button', { name: 'Rename' }).click()
+    await page.getByRole('dialog').getByLabel('Name', { exact: true }).fill('Night copy')
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+    await row('Night copy').waitFor()
+    expect(await row('Backup').count()).toBe(0)
   })
 
-  test('Settings list the programs connected, and one disconnected stops at once', async () => {
+  test('Settings list the programs connected, and one whose key is revoked stops at once', async () => {
     const { token } = (
       await api(page, 'POST', '/auth/api-keys', { name: 'Seed counter', unasked: 'pending' })
     ).body
@@ -286,12 +309,18 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect((await reads()).status).toBe(200)
     await page.goto(`${wica.interface}/settings/programs`)
     const row = page.getByRole('listitem').filter({ hasText: 'Seed counter' })
-    await row.getByText('Uses one of your API keys').waitFor()
+    await row.getByText('Uses an API key created on').waitFor()
     await picture('13-programs')
-    await row.getByRole('button', { name: 'Disconnect' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
+    await row.getByRole('button', { name: 'Revoke' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Revoke' }).click()
     await row.waitFor({ state: 'detached' })
     expect((await reads()).status).toBe(401)
+    // A program signed in stands on the same page, and is disconnected there.
+    const editor = page.getByRole('listitem').filter({ hasText: 'Notes on my desk' })
+    await editor.getByText('Signed in as you').waitFor()
+    await editor.getByRole('button', { name: 'Disconnect' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Disconnect' }).click()
+    await editor.waitFor({ state: 'detached' })
   })
 
   test('Settings say when each permission that ends by itself does', async () => {

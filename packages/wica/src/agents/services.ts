@@ -763,15 +763,24 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: 'conversation.start',
       description:
-        "Open the conversation in which Wica's house crab sets Wica up with the person, making it the first time, and say whether a model of the person's own talks there yet.",
-      input: NOTHING,
-      run: async ({ person }) =>
-        isGuest(person)
-          ? new Refusal('Forbidden')
-          : given(agents.openHouse(person), ({ conversation, talks }) => ({
-              conversation: conversationView(conversation),
-              talks,
-            })),
+        "Open the conversation in which Wica's house crab sets Wica up with the person, making it the first time, and say whether a model talks there yet: the person's own, or else one an organization of theirs pays for, which the conversation then works for.",
+      input: object({
+        organizationId: text(
+          'The organization the person is in, asked first when they have no model of their own.',
+        ),
+      }),
+      async run({ person }, input) {
+        if (isGuest(person)) return new Refusal('Forbidden')
+        const viewer = await options.orgs.viewer(person)
+        if (!viewer.ok) return new Refusal('StorageUnavailable')
+        const theirs = [...viewer.value.organizations.keys()]
+        const { organizationId: first } = input
+        const organizationIds = theirs.toSorted((a, b) => Number(b === first) - Number(a === first))
+        return given(agents.openHouse(person, organizationIds), ({ conversation, talks }) => ({
+          conversation: conversationView(conversation),
+          talks,
+        }))
+      },
     },
     {
       name: 'start_conversation',

@@ -1,50 +1,34 @@
-// The person's API keys: a script or another application uses Wica as them with one. Wica shows a
-// key once, when it is created, and keeps only what checks it.
+// What a person does with an API key, on the page of the programs connected to Wica: a script or
+// another application uses Wica as them with one. Wica shows a key once, when it is created, and
+// keeps only what checks it.
 
 import { AGENTS_RIGHT, type ApiKeyView } from '@workers-intelligence-commons/wica-client'
-import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import {
-  Aside,
-  Choice,
-  Empty,
-  Failure,
-  Heading,
-  Ledger,
-  P,
-  Row,
-  RowItem,
-  Rows,
-  Spacer,
-  Stack,
-  submitOnEnter,
-} from '../ui/kit.tsx'
-import { space, text } from '../ui/theme.ts'
-import { WebText } from '../ui/web.ts'
-import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
+import { Choice, Failure, Heading, Ledger, P, Row, submitOnEnter } from '../ui/kit.tsx'
+import { space } from '../ui/theme.ts'
+import { Panel, useChanges } from './frame.tsx'
 import { Unasked } from './ToolApprovals.tsx'
-import { dateText, momentText } from './tree.ts'
 
 type Reach = 'all' | 'agents'
 const REACH: Record<Reach, string> = {
   all: 'Everything you can do',
   agents: 'Your Wicamarades only',
 }
-const reachOf = (key: ApiKeyView): Reach =>
-  key.rights.length === 1 && key.rights[0] === AGENTS_RIGHT ? 'agents' : 'all'
+/** What the rights of a program or a key let it do, in words. */
+export const reachOf = (rights: readonly string[]) =>
+  REACH[rights.length === 1 && rights[0] === AGENTS_RIGHT ? 'agents' : 'all']
 
-export function ApiKeys() {
+/** The window that creates a key, then shows it, once. */
+export function NewKey(props: { readonly onCreated: () => Promise<void> }) {
   const client = useWicaClient()
-  const keys = useResource((c) => c.apiKeys())
-  const revoke = useConfirm((key: ApiKeyView) => client.revokeApiKey(key.id), keys.reload)
-  const changes = useChanges(keys.reload)
+  const changes = useChanges(props.onCreated)
   const [name, setName] = useState('')
   const [reach, setReach] = useState<Reach>('all')
   const [unasked, setUnasked] = useState<'allow' | 'pending' | null>(null)
   const [created, setCreated] = useState<string | null>(null)
-  const [renaming, setRenaming] = useState<ApiKeyView | null>(null)
   const create = async () => {
     if (changes.busy || !name.trim() || unasked === null) return
     const done = await changes.run(() =>
@@ -60,40 +44,13 @@ export function ApiKeys() {
     setCreated(done.token)
   }
   return (
-    <Stack>
-      <Description>
-        A key lets a script or another application use Wica as you. Anyone with the key can, so keep
-        it secret.
-      </Description>
-      <Loaded resource={keys} label="Loading your API keys">
-        {({ keys: list }) =>
-          list.length === 0 ? (
-            <Empty>No key yet.</Empty>
-          ) : (
-            <Rows>
-              {list.map((key) => (
-                <RowItem key={key.id}>
-                  <View style={styles.key}>
-                    <WebText style={text.cue}>{key.name}</WebText>
-                    <Aside>{REACH[reachOf(key)]}</Aside>
-                    <Aside>Created on {dateText(key.createdAt)}</Aside>
-                    {key.expiresAt === null ? null : (
-                      <Aside>Works until {momentText(key.expiresAt)}</Aside>
-                    )}
-                  </View>
-                  <Spacer />
-                  <Row gap={space[1]}>
-                    <Button variant="quiet" onClick={() => setRenaming(key)} label="Rename" />
-                    <Button variant="quiet" onClick={() => revoke.ask(key)} label="Revoke" />
-                  </Row>
-                </RowItem>
-              ))}
-            </Rows>
-          )
-        }
-      </Loaded>
+    <>
       <Panel label="Create a key">
         <Heading level={3}>Create a key</Heading>
+        <P>
+          A key lets a script or another application use Wica as you. Anyone with the key can, so
+          keep it secret.
+        </P>
         <TextInput
           label="Name"
           hint="Tells this key apart, such as the script that uses it."
@@ -120,12 +77,6 @@ export function ApiKeys() {
           />
         </Row>
       </Panel>
-      <Confirm
-        {...revoke.props}
-        title="Revoke a key"
-        action="Revoke"
-        question={`Revoke “${revoke.asked?.name ?? ''}”? Scripts that use it stop working at once.`}
-      />
       <Dialog
         open={created !== null}
         onClose={() => setCreated(null)}
@@ -144,21 +95,12 @@ export function ApiKeys() {
           </Row>
         </View>
       </Dialog>
-      {renaming ? (
-        <Rename
-          apiKey={renaming}
-          onClose={() => setRenaming(null)}
-          onDone={async () => {
-            setRenaming(null)
-            await keys.reload()
-          }}
-        />
-      ) : null}
-    </Stack>
+    </>
   )
 }
 
-function Rename(props: {
+/** The window that renames a key. */
+export function RenameKey(props: {
   readonly apiKey: ApiKeyView
   readonly onClose: () => void
   readonly onDone: () => Promise<void>
@@ -202,7 +144,6 @@ function Rename(props: {
 }
 
 const styles = StyleSheet.create({
-  key: { flexShrink: 1, gap: space[1] },
   window: { gap: space[4], minWidth: 280, maxWidth: 560 },
   token: { wordBreak: 'break-all' } as never,
 })

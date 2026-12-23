@@ -53,6 +53,50 @@ export function reveal(element: unknown, read = true) {
 }
 
 /**
+ * Keeps `element`, something the person acts in such as a framed page, where it is on their screen
+ * when what stands above it changes size, such as a work that folds: their press would land beside
+ * what they aimed at. It holds while the element is in view and the person is away from the end of
+ * the conversation, which otherwise leads. Until the returned function, the browser's own anchoring
+ * is off while it holds, since both would move the list.
+ */
+export function holdStill(element: HTMLElement): () => void {
+  const list = element.closest<HTMLElement>('.wic-messages')
+  const turn = element.closest<HTMLElement>('.wic-turn') ?? element.parentElement
+  if (list === null || turn === null) return () => {}
+  /** Where the element stands in the conversation, however far it is scrolled. */
+  const place = () =>
+    element.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop
+  let last = place()
+  let held = false
+  const look = () => {
+    const box = element.getBoundingClientRect()
+    const view = list.getBoundingClientRect()
+    held = awayFromEnd(list) && box.bottom > view.top && box.top < view.bottom
+    list.style.overflowAnchor = held ? 'none' : ''
+  }
+  const settle = () => {
+    const now = place()
+    if (held && now !== last) {
+      list.scrollTop += now - last
+      // The list that got shorter may have ended up at its end by itself: the person did not go there.
+      if (awayFromEnd(list)) element.dispatchEvent(new CustomEvent(READING, { bubbles: true }))
+    }
+    last = now
+    look()
+  }
+  const watch = new ResizeObserver(settle)
+  watch.observe(turn)
+  // A list that got shorter scrolls before its change of size is told, so both are answered alike.
+  list.addEventListener('scroll', settle, { passive: true })
+  look()
+  return () => {
+    watch.disconnect()
+    list.removeEventListener('scroll', settle)
+    list.style.overflowAnchor = ''
+  }
+}
+
+/**
  * Keeps the end of the conversation in view while the person is there. They leave it by scrolling
  * up, with a wheel, a finger, a key or the scroll bar, and come back by scrolling down to it or
  * with `toEnd`, such as when they send a message. `paused` holds still, such as during an edit.

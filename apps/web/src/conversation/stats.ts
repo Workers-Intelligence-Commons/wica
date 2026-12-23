@@ -47,7 +47,10 @@ export type Detail = { readonly label: string; readonly value: string }
  */
 export function callDetails(call: Call, models: ModelsView | null): Detail[] {
   const { meta, usage } = call
-  const parts: Detail[] = [{ label: 'Model', value: modelName(models, meta.model) }]
+  // The default model may have changed since, so a reply that did not note its model names none.
+  const model =
+    meta.model === null ? 'The default model of that time' : modelName(models, meta.model)
+  const parts: Detail[] = [{ label: 'Model', value: model }]
   if (call.reasoning !== undefined) parts.push({ label: 'Reasoning', value: call.reasoning })
   if (meta.firstTextMs !== undefined)
     parts.push({ label: 'First words after', value: seconds(meta.firstTextMs) })

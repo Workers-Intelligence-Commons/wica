@@ -449,6 +449,8 @@ function entryOf(
           text: 'Before your change, these tools ran. What they did stays done.',
           ran: ranCallsOf(textOf(item.parts)),
         }
+      // What lets the house crab open its conversation is said to the model alone.
+      if ((item.meta?.['wake'] as { unseen?: boolean } | undefined)?.unseen === true) return null
       // A deferred context, such as the note that an agent's conversation goes on from another,
       // waits for the next model call, and the person sees it in place.
       return item.role === 'user' ? { type: 'wake', key, text: wakeText(item, item.parts) } : null

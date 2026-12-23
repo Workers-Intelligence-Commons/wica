@@ -110,6 +110,18 @@ describe("the composer's model button", () => {
       expect(box.height).toBeGreaterThanOrEqual(44)
 
       await button.click()
+      // This Wica's own model and the Test provider are no company: each has its own plain icon.
+      const marks = await Promise.all(
+        ['Wica', 'Test'].map((name) =>
+          page
+            .locator('.wica-model-list .wica-model-provider, .wica-model-tab')
+            .filter({ hasText: name })
+            .first()
+            .locator('.wic-icon path')
+            .getAttribute('d'),
+        ),
+      )
+      expect(new Set(marks).size).toBe(2)
       await pick(page, 'replies')
       await page.getByRole('radio', { name: 'High' }).click()
       await page.keyboard.press('Escape')

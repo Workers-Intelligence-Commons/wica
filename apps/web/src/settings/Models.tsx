@@ -158,6 +158,9 @@ export function Models(props: {
                 <Rows>
                   {servers.map((server) => (
                     <RowItem key={server.id} named={server.id}>
+                      <View style={styles.logo} aria-hidden>
+                        <ProviderLogo provider={{ ...server, logo: null }} />
+                      </View>
                       <View style={styles.provider}>
                         <WebText style={text.cue}>{server.name}</WebText>
                         <Help>{serverLine(server, machineList)}</Help>

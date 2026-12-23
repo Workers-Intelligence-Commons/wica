@@ -13,7 +13,9 @@ import {
   useAgents,
   useChannels,
   useConversation,
+  useJournalItems,
   useModels,
+  useThread,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import {
@@ -30,13 +32,14 @@ import { describe } from '../failures.ts'
 import { navigate, pathOf } from '../navigation.ts'
 import { ArrangeRows } from '../rooms/Arrange.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
+import { onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Room } from '../rooms/Room.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { inOrganization } from '../shell/organization.tsx'
 import { WebText, WebView } from '../ui/web.ts'
-import { HeldSheet, namesIn } from './Held.tsx'
+import { HeldForReader, HeldSheet, namesIn } from './Held.tsx'
 import { DeleteButton } from './Trash.tsx'
 
 export function ChannelRoom(props: { readonly info: ConversationView }) {
@@ -46,6 +49,7 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
   const { channels } = useChannels()
   const row = channels.find((c) => c.id === info.id)
   const models = useModels(info.organizationId ?? undefined)
+  const reads = useOnlyReadsFor(info.organizationId)
   const [members, setMembers] = useState(false)
   const name = row?.title ?? info.title
   const inIt = row?.members ?? info.members ?? []
@@ -73,37 +77,43 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
         place: pathOf({ page: 'conversation', conversationId: info.id }),
       })}
       actions={
-        <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
-          {(close) => (
-            <>
-              <MenuRow
-                icon="users"
-                label="Who is in it"
-                onPress={() => {
-                  setMembers(true)
-                  close()
-                }}
-              />
-              <Rename
-                row
-                label="Name of the channel"
-                icon="Rename it"
-                value={name}
-                save={async (value) => {
-                  const done = await client.changeChannel(info.id, { name: value })
-                  return done.ok ? null : describe(done.failure)
-                }}
-              />
-              <ArrangeRows id={info.id} arranged={row ?? info} close={close} />
-              <MenuRule />
-              <DeleteButton row close={close} id={info.id} name={name} />
-            </>
-          )}
-        </Menu>
+        reads !== null ? null : (
+          <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+            {(close) => (
+              <>
+                <MenuRow
+                  icon="users"
+                  label="Who is in it"
+                  onPress={() => {
+                    setMembers(true)
+                    close()
+                  }}
+                />
+                <Rename
+                  row
+                  label="Name of the channel"
+                  icon="Rename it"
+                  value={name}
+                  save={async (value) => {
+                    const done = await client.changeChannel(info.id, { name: value })
+                    return done.ok ? null : describe(done.failure)
+                  }}
+                />
+                <ArrangeRows id={info.id} arranged={row ?? info} close={close} />
+                <MenuRule />
+                <DeleteButton row close={close} id={info.id} name={name} />
+              </>
+            )}
+          </Menu>
+        )
       }
     >
       {readers}
-      {held ? <HeldSheet id={info.id} members={inIt} /> : null}
+      {!held ? null : reads === null ? (
+        <HeldSheet id={info.id} members={inIt} />
+      ) : (
+        <HeldForReader members={inIt} organization={reads.name} />
+      )}
       <Conversation
         conversation={info}
         models={models}
@@ -111,6 +121,9 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
         crab={null}
         seats={seats}
         placeholder={hostName ? `Write to everyone, or name one` : 'Write to everyone'}
+        {...(reads === null
+          ? {}
+          : { onlyReads: { words: onlyReadsWords(reads.name, name), organization: reads.name } })}
       />
       <Members
         open={members}
@@ -272,19 +285,52 @@ type Read = {
   readonly live: SeatFeed['live']
 }
 
-/** Reads one seat and says what it holds; `null` while it is not read yet. */
+/** Reads one seat and says what it holds, once it is read; `null` when the channel leaves it. */
 function SeatReader(props: {
   readonly seat: string
   readonly onRead: (seat: string, read: Read | null) => void
 }) {
   const { seat, onRead } = props
+  const { earlier } = useThread(seat)
   const conversation = useConversation(seat)
+  /** What the seat's earlier conversations hold, whose work the channel goes on showing. */
+  const [before, setBefore] = useState<ReadonlyMap<string, SeatFeed['items']>>(new Map())
+  const onEarlier = useCallback(
+    (journal: string, items: SeatFeed['items']) =>
+      setBefore((read) => new Map(read).set(journal, items)),
+    [],
+  )
+  const items = useMemo(() => {
+    if (earlier.length === 0) return conversation.items
+    // A conversation taken up again holds what it took up: each item counts once, where it is now.
+    const now = new Set(conversation.items.map((item) => item.id))
+    const ended = earlier.flatMap((journal) => before.get(journal) ?? [])
+    return [...ended.filter((item) => !now.has(item.id)), ...conversation.items]
+  }, [earlier, before, conversation.items])
   // A seat the person may not read holds nothing for them: it is read, empty.
-  const ready = !conversation.isLoading || conversation.status === 'forbidden'
+  const ready =
+    conversation.status === 'forbidden' ||
+    (!conversation.isLoading && earlier.every((journal) => before.has(journal)))
+  // While the seat moves to another journal, such as after an edit, the channel keeps what it had.
   useEffect(() => {
-    onRead(seat, ready ? { items: conversation.items, live: conversation.live } : null)
-  }, [seat, onRead, ready, conversation.items, conversation.live])
+    if (ready) onRead(seat, { items, live: conversation.live })
+  }, [seat, onRead, ready, items, conversation.live])
   useEffect(() => () => onRead(seat, null), [seat, onRead])
+  return earlier.map((journal) => (
+    <EarlierReader key={journal} journal={journal} onRead={onEarlier} />
+  ))
+}
+
+/** Reads one earlier conversation of a seat and says what it holds. */
+function EarlierReader(props: {
+  readonly journal: string
+  readonly onRead: (journal: string, items: SeatFeed['items']) => void
+}) {
+  const { journal, onRead } = props
+  const { items, isLoading } = useJournalItems(journal)
+  useEffect(() => {
+    if (!isLoading) onRead(journal, items)
+  }, [journal, onRead, isLoading, items])
   return null
 }
 

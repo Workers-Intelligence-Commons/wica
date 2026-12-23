@@ -120,13 +120,15 @@ describe('the presence of a Wicamarade', () => {
     expect(read.requests).toEqual([])
     expect(read.presence).toBe('idle')
     expect(waitingCount(new Map([['a', read]]))).toBe(0)
-    // A failure the Wicamarade stopped on is not a request: it still waits.
+    // Resuming after a failure is refused to them like an answer, so it does not wait for them.
     const failed = roomStateOf(
       conversationView([message('Hi'), item({ kind: 'model_failed', error: '401' })], none),
       false,
       0,
     )
-    expect(forReader(failed)).toEqual(failed)
+    expect(waitingCount(new Map([['a', failed]]))).toBe(1)
+    expect(forReader(failed)).toMatchObject({ failure: null, presence: 'idle' })
+    expect(waitingCount(new Map([['a', forReader(failed)]]))).toBe(0)
   })
 
   test('waits for the person when the Wicamarade stopped on a failure, and counts it', () => {

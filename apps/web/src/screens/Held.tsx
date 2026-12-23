@@ -18,6 +18,23 @@ export function namesIn(ids: readonly string[], agents: readonly Pick<AgentRow, 
   return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
+/** The same for someone who may only read the channel: it says who lets them go on. */
+export function HeldForReader(props: {
+  readonly members: readonly string[]
+  readonly organization: string
+}) {
+  const { agents } = useAgents()
+  return (
+    <WebView style={classes('wica-held')}>
+      <Sheet title="They wait">
+        <P>
+          {`${namesIn(props.members, agents)} answered each other many times without a person. An admin of ${props.organization} can let them go on.`}
+        </P>
+      </Sheet>
+    </WebView>
+  )
+}
+
 export function HeldSheet(props: { readonly id: string; readonly members: readonly string[] }) {
   const client = useWicaClient()
   const notice = useNotice()

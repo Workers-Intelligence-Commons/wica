@@ -1,32 +1,29 @@
-// The programs connected to Wica that act for the person: those they signed in, such as an editor,
-// and those given one of their API keys. Disconnecting one stops it at once.
+// The programs connected to Wica that act for the person, all on one page: those they signed in,
+// such as an editor, and those given one of their API keys, which are created, renamed and revoked
+// here. Disconnecting a program, or revoking its key, stops it at once.
 
-import { AGENTS_RIGHT, type ProgramView } from '@workers-intelligence-commons/wica-client'
+import type { ApiKeyView, ProgramView } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
+import { type ReactNode, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Aside, Empty, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
+import { Aside, Empty, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
+import { NewKey, reachOf, RenameKey } from './ApiKeys.tsx'
 import { Confirm, Description, Loaded, useConfirm } from './frame.tsx'
-
-const WAYS: Record<ProgramView['way'], string> = {
-  'signed-in': 'Signed in as you',
-  key: 'Uses one of your API keys',
-}
-
-const reachOf = (program: ProgramView) =>
-  program.rights.length === 1 && program.rights[0] === AGENTS_RIGHT
-    ? 'Your Wicamarades only'
-    : 'Everything you can do'
+import { dateText, momentText } from './tree.ts'
 
 export function Programs() {
   const client = useWicaClient()
   const programs = useResource((c) => c.programs())
+  const keys = useResource((c) => c.apiKeys())
   const disconnect = useConfirm(
     (program: ProgramView) => client.disconnectProgram(program.program),
     programs.reload,
   )
+  const revoke = useConfirm((key: ApiKeyView) => client.revokeApiKey(key.id), keys.reload)
+  const [renaming, setRenaming] = useState<ApiKeyView | null>(null)
   return (
     <Stack>
       <Description>
@@ -34,41 +31,96 @@ export function Programs() {
         your keys. Disconnect one you no longer use.
       </Description>
       <Loaded resource={programs} label="Loading your connected programs">
-        {({ programs: list }) =>
-          list.length === 0 ? (
-            <Empty>No program is connected.</Empty>
-          ) : (
-            <Rows>
-              {list.map((program) => (
-                <RowItem key={program.program}>
-                  <View style={styles.program}>
-                    <WebText style={text.cue}>{program.name}</WebText>
-                    <Aside>{WAYS[program.way]}</Aside>
-                    <Aside>{reachOf(program)}</Aside>
-                  </View>
-                  <Spacer />
-                  <Button
-                    variant="quiet"
-                    onClick={() => disconnect.ask(program)}
-                    label="Disconnect"
-                  />
-                </RowItem>
-              ))}
-            </Rows>
-          )
-        }
+        {({ programs: all }) => (
+          <Loaded resource={keys} label="Loading your API keys">
+            {({ keys: held }) => {
+              // A key is listed from the keys, which also hold those whose time is over.
+              const signedIn = all.filter((program) => program.way === 'signed-in')
+              if (signedIn.length + held.length === 0)
+                return <Empty>No program is connected.</Empty>
+              return (
+                <Rows>
+                  {signedIn.map((program) => (
+                    <Connected
+                      key={program.program}
+                      name={program.name}
+                      facts={['Signed in as you', reachOf(program.rights)]}
+                    >
+                      <Button
+                        variant="quiet"
+                        onClick={() => disconnect.ask(program)}
+                        label="Disconnect"
+                      />
+                    </Connected>
+                  ))}
+                  {held.map((key) => (
+                    <Connected
+                      key={key.id}
+                      name={key.name}
+                      facts={[
+                        `Uses an API key created on ${dateText(key.createdAt)}`,
+                        reachOf(key.rights),
+                        ...(key.expiresAt === null ? [] : [endOf(key.expiresAt)]),
+                      ]}
+                    >
+                      <Button variant="quiet" onClick={() => setRenaming(key)} label="Rename" />
+                      <Button variant="quiet" onClick={() => revoke.ask(key)} label="Revoke" />
+                    </Connected>
+                  ))}
+                </Rows>
+              )
+            }}
+          </Loaded>
+        )}
       </Loaded>
+      <NewKey onCreated={keys.reload} />
       <Confirm
         {...disconnect.props}
         title="Disconnect a program"
         action="Disconnect"
-        question={
-          disconnect.asked?.way === 'key'
-            ? `Disconnect “${disconnect.asked.name}”? Its key stops working at once, for good.`
-            : `Disconnect “${disconnect.asked?.name ?? ''}”? It stops acting for you at once, until you sign it in again.`
-        }
+        question={`Disconnect “${disconnect.asked?.name ?? ''}”? It stops acting for you at once, until you sign it in again.`}
       />
+      <Confirm
+        {...revoke.props}
+        title="Revoke a key"
+        action="Revoke"
+        question={`Revoke the key “${revoke.asked?.name ?? ''}”? Programs that use it stop at once, for good.`}
+      />
+      {renaming ? (
+        <RenameKey
+          apiKey={renaming}
+          onClose={() => setRenaming(null)}
+          onDone={async () => {
+            setRenaming(null)
+            await keys.reload()
+          }}
+        />
+      ) : null}
     </Stack>
+  )
+}
+
+/** Until when a key works, or since when it no longer does. */
+const endOf = (expiresAt: string) =>
+  `${new Date(expiresAt) > new Date() ? 'Works until' : 'No longer works since'} ${momentText(expiresAt)}`
+
+/** One program: its name, what is known of it, and what the person can do with it. */
+function Connected(props: {
+  readonly name: string
+  readonly facts: readonly string[]
+  readonly children: ReactNode
+}) {
+  return (
+    <RowItem>
+      <View style={styles.program}>
+        <WebText style={text.cue}>{props.name}</WebText>
+        {props.facts.map((fact) => (
+          <Aside key={fact}>{fact}</Aside>
+        ))}
+      </View>
+      <Spacer />
+      <Row gap={space[1]}>{props.children}</Row>
+    </RowItem>
   )
 }
 

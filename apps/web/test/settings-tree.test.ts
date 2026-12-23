@@ -47,7 +47,6 @@ const YOU = [
   'Machines',
   'Notifications',
   'Tool approvals',
-  'API keys',
   'Connected programs',
   'Your data',
 ]

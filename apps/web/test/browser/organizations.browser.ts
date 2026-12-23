@@ -11,13 +11,14 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
-import { startDemoWica } from '../e2e/wica.ts'
+import { apiPaths } from '@workers-intelligence-commons/wica-client/api'
+import { PRETEND_REPLY, startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 
 setDefaultTimeout(30_000)
 const STEP_MS = 8_000
 const NAME = 'The bakery cooperative'
-const PEOPLE = ['owner', 'admin', 'member', 'viewer', 'leaver', 'lowered'] as const
+const PEOPLE = ['owner', 'admin', 'member', 'viewer', 'leaver', 'lowered', 'newcomer'] as const
 type Person = (typeof PEOPLE)[number]
 
 let wica: Awaited<ReturnType<typeof startDemoWica>>
@@ -84,7 +85,9 @@ beforeAll(async () => {
     })
     expect(made.status).toBe(200)
     ids[person] = (await api(page, 'GET', '/api/me')).body.id
-    expect((await api(page, 'POST', '/api/me/setup', {})).status).toBe(200)
+    // Setup is still to come for the one who just arrived.
+    if (person !== 'newcomer')
+      expect((await api(page, 'POST', '/api/me/setup', {})).status).toBe(200)
     sessions.set(person, await context.storageState())
     await context.close()
   }
@@ -93,7 +96,12 @@ beforeAll(async () => {
   const { context, page } = await open('owner', 1280)
   await api(page, 'POST', '/api/admin/organizations', { id: 'coop', name: NAME })
   for (const person of PEOPLE) {
-    const role = person === 'leaver' ? 'member' : person === 'lowered' ? 'admin' : person
+    const role =
+      person === 'leaver' || person === 'newcomer'
+        ? 'member'
+        : person === 'lowered'
+          ? 'admin'
+          : person
     const put = await api(page, 'PUT', `/api/admin/organizations/coop/members/${ids[person]}`, {
       role,
     })
@@ -216,6 +224,125 @@ describe('a request that waits in a room the person may only read', () => {
     })
 })
 
+const wicamarade = async (page: Page, name: string): Promise<string> =>
+  (await api(page, 'POST', '/api/agents', { name, organizationId: 'coop' })).body.id
+const say = async (page: Page, text: string) => {
+  await page.getByRole('textbox', { name: 'Message' }).fill(text)
+  await page.keyboard.press('Enter')
+}
+
+describe('a room of the organization, once its person may only read it', () => {
+  /** What Wica would refuse a Viewer, by the name of its button. */
+  const ACTS =
+    /^(Stop|Resume it|Resume|Try again|Let them go on|Allow|Refuse|Edit this message|Answer again|Show the version|Actions for|Friday|Monday)/u
+
+  /** `make` as the member, then `read` the same page as a Viewer. */
+  async function asViewer(
+    width: number,
+    make: (page: Page) => Promise<{ readonly path: string; readonly erase: readonly string[] }>,
+    read: (page: Page) => Promise<void>,
+  ) {
+    const member = await open('member', width)
+    const owner = await open('owner', 1280)
+    const members = (await api(owner.page, 'GET', '/api/admin/organizations/coop')).body.members
+    const id = members.find((m: { name: string }) => m.name === 'member').personId
+    const role = (to: string) =>
+      api(owner.page, 'PUT', `/api/admin/organizations/coop/members/${id}`, { role: to })
+    let erase: readonly string[] = []
+    try {
+      const made = await make(member.page)
+      erase = made.erase
+      expect((await role('viewer')).status).toBeLessThan(300)
+      await member.page.goto(`${wica.url}${made.path}`)
+      await member.page.getByText('An admin of it can change your role.').waitFor()
+      await read(member.page)
+      expect(await member.page.getByRole('button', { name: ACTS }).count()).toBe(0)
+      expect(await member.page.locator('.wic-composer').count()).toBe(0)
+      // Nothing of it leads the hall or counts for them.
+      await member.page.goto(wica.url)
+      await member.page.getByText(`Your role in ${NAME} lets you read`).waitFor()
+      expect(await member.page.getByRole('button', { name: ACTS }).count()).toBe(0)
+      expect(await member.page.locator('[aria-label^="Home: "]').count()).toBe(0)
+    } finally {
+      expect((await role('member')).status).toBeLessThan(300)
+      for (const one of erase) await api(member.page, 'DELETE', `/api/conversations/${one}`)
+      await owner.context.close()
+      await member.context.close()
+    }
+  }
+
+  for (const width of [1280, 360]) {
+    test(`shows the work that goes on, without the button that stops it, at ${width} pixels`, () =>
+      asViewer(
+        width,
+        async (page) => {
+          const id = await wicamarade(page, `Works ${width}`)
+          await page.goto(`${wica.url}/a/${id}`)
+          await say(page, 'Sort the dozens of boxes')
+          await page.getByRole('button', { name: `Stop Works ${width}` }).waitFor()
+          return { path: `/a/${id}`, erase: [id] }
+        },
+        async (page) => {
+          // It still works while the Viewer looks.
+          await page
+            .locator('.wic-work-title', { hasText: /^(Searching|Thinking)/ })
+            .first()
+            .waitFor()
+        },
+      ))
+
+    test(`shows the question that waits, for an admin to answer, at ${width} pixels`, () =>
+      asViewer(
+        width,
+        async (page) => {
+          const id = await wicamarade(page, `Wonders ${width}`)
+          await page.goto(`${wica.url}/a/${id}`)
+          await say(page, 'Ask me about the day')
+          await page.getByText('Which day suits you?').first().waitFor()
+          return { path: `/a/${id}`, erase: [id] }
+        },
+        async (page) => {
+          await page.getByText('It asks: Which day suits you?').waitFor()
+          expect(await page.getByText(/waits for you/iu).count()).toBe(0)
+        },
+      ))
+
+    test(`says it is on a break, which an admin ends, at ${width} pixels`, () =>
+      asViewer(
+        width,
+        async (page) => {
+          const id = await wicamarade(page, `Rests ${width}`)
+          const paused = await api(page, 'PATCH', `/api/agents/${id}`, { stopped: true })
+          expect(paused.status).toBe(200)
+          return { path: `/a/${id}`, erase: [id] }
+        },
+        (page) => page.getByText(`An admin of ${NAME} can resume it.`).waitFor(),
+      ))
+
+    test(`shows a channel, what one asks there and what holds them, to read, at ${width} pixels`, () =>
+      asViewer(
+        width,
+        async (page) => {
+          const names = [`Oven ${width}`, `Till ${width}`] as const
+          const ids = [await wicamarade(page, names[0]), await wicamarade(page, names[1])]
+          const made = await api(page, 'POST', '/api/channels', { name: 'Shop', agents: ids })
+          expect(made.status).toBeLessThan(300)
+          await page.goto(`${wica.url}/c/${made.body.id}`)
+          await say(page, `${names[1]}, write this down with the tool: rye on Friday`)
+          await page
+            .getByRole('button', { name: /^Allow/ })
+            .first()
+            .waitFor()
+          return { path: `/c/${made.body.id}`, erase: [made.body.id, ...ids] }
+        },
+        async (page) => {
+          await page.getByText(`Till ${width} waits for an admin of ${NAME}.`).waitFor()
+          await page.getByText('May it use the tool “Write note”?').waitFor()
+        },
+      ))
+  }
+})
+
 describe('a message Wica refuses', () => {
   test('stays in its field, and the page says why', async () => {
     const { context, page } = await open('member', 1280)
@@ -310,5 +437,36 @@ describe('the places an organization changes', () => {
       expect(box.x + box.width).toBeLessThanOrEqual(360)
     }
     await context.close()
+  })
+})
+
+describe('setup for a member of an organization that pays for a model', () => {
+  test('is led by its model at once, asks for no provider, and arrives among its rooms', async () => {
+    const owner = await open('owner', 1280)
+    const key = apiPaths.modelKey('openrouter', { kind: 'organization', id: 'coop' })
+    const paid = await api(owner.page, 'PUT', key, { key: 'pretend-openrouter-key' })
+    expect(paid.status).toBeLessThan(300)
+    const { context, page } = await open('newcomer', 1280)
+    await page.locator('.wica-house-turn', { hasText: PRETEND_REPLY.slice(0, 40) }).waitFor()
+    await page.getByText(`${NAME} pays for this conversation`).waitFor()
+    expect(await page.getByText('Welcome to Wica!').count()).toBe(0)
+    // What Wica tells the model to begin is not for the person.
+    expect(await page.getByText('Open the conversation.').count()).toBe(0)
+    expect(await page.getByRole('group', { name: 'OpenRouter' }).count()).toBe(0)
+    // The composer offers what the organization pays for, and not this Wica's own model.
+    const field = page.getByRole('textbox')
+    await field.fill('I bake at night.')
+    await field.press('Enter')
+    await page
+      .locator('.wica-house-turn', { hasText: PRETEND_REPLY.slice(0, 40) })
+      .nth(1)
+      .waitFor()
+    await page.getByRole('button', { name: 'Finish setup' }).click()
+    await page
+      .getByRole('navigation', { name: `Rooms of ${NAME}` })
+      .first()
+      .waitFor()
+    await context.close()
+    await owner.context.close()
   })
 })

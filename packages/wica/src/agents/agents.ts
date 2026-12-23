@@ -1211,8 +1211,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const asked = { name: title, organizationId: organizationId ?? null }
       return store.createConversation(newConversation(personId, asked, null, limits, madeBy))
     },
-    async openHouse(personId) {
+    async openHouse(personId, organizationIds = []) {
       const id = await houseId(personId)
+      const placeable: string[] = []
+      for (const organizationId of organizationIds) {
+        const placed = await mayPlace(personId, organizationId)
+        if (placed.ok) placeable.push(organizationId)
+        else if (placed.failure._tag !== 'NotAMember') return placed
+      }
       return openHouse(
         {
           store,
@@ -1224,11 +1230,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
           }),
           open: (conversation, note) =>
             writeContext(conversation, currentJournal(conversation), note, 'house', 'opening'),
-          // The models module refuses the instance's model here: whatever it chose is the person's.
+          organizationIds: placeable,
+          // The models module refuses the instance's model here: the payer pays for what it chose.
           talks: async (conversation) =>
             deps.chosenModel === undefined ||
             !('unavailable' in (await chosenFor(deps.chosenModel)(conversation))),
-          start: (conversation) => wakeAgent(conversation, houseWake(conversation.id)),
+          workFor: (conversation, organizationId) =>
+            store.updateConversation(conversation.id, { organizationId }),
+          start: (conversation) =>
+            wakeAgent(conversation, houseWake(conversation.id, conversation.organizationId)),
           now: deps.now,
           newId: deps.newId,
         },

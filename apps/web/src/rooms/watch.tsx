@@ -5,13 +5,7 @@
 
 import type { AgentRow, RequestView } from '@workers-intelligence-commons/wica-client'
 import { seatId } from '@workers-intelligence-commons/wica-client'
-import {
-  useAccount,
-  useAgents,
-  useChannels,
-  useConversation,
-  useResource,
-} from '@workers-intelligence-commons/wica-react'
+import { useAgents, useConversation, useResource } from '@workers-intelligence-commons/wica-react'
 import {
   createContext,
   type ReactNode,
@@ -26,6 +20,7 @@ import { awaitingWords } from '../conversation/another.ts'
 import { conversationView, isRequest, type Request } from '../conversation/view.ts'
 import { crabStateOf, type State } from './crab-state.ts'
 import { type Presence, presenceOf } from './presence.ts'
+import { useChannelsForMe, useReadOnlyOrganizations } from './reads.ts'
 import { markSeen, seenReplies, unreadOf } from './unread.ts'
 
 export type RoomState = {
@@ -120,15 +115,17 @@ export function roomStateOf(
 
 /**
  * What the rooms show of a room the person only reads, as a Viewer does: its requests are for an
- * admin to answer, so nothing waits for the person there, in the hall, the count of Home or the
- * rows. A Wicamarade that waits only for such a request is idle for them.
+ * admin to answer and what stopped it is for an admin to fix, so nothing waits for the person
+ * there, in the hall, the count of Home or the rows. A Wicamarade that waits only for that is idle
+ * for them.
  */
 export function forReader(state: RoomState): RoomState {
-  if (state.requests.length === 0) return state
+  if (state.requests.length === 0 && state.failure === null) return state
   return {
     ...state,
     requests: [],
-    presence: state.failure === null && state.presence === 'waiting' ? 'idle' : state.presence,
+    failure: null,
+    presence: state.presence === 'waiting' ? 'idle' : state.presence,
     crab: state.crab === 'waiting' ? 'rest' : state.crab,
   }
 }
@@ -289,17 +286,8 @@ export function RoomsProvider(props: {
     (a, b) => Number(b.id === props.currentRoom) - Number(a.id === props.currentRoom),
   )
   const programs = useProgramsWaiting()
-  const { channels } = useChannels()
-  const account = useAccount()
-  const reading = useMemo(
-    () =>
-      new Set(
-        account.state === 'ready'
-          ? account.value.organizations.filter((o) => o.role === 'viewer').map((o) => o.id)
-          : [],
-      ),
-    [account],
-  )
+  const channels = useChannelsForMe()
+  const reading = useReadOnlyOrganizations()
   const reads = (organizationId: string | null | undefined) =>
     organizationId != null && reading.has(organizationId)
   const held = useMemo(() => channels.filter((c) => c.held).map((c) => c.id), [channels])

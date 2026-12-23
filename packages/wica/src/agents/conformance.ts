@@ -225,6 +225,21 @@ export function agentStoreConformance(
         await close()
       })
 
+      test('changes the organization a conversation works for, and its index says so', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent({ agent: null })))
+        const listed = async () =>
+          value(await log.snapshot(indexStream('ada'))).entries.map((e) => e.value)
+        for (const organizationId of ['acme', null]) {
+          expect(
+            value(await store.updateConversation('a1', { organizationId })).organizationId,
+          ).toBe(organizationId)
+          expect(value(await store.conversation('a1'))?.organizationId).toBe(organizationId)
+          expect(await listed()).toEqual([expect.objectContaining({ organizationId })])
+        }
+        await close()
+      })
+
       test("keeps a conversation's rewrites, its agent's grants and rules, and whether its tools changed", async () => {
         const { value: store, close } = await open()
         const given = {
@@ -284,7 +299,7 @@ export function agentStoreConformance(
         await close()
       })
 
-      test('writes every conversation into the index stream by what it is, and no seat', async () => {
+      test('writes every conversation into the index stream by what it is, and where the journal of a seat is', async () => {
         const { value: store, log, close } = await open()
         value(await store.createConversation(agent()))
         value(await store.createConversation(aChannel()))
@@ -294,12 +309,14 @@ export function agentStoreConformance(
         value(await store.updateConversation('c1', { title: 'Taxes', rewrites: 1, branch: 1 }))
         value(await store.updateConversation('ch1:a1', { rewrites: 1, branch: 1 }))
         const snapshot = value(await log.snapshot(indexStream('ada')))
-        expect(snapshot.head).toBe(5)
+        expect(snapshot.head).toBe(7)
         expect(snapshot.entries.map((e) => e.key)).toEqual([
           'agent:a1',
           'channel:ch1',
           'conversation:c1',
+          'seat:ch1:a1',
         ])
+        expect(snapshot.entries[3]?.value).toEqual({ id: 'ch1:a1', journal: 'ch1:a1~1' })
         expect(snapshot.entries[1]?.value).toEqual({
           id: 'ch1',
           title: 'Garden meeting',

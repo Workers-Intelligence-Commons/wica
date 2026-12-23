@@ -1,7 +1,8 @@
 // When setup shows, and which providers it offers first. Setup is one conversation with the house
 // crab: it shows to a person who has no model of their own and no Wicamarade yet, and again to a
 // person who began it, until they finish or skip it, which Wica keeps on the server for every
-// device. Wica lends no model to set things up, so only access the person pays for counts.
+// device. Wica lends no model to set things up: the person's own access pays, else that of an
+// organization of theirs.
 
 import type { ModelsView, ProviderAccessView } from '@workers-intelligence-commons/wica-client'
 

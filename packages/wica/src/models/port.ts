@@ -257,8 +257,8 @@ export interface ModelAccess {
    * The model the conversation uses, with its thinking level (ADR 0065): the one it names, else
    * the nearest level's, else a model its payer's access reaches, else the Test provider's. Read
    * again before each turn, so a change at any level holds from the next one. The house crab's
-   * conversation takes only a model its payer's own access reaches, and fails with
-   * `NoModelOfTheirOwn` without one.
+   * conversation takes only a model its payer's own access reaches, the person's or that of the
+   * organization it works for, never the instance's, and fails with `NoModelOfTheirOwn` without one.
    */
   chosen(
     agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,

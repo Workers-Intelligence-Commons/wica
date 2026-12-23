@@ -35,7 +35,12 @@ export function useAddressBook(route: Route, self: string | null, organizationId
     learnOwners([...agents, ...channels, ...conversations], self)
     enterSpace(organizationId ?? self)
   }
-  const own = route.page === 'agent' || route.page === 'conversation' ? pathOf(route) : null
+  const own =
+    route.page === 'agent' ||
+    route.page === 'conversation' ||
+    (route.page === 'settings' && route.menu === undefined && route.place.group === 'you')
+      ? pathOf(route)
+      : null
   useEffect(() => {
     if (own === null || pathPart(own) === pathPart(location.pathname)) return
     // The query and the fragment stay, such as a guest key handed in a link.

@@ -384,12 +384,14 @@ export type SecretOwner =
 
 /** A provider of models, as the model picker and the settings show it (ADR 0022). */
 export type ModelProviderView = {
+  /** Such as `anthropic`; `wica` is this Wica's own model, `test` its Test provider, and a model
+   * server's id starts with `server-`. */
   readonly id: string
   readonly name: string
   /**
    * The name of the provider's logo in LobeHub's icon set (`@lobehub/icons`), such as
-   * `anthropic`; `null` for a provider the set does not draw, which the interface shows by its
-   * initial.
+   * `anthropic`; `null` for a provider the set does not draw, which the interface shows by a
+   * plain icon or its initial.
    */
   readonly logo: string | null
 }
@@ -746,18 +748,19 @@ export type ContributionView = {
 }
 
 /**
- * The person's account as they see it: who they are, whether they administer the instance, and
- * their role in each organization they belong to (ADR 0020).
- */
-/**
- * The conversation in which Wica's house crab sets Wica up with the person, and whether a model of
- * the person's own talks there yet; until one does, the crab says only what Wica wrote for it.
+ * The conversation in which Wica's house crab sets Wica up with the person, and whether a model
+ * talks there yet: the person's own, or one of the organization the conversation then names, which
+ * pays for it. Until one does, the crab says only what Wica wrote for it.
  */
 export type SetupConversationView = {
   readonly conversation: ConversationView
   readonly talks: boolean
 }
 
+/**
+ * The person's account as they see it: who they are, whether they administer the instance, and
+ * their role in each organization they belong to (ADR 0020).
+ */
 export type AccountView = {
   readonly id: string
   readonly name: string
@@ -1531,7 +1534,10 @@ export const MODEL_CALL_META = 'call'
  * usage, under `MODEL_CALL_META`. The times count from Wica's last write before the call.
  */
 export type ModelCallMeta = {
-  /** The model the call named, `<provider>/<model>`; `null` for the instance's default model. */
+  /**
+   * The model that answered, `<provider>/<model>`, a default one included; `null` when Wica did not
+   * note which default model it was, as in the replies written before it did.
+   */
   readonly model: string | null
   /** Milliseconds until the first text the model wrote; absent when it wrote none as it went. */
   readonly firstTextMs?: number
@@ -1655,6 +1661,23 @@ export type IndexChannel = Arranged & {
 
 /** The key prefix of channels in an index stream. */
 export const INDEX_CHANNEL_PREFIX = 'channel:'
+
+/**
+ * The value of a seat's entry, keyed `seat:<id>` with the identifier `seatId` builds, in its
+ * person's index stream: the journal the agent keeps of a channel now, which a rewrite by the
+ * person or a silence moves (ADR 0057, 0061). It is in no list: the person reads the channel. Absent
+ * for a seat that did not change since Wica writes these entries: it is read as a seat whose first
+ * journal is still its own, until it next changes.
+ */
+export type IndexSeat = {
+  readonly id: string
+  readonly journal: string
+  /** The journals of its earlier conversations of the channel, oldest first. */
+  readonly earlier?: readonly string[]
+}
+
+/** The key prefix of seats in an index stream. */
+export const INDEX_SEAT_PREFIX = 'seat:'
 
 /**
  * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an

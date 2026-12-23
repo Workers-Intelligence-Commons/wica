@@ -29,6 +29,12 @@
   background: var(--paper);
   isolation: isolate;
 }
+/* Opened again from the settings, it fills the frame's page, under the slot of the toasts. */
+#root .wica-main .wica-setup {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
 #root .wica-setup-head {
   display: flex;
   flex-direction: row;
@@ -54,6 +60,17 @@
 }
 #root .wica-setup-end {
   display: flex;
+}
+/* Who pays, when it is an organization: a line of reading text over the conversation. */
+#root .wica-setup-payer {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-4) 0;
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
 }
 #root .wica-setup-failure {
   padding: var(--space-2) var(--space-8) 0;

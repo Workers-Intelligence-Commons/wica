@@ -5,6 +5,7 @@ import {
   INDEX_AGENT_PREFIX,
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
+  INDEX_SEAT_PREFIX,
 } from '@workers-intelligence-commons/wica-client/api'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
@@ -184,7 +185,9 @@ const indexKey = (conversation: Conversation) =>
       ? INDEX_CONVERSATION_PREFIX
       : conversation.agent === 'channel'
         ? INDEX_CHANNEL_PREFIX
-        : INDEX_AGENT_PREFIX
+        : conversation.agent === 'seat'
+          ? INDEX_SEAT_PREFIX
+          : INDEX_AGENT_PREFIX
   }${conversation.id}`
 
 /** How the person arranged it (ADR 0057), absent when as it was before anyone arranged anything. */
@@ -198,7 +201,8 @@ const arranged = ({ folder, favorite, hidden }: Conversation) => ({
  * The changes to the person's index stream a conversation leads to, from what it was `before`, if
  * anything. An agent is an `agent:` entry, a channel a `channel:` entry and a
  * conversation without agent a `conversation:` entry, which giving it an agent replaces. A seat,
- * the journal an agent keeps of a channel, has none: the person reads the channel. A conversation given to another owner leaves its former owner's index. The webhook
+ * the journal an agent keeps of a channel, is a `seat:` entry that only says where that journal is
+ * now. A conversation given to another owner leaves its former owner's index. The webhook
  * address stays out: the index is read by every client of the person. A conversation in the trash
  * keeps its entry, which names when it went in.
  */
@@ -206,8 +210,23 @@ export function indexChanges(
   conversation: Conversation,
   before?: Conversation,
 ): { stream: string; change: ChangeInput }[] {
-  if (conversation.agent === 'seat') return []
   const stream = indexStream(conversation.owner)
+  if (conversation.agent === 'seat')
+    return [
+      {
+        stream,
+        change: {
+          key: indexKey(conversation),
+          value: {
+            id: conversation.id,
+            journal: currentJournal(conversation),
+            ...(conversation.earlier.length === 0
+              ? {}
+              : { earlier: conversation.earlier.map((n) => journalId(conversation.id, n)) }),
+          },
+        },
+      },
+    ]
   const shared = {
     ...arranged(conversation),
     id: conversation.id,
