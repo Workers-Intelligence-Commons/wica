@@ -173,7 +173,7 @@ describe('the line under a reply', () => {
       meta: { [MODEL_CALL_META]: { model: null, durationMs: 0 } },
     })
     expect(callDetails(replyCalls([text]).get(text.id)!, models)).toEqual([
-      { label: 'Model', value: 'Name of test/replies' },
+      { label: 'Model', value: 'The default model of that time' },
       { label: 'Whole reply in', value: '0 ms' },
     ])
     const nothing = item({

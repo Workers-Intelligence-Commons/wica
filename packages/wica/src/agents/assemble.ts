@@ -166,6 +166,14 @@ const unavailableModel = (reason: string): ModelPort => ({
   stream: () => Stream.fail(new ModelFailed({ message: reason, retryable: true })),
 })
 
+/** Who hears the calls an agent makes to its model. */
+export type CallListener = {
+  /** The model the calls go to, `<provider>/<model>`, once chosen; `null` when nothing names it. */
+  readonly calls: (model: string | null) => void
+  /** Receives what the model sends as it arrives. */
+  readonly hear: (event: ModelEvent) => void
+}
+
 /** `model`, with each event of its responses told to `hear` as it arrives. */
 const heard = (model: ModelPort, hear: (event: ModelEvent) => void): ModelPort => ({
   ...model,
@@ -280,30 +288,30 @@ function permissionsOf(
 }
 
 export function assemble(deps: AssembleDeps): {
-  /** `hear` receives what the model sends as it arrives. */
   readonly harness: (
     agent: Conversation,
     journal: PromiseJournal,
-    hear?: (event: ModelEvent) => void,
+    listener?: CallListener,
   ) => Promise<Harness>
   readonly model: (agent: Conversation) => Promise<ModelPort>
 } {
   /** The model the agent uses now, with the thinking level that goes with it (ADR 0065). */
-  const used = async (agent: Conversation): Promise<ModelPort> => {
+  const used = async (agent: Conversation, listener?: CallListener): Promise<ModelPort> => {
     if (!deps.chosen) return withDefaultReasoning(deps.model(agent), agent.reasoning)
     const chosen = await deps.chosen(agent)
     if ('unavailable' in chosen) return unavailableModel(chosen.unavailable)
+    listener?.calls(chosen.model)
     const port = deps.model(
       chosen.model === agent.model ? agent : { ...agent, model: chosen.model },
     )
     return withDefaultReasoning(port, chosen.reasoning)
   }
-  const model = async (agent: Conversation) =>
-    withPinnedMemory(await used(agent), () => deps.generalNote(selfOf(agent)))
+  const model = async (agent: Conversation, listener?: CallListener) =>
+    withPinnedMemory(await used(agent, listener), () => deps.generalNote(selfOf(agent)))
 
   return {
     model,
-    async harness(agent, journal, hear) {
+    async harness(agent, journal, listener) {
       const skills = deps.skills ? await deps.skills(agent) : undefined
       const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
       const own = toolsFromPromise(
@@ -331,9 +339,9 @@ export function assemble(deps: AssembleDeps): {
       ]
         .filter(Boolean)
         .join('\n\n')
-      const port = await model(agent)
+      const port = await model(agent, listener)
       return createHarness({
-        model: withSenderReasoning(hear === undefined ? port : heard(port, hear), () =>
+        model: withSenderReasoning(listener === undefined ? port : heard(port, listener.hear), () =>
           readJournal(agent.id),
         ),
         tools: checked(tools),

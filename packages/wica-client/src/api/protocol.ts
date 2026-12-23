@@ -1531,7 +1531,10 @@ export const MODEL_CALL_META = 'call'
  * usage, under `MODEL_CALL_META`. The times count from Wica's last write before the call.
  */
 export type ModelCallMeta = {
-  /** The model the call named, `<provider>/<model>`; `null` for the instance's default model. */
+  /**
+   * The model that answered, `<provider>/<model>`, a default one included; `null` when Wica did not
+   * note which default model it was, as in the replies written before it did.
+   */
   readonly model: string | null
   /** Milliseconds until the first text the model wrote; absent when it wrote none as it went. */
   readonly firstTextMs?: number

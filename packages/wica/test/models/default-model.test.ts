@@ -6,6 +6,8 @@
 
 import { afterEach, describe, expect, test } from 'bun:test'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
+import { MODEL_CALL_META, type ModelCallMeta } from '@workers-intelligence-commons/wica-client/api'
+import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
 import type { Conversation } from '../../src/agents/port.ts'
 import type { Principal } from '../../src/auth/port.ts'
 import { asPerson } from '../../src/authz/port.ts'
@@ -16,6 +18,7 @@ import type { Owner } from '../../src/orgs/port.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
+import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
 import { databases } from '../storage.ts'
 import { fakeNet, json, recordingOpenAi, withKeys } from './fake-net.ts'
@@ -252,6 +255,13 @@ describe('the levels through the whole of Wica', () => {
     // The Test provider answered, and the scripted model was not called again.
     expect(t.model.requests.length).toBe(asked)
     expect(await said(t.agent)).toContain('Test provider')
+    // Each reply notes the model that wrote it, though the Wicamarade names none.
+    const items = await sqliteJournal(t.db, sqliteSyncLog).read(t.agent)
+    const noted = items.flatMap((item) => {
+      const call = item.meta?.[MODEL_CALL_META] as ModelCallMeta | undefined
+      return call === undefined ? [] : [call.model]
+    })
+    expect(noted).toEqual(['wica/scripted', 'test/replies'])
   })
 
   test('only the administrators of an organization set its model, and the instance’s is not a service', async () => {
