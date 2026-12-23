@@ -384,12 +384,14 @@ export type SecretOwner =
 
 /** A provider of models, as the model picker and the settings show it (ADR 0022). */
 export type ModelProviderView = {
+  /** Such as `anthropic`; `wica` is this Wica's own model, `test` its Test provider, and a model
+   * server's id starts with `server-`. */
   readonly id: string
   readonly name: string
   /**
    * The name of the provider's logo in LobeHub's icon set (`@lobehub/icons`), such as
-   * `anthropic`; `null` for a provider the set does not draw, which the interface shows by its
-   * initial.
+   * `anthropic`; `null` for a provider the set does not draw, which the interface shows by a
+   * plain icon or its initial.
    */
   readonly logo: string | null
 }

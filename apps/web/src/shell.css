@@ -240,6 +240,7 @@
 #root .wica-model-tab-on,
 #root .wica-model-tab-on:hover {
   background: var(--ochre);
+  color: var(--on-ochre);
 }
 #root .wica-model-tab-name {
   flex: 1;
