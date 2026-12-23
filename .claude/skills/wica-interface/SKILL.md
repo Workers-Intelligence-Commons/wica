@@ -160,9 +160,9 @@ A person is never told something false, never left with nothing, and never on a 
 Tests: (1) Cut the network in the hall, in a room, in a room not opened before and in Settings. If any of them says the person has nothing or that a thing does not exist, or does not come back by itself with the network, it fails. (2) After each action that removes what held the focus, `document.activeElement` is not the body. (3) Every page reached by a link, used twice or too late, has a button that leads on.
 From: the fourth review of the interface found the hall offering a first Wicamarade to a person who had fourteen, because the network was cut.
 
-## Technical settings: explained at setup, then out of the way
+## Technical settings: out of the way
 
-Technical settings (models, keys, Connectors, machines, limits) are explained once, during setup. They then live in the Settings room, reached from the rail and grouped by who they act for ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
+Technical settings (models, keys, Connectors, machines, limits) live in the Settings room, reached from the rail and grouped by who they act for ([ADR 0026](../../../docs/adr/0026-interface-structure.md)).
 
 - Each section opens with one sentence saying what the thing is for the person, in daily words.
 - A section with nothing in it opens its one action rather than folding it away: a person who has just arrived has nothing to guess at. A fold holds what only some people need, never the next step. The design system's README holds this rule for every app, under "Shown or hidden".
@@ -171,7 +171,7 @@ Technical settings (models, keys, Connectors, machines, limits) are explained on
 - The sections of an organization fold under its name when the person is in several, and those of the one shown are open.
 
 Tests: (1) On the hall and in any room, no control sets a model, a key, a Connector, a machine or a limit, except the composer's model button and the drag or click that gives a tool to a Wicamarade. (2) Each section's first paragraph contains none of the words listed under "Words".
-From: "technical settings are explained clearly during setup, then hidden in settings; daily use is getting things done and talking to the Wicamarade."
+From: "daily use is getting things done and talking to the Wicamarade"; technical settings stay in Settings, and setup asks about the person's life instead of explaining them.
 
 ## Many of everything
 
@@ -197,10 +197,10 @@ The house crab is Wica's own crab, a relaxed jazzman with dark glasses, content.
 
 It appears in four places: setup, empty rooms, errors that block, and next to an element of the interface when the person asks what that element is. When the person asks what something is, the crab explains the very button they touched, beside it and never over it; a button without an explanation of its own is explained by its own words, never by those of the region around it. It speaks: it leads setup and explains the elements of the interface, and its text is shown on a paper card it holds.
 
-Setup is full screen, without rail or sidebar, in three steps: connect a model, connect tools, meet the first Wicamarade. The person may press "Next" on every step without choosing anything, and each choice is found again in Settings. Only the last step, which asks for a name, also has a "Skip": beside a "Next" that does the same, it would be a second button to understand. On each step the house crab walks over the screen holding up the step's text on its card, which is the focal point. The choices of the step, for example the tools to connect, are pieces of paper laid around it, the progress is three stones, and the only red button is "Next". After the third step, the person enters the room of their first Wicamarade, which explains itself.
+Setup is full screen, without rail or sidebar, and it is one conversation that the crab leads ([ADR 0068](../../../docs/adr/0068-wica-itself-leads-setup-in-a-conversation.md)). What the crab says is on a card beside it, and what the person writes shows as in a room. When no model can answer yet, the providers to connect lie under the crab's welcome, in place of the composer: those the person signs in to come first, then those that need a key, then those made for coding. Once a model answers, the composer takes their place and the model goes on by itself. One quiet button ends setup at any moment, and the person can open the conversation again from Settings.
 
-Tests: (1) On a setup step, the card the crab holds is the focal point by the focal point test. (2) Setup shows no rail and no sidebar. (3) If the house crab shows anywhere other than the four places above, it fails.
-From: "onboarding: full screen, with the house crab moving over the screen and holding up its text on a paper card it holds, not a speech bubble"; the crab is "a relaxed jazzman, content"; the owner refused that it be mute: "it is not mute, it speaks, it is the one that does the onboarding, that explains elements of the interface; text is text"; it appears in setup, empty rooms, blocking errors, and to explain an element when the person asks.
+Tests: (1) In setup, the crab's last card is the first shape seen when the screenshot is strongly blurred. (2) Setup shows no rail and no sidebar, and ends in one click at any moment. (3) If the house crab shows anywhere other than the four places above, it fails.
+From: "onboarding: full screen, with the house crab moving over the screen and holding up on a paper card it holds, not a speech bubble"; "all of the onboarding should be done in one big conversation" with the crab, whose card stays beside it; the crab is "a relaxed jazzman, content"; the owner refused that it be mute: "it is not mute, it speaks, it is the one that does the onboarding, that explains elements of the interface; text is text"; it appears in setup, empty rooms, blocking errors, and to explain an element when the person asks.
 
 ## The Wicamarades' crabs and their presence
 

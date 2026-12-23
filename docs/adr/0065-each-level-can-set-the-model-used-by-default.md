@@ -1,6 +1,6 @@
 # 0065. Each level can set the model used by default, and the nearest one wins
 
-Status: not yet followed, 2026-12-22. It replaces the section "The default model is optional" of [ADR 0022](0022-bring-your-own-model-access.md).
+Status: not yet followed, 2026-12-22. It replaces the section "The default model is optional" of [ADR 0022](0022-bring-your-own-model-access.md). For the conversation of setup, [ADR 0068](0068-wica-itself-leads-setup-in-a-conversation.md) replaces the order that ends with the instance's model and the Test provider.
 
 ## Context
 
