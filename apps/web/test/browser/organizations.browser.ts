@@ -224,6 +224,13 @@ describe('a request that waits in a room the person may only read', () => {
     })
 })
 
+const wicamarade = async (page: Page, name: string): Promise<string> =>
+  (await api(page, 'POST', '/api/agents', { name, organizationId: 'coop' })).body.id
+const say = async (page: Page, text: string) => {
+  await page.getByRole('textbox', { name: 'Message' }).fill(text)
+  await page.keyboard.press('Enter')
+}
+
 describe('a room of the organization, once its person may only read it', () => {
   /** What Wica would refuse a Viewer, by the name of its button. */
   const ACTS =
@@ -262,13 +269,6 @@ describe('a room of the organization, once its person may only read it', () => {
       await owner.context.close()
       await member.context.close()
     }
-  }
-
-  const wicamarade = async (page: Page, name: string): Promise<string> =>
-    (await api(page, 'POST', '/api/agents', { name, organizationId: 'coop' })).body.id
-  const say = async (page: Page, text: string) => {
-    await page.getByRole('textbox', { name: 'Message' }).fill(text)
-    await page.keyboard.press('Enter')
   }
 
   for (const width of [1280, 360]) {

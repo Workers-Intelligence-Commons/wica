@@ -236,8 +236,8 @@ export function Conversation(props: {
   const end = useEndInSight(box, !loading, editing !== null || under)
   useEffect(() => {
     if (loading || !under) return
-    const turns = (box.current as HTMLElement | null)?.querySelectorAll('.wica-house-turn')
-    reveal(turns?.[turns.length - 1] ?? null)
+    const drawn = (box.current as HTMLElement | null)?.querySelectorAll('.wica-house-turn')
+    reveal(drawn?.[drawn.length - 1] ?? null)
   }, [loading, under])
   const running = useMemo(
     () =>

@@ -486,7 +486,7 @@ export class ForwardResponder {
    * it, is the failure each of its requests ends with.
    */
   lost(told?: ForwardRefusal): void {
-    for (const id of [...this.#running.keys()]) {
+    for (const id of this.#running.keys()) {
       this.#stop(id)
       if (told !== undefined) this.#sendQuietly({ k: 'failed', id, failure: told })
     }

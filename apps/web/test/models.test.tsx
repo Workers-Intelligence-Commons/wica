@@ -11,9 +11,10 @@ const { ICONS } = await import('@workers-intelligence-commons/icons')
 const { ProviderLogo } = await import('../src/composer/ProviderLogo.tsx')
 const { keyFailure, serverFailure, serverLine } = await import('../src/settings/Models.tsx')
 
+const mark = (id: string, logo: string | null = null) =>
+  renderToStaticMarkup(<ProviderLogo provider={{ id, name: 'My provider', logo }} />)
+
 test('a model server shows as a computer, a company by its logo, and any other by its initial', () => {
-  const mark = (id: string, logo: string | null = null) =>
-    renderToStaticMarkup(<ProviderLogo provider={{ id, name: 'My provider', logo }} />)
   expect(mark('server-1a2b3c')).toContain(ICONS['desktop-tower'])
   expect(mark('anthropic', 'anthropic')).toContain('/logos/anthropic.svg')
   expect(mark('gone')).toContain('>M<')

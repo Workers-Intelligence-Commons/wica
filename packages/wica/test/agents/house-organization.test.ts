@@ -42,9 +42,8 @@ const does = async <A>(name: string, input: object, who = 'bob') =>
   (await t.wica.services.byPerson(asPerson(who), name, input)) as A
 type Opened = { readonly conversation: ConversationView; readonly talks: boolean }
 const open = async (organizationId?: string) => {
-  const opened = await does<Opened>('open_setup_conversation', {
-    ...(organizationId === undefined ? {} : { organizationId }),
-  })
+  const input = organizationId === undefined ? {} : { organizationId }
+  const opened = await does<Opened>('open_setup_conversation', input)
   await t.settle()
   return { ...opened, payer: opened.conversation.organizationId }
 }

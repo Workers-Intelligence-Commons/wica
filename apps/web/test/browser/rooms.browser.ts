@@ -591,9 +591,9 @@ describe('a request of a Wicamarade', () => {
     // Where the toast says, the rule stays once the toast is gone, and can be removed.
     await page.goto(`${wica.url}/settings`)
     await page.getByRole('link', { name: 'Tool approvals', exact: true }).first().click()
-    const rule = page.getByRole('listitem').filter({ hasText: 'Write note' })
-    await rule.getByText('Allow without asking').waitFor()
-    await rule.getByRole('button', { name: 'Remove' }).waitFor()
+    const kept = page.getByRole('listitem').filter({ hasText: 'Write note' })
+    await kept.getByText('Allow without asking').waitFor()
+    await kept.getByRole('button', { name: 'Remove' }).waitFor()
     // The other tests of this file are asked about the tool again.
     const { rules } = (await api(page, 'GET', '/api/settings/permissions')).body as {
       rules: { tool?: unknown; onlyAgents?: unknown }[]
@@ -1075,6 +1075,17 @@ describe('what a press shows', () => {
   })
 })
 
+/** What adds a room is whole on a screen 500 pixels high, with nothing over it. */
+const addsARoom = async (page: Page) => {
+  for (const button of ['New Wicamarade', 'Quick question']) {
+    const row = page.locator('.wica-side-end .wica-row', { hasText: button })
+    const box = (await row.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(500)
+    // A trial click fails when another element stands over the row.
+    await row.click({ trial: true })
+  }
+}
+
 describe('what must stay on the screen', () => {
   test('is the composer of a phone, with the tools open and a toast over them', async () => {
     const { context, page } = await open(360, 740)
@@ -1088,17 +1099,6 @@ describe('what must stay on the screen', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(740)
     await context.close()
   })
-
-  /** What adds a room is whole on a screen 500 pixels high, with nothing over it. */
-  const addsARoom = async (page: Page) => {
-    for (const button of ['New Wicamarade', 'Quick question']) {
-      const row = page.locator('.wica-side-end .wica-row', { hasText: button })
-      const box = (await row.boundingBox())!
-      expect(box.y + box.height).toBeLessThanOrEqual(500)
-      // A trial click fails when another element stands over the row.
-      await row.click({ trial: true })
-    }
-  }
 
   for (const width of [1280, 360])
     test(`is what adds a room, under a long list, at ${width} pixels`, async () => {
