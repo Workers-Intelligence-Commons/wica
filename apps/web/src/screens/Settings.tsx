@@ -10,7 +10,6 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
 import { Link } from '../Link.tsx'
 import { navigate, type Route, type SettingsPlace } from '../navigation.ts'
 import { Accounts } from '../settings/Accounts.tsx'
-import { ApiKeys } from '../settings/ApiKeys.tsx'
 import { Programs } from '../settings/Programs.tsx'
 import { Appearance } from '../settings/Appearance.tsx'
 import { Commons } from '../settings/Commons.tsx'
@@ -370,8 +369,6 @@ function Section(props: {
           return <Notifications />
         case 'tool-approvals':
           return <ToolApprovals />
-        case 'api-keys':
-          return <ApiKeys />
         case 'programs':
           return <Programs />
         case 'data':

@@ -31,7 +31,6 @@ export const YOUR_SECTIONS = [
   'machines',
   'notifications',
   'tool-approvals',
-  'api-keys',
   'programs',
   'data',
   'commons',
@@ -87,7 +86,8 @@ function placeOf(parts: readonly string[]): SettingsPlace | null {
     return section === null ? null : { group: 'wica', section }
   }
   if (second !== undefined) return null
-  const section = among(YOUR_SECTIONS, first)
+  // The keys had a page of their own, whose earlier address leads where they are now.
+  const section = among(YOUR_SECTIONS, first === 'api-keys' ? 'programs' : first)
   return section === null ? null : { group: 'you', section }
 }
 

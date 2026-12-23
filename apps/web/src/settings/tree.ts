@@ -15,7 +15,6 @@ export const YOUR_TITLES: Record<YourSection, string> = {
   machines: 'Machines',
   notifications: 'Notifications',
   'tool-approvals': 'Tool approvals',
-  'api-keys': 'API keys',
   programs: 'Connected programs',
   data: 'Your data',
   commons: 'Give to the commons',

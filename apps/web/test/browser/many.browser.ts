@@ -212,7 +212,7 @@ describe('a title in cut lettering, at 360 pixels', () => {
     ].filter((path) => !/organizations\/group-(?!0\/)/u.test(path))
     for (const path of ['/settings/programs', '/settings/wica/tool-approvals'])
       expect(sections).toContain(path)
-    expect(sections.length).toBeGreaterThanOrEqual(25)
+    expect(sections.length).toBeGreaterThanOrEqual(24)
     const wrong: string[] = []
     for (const path of sections) {
       await page.goto(`${wica.url}${path}`)
