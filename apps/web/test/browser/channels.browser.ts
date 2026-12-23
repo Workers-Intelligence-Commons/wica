@@ -238,6 +238,37 @@ describe('the work of a Wicamarade in a channel', () => {
     })
 })
 
+describe('a Wicamarade that chooses not to answer another one', () => {
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`says nothing in the channel, where its work says its choice, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids } = await twoWicamarades(width, dark)
+      const channel = await api(page, 'POST', '/api/channels', {
+        name: `Quiet ${names[0]}`,
+        agents: ids,
+      })
+      await page.goto(`${wica.url}/c/${channel.id}`)
+      // Both answer the person, and each reply names the other, who reads it and stays silent.
+      await say(page, `${names[0]} and ${names[1]}, give each other a nod`)
+      for (const name of names) await said(page, name, 'You said: ').waitFor()
+      const lines = page.locator('.wic-work-line')
+      await lines.nth(1).waitFor()
+      // Its choice is one press away, in the work of the one that made it.
+      const count = await lines.count()
+      for (let i = 0; i < count; i++) await lines.nth(i).click()
+      for (const nth of [0, 1])
+        await page.getByText('Chose not to answer another Wicamarade').nth(nth).waitFor()
+      // Two replies and no more, nothing of what it wrote beside its choice, and no limit reached.
+      await page.reload()
+      await said(page, names[1], 'You said: ').waitFor()
+      await lines.nth(1).waitFor()
+      expect(await page.locator('.wic-message-assistant').count()).toBe(2)
+      expect(await page.getByText('Nothing to add.').count()).toBe(0)
+      expect(await page.locator('.wica-held').count()).toBe(0)
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
+})
+
 describe('a Wicamarade of a channel that asks the person', () => {
   // Its own Wica, so that what the other tests leave waiting does not count here.
   let quiet: Awaited<ReturnType<typeof startDemoWica>>

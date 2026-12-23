@@ -9,6 +9,8 @@
 // "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
 // then waits for an approval; "dozens" takes sixty steps; "ponder" only thinks before it answers.
 //
+// In a channel, it chooses not to answer another Wicamarade's message that says "nod".
+//
 // Born with a context, it saves that context as its general note with its own note tool.
 //
 // It also uses Wica itself (ADR 0056): "connect notion" connects the pretend Notion, "dark theme"
@@ -350,6 +352,12 @@ function respond(request: ModelRequest): AssistantPart[] {
       },
     ]
   }
+  // In a channel, a "nod" from another Wicamarade needs no answer (ADR 0057).
+  if (last?.kind === 'agent_message' && /\bnod\b/iu.test(words))
+    return [
+      { type: 'text', text: 'Nothing to add.' },
+      { type: 'tool_call', callId, tool: 'stay_silent', input: {} },
+    ]
   const wica = wicaCall(words)
   if (wica)
     return [
