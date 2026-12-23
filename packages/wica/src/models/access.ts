@@ -796,7 +796,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       }
       if (allowed) usable.push(model)
     }
-    return ok(usable)
+    // A provider's preferred model comes first, so it is the one taken when nobody chose.
+    const preferred = new Set(options.providers.flatMap((p) => p.preferredModel ?? []))
+    return ok(usable.toSorted((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id))))
   }
 
   /**

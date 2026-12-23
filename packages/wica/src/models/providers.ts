@@ -31,6 +31,8 @@ export type OfferedProvider = {
   readonly apiKey: boolean
   /** The conditions of its ways that this deployment meets (ADR 0050). */
   readonly conditionsMet: readonly ConditionId[]
+  /** The model Wica takes first among those the provider reaches, when nobody chose one. */
+  readonly preferredModel?: string
 }
 
 /**
@@ -93,6 +95,7 @@ export function offeredProviders(options: OfferedProvidersOptions): OfferedProvi
     signIn: openRouterSignIn(send),
     apiKey: true,
     conditionsMet: [],
+    preferredModel: 'openrouter/mistralai/mistral-5-nano',
   })
   return offered
 }

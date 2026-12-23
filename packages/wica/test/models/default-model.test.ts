@@ -43,10 +43,13 @@ const wicamarade = (
  * The models module over a real store, with OpenRouter behind a fake network that lists Qwen4 35B
  * for whoever connected a key, and the instance's default when `instanceDefault` is given.
  */
-async function levels(instanceDefault?: ModelChoice) {
+async function levels(
+  instanceDefault?: ModelChoice,
+  listed = [{ id: 'qwen/qwen4-35b-a3b', name: 'Qwen: Qwen4 35B', context_length: 1000 }],
+) {
   const net = fakeNet({
     'GET https://openrouter.ai/api/v1/models': withKeys(['ada-key', 'acme-key', 'wica-key'], () =>
-      json({ data: [{ id: 'qwen/qwen4-35b-a3b', name: 'Qwen: Qwen4 35B', context_length: 1000 }] }),
+      json({ data: listed }),
     ),
   })
   const { db, close } = await databases.sqlite()
@@ -102,6 +105,20 @@ describe('the order of the levels (ADR 0065)', () => {
     await t.connect(ada, 'ada-key')
     expect(await t.chosen(wicamarade())).toEqual({
       model: QWEN,
+      reasoning: null,
+      level: 'reachable',
+    })
+    await t.close()
+  })
+
+  test('with no level set, OpenRouter gives its preferred model, wherever it lists it', async () => {
+    const t = await levels(undefined, [
+      { id: 'qwen/qwen4-35b-a3b', name: 'Qwen: Qwen4 35B', context_length: 1000 },
+      { id: 'mistralai/mistral-5-nano', name: 'Mistral: Mistral 5 Nano', context_length: 1000 },
+    ])
+    await t.connect(ada, 'ada-key')
+    expect(await t.chosen(wicamarade())).toEqual({
+      model: 'openrouter/mistralai/mistral-5-nano',
       reasoning: null,
       level: 'reachable',
     })
