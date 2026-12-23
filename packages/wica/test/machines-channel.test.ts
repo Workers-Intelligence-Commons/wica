@@ -5,6 +5,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import {
+  runningAccount,
   closedPolicy,
   connectMachine,
   type ConnectionEvent,
@@ -98,7 +99,7 @@ async function setUp() {
     policy: {
       ...closedPolicy,
       folders: [{ path: realpathSync(tmpdir()), readOnly: true }],
-      commands: { allow: ['echo *'], deny: [] },
+      shell: runningAccount(),
     },
     confirm: async () => false,
   }

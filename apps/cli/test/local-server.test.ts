@@ -221,7 +221,7 @@ describe("Wica's agents", () => {
     await writeLocalServer(h.paths.localServer, { ...h.record, pid: process.pid })
     const link = join(h.home, 'work', 'link')
     await symlink(dirname(h.paths.localServer), link)
-    const everything = JSON.stringify({ folders: [h.home], commands: { allow: ['*'] } })
+    const everything = JSON.stringify({ folders: [h.home], shell: 'ada' })
     calls = [
       { tool: 'read_file', input: { path: h.paths.localServer } },
       { tool: 'read_file', input: { path: join(link, 'local-server.json') } },

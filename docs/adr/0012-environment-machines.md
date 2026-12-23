@@ -1,6 +1,6 @@
 # 0012. A machine pairs with a server, proves itself with a key and decides what it runs
 
-Status: accepted, 2026-12-05. [ADR 0067](0067-a-command-an-agent-runs-has-the-rights-of-the-person.md) replaces the sentence that makes a sandbox an optional adapter.
+Status: accepted, 2026-12-05. [ADR 0067](0067-a-command-an-agent-runs-has-the-rights-of-the-person.md) replaces the sentence that makes a sandbox an optional adapter. [ADR 0070](0070-a-computer-opens-its-shell-to-one-account.md) replaces what it says of the commands a machine allows.
 
 ## Context
 

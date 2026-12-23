@@ -59,14 +59,16 @@ nor denies, the machine asks you on its terminal: accept this time, always accep
 refuse this time, or always refuse. An "always" answer adds its rule to the file.
 With no terminal to ask on, the machine refuses.
 The file holds the "folders" it exposes and the "deniedFolders" it never does, the
-"commands" it allows or denies, the "localServers" it runs and the
-"deniedLocalServers" it never does, the "programs" whose tools it passes on to
-Wica, such as the editor of wica acp by the name it gives, and the
-"deniedPrograms" whose tools it never does, the "destinations" it sends HTTP
-requests to for Wica, and the actions it asks you to "confirm". No agent reads or
-writes Wica's own files, whatever folders you expose; a command you allow can.
+"localServers" it runs and the "deniedLocalServers" it never does, the "programs"
+whose tools it passes on to Wica, such as the editor of wica acp by the name it
+gives, and the "deniedPrograms" whose tools it never does, the "destinations" it
+sends HTTP requests to for Wica, and the actions it asks you to "confirm". No
+agent reads or writes Wica's own files, whatever folders you expose.
+Commands and Local servers run only when "shell" names the account this machine
+runs under, and are refused otherwise, without asking. They then have all the
+rights of that account, Wica's own files included.
 For example:
-  {"folders": ["~/projects"], "commands": {"allow": ["git *", "ls *"]},
+  {"folders": ["~/projects"], "shell": "ada",
    "destinations": {"allow": ["api.example.com"]}, "confirm": ["write"]}`
 
 /** The help of each command, which `wica help <command>` and `wica <command> --help` print. */

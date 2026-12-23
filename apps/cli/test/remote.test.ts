@@ -250,7 +250,7 @@ describe('wica pair', () => {
     expect(await paired).toBe(0)
     expect(shown.lines.slice(2)).toEqual([
       `This machine is paired with ${h.url}. Connect it with: wica machine`,
-      `${h.paths.machine.settings} allows nothing yet, so this machine asks you on its terminal about each request from Wica, and refuses when no one is there to answer. Name there the "folders" it exposes, the "commands" it allows, the "localServers" it runs and the "destinations" it sends HTTP requests to. For example: {"folders": ["~/projects"]}. See: wica help machine`,
+      `${h.paths.machine.settings} allows nothing yet, so this machine asks you on its terminal about each request from Wica, and refuses when no one is there to answer. Name there the "folders" it exposes, the account whose "shell" it opens, the "localServers" it runs and the "destinations" it sends HTTP requests to. For example: {"folders": ["~/projects"]}. See: wica help machine`,
     ])
   }, 20_000)
 

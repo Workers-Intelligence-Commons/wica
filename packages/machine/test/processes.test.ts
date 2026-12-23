@@ -1,14 +1,14 @@
 import { expect, test } from 'bun:test'
 import { tmpdir } from 'node:os'
 import { closedPolicy } from '../src/policy/policy.ts'
-import { Processes } from '../src/tools/processes.ts'
+import { Processes, runningAccount } from '../src/tools/processes.ts'
 
 /** A machine whose settings let every command run in the temporary folder. */
 const everything = {
   policy: {
     ...closedPolicy,
     folders: [{ path: tmpdir(), readOnly: false }],
-    commands: { allow: ['*'], deny: [] },
+    shell: runningAccount(),
   },
   confirm: async () => false,
 }

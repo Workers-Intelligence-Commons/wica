@@ -91,10 +91,9 @@ export async function readSettings(
     }
   }
 
-  const commands = raw.commands ?? {}
-  if (!isObject(commands)) problems.push('commands must be { "allow": [...], "deny": [...] }')
-  const allow = isObject(commands) ? strings(commands.allow, 'commands.allow', problems) : []
-  const deny = isObject(commands) ? strings(commands.deny, 'commands.deny', problems) : []
+  const shell = raw.shell ?? null
+  if (shell !== null && (typeof shell !== 'string' || shell.trim() === ''))
+    problems.push('shell must be the name of an account')
 
   const confirm = strings(raw.confirm, 'confirm', problems)
   for (const action of confirm) {
@@ -133,7 +132,7 @@ export async function readSettings(
   const policy: Policy = {
     folders,
     deniedFolders,
-    commands: { allow, deny },
+    shell: typeof shell === 'string' ? shell.trim() : null,
     confirm: confirm as ConfirmableAction[],
     localServers,
     deniedLocalServers,

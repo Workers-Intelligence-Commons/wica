@@ -147,14 +147,13 @@ export async function login(
 async function settingsNote(paths: CliPaths, home: string): Promise<string | null> {
   const policy = await readSettings(paths.machine.settings, home)
   if (!policy.ok) return startFailure(policy.failure)
-  const { folders, commands, localServers, destinations } = policy.value
-  const allows =
-    folders.length + commands.allow.length + localServers.length + destinations.allow.length
-  if (allows > 0) return null
+  const { folders, shell, localServers, destinations } = policy.value
+  if (shell !== null || folders.length + localServers.length + destinations.allow.length > 0)
+    return null
   return (
     `${paths.machine.settings} allows nothing yet, so this machine asks you on its terminal ` +
     `about each request from Wica, and refuses when no one is there to answer. Name there the ` +
-    `"folders" it exposes, the "commands" it allows, the "localServers" it runs and the ` +
+    `"folders" it exposes, the account whose "shell" it opens, the "localServers" it runs and the ` +
     `"destinations" it sends HTTP requests to. For example: {"folders": ["~/projects"]}. ` +
     `See: wica help machine`
   )

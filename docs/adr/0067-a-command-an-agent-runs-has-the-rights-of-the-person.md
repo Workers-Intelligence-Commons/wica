@@ -1,6 +1,6 @@
 # 0067. A command an agent runs has the rights of the person, and only the machine's settings limit it
 
-Status: followed, 2026-12-23. It replaces what [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) says of the commands an agent runs on a computer, and the sentence of [ADR 0012](0012-environment-machines.md) that makes a sandbox an optional adapter.
+Status: followed, 2026-12-23. It replaces what [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) says of the commands an agent runs on a computer, and the sentence of [ADR 0012](0012-environment-machines.md) that makes a sandbox an optional adapter. [ADR 0070](0070-a-computer-opens-its-shell-to-one-account.md) replaces what it says of the settings that decide which commands run.
 
 ## Context
 

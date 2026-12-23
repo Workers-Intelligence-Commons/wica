@@ -5,7 +5,7 @@
 // This is the one place that runs a command, so it is the one place that checks it against the
 // machine's settings, whoever asks (ADR 0052).
 
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { checkCommand } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { ProcessTask, TaskStatus } from '../protocol/tools.ts'
@@ -109,9 +109,29 @@ type Running = {
   waiters: Set<() => void>
 }
 
+let known: string | null = null
+
 /**
- * The commands of the machine: each one runs once the settings, the person's answer or their
- * confirmation let it run in its working folder, and a long one stays a task whose output is read
+ * The name of the account this machine runs under, such as `ada`, or `computer\ada` on Windows, as
+ * the system itself gives it: Bun's `userInfo()` reads it from the environment, which a process
+ * started under another account can inherit. `null` when the system does not name it.
+ */
+export function runningAccount(): string | null {
+  if (known !== null) return known
+  const [program, args] = process.platform === 'win32' ? ['whoami', []] : ['id', ['-un']]
+  const asked = spawnSync(program as string, args as string[], {
+    encoding: 'utf8',
+    timeout: 5000,
+    windowsHide: true,
+  })
+  const name = asked.status === 0 ? asked.stdout.trim() : ''
+  if (name !== '') known = name
+  return known
+}
+
+/**
+ * The commands of the machine: each one runs once the settings open the shell and the person
+ * confirmed it when they ask to, and a long one stays a task whose output is read
  * from a position.
  */
 export class Processes {
@@ -126,16 +146,15 @@ export class Processes {
   }
 
   /**
-   * How `command` starts, in its real working folder, once the settings let it run there: one they
-   * deny is refused, one they do not decide is asked about, and an allowed one is confirmed when they
-   * say so. `cwd` is relative to the machine's working folder; absent, it is that folder.
+   * How `command` starts, in its real working folder, once the settings open the shell to the
+   * account this machine runs under, and confirmed when they say so. `cwd` is relative to the machine's working folder; absent, it is that folder.
    */
   async #allowed(
     command: string,
     cwd: string | undefined,
     action: 'command' | 'process',
   ): Promise<Result<Started, ToolFailure>> {
-    const decision = checkCommand(this.#guard.policy, command)
+    const decision = checkCommand(this.#guard.policy, command, runningAccount())
     if (decision.kind === 'deny') return fail(decision.refusal)
     const verb = action === 'command' ? 'run' : 'start'
     // The command's own question or confirmation covers its working folder.

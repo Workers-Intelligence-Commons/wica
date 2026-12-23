@@ -44,10 +44,10 @@ export type Policy = {
   readonly folders: readonly Folder[]
   /** Paths the machine never exposes, as absolute real paths, even inside an exposed folder. */
   readonly deniedFolders: readonly string[]
-  /** Patterns of allowed commands, where `*` matches anything; deny wins over allow. */
-  readonly commands: { readonly allow: readonly string[]; readonly deny: readonly string[] }
+  /** The account under which the machine runs any command; `null` runs none. */
+  readonly shell: string | null
   readonly confirm: readonly ConfirmableAction[]
-  /** Names of the Local servers the machine runs, or `*` for all; their command must be allowed. */
+  /** Names of the Local servers the machine runs, or `*` for all, where commands run. */
   readonly localServers: readonly string[]
   /** Names of the Local servers the machine never runs. */
   readonly deniedLocalServers: readonly string[]
@@ -66,7 +66,7 @@ export type Policy = {
 export const closedPolicy: Policy = {
   folders: [],
   deniedFolders: [],
-  commands: { allow: [], deny: [] },
+  shell: null,
   confirm: [],
   localServers: [],
   deniedLocalServers: [],
@@ -142,86 +142,53 @@ export function checkPath(
   return allowed
 }
 
-const escape = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-
-/** `git *` matches `git` alone and `git` with any arguments; `*` elsewhere matches anything. */
-function matches(pattern: string, command: string): boolean {
-  const trimmed = pattern.trim()
-  const body = trimmed.endsWith(' *') ? trimmed.slice(0, -2) : trimmed
-  const source = escape(body).replaceAll('*', '.*')
-  const regex = new RegExp(trimmed.endsWith(' *') ? `^${source}( .*)?$` : `^${source}$`, 's')
-  return regex.test(command)
+/**
+ * Whether `written`, an account as the settings name it, is `running`. Windows compares names
+ * without their case, and a name without its computer or domain means the account of that name.
+ */
+export function sameAccount(
+  written: string,
+  running: string,
+  platform: string = process.platform,
+): boolean {
+  if (platform !== 'win32') return written === running
+  const [asked, actual] = [written.toLowerCase(), running.toLowerCase()]
+  return asked === actual || (!asked.includes('\\') && asked === actual.split('\\').at(-1))
 }
 
-// Splitting ignores quotes on purpose: a quoted operator gives more segments to check, which can
-// refuse a command, never let one through.
-const OPERATORS = /&&|\|\||;|\||&|\n/
-const SUBSTITUTION = /\$\(|`|<\(|>\(/
 /**
- * Redirections that touch no file: one descriptor copied onto another, such as `2>&1`, and
- * output thrown into `/dev/null`.
+ * Whether the policy lets this machine run commands, whatever they are: only when `account`, the
+ * account its program runs under, is the one the settings name. A command then has all the rights
+ * of that account, and nothing here reads it. Nobody is asked: the settings alone open the shell.
  */
-const HARMLESS_REDIRECTION = /\d*[<>]&(\d+|-)|(\d*|&)>>?\s*\/dev\/null(?=\s|$|[;&|])/g
-/** A redirection the shell does itself: it reads or writes a file whichever program runs. */
-const REDIRECTION = /[<>]/
-
-/**
- * Whether the policy lets the shell run `command`. Each part between shell operators must match an
- * allowed pattern and no denied one. A command substitution hides a command from this check, so it
- * passes only when every command is allowed, and so does a redirection to a file, which the shell
- * opens itself: the settings decide both, and nobody is asked. The policy decides which programs
- * start; what they do once started is the business of a sandbox. A part that matches no pattern
- * is undecided, and the rules that would decide it name that part as it is written.
- */
-export function checkCommand(policy: Policy, command: string): Decision {
-  const refuse = (reason: string) => denied({ _tag: 'CommandNotAllowed' as const, command, reason })
-  const { allow, deny } = policy.commands
-  const allowsAll = allow.some((p) => p.trim() === '*')
-  if (SUBSTITUTION.test(command) && !allowsAll) {
-    return refuse('a command substitution needs every command to be allowed')
-  }
-  // The shell opens a redirection's file itself, outside the folders the policy exposes; like a
-  // substitution, it passes only when every command is allowed.
-  const unredirected = command.replace(HARMLESS_REDIRECTION, ' ')
-  if (REDIRECTION.test(unredirected) && !allowsAll) {
-    return refuse('a redirection to a file needs every command to be allowed')
-  }
-  const segments = unredirected
-    .split(OPERATORS)
-    .map((s) => s.trim())
-    .filter((s) => s !== '')
-  if (segments.length === 0) return refuse('the command is empty')
-  for (const segment of segments) {
-    const deniedBy = deny.find((p) => matches(p, segment))
-    if (deniedBy !== undefined)
-      return refuse(`"${segment}" matches the denied pattern "${deniedBy}"`)
-  }
-  const unmatched = [...new Set(segments.filter((s) => !allow.some((p) => matches(p, s))))]
-  if (unmatched.length === 0) return allowed
-  return {
-    kind: 'ask',
-    refusal: {
-      _tag: 'CommandNotAllowed',
-      command,
-      reason: `"${unmatched[0]}" matches no allowed pattern`,
-    },
-    allow: unmatched.map((value) => ({ list: ['commands', 'allow'], value })),
-    deny: unmatched.map((value) => ({ list: ['commands', 'deny'], value })),
-  }
+export function checkCommand(policy: Policy, command: string, account: string | null): Decision {
+  const refuse = (reason: string) => denied({ _tag: 'CommandNotAllowed', command, reason })
+  if (policy.shell === null) return refuse('its settings name no account in "shell"')
+  if (account === null) return refuse('the system does not say which account it runs under')
+  if (!sameAccount(policy.shell, account))
+    return refuse(`it runs under the account ${account}, and its settings name another in "shell"`)
+  return allowed
 }
 
 /** Shell-quotes an argument, so that a Local server's command line reads as the shell would. */
 const quote = (arg: string) =>
   /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`
 
-/** The command line of a Local server, as the command policy checks it. */
+/** The command line of a Local server, as the shell would read it. */
 export const commandLine = (server: LocalServerConfig): string =>
   [server.command, ...server.args].map(quote).join(' ')
 
 const commandReason = (r: PolicyRefusal) => (r._tag === 'CommandNotAllowed' ? r.reason : 'refused')
 
-/** Whether the policy lets the machine run a Local server whose configuration Wica holds. */
-export function checkLocalServer(policy: Policy, server: LocalServerConfig): Decision {
+/**
+ * Whether the policy lets the machine run a Local server whose configuration Wica holds. Its
+ * command line comes from Wica, so it runs only where any command may.
+ */
+export function checkLocalServer(
+  policy: Policy,
+  server: LocalServerConfig,
+  account: string | null,
+): Decision {
   const refusal = (reason: string): PolicyRefusal => ({
     _tag: 'LocalServerNotAllowed',
     name: server.name,
@@ -229,21 +196,13 @@ export function checkLocalServer(policy: Policy, server: LocalServerConfig): Dec
   })
   if (policy.deniedLocalServers.includes(server.name))
     return denied(refusal('its name is in deniedLocalServers'))
-  const command = checkCommand(policy, commandLine(server))
+  const command = checkCommand(policy, commandLine(server), account)
   if (command.kind === 'deny') return denied(refusal(commandReason(command.refusal)))
-  const named = policy.localServers.some((n) => n === '*' || n === server.name)
-  if (named && command.kind === 'allow') return allowed
-  const reason =
-    !named || command.kind !== 'ask'
-      ? 'its name is not in localServers'
-      : commandReason(command.refusal)
+  if (policy.localServers.some((n) => n === '*' || n === server.name)) return allowed
   return {
     kind: 'ask',
-    refusal: refusal(reason),
-    allow: [
-      ...(named ? [] : [{ list: ['localServers'], value: server.name }]),
-      ...(command.kind === 'ask' ? command.allow : []),
-    ],
+    refusal: refusal('its name is not in localServers'),
+    allow: [{ list: ['localServers'], value: server.name }],
     deny: [{ list: ['deniedLocalServers'], value: server.name }],
   }
 }

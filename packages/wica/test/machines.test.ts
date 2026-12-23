@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { Client } from '@modelcontextprotocol/client'
 import { InMemoryTransport } from '@modelcontextprotocol/server'
 import {
+  runningAccount,
   type ConnectionEvent,
   openWebSocket,
   pair,
@@ -47,7 +48,7 @@ async function setUp(settings?: (work: string) => unknown) {
     settings ??
       ((work) => ({
         folders: [work],
-        commands: { allow: ['echo *', 'sleep *', 'cat *'] },
+        shell: runningAccount(),
         localServers: ['echo'],
       })),
   )
@@ -238,7 +239,7 @@ describe('tools', () => {
   test('Wica cannot widen the policy the person wrote on the machine', async () => {
     const { wica, machine } = await setUp((work) => ({
       folders: [{ path: work, readOnly: true }],
-      commands: { allow: ['echo *'] },
+      shell: 'another-account',
     }))
     await connected(wica, machine)
     const call = (tool: string, input: Record<string, unknown>) =>
@@ -257,10 +258,7 @@ describe('tools', () => {
     expect(await refusal('read_file', { path: '/etc/hostname' })).toBe('OutsideFolders')
     expect(await refusal('read_file', { path: '../../etc/hostname' })).toBe('OutsideFolders')
     expect(await refusal('write_file', { path: 'x.txt', content: 'x' })).toBe('ReadOnlyFolder')
-    expect(await refusal('run_command', { command: 'rm -rf .' })).toBe('CommandNotAllowed')
-    expect(await refusal('run_command', { command: 'echo ok; rm -rf .' })).toBe('CommandNotAllowed')
-    expect(await refusal('run_command', { command: 'echo $(rm -rf .)' })).toBe('CommandNotAllowed')
-    expect(await refusal('run_command', { command: 'echo fine' })).toBeUndefined()
+    expect(await refusal('run_command', { command: 'echo ran' })).toBe('CommandNotAllowed')
     // Another person's agent does not even see the machine.
     const other = await wica.access.calls.call({
       owner: 'bob',
@@ -430,8 +428,9 @@ describe('Local servers', () => {
   test('Wica holds their configuration once, and each machine runs those its policy accepts', async () => {
     const { wica, machine } = await setUp((work) => ({
       folders: [work],
-      commands: { allow: ['bun *'] },
+      shell: runningAccount(),
       localServers: ['echo', 'tools'],
+      deniedLocalServers: ['tools'],
     }))
     const ada = await wica.as('ada')
     const put = (name: string, command: string, args: string[]) =>

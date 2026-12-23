@@ -145,7 +145,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   const connected =
     policy.ok &&
     policy.value.folders.length === 0 &&
-    policy.value.commands.allow.length === 0 &&
+    policy.value.shell === null &&
     policy.value.localServers.length === 0
       ? `This computer is connected to the local server as a machine, but offers its agents nothing until ${paths.machine.settings} names what they may use. See: wica help machine`
       : `This computer is connected to the local server as a machine, and offers its agents what ${paths.machine.settings} names.`

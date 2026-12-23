@@ -63,7 +63,6 @@ if (!existsSync(settings)) {
     `${JSON.stringify(
       {
         folders: [{ path: root, readOnly: false }],
-        commands: { allow: [], deny: [] },
         confirm: [],
         localServers: [],
       },

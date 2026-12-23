@@ -7,6 +7,7 @@
 
 import { Client, type Transport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
+import { runningAccount } from './processes.ts'
 import { checkLocalServer, commandLine } from '../policy/policy.ts'
 import type { LocalServerConfig } from '../protocol/frames.ts'
 import { fail, ok, type Result } from '../result.ts'
@@ -80,7 +81,7 @@ export class LocalServers {
     const kept = new Map<string, LocalServerConfig>()
     const refused: { name: string; reason: string }[] = []
     for (const config of configs) {
-      const decision = checkLocalServer(this.#guard.policy, config)
+      const decision = checkLocalServer(this.#guard.policy, config, runningAccount())
       if (decision.kind !== 'deny') kept.set(config.name, config)
       else {
         refused.push({
@@ -113,7 +114,8 @@ export class LocalServers {
   status(): LocalServersStatus {
     const entries = [...this.#servers]
     const decided = (e: Entry) =>
-      e.accepted || checkLocalServer(this.#guard.policy, e.config).kind === 'allow'
+      e.accepted ||
+      checkLocalServer(this.#guard.policy, e.config, runningAccount()).kind === 'allow'
     return {
       accepted: entries.filter(([, e]) => decided(e)).map(([name]) => name),
       undecided: entries.filter(([, e]) => !decided(e)).map(([name]) => name),
@@ -132,7 +134,7 @@ export class LocalServers {
     use: { readonly kind: 'list' } | { readonly kind: 'call'; readonly tool: string },
   ): Promise<Result<void, ToolFailure>> {
     const { config } = entry
-    const decision = checkLocalServer(this.#guard.policy, config)
+    const decision = checkLocalServer(this.#guard.policy, config, runningAccount())
     if (decision.kind === 'deny') return fail(decision.refusal)
     if (decision.kind === 'allow' || entry.accepted)
       return use.kind === 'list'
