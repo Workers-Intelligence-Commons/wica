@@ -4,11 +4,7 @@
 // let them go on, and only the person's button does. The menu changes who is there, the host, the
 // name and where the channel stands in the person's list.
 
-import {
-  type AgentRow,
-  type ConversationView,
-  seatId,
-} from '@workers-intelligence-commons/wica-client'
+import { type ConversationView, seatId } from '@workers-intelligence-commons/wica-client'
 import {
   useAgents,
   useChannels,
@@ -193,8 +189,8 @@ function Members(props: {
   )
 }
 
-function MemberBoxes(props: {
-  readonly agents: readonly AgentRow[]
+export function MemberBoxes(props: {
+  readonly agents: readonly { readonly id: string; readonly name: string }[]
   readonly chosen: ReadonlySet<string>
   readonly onChange: (chosen: ReadonlySet<string>) => void
 }) {

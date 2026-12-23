@@ -25,6 +25,7 @@ import { usePauseActivity } from '../conversation/pause.ts'
 import { giftPlace, type Receiver } from '../rooms/Tools.tsx'
 import { type RoomState, useRoomState, useRoomStates, useWaitingChannels } from '../rooms/watch.tsx'
 import { NewChannel } from '../screens/ChannelRoom.tsx'
+import { FolderWindow } from './FolderWindow.tsx'
 import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
 import { NewAgent } from '../screens/NewAgent.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
@@ -210,6 +211,8 @@ export function RoomList(props: {
   const channelsWaiting = useWaitingChannels()
   const [showHidden, setShowHidden] = useState(false)
   const [startingChannel, setStartingChannel] = useState(false)
+  /** The folder whose window is open, `null` for a new one; `undefined` while it is closed. */
+  const [folderOpen, setFolderOpen] = useState<string | null | undefined>(undefined)
   const client = useWicaClient()
   const questions = conversations
     .filter((c) => inOrganization(c, props.organizationId) && c.hidden !== true)
@@ -270,6 +273,16 @@ export function RoomList(props: {
         <Icon name="users" size={20} />
         <WebText style={classes('wica-row-title')}>New channel</WebText>
       </Pressable>
+      {listed.favorites.length + listed.folders.length + listed.rest.length === 0 ? null : (
+        <Pressable
+          role="button"
+          style={classes('wica-row wica-row-quiet wic-focus')}
+          onPress={() => setFolderOpen(null)}
+        >
+          <Icon name="list" size={20} />
+          <WebText style={classes('wica-row-title')}>New folder</WebText>
+        </Pressable>
+      )}
       <RoomRow
         to={{ page: 'conversation', conversationId: null }}
         current={props.route.page === 'conversation' && props.route.conversationId === null}
@@ -317,6 +330,13 @@ export function RoomList(props: {
                 <Fragment key={folder}>
                   <WebView style={classes('wica-side-folder')}>
                     <WebText style={classes('wica-side-label')}>{folder}</WebText>
+                    <IconButton
+                      icon="pencil-simple"
+                      size={16}
+                      tip="left"
+                      label={`Change the folder ${folder}`}
+                      onPress={() => setFolderOpen(folder)}
+                    />
                     <IconButton
                       icon="eye-slash"
                       size={16}
@@ -390,6 +410,13 @@ export function RoomList(props: {
         organizationId={props.organizationId}
         onClose={() => setStartingChannel(false)}
       />
+      {folderOpen === undefined ? null : (
+        <FolderWindow
+          folder={folderOpen}
+          organizationId={props.organizationId}
+          onClose={() => setFolderOpen(undefined)}
+        />
+      )}
       <NewAgent
         key={props.organizationId ?? ''}
         open={creating}

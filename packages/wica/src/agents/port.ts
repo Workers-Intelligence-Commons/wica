@@ -775,6 +775,8 @@ export type NewAgent = {
    * is born, with this text, and keeps what it needs of it in its own notes. Absent, nothing runs.
    */
   readonly context?: string
+  /** The folder of the person's list it goes in (ADR 0057); absent, none. */
+  readonly folder?: string
 }
 
 /** A timer the person sets: at a date, after a delay, or repeatedly. */

@@ -1047,10 +1047,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const free = await nameFree(personId, request.name, null)
       if (!free.ok) return free
       const { limits, madeBy, maker: making } = started.value
-      const { context, ...named } = { ...request, name: request.name.trim() }
-      const made = await store.createConversation(
-        newConversation(personId, named, 'agent', limits, madeBy, making),
-      )
+      const { context, folder, ...named } = { ...request, name: request.name.trim() }
+      const made = await store.createConversation({
+        ...newConversation(personId, named, 'agent', limits, madeBy, making),
+        folder: folder ?? null,
+      })
       if (!made.ok || context === undefined) return made
       // Given a context, it runs once as it is born, and writes its instructions from it; the words are its maker's, the person's own only when the person made it.
       const born = await wakeAgent(

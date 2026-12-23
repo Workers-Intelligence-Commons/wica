@@ -157,3 +157,20 @@ test('an agent finds and reads the channels it is in, and no other, nor what ano
     await t.wica.services.byPerson(ada, 'read_messages', { conversation: closed }),
   ).toHaveProperty('items')
 })
+
+test('an agent puts those it makes in a folder without asking, and asks for any other room and for hiding', async () => {
+  const t = await world()
+  let n = 0
+  const call = async (service: string, input: object) =>
+    t.wica.services.call(await t.caller(t.agent, `f${++n}`), service, input)
+  const made = doneValue(await call('create_agent', { name: 'Ledger', folder: ' Projects ' }))
+  const listed = await t.wica.agents.get('ada', String(made.id))
+  expect(listed).toMatchObject({ value: { folder: 'Projects' } })
+  const moved = { conversation: made.id, folder: 'Code' }
+  expect(doneValue(await call('arrange_conversation', moved))).toMatchObject({ folder: 'Code' })
+  for (const asked of [
+    { conversation: made.id, hidden: true },
+    { conversation: t.other, folder: 'Code' },
+  ])
+    expect(await call('arrange_conversation', asked)).toMatchObject({ type: 'waiting' })
+})

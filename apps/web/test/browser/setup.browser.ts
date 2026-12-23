@@ -261,3 +261,47 @@ test('the person opens a folder and the terminal of the computer Wica runs on, a
     await wica.stop()
   }
 })
+
+test('the person makes a folder from the list, fills it at once, renames it and removes it', async () => {
+  const wica = await startDemoWica('single-person')
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: 'reduce',
+  })
+  context.setDefaultTimeout(STEP_MS)
+  try {
+    await context.request.get(wica.launch)
+    for (const name of ['Ledger', 'Tortue', 'Home life'])
+      await context.request.post(`${wica.url}/api/agents`, {
+        data: { name },
+        headers: { origin: wica.url },
+      })
+    const page = await context.newPage()
+    await page.goto(wica.url)
+    const inFolder = (name: string) =>
+      page.getByRole('list', { name, exact: true }).getByRole('listitem')
+    await page.getByRole('button', { name: 'New folder' }).click()
+    const folder = page.getByRole('dialog')
+    await folder.getByRole('textbox', { name: 'Name' }).fill('Projects')
+    await folder.getByRole('checkbox', { name: 'Ledger' }).check()
+    await folder.getByRole('checkbox', { name: 'Tortue' }).check()
+    await folder.getByRole('button', { name: 'Make the folder' }).click()
+    await inFolder('Projects').nth(1).waitFor()
+    expect(await inFolder('Projects').count()).toBe(2)
+    // Renamed with one room fewer, the others follow the name.
+    await page.getByRole('button', { name: 'Change the folder Projects' }).click()
+    await folder.getByRole('textbox', { name: 'Name' }).fill('Code')
+    await folder.getByRole('checkbox', { name: 'Tortue' }).uncheck()
+    await folder.getByRole('button', { name: 'Save' }).click()
+    await inFolder('Code').getByText('Ledger').waitFor()
+    await page.getByRole('list', { name: 'Projects', exact: true }).waitFor({ state: 'detached' })
+    expect(await inFolder('Code').count()).toBe(1)
+    await page.getByRole('button', { name: 'Change the folder Code' }).click()
+    await folder.getByRole('button', { name: 'Remove the folder' }).click()
+    await page.getByRole('list', { name: 'Code', exact: true }).waitFor({ state: 'detached' })
+    expect(await inFolder('Wicamarades').count()).toBe(3)
+  } finally {
+    await context.close()
+    await wica.stop()
+  }
+})

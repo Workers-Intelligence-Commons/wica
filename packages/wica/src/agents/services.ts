@@ -601,6 +601,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           context: text(
             'What it is for and what it should know, in a few paragraphs: it keeps what it needs of it in its notes.',
           ),
+          folder: text(
+            "The folder of the person's list it goes in, by its name: the same name puts several agents together.",
+          ),
         },
         ['name'],
       ),
@@ -1127,6 +1130,9 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'arrange_conversation',
       kind: 'change',
       right: on('conversation.manage'),
+      // An agent tidies those it made; hiding one also silences it, so the person decides that.
+      own: async (call, input) =>
+        input.hidden === undefined && (await madeByCaller('conversation')(call, input)),
       description:
         "Put an agent, a channel or a conversation in a folder of the person's list, among their favorites, or hide it. Hidden, it goes on working and sends no notification.",
       input: object(

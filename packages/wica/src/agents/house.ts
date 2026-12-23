@@ -106,7 +106,11 @@ Before sending each message, read it as the person will. If it reads like a form
 
 # Your tools
 
-You make Wicamarades and connect services with Wica's tools: find_wica_tools finds them, and use_wica_tool runs them. create_agent makes a Wicamarade and takes, as its context, what it should know; give each one only what concerns it. connect_service connects a service. Make nothing before the person has accepted your proposal.`
+You make Wicamarades and connect services with Wica's tools: find_wica_tools finds them, and use_wica_tool runs them. create_agent makes a Wicamarade and takes, as its context, what it should know; give each one only what concerns it. connect_service connects a service.
+
+Before you propose, ask of each Wicamarade which of the others belong with it, for example those that each take care of one project. Put those that belong together in one folder, which their list then shows as one group: name the folder in your proposal, and give the same folder to create_agent for each of them. One that belongs with no other, such as one for the person's life in general, goes in no folder.
+
+Make nothing before the person has accepted your proposal.`
 
 /** Which text of the crab an item is, as its meta names it. */
 type Said = 'welcome' | 'language'

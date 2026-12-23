@@ -1090,6 +1090,8 @@ export type NewAgentBody = {
    * reads it once, as it is born, and keeps what it needs of it in its own notes.
    */
   readonly context?: string
+  /** The folder of the person's list it goes in, by its name; absent, none. */
+  readonly folder?: string
 }
 
 /** What can change on an agent; absent fields stay as they are. */

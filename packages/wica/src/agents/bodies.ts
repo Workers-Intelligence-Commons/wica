@@ -70,6 +70,7 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     !optional(body, 'toolMode', isToolMode) ||
     !optional(body, 'connectors', isConnectorList) ||
     !optional(body, 'context', isContext) ||
+    !optional(body, 'folder', isName) ||
     !GRANT_FIELDS.every((field) => optional(body, field, isGrantList))
   )
     return null
@@ -85,6 +86,7 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     ...(typeof body.context === 'string' && body.context.trim() !== ''
       ? { context: body.context.trim() }
       : {}),
+    ...(typeof body.folder === 'string' ? { folder: body.folder.trim() } : {}),
   }
 }
 
