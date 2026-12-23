@@ -583,10 +583,17 @@ describe('a request of a Wicamarade', () => {
     const sheet = page.locator('.wic-question')
     await sheet.getByRole('button', { name: 'Always allow “Write note”' }).click()
     await sheet.waitFor({ state: 'detached' })
+    await toast(page).getByText('change it in Settings, under Tool approvals').waitFor()
     await page.getByText('Done. The tool answered: Noted').first().waitFor({ timeout: 15_000 })
     await say(page, 'Use the tool once more')
     await page.getByText('Done. The tool answered: Noted').nth(1).waitFor({ timeout: 15_000 })
     expect(await sheet.count()).toBe(0)
+    // Where the toast says, the rule stays once the toast is gone, and can be removed.
+    await page.goto(`${wica.url}/settings`)
+    await page.getByRole('link', { name: 'Tool approvals', exact: true }).first().click()
+    const rule = page.getByRole('listitem').filter({ hasText: 'Write note' })
+    await rule.getByText('Allow without asking').waitFor()
+    await rule.getByRole('button', { name: 'Remove' }).waitFor()
     // The other tests of this file are asked about the tool again.
     const { rules } = (await api(page, 'GET', '/api/settings/permissions')).body as {
       rules: { tool?: unknown; onlyAgents?: unknown }[]

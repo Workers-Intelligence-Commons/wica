@@ -14,6 +14,7 @@ import { useNotice } from '../notices.tsx'
 import { SignInWindow } from '../settings/Models.tsx'
 import { useShowOnce } from './Once.tsx'
 import { patternWords } from '../settings/known-tools.ts'
+import { YOUR_TITLES } from '../settings/tree.ts'
 import { Question as Sheet } from '@workers-intelligence-commons/components'
 import {
   Approval,
@@ -208,10 +209,10 @@ function Agreement(props: {
               onAlways: async () => {
                 if (!(await addRule.run(rule)).ok) return
                 await allow({ answer: 'allow' })
-                // The rule outlives this call, so the person is told it now holds, and can take
-                // back exactly this rule; Tool approvals keeps it otherwise.
+                // The rule outlives this call, so the person is told it now holds and where it is
+                // kept, and can take back exactly this rule at once.
                 notice({
-                  text: `“${rule.name}” is now allowed for your Wicamarades, without asking.`,
+                  text: `“${rule.name}” is now allowed for your Wicamarades; change it in Settings, under ${YOUR_TITLES['tool-approvals']}.`,
                   action: {
                     label: 'Undo',
                     run: async () => {
