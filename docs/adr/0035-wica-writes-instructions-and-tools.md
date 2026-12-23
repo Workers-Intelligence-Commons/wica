@@ -1,6 +1,6 @@
 # 0035. Wica writes the instructions and tools of an agent, and the person shapes it by talking to it
 
-Status: enforced, 2026-12-09, by tests that hold that a person gives an agent a name and no instructions, on the page of a room and through the client, that an agent made before Wica wrote them all keeps the instructions its person wrote, and that an agent whose tools are listed at each call keeps its journals when those tools change. Its rules on sub-agents are replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md), and its use of the pinned memory by [ADR 0058](0058-an-agent-keeps-notes-in-files.md).
+Status: enforced, 2026-12-09, by tests that hold that a person gives an agent a name and no instructions, on the page of a room and through the client, that an agent made before Wica wrote them all keeps the instructions its person wrote, and that an agent whose tools are listed at each call keeps its journals when those tools change. Its rules on sub-agents are replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md), and its use of the pinned memory by [ADR 0058](0058-an-agent-keeps-notes-in-files.md). [ADR 0066](0066-an-agent-can-be-made-with-a-context-which-it-reads-once-at-its-birth.md) adds a context that making an agent can take, which the agent reads once at its birth.
 
 ## Context
 
