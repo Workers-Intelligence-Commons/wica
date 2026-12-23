@@ -2,12 +2,12 @@
 // machine connected to it, a second start that finds the running server, and the stop.
 
 import { afterEach, expect, test } from 'bun:test'
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Item } from '@workers-intelligence-commons/harness'
 import { conversationStream, createWicaClient } from '@workers-intelligence-commons/wica-client'
-import { start } from '../src/commands/start.ts'
+import { runLocalServer, start } from '../src/commands/start.ts'
 import { withHeaders } from '@workers-intelligence-commons/wica-oauth-client'
 import { launchSession, runningLocalServer } from '../src/local-record.ts'
 import { cliPaths } from '../src/paths.ts'
@@ -109,6 +109,52 @@ test('runs the local server and this machine until it is stopped', async () => {
   expect(fetch(`${record!.url}/health`)).rejects.toThrow()
 })
 
+test('the person opens a folder and the terminal of this computer from the page, and no program does', async () => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'wica-open-')))
+  cleanups.push(() => rm(home, { recursive: true, force: true }))
+  await mkdir(join(home, 'projects'))
+  const env = {
+    XDG_CONFIG_HOME: join(home, 'config'),
+    XDG_STATE_HOME: join(home, 'state'),
+    WICA_WEB: join(home, 'no-build'),
+  }
+  const paths = cliPaths(env, home)
+  const wica = await runLocalServer({ paths, env, home, port: 0, keychain: null, log: () => {} })
+  cleanups.push(() => wica.stop())
+  const session = await launchSession(wica.record)
+  if (!session.ok) throw new Error('the launch failed')
+  const client = createWicaClient({
+    url: wica.record.url,
+    ...withHeaders({ cookie: session.value }),
+  })
+  const offer = async () => {
+    const read = await client.machines()
+    return read.ok ? read.value.thisComputer : null
+  }
+  expect(await offer()).toMatchObject({ shell: false, folders: [] })
+
+  // A key with every right acts for the person everywhere else, but opens nothing here.
+  const key = await client.createApiKey({ name: 'Script', rights: ['wica'] })
+  if (!key.ok) throw new Error('no key')
+  const program = createWicaClient({
+    url: wica.record.url,
+    ...withHeaders({ authorization: `Bearer ${key.value.token}` }),
+  })
+  expect((await program.openFolder(join(home, 'projects'), true)).ok).toBe(false)
+  expect((await program.setTerminal(true)).ok).toBe(false)
+  expect(await offer()).toMatchObject({ shell: false, folders: [] })
+
+  expect((await client.openFolder('~/projects', false)).ok).toBe(true)
+  expect((await client.setTerminal(true)).ok).toBe(true)
+  expect(await offer()).toMatchObject({
+    shell: true,
+    folders: [{ path: join(home, 'projects'), write: false }],
+  })
+  expect((await client.closeFolder('~/projects')).ok).toBe(true)
+  expect((await client.setTerminal(false)).ok).toBe(true)
+  expect(await offer()).toMatchObject({ shell: false, folders: [] })
+})
+
 /** A port no one listens on now. */
 function freePort(): number {
   const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() })
@@ -167,6 +213,6 @@ test('after a restart on another port, this computer connects to the local serve
   expect(await run(second)).toEqual([expect.objectContaining({ online: true })])
   // Without settings, the start says what the machine offers and where to change it.
   expect(lines).toContain(
-    `This computer is connected to the local server as a machine, but offers its agents nothing until ${paths.machine.settings} names what they may use. See: wica help machine`,
+    `This computer is connected to the local server as a machine, but offers its agents nothing yet: open folders to them in Wica's settings, under Machines, or in ${paths.machine.settings}. See: wica help machine`,
   )
 }, 30_000)

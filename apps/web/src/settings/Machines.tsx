@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   Dialog,
+  Switch,
   TextArea,
   TextInput,
 } from '@workers-intelligence-commons/components'
@@ -42,12 +43,99 @@ import { dateText } from './tree.ts'
 export function Machines(props: { readonly account: AccountView }) {
   return (
     <Stack>
+      <ThisComputer />
       <Paired account={props.account} />
       <Fold title="Advanced">
         <AtAnAddress />
         <Programs />
       </Fold>
     </Stack>
+  )
+}
+
+/** The computer a local Wica runs on: the folders and the terminal its person opens (ADR 0071). */
+function ThisComputer() {
+  const client = useWicaClient()
+  const machines = useResource((c) => c.machines())
+  const changes = useChanges(machines.reload)
+  const terminal = useConfirm((opened: true) => client.setTerminal(opened), machines.reload)
+  const [path, setPath] = useState('')
+  const [write, setWrite] = useState(false)
+  const offer = machines.state === 'ready' ? machines.value.thisComputer : undefined
+  if (!offer) return null
+  const open = async () => {
+    if (changes.busy) return
+    if (!path.trim()) return changes.setFailure('Type the full path of the folder.')
+    const done = await changes.run(() => client.openFolder(path.trim(), write))
+    if (done === null) return
+    setPath('')
+    setWrite(false)
+  }
+  return (
+    <>
+      <Heading level={3}>This computer</Heading>
+      <P>
+        {offer.shell
+          ? 'Wica runs on this computer. While the terminal is open, your Wicamarades can reach all that your account can.'
+          : 'Wica runs on this computer. Your Wicamarades reach only the folders you open here.'}
+      </P>
+      {offer.folders.length === 0 ? (
+        <Empty>No folder is open yet.</Empty>
+      ) : (
+        <Rows>
+          {offer.folders.map((folder) => (
+            <RowItem key={folder.path}>
+              <Ledger>{folder.path}</Ledger>
+              <Aside>{folder.write ? 'Read and change' : 'Read only'}</Aside>
+              <Spacer />
+              <Button
+                variant="quiet"
+                disabled={changes.busy}
+                onClick={() => void changes.run(() => client.closeFolder(folder.path))}
+                label="Close"
+                aria-label={`Close ${folder.path}`}
+              />
+            </RowItem>
+          ))}
+        </Rows>
+      )}
+      <TextInput
+        label="Folder"
+        hint="Its full path, or one that starts with ~/ for your own folder."
+        value={path}
+        onChange={(e) => setPath(e.target.value)}
+        {...submitOnEnter(() => void open())}
+      />
+      <Switch
+        label="They can also change and delete its files"
+        checked={write}
+        onChange={(e) => setWrite(e.target.checked)}
+      />
+      <Row>
+        <Button busy={changes.busy} onClick={() => void open()} label="Open this folder" />
+      </Row>
+      <Switch
+        label="Your Wicamarades can use the terminal"
+        hint={
+          offer.account === null
+            ? 'The system does not say which account Wica runs under, so the terminal stays closed.'
+            : `They run any command as ${offer.account}, and can then do all that this account can.`
+        }
+        checked={offer.shell}
+        disabled={changes.busy || (offer.account === null && !offer.shell)}
+        onChange={(e) =>
+          e.target.checked ? terminal.ask(true) : void changes.run(() => client.setTerminal(false))
+        }
+      />
+      <Failure>{changes.failure}</Failure>
+      <Confirm
+        {...terminal.props}
+        title="Open the terminal"
+        action="Open it"
+        question={`Let your Wicamarades run any command on this computer as ${offer.account ?? ''}? They can then read, change or delete any file of this account, those of Wica included.`}
+      />
+      <Heading level={3}>All your computers</Heading>
+    </>
   )
 }
 

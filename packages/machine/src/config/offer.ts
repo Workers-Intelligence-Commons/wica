@@ -1,0 +1,101 @@
+// What this computer offers its agents, as its person changes it from the page of a local Wica
+// (ADR 0071): the folders its file tools reach, and the shell. The machine alone writes its
+// settings, and checks each folder again when it opens it.
+
+import { isAbsolute, resolve } from 'node:path'
+import { checkPath, sameAccount } from '../policy/policy.ts'
+import { fail, ok, type Result } from '../result.ts'
+import {
+  folderAt,
+  homePath,
+  type LiveSettings,
+  realFolder,
+  type SettingsWriteFailure,
+  writtenPath,
+} from './settings.ts'
+
+export type OfferView = {
+  /** The account this machine runs under; `null` when the system does not name it. */
+  readonly account: string | null
+  /** Whether agents run commands here, with the rights of that account. */
+  readonly shell: boolean
+  readonly folders: readonly { readonly path: string; readonly write: boolean }[]
+}
+
+export type OfferFailure =
+  | SettingsWriteFailure
+  | { readonly _tag: 'NotAFolder'; readonly path: string }
+  /** The path goes through a link: only the folder it leads to, `real`, can be opened. */
+  | { readonly _tag: 'LinkedFolder'; readonly path: string; readonly real: string }
+  /** The settings never expose this folder, such as Wica's own. */
+  | { readonly _tag: 'DeniedFolder'; readonly path: string }
+  | { readonly _tag: 'AccountUnknown' }
+
+export type MachineOffer = {
+  readonly view: () => OfferView
+  /** The folder `path` names, as an absolute path that goes through no link, or why it cannot open. */
+  readonly folder: (path: string) => Promise<Result<string, OfferFailure>>
+  /** Opens a folder to the file tools, to read, and to write too when `write`. */
+  readonly openFolder: (path: string, write: boolean) => Promise<Result<void, OfferFailure>>
+  readonly closeFolder: (path: string) => Promise<Result<void, OfferFailure>>
+  /** Opens the shell to the account the machine runs under, or closes it to every account. */
+  readonly setShell: (open: boolean) => Promise<Result<void, OfferFailure>>
+}
+
+const pathOf = (entry: unknown): string | null => {
+  const path =
+    typeof entry === 'object' && entry !== null ? (entry as { path?: unknown }).path : entry
+  return typeof path === 'string' ? path : null
+}
+
+export function machineOffer(settings: LiveSettings, account: () => string | null): MachineOffer {
+  const folder: MachineOffer['folder'] = async (path) => {
+    const named = homePath(path, settings.home)
+    const real = isAbsolute(named) ? await folderAt(named) : null
+    if (real === null) return fail({ _tag: 'NotAFolder', path })
+    // What the person accepts is what opens: a link could lead elsewhere once they agreed.
+    if (real !== resolve(named)) return fail({ _tag: 'LinkedFolder', path, real })
+    return checkPath(settings.policy, real, 'read').kind === 'deny'
+      ? fail({ _tag: 'DeniedFolder', path: real })
+      : ok(real)
+  }
+  /** The entries of `folders` as written, without those that name `real`. */
+  const without = async (entries: unknown, real: string): Promise<unknown[]> => {
+    const kept: unknown[] = []
+    for (const entry of Array.isArray(entries) ? entries : []) {
+      const path = pathOf(entry)
+      if (path === null || (await realFolder(path, settings.home)) !== real) kept.push(entry)
+    }
+    return kept
+  }
+  return {
+    view: () => {
+      const running = account()
+      const { shell, folders } = settings.policy
+      return {
+        account: running,
+        shell: shell !== null && running !== null && sameAccount(shell, running),
+        folders: folders.map((f) => ({ path: f.path, write: !f.readOnly })),
+      }
+    },
+    folder,
+    openFolder: async (path, write) => {
+      const found = await folder(path)
+      if (!found.ok) return found
+      return settings.set('folders', async (entries) => [
+        ...(await without(entries, found.value)),
+        { path: writtenPath(found.value, settings.home), readOnly: !write },
+      ])
+    },
+    closeFolder: async (path) => {
+      const real = await realFolder(path, settings.home)
+      if (real === null) return fail({ _tag: 'NotAFolder', path })
+      return settings.set('folders', (entries) => without(entries, real))
+    },
+    setShell: async (open) => {
+      const running = account()
+      if (open && running === null) return fail({ _tag: 'AccountUnknown' })
+      return settings.set('shell', async () => (open ? running : null))
+    },
+  }
+}

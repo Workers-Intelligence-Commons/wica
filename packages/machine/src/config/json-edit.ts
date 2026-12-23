@@ -1,4 +1,4 @@
-// Adds a value to a list of a JSON text while keeping the rest of the text as it was written: its
+// Adds a value to a list of a JSON text, or sets one of its keys, while keeping the rest of the text as it was written: its
 // order, its spacing and its indentation (ADR 0048). Only what is added is new.
 
 type Span = { readonly start: number; readonly end: number }
@@ -151,6 +151,36 @@ export function addToList(text: string | null, path: readonly string[], value: u
         : ', '
       : text.slice(first.end, second.start)
   return insert(text, last.end, `${separator}${json}`)
+}
+
+/**
+ * `text` with its top-level `key` holding `value`, added at the end when it is missing. `text`
+ * `null` is a file that does not exist yet. Throws when the text is not a JSON object.
+ */
+export function setKey(text: string | null, key: string, value: unknown): string {
+  if (text === null || text.trim() === '') return `${JSON.stringify({ [key]: value }, null, 2)}\n`
+  const multiline = text.trim().includes('\n')
+  const unit = unitOf(text)
+  const root = parse(text)
+  if (root.kind !== 'object') throw new Unreadable('the text is not an object')
+  // A key written twice is read from its last copy, as JSON.parse reads it.
+  const member = root.members.findLast((m) => m.key === key)
+  if (member)
+    return replace(
+      text,
+      member.value,
+      written(value, multiline, unit, indentAt(text, member.keyStart)),
+    )
+  const last = root.members.at(-1)
+  if (last === undefined) return `${JSON.stringify({ [key]: value }, null, unit)}\n`
+  const first = root.members[0] as Member
+  const before = text.slice(root.start + 1, first.keyStart)
+  const indent = indentAt(text, first.keyStart)
+  return insert(
+    text,
+    last.value.end,
+    `,${before.includes('\n') ? before : ' '}${JSON.stringify(key)}: ${written(value, multiline, unit, indent)}`,
+  )
 }
 
 const sameJson = (text: string, value: unknown) =>

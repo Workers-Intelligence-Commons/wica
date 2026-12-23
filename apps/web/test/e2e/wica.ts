@@ -9,6 +9,7 @@
 // It serves Wica's routes, then the files of the build, then the build's page for any other
 // page load, so the interface's own addresses load it.
 
+import type { ThisComputer } from '@workers-intelligence-commons/wica'
 import { Database } from 'bun:sqlite'
 import { fileURLToPath } from 'node:url'
 import {
@@ -146,6 +147,28 @@ const contribution = {
   version: '1',
   title: 'Give your conversations to the commons',
   body: 'Your conversations go to the commons under CC0. The association keeps only anonymized information from them.\n\nYou can turn this off at any time; what you gave stays given.',
+}
+
+const done = async (change: () => unknown) => {
+  change()
+  return { ok: true, value: undefined } as const
+}
+
+/** A computer that keeps in memory what its person opens; no file of this one is reached. */
+function pretendComputer(): ThisComputer {
+  let shell = false
+  const folders = new Map<string, boolean>()
+  return {
+    view: () => ({
+      account: 'ada',
+      shell,
+      folders: [...folders].map(([path, write]) => ({ path, write })),
+    }),
+    folder: async (path) => ({ ok: true, value: path }),
+    openFolder: (path, write) => done(() => folders.set(path, write)),
+    closeFolder: (path) => done(() => folders.delete(path)),
+    setShell: (open) => done(() => (shell = open)),
+  }
 }
 
 export async function startDemoWica(
@@ -293,7 +316,12 @@ export async function startDemoWica(
     },
     machines: {
       links: machineLinks,
-      routes: { host: machineLinks, suites: webSuites, suite: defaultSuite },
+      routes: {
+        host: machineLinks,
+        suites: webSuites,
+        suite: defaultSuite,
+        ...(mode === 'single-person' ? { computer: pretendComputer() } : {}),
+      },
     },
     secrets,
     consents: createConsents(ports.consent, instance),

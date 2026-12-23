@@ -114,6 +114,10 @@ test('each field of a change of permission is in its sentence, or is refused', a
       { agent: t.other, connectors: [], machines: [], skills: [bye], models: [] },
     ],
     give_to_agent: [grant, { agent: t.other, kind: 'machine', resource: bye, until: later }],
+    open_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two', write: true }],
+    close_folder: [{ path: '/home/ada/one' }, { path: '/home/ada/two' }],
+    open_terminal: [{}, {}],
+    close_terminal: [{}, {}],
     take_from_agent: [grant, { agent: t.other, kind: 'machine', resource: bye, until: later }],
   }
 

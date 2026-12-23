@@ -11,6 +11,7 @@ import type { UpgradeWebSocket } from 'hono/ws'
 import type { Authenticator } from '../auth/port.ts'
 import { authenticated, type AuthorizedEnv, refuse } from '../authz/port.ts'
 import type { ServiceEntry } from '../services/port.ts'
+import type { ThisComputer } from './this-computer.ts'
 import { pairings } from './pairing.ts'
 import type {
   LinkHost,
@@ -71,6 +72,8 @@ export type MachinesRoutesOptions = {
    * HTTP. Absent, nobody registers an endpoint.
    */
   readonly endpoints?: { readonly allow: (url: URL) => boolean }
+  /** The computer a local Wica runs on, which its person opens from the page (ADR 0071). */
+  readonly computer?: ThisComputer
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -233,6 +236,12 @@ export function machinesRoutes(options: MachinesRoutesOptions): Hono<AuthorizedE
   app.get('/local-servers', serve('list_local_servers'))
   app.put('/local-servers/:name', serve('set_local_server'))
   app.delete('/local-servers/:name', serve('remove_local_server'))
+  if (options.computer) {
+    app.post('/this-computer/folders/open', serve('open_folder'))
+    app.post('/this-computer/folders/close', serve('close_folder'))
+    app.post('/this-computer/terminal/open', serve('open_terminal'))
+    app.post('/this-computer/terminal/close', serve('close_terminal'))
+  }
   app.put('/:machine/visibility', serve('share_machine'))
   app.delete('/:machine', serve('remove_machine'))
   return app

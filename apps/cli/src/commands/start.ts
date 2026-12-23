@@ -10,6 +10,7 @@ import {
   attachSocketPath,
   fileKeyStore,
   type KeyStore,
+  type MachineOffer,
   readSettings,
   type RunningMachine,
 } from '@workers-intelligence-commons/wica-machine'
@@ -94,7 +95,16 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     fileKeyStore(keys),
     join(keys, `${MASTER_KEY_ENTRY}.key`),
   )
+  // The machine starts after the server it connects to.
+  let offer: MachineOffer | null = null
   const wica = localServer({
+    computer: {
+      view: () => offer?.view() ?? null,
+      folder: (path) => offer?.folder(path) ?? null,
+      openFolder: (path, write) => offer?.openFolder(path, write) ?? null,
+      closeFolder: (path) => offer?.closeFolder(path) ?? null,
+      setShell: (open) => offer?.setShell(open) ?? null,
+    },
     db: database.db,
     launchToken,
     ...(settings.model ? { model: defaultModel(settings.model) } : {}),
@@ -147,7 +157,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     policy.value.folders.length === 0 &&
     policy.value.shell === null &&
     policy.value.localServers.length === 0
-      ? `This computer is connected to the local server as a machine, but offers its agents nothing until ${paths.machine.settings} names what they may use. See: wica help machine`
+      ? `This computer is connected to the local server as a machine, but offers its agents nothing yet: open folders to them in Wica's settings, under Machines, or in ${paths.machine.settings}. See: wica help machine`
       : `This computer is connected to the local server as a machine, and offers its agents what ${paths.machine.settings} names.`
   // A new database knows no machine: the pairing with Wica it replaced is gone.
   if (fresh) await forgetLocalPairing(machineOptions)
@@ -165,6 +175,8 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
           : pairingFailure(failure, server.url, paths.localMachineState)
     log(`This computer is not connected to the local server as a machine: ${why}`)
   }
+
+  if (machine.ok) offer = machine.value.offer
 
   return {
     record,

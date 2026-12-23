@@ -63,6 +63,7 @@ export {
   type PairingPrompt,
   type PairOptions,
 } from './pairing/pairing.ts'
+export type { MachineOffer, OfferFailure, OfferView } from './config/offer.ts'
 export { runningAccount } from './tools/processes.ts'
 export {
   checkCommand,

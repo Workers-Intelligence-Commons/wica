@@ -66,6 +66,7 @@ import {
   type LocalServerView,
   type MachineEndpointView,
   type MachineView,
+  type ThisComputerView,
   type MemberView,
   type ModelAccessOwner,
   type ModelAccessView,
@@ -485,7 +486,20 @@ export function createWicaClient(options: WicaClientOptions) {
       call<{ redirect: string }>('POST', apiPaths.oauthRequest(requestId), { approve }),
 
     // Machines
-    machines: () => call<{ machines: MachineView[] }>('GET', apiPaths.machines()),
+    machines: () =>
+      call<{
+        machines: MachineView[]
+        /** Only on a Wica that runs on this computer; `null` while its machine does not run. */
+        thisComputer?: ThisComputerView | null
+      }>('GET', apiPaths.machines()),
+    /** Opens a folder of this computer to the person's agents, on a Wica that runs on it. */
+    openFolder: (path: string, write: boolean) =>
+      call('POST', apiPaths.thisComputer('folders/open'), { path, write }, none),
+    closeFolder: (path: string) =>
+      call('POST', apiPaths.thisComputer('folders/close'), { path }, none),
+    /** Lets the person's agents run commands on this computer, or stops them. */
+    setTerminal: (opened: boolean) =>
+      call('POST', apiPaths.thisComputer(opened ? 'terminal/open' : 'terminal/close'), {}, none),
     removeMachine: (machineId: string) =>
       call('DELETE', apiPaths.machine(machineId), undefined, none),
     setMachineVisibility: (machineId: string, visibility: VisibilityView) =>

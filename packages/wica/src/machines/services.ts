@@ -25,6 +25,7 @@ import {
 } from '../services/port.ts'
 import { pairings } from './pairing.ts'
 import { type MachineLinks, machineResource, type MachineStore } from './port.ts'
+import { type ThisComputer, thisComputerServices } from './this-computer.ts'
 
 export type MachineServicesOptions = {
   readonly authorization: Authorization
@@ -39,6 +40,8 @@ export type MachineServicesOptions = {
    * HTTP. Absent, nobody registers an endpoint.
    */
   readonly endpoints?: { readonly allow: (url: URL) => boolean }
+  /** The computer a local Wica runs on (ADR 0071); absent on every other server. */
+  readonly computer?: ThisComputer
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -122,6 +125,7 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
       : denyOwn(principal, 'machine.manage')
 
   return [
+    ...(options.computer ? thisComputerServices(options.computer) : []),
     {
       name: 'approve_machine',
       kind: 'change',
@@ -146,7 +150,7 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
       kind: 'read',
       right: 'machine.manage',
       description:
-        "List the person's paired computers: whether each is online, what it runs, and who else may use it.",
+        "List the person's paired computers: whether each is online, what it runs, and who else may use it. `thisComputer`, on a Wica that runs on the person's own computer, says which of its folders are open to their agents and whether they run commands there.",
       input: NOTHING,
       async run({ principal, person }) {
         const all = await store.machines(person)
@@ -165,6 +169,7 @@ export function machineServices(options: MachineServicesOptions): readonly Servi
               visibility: m.visibility,
             })),
           ),
+          ...(options.computer ? { thisComputer: options.computer.view() } : {}),
         }
       },
     },

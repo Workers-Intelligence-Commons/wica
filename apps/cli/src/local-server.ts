@@ -21,6 +21,7 @@ import {
   type ModelChoice,
   type MasterKey,
   type SqliteSyncDatabase,
+  type ThisComputer,
 } from '@workers-intelligence-commons/wica'
 import type {
   ConnectorClients,
@@ -212,6 +213,8 @@ export type LocalServerOptions = {
   readonly modelWays?: ModelWays
   /** The clients registered with the vendors of Connectors (ADR 0064); none when absent. */
   readonly connectorClients?: ConnectorClients
+  /** This computer, whose person opens it to their agents from the page (ADR 0071). */
+  readonly computer?: ThisComputer
 }
 
 export type LocalServer = {
@@ -256,6 +259,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
         // The one person of this server runs it on their own computer, whose network they reach
         // anyway: any address of an MCP server they register is theirs to reach.
         endpoints: { allow: () => true },
+        ...(options.computer ? { computer: options.computer } : {}),
       },
     },
   })

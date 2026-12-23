@@ -7,6 +7,7 @@ import type { Transport } from '@modelcontextprotocol/client'
 import { type AttachFailure, type Attachment, AttachedTools } from './attach/attached.ts'
 import { type ListenFailure, type ListenOptions, listenForTools } from './attach/socket.ts'
 import { machinePaths } from './config/paths.ts'
+import { machineOffer, type MachineOffer } from './config/offer.ts'
 import {
   LiveSettings,
   readSettings,
@@ -30,7 +31,7 @@ import { describeMachine } from './tools/description.ts'
 import { type ForwarderOptions, httpForwarder } from './tools/forward.ts'
 import { LocalServers, stdioLocalServer } from './tools/local-servers.ts'
 import { type Ask, type Confirm, settingsGuard } from './tools/outcome.ts'
-import { Processes } from './tools/processes.ts'
+import { Processes, runningAccount } from './tools/processes.ts'
 
 /** The system keychain of this platform, or `null` when the machine knows none for it. */
 export function systemKeychain(os: NodeJS.Platform = platform()): KeyStore | null {
@@ -96,6 +97,8 @@ export type StartOptions = {
 
 export type RunningMachine = {
   readonly connection: MachineConnection
+  /** What this computer offers its agents, for the program that runs the machine to change. */
+  readonly offer: MachineOffer
   /**
    * Adds the tools of the MCP server at the other end of `transport`, from this process, until
    * the attachment is detached or its transport closes.
@@ -158,6 +161,7 @@ export async function startMachine(
   })
   return ok({
     connection,
+    offer: machineOffer(settings, runningAccount),
     attach: (transport) => attached.attach(transport),
     stop: async () => {
       await connection.stop()

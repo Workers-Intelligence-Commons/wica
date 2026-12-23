@@ -13,6 +13,7 @@ export {
   type MachinePrincipal,
 } from './machines/forwarding.ts'
 export { endpointAddresses, machineAndEndpointLinks } from './machines/links.ts'
+export type { ThisComputer } from './machines/this-computer.ts'
 export type { MachinesMcpContext } from './machines/mcp.ts'
 export type {
   CallFailure,

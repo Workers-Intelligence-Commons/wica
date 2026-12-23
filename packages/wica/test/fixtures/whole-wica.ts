@@ -90,6 +90,14 @@ export async function whole(
         suites: webSuites,
         suite: defaultSuite,
         endpoints: { allow: () => true },
+        // The computer of a local Wica, where every folder opens and nothing is kept.
+        computer: {
+          view: () => ({ account: 'ada', shell: false, folders: [] }),
+          folder: async (path) => ({ ok: true, value: path }),
+          openFolder: async () => ({ ok: true, value: undefined }),
+          closeFolder: async () => ({ ok: true, value: undefined }),
+          setShell: async () => ({ ok: true, value: undefined }),
+        },
       },
     },
     background: (work) => {

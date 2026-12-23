@@ -300,6 +300,7 @@ export function wicaServices(options: WicaOptions): Services {
         links: machines.links,
         suites: machines.suites,
         ...(machines.endpoints ? { endpoints: machines.endpoints } : {}),
+        ...(machines.computer ? { computer: machines.computer } : {}),
         now,
         newId,
       }),

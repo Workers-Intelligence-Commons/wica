@@ -15,7 +15,7 @@ import {
   type SettingsAddition,
 } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { addToList } from './json-edit.ts'
+import { addToList, setKey } from './json-edit.ts'
 
 export type SettingsFailure =
   | { readonly _tag: 'SettingsUnreadable'; readonly path: string; readonly cause: unknown }
@@ -36,9 +36,23 @@ const strings = (value: unknown, field: string, problems: string[]): string[] =>
   return []
 }
 
+/** `path` as written, with `~` for the home folder. */
+export const homePath = (path: string, home: string): string =>
+  path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path
+
+/** The real path of the folder at `path`, or `null` when no folder is there. */
+export async function folderAt(path: string): Promise<string | null> {
+  try {
+    const real = await realpath(path)
+    return (await stat(real)).isDirectory() ? real : null
+  } catch {
+    return null
+  }
+}
+
 /** A folder as written, with `~` for the home folder, as its absolute real path. */
 export async function realFolder(path: string, home: string): Promise<string | null> {
-  const expanded = path === '~' ? home : path.startsWith('~/') ? join(home, path.slice(2)) : path
+  const expanded = homePath(path, home)
   if (!isAbsolute(expanded)) return null
   try {
     return await realpath(expanded)
@@ -191,12 +205,36 @@ export class LiveSettings {
 
   /** Adds `additions` to settings.json, one write at a time. */
   add(additions: readonly SettingsAddition[]): Promise<Result<void, SettingsWriteFailure>> {
-    const done = this.#writing.then(() => this.#add(additions))
+    return this.#change(async (text) => {
+      let next = text
+      for (const { list, value } of additions) next = addToList(next, list, value)
+      return next
+    })
+  }
+
+  /** Sets the top-level `key` of settings.json to what `next` makes of its value. */
+  set(
+    key: string,
+    next: (current: unknown) => Promise<unknown>,
+  ): Promise<Result<void, SettingsWriteFailure>> {
+    return this.#change(async (text) => {
+      const raw: unknown = text === null || text.trim() === '' ? {} : JSON.parse(text)
+      return setKey(text, key, await next(isObject(raw) ? raw[key] : undefined))
+    })
+  }
+
+  /** Rewrites settings.json as `edit` gives it, one write at a time. */
+  #change(
+    edit: (text: string | null) => Promise<string | null>,
+  ): Promise<Result<void, SettingsWriteFailure>> {
+    const done = this.#writing.then(() => this.#write(edit))
     this.#writing = done.catch(() => undefined)
     return done
   }
 
-  async #add(additions: readonly SettingsAddition[]): Promise<Result<void, SettingsWriteFailure>> {
+  async #write(
+    edit: (text: string | null) => Promise<string | null>,
+  ): Promise<Result<void, SettingsWriteFailure>> {
     const path = this.#path
     let text: string | null
     try {
@@ -208,12 +246,12 @@ export class LiveSettings {
     }
     let next = text
     try {
-      for (const { list, value } of additions) next = addToList(next, list, value)
+      next = await edit(text)
     } catch {
       return fail({
         _tag: 'SettingsInvalid',
         path,
-        problems: ['the file is not a JSON object whose lists the machine can add to'],
+        problems: ['the file is not a JSON object the machine can change'],
       })
     }
     if (next !== text) {

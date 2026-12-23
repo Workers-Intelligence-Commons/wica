@@ -1,6 +1,6 @@
 # 0070. A computer opens its shell to one account, and Wica reads no command
 
-Status: enforced, 2026-12-23, by the tests of a machine's settings, which hold the account that opens the shell, the refusal under any other account or none, and the account the system gives rather than the environment. It replaces what [ADR 0012](0012-environment-machines.md), [ADR 0048](0048-machine-asks-about-what-its-settings-do-not-decide.md), [ADR 0052](0052-a-machine-has-few-actions-and-every-use-composes-them.md) and [ADR 0067](0067-a-command-an-agent-runs-has-the-rights-of-the-person.md) say of allowing, refusing or asking about one command.
+Status: enforced, 2026-12-23, by the tests of a machine's settings, which hold the account that opens the shell, the refusal under any other account or none, and the account the system gives rather than the environment. It replaces what [ADR 0012](0012-environment-machines.md), [ADR 0048](0048-machine-asks-about-what-its-settings-do-not-decide.md), [ADR 0052](0052-a-machine-has-few-actions-and-every-use-composes-them.md) and [ADR 0067](0067-a-command-an-agent-runs-has-the-rights-of-the-person.md) say of allowing, refusing or asking about one command. On the computer of a local Wica, [ADR 0071](0071-the-person-opens-a-local-computer-from-the-page.md) lets the person open the shell from the page.
 
 ## Context
 

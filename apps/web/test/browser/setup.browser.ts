@@ -225,3 +225,34 @@ test('setup shows to a person who has no Wicamarade here, whatever this browser 
     await wica.stop()
   }
 })
+
+test('the person opens a folder and the terminal of the computer Wica runs on, and closes them', async () => {
+  const wica = await startDemoWica('single-person')
+  const context = await browser.newContext({ reducedMotion: 'reduce' })
+  context.setDefaultTimeout(STEP_MS)
+  try {
+    const page = await context.newPage()
+    await page.goto(wica.launch)
+    await page.getByRole('button', { name: 'Skip setup' }).click()
+    await page.waitForURL((url) => !url.pathname.startsWith('/auth'))
+    await page.goto(new URL('/settings/machines', wica.launch).href)
+    await page.getByRole('textbox', { name: 'Folder' }).fill('/home/ada/projects')
+    await page.getByRole('button', { name: 'Open this folder' }).click()
+    await page.getByText('Read only').waitFor()
+    const terminal = page.getByRole('switch', { name: 'Your Wicamarades can use the terminal' })
+    // The terminal opens only once the person read what it gives.
+    await terminal.click()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    expect(await terminal.isChecked()).toBe(false)
+    await terminal.click()
+    await page.getByRole('button', { name: 'Open it' }).click()
+    await page.getByText('While the terminal is open').waitFor()
+    await page.getByRole('button', { name: 'Close /home/ada/projects' }).click()
+    await page.getByText('No folder is open yet.').waitFor()
+    await terminal.click()
+    await page.getByText('reach only the folders you open here').waitFor()
+  } finally {
+    await context.close()
+    await wica.stop()
+  }
+})

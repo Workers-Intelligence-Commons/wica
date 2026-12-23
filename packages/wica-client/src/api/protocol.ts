@@ -907,6 +907,15 @@ export type LocalServerView = {
 }
 
 /** A machine paired with the person (ADR 0012). */
+/** What the computer a local Wica runs on opens to the Wicamarades of its person. */
+export type ThisComputerView = {
+  /** The account commands run under; `null` when the system does not name it. */
+  readonly account: string | null
+  /** Whether they run commands on it. */
+  readonly shell: boolean
+  readonly folders: readonly { readonly path: string; readonly write: boolean }[]
+}
+
 export type MachineView = {
   readonly id: string
   readonly name: string
@@ -2013,6 +2022,9 @@ export const apiPaths = {
   machineEndpoints: () => '/machines/endpoints',
   machineEndpoint: (endpointId: string) => `/machines/endpoints/${segment(endpointId)}`,
   /** The programs the person's machines start. */
+  /** The computer a local Wica runs on: its folders and its terminal. */
+  thisComputer: (change: 'folders/open' | 'folders/close' | 'terminal/open' | 'terminal/close') =>
+    `/machines/this-computer/${change}`,
   localServers: () => '/machines/local-servers',
   localServer: (name: string) => `/machines/local-servers/${segment(name)}`,
   stream: (stream: string) => `${API_PREFIX}/streams/${segment(stream)}`,
