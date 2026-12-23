@@ -1253,10 +1253,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!found.ok) return found
       const alone = found.value.filter((c) => !isHouse(c))
       if (member === undefined) return ok(alone)
-      const channels = await store.agentsOf(personId, 'channel')
-      if (!channels.ok) return channels
+      const all = await store.agentsOf(personId, 'channel')
+      if (!all.ok) return all
       const words = titleWords(query)
-      const joined = channels.value.filter(
+      const joined = all.value.filter(
         (c) =>
           c.deletedAt === null &&
           readableBy(member, c) &&

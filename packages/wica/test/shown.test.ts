@@ -265,7 +265,7 @@ test('a program with a key reads the conversation and the account export without
   }
 })
 
-test('an agent that reads the conversation gets it without them, and the secrets of its organization are hidden too', async () => {
+test('an agent that reads its conversation again gets it without them, and the secrets of its organization are hidden too', async () => {
   /** A secret of Ada's organization, whose secrets she may use. */
   const ACME = 'acme-token-1618033988'
   /** What each request to the model ended with. */
@@ -312,11 +312,12 @@ test('an agent that reads the conversation gets it without them, and the secrets
     ).not.toHaveProperty('error')
     await t.settle()
     await t.wica.services.byPerson(ada, 'send_to_conversation', {
-      conversation: t.other,
+      conversation: t.agent,
       text: `READ ${t.agent}`,
     })
     await t.settle()
-    const read = seen.findLast((it) => it.includes('door__open')) ?? ''
+    // What read_messages gave it, rather than the door's own answer.
+    const read = seen.findLast((it) => it.includes('door__open') && it.includes('read-')) ?? ''
     hidesOnlyWhatWicaKnows(read)
     expect(read).not.toContain(ACME)
     expect(read).toContain(`then ${HIDDEN}`)
