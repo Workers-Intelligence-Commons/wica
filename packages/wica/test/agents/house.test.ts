@@ -8,7 +8,7 @@ import type { Item } from '@workers-intelligence-commons/harness'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
-import { ASK_ABOUT_DAYS, HOUSE_INSTRUCTIONS, WELCOME } from '../../src/agents/house.ts'
+import { HOUSE_INSTRUCTIONS, WELCOME } from '../../src/agents/house.ts'
 import { NOT_LENT } from '../../src/models/port.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
@@ -108,20 +108,19 @@ test('the house crab greets the person, waits for a model of their own, then tha
   )
   expect(value(await t.agents.openHouse('ada')).talks).toBe(true)
   expect(value(await t.agents.openHouse('ada')).talks).toBe(true)
-  expect(textsOf(await t.items(id)).filter((text) => text === ASK_ABOUT_DAYS)).toHaveLength(1)
+  await t.settle()
+  // The person's own model opens the conversation itself, once however often setup is opened.
+  expect(t.faux.to('POST', 'https://api.openai.com/v1/responses')).toHaveLength(1)
+  expect(textsOf(await t.items(id)).filter((text) => text === 'From the provider.')).toHaveLength(1)
 
   value(await t.agents.send('ada', id, say('I bake bread every morning.')))
   await t.settle()
-  expect(t.faux.keys).toEqual(['ada-key'])
+  // Both calls, its opening and its answer, use the person's own key.
+  expect(t.faux.keys).toEqual(['ada-key', 'ada-key'])
   expect(t.lent.requests).toHaveLength(0)
-  const sent = t.faux.to('POST', 'https://api.openai.com/v1/responses')[0]?.body ?? ''
+  const sent = t.faux.to('POST', 'https://api.openai.com/v1/responses')[1]?.body ?? ''
   // The model reads the crab's instructions, what the crab said, and the person's message.
-  for (const said of [
-    HOUSE_INSTRUCTIONS.slice(0, 60),
-    WELCOME,
-    ASK_ABOUT_DAYS,
-    'I bake bread every morning.',
-  ])
+  for (const said of [HOUSE_INSTRUCTIONS.slice(0, 60), WELCOME, 'I bake bread every morning.'])
     expect(sent).toContain(JSON.stringify(said).slice(1, -1))
   // It has Wica's tools, through which it makes the Wicamarades it proposes.
   for (const tool of ['find_wica_tools', 'use_wica_tool']) expect(sent).toContain(`"${tool}"`)

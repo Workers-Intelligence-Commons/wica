@@ -74,7 +74,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
 
   const card = (words: string) => page.locator('.wica-house-turn').filter({ hasText: words })
 
-  test('the house crab welcomes the person, and asks about their days once a model of theirs is connected', async () => {
+  test("the house crab welcomes the person, and the person's own model opens the conversation once it is connected", async () => {
     await card('Welcome to Wica').waitFor()
     // Nobody can answer yet: the providers stand where the composer would.
     expect(await page.getByRole('textbox').count()).toBe(0)
@@ -86,12 +86,12 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await page.getByRole('link', { name: "Open OpenRouter's page" }).click()
     const provider = await opened
     // The person did nothing more: the tab they first used goes on in the same conversation.
-    await card('Tell me a bit about your days').waitFor()
+    await card(PRETEND_REPLY.slice(0, 40)).waitFor()
     expect(await page.getByRole('dialog').count()).toBe(0)
     await provider.getByText('OpenRouter is connected').waitFor()
     await provider.close()
     expect(await page.getByRole('group', { name: 'OpenRouter' }).count()).toBe(0)
-    // The welcome is still there, above the question.
+    // The welcome is still there, above what the model said.
     await card('Welcome to Wica').waitFor()
   })
 
@@ -99,7 +99,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
     const field = page.getByRole('textbox')
     await field.fill('I work in a bakery, and on Sundays I do my paperwork.')
     await field.press('Enter')
-    await card(PRETEND_REPLY.slice(0, 40)).waitFor()
+    await card(PRETEND_REPLY.slice(0, 40)).nth(1).waitFor()
     const height = await page.evaluate(() => innerHeight)
     const box = (await field.boundingBox())!
     expect(box.y + box.height).toBeLessThanOrEqual(height)
