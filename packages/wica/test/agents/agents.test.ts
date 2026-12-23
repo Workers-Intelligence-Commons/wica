@@ -601,7 +601,6 @@ describe('a conversation without agent', () => {
   test("is listed, found by title, has no timer, and gives the agent's conversation its start", async () => {
     const fx = await agentsFixture({
       script: () => reply('VAT is a tax on sales.'),
-      instructions: 'You are a Wicamarade.',
     })
     const conversation = value(await fx.agents.startConversation('ada', 'Tax question'))
     value(await fx.agents.send('ada', conversation.id, say('What is VAT?')))
@@ -632,7 +631,8 @@ describe('a conversation without agent', () => {
     const opened = items[0]
     const openedBefore = before[0]
     if (opened?.kind !== 'opened' || openedBefore?.kind !== 'opened') throw new Error('not opened')
-    expect(opened.instructions).toBe('You are a Wicamarade.')
+    expect(opened.instructions).toStartWith('You are Taxes, a Wicamarade')
+    expect(openedBefore.instructions).not.toContain('Wicamarade')
     const toolsBefore = new Set(openedBefore.tools.map((t) => t.name))
     expect(opened.tools.some((t) => !toolsBefore.has(t.name))).toBe(true)
     expect(texts(items)).toEqual([
@@ -642,7 +642,7 @@ describe('a conversation without agent', () => {
       'assistant: VAT is a tax on sales.',
     ])
     const asked = fx.model.requests.filter((r) => r.conversationId === agent.id)
-    expect(asked.at(-1)?.instructions).toContain('You are a Wicamarade.')
+    expect(asked.at(-1)?.instructions).toContain('You are Taxes, a Wicamarade')
     const index = value(await fx.log.snapshot(indexStream('ada')))
     expect(index.entries.map((e) => e.key).toSorted()).toEqual(
       [`agent:${agent.id}`, `conversation:${conversation.id}`].toSorted(),

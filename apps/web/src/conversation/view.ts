@@ -232,8 +232,8 @@ function wakeText(item: Item, parts: readonly Part[]): string {
     case 'background':
       return 'Woken by the end of a background call.'
     case 'birth':
-      // The first part tells the Wicamarade it is being born; the rest is what it was made with.
-      return `Made to know this: ${textOf(parts.slice(1))}`
+      // A Wicamarade born earlier has a first part that tells it so, before what it was made with.
+      return `Made to know this: ${textOf(parts.length > 1 ? parts.slice(1) : parts)}`
     default:
       return textOf(parts)
   }

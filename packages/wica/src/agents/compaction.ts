@@ -31,7 +31,7 @@ export const isSummaryRequest = (request: ModelRequest): boolean =>
   lastEntryText(request)?.startsWith(SUMMARY_PROMPT_START) === true
 
 export const memoryBlock = (memory: string): string =>
-  `\n\nYour general note, which you keep at own/general.md:\n${memory}`
+  `\n\nYour instructions, which you keep at own/general.md:\n${memory}`
 
 /**
  * The model, with the agent's general note (ADR 0058) added at the end of every summary it writes.

@@ -53,6 +53,7 @@ import {
   type Embeddings,
   type HandedConversation,
   isHouse,
+  selfOf,
   titleWords,
   type NewAgent,
   type NotificationChannel,
@@ -92,6 +93,7 @@ import {
   WAKE_META,
   webhookWake,
 } from './wakes.ts'
+import { afterBirthNote, isBirthOver } from './wicamarade.ts'
 
 /** The identifiers of the calls `items` make. */
 const callsIn = (items: readonly Item[]): string[] =>
@@ -137,7 +139,6 @@ export type AgentsDeps = {
   readonly wicaRules?: readonly PermissionRule[]
   /** The rules of the instance and of each organization, in the cascade (ADR 0040). */
   readonly rules?: Pick<RuleStore, 'rules'>
-  readonly instructions?: string
   readonly embeddings?: Embeddings
   readonly live?: LiveText
   /**
@@ -347,7 +348,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.rules ? { rules: deps.rules } : {}),
     authorization: deps.authorization,
     ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
-    ...(deps.instructions === undefined ? {} : { instructions: deps.instructions }),
     ...(deps.waitMs === undefined ? {} : { waitMs: deps.waitMs }),
   })
   const runner = createRunner({
@@ -376,6 +376,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
     now: deps.now,
     newId: deps.newId,
+    instructionsOf: generalNote,
     wake: (seat, wake) => wakeAgent(seat, wake),
   })
 
@@ -651,10 +652,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
    * What begins every new conversation of the thread (ADR 0057): that earlier ones exist and how
    * to reach them, then the agent's general note (ADR 0058).
    */
-  async function newConversationNote(agent: Conversation, before: number): Promise<string> {
-    const general = agent.agent === null ? '' : (await generalNote(agent.id)).trim()
+  async function newConversationNote(
+    agent: Conversation,
+    before: number,
+    began = THREAD_NOTE,
+  ): Promise<string> {
+    const general = agent.agent === null ? '' : (await generalNote(selfOf(agent))).trim()
     return [
-      `${THREAD_NOTE} This thread holds ${before === 1 ? 'one earlier conversation' : `${before} earlier conversations`}: search them with ${SEARCH_HISTORY} and read one with ${READ_HISTORY} when you need what was said there.`,
+      `${began}\n\nThis thread holds ${before === 1 ? 'one earlier conversation' : `${before} earlier conversations`}: search them with ${SEARCH_HISTORY} and read one with ${READ_HISTORY} when you need what was said there.`,
       ...(general === '' ? [] : [`${GENERAL_NOTE_HEAD}\n${general}`]),
     ].join('\n\n')
   }
@@ -672,7 +677,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const rewrites = agent.rewrites + 1
     const target = journalId(agent.id, rewrites)
     const ended = [...agent.earlier, agent.branch]
-    const text = await newConversationNote(agent, ended.length)
+    const left = await readOf(deps.journal, currentJournal(agent))
+    if (!left.ok) return left
+    const text = await newConversationNote(
+      agent,
+      ended.length,
+      isBirthOver(left.value) ? afterBirthNote(left.value) : THREAD_NOTE,
+    )
     const present = await readOf(deps.journal, target)
     if (!present.ok) return present
     if (present.value.length === 0) {
@@ -1042,8 +1053,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         newConversation(personId, named, 'agent', limits, madeBy, making),
       )
       if (!made.ok || context === undefined) return made
-      // Given a context, it runs once as it is born, and keeps what it needs of it in its notes;
-      // the words are its maker's, the person's own only when the person made it.
+      // Given a context, it runs once as it is born, and writes its instructions from it; the words are its maker's, the person's own only when the person made it.
       const born = await wakeAgent(
         made.value,
         birthWake(made.value.id, context, maker === undefined ? 'owner' : 'known'),

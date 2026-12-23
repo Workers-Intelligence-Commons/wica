@@ -45,6 +45,7 @@ import { rulesOf, toolsFor } from '../agents/assemble.ts'
 import { asAgent, rightsOf } from '../authz/port.ts'
 import { withEarlierPrograms } from '../auth/programs.ts'
 import { agentSkills } from '../skills/tools.ts'
+import { OWN_SKILLS } from '../agents/wicamarade.ts'
 import { generalNoteOf } from '../notes/services.ts'
 import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
@@ -430,6 +431,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         now(),
       ),
     skills: agentSkills({
+      own: OWN_SKILLS,
       store: ports.skills,
       orgs: ports.orgs,
       authorization,

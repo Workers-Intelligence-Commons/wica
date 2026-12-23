@@ -45,7 +45,6 @@ const notes = (items: readonly Item[], note: string) =>
 async function twoExchanges() {
   const fx = await agentsFixture({
     script: (request) => reply(`about: ${lastText(request)}`),
-    instructions: 'Keep the papers.',
   })
   const agent = value(await fx.agents.create('ada', { name: 'Paperwork' }))
   value(await fx.agents.send('ada', agent.id, say('first')))
@@ -88,7 +87,7 @@ describe('editing an earlier message', () => {
     // The model still runs as the agent, with Wica's instructions.
     const last = fx.model.requests.at(-1)
     expect(last?.conversationId).toBe(agent.id)
-    expect(last?.instructions).toContain('Keep the papers.')
+    expect(last?.instructions).toStartWith('You are Paperwork, a Wicamarade')
     // One conversation, whose index entry names the journal to show.
     expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
     const index = value(await fx.log.snapshot(indexStream('ada')))
@@ -101,7 +100,6 @@ describe('editing an earlier message', () => {
   test('keeps the instructions a person wrote for an agent made before Wica wrote them all', async () => {
     const fx = await agentsFixture({
       script: (request) => reply(`about: ${lastText(request)}`),
-      instructions: 'You are a Wicamarade.',
     })
     // ADR 0035: an agent made before it holds the instructions its person wrote.
     const agent = value(
@@ -146,7 +144,8 @@ describe('editing an earlier message', () => {
     await fx.settle()
     const opened = (await fx.items(agent.id))[0]
     if (opened?.kind !== 'opened') throw new Error('not opened')
-    expect(opened.instructions).toBe('You are a Wicamarade.\n\nAnswer in verse.')
+    expect(opened.instructions).toStartWith('You are Older, a Wicamarade')
+    expect(opened.instructions).toEndWith('\n\nAnswer in verse.')
     expect(fx.model.requests.at(-1)?.instructions).toContain('Answer in verse.')
     await fx.close()
   })

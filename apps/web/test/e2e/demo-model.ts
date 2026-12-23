@@ -339,16 +339,15 @@ function respond(request: ModelRequest): AssistantPart[] {
   }
   const words =
     last && 'parts' in last ? last.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : ''
-  // Born with a context, it keeps all of it as its general note, with its own note tool.
-  if (last?.kind === 'context' && /^This is your birth\b/u.test(words)) {
-    const context = last.parts.slice(1).map((p) => (p.type === 'text' ? p.text : ''))
+  // Born with a context, it keeps all of it as its instructions, with its own note tool.
+  if (last?.kind === 'context' && request.instructions.includes('This is your birth:')) {
     return [
       { type: 'text', text: 'I keep what I was made with.' },
       {
         type: 'tool_call',
         callId,
         tool: 'save_note',
-        input: { path: 'own/general.md', text: context.join('\n') },
+        input: { path: 'own/general.md', text: words },
       },
     ]
   }

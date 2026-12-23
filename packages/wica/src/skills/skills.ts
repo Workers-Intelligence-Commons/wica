@@ -13,7 +13,7 @@ import type { Skill, SkillStore } from './port.ts'
 /** The longest instructions a skill holds. */
 export const SKILL_BODY_MAX = 100_000
 
-type SkillText = Pick<Skill, 'name' | 'description' | 'body'>
+export type SkillText = Pick<Skill, 'name' | 'description' | 'body'>
 
 /** The skill as its `SKILL.md`; a JSON string is a valid YAML scalar. */
 export const skillMarkdown = (skill: SkillText): string =>
@@ -59,17 +59,28 @@ export function closestSkills(skills: readonly Skill[], personId: string): Skill
  * The skills of a conversation: their list for the instructions, and the `load_skill` tool, which
  * reads each skill from the storage when the model loads it, so an edit since the conversation
  * opened is what the model reads. `mayUse` is asked on the skill as stored at each load, so a
- * skill made private, or one of an organization the person left, no longer loads.
+ * skill made private, or one of an organization the person left, no longer loads. `own` are the
+ * skills that come with Wica, whose names no other skill takes.
  */
 export function conversationSkills(
   skills: readonly Skill[],
   store: SkillStore,
   mayUse: (skill: Skill) => Promise<boolean>,
+  own: readonly SkillText[] = [],
 ): SkillsKit {
-  const byPath = new Map(skills.map((s) => [`${location(s)}/SKILL.md`, s.id]))
+  const ownNames = new Set(own.map((s) => s.name))
+  const others = skills.filter((s) => !ownNames.has(s.name))
+  const ownLocation = (s: SkillText) => location({ id: 'wica', name: s.name })
+  const ownByPath = new Map(own.map((s) => [`${ownLocation(s)}/SKILL.md`, s]))
+  const byPath = new Map(others.map((s) => [`${location(s)}/SKILL.md`, s.id]))
   return skillsKit(
-    skills.map((s) => ({ name: s.name, description: s.description, location: location(s) })),
+    [
+      ...own.map((s) => ({ name: s.name, description: s.description, location: ownLocation(s) })),
+      ...others.map((s) => ({ name: s.name, description: s.description, location: location(s) })),
+    ],
     async (path) => {
+      const ofWica = ownByPath.get(path)
+      if (ofWica !== undefined) return skillMarkdown(ofWica)
       const id = byPath.get(path)
       // A skill of Wica is its `SKILL.md` alone.
       if (id === undefined) throw new Error(`this skill has no file ${path}`)

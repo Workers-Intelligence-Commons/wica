@@ -67,17 +67,13 @@ export function messageWake(parts: Part[], options: SendOptions = {}): Wake {
   }
 }
 
-/** What tells an agent it is being born, before the context it was made with. */
-export const BIRTH_NOTE =
-  'This is your birth: you have just been made. Below is the context you were made with. Write in your notes what you need to keep of it, your general note first, since every conversation of yours starts with it.'
-
 /**
  * The one run of an agent at its birth, with the context it was made with, whose trust is its
  * maker's: the person's own words, or those of an agent or a program.
  */
 export const birthWake = (agentId: string, context: string, trust: Trust): Wake => ({
   source: { kind: 'birth' },
-  input: { type: 'context', role: 'user', trust, parts: [...text(BIRTH_NOTE), ...text(context)] },
+  input: { type: 'context', role: 'user', trust, parts: text(context) },
   key: `birth:${agentId}`,
 })
 

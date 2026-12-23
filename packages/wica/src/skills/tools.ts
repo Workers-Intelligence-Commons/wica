@@ -2,11 +2,11 @@
 // load them.
 
 import { ToolFailed, type ToolsPort, toolsFromPromise } from '@workers-intelligence-commons/harness'
-import type { Conversation } from '../agents/port.ts'
+import { type Conversation, conversationResource } from '../agents/port.ts'
 import { asAgent, type Authorization } from '../authz/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import { type SkillStore, skillResource } from './port.ts'
-import { closestSkills, conversationSkills } from './skills.ts'
+import { closestSkills, conversationSkills, type SkillText } from './skills.ts'
 
 /** The skills of an agent: their list for the instructions, and the tools that load them. */
 type AgentSkills = { readonly instructions: string; readonly tools: ToolsPort }
@@ -26,6 +26,8 @@ export function agentSkills(deps: {
   readonly store: SkillStore
   readonly orgs: Pick<OrgStore, 'viewer'>
   readonly authorization: Authorization
+  /** The skills that come with Wica, for an agent that may use Wica's own tools. */
+  readonly own: readonly SkillText[]
 }): (agent: Conversation) => Promise<AgentSkills> {
   const { store, authorization } = deps
   return async (agent) => {
@@ -35,6 +37,8 @@ export function agentSkills(deps: {
       instructions: '',
       tools: failingTools("Wica's skills could not be read"),
     }
+    const mayOwn = await authorization.may(principal, 'agent.tools', conversationResource(agent))
+    if (!mayOwn.ok) return unavailable
     const viewer = await deps.orgs.viewer(agent.owner)
     if (!viewer.ok) return unavailable
     const visible = await store.visibleTo({
@@ -48,11 +52,16 @@ export function agentSkills(deps: {
       if (!allowed.ok) return unavailable
       if (allowed.value) usable.push(skill)
     }
-    const kit = conversationSkills(closestSkills(usable, agent.owner), store, async (skill) => {
-      const allowed = await authorization.may(principal, 'skill.use', skillResource(skill))
-      if (!allowed.ok) throw new Error("Wica's rights could not be read")
-      return allowed.value
-    })
+    const kit = conversationSkills(
+      closestSkills(usable, agent.owner),
+      store,
+      async (skill) => {
+        const allowed = await authorization.may(principal, 'skill.use', skillResource(skill))
+        if (!allowed.ok) throw new Error("Wica's rights could not be read")
+        return allowed.value
+      },
+      agent.agent !== null && mayOwn.value ? deps.own : [],
+    )
     return { instructions: kit.instructions, tools: kit.tools }
   }
 }

@@ -19,8 +19,8 @@ export const OPENING_NOTE =
 export const THREAD_NOTE =
   'This is a new conversation with the person, in the same thread as earlier ones. Nothing was said or done here for a while, so what came before is not in front of you.'
 
-/** What heads the agent's general note where a conversation begins (ADR 0058). */
-export const GENERAL_NOTE_HEAD = 'Your general note:'
+/** What heads the agent's general note, which holds its instructions, where a conversation begins (ADR 0058). */
+export const GENERAL_NOTE_HEAD = 'Your instructions, which you keep at own/general.md:'
 
 /**
  * What follows the note of a new conversation that takes up an earlier one of the thread at a

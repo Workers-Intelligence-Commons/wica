@@ -18,6 +18,7 @@ import {
   type Place,
   type Wake,
 } from './port.ts'
+import { GENERAL_NOTE_HEAD } from './rewrite.ts'
 import { choseSilence, turnStart } from './silence.ts'
 import { WAKE_META } from './wakes.ts'
 
@@ -149,6 +150,8 @@ export type ChannelsDeps = {
   }
   readonly now: () => Date
   readonly newId: () => string
+  /** The instructions an agent wrote for itself, which every conversation of it starts with. */
+  readonly instructionsOf: (agentId: string) => Promise<string>
   /** Queues `wake` for the seat and runs its queue in the background. */
   readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
 }
@@ -254,12 +257,14 @@ export function createChannels(deps: ChannelsDeps) {
     const nameOf = (id: string) => known.get(id) ?? id
     const others = place.members.filter((id) => id !== agentId).map(nameOf)
     const past = pastOf(items.value, nameOf)
+    const own = (await deps.instructionsOf(agentId)).trim()
     const text = [
       place.between
         ? `This is your conversation with the agent ${others.join(', ')}, which the person can read and write in. What you write here is read by both.`
         : `You are in the channel "${channel.title}" with the person and the agents ${others.join(', ') || '(none yet)'}. Everyone there reads what you write.`,
       'A message that names you, or one that names nobody when you are the host, is for you to answer. Name an agent to ask it something. You read the others, never their reasoning or their tools.',
       `You may leave a message of another agent unanswered, for example a thanks or a goodbye: call ${STAY_SILENT}. Nothing of yours is then posted, and the exchange ends there without the person having to step in.`,
+      ...(own === '' ? [] : [`${GENERAL_NOTE_HEAD}\n${own}`]),
       ...(past === '' ? [] : [`What was said before you came:\n\n${past}`]),
     ].join('\n\n')
     const told = await deps.wake(seat.value, {

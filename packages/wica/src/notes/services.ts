@@ -226,7 +226,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
     )
       return new Refusal(
         'InvalidRequest',
-        `The general note holds at most ${GENERAL_NOTE_LIMIT} characters, since every conversation reads it. Keep the rest in other notes.`,
+        `Your instructions hold at most ${GENERAL_NOTE_LIMIT} characters, since every conversation reads them. Keep the rest in other notes.`,
       )
     const current = await store.read(place.root, place.path)
     if (!current.ok) return new Refusal('StorageUnavailable')
@@ -405,7 +405,7 @@ export function noteServices(options: NoteServicesOptions): readonly Service[] {
       right: rightFor('write'),
       own: ownChange,
       description:
-        'Write a whole note in Markdown, creating it or replacing it. To replace a note, read it first in this conversation. own/general.md is your general note, which every conversation of yours starts with: keep it short.',
+        'Write a whole note in Markdown, creating it or replacing it. To replace a note, read it first in this conversation. own/general.md holds your instructions, which every conversation of yours starts with: keep it short.',
       input: object(
         {
           path: PATH,

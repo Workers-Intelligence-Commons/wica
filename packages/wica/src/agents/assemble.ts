@@ -51,6 +51,7 @@ import {
 } from './port.ts'
 import { HOUSE_INSTRUCTIONS } from './house.ts'
 import { agentTools } from './tools.ts'
+import { wicamaradeInstructions } from './wicamarade.ts'
 
 /** The model a conversation uses and its thinking level, or why it could not be chosen. */
 export type UsedModel =
@@ -88,8 +89,6 @@ export type AssembleDeps = {
    * none.
    */
   readonly rules?: Pick<RuleStore, 'rules'>
-  /** Instructions of Wica, before the agent's own. */
-  readonly instructions?: string
   /** How long a call waits for a permission or an awaited outcome before it fails. */
   readonly waitMs?: number
   /**
@@ -287,11 +286,17 @@ function permissionsOf(
   }
 }
 
+const noName = () =>
+  Promise.reject(new ToolFailed({ message: "The agent's name could not be read" }))
+const unnamed: ToolsPort = toolsFromPromise({ list: noName, run: noName })
+
 export function assemble(deps: AssembleDeps): {
   readonly harness: (
     agent: Conversation,
     journal: PromiseJournal,
     listener?: CallListener,
+    /** Whether this run is the agent's birth, whose journal opens with the words of a birth. */
+    birth?: boolean,
   ) => Promise<Harness>
   readonly model: (agent: Conversation) => Promise<ModelPort>
 } {
@@ -306,13 +311,24 @@ export function assemble(deps: AssembleDeps): {
     )
     return withDefaultReasoning(port, chosen.reasoning)
   }
+  /**
+   * The name of the agent, which a seat takes from the agent it runs as (ADR 0057); `null` when the
+   * storage fails.
+   */
+  const nameOf = async (agent: Conversation): Promise<string | null> => {
+    if (agent.place?.kind !== 'seat') return agent.title
+    const self = await deps.store.conversation(agent.place.agent)
+    if (!self.ok) return null
+    return self.value?.title ?? agent.title
+  }
   const model = async (agent: Conversation, listener?: CallListener) =>
     withPinnedMemory(await used(agent, listener), () => deps.generalNote(selfOf(agent)))
 
   return {
     model,
-    async harness(agent, journal, listener) {
-      const skills = deps.skills ? await deps.skills(agent) : undefined
+    async harness(agent, journal, listener, birth = false) {
+      // A birth only writes the agent's instructions, whose skill its own instructions hold.
+      const skills = deps.skills && !birth ? await deps.skills(agent) : undefined
       const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
       const own = toolsFromPromise(
         agentTools(agent, {
@@ -329,12 +345,16 @@ export function assemble(deps: AssembleDeps): {
       const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
       if (deps.services)
         ownTools.push(gate('agent.tools', itself, deps.services.tools(agent, journal)))
+      const name = await nameOf(agent)
+      // Without the name, the tools fail to list, so the conversation opens later rather than now
+      // for an agent without one.
+      if (name === null) ownTools.push(unnamed)
       const tools = combineTools(...ownTools, ...deps.toolSources(agent))
       const checked = (port: ToolsPort) =>
         deps.services ? deps.services.checked(agent, journal, port) : port
       const instructions = [
-        deps.instructions,
         isHouse(agent) ? HOUSE_INSTRUCTIONS : '',
+        agent.agent === null ? '' : wicamaradeInstructions(name ?? '', birth),
         agent.instructions,
       ]
         .filter(Boolean)

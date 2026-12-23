@@ -44,6 +44,7 @@ import {
 } from './port.ts'
 import { COMPACT } from './tools.ts'
 import { inputOf, withWakeSource } from './wakes.ts'
+import { isBirthOver } from './wicamarade.ts'
 
 /** The identifier of the timer that sends a turn's deadline back as a timeout. */
 export const DEADLINE_TIMER = 'deadline'
@@ -87,6 +88,7 @@ export type RunnerDeps = {
     agent: Conversation,
     journal: PromiseJournal,
     listener?: CallListener,
+    birth?: boolean,
   ) => Promise<Harness>
   /** The model that writes the summary of a compaction the agent asked for. */
   readonly model: (agent: Conversation) => Promise<ModelPort>
@@ -345,6 +347,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       agent,
       journalFor(deps.journal, input, wake, clock, () => stoppedBy),
       clock.listener,
+      wake?.source.kind === 'birth',
     )
     const controller = new AbortController()
     const stopHere = (by: Stopper) => {
@@ -460,7 +463,7 @@ export function createRunner(deps: RunnerDeps): Runner {
       }
     }
     return {
-      text: 'Compacted. What came before this call is now a summary, followed by your general note.',
+      text: 'Compacted. What came before this call is now a summary, followed by your instructions.',
       isError: false,
     }
   }
@@ -674,10 +677,11 @@ export function createRunner(deps: RunnerDeps): Runner {
         if (!rewritten.ok) return 'blocked'
         agent = rewritten.value
       } else if (deps.begin !== undefined && beginsAnew(agent, next)) {
-        // After a silence the agent fell asleep, and what wakes it begins a new conversation.
+        // After a silence the agent fell asleep, and what wakes it begins a new conversation, as
+        // does what first reaches it once it is born.
         const items = await deps.journal.read(agent.id).catch(() => null)
         if (items === null) return 'blocked'
-        if (asleepAt(items, deps.now())) {
+        if (asleepAt(items, deps.now()) || (next.source.kind !== 'birth' && isBirthOver(items))) {
           const begun = await deps.begin(agent)
           if (!begun.ok) return 'blocked'
           agent = begun.value

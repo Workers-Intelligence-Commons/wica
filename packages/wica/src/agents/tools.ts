@@ -37,6 +37,7 @@ export const COMPACT = 'compact_conversation'
 export const NOTIFY = 'notify'
 export const SET_TIMER = 'set_timer'
 export const LIST_TIMERS = 'list_timers'
+export const CURRENT_TIME = 'current_time'
 export const CANCEL_TIMER = 'cancel_timer'
 export const SEARCH_CONVERSATIONS = 'search_conversations'
 export const READ_CONVERSATION = 'read_conversation'
@@ -92,7 +93,7 @@ const SPECS: Record<string, ToolSpec> = {
   ),
   [COMPACT]: spec(
     COMPACT,
-    'Compact your conversation now, for example at the end of a task: what came before this call is replaced by a summary, followed by your general note. Name what the summary must keep in full.',
+    'Compact your conversation now, for example at the end of a task: what came before this call is replaced by a summary, followed by your instructions. Name what the summary must keep in full.',
     { keep: { type: 'string', description: 'What the summary must keep in full.' } },
     [],
     false,
@@ -124,6 +125,7 @@ const SPECS: Record<string, ToolSpec> = {
     ['note'],
     false,
   ),
+  [CURRENT_TIME]: spec(CURRENT_TIME, 'The current date and time, in UTC.', {}, [], true),
   [LIST_TIMERS]: spec(LIST_TIMERS, 'List your timers.', {}, [], true),
   [STAY_SILENT]: spec(
     STAY_SILENT,
@@ -185,7 +187,7 @@ export function agentToolNames(
   conversation: Pick<Conversation, 'agent' | 'place'>,
 ): readonly string[] {
   const agent = conversation.agent
-  const own = [SEARCH_HISTORY, COMPACT, SHOW_PAGE, UPDATE_PAGE]
+  const own = [SEARCH_HISTORY, COMPACT, CURRENT_TIME, SHOW_PAGE, UPDATE_PAGE]
   if (agent === null) return own
   return [
     ...own,
@@ -360,6 +362,12 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         })
         if (!set.ok) return failed('set the timer')
         return done(`Timer ${id} set for ${planned.nextAt.toISOString()}.`)
+      }
+      case CURRENT_TIME: {
+        // The day of the week goes with the date, since people name days by it.
+        const now = new Date(request.at)
+        const day = now.toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })
+        return done(`${day} ${now.toISOString()}`)
       }
       case LIST_TIMERS: {
         const timers = await deps.store.timersOf(agent.id)
