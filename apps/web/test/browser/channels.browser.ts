@@ -236,6 +236,23 @@ describe('the work of a Wicamarade in a channel', () => {
       expect(await problems(page)).toEqual([])
       await context.close()
     })
+
+  test('shows its reply as it is written, then says it once', async () => {
+    const { context, page, names, ids } = await twoWicamarades(1440, false, slow)
+    const [, cook] = names
+    const channel = await api(page, 'POST', '/api/channels', { name: `Live ${cook}`, agents: ids })
+    await page.goto(`${slow.url}/c/${channel.id}`)
+    const last = 'and the very last word is marmalade'
+    await say(page, `${cook}, repeat what follows one word after the other, ${last}`)
+    const turn = turnOf(page, cook)
+    // The beginning of the reply is there while the end is not written yet.
+    await turn.getByText('You said:').waitFor()
+    expect(await turn.getByText('marmalade').count()).toBe(0)
+    await turn.getByText('marmalade').waitFor()
+    await page.getByRole('button', { name: `Stop ${cook}` }).waitFor({ state: 'detached' })
+    expect(await page.locator('.wic-message-assistant', { hasText: 'marmalade' }).count()).toBe(1)
+    await context.close()
+  })
 })
 
 describe('a Wicamarade that chooses not to answer another one', () => {
