@@ -63,3 +63,15 @@ export const reachAgentOf =
     if (seen.agent === null) return new Refusal('NotAnAgent')
     return action === 'conversation.see' ? seen : reach(principal, id, action)
   }
+
+/**
+ * Whether the agent may read what is said in the conversation: its own, a channel it is in, its seat
+ * there, or one without agent. Its person reads the other ones, and it does not (ADR 0057), nor the
+ * conversation of setup (ADR 0068).
+ */
+export function readableBy(agentId: string, { id, agent, place }: Conversation): boolean {
+  if (id === agentId) return true
+  if (place?.kind === 'channel') return place.members.includes(agentId)
+  if (place?.kind === 'seat') return place.agent === agentId
+  return agent === null && place === null
+}

@@ -35,6 +35,7 @@ import {
   type UsedModel,
 } from './assemble.ts'
 import { HOUSE_TITLE, openHouse } from './house.ts'
+import { readableBy } from './reach.ts'
 import { createNotifier } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
@@ -52,6 +53,7 @@ import {
   type Embeddings,
   type HandedConversation,
   isHouse,
+  titleWords,
   type NewAgent,
   type NotificationChannel,
   type Rewrite,
@@ -1246,9 +1248,21 @@ export function createAgents(deps: AgentsDeps): Agents & {
       )
     },
     // The house crab's conversation is setup's, which the person finds nowhere else.
-    async searchConversations(personId, query) {
+    async searchConversations(personId, query, member) {
       const found = await store.searchConversations(personId, query, 50)
-      return found.ok ? ok(found.value.filter((c) => !isHouse(c))) : found
+      if (!found.ok) return found
+      const alone = found.value.filter((c) => !isHouse(c))
+      if (member === undefined) return ok(alone)
+      const channels = await store.agentsOf(personId, 'channel')
+      if (!channels.ok) return channels
+      const words = titleWords(query)
+      const joined = channels.value.filter(
+        (c) =>
+          c.deletedAt === null &&
+          readableBy(member, c) &&
+          words.every((word) => c.title.toLowerCase().includes(word)),
+      )
+      return ok([...joined.toReversed(), ...alone].slice(0, 50))
     },
     async giveAgent(personId, conversationId, request, maker) {
       const source = await live(personId, conversationId)

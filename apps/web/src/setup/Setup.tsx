@@ -157,7 +157,7 @@ export function Setup(props: {
             models={own}
             replier={HOUSE_CRAB}
             crab={null}
-            placeholder="Tell the house crab about your days"
+            placeholder="Write to Wica"
             house={{
               instead: opened.talks ? null : (
                 <ProviderPapers

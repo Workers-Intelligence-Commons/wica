@@ -471,6 +471,13 @@ export type HeldNotification = Notification & { readonly id: string; readonly un
 
 export type ClaimTaken = { readonly _tag: 'ClaimTaken'; readonly holder: string }
 
+/** Words of a search, each matched case ignored as a part of the title. */
+export const titleWords = (query: string): string[] =>
+  query
+    .toLowerCase()
+    .split(/\s+/u)
+    .filter((w) => w !== '')
+
 /**
  * Storage of conversations, their agents, queues, timers, pinned memories and notification
  * settings. On failure nothing has changed. Creating or changing a conversation writes its entry
@@ -1003,10 +1010,14 @@ export interface Agents {
     personId: string,
     handed: readonly HandedConversation[],
   ): Promise<Result<number, AgentFailure>>
-  /** The person's conversations without agent whose title holds every word of `query`. */
+  /**
+   * The person's conversations without agent whose title holds every word of `query` and, for the
+   * agent `member`, the channels it is in (ADR 0057).
+   */
   searchConversations(
     personId: string,
     query: string,
+    member?: string,
   ): Promise<Result<readonly Conversation[], AgentFailure>>
   /**
    * Gives a conversation without agent an agent (ADR 0023): creates the agent, whose conversation

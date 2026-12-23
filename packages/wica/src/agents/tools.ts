@@ -18,8 +18,15 @@ import {
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { AGENT_TOOL_META } from '../services/port.ts'
-import type { AgentStore, Conversation, Embeddings, Urgency } from './port.ts'
+import {
+  type AgentStore,
+  type Conversation,
+  type Embeddings,
+  isHouse,
+  type Urgency,
+} from './port.ts'
 import { itemText, searchable, searchItems } from './history.ts'
+import { readableBy } from './reach.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import { plan } from './timers.ts'
@@ -382,10 +389,11 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           20,
         )
         if (!found.ok) return failed('search the conversations')
-        if (found.value.length === 0)
+        const listed = found.value.filter((it) => !isHouse(it))
+        if (listed.length === 0)
           return done('No conversation without agent has these words in its title.')
         return done(
-          found.value.map((t) => `${t.id}: ${t.title} (${t.createdAt.toISOString()})`).join('\n'),
+          listed.map((t) => `${t.id}: ${t.title} (${t.createdAt.toISOString()})`).join('\n'),
         )
       }
       case READ_CONVERSATION:
@@ -396,6 +404,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         // A conversation in the trash is out of reach until the person restores it (ADR 0027).
         if (
           found.value === null ||
+          !readableBy(agent.id, found.value) ||
           found.value.agent !== null ||
           found.value.owner !== agent.owner ||
           found.value.deletedAt !== null

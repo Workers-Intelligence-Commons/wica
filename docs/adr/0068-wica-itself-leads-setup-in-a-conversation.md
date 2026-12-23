@@ -1,6 +1,6 @@
 # 0068. Wica itself leads setup, in a conversation
 
-Status: not yet followed, 2026-12-23. For the conversation of setup, it replaces the order of [ADR 0065](0065-each-level-can-set-the-model-used-by-default.md) that ends with the instance's model and the Test provider, and the rule of [ADR 0023](0023-conversations-with-or-without-agent.md) that a person's agents can search a conversation without an agent.
+Status: followed, 2026-12-23. For the conversation of setup, it replaces the order of [ADR 0065](0065-each-level-can-set-the-model-used-by-default.md) that ends with the instance's model and the Test provider, and the rule of [ADR 0023](0023-conversations-with-or-without-agent.md) that a person's agents can search a conversation without an agent.
 
 ## Context
 

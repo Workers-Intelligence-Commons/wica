@@ -133,3 +133,27 @@ test('the person arranges their list with a folder, a favorite and hiding', asyn
   })
   expect(arranged).toMatchObject({ folder: 'Home', favorite: true, hidden: true })
 })
+
+test('an agent finds and reads the channels it is in, and no other, nor what another agent and the person say', async () => {
+  const t = await world()
+  const channel = async (name: string, agents: string[]) =>
+    ((await t.wica.services.byPerson(ada, 'create_channel', { name, agents })) as { id: string }).id
+  const shared = await channel('Taxes together', [t.agent, t.other])
+  const closed = await channel('Taxes apart', [t.other])
+  let n = 0
+  const call = async (service: string, input: object) =>
+    t.wica.services.call(await t.caller(t.agent, `r${++n}`), service, input)
+
+  const found = doneValue(await call('find_conversations', { query: 'TAXES' }))
+  expect((found.conversations as { id: string }[]).map((c) => c.id)).toEqual([shared])
+  expect(await call('read_messages', { conversation: shared })).toMatchObject({ type: 'done' })
+  for (const conversation of [closed, t.other])
+    expect(await call('read_messages', { conversation })).toMatchObject({
+      type: 'refused',
+      refusal: { error: 'Forbidden' },
+    })
+  // Their person reads them all.
+  expect(
+    await t.wica.services.byPerson(ada, 'read_messages', { conversation: closed }),
+  ).toHaveProperty('items')
+})

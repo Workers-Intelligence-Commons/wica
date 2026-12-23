@@ -85,7 +85,7 @@ import {
   type NewAgent,
   type Sender,
 } from './port.ts'
-import { agentRefusal, reachAgentOf, reachOf } from './reach.ts'
+import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
 import { openInEditor } from './wakes.ts'
 import { type Sight, shownInput } from './shown.ts'
 import {
@@ -295,6 +295,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     async (call: ServiceCall, input: Input) => {
       const found = await reach(call.principal, input.conversation, action)
       return found instanceof Refusal ? found : act(found, call, input)
+    }
+  /** The same, for what is said in it: an agent reads only the conversations it belongs to. */
+  const withWords =
+    <A>(act: (it: Conversation, call: ServiceCall, input: Input) => Promise<A>) =>
+    async (call: ServiceCall, input: Input) => {
+      const { principal } = call
+      const found = await reach(principal, input.conversation, 'conversation.see')
+      if (found instanceof Refusal) return found
+      return principal.kind === 'agent' && !readableBy(principal.agentId, found)
+        ? new Refusal('Forbidden', 'An agent reads only the conversations it belongs to.')
+        : act(found, call, input)
     }
   const withAgent =
     <A>(action: Action, act: (it: Conversation, call: ServiceCall, input: Input) => Promise<A>) =>
@@ -819,12 +830,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'read',
       right: 'conversation.see',
       description:
-        'Find the conversations without agent of the person whose title holds every word of the query.',
+        'Find conversations whose title holds every word of the query: those of the person without agent and, for an agent, the channels it is in.',
       input: object({ query: text('The words; every conversation when left out.') }),
-      run: ({ person }, input) =>
-        given(agents.searchConversations(person, idOf(input.query)), (found) => ({
-          conversations: found.map(conversationView),
-        })),
+      run: ({ person, principal }, input) =>
+        given(
+          agents.searchConversations(
+            person,
+            idOf(input.query),
+            principal.kind === 'agent' ? principal.agentId : undefined,
+          ),
+          (found) => ({ conversations: found.map(conversationView) }),
+        ),
     },
     {
       name: 'read_conversation_details',
@@ -845,7 +861,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         after: number('The last position already read; the start when left out.'),
         limit: number(`How many at most, up to ${READ_LIMIT}.`),
       }),
-      run: withConversation('conversation.see', async (conversation, _call, input) => {
+      run: withWords(async (conversation, _call, input) => {
         const after = input.after ?? 0
         const limit = input.limit ?? READ_LIMIT
         if (!Number.isSafeInteger(after) || !Number.isSafeInteger(limit))

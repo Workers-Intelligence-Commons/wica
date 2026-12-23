@@ -13,6 +13,7 @@ import {
   sql,
 } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
+import { titleWords } from '../../port.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
 import type { AgentStore, StorageUnavailable, Wake } from '../../port.ts'
@@ -31,7 +32,6 @@ import {
   toTimer,
   stopByColumn,
   stopperOf,
-  titleWords,
 } from '../rows.ts'
 import {
   agentEmbeddings,

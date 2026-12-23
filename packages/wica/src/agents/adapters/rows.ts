@@ -335,12 +335,5 @@ export const toHeld = (row: {
   until: Date
 }): HeldNotification => ({ ...row, urgency: row.urgency as Urgency })
 
-/** Words of a search, each matched case ignored as a part of the title. */
-export const titleWords = (query: string): string[] =>
-  query
-    .toLowerCase()
-    .split(/\s+/u)
-    .filter((w) => w !== '')
-
 /** A word as a `LIKE` pattern, with the pattern's own characters escaped by `\`. */
 export const likePattern = (word: string): string => `%${word.replace(/[\\%_]/gu, '\\$&')}%`
