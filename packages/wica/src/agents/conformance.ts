@@ -225,6 +225,21 @@ export function agentStoreConformance(
         await close()
       })
 
+      test('changes the organization a conversation works for, and its index says so', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent({ agent: null })))
+        const listed = async () =>
+          value(await log.snapshot(indexStream('ada'))).entries.map((e) => e.value)
+        for (const organizationId of ['acme', null]) {
+          expect(
+            value(await store.updateConversation('a1', { organizationId })).organizationId,
+          ).toBe(organizationId)
+          expect(value(await store.conversation('a1'))?.organizationId).toBe(organizationId)
+          expect(await listed()).toEqual([expect.objectContaining({ organizationId })])
+        }
+        await close()
+      })
+
       test("keeps a conversation's rewrites, its agent's grants and rules, and whether its tools changed", async () => {
         const { value: store, close } = await open()
         const given = {

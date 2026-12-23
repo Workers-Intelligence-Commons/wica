@@ -857,7 +857,16 @@ export function createWicaClient(options: WicaClientOptions) {
      * the first end stays.
      */
     endSetup: () => call<AccountView>('POST', apiPaths.setup(), {}),
-    openSetup: () => call<SetupConversationView>('POST', apiPaths.setupConversation(), {}),
+    /**
+     * Opens the conversation with the house crab. `organizationId`: the organization the person is
+     * in, asked first for a model when they have none of their own.
+     */
+    openSetup: (organizationId?: string | null) =>
+      call<SetupConversationView>(
+        'POST',
+        apiPaths.setupConversation(),
+        organizationId ? { organizationId } : {},
+      ),
     /** Renames the person; only from a browser session. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),

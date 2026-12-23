@@ -78,7 +78,10 @@ export type Place =
     }
   | { readonly kind: 'house' }
 
-/** The house crab's conversation, and whether a model of the person's own talks there now. */
+/**
+ * The house crab's conversation, and whether a model talks there now: one the person pays for, or
+ * the organization the conversation then works for.
+ */
 export type HouseOpened = { readonly conversation: Conversation; readonly talks: boolean }
 
 /** Whether the conversation is the one in which the house crab sets Wica up with its person. */
@@ -235,11 +238,15 @@ export const conversationResource = (
     conversation.organizationId,
   )
 
-/** What can change on a conversation after it was created. */
+/**
+ * What can change on a conversation after it was created. `organizationId`, whom it spends for,
+ * changes only on the house crab's: setup goes on with whoever pays for a model.
+ */
 export type ConversationChange = Partial<
   Pick<
     Conversation,
     | 'title'
+    | 'organizationId'
     | 'madeBy'
     | 'place'
     | 'folder'
@@ -338,9 +345,10 @@ export type WakeSource =
   | { readonly kind: 'birth' }
   /**
    * Work Wica itself asks for, such as the outcome of a compaction the agent requested, or what was
-   * said in a channel, `said`, for an agent there to read (ADR 0057).
+   * said in a channel, `said`, for an agent there to read (ADR 0057). `unseen` marks what is said
+   * to the model alone, which the conversation does not show the person.
    */
-  | { readonly kind: 'wica'; readonly said?: string }
+  | { readonly kind: 'wica'; readonly said?: string; readonly unseen?: true }
 
 /**
  * A rewrite of the conversation by the person (ADR 0033), which the input of its wake-up follows:
@@ -962,9 +970,15 @@ export interface Agents {
   ): Promise<Result<Conversation, AgentFailure>>
   /**
    * Opens the conversation in which the house crab sets Wica up with the person, making it the
-   * first time (`house.ts`), and says whether a model of the person's own talks there now.
+   * first time (`house.ts`), and says whether a model talks there now. The person's own model
+   * comes first; without one, the conversation works for the first of `organizationIds` where the
+   * person may make agents and that pays for a model they may use, and so do the agents made in it.
+   * The instance's model never talks there.
    */
-  openHouse(personId: string): Promise<Result<HouseOpened, AgentFailure>>
+  openHouse(
+    personId: string,
+    organizationIds?: readonly string[],
+  ): Promise<Result<HouseOpened, AgentFailure>>
   /**
    * Gives every conversation without agent of a guest to the person, once the guest signed in;
    * returns how many changed hands.

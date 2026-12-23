@@ -89,6 +89,8 @@ describe.each([360, 1440])('at %ipx', (width) => {
     const provider = await opened
     // The person did nothing more: the tab they first used goes on in the same conversation.
     await card(PRETEND_REPLY.slice(0, 40)).waitFor()
+    // What Wica tells the model to begin is not for the person.
+    expect(await page.getByText('Open the conversation.').count()).toBe(0)
     expect(await page.getByRole('dialog').count()).toBe(0)
     await provider.getByText('OpenRouter is connected').waitFor()
     await provider.close()

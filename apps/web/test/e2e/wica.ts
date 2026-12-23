@@ -102,6 +102,8 @@ function pretendOpenRouter(rest: typeof fetch): typeof fetch {
         ? Response.json({ key: 'pretend-openrouter-key' })
         : Response.json({ error: { message: 'Invalid code' } }, { status: 403 })
     }
+    // What a key is checked with before Wica keeps it: any key is good here.
+    if (asked.pathname === '/api/v1/key') return Response.json({ data: { label: 'pretend' } })
     if (asked.pathname === '/api/v1/models')
       return Response.json({
         data: [{ id: 'pretend/model', name: 'Pretend model', context_length: 32_000 }],

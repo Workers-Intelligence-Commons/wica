@@ -1,9 +1,11 @@
 // The conversation in which Wica's house crab sets Wica up with its person (the wica-interface
-// skill, "The house crab"): one per person, without agent, its place `house`. Until a model of the
-// person's own answers, the crab speaks with the texts written here; once one does, that model
-// goes on in the same conversation, reads what was said before, and follows the crab's
-// instructions. Wica never lends the instance's model for it: the person connects and pays for
-// their own, which the models module holds when it chooses the conversation's model.
+// skill, "The house crab"): one per person, without agent, its place `house`. Until a model that
+// the person or one of their organizations pays for answers, the crab speaks with the texts written
+// here; once one does, that model goes on in the same conversation, reads what was said before, and
+// follows the crab's instructions. The person's own model comes first; with an organization's, the
+// conversation works for that organization, and so do the Wicamarades made in it. Wica never lends
+// the instance's model for it, which the models module holds when it chooses the conversation's
+// model.
 
 import type { Item, PromiseJournal } from '@workers-intelligence-commons/harness'
 import { fail, ok, type Result } from '../result.ts'
@@ -25,9 +27,12 @@ export const HOUSE_META = 'house'
 export const WELCOME =
   "Welcome to Wica! Let's set everything up so you get the best experience. To begin, we need a provider of artificial intelligence models."
 
-/** The note that opens the conversation, for the model alone. */
+/** The note that opens the conversation when the crab spoke before any model, for the model alone. */
 const OPENING =
   'The person has just made their account on Wica. Before a model of theirs was connected, you said what follows to them.'
+
+/** The same when a model talks from the start, so that nothing was said before it. */
+const OPENING_WITH_MODEL = 'The person has just made their account on Wica.'
 
 /** The instructions of the house crab's model, after Wica's own. */
 export const HOUSE_INSTRUCTIONS = `You are Wica. Wica is a place where a person lives part of their digital life with Wicamarades: assistants that each take care of one part of it, by talking with the person and by using the services the person connects.
@@ -98,8 +103,18 @@ export type HouseDeps = {
    * alone; done again, it keeps what is there.
    */
   readonly open: (conversation: Conversation, note: string) => Promise<void>
-  /** Whether a model of the person's own answers the conversation now. */
+  /**
+   * The organizations that may pay for the conversation when the person does not, in the order they
+   * are asked: only those where the person may make agents.
+   */
+  readonly organizationIds: readonly string[]
+  /** Whether a model that the conversation's payer pays for answers it now. */
   readonly talks: (conversation: Conversation) => Promise<boolean>
+  /** Makes the conversation work and spend for `organizationId`, or for the person. */
+  readonly workFor: (
+    conversation: Conversation,
+    organizationId: string | null,
+  ) => Promise<Result<Conversation, AgentFailure>>
   /** Lets that model open the conversation; asked again, it runs only once. */
   readonly start: (conversation: Conversation) => Promise<Result<void, AgentFailure>>
   readonly now: () => Date
@@ -107,9 +122,10 @@ export type HouseDeps = {
 }
 
 /**
- * Opens the house crab's conversation of `id`, making it the first time, with the crab's welcome;
- * once a model of the person's own answers, that model opens the conversation, once. Done again, or
- * by two pages at once, it keeps what is there.
+ * Opens the house crab's conversation of `id`, making it the first time. While nobody pays for a
+ * model, the crab's welcome asks the person for one; once a model answers, the person's own or else
+ * an organization's, that model opens the conversation, once. Done again, or by two pages at once,
+ * it keeps what is there.
  */
 export async function openHouse(
   deps: HouseDeps,
@@ -154,23 +170,36 @@ export async function openHouse(
     if (!found.ok) return found
     if (found.value === null) return fail({ _tag: 'UnknownConversation', conversationId: id })
   }
-  const conversation = found.value
+  let conversation = found.value
+  let payer: string | null | undefined
+  for (const organizationId of [null, ...deps.organizationIds])
+    if (await deps.talks({ ...conversation, organizationId })) {
+      payer = organizationId
+      break
+    }
+  const talks = payer !== undefined
+  // Nobody pays: the conversation is the person's, whose provider the crab asks for.
+  if (conversation.organizationId !== (payer ?? null)) {
+    const moved = await deps.workFor(conversation, payer ?? null)
+    if (!moved.ok) return moved
+    conversation = moved.value
+  }
   const journal = currentJournal(conversation)
   let items = await read(journal)
   if (!items.ok) return items
   if (items.value.length === 0) {
-    await deps.open(conversation, OPENING)
+    await deps.open(conversation, talks ? OPENING_WITH_MODEL : OPENING)
     items = await read(journal)
     if (!items.ok) return items
     if (items.value.length === 0)
       return fail({ _tag: 'StorageUnavailable', cause: 'the conversation was not opened' })
   }
-  items = await say(journal, items.value, 'welcome', WELCOME)
-  if (!items.ok) return items
-  const talks = await deps.talks(conversation)
   if (talks) {
     const started = await deps.start(conversation)
     if (!started.ok) return started
+  } else {
+    items = await say(journal, items.value, 'welcome', WELCOME)
+    if (!items.ok) return items
   }
   return ok({ conversation, talks })
 }

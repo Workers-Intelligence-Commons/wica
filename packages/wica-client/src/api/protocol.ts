@@ -746,18 +746,19 @@ export type ContributionView = {
 }
 
 /**
- * The person's account as they see it: who they are, whether they administer the instance, and
- * their role in each organization they belong to (ADR 0020).
- */
-/**
- * The conversation in which Wica's house crab sets Wica up with the person, and whether a model of
- * the person's own talks there yet; until one does, the crab says only what Wica wrote for it.
+ * The conversation in which Wica's house crab sets Wica up with the person, and whether a model
+ * talks there yet: the person's own, or one of the organization the conversation then names, which
+ * pays for it. Until one does, the crab says only what Wica wrote for it.
  */
 export type SetupConversationView = {
   readonly conversation: ConversationView
   readonly talks: boolean
 }
 
+/**
+ * The person's account as they see it: who they are, whether they administer the instance, and
+ * their role in each organization they belong to (ADR 0020).
+ */
 export type AccountView = {
   readonly id: string
   readonly name: string

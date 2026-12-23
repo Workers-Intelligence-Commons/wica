@@ -1,7 +1,8 @@
 // Setup, full screen, with no rail and no sidebar: one conversation with the house crab, which
-// leads it and holds what it says on its card. Until the person connects a provider of their own,
+// leads it and holds what it says on its card. A model of the person's own talks there, or else one
+// an organization of theirs pays for, which the Wicamarades made there then work for. Without any,
 // the crab speaks with words written in advance and the providers lie under its welcome, each on
-// its paper; once a model of theirs answers, that model takes the same conversation over, reads
+// its paper; once a model answers, that model takes the same conversation over, reads
 // what was said and asks about the person's days. Setup ends when the person finishes or skips
 // it, which Wica keeps for them, and it never shows by itself again: a button of the settings opens
 // the same conversation, to read it or to ask for more Wicamarades.
@@ -26,6 +27,7 @@ import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { KeyWindow, SignInWindow } from '../settings/Models.tsx'
+import { keepOrganization, keptOrganization } from '../shell/organization.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { Failure, Unread, WicaMark } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -40,23 +42,26 @@ const FROM_SETTINGS: Route = {
   place: { group: 'you', section: 'wicamarades' },
 }
 
-/** The conversation with the house crab, and whether a model of the person's answers in it. */
+/** The conversation with the house crab, and whether a model answers in it. */
 type Opened = { readonly conversation: ConversationView; readonly talks: boolean }
 
 /**
- * The person's models as setup offers them: only their own, the first one chosen, since Wica
- * lends none to set things up.
+ * The models setup offers: only those `payer` pays for, the person or the organization the
+ * conversation works for, the first one chosen, since Wica lends none to set things up.
  */
-export function ownOnly(models: Resource<ModelsView>): Resource<ModelsView> {
+export function ownOnly(
+  models: Resource<ModelsView>,
+  payer: 'person' | 'organization' = 'person',
+): Resource<ModelsView> {
   if (models.state !== 'ready') return models
-  const own = models.value.models.filter((m) => m.access === 'person')
+  const own = models.value.models.filter((m) => m.access === payer)
   const kept = own.some((m) => m.id === models.value.default)
   return {
     ...models,
     value: {
       ...models.value,
       models: own,
-      ...(kept || own[0] === undefined ? {} : { default: own[0].id, defaultLevel: 'person' }),
+      ...(kept || own[0] === undefined ? {} : { default: own[0].id, defaultLevel: payer }),
     },
   }
 }
@@ -70,8 +75,9 @@ export function Setup(props: {
 }) {
   const reopened = props.reopened === true
   const client = useWicaClient()
-  const models = useModels()
   const [opened, setOpened] = useState<Opened | null>(null)
+  const organizationId = opened?.conversation.organizationId ?? null
+  const models = useModels(organizationId ?? undefined)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Opening again once a provider is connected lets the crab ask about the person's days.
@@ -83,7 +89,7 @@ export function Setup(props: {
       const ended = await client.endSetup()
       if (!ended.ok) return setFailure(describe(ended.failure))
     }
-    const answer = await client.openSetup()
+    const answer = await client.openSetup(keptOrganization())
     if (!answer.ok) return setFailure(describe(answer.failure))
     setFailure(null)
     setOpened(answer.value)
@@ -94,13 +100,19 @@ export function Setup(props: {
   const end = async () => {
     if (busy) return
     if (reopened) return props.onEnd(FROM_SETTINGS)
+    // The Wicamarades made for an organization are among its rooms, so the person arrives there.
+    if (organizationId !== null) keepOrganization(organizationId)
     setBusy(true)
     const ended = await client.endSetup()
     setBusy(false)
     if (!ended.ok) return setFailure(describe(ended.failure))
     props.onEnd({ page: 'home' })
   }
-  const own = useMemo(() => ownOnly(models), [models])
+  const own = useMemo(
+    () => ownOnly(models, organizationId === null ? 'person' : 'organization'),
+    [models, organizationId],
+  )
+  const payer = props.account.organizations.find((o) => o.id === organizationId)
 
   return (
     // Reopened, it is a page of the frame, which has the main region and the line on the connection.
@@ -126,6 +138,11 @@ export function Setup(props: {
         <WebView style={classes('wica-setup-failure')}>
           <Failure>{failure}</Failure>
         </WebView>
+      )}
+      {payer === undefined ? null : (
+        <WebText style={classes('wica-setup-payer')}>
+          {`${payer.name} pays for this conversation, and the Wicamarades made here work for it. Nobody there reads what you say here.`}
+        </WebText>
       )}
       <WebView style={classes('wica-setup-talk')}>
         {opened === null ? (
