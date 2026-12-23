@@ -184,3 +184,44 @@ describe('someone whose setup was skipped, or never due', () => {
       }
     })
 })
+
+test('setup shows to a person who has no Wicamarade here, whatever this browser kept of another Wica', async () => {
+  const wica = await startDemoWica('single-person')
+  const context = await browser.newContext({ reducedMotion: 'reduce' })
+  context.setDefaultTimeout(STEP_MS)
+  try {
+    const before = await context.newPage()
+    // As in a Wica set up before the house crab: a Wicamarade, and no conversation of setup.
+    await before.route('**/api/setup/conversation', (route) => route.abort())
+    await before.goto(wica.launch)
+    await before.waitForURL((url) => !url.pathname.startsWith('/auth'))
+    await before.getByText('Setting up Wica').waitFor()
+    await before.evaluate(() =>
+      fetch('/api/agents', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Old one' }),
+      }).then((made) => made.status),
+    )
+    await before.reload()
+    await before.getByText('Old one').first().waitFor()
+    await before.close()
+
+    // The Wica now at this address answers that it has none, before its socket says so.
+    const page = await context.newPage()
+    await page.routeWebSocket(/./u, () => {})
+    let refused = false
+    await page.route('**/api/agents', async (route) => {
+      if (refused) return route.fulfill({ json: { agents: [] } })
+      refused = true
+      return route.fulfill({ status: 503, json: { error: 'StorageUnavailable' } })
+    })
+    await page.goto(new URL('/', wica.launch).href)
+    // A request that failed is asked again, rather than taken for an answer.
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await page.getByText('Setting up Wica').waitFor()
+  } finally {
+    await context.close()
+    await wica.stop()
+  }
+})

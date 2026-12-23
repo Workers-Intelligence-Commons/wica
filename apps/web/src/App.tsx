@@ -20,6 +20,7 @@ import {
   useSignInMethods,
   useSession,
   useWicaClient,
+  useResource,
 } from '@workers-intelligence-commons/wica-react'
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
@@ -49,7 +50,7 @@ import { OrganizationProvider, useOrganizationPlace } from './shell/organization
 import { applyTheme, readTheme } from './shell/theme.ts'
 import { OnceProvider } from './conversation/Once.tsx'
 import { Caught } from './ui/Caught.tsx'
-import { Row, Standalone, WicaMark } from './ui/kit.tsx'
+import { Row, Standalone, Unread, WicaMark } from './ui/kit.tsx'
 import { ReadyMarkdown } from './markdown/Markdown'
 import { keepFocus } from './ui/keep-focus.ts'
 import { useLayout } from './ui/useLayout.ts'
@@ -252,28 +253,38 @@ function Session(props: { readonly page: ReactNode }) {
 /**
  * Setup, full screen, before anything else, for a person it is due to (see `setupDue`); the
  * person's pages otherwise. Whether it shows is decided once per page, so that a model connected
- * during setup does not end it.
+ * during setup does not end it, and only on what Wica answers now. The device's copy of the agents
+ * may come from another Wica that ran at this address, and going on without an answer would skip
+ * setup without a word, so a request that failed is asked again.
  */
 function SetupFirst(props: { readonly children: ReactNode }) {
   const account = useAccount()
-  const { agents, isLoading } = useAgents()
+  const agents = useResource((client) => client.listAgents())
   const { house, isLoading: housesLoading } = useConversations()
   const models = useModels()
   const [ended, setEnded] = useState(false)
   const decided = useRef<boolean | null>(null)
-  if (decided.current === null && account.state !== 'loading') {
-    if (account.state === 'failed' || account.value.setupEndedAt !== null) decided.current = false
-    else if (!isLoading && !housesLoading && models.state !== 'loading')
-      decided.current =
-        models.state === 'ready' &&
-        setupDue({
-          setupEndedAt: account.value.setupEndedAt,
-          started: house !== null,
-          wicamarades: agents.length,
-          models: models.value,
-        })
+  if (decided.current === null && account.state === 'ready') {
+    if (account.value.setupEndedAt !== null) decided.current = false
+    else if (agents.state === 'ready' && !housesLoading && models.state === 'ready')
+      decided.current = setupDue({
+        setupEndedAt: account.value.setupEndedAt,
+        started: house !== null,
+        wicamarades: agents.value.agents.length,
+        models: models.value,
+      })
   }
   if (ended || decided.current === false) return props.children
+  // Once setup shows, only the account still matters to it.
+  const asked = decided.current === null ? [account, models, agents] : [account]
+  const failed = asked.find((answer) => answer.state === 'failed')
+  if (failed?.state === 'failed')
+    return (
+      <View style={styles.fill}>
+        <PageTitle route={null} />
+        <Unread onRetry={failed.reload}>{describe(failed.failure)}</Unread>
+      </View>
+    )
   if (decided.current === null || account.state !== 'ready')
     return (
       <View style={styles.fill}>
