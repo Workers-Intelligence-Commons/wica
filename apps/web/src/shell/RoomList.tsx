@@ -10,7 +10,6 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import type { ChannelRow as ChannelIndexRow } from '@workers-intelligence-commons/wica-client'
 import {
   useAgents,
-  useChannels,
   useConversations,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
@@ -21,6 +20,7 @@ import { plainText } from '../markdown/plain.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
 import { Avatar, inkOf } from '../rooms/Avatar.tsx'
 import { PRESENCE_WORDS } from '../rooms/presence.ts'
+import { useChannelsForMe } from '../rooms/reads.ts'
 import { usePauseActivity } from '../conversation/pause.ts'
 import { giftPlace, type Receiver } from '../rooms/Tools.tsx'
 import { type RoomState, useRoomState, useRoomStates, useWaitingChannels } from '../rooms/watch.tsx'
@@ -205,7 +205,7 @@ export function RoomList(props: {
       : props.route.page === 'conversation'
         ? props.route.conversationId
         : null
-  const { channels } = useChannels()
+  const channels = useChannelsForMe()
   const states = useRoomStates()
   const channelsWaiting = useWaitingChannels()
   const [showHidden, setShowHidden] = useState(false)

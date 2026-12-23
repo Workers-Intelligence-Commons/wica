@@ -300,7 +300,13 @@ export function ReadOnlyRequest(props: {
     <Sheet from={`${props.replier} waits`} question={waitsFor(props.replier, props.organization)}>
       {request.type === 'approval' || request.type === 'wait' ? (
         <Help>{toolAsk(request.tool)}</Help>
-      ) : null}
+      ) : request.type === 'question' ? (
+        <Help>{`It asks: ${request.input.question}`}</Help>
+      ) : (
+        Object.entries(request.question.requests).map(([key, { message }]) => (
+          <Help key={key}>{`It asks: ${message}`}</Help>
+        ))
+      )}
     </Sheet>
   )
 }

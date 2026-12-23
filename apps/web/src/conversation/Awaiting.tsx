@@ -47,7 +47,8 @@ export function Awaiting(props: {
   readonly conversationId: string
   readonly replier: string
   readonly awaited: readonly Awaited[]
-  readonly onStop: () => Promise<boolean>
+  /** Stops it; absent when the person only reads the room. */
+  readonly onStop?: (() => Promise<boolean>) | undefined
 }) {
   const { agents } = useAgents()
   const states = useRoomStates()
@@ -56,7 +57,7 @@ export function Awaiting(props: {
     <WebView role="status" style={classes('wica-awaiting')}>
       <WebView style={classes('wica-awaiting-head')}>
         <WebText style={classes('wica-awaiting-words')}>{`${props.replier} waits for:`}</WebText>
-        {props.awaited.some((a) => a.holds) ? (
+        {props.onStop !== undefined && props.awaited.some((a) => a.holds) ? (
           <StopButton replier={props.replier} onStop={props.onStop} />
         ) : null}
       </WebView>

@@ -15,6 +15,11 @@ export function Shore(props: {
   readonly name: string
   /** Asleep after a silence, or on a break the person gave it with the activity drawn for it. */
   readonly doing: 'asleep' | Pause
+  /**
+   * The organization whose admin may write here and end the break, when the person only reads the
+   * room.
+   */
+  readonly readsFor?: string | undefined
   /** Ends the break. */
   readonly onResume?: () => void
 }) {
@@ -41,9 +46,13 @@ export function Shore(props: {
           {asleep ? `${props.name} is asleep` : `${props.name} is on a break`}
         </WebText>
         <WebText style={classes('wica-shore-text')}>
-          {asleep
-            ? 'Write to wake it up. It will start a new conversation.'
-            : 'What you write waits until you resume it.'}
+          {props.readsFor !== undefined
+            ? asleep
+              ? 'It wakes up when someone writes to it.'
+              : `An admin of ${props.readsFor} can resume it.`
+            : asleep
+              ? 'Write to wake it up. It will start a new conversation.'
+              : 'What you write waits until you resume it.'}
         </WebText>
         {props.onResume ? (
           <WebView style={classes('wica-shore-action')}>

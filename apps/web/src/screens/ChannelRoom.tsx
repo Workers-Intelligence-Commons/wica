@@ -32,13 +32,14 @@ import { describe } from '../failures.ts'
 import { navigate, pathOf } from '../navigation.ts'
 import { ArrangeRows } from '../rooms/Arrange.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
+import { onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Room } from '../rooms/Room.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Failure, P, Row, Stack, submitOnEnter } from '../ui/kit.tsx'
 import { Rename } from '../ui/Rename.tsx'
 import { inOrganization } from '../shell/organization.tsx'
 import { WebText, WebView } from '../ui/web.ts'
-import { HeldSheet, namesIn } from './Held.tsx'
+import { HeldForReader, HeldSheet, namesIn } from './Held.tsx'
 import { DeleteButton } from './Trash.tsx'
 
 export function ChannelRoom(props: { readonly info: ConversationView }) {
@@ -48,6 +49,7 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
   const { channels } = useChannels()
   const row = channels.find((c) => c.id === info.id)
   const models = useModels(info.organizationId ?? undefined)
+  const reads = useOnlyReadsFor(info.organizationId)
   const [members, setMembers] = useState(false)
   const name = row?.title ?? info.title
   const inIt = row?.members ?? info.members ?? []
@@ -75,37 +77,43 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
         place: pathOf({ page: 'conversation', conversationId: info.id }),
       })}
       actions={
-        <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
-          {(close) => (
-            <>
-              <MenuRow
-                icon="users"
-                label="Who is in it"
-                onPress={() => {
-                  setMembers(true)
-                  close()
-                }}
-              />
-              <Rename
-                row
-                label="Name of the channel"
-                icon="Rename it"
-                value={name}
-                save={async (value) => {
-                  const done = await client.changeChannel(info.id, { name: value })
-                  return done.ok ? null : describe(done.failure)
-                }}
-              />
-              <ArrangeRows id={info.id} arranged={row ?? info} close={close} />
-              <MenuRule />
-              <DeleteButton row close={close} id={info.id} name={name} />
-            </>
-          )}
-        </Menu>
+        reads !== null ? null : (
+          <Menu label={`Actions for ${name}`} tip="down" explain="room-menu">
+            {(close) => (
+              <>
+                <MenuRow
+                  icon="users"
+                  label="Who is in it"
+                  onPress={() => {
+                    setMembers(true)
+                    close()
+                  }}
+                />
+                <Rename
+                  row
+                  label="Name of the channel"
+                  icon="Rename it"
+                  value={name}
+                  save={async (value) => {
+                    const done = await client.changeChannel(info.id, { name: value })
+                    return done.ok ? null : describe(done.failure)
+                  }}
+                />
+                <ArrangeRows id={info.id} arranged={row ?? info} close={close} />
+                <MenuRule />
+                <DeleteButton row close={close} id={info.id} name={name} />
+              </>
+            )}
+          </Menu>
+        )
       }
     >
       {readers}
-      {held ? <HeldSheet id={info.id} members={inIt} /> : null}
+      {!held ? null : reads === null ? (
+        <HeldSheet id={info.id} members={inIt} />
+      ) : (
+        <HeldForReader members={inIt} organization={reads.name} />
+      )}
       <Conversation
         conversation={info}
         models={models}
@@ -113,6 +121,9 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
         crab={null}
         seats={seats}
         placeholder={hostName ? `Write to everyone, or name one` : 'Write to everyone'}
+        {...(reads === null
+          ? {}
+          : { onlyReads: { words: onlyReadsWords(reads.name, name), organization: reads.name } })}
       />
       <Members
         open={members}

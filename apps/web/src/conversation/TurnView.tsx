@@ -70,6 +70,8 @@ export function TurnView(props: {
    */
   readonly named?: string
   readonly provider?: string | undefined
+  /** The organization whose admin answers what waits, when the person may only read it. */
+  readonly readsFor?: string | undefined
   /** Draws an entry that is not a step: a reply, a request, a failure. */
   readonly draw: (entry: Entry, midway: boolean) => ReactNode
   readonly entering: (entry: Entry) => boolean
@@ -111,10 +113,11 @@ export function TurnView(props: {
     />
   ))
   const worked = workLine(turn, view, props.times, props.senderName)
-  const line = {
-    ...worked,
-    title: props.named === undefined ? worked.title : `${props.named}: ${worked.title}`,
-  }
+  const title =
+    props.readsFor !== undefined && turn.requests.length > 0
+      ? `Waits for an admin of ${props.readsFor}`
+      : worked.title
+  const line = { ...worked, title: props.named === undefined ? title : `${props.named}: ${title}` }
   const open =
     turn.steps.some((step) => sought(hiddenWords(step))) ||
     folds.isOpen(turn.key, opensByItself(turn, view))

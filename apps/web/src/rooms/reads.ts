@@ -2,11 +2,45 @@
 // an organization reads what was made for it, and Wica would refuse everything else, so the room
 // does not offer it and says why in one sentence.
 
-import { useAccount } from '@workers-intelligence-commons/wica-react'
+import type { ChannelRow } from '@workers-intelligence-commons/wica-client'
+import { useAccount, useChannels } from '@workers-intelligence-commons/wica-react'
+import { useMemo } from 'react'
 
 /** What the room says where its composer would be, when the person only reads it. */
 export const onlyReadsWords = (organizationName: string, room: string) =>
   `Your role in ${organizationName} lets you read ${room}. An admin of it can change your role.`
+
+/** The organizations the person may only read, as a Viewer of each. */
+export function useReadOnlyOrganizations(): ReadonlySet<string> {
+  const account = useAccount()
+  return useMemo(
+    () =>
+      new Set(
+        account.state === 'ready'
+          ? account.value.organizations.filter((o) => o.role === 'viewer').map((o) => o.id)
+          : [],
+      ),
+    [account],
+  )
+}
+
+/**
+ * The person's channels, as what waits there is for them: Wicamarades held in a channel the person
+ * only reads wait for an admin, so that channel is not held for the person.
+ */
+export function useChannelsForMe(): readonly ChannelRow[] {
+  const { channels } = useChannels()
+  const reading = useReadOnlyOrganizations()
+  return useMemo(
+    () =>
+      channels.map((channel) =>
+        channel.held && channel.organizationId !== null && reading.has(channel.organizationId)
+          ? { ...channel, held: false }
+          : channel,
+      ),
+    [channels, reading],
+  )
+}
 
 /**
  * The organization whose role makes the person only read the room made for `organizationId`, or

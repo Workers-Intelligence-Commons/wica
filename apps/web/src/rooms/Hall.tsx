@@ -17,7 +17,6 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import {
   useAction,
   useAgents,
-  useChannels,
   useConnection,
   useConversations,
   useModels,
@@ -49,6 +48,7 @@ import { CostMeter, useMonthCost } from './Cost.tsx'
 import { HouseCrab } from './HouseCrab.tsx'
 import { inkOf, LiveCrab } from './Avatar.tsx'
 import { PRESENCE_WORDS } from './presence.ts'
+import { useChannelsForMe } from './reads.ts'
 import { giftPlace, HallTray } from './Tools.tsx'
 import { usable } from './gift.ts'
 import type { Request } from '../conversation/view.ts'
@@ -200,7 +200,7 @@ export function Hall(props: {
   const { agents, isLoading } = useAgents()
   const { conversations } = useConversations()
   const states = useRoomStates()
-  const { channels } = useChannels()
+  const channels = useChannelsForMe()
   const connection = useConnection()
   const cost = useMonthCost(props.organizationId)
   const [creating, setCreating] = useState(false)
