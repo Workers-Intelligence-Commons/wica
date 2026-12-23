@@ -97,8 +97,10 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   )
   // The machine starts after the server it connects to.
   let offer: MachineOffer | null = null
+  let machineId: string | null = null
   const wica = localServer({
     computer: {
+      machine: () => machineId,
       view: () => offer?.view() ?? null,
       folder: (path) => offer?.folder(path) ?? null,
       openFolder: (path, write) => offer?.openFolder(path, write) ?? null,
@@ -176,7 +178,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     log(`This computer is not connected to the local server as a machine: ${why}`)
   }
 
-  if (machine.ok) offer = machine.value.offer
+  if (machine.ok) ({ offer, machineId } = machine.value)
 
   return {
     record,

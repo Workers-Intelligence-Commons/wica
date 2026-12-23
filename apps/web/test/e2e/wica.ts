@@ -159,6 +159,7 @@ function pretendComputer(): ThisComputer {
   let shell = false
   const folders = new Map<string, boolean>()
   return {
+    machine: () => null,
     view: () => ({
       account: 'ada',
       shell,

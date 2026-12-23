@@ -92,6 +92,7 @@ export async function whole(
         endpoints: { allow: () => true },
         // The computer of a local Wica, where every folder opens and nothing is kept.
         computer: {
+          machine: () => null,
           view: () => ({ account: 'ada', shell: false, folders: [] }),
           folder: async (path) => ({ ok: true, value: path }),
           openFolder: async () => ({ ok: true, value: undefined }),

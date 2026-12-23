@@ -38,7 +38,7 @@ export async function allowedPath(
   const named = homePath(path, home)
   const base = guard.policy.folders[0]?.path
   if (!isAbsolute(named) && base === undefined) {
-    return fail({ _tag: 'OutsideFolders', path })
+    return fail({ _tag: 'OutsideFolders', path, open: [] })
   }
   const real = await realExisting(
     isAbsolute(named) ? resolve(named) : resolve(base as string, named),

@@ -139,7 +139,9 @@ export async function confirmed(
 export function describeFailure(failure: ToolFailure): string {
   switch (failure._tag) {
     case 'OutsideFolders':
-      return `The machine's policy does not expose ${failure.path}.`
+      return failure.open.length === 0
+        ? `${failure.path} is not open to agents: no folder of this machine is. Only its person opens one.`
+        : `${failure.path} is not open to agents. The open folders are: ${failure.open.join(', ')}. Only the person of this machine opens another.`
     case 'DeniedFolder':
       return `The machine's policy never exposes ${failure.path}.`
     case 'ReadOnlyFolder':

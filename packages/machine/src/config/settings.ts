@@ -2,8 +2,8 @@
 // dotfiles repository. The machine reads it, and adds to it only the rules its person asks for by
 // answering "always" (ADR 0048); Wica never reads nor writes it.
 
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   CONFIRMABLE,
   type ConfirmableAction,
@@ -48,6 +48,38 @@ export async function folderAt(path: string): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+/** How many letters to add, remove or change to go from `a` to `b`, whatever their case. */
+function distance(a: string, b: string): number {
+  const [from, to] = [[...a.toLowerCase()], [...b.toLowerCase()]]
+  let row = to.map((_, i) => i + 1)
+  for (const [i, letter] of from.entries()) {
+    let [left, above] = [i + 1, i]
+    row = row.map((up, j) => {
+      left = Math.min(left + 1, up + 1, above + (letter === to[j] ? 0 : 1))
+      above = up
+      return left
+    })
+  }
+  return row.at(-1) ?? from.length
+}
+
+/**
+ * The one folder beside the missing `path` whose name is a slip away from its own, such as
+ * `Projects` for `project`; `null` when there is none, or when several are as close.
+ */
+export async function folderNear(path: string): Promise<string | null> {
+  const [parent, name] = [dirname(path), basename(path)]
+  const entries = await readdir(parent, { withFileTypes: true }).catch(() => [])
+  const close = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => ({ name: entry.name, far: distance(name, entry.name) }))
+    // A short name is a slip away from too many others.
+    .filter(({ far }) => far <= Math.min(2, Math.floor(name.length / 3)))
+    .toSorted((a, b) => a.far - b.far)
+  const [first, second] = close
+  return first === undefined || first.far === second?.far ? null : join(parent, first.name)
 }
 
 /** A folder as written, with `~` for the home folder, as its absolute real path. */

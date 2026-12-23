@@ -87,6 +87,13 @@ test('a link, a file, a missing folder and what the settings never open do not o
   await rename(join(home, 'projects'), join(home, 'moved'))
   await symlink(join(home, 'private'), join(home, 'projects'))
   expect(tag(await offer.openFolder('~/projects', false))).toBe('LinkedFolder')
+  // A name almost right leads to the folder it means, which still has to be asked for.
+  expect(await offer.folder('~/Musics')).toMatchObject({
+    failure: { _tag: 'NotAFolder', near: join(home, 'music') },
+  })
+  expect(await offer.folder('~/confg')).toMatchObject({
+    failure: { _tag: 'NotAFolder', near: null },
+  })
   for (const path of ['~/moved/a.txt', '~/nowhere', 'music', ''])
     expect(tag(await offer.openFolder(path, false))).toBe('NotAFolder')
   expect(tag(await offer.openFolder('~/config', true))).toBe('DeniedFolder')

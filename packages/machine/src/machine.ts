@@ -97,6 +97,8 @@ export type StartOptions = {
 
 export type RunningMachine = {
   readonly connection: MachineConnection
+  /** The identifier Wica knows this machine by. */
+  readonly machineId: string
   /** What this computer offers its agents, for the program that runs the machine to change. */
   readonly offer: MachineOffer
   /**
@@ -161,6 +163,7 @@ export async function startMachine(
   })
   return ok({
     connection,
+    machineId: state.value.machineId,
     offer: machineOffer(settings, runningAccount),
     attach: (transport) => attached.attach(transport),
     stop: async () => {

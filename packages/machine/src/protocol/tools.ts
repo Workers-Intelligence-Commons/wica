@@ -11,7 +11,9 @@ const object = (properties: Record<string, Schema>, required: string[] = []): Sc
 const text = (description: string): Schema => ({ type: 'string', description })
 const count = (description: string): Schema => ({ type: 'integer', minimum: 0, description })
 
-const PATH = text('A path inside a folder the machine exposes; relative to its first folder')
+const PATH = text(
+  'A path inside a folder the machine exposes: a full path, one that starts with ~/ for the own folder of the person, or one relative to the first exposed folder',
+)
 const CWD = text(
   'The working folder, inside a folder the machine exposes; its first folder by default',
 )

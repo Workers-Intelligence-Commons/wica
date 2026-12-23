@@ -25,6 +25,7 @@ import { asAgent, cascade, guestIdOf, isGuest, type Principal, rightsOf } from '
 import { connectorServices } from './connectors/services.ts'
 import { pageServices } from './connectors/pages.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
+import { closedTerminal } from './machines/this-computer.ts'
 import { machineServices } from './machines/services.ts'
 import { MACHINES_SERVER } from './machines/tools.ts'
 import { ownerKey } from './orgs/port.ts'
@@ -491,6 +492,13 @@ export function wicaServices(options: WicaOptions): Services {
     now,
     newId,
     async rules({ principal, asked }, request, also = []) {
+      const closed = machines?.computer
+        ? await closedTerminal(machines.computer, request, async (id) => {
+            const found = await ports.machines.machine(id)
+            return found.ok ? (found.value?.name ?? null) : null
+          })
+        : null
+      if (closed !== null) return ok({ answer: 'deny', reason: closed, decidedBy: 'wica' })
       const none = ok<readonly PermissionRule[]>([])
       const [instance, organization, personal] = await Promise.all([
         ports.rules.rules(ownerKey({ kind: 'instance' })),

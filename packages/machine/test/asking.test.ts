@@ -151,7 +151,7 @@ test('without anyone to answer, the request gets the refusal the settings give',
   // The refusal of a policy that does not expose the file, as Wica hears any policy refusal.
   expect(await m.read('outside/b.txt')).toEqual({
     refused: true,
-    text: `The machine's policy does not expose ${join(m.home, 'outside/b.txt')}.`,
+    text: `${join(m.home, 'outside/b.txt')} is not open to agents. The open folders are: ${join(m.home, 'project')}. Only the person of this machine opens another.`,
   })
   expect(await m.settings()).toBe(WRITTEN)
 })

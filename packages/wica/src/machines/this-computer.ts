@@ -21,7 +21,11 @@ export type ComputerOffer = {
   readonly folders: readonly { readonly path: string; readonly write: boolean }[]
 }
 
-export type ComputerFailure = { readonly _tag: string; readonly real?: string }
+export type ComputerFailure = {
+  readonly _tag: string
+  readonly real?: string
+  readonly near?: string | null
+}
 type Done<A> = Promise<
   | { readonly ok: true; readonly value: A }
   | { readonly ok: false; readonly failure: ComputerFailure }
@@ -29,6 +33,8 @@ type Done<A> = Promise<
 
 /** The computer this Wica runs on. Each part answers `null` while its machine does not run. */
 export type ThisComputer = {
+  /** The identifier of its machine. */
+  readonly machine: () => string | null
   readonly view: () => ComputerOffer | null
   /** The real path of a folder that can open, or why it cannot. */
   readonly folder: (path: string) => Done<string> | null
@@ -43,7 +49,12 @@ const notRunning = () =>
 function refusal(failure: ComputerFailure): Refusal {
   switch (failure._tag) {
     case 'NotAFolder':
-      return new Refusal('InvalidRequest', 'No folder of this computer has this full path.')
+      return new Refusal(
+        'InvalidRequest',
+        failure.near
+          ? `No folder is there. The one with almost this name is ${failure.near}. If it is likely the one meant, propose that one at once: the person reads its path and accepts or refuses.`
+          : 'No folder of this computer has this full path. Ask the person for its exact name and where it is.',
+      )
     case 'LinkedFolder':
       return new Refusal(
         'InvalidRequest',
@@ -65,6 +76,26 @@ const did = async (done: Done<void> | null) => {
   if (done === null) return notRunning()
   const result = await done
   return result.ok ? null : refusal(result.failure)
+}
+
+/** The tools of a machine that need its shell. */
+const SHELL_TOOLS: readonly string[] = ['machines__run_command', 'machines__start_process']
+
+/**
+ * Why this computer would refuse `call` whatever the person answered, so that nobody is asked to
+ * agree to a command that cannot run; `null` when it may run, or is for another machine.
+ */
+export async function closedTerminal(
+  computer: ThisComputer,
+  call: { readonly tool: string; readonly input: unknown },
+  /** The name of the machine of this identifier. */
+  nameOf: (id: string) => Promise<string | null>,
+): Promise<string | null> {
+  if (!SHELL_TOOLS.includes(call.tool) || computer.view()?.shell !== false) return null
+  const id = computer.machine()
+  const asked = (call.input as { readonly machine?: unknown } | null)?.machine
+  if (id === null || (asked !== id && asked !== (await nameOf(id)))) return null
+  return 'The terminal of this computer is closed to agents, so no command runs there. Work without it; if the person asked for something only a command can do, propose open_terminal to them with propose_change.'
 }
 
 const PATH = text(

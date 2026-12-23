@@ -76,7 +76,12 @@ export const closedPolicy: Policy = {
 }
 
 export type PolicyRefusal =
-  | { readonly _tag: 'OutsideFolders'; readonly path: string }
+  /** `open`: the folders the settings do open. */
+  | {
+      readonly _tag: 'OutsideFolders'
+      readonly path: string
+      readonly open: readonly string[]
+    }
   | { readonly _tag: 'DeniedFolder'; readonly path: string }
   | { readonly _tag: 'ReadOnlyFolder'; readonly path: string }
   | { readonly _tag: 'CommandNotAllowed'; readonly command: string; readonly reason: string }
@@ -126,7 +131,7 @@ export function checkPath(
   if (holding.length === 0) {
     return {
       kind: 'ask',
-      refusal: { _tag: 'OutsideFolders', path: realPath },
+      refusal: { _tag: 'OutsideFolders', path: realPath, open: policy.folders.map((f) => f.path) },
       allow: [
         {
           list: ['folders'],

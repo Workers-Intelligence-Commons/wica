@@ -7,6 +7,7 @@ import { checkPath, sameAccount } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
   folderAt,
+  folderNear,
   homePath,
   type LiveSettings,
   realFolder,
@@ -24,7 +25,8 @@ export type OfferView = {
 
 export type OfferFailure =
   | SettingsWriteFailure
-  | { readonly _tag: 'NotAFolder'; readonly path: string }
+  /** `near`: the folder the path most likely means, when one has almost its name. */
+  | { readonly _tag: 'NotAFolder'; readonly path: string; readonly near: string | null }
   /** The path goes through a link: only the folder it leads to, `real`, can be opened. */
   | { readonly _tag: 'LinkedFolder'; readonly path: string; readonly real: string }
   /** The settings never expose this folder, such as Wica's own. */
@@ -52,12 +54,14 @@ export function machineOffer(settings: LiveSettings, account: () => string | nul
   const folder: MachineOffer['folder'] = async (path) => {
     const named = homePath(path, settings.home)
     const real = isAbsolute(named) ? await folderAt(named) : null
-    if (real === null) return fail({ _tag: 'NotAFolder', path })
+    const opens = (at: string) => checkPath(settings.policy, at, 'read').kind !== 'deny'
+    if (real === null) {
+      const near = isAbsolute(named) ? await folderNear(resolve(named)) : null
+      return fail({ _tag: 'NotAFolder', path, near: near !== null && opens(near) ? near : null })
+    }
     // What the person accepts is what opens: a link could lead elsewhere once they agreed.
     if (real !== resolve(named)) return fail({ _tag: 'LinkedFolder', path, real })
-    return checkPath(settings.policy, real, 'read').kind === 'deny'
-      ? fail({ _tag: 'DeniedFolder', path: real })
-      : ok(real)
+    return opens(real) ? ok(real) : fail({ _tag: 'DeniedFolder', path: real })
   }
   /** The entries of `folders` as written, without those that name `real`. */
   const without = async (entries: unknown, real: string): Promise<unknown[]> => {
@@ -89,7 +93,7 @@ export function machineOffer(settings: LiveSettings, account: () => string | nul
     },
     closeFolder: async (path) => {
       const real = await realFolder(path, settings.home)
-      if (real === null) return fail({ _tag: 'NotAFolder', path })
+      if (real === null) return fail({ _tag: 'NotAFolder', path, near: null })
       return settings.set('folders', (entries) => without(entries, real))
     },
     setShell: async (open) => {

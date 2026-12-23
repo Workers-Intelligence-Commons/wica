@@ -4,13 +4,16 @@
 
 import { afterEach, expect, test } from 'bun:test'
 import { callTool, reply, scriptedModel } from '@workers-intelligence-commons/testing'
+import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { upgradeWebSocket } from 'hono/bun'
+import { sqliteJournal } from '../src/agents/adapters/sqlite/journal.ts'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
 import { machineCalls } from '../src/machines/calls.ts'
 import type { MachineStore } from '../src/machines/port.ts'
 import { assembleWica } from '../src/platform/assemble.ts'
 import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
+import { sqliteSyncLog } from '../src/sync/adapters/sqlite/log.ts'
 import { databases } from './storage.ts'
 
 const at = new Date('2026-12-05T10:00:00.000Z')
@@ -176,4 +179,56 @@ test('a name two shared machines carry reaches neither', async () => {
     ok: false,
     failure: { _tag: 'UnknownMachine', machine: 'laptop' },
   })
+})
+
+test('nobody is asked about a command on the computer of Wica while its terminal is closed', async () => {
+  for (const [shell, asked] of [
+    [false, 'deny'],
+    [true, 'pending'],
+  ] as const)
+    for (const machine of ['laptop', 'm1']) {
+      const { db, ports } = await sharedLaptop()
+      const links = inProcessLinks()
+      const wica = assembleWica({
+        ports,
+        agentsStorage: sqliteAgentsStorage(db),
+        wake: inProcessWake(),
+        upgradeWebSocket,
+        auth: { mode: { kind: 'sign-in', methods: [] } },
+        now: () => new Date(),
+        defaultModel: {
+          id: 'scripted',
+          port: scriptedModel((_request, n) =>
+            n === 0
+              ? callTool('c1', 'machines__run_command', { machine, command: 'ls' })
+              : reply('Done.'),
+          ),
+        },
+        quotas: { kind: 'none' },
+        machines: {
+          links,
+          routes: {
+            host: links,
+            suites: webSuites,
+            suite: defaultSuite,
+            computer: {
+              machine: () => 'm1',
+              view: () => ({ account: 'ada', shell, folders: [] }),
+              folder: () => null,
+              openFolder: () => null,
+              closeFolder: () => null,
+              setShell: () => null,
+            },
+          },
+        },
+      })
+      const created = await wica.agents.create('ada', { name: 'Builder' })
+      if (!created.ok) throw new Error('no agent')
+      const { id } = created.value
+      await wica.agents.send('ada', id, [{ type: 'text', text: 'List the files.' }])
+      const answer = async () =>
+        (await sqliteJournal(db, sqliteSyncLog).read(id)).find((i) => i.kind === 'permission')
+      for (let tries = 0; tries < 200 && !(await answer()); tries++) await Bun.sleep(5)
+      expect(await answer()).toMatchObject({ answer: asked })
+    }
 })
