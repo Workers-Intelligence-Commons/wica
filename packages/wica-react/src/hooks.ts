@@ -109,10 +109,12 @@ export function useThread(conversationId: string): ThreadState {
   const agents = useLiveQuery(() => (owner === null ? undefined : client.agents(owner)))
   const others = useLiveQuery(() => (owner === null ? undefined : client.conversations(owner)))
   const channels = useLiveQuery(() => (owner === null ? undefined : client.channels(owner)))
+  const seats = useLiveQuery(() => (owner === null ? undefined : client.seats(owner)))
   const row: ThreadRow | undefined = [
     ...(agents.data ?? []),
     ...(others.data ?? []),
     ...(channels.data ?? []),
+    ...(seats.data ?? []),
   ].find((found) => found.id === conversationId)
   const journal = row?.journal ?? conversationId
   const earlier = row?.earlier

@@ -467,8 +467,8 @@ export type ClaimTaken = { readonly _tag: 'ClaimTaken'; readonly holder: string 
  * Storage of conversations, their agents, queues, timers, pinned memories and notification
  * settings. On failure nothing has changed. Creating or changing a conversation writes its entry
  * into its person's index stream in the same transaction: `agent:<id>` for an agent,
- * `channel:<id>` for a channel, `conversation:<id>` for a conversation without agent; a seat has
- * no entry.
+ * `channel:<id>` for a channel, `conversation:<id>` for a conversation without agent, and
+ * `seat:<id>` for a seat, which says only where its journal is now.
  */
 export interface AgentStore {
   createConversation(conversation: Conversation): Promise<Result<Conversation, StorageUnavailable>>

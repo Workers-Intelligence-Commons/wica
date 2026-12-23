@@ -53,6 +53,7 @@ import {
   INDEX_AGENT_PREFIX,
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
+  INDEX_SEAT_PREFIX,
   type AgentResourcesView,
   type GuestKeyView,
   type IndexAgent,
@@ -60,6 +61,7 @@ import {
   type InstanceLimitsView,
   type OwnSpendingView,
   type IndexConversation,
+  type IndexSeat,
   type IdentityView,
   type LocalServerView,
   type MachineEndpointView,
@@ -156,6 +158,9 @@ export type ConversationRow = IndexConversation
 
 /** A row of the channels collection: a channel of the person's index (ADR 0057). */
 export type ChannelRow = IndexChannel
+
+/** A row of the seats collection: where an agent's journal of a channel is now. */
+export type SeatRow = IndexSeat
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -1037,6 +1042,15 @@ export function createWicaClient(options: WicaClientOptions) {
         indexStream(personId),
         INDEX_CHANNEL_PREFIX,
         (_key, value) => value as ChannelRow,
+        (row) => row.id,
+      ),
+
+    /** Where the journals of the agents of the person's channels are, kept current (ADR 0057). */
+    seats: (personId: string): Collection<SeatRow, string> =>
+      collectionOf<SeatRow>(
+        indexStream(personId),
+        INDEX_SEAT_PREFIX,
+        (_key, value) => value as SeatRow,
         (row) => row.id,
       ),
 

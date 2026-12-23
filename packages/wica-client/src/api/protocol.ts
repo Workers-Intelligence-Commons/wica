@@ -1657,6 +1657,23 @@ export type IndexChannel = Arranged & {
 export const INDEX_CHANNEL_PREFIX = 'channel:'
 
 /**
+ * The value of a seat's entry, keyed `seat:<id>` with the identifier `seatId` builds, in its
+ * person's index stream: the journal the agent keeps of a channel now, which a rewrite by the
+ * person or a silence moves (ADR 0057, 0061). It is in no list: the person reads the channel. Absent
+ * for a seat that did not change since Wica writes these entries: it is read as a seat whose first
+ * journal is still its own, until it next changes.
+ */
+export type IndexSeat = {
+  readonly id: string
+  readonly journal: string
+  /** The journals of its earlier conversations of the channel, oldest first. */
+  readonly earlier?: readonly string[]
+}
+
+/** The key prefix of seats in an index stream. */
+export const INDEX_SEAT_PREFIX = 'seat:'
+
+/**
  * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an
  * agent's, as Wica wrote it there for everyone in the channel.
  */

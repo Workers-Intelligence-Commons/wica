@@ -13,7 +13,9 @@ import {
   useAgents,
   useChannels,
   useConversation,
+  useJournalItems,
   useModels,
+  useThread,
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import {
@@ -272,19 +274,52 @@ type Read = {
   readonly live: SeatFeed['live']
 }
 
-/** Reads one seat and says what it holds; `null` while it is not read yet. */
+/** Reads one seat and says what it holds, once it is read; `null` when the channel leaves it. */
 function SeatReader(props: {
   readonly seat: string
   readonly onRead: (seat: string, read: Read | null) => void
 }) {
   const { seat, onRead } = props
+  const { earlier } = useThread(seat)
   const conversation = useConversation(seat)
+  /** What the seat's earlier conversations hold, whose work the channel goes on showing. */
+  const [before, setBefore] = useState<ReadonlyMap<string, SeatFeed['items']>>(new Map())
+  const onEarlier = useCallback(
+    (journal: string, items: SeatFeed['items']) =>
+      setBefore((read) => new Map(read).set(journal, items)),
+    [],
+  )
+  const items = useMemo(() => {
+    if (earlier.length === 0) return conversation.items
+    // A conversation taken up again holds what it took up: each item counts once, where it is now.
+    const now = new Set(conversation.items.map((item) => item.id))
+    const ended = earlier.flatMap((journal) => before.get(journal) ?? [])
+    return [...ended.filter((item) => !now.has(item.id)), ...conversation.items]
+  }, [earlier, before, conversation.items])
   // A seat the person may not read holds nothing for them: it is read, empty.
-  const ready = !conversation.isLoading || conversation.status === 'forbidden'
+  const ready =
+    conversation.status === 'forbidden' ||
+    (!conversation.isLoading && earlier.every((journal) => before.has(journal)))
+  // While the seat moves to another journal, such as after an edit, the channel keeps what it had.
   useEffect(() => {
-    onRead(seat, ready ? { items: conversation.items, live: conversation.live } : null)
-  }, [seat, onRead, ready, conversation.items, conversation.live])
+    if (ready) onRead(seat, { items, live: conversation.live })
+  }, [seat, onRead, ready, items, conversation.live])
   useEffect(() => () => onRead(seat, null), [seat, onRead])
+  return earlier.map((journal) => (
+    <EarlierReader key={journal} journal={journal} onRead={onEarlier} />
+  ))
+}
+
+/** Reads one earlier conversation of a seat and says what it holds. */
+function EarlierReader(props: {
+  readonly journal: string
+  readonly onRead: (journal: string, items: SeatFeed['items']) => void
+}) {
+  const { journal, onRead } = props
+  const { items, isLoading } = useJournalItems(journal)
+  useEffect(() => {
+    if (!isLoading) onRead(journal, items)
+  }, [journal, onRead, isLoading, items])
   return null
 }
 

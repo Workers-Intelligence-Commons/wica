@@ -269,6 +269,42 @@ describe('a Wicamarade that chooses not to answer another one', () => {
     })
 })
 
+describe('a message of the person changed in a channel', () => {
+  for (const { width, dark } of SIZES.slice(0, 2))
+    test(`shows the work it starts, beside the work of before, at ${width} px${dark ? ', dark' : ''}`, async () => {
+      const { context, page, names, ids } = await twoWicamarades(width, dark)
+      const [, cook] = names
+      const channel = await api(page, 'POST', '/api/channels', {
+        name: `Changed ${cook}`,
+        agents: ids,
+      })
+      await page.goto(`${wica.url}/c/${channel.id}`)
+      await say(page, `${cook}, find the receipts`)
+      await said(page, cook, 'I found 14 receipts').waitFor()
+      await say(page, `${cook}, sort the boxes`)
+      const old = page.locator('.wic-message-user', { hasText: 'sort the boxes' })
+      await said(page, cook, 'sort the boxes').waitFor()
+      await old.hover()
+      await old.getByRole('button', { name: 'Edit this message' }).click()
+      await page.locator('.wica-edit textarea').fill(`${cook}, sort the dozens of boxes`)
+      await page.getByRole('button', { name: 'Send the edit' }).click()
+      const shows = async () => {
+        await said(page, cook, 'All thirty boxes are sorted.').waitFor()
+        const lines = turnOf(page, cook).locator('.wic-work-line')
+        // The work of the message before the change stays; that of the change comes after it.
+        await lines.getByText(/30 searches/).waitFor()
+        const texts = await lines.allTextContents()
+        expect(texts).toHaveLength(2)
+        expect(texts[1]).toContain('30 searches')
+      }
+      await shows()
+      await page.reload()
+      await shows()
+      expect(await problems(page)).toEqual([])
+      await context.close()
+    })
+})
+
 describe('a Wicamarade of a channel that asks the person', () => {
   // Its own Wica, so that what the other tests leave waiting does not count here.
   let quiet: Awaited<ReturnType<typeof startDemoWica>>
