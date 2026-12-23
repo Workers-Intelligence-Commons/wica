@@ -29,6 +29,12 @@
   background: var(--paper);
   isolation: isolate;
 }
+/* Opened again from the settings, it fills the frame's page, under the slot of the toasts. */
+#root .wica-main .wica-setup {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
 #root .wica-setup-head {
   display: flex;
   flex-direction: row;

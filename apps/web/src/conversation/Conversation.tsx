@@ -230,7 +230,15 @@ export function Conversation(props: {
   const box = useRef<unknown>(null)
   // A channel is read once its seats are too, so that nothing of it arrives after the rest.
   const loading = conversation.isLoading || props.seats?.loading === true
-  const end = useEndInSight(box, !loading, editing !== null)
+  // What stands under the conversation in setup, such as the providers, is taller than a screen: the
+  // crab's last words lead, and what they ask for is under them.
+  const under = props.house?.instead != null
+  const end = useEndInSight(box, !loading, editing !== null || under)
+  useEffect(() => {
+    if (loading || !under) return
+    const turns = (box.current as HTMLElement | null)?.querySelectorAll('.wica-house-turn')
+    reveal(turns?.[turns.length - 1] ?? null)
+  }, [loading, under])
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>

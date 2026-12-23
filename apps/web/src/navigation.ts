@@ -103,6 +103,9 @@ export function settingsPath(place: SettingsPlace): string {
   }
 }
 
+/** What the address of the reopened conversation with the house crab has after `/settings`. */
+const HOUSE_CRAB_PLACE = 'house-crab'
+
 export type Route =
   | { readonly page: 'home' }
   | { readonly page: 'sign-in'; readonly error: string | null }
@@ -133,6 +136,11 @@ export type Route =
       /** The Wicamarade the section opens on, in the section of the person's Wicamarades. */
       readonly agentId?: string
     }
+  /**
+   * The conversation with the house crab, reopened from the settings once setup ended, full screen
+   * as setup is.
+   */
+  | { readonly page: 'house' }
   /** What the person deleted, for 30 days (ADR 0027). */
   | { readonly page: 'trash' }
   /** The approval of a machine's pairing, with the code the machine shows. */
@@ -219,6 +227,7 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
       return { page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }
     case 'settings/[...place]': {
       const parts = params['place']
+      if ([parts].flat().join('/') === HOUSE_CRAB_PLACE) return { page: 'house' }
       const place = placeOf(typeof parts === 'string' ? [parts] : (parts ?? []))
       if (place === null) return { page: 'not-found' }
       const agentId = one('of')
@@ -304,6 +313,8 @@ function pathAtRoot(route: Route): string {
     case 'settings':
       if (route.menu) return '/settings'
       return `${settingsPath(route.place)}${route.agentId ? `?of=${segment(route.agentId)}` : ''}`
+    case 'house':
+      return `/settings/${HOUSE_CRAB_PLACE}`
     case 'trash':
       return '/trash'
     case 'pair':

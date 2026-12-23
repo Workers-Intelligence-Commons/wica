@@ -12,6 +12,7 @@ import { ConversationScreen, NewConversation } from './screens/ConversationScree
 import { Settings } from './screens/Settings.tsx'
 import { ResetPassword } from './screens/SignIn.tsx'
 import { Trash } from './screens/Trash.tsx'
+import { HouseAgain } from './setup/Setup.tsx'
 import { Hall } from './rooms/Hall.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { Page, PageBody } from './ui/kit.tsx'
@@ -75,6 +76,7 @@ export function ConversationPage() {
 export function SettingsPage() {
   const route = useRoute()
   const frame = useContext(FrameContext)
+  if (route.page === 'house') return <HouseAgain />
   if (route.page !== 'settings') return <NotFoundPage />
   return (
     <Settings

@@ -76,6 +76,8 @@ describe.each([360, 1440])('at %ipx', (width) => {
 
   test("the house crab welcomes the person, and the person's own model opens the conversation once it is connected", async () => {
     await card('Welcome to Wica').waitFor()
+    // Its words lead: the providers under them, taller than the screen, do not push them out of it.
+    expect((await card('Welcome to Wica').boundingBox())!.y).toBeGreaterThanOrEqual(0)
     // Nobody can answer yet: the providers stand where the composer would.
     expect(await page.getByRole('textbox').count()).toBe(0)
     await page
@@ -114,4 +116,69 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
     expect(await page.locator('.wica-setup').count()).toBe(0)
   })
+
+  test('the conversation opens again from Settings, goes on there, and setup still does not come back', async () => {
+    await page.goto(`${wica.url}/settings/wicamarades`)
+    await page.getByRole('link', { name: 'Talk to the crab' }).click()
+    await page.getByRole('heading', { level: 1, name: 'The house crab' }).waitFor()
+    // At every width, the way back is whole on the screen.
+    const back = (await page.getByRole('button', { name: 'Go back' }).boundingBox())!
+    expect(back.x + back.width).toBeLessThanOrEqual(width)
+    // What was said is still there, and the model answers more.
+    await card('Welcome to Wica').waitFor()
+    await page.getByText('on Sundays I do my paperwork').waitFor()
+    const field = page.getByRole('textbox')
+    await field.fill('I would like one more Wicamarade.')
+    await field.press('Enter')
+    await card(PRETEND_REPLY.slice(0, 40)).nth(2).waitFor()
+    // The address holds it, and the way back leads where the person came from.
+    await page.reload()
+    await page.getByText('I would like one more Wicamarade.').waitFor()
+    await page.getByRole('button', { name: 'Go back' }).click()
+    await page.getByRole('link', { name: 'Talk to the crab' }).waitFor()
+    // It is in no list and no search.
+    await page.goto(wica.url)
+    await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
+    expect(await page.locator('.wica-setup').count()).toBe(0)
+    expect(await page.getByText('Setting up Wica').count()).toBe(0)
+    const found = await page.evaluate(async () => {
+      const answer = await fetch('/api/conversations?q=paperwork')
+      return answer.text()
+    })
+    expect(found).not.toContain('house-')
+  })
+})
+
+describe('someone whose setup was skipped, or never due', () => {
+  for (const first of ['skipped it', 'had a Wicamarade already'] as const)
+    test(`opens the conversation from Settings, and setup does not take their next visit: ${first}`, async () => {
+      const wica = await startDemoWica('single-person')
+      const context = await browser.newContext({ viewport: { width: 1440, height: 700 } })
+      context.setDefaultTimeout(STEP_MS)
+      try {
+        const page = await context.newPage()
+        // A Wicamarade made before the first page keeps setup from showing at all.
+        if (first === 'had a Wicamarade already') {
+          await context.request.get(wica.launch)
+          await context.request.post(`${wica.url}/api/agents`, {
+            data: { name: 'Papers' },
+            headers: { origin: wica.url },
+          })
+        }
+        await page.goto(first === 'skipped it' ? wica.launch : wica.url)
+        if (first === 'skipped it') await page.getByRole('button', { name: 'Skip setup' }).click()
+        await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
+        await page.goto(`${wica.url}/settings/wicamarades`)
+        await page.getByRole('link', { name: 'Talk to the crab' }).click()
+        await page.locator('.wica-house-turn').filter({ hasText: 'Welcome to Wica' }).waitFor()
+        // Nobody can answer yet: the providers stand where the composer would.
+        await page.getByRole('group', { name: 'OpenRouter' }).waitFor()
+        await page.goto(wica.url)
+        await page.getByRole('heading', { level: 1, name: 'Home' }).waitFor()
+        expect(await page.locator('.wica-setup').count()).toBe(0)
+      } finally {
+        await context.close()
+        await wica.stop()
+      }
+    })
 })

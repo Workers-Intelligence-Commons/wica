@@ -3,7 +3,8 @@
 // the crab speaks with words written in advance and the providers lie under its welcome, each on
 // its paper; once a model of theirs answers, that model takes the same conversation over, reads
 // what was said and asks about the person's days. Setup ends when the person finishes or skips
-// it, which Wica keeps for them, and it never shows again.
+// it, which Wica keeps for them, and it never shows by itself again: a button of the settings opens
+// the same conversation, to read it or to ask for more Wicamarades.
 
 import type {
   AccountView,
@@ -13,6 +14,7 @@ import type {
 } from '@workers-intelligence-commons/wica-client'
 import {
   type Resource,
+  useAccount,
   useModelAccess,
   useModels,
   useWicaClient,
@@ -22,7 +24,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
 import { describe } from '../failures.ts'
-import type { Route } from '../navigation.ts'
+import { navigate, type Route } from '../navigation.ts'
 import { KeyWindow, SignInWindow } from '../settings/Models.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { Failure, Unread, WicaMark } from '../ui/kit.tsx'
@@ -31,6 +33,12 @@ import { providerWords, setupName, setupProviders } from './setup.ts'
 
 /** Who answers in setup, as a screen reader hears it. */
 export const HOUSE_CRAB = 'The house crab'
+
+/** The section of the settings that opens the conversation again. */
+const FROM_SETTINGS: Route = {
+  page: 'settings',
+  place: { group: 'you', section: 'wicamarades' },
+}
 
 /** The conversation with the house crab, and whether a model of the person's answers in it. */
 type Opened = { readonly conversation: ConversationView; readonly talks: boolean }
@@ -55,26 +63,37 @@ export function ownOnly(models: Resource<ModelsView>): Resource<ModelsView> {
 
 export function Setup(props: {
   readonly account: AccountView
-  /** Setup ended, finished or skipped; the page goes to `to`. */
+  /** The person came back to the conversation from the settings, once their setup was over. */
+  readonly reopened?: boolean
+  /** Setup ended, finished or skipped, or the person leaves the conversation; the page goes to `to`. */
   readonly onEnd: (to: Route) => void
 }) {
+  const reopened = props.reopened === true
   const client = useWicaClient()
   const models = useModels()
   const [opened, setOpened] = useState<Opened | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // Opening again once a provider is connected lets the crab ask about the person's days.
+  // Setup shows by itself to whoever began this conversation, so someone it was never due to ends it
+  // before they open the conversation: otherwise it would take their next visit.
+  const neverEnded = reopened && props.account.setupEndedAt === null
   const open = useCallback(async () => {
+    if (neverEnded) {
+      const ended = await client.endSetup()
+      if (!ended.ok) return setFailure(describe(ended.failure))
+    }
     const answer = await client.openSetup()
     if (!answer.ok) return setFailure(describe(answer.failure))
     setFailure(null)
     setOpened(answer.value)
-  }, [client])
+  }, [client, neverEnded])
   useEffect(() => {
     void open()
   }, [open])
   const end = async () => {
     if (busy) return
+    if (reopened) return props.onEnd(FROM_SETTINGS)
     setBusy(true)
     const ended = await client.endSetup()
     setBusy(false)
@@ -84,13 +103,14 @@ export function Setup(props: {
   const own = useMemo(() => ownOnly(models), [models])
 
   return (
-    <WebView role="main" style={classes('wica-setup')}>
-      <ConnectionLine />
+    // Reopened, it is a page of the frame, which has the main region and the line on the connection.
+    <WebView {...(reopened ? {} : { role: 'main' as const })} style={classes('wica-setup')}>
+      {reopened ? null : <ConnectionLine />}
       <WebView style={classes('wica-setup-head')}>
         <WebView style={classes('wica-setup-mark')}>
           <WicaMark height={36} />
           <WebText role="heading" aria-level={1} style={classes('wica-setup-title')}>
-            Setting up Wica
+            {reopened ? 'The house crab' : 'Setting up Wica'}
           </WebText>
         </WebView>
         <WebView style={classes('wica-setup-end')}>
@@ -98,7 +118,7 @@ export function Setup(props: {
             variant="quiet"
             busy={busy}
             onClick={() => void end()}
-            label={opened?.talks ? 'Finish setup' : 'Skip setup'}
+            label={reopened ? 'Go back' : opened?.talks ? 'Finish setup' : 'Skip setup'}
           />
         </WebView>
       </WebView>
@@ -110,7 +130,7 @@ export function Setup(props: {
       <WebView style={classes('wica-setup-talk')}>
         {opened === null ? (
           failure === null ? (
-            <Skeleton lines={4} label="Opening setup" />
+            <Skeleton lines={4} label={reopened ? 'Opening the conversation' : 'Opening setup'} />
           ) : (
             <Unread onRetry={open}>{failure}</Unread>
           )
@@ -136,6 +156,15 @@ export function Setup(props: {
       </WebView>
     </WebView>
   )
+}
+
+/** The conversation opened again from the settings, once setup is over, full screen as setup is. */
+export function HouseAgain() {
+  const account = useAccount()
+  if (account.state === 'loading') return <Skeleton lines={6} label="Opening the conversation" />
+  if (account.state === 'failed')
+    return <Unread onRetry={account.reload}>{describe(account.failure)}</Unread>
+  return <Setup account={account.value} reopened onEnd={navigate} />
 }
 
 /** A piece of paper laid under the crab's card: one provider to connect. */
