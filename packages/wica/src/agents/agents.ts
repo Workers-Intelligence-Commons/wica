@@ -79,7 +79,6 @@ import { firing, plan } from './timers.ts'
 import {
   backgroundOutcomeWake,
   birthWake,
-  houseWake,
   deadlineWake,
   mcpWake,
   pageWake,
@@ -1249,8 +1248,6 @@ export function createAgents(deps: AgentsDeps): Agents & {
             !('unavailable' in (await chosenFor(deps.chosenModel)(conversation))),
           workFor: (conversation, organizationId) =>
             store.updateConversation(conversation.id, { organizationId }),
-          start: (conversation) =>
-            wakeAgent(conversation, houseWake(conversation.id, conversation.organizationId)),
           now: deps.now,
           newId: deps.newId,
         },

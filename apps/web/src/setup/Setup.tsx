@@ -36,6 +36,18 @@ import { providerWords, setupName, setupProviders } from './setup.ts'
 /** Who answers in setup, as a screen reader hears it. */
 export const HOUSE_CRAB = 'The house crab'
 
+/** The languages the crab offers, each in its own words; the person writes any other. */
+const LANGUAGES = [
+  'English',
+  'Français',
+  'Español',
+  'Deutsch',
+  'Português',
+  'Italiano',
+  'العربية',
+  '中文',
+]
+
 /** The section of the settings that opens the conversation again. */
 const FROM_SETTINGS: Route = {
   page: 'settings',
@@ -159,6 +171,7 @@ export function Setup(props: {
             crab={null}
             placeholder="Write to Wica"
             house={{
+              languages: LANGUAGES,
               instead: opened.talks ? null : (
                 <ProviderPapers
                   onConnected={() => {

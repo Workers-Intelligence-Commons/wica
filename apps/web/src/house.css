@@ -116,6 +116,13 @@
   gap: var(--space-4);
   padding: var(--space-2) 0 var(--space-8);
 }
+#root .wica-languages {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) 0 var(--space-6);
+}
 #root .wica-setup-papers {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -77,22 +77,6 @@ export const birthWake = (agentId: string, context: string, trust: Trust): Wake 
   key: `birth:${agentId}`,
 })
 
-/** What lets the person's own model open the house crab's conversation, once. */
-export const houseWake = (conversationId: string, organizationId: string | null): Wake => ({
-  source: { kind: 'wica', unseen: true },
-  input: {
-    type: 'context',
-    role: 'user',
-    trust: 'known',
-    parts: text(
-      organizationId === null
-        ? "A model of the person's own now answers. Open the conversation."
-        : "A model that the person's organization pays for now answers. Open the conversation.",
-    ),
-  },
-  key: `house:${conversationId}`,
-})
-
 /** The source an item of a conversation keeps of the wake-up that wrote it. */
 export const wakeSourceOf = (item: Item): WakeSource | undefined =>
   item.meta?.[WAKE_META] as WakeSource | undefined

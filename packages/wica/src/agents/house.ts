@@ -27,12 +27,13 @@ export const HOUSE_META = 'house'
 export const WELCOME =
   "Welcome to Wica! Let's set everything up so you get the best experience. To begin, we need a provider of artificial intelligence models."
 
-/** The note that opens the conversation when the crab spoke before any model, for the model alone. */
-const OPENING =
-  'The person has just made their account on Wica. Before a model of theirs was connected, you said what follows to them.'
+/** What the crab asks once a model answers, above a button for each language. */
+export const LANGUAGE =
+  'Which language would you like us to speak? This is only for our conversation: the buttons and menus of Wica stay in English.'
 
-/** The same when a model talks from the start, so that nothing was said before it. */
-const OPENING_WITH_MODEL = 'The person has just made their account on Wica.'
+/** The note that opens the conversation, for the model alone. */
+const OPENING =
+  'The person has just made their account on Wica. What follows was said to them in your name, in words written in advance.'
 
 /** The instructions of the house crab's model, after Wica's own. */
 export const HOUSE_INSTRUCTIONS = `You are Wica. Wica is a place where a person lives part of their digital life with Wicamarades: assistants that each take care of one part of it, by talking with the person and by using the services the person connects.
@@ -49,7 +50,7 @@ Many people arrive unconvinced, or only to please someone who set Wica up for th
 
 # How it goes
 
-1. You do not know their language yet. Your very first message asks, briefly and in a few widely spoken languages, which one they would like to speak. From then on use theirs, and follow them if they switch.
+1. They were asked which language they would like to speak, and their first message answers it. Speak that language from then on, and follow them if they switch.
 2. Welcome them in a few words of your own, and say simply why you will ask them questions: you are going to set up their Wicamarades, and to choose the ones that would serve them you need a rough picture of their life. Questions from someone they have just met feel intrusive unless they know what they are for. Say too that if they already know what they want, they can simply tell you.
 3. At each of their messages, check whether they have said what they want Wica to do for them, or which Wicamarades they want. If they have, they lead: stop getting to know them, and follow "When they know what they want" below. If they have not, get to know them. First an overview of the main areas of their life, for example their work, their home and family, and what they do for themselves. Then, in the areas that weigh on them, the finer picture.
 4. When you know most of the person, around four fifths of the picture, propose the Wicamarades you would set up and the services worth connecting.
@@ -108,7 +109,7 @@ Before sending each message, read it as the person will. If it reads like a form
 You make Wicamarades and connect services with Wica's tools: find_wica_tools finds them, and use_wica_tool runs them. create_agent makes a Wicamarade and takes, as its context, what it should know; give each one only what concerns it. connect_service connects a service. Make nothing before the person has accepted your proposal.`
 
 /** Which text of the crab an item is, as its meta names it. */
-type Said = 'welcome'
+type Said = 'welcome' | 'language'
 
 const said = (items: readonly Item[], text: Said) =>
   items.some((item) => item.meta?.[HOUSE_META] === text)
@@ -135,8 +136,6 @@ export type HouseDeps = {
     conversation: Conversation,
     organizationId: string | null,
   ) => Promise<Result<Conversation, AgentFailure>>
-  /** Lets that model open the conversation; asked again, it runs only once. */
-  readonly start: (conversation: Conversation) => Promise<Result<void, AgentFailure>>
   readonly now: () => Date
   readonly newId: () => string
 }
@@ -144,8 +143,8 @@ export type HouseDeps = {
 /**
  * Opens the house crab's conversation of `id`, making it the first time. While nobody pays for a
  * model, the crab's welcome asks the person for one; once a model answers, the person's own or else
- * an organization's, that model opens the conversation, once. Done again, or by two pages at once,
- * it keeps what is there.
+ * an organization's, the crab asks which language they speak, and that model answers from there.
+ * Done again, or by two pages at once, it keeps what is there.
  */
 export async function openHouse(
   deps: HouseDeps,
@@ -208,18 +207,18 @@ export async function openHouse(
   let items = await read(journal)
   if (!items.ok) return items
   if (items.value.length === 0) {
-    await deps.open(conversation, talks ? OPENING_WITH_MODEL : OPENING)
+    await deps.open(conversation, OPENING)
     items = await read(journal)
     if (!items.ok) return items
     if (items.value.length === 0)
       return fail({ _tag: 'StorageUnavailable', cause: 'the conversation was not opened' })
   }
-  if (talks) {
-    const started = await deps.start(conversation)
-    if (!started.ok) return started
-  } else {
-    items = await say(journal, items.value, 'welcome', WELCOME)
-    if (!items.ok) return items
-  }
+  if (!talks) items = await say(journal, items.value, 'welcome', WELCOME)
+  // A conversation where a model spoke already has its language.
+  else if (
+    !items.value.some((item) => item.kind === 'text' && item.meta?.[HOUSE_META] === undefined)
+  )
+    items = await say(journal, items.value, 'language', LANGUAGE)
+  if (!items.ok) return items
   return ok({ conversation, talks })
 }

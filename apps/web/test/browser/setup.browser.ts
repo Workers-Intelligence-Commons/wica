@@ -74,7 +74,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
 
   const card = (words: string) => page.locator('.wica-house-turn').filter({ hasText: words })
 
-  test("the house crab welcomes the person, and the person's own model opens the conversation once it is connected", async () => {
+  test('the house crab welcomes the person, then asks their language once a model of theirs is connected', async () => {
     await card('Welcome to Wica').waitFor()
     // Its words lead: the providers under them, taller than the screen, do not push them out of it.
     expect((await card('Welcome to Wica').boundingBox())!.y).toBeGreaterThanOrEqual(0)
@@ -88,13 +88,18 @@ describe.each([360, 1440])('at %ipx', (width) => {
     await page.getByRole('link', { name: "Open OpenRouter's page" }).click()
     const provider = await opened
     // The person did nothing more: the tab they first used goes on in the same conversation.
-    await card(PRETEND_REPLY.slice(0, 40)).waitFor()
-    // What Wica tells the model to begin is not for the person.
-    expect(await page.getByText('Open the conversation.').count()).toBe(0)
+    const languages = page.getByRole('group', { name: 'Languages' })
+    await languages.waitFor()
+    await card('Which language').waitFor()
     expect(await page.getByRole('dialog').count()).toBe(0)
     await provider.getByText('OpenRouter is connected').waitFor()
     await provider.close()
     expect(await page.getByRole('group', { name: 'OpenRouter' }).count()).toBe(0)
+    // One click answers, as a message of the person's, and the choice leaves with it.
+    await languages.getByRole('button', { name: 'Français' }).click()
+    await card(PRETEND_REPLY.slice(0, 40)).waitFor()
+    await page.locator('.wic-message-user').filter({ hasText: 'Français' }).waitFor()
+    expect(await languages.count()).toBe(0)
     // The welcome is still there, above what the model said.
     await card('Welcome to Wica').waitFor()
   })

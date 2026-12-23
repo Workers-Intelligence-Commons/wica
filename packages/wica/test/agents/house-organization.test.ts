@@ -6,7 +6,7 @@ import { afterEach, expect, test } from 'bun:test'
 import type { ConversationView } from '@workers-intelligence-commons/wica-client'
 import { conversationStream, indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
-import { WELCOME } from '../../src/agents/house.ts'
+import { LANGUAGE, WELCOME } from '../../src/agents/house.ts'
 import { asPerson } from '../../src/authz/port.ts'
 import type { Owner } from '../../src/orgs/port.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
@@ -58,11 +58,10 @@ test("an organization's model talks at once, asks for no provider, and what it m
   const opened = await open()
   expect(opened).toMatchObject({ talks: true, payer: 'acme' })
   const { id } = opened.conversation
-  expect(await texts(id)).toEqual(['From the provider.'])
-  expect(await texts(id)).not.toContain(WELCOME)
+  expect(await texts(id)).toEqual([LANGUAGE])
   await does('send_to_conversation', { conversation: id, text: 'I run the ovens at night.' })
   await t.settle()
-  expect(openAi.keys).toEqual(['acme-key', 'acme-key'])
+  expect(openAi.keys).toEqual(['acme-key'])
   expect(t.model.requests).toHaveLength(0)
 
   // Made by the crab, which names no organization, the Wicamarade is Acme's.

@@ -26,6 +26,7 @@ import {
   useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import {
+  Button,
   Message,
   MessageList,
   Skeleton,
@@ -127,9 +128,10 @@ export function Conversation(props: {
    * Set for setup, the conversation with the house crab: its turns stand under the house crab,
    * which holds what it says on its card, and `instead`, when set, stands where the composer
    * would, at the end of the conversation, such as the providers to connect before anyone can
-   * answer.
+   * answer. `languages` stand under the crab's question about them: a click sends that one as the
+   * person's message.
    */
-  readonly house?: { readonly instead: ReactNode | null }
+  readonly house?: { readonly instead: ReactNode | null; readonly languages: readonly string[] }
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
@@ -292,6 +294,21 @@ export function Conversation(props: {
   const details = (entry: Entry) => {
     const call = calls.get(entry.key)
     return call ? callDetails(call, models) : undefined
+  }
+
+  /** Whether the crab's last words ask which language to speak, and nothing answered them yet. */
+  const asksLanguage =
+    props.house !== undefined &&
+    unread.length === 0 &&
+    conversation.items.at(-1)?.meta?.['house'] === 'language'
+  const say = async (text: string) => {
+    const { model, reasoning } = sentChoice(choice)
+    const after = conversation.items.at(-1)?.id ?? null
+    const taken = await send.run(text, reasoning, model)
+    if (!taken.ok) return taken
+    setSent((before) => [...before, { id: taken.value.id, text, after, branch: thread.journal }])
+    end.toEnd()
+    return taken
   }
 
   /** The question that waits, which a message written below answers in the person's own words. */
@@ -574,6 +591,19 @@ export function Conversation(props: {
             ) : null}
           </WebView>
         ))}
+        {asksLanguage ? (
+          <WebView role="group" aria-label="Languages" style={classes('wica-languages')}>
+            {props.house?.languages.map((language) => (
+              <Button
+                key={language}
+                label={language}
+                variant="ink"
+                busy={send.pending > 0}
+                onClick={() => void say(language)}
+              />
+            ))}
+          </WebView>
+        ) : null}
         {props.house?.instead ?? null}
       </MessageList>
       <RequestPointer
@@ -614,9 +644,11 @@ export function Conversation(props: {
               (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
             )
               ? { placeholder: 'Or answer in your own words' }
-              : props.placeholder === undefined
-                ? {}
-                : { placeholder: props.placeholder })}
+              : asksLanguage
+                ? { placeholder: 'Or write another language' }
+                : props.placeholder === undefined
+                  ? {}
+                  : { placeholder: props.placeholder })}
             onSend={async (text) => {
               // The composer keeps the text when the promise rejects.
               if (question?.type === 'question') {
@@ -624,14 +656,8 @@ export function Conversation(props: {
                 const given = await answer.run(id, { callId, answer: { kind: 'text', text } })
                 if (!given.ok) throw new Error(describe(given.failure))
               } else {
-                const { model, reasoning } = sentChoice(choice)
-                const after = conversation.items.at(-1)?.id ?? null
-                const taken = await send.run(text, reasoning, model)
+                const taken = await say(text)
                 if (!taken.ok) throw new Error(describe(taken.failure))
-                setSent((before) => [
-                  ...before,
-                  { id: taken.value.id, text, after, branch: thread.journal },
-                ])
               }
               end.toEnd()
             }}

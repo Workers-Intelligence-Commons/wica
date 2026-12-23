@@ -447,11 +447,13 @@ describe('setup for a member of an organization that pays for a model', () => {
     const paid = await api(owner.page, 'PUT', key, { key: 'pretend-openrouter-key' })
     expect(paid.status).toBeLessThan(300)
     const { context, page } = await open('newcomer', 1280)
+    await page
+      .getByRole('group', { name: 'Languages' })
+      .getByRole('button', { name: 'Français' })
+      .click()
     await page.locator('.wica-house-turn', { hasText: PRETEND_REPLY.slice(0, 40) }).waitFor()
     await page.getByText(`${NAME} pays for this conversation`).waitFor()
     expect(await page.getByText('Welcome to Wica!').count()).toBe(0)
-    // What Wica tells the model to begin is not for the person.
-    expect(await page.getByText('Open the conversation.').count()).toBe(0)
     expect(await page.getByRole('group', { name: 'OpenRouter' }).count()).toBe(0)
     // The composer offers what the organization pays for, and not this Wica's own model.
     const field = page.getByRole('textbox')
