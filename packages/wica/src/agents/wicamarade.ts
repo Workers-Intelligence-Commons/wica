@@ -1,5 +1,5 @@
 // What Wica tells every Wicamarade: who it is and what it does, the two skills that come with Wica,
-// and what opens its birth. The owner chose these words; .claude/skills/wica-prompts says how such a
+// and what opens its birth (ADR 0069). The owner chose these words; .claude/skills/wica-prompts says how such a
 // text is written and tried.
 
 import type { Item } from '@workers-intelligence-commons/harness'
@@ -39,7 +39,9 @@ When a fact has changed, replace it instead of adding the new one below. When th
 
 ## Before you save
 
-Read the note as someone who was not in this conversation. Every person, thing and date must be named: replace a word such as "tomorrow" or "the other one" with what it stands for.`,
+Read the note as someone who was not in this conversation. Every person, thing and date must be named: replace a word such as "tomorrow" or "the other one" with what it stands for.
+
+Once it is saved, go back to the message that brought you here and answer it. When the person asked you to remember something, say in one sentence what you will remember.`,
 }
 
 const INSTRUCTIONS: OwnSkill = {

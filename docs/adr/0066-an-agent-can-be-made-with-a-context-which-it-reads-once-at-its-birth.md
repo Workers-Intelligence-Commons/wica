@@ -1,6 +1,6 @@
 # 0066. An agent can be made with a context, which it reads once at its birth
 
-Status: not yet followed, 2026-12-22. It adds to [ADR 0035](0035-wica-writes-instructions-and-tools.md) what making an agent asks for.
+Status: followed, 2026-12-22. It adds to [ADR 0035](0035-wica-writes-instructions-and-tools.md) what making an agent asks for. The way a birth runs is replaced by [ADR 0069](0069-an-agent-writes-its-own-instructions.md).
 
 ## Context
 

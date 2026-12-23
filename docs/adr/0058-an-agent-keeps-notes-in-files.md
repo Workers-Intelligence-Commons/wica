@@ -1,6 +1,6 @@
 # 0058. An agent keeps notes in files, which it searches and edits with a few small tools
 
-Status: not yet followed, 2026-12-19. It replaces the pinned memory of [ADR 0014](0014-agents-only.md), the places where [ADR 0035](0035-wica-writes-instructions-and-tools.md) relies on it, and what the default rules of [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) say of an agent's memory. It also limits which notes ADR 0056 lets an agent read.
+Status: not yet followed, 2026-12-19. It replaces the pinned memory of [ADR 0014](0014-agents-only.md), the places where [ADR 0035](0035-wica-writes-instructions-and-tools.md) relies on it, and what the default rules of [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) say of an agent's memory. It also limits which notes ADR 0056 lets an agent read. Its general note is replaced by [ADR 0069](0069-an-agent-writes-its-own-instructions.md), where that place holds the instructions of the agent.
 
 ## Context
 

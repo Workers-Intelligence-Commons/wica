@@ -1,4 +1,4 @@
-// An agent made with a context is born in a conversation of its own, where it writes its
+// ADR 0069: an agent made with a context is born in a conversation of its own, where it writes its
 // instructions; the person then finds it in a conversation that starts with them.
 
 import { expect, test } from 'bun:test'
