@@ -111,5 +111,5 @@ export function afterBirthNote(items: readonly Item[]): string {
   const word = said?.kind === 'text' ? said.text.trim() : ''
   return word === ''
     ? 'This is your first conversation with the person since your birth.'
-    : `This is your first conversation with the person since your birth, where the first word you said to them was:\n\n${word}`
+    : `This is your first conversation with the person since your birth. They have already read what you said to them there, so do not say it again: answer what they write now. You had said:\n\n${word}`
 }
