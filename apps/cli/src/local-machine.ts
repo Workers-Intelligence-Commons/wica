@@ -125,9 +125,6 @@ export async function startLocalMachine(
     statePath: options.statePath,
     suites: options.suites,
     keychain: options.keychain,
-    // What runs here could otherwise read the files that open this Wica (ADR 0056), so where the
-    // computer cannot keep it away, the person is asked each time.
-    closed: 'ask',
     ...(options.onEvent ? { onEvent: options.onEvent } : {}),
     ...(options.confirm ? { confirm: options.confirm } : {}),
     ...(options.ask ? { ask: options.ask } : {}),

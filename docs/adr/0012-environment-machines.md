@@ -1,6 +1,6 @@
 # 0012. A machine pairs with a server, proves itself with a key and decides what it runs
 
-Status: accepted, 2026-12-05. [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) replaces the rule that a sandbox is optional, wherever the computer can keep a command away from the files of Wica or of the machine. Tests hold that a machine that joins a distant Wica runs its commands where they cannot read its key, and runs them as before on a computer that cannot keep them away.
+Status: accepted, 2026-12-05. [ADR 0067](0067-a-command-an-agent-runs-has-the-rights-of-the-person.md) replaces the sentence that makes a sandbox an optional adapter.
 
 ## Context
 

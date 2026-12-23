@@ -119,25 +119,14 @@ export function terminalQuestions(open: () => Terminal | null = controllingTermi
       question<Answer | null>(
         [
           `An agent asks this machine to ${shown(request.summary)}.`,
-          request.eachTime ?? 'Your settings neither allow nor deny it.',
+          'Your settings neither allow nor deny it.',
           '  y  accept this time',
-          ...(request.eachTime === undefined
-            ? [`  a  always accept: adds ${additions(request.always)} in settings.json`]
-            : []),
+          `  a  always accept: adds ${additions(request.always)} in settings.json`,
           '  n  refuse this time',
-          ...(request.never.length > 0
-            ? [`  d  always refuse: adds ${additions(request.never)} in settings.json`]
-            : []),
-          `Your answer? [${request.eachTime === undefined ? 'y/a' : 'y'}/N${request.never.length > 0 ? '/d' : ''}] `,
+          `  d  always refuse: adds ${additions(request.never)} in settings.json`,
+          'Your answer? [y/a/N/d] ',
         ].join('\n'),
-        (line) => {
-          const said = ANSWERS[line?.trim().toLowerCase() ?? ''] ?? 'not-now'
-          const offered =
-            said === 'always'
-              ? request.eachTime === undefined
-              : said !== 'never' || request.never.length > 0
-          return offered ? said : 'not-now'
-        },
+        (line) => ANSWERS[line?.trim().toLowerCase() ?? ''] ?? 'not-now',
         null,
       ),
   }

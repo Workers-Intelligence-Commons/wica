@@ -9,7 +9,6 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { checkCommand } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { ProcessTask, TaskStatus } from '../protocol/tools.ts'
-import { type ClosedSpace, type CommandLine, placed, type WhenNotKept } from './closed-space.ts'
 import { allowedPath } from './files.ts'
 import { authorize, type Guard, type ToolFailure } from './outcome.ts'
 
@@ -25,59 +24,35 @@ export type ProcessOutput = {
   readonly exitCode: number | null
 }
 
-/** A command as it starts: its line, its working folder, and the closed space it runs in, if any. */
-type Started = { readonly line: CommandLine; readonly cwd: string; readonly space?: ClosedSpace }
+/** A command as it starts: its shell line and its working folder. */
+type Started = { readonly command: string; readonly cwd: string }
 
 /** The variables of this process but Wica's own, some of which hold its passwords. */
 const withoutWica = () =>
   Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('WICA_')))
 
-const start = ({ line, cwd, space }: Started): ChildProcess =>
+const start = ({ command, cwd }: Started): ChildProcess =>
   // Its own process group, so that stopping it stops what the shell started too.
-  spawn(line.command, line.args, {
+  spawn('/bin/sh', ['-c', command], {
     cwd,
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
-    ...(space ? { env: withoutWica() } : {}),
+    env: withoutWica(),
   })
 
-function signalGroup(group: number | undefined, name: NodeJS.Signals): void {
+function signalGroup({ pid }: ChildProcess, name: NodeJS.Signals): void {
   try {
-    if (group !== undefined) process.kill(-group, name)
+    if (pid !== undefined) process.kill(-pid, name)
   } catch {
     // The group already ended.
   }
 }
 
-function stopGroup(child: ChildProcess, graceMs: number, space: ClosedSpace | undefined): void {
-  const { pid } = child
-  // In a closed space the command leads a group of its own, which ends before the space does; the
-  // end of the space then ends everything left in it.
-  if (space === undefined || pid === undefined) signalGroup(pid, 'SIGTERM')
-  else void space.groupOf(pid).then((group) => signalGroup(group ?? pid, 'SIGTERM'))
-  const timer = setTimeout(() => signalGroup(pid, 'SIGKILL'), graceMs)
+function stopGroup(child: ChildProcess, graceMs: number): void {
+  signalGroup(child, 'SIGTERM')
+  const timer = setTimeout(() => signalGroup(child, 'SIGKILL'), graceMs)
   child.once('close', () => clearTimeout(timer))
 }
-
-/** Runs a program of the machine's own to its end, such as a try of the closed space. */
-export const runs = (
-  line: CommandLine,
-): Promise<{ readonly code: number | null; readonly error: string }> =>
-  new Promise((resolve) => {
-    const child = spawn(line.command, line.args, {
-      stdio: ['ignore', 'ignore', 'pipe'],
-      timeout: 10_000,
-    })
-    let error = ''
-    child.stderr.on('data', (chunk: Buffer) => (error += chunk.toString('utf8')))
-    child.once('error', ({ message }) => resolve({ code: null, error: message }))
-    child.once('close', (code) => resolve({ code, error: error.trim().split('\n')[0] ?? '' }))
-  })
-
-/** Added to the output of a command that could not write, whose agent may not know why. */
-const WRITES =
-  '[Here, a command writes only in the folders this machine exposes, in its temporary folder and in the caches of package managers.]'
-const READ_ONLY = /read-only file system|EROFS/iu
 
 /** Runs a command through the shell and returns its output and exit code once it ends. */
 function runCommand(
@@ -102,9 +77,9 @@ function runCommand(
     let timedOut = false
     const timer = setTimeout(() => {
       timedOut = true
-      stopGroup(child, 2000, started.space)
+      stopGroup(child, 2000)
     }, options.timeoutMs)
-    const abort = () => stopGroup(child, 2000, started.space)
+    const abort = () => stopGroup(child, 2000)
     options.signal?.addEventListener('abort', abort, { once: true })
     child.stdout?.on('data', append)
     child.stderr?.on('data', append)
@@ -119,8 +94,7 @@ function runCommand(
       const end = timedOut
         ? `[stopped after ${options.timeoutMs} ms]`
         : `[exit code: ${code ?? signal}]`
-      const why = started.space && READ_ONLY.test(out) ? `${WRITES}\n` : ''
-      resolve(ok(`${head}${out}\n${why}${end}`))
+      resolve(ok(`${head}${out}\n${end}`))
     })
   })
 }
@@ -132,7 +106,6 @@ type Running = {
   kept: string
   start: number
   stopping: boolean
-  readonly space: ClosedSpace | undefined
   waiters: Set<() => void>
 }
 
@@ -140,31 +113,15 @@ type Running = {
  * The commands of the machine: each one runs once the settings, the person's answer or their
  * confirmation let it run in its working folder, and a long one stays a task whose output is read
  * from a position.
- *
- * With a `space`, each one runs closed in it, away from Wica's own files and the machine's key.
- * Where the computer cannot keep it there, `whenNotKept` decides: as on the computer of a local Wica,
- * the person is asked each time and no rule allows it in advance (ADR 0056); otherwise it runs as it
- * would without the space.
  */
 export class Processes {
   readonly #guard: Guard
   readonly #tasks = new Map<string, Running>()
   readonly #retain: number
-  readonly #space: ClosedSpace | undefined
-  readonly #whenNotKept: WhenNotKept
 
   /** `retain` is how many characters of output each task keeps; older output is dropped. */
-  constructor(
-    guard: Guard,
-    options: {
-      readonly retain?: number
-      readonly space?: ClosedSpace | undefined
-      readonly whenNotKept?: WhenNotKept
-    } = {},
-  ) {
+  constructor(guard: Guard, options: { readonly retain?: number } = {}) {
     this.#guard = guard
-    this.#space = options.space
-    this.#whenNotKept = options.whenNotKept ?? 'ask'
     this.#retain = options.retain ?? 1_000_000
   }
 
@@ -190,22 +147,13 @@ export class Processes {
       false,
     )
     if (!folder.ok) return folder
-    const line = { command: '/bin/sh', args: ['-c', command] }
-    const space = this.#space
-    const at = await placed(space, this.#whenNotKept, line, this.#guard.policy)
     const asked = await authorize(
       this.#guard,
       decision,
       action,
       `${verb} "${command}" in ${folder.value}`,
-      at.eachTime,
     )
-    if (!asked.ok) return asked
-    return ok(
-      space && at.closed
-        ? { line: at.line, cwd: folder.value, space }
-        : { line, cwd: folder.value },
-    )
+    return asked.ok ? ok({ command, cwd: folder.value }) : asked
   }
 
   /** Runs `command` in `cwd` and returns its output and exit code once it ends. */
@@ -227,12 +175,12 @@ export class Processes {
   async start(command: string, cwd: string | undefined): Promise<Result<ProcessTask, ToolFailure>> {
     const allowed = await this.#allowed(command, cwd, 'process')
     if (!allowed.ok) return allowed
-    return ok(this.#spawn(command, allowed.value))
+    return ok(this.#spawn(allowed.value))
   }
 
-  #spawn(command: string, started: Started): ProcessTask {
+  #spawn(started: Started): ProcessTask {
     const taskId = crypto.randomUUID()
-    const { cwd, space } = started
+    const { command, cwd } = started
     const child = start(started)
     const running: Running = {
       task: { taskId, command, cwd, status: 'working', exitCode: null },
@@ -240,7 +188,6 @@ export class Processes {
       kept: '',
       start: 0,
       stopping: false,
-      space,
       waiters: new Set(),
     }
     const wake = () => {
@@ -314,7 +261,7 @@ export class Processes {
     if (running === undefined) return fail({ _tag: 'NotFound', what: `the task ${taskId}` })
     if (running.task.status === 'working' && !running.stopping) {
       running.stopping = true
-      stopGroup(running.child, 5000, running.space)
+      stopGroup(running.child, 5000)
     }
     return ok(running.task)
   }

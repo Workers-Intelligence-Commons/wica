@@ -239,7 +239,7 @@ class Connection implements MachineConnection {
     if (wire.isClosed) return
     this.#failures = 0
     this.#ready = true
-    const localServers = await this.#options.services.localServers.status()
+    const localServers = this.#options.services.localServers.status()
     this.#emit({ type: 'connected', localServers })
     if (suite !== this.#state.key.suite) {
       const rotated = await this.rotate(suite)

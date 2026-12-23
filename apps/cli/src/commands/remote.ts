@@ -233,9 +233,6 @@ export async function machine(
       home: options.home,
       suites: SUITES,
       keychain: options.keychain === undefined ? systemKeychain() : options.keychain,
-      // The commands do not reach the machine's key where the computer can keep them away from it
-      // (ADR 0012), and run as they always did where it cannot.
-      closed: 'run',
       ...terminalQuestions(),
       onSettingsFailure: (failure) => log(settingsWriteFailure(failure)),
       // `wica acp` adds the editor's tools here while a session lasts (ADR 0017).

@@ -111,7 +111,7 @@ module.exports = {
     {
       name: 'machine-files-in-their-action',
       comment:
-        "ADR 0052: only the files action touches the file system for an agent. The machine's own files are allowed: its settings and state, its key file, the socket where programs lend tools, the check of which programs it can describe, and what the closed space of the commands holds (ADR 0056), which is decided from what the computer has.",
+        "ADR 0052: only the files action touches the file system for an agent. The machine's own files are allowed: its settings and state, its key file, the socket where programs lend tools and the check of which programs it can describe.",
       severity: 'error',
       from: {
         path: '^packages/machine/src/',
@@ -121,7 +121,6 @@ module.exports = {
           `${machineKeys}adapters/file[.]ts$`,
           '^packages/machine/src/attach/socket[.]ts$',
           '^packages/machine/src/tools/description[.]ts$',
-          '^packages/machine/src/tools/closed-space[.]ts$',
         ],
       },
       to: { dependencyTypes: ['core'], path: '^fs(/promises)?$' },
@@ -129,7 +128,7 @@ module.exports = {
     {
       name: 'machine-network-in-their-action',
       comment:
-        'ADR 0052: only the forwarding action reaches the network for Wica. Also allowed: the local socket of the programs that lend tools (ADR 0053), the local callback of pairing (ADR 0012), and the question to the display of this computer whether any program may type in its windows (ADR 0056).',
+        'ADR 0052: only the forwarding action reaches the network for Wica. Also allowed: the local socket of the programs that lend tools (ADR 0053), and the local callback of pairing (ADR 0012).',
       severity: 'error',
       from: {
         path: '^packages/machine/src/',
@@ -137,7 +136,6 @@ module.exports = {
           '^packages/machine/src/tools/forward[.]ts$',
           '^packages/machine/src/attach/socket[.]ts$',
           '^packages/machine/src/pairing/pairing[.]ts$',
-          '^packages/machine/src/tools/closed-space[.]ts$',
         ],
       },
       to: {

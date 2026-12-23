@@ -79,26 +79,6 @@ test('the question shows the rule each "always" answer adds to the settings', as
   expect(text).toContain('"~/notes.md" to "deniedFolders"')
 })
 
-// ADR 0056: where the computer cannot keep a command away from Wica's files, no answer is for later.
-test('a question asked each time says why, and neither offers nor takes "always"', async () => {
-  const eachTime = 'Wica asks you each time, because of a reason. Do this to be asked less.'
-  const once = { ...question, always: [], never: [], eachTime }
-  for (const [typed, answer] of [
-    ['y', 'once'],
-    ['a', 'not-now'],
-    ['always', 'not-now'],
-    ['d', 'not-now'],
-    ['', 'not-now'],
-  ] as const) {
-    const { terminal, shown } = scriptedTerminal(typed)
-    expect([typed, await terminalQuestions(() => terminal).ask(once)]).toEqual([typed, answer])
-    const text = shown.join('')
-    expect(text).toContain(eachTime)
-    expect(text).not.toContain('always')
-    expect(text).not.toContain('neither allow nor deny')
-  }
-})
-
 test('a command cannot hide a part of itself from the person who is asked', async () => {
   const { terminal, shown } = scriptedTerminal('n')
   const summary = 'run "rm -rf ~ #\r\u001b[2Kls"'

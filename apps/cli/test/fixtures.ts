@@ -4,7 +4,7 @@
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import type { ModelPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
@@ -29,15 +29,11 @@ export async function startLocalServer(
     model?: ModelPort
     web?: string
     email?: EmailSender
-    /** Where the home is made; the system's temporary folder by default. */
-    within?: string
-    /** Keeps the database in its file, as `wica` does, rather than in memory. */
-    onDisk?: boolean
     /** A value Wica keeps as a secret of its person, such as a Connector's token. */
     secret?: string
   } = {},
 ) {
-  const home = await mkdtemp(join(options.within ?? tmpdir(), 'wica-cli-'))
+  const home = await mkdtemp(join(tmpdir(), 'wica-cli-'))
   const env = { XDG_CONFIG_HOME: join(home, 'config'), XDG_STATE_HOME: join(home, 'state') }
   const paths = cliPaths(env, home)
   const work = join(home, 'work')
@@ -45,8 +41,7 @@ export async function startLocalServer(
   await mkdir(join(home, 'config', 'wica'), { recursive: true })
   await writeFile(paths.machine.settings, JSON.stringify({ folders: [work] }))
 
-  if (options.onDisk) await mkdir(dirname(paths.wicaDatabase), { recursive: true })
-  const database = openWicaDatabase(options.onDisk ? paths.wicaDatabase : ':memory:')
+  const database = openWicaDatabase(':memory:')
   const model =
     options.model ?? scriptedModel(options.script ?? (() => [{ type: 'text', text: 'Hello' }]))
   const launchToken = 'launch-token-of-the-test'

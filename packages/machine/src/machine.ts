@@ -26,12 +26,11 @@ import { macKeychainKeyStore, secretToolKeyStore } from './keys/adapters/keychai
 import type { KeyStore } from './keys/port.ts'
 import { fail, ok, type Result } from './result.ts'
 import type { Suite } from './suites/port.ts'
-import { closedSpace, type WhenNotKept } from './tools/closed-space.ts'
 import { describeMachine } from './tools/description.ts'
 import { type ForwarderOptions, httpForwarder } from './tools/forward.ts'
 import { LocalServers, stdioLocalServer } from './tools/local-servers.ts'
 import { type Ask, type Confirm, settingsGuard } from './tools/outcome.ts'
-import { Processes, runs } from './tools/processes.ts'
+import { Processes } from './tools/processes.ts'
 
 /** The system keychain of this platform, or `null` when the machine knows none for it. */
 export function systemKeychain(os: NodeJS.Platform = platform()): KeyStore | null {
@@ -82,13 +81,6 @@ export type StartOptions = {
   /** How forwarded requests resolve names and reach destinations; the system's by default. */
   readonly forwarding?: ForwarderOptions
   readonly keychain?: KeyStore | null
-  /**
-   * Keeps the commands and the Local servers away from Wica's own files and the machine's key,
-   * where the computer can. Where it cannot, `ask` has the person asked about each of them, with
-   * the reason, and about each call of an attached program's tool, as on the computer of a local
-   * Wica (ADR 0056); `run` runs them as without it. Absent, nothing is kept away.
-   */
-  readonly closed?: WhenNotKept
   readonly openSocket?: OpenSocket
   readonly onEvent?: (event: ConnectionEvent) => void
   /**
@@ -137,19 +129,9 @@ export async function startMachine(
     ask: options.ask,
     onAddFailure: options.onSettingsFailure,
   })
-  const env = options.env ?? process.env
-  const space = options.closed
-    ? await closedSpace({ hidden: closed, home, env: { ...process.env, ...env }, runs })
-    : undefined
-  const whenNotKept = options.closed ?? 'run'
-  const processes = new Processes(guard, { space, whenNotKept })
-  const localServers = new LocalServers(
-    guard,
-    stdioLocalServer(policy.value.folders[0]?.path),
-    space,
-    whenNotKept,
-  )
-  const attached = new AttachedTools(guard, { askEachCall: options.closed === 'ask' })
+  const processes = new Processes(guard)
+  const localServers = new LocalServers(guard, stdioLocalServer(policy.value.folders[0]?.path))
+  const attached = new AttachedTools(guard)
   let listening: { close: () => Promise<void> } | null = null
   if (options.attachPath !== undefined) {
     const listened = await listenForTools(
@@ -183,7 +165,6 @@ export async function startMachine(
       await attached.detachAll()
       processes.stopAll()
       await localServers.closeAll()
-      await space?.close()
     },
   })
 }

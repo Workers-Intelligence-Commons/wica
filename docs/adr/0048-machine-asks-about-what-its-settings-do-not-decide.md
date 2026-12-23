@@ -1,6 +1,6 @@
 # 0048. A machine asks its person about a request that its settings neither allow nor deny
 
-Status: enforced, 2026-12-14, by the tests of a machine's tools reading and writing files under real settings, which hold the four answers, the rule each "always" answer writes in the person's own layout, a deny rule over an allow rule, the confirmation an allow rule keeps, and the refusal of the settings when nobody answers; by the tests of the question on the terminal; and by the tests that the settings leave undecided, and do not refuse, a command, a Local server or a destination they do not name. Commands, Local servers and destinations ask through the same path as files, which no test exercises for each of them. [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md) replaces the rule on an answer that always accepts, for the commands of an agent on the computer of a local Wica that cannot keep them away from its files.
+Status: enforced, 2026-12-14, by the tests of a machine's tools reading and writing files under real settings, which hold the four answers, the rule each "always" answer writes in the person's own layout, a deny rule over an allow rule, the confirmation an allow rule keeps, and the refusal of the settings when nobody answers; by the tests of the question on the terminal; and by the tests that the settings leave undecided, and do not refuse, a command, a Local server or a destination they do not name. Commands, Local servers and destinations ask through the same path as files, which no test exercises for each of them.
 
 ## Context
 
