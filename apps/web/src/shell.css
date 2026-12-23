@@ -2793,6 +2793,10 @@
 #root .wica-hall-phone > * {
   max-width: none;
 }
+/* What the keyboard reaches is brought into view above the bar at the bottom of the screen. */
+#root .wica-hall-phone {
+  scroll-padding-bottom: 140px;
+}
 #root .wica-hall-frame > .wica-hall-slot {
   flex-shrink: 0;
   box-sizing: border-box;
@@ -2807,6 +2811,7 @@
   padding: var(--space-3) var(--space-3) 0;
 }
 #root .wica-side-hall {
+  flex: none;
   border-right: 0;
 }
 #root .wica-side-hall .wica-side-head {
@@ -2826,7 +2831,7 @@
   padding: 0 var(--space-3);
 }
 /* On a phone too: the two ways to begin something stay at the bottom of the screen. */
-#root .wica-side-hall .wica-side-end {
+#root .wica-hall-phone > .wica-side-end {
   position: sticky;
   bottom: 0;
   z-index: 3;
@@ -2837,14 +2842,15 @@
   padding: var(--space-1) var(--space-2);
   background: var(--paper);
 }
-#root .wica-side-hall .wica-side-end > * {
+#root .wica-hall-phone > .wica-side-end > * {
   flex: 1 1 auto;
   min-height: 52px;
   gap: var(--space-1);
   padding-inline: var(--space-1);
 }
-#root .wica-side-hall .wica-side-end .wica-row-title {
+#root .wica-hall-phone > .wica-side-end .wica-row-title {
   font-size: 15px;
+  line-height: 22px;
 }
 #root .wica-side-hall .wica-side-lists > [role='list'] {
   display: flex;

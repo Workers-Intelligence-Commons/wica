@@ -254,8 +254,28 @@ describe.each([360, 1440])('at %ipx', (width) => {
         return y >= 0 && y + high <= innerHeight && hit !== null && button.contains(hit)
       })
     expect(await settledOn(reachable, (v) => v)).toBe(true)
+    // While its Wicamarade still writes, the end of the conversation leads and the page moves up with
+    // it; once it is done, nothing moves the page: neither the words over it, which leave with the
+    // press, nor its own arrival. A press then lands where it was aimed.
+    await page.getByRole('button', { name: 'Stop Lists' }).waitFor({ state: 'detached' })
+    const top = async () => (await page.locator('.wica-page-holder').first().boundingBox())!.y
+    let before = await top()
+    await settledOn(
+      async () => {
+        await page.waitForTimeout(300)
+        const [was, now] = [before, await top()]
+        before = now
+        return was === now
+      },
+      (still) => still,
+    )
     await run.click()
     const frame = page.frameLocator('iframe.wica-page-frame').first()
+    await frame.getByLabel('bread').waitFor()
+    for (let look = 0; look < 10; look++) {
+      expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(2)
+      await page.waitForTimeout(60)
+    }
     await frame.getByLabel('bread').check()
     await frame.getByRole('button', { name: 'Send what is ticked' }).click()
     await expect(

@@ -249,135 +249,141 @@ export function RoomList(props: {
       ?.closest('[role="listitem"]')
       ?.scrollIntoView?.({ block: 'nearest' })
   }, [current, isLoading])
+  // On a phone the bar stands beside the list and not in it: what sticks to the bottom of the
+  // screen stays inside its parent, and a tall request over the list would push both off the screen.
+  const adding = mayStart ? (
+    <WebView style={classes('wica-side-end')}>
+      <Pressable
+        role="button"
+        {...explains('new-wicamarade')}
+        style={classes('wica-row wica-row-quiet wic-focus')}
+        onPress={() => setCreating(true)}
+      >
+        <Icon name="plus" size={20} />
+        <WebText style={classes('wica-row-title')}>New Wicamarade</WebText>
+      </Pressable>
+      <Pressable
+        role="button"
+        style={classes('wica-row wica-row-quiet wic-focus')}
+        onPress={() => setStartingChannel(true)}
+      >
+        <Icon name="users" size={20} />
+        <WebText style={classes('wica-row-title')}>New channel</WebText>
+      </Pressable>
+      <RoomRow
+        to={{ page: 'conversation', conversationId: null }}
+        current={props.route.page === 'conversation' && props.route.conversationId === null}
+        quiet
+        explain="quick-question"
+      >
+        <Icon name="chat-circle-dots" size={20} />
+        <WebText style={classes('wica-row-title')}>Quick question</WebText>
+      </RoomRow>
+    </WebView>
+  ) : null
   return (
-    <WebView
-      role="navigation"
-      aria-label={`Rooms of ${props.organizationName}`}
-      {...explains('rooms')}
-      style={classes(hall ? 'wica-side wica-side-hall' : 'wica-side')}
-    >
-      <WebView style={classes('wica-side-top')}>
-        <WebText role="heading" aria-level={2} style={classes('wica-side-head')}>
-          {hall
-            ? props.organizationId === null
-              ? 'Your Wicamarades'
-              : `Wicamarades of ${props.organizationName}`
-            : props.organizationName}
-        </WebText>
-        {props.tools}
-      </WebView>
-      {props.under}
-      <WebView ref={lists as never} style={classes('wica-side-lists')}>
-        {isLoading ? (
-          <Skeleton lines={4} label="Loading your Wicamarades" />
-        ) : (
-          <>
-            {listed.favorites.length === 0 ? null : (
-              <>
-                <WebText style={classes('wica-side-label')}>Favorites</WebText>
-                <WebView role="list" aria-label="Favorites">
-                  {rows(listed.favorites)}
-                </WebView>
-              </>
-            )}
-            {listed.folders.map(([folder, list]) => (
-              <Fragment key={folder}>
-                <WebView style={classes('wica-side-folder')}>
-                  <WebText style={classes('wica-side-label')}>{folder}</WebText>
-                  <IconButton
-                    icon="eye-slash"
-                    size={16}
-                    tip="left"
-                    label={`Hide the folder ${folder}`}
-                    onPress={() => void hideFolder(list)}
-                  />
-                </WebView>
-                <WebView role="list" aria-label={folder}>
-                  {rows(list)}
-                </WebView>
-              </Fragment>
-            ))}
-            {listed.favorites.length + listed.folders.length === 0 ||
-            listed.rest.length === 0 ? null : (
-              <WebText style={classes('wica-side-label')}>Others</WebText>
-            )}
-            <WebView role="list" aria-label="Wicamarades">
-              {rows(listed.rest)}
-            </WebView>
-            {listed.hidden.length === 0 ? null : (
-              <>
-                <Pressable
-                  role="button"
-                  aria-expanded={showHidden}
-                  style={classes('wica-row wica-row-quiet wic-focus')}
-                  onPress={() => setShowHidden(!showHidden)}
-                >
-                  <Icon name={showHidden ? 'eye' : 'eye-slash'} size={20} />
-                  <WebText style={classes('wica-row-title')}>
-                    {hiddenWords(listed.hidden.length, listed.hiddenWaiting)}
-                  </WebText>
-                </Pressable>
-                {showHidden ? (
-                  <WebView role="list" aria-label="Hidden">
-                    {rows(listed.hidden)}
-                  </WebView>
-                ) : null}
-              </>
-            )}
-          </>
-        )}
-        {questions.length === 0 ? null : (
-          <>
-            <WebText style={classes('wica-side-label')}>Quick questions</WebText>
-            <WebView role="list" aria-label="Quick questions">
-              {questions.map((c: ConversationRow) => (
-                <WebView key={c.id} role="listitem">
-                  <RoomRow
-                    to={{ page: 'conversation', conversationId: c.id }}
-                    current={c.id === current}
-                    explain="quick-question"
-                  >
-                    <Icon name="chat-circle-dots" size={20} />
-                    <WebView style={classes('wica-row-text')}>
-                      <WebText style={classes('wica-row-title')}>{c.title || 'Untitled'}</WebText>
-                    </WebView>
-                  </RoomRow>
-                </WebView>
-              ))}
-            </WebView>
-          </>
-        )}
-      </WebView>
-      {mayStart ? (
-        <WebView style={classes('wica-side-end')}>
-          <Pressable
-            role="button"
-            {...explains('new-wicamarade')}
-            style={classes('wica-row wica-row-quiet wic-focus')}
-            onPress={() => setCreating(true)}
-          >
-            <Icon name="plus" size={20} />
-            <WebText style={classes('wica-row-title')}>New Wicamarade</WebText>
-          </Pressable>
-          <Pressable
-            role="button"
-            style={classes('wica-row wica-row-quiet wic-focus')}
-            onPress={() => setStartingChannel(true)}
-          >
-            <Icon name="users" size={20} />
-            <WebText style={classes('wica-row-title')}>New channel</WebText>
-          </Pressable>
-          <RoomRow
-            to={{ page: 'conversation', conversationId: null }}
-            current={props.route.page === 'conversation' && props.route.conversationId === null}
-            quiet
-            explain="quick-question"
-          >
-            <Icon name="chat-circle-dots" size={20} />
-            <WebText style={classes('wica-row-title')}>Quick question</WebText>
-          </RoomRow>
+    <>
+      <WebView
+        role="navigation"
+        aria-label={`Rooms of ${props.organizationName}`}
+        {...explains('rooms')}
+        style={classes(hall ? 'wica-side wica-side-hall' : 'wica-side')}
+      >
+        <WebView style={classes('wica-side-top')}>
+          <WebText role="heading" aria-level={2} style={classes('wica-side-head')}>
+            {hall
+              ? props.organizationId === null
+                ? 'Your Wicamarades'
+                : `Wicamarades of ${props.organizationName}`
+              : props.organizationName}
+          </WebText>
+          {props.tools}
         </WebView>
-      ) : null}
+        {props.under}
+        <WebView ref={lists as never} style={classes('wica-side-lists')}>
+          {isLoading ? (
+            <Skeleton lines={4} label="Loading your Wicamarades" />
+          ) : (
+            <>
+              {listed.favorites.length === 0 ? null : (
+                <>
+                  <WebText style={classes('wica-side-label')}>Favorites</WebText>
+                  <WebView role="list" aria-label="Favorites">
+                    {rows(listed.favorites)}
+                  </WebView>
+                </>
+              )}
+              {listed.folders.map(([folder, list]) => (
+                <Fragment key={folder}>
+                  <WebView style={classes('wica-side-folder')}>
+                    <WebText style={classes('wica-side-label')}>{folder}</WebText>
+                    <IconButton
+                      icon="eye-slash"
+                      size={16}
+                      tip="left"
+                      label={`Hide the folder ${folder}`}
+                      onPress={() => void hideFolder(list)}
+                    />
+                  </WebView>
+                  <WebView role="list" aria-label={folder}>
+                    {rows(list)}
+                  </WebView>
+                </Fragment>
+              ))}
+              {listed.favorites.length + listed.folders.length === 0 ||
+              listed.rest.length === 0 ? null : (
+                <WebText style={classes('wica-side-label')}>Others</WebText>
+              )}
+              <WebView role="list" aria-label="Wicamarades">
+                {rows(listed.rest)}
+              </WebView>
+              {listed.hidden.length === 0 ? null : (
+                <>
+                  <Pressable
+                    role="button"
+                    aria-expanded={showHidden}
+                    style={classes('wica-row wica-row-quiet wic-focus')}
+                    onPress={() => setShowHidden(!showHidden)}
+                  >
+                    <Icon name={showHidden ? 'eye' : 'eye-slash'} size={20} />
+                    <WebText style={classes('wica-row-title')}>
+                      {hiddenWords(listed.hidden.length, listed.hiddenWaiting)}
+                    </WebText>
+                  </Pressable>
+                  {showHidden ? (
+                    <WebView role="list" aria-label="Hidden">
+                      {rows(listed.hidden)}
+                    </WebView>
+                  ) : null}
+                </>
+              )}
+            </>
+          )}
+          {questions.length === 0 ? null : (
+            <>
+              <WebText style={classes('wica-side-label')}>Quick questions</WebText>
+              <WebView role="list" aria-label="Quick questions">
+                {questions.map((c: ConversationRow) => (
+                  <WebView key={c.id} role="listitem">
+                    <RoomRow
+                      to={{ page: 'conversation', conversationId: c.id }}
+                      current={c.id === current}
+                      explain="quick-question"
+                    >
+                      <Icon name="chat-circle-dots" size={20} />
+                      <WebView style={classes('wica-row-text')}>
+                        <WebText style={classes('wica-row-title')}>{c.title || 'Untitled'}</WebText>
+                      </WebView>
+                    </RoomRow>
+                  </WebView>
+                ))}
+              </WebView>
+            </>
+          )}
+        </WebView>
+        {hall ? null : adding}
+      </WebView>
+      {hall ? adding : null}
       <NewChannel
         key={`channel-${props.organizationId ?? ''}`}
         open={startingChannel}
@@ -394,6 +400,6 @@ export function RoomList(props: {
           navigate({ page: 'agent', agentId })
         }}
       />
-    </WebView>
+    </>
   )
 }
