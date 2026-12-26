@@ -1381,10 +1381,11 @@ describe('a passage commented on in the message of a room', () => {
         await holds(page, '')
         if (late) {
           await words(behind).press('End')
-          await behind.keyboard.type(' again')
-          await holds(behind, ' again')
+          await behind.keyboard.type('Again')
+          await holds(behind, 'Again')
         } else await holds(behind, '')
-        expect(await papers(behind).count()).toBe(0)
+        // Drawn just after the letter that brought the tab up to date.
+        await papers(behind).waitFor({ state: 'detached', timeout: 2000 })
       }))
 
   test('comes back with its words into a new field when it could not be sent', () =>
