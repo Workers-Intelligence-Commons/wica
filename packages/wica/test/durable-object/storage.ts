@@ -9,10 +9,12 @@ import {
   JournalFailed,
   type PromiseJournal,
 } from '@workers-intelligence-commons/harness'
-import { Miniflare } from 'miniflare'
+import type { Miniflare } from 'miniflare'
 import type { AgentStore } from '../../src/agents/port.ts'
+import type { SeenStore } from '../../src/seen/port.ts'
+import type { ShelfStore } from '../../src/shelf/port.ts'
 import type { SyncLog } from '../../src/sync/port.ts'
-import { stopWithRun } from '../miniflare.ts'
+import { startMiniflare } from '../miniflare.ts'
 import { type Answer, type Call, decode, encode } from './codec.ts'
 
 const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -48,27 +50,25 @@ async function start(): Promise<Namespace> {
   const [output] = built.outputs
   if (!output) throw new Error('the Durable Object built to nothing')
   const source = `const MIGRATIONS = ${JSON.stringify(migrations())};\n${await output.text()}`
-  const miniflare = stopWithRun(
-    new Miniflare({
-      workers: [
-        {
-          config: {
-            name: 'storage',
-            compatibilityDate: '2026-01-01',
-            compatibilityFlags: ['nodejs_compat'],
-            manifest: {
-              mainModule: 'object.js',
-              modules: { 'object.js': { type: 'esm', contents: source } },
-            },
-            exports: { StorageObject: { type: 'durable-object', storage: 'sqlite' } },
-            env: {
-              STORAGE: { type: 'durable-object', worker: 'storage', exportName: 'StorageObject' },
-            },
+  const miniflare = startMiniflare({
+    workers: [
+      {
+        config: {
+          name: 'storage',
+          compatibilityDate: '2026-01-01',
+          compatibilityFlags: ['nodejs_compat'],
+          manifest: {
+            mainModule: 'object.js',
+            modules: { 'object.js': { type: 'esm', contents: source } },
+          },
+          exports: { StorageObject: { type: 'durable-object', storage: 'sqlite' } },
+          env: {
+            STORAGE: { type: 'durable-object', worker: 'storage', exportName: 'StorageObject' },
           },
         },
-      ],
-    }),
-  )
+      },
+    ],
+  })
   return miniflare.getDurableObjectNamespace('STORAGE')
 }
 
@@ -101,6 +101,8 @@ export type DurableAgentsStorage = {
   readonly store: AgentStore
   readonly journal: PromiseJournal
   readonly log: SyncLog
+  readonly seen: SeenStore
+  readonly shelf: ShelfStore
   /** Runs `write` on a log over a transaction of the object's database, then rolls it back. */
   readonly rolledBack: (write: (log: SyncLog) => Promise<unknown>) => Promise<void>
   readonly close: () => Promise<void>
@@ -131,6 +133,8 @@ export async function openDurableAgents(
     store: port<AgentStore>('store'),
     journal: port<PromiseJournal>('journal'),
     log: port<SyncLog>('log'),
+    seen: port<SeenStore>('seen'),
+    shelf: port<ShelfStore>('shelf'),
     async rolledBack(write) {
       // The writes are recorded, then made inside the object's transaction.
       const writes: [string, unknown[]][] = []

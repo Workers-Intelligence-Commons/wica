@@ -38,7 +38,17 @@ import {
   type MachinesOptions,
   type WicaOptions,
 } from '../wica.ts'
-import { agentCaller, callerOfAgent, knownOf, trustIn, wicaServices } from '../services.ts'
+import {
+  agentCaller,
+  callerOfAgent,
+  callerOfCheck,
+  checkCaller,
+  knownOf,
+  trustIn,
+  wicaServices,
+} from '../services.ts'
+import { scriptedCalls } from '../services/scripted.ts'
+import type { Scripts } from '../scripts/port.ts'
 import type { Services } from '../services/port.ts'
 import { checkedTools, servicePermission, serviceTools, sparedBy } from '../services/tools.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
@@ -62,6 +72,8 @@ import type { SecretRef, Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
 import type { GuestsApart } from '../account/port.ts'
+import { createFiles } from '../files/files.ts'
+import type { ObjectStore, StorageUnavailable } from '../files/port.ts'
 import type { Result } from '../result.ts'
 
 export type { TokenPrices }
@@ -93,11 +105,22 @@ export type QuotaSettings =
       readonly unrecorded?: (failure: QuotaFailure, path: QuotaPath, amount: number) => void
     }
 
+/** The store of the files' bytes (ADR 0072). */
+export type FilesOptions = {
+  readonly objects: ObjectStore
+  /** The largest file kept. */
+  readonly maxBytes: number
+  /** The one person whose files this server serves, as in a person's Durable Object; absent, all. */
+  readonly person?: string
+}
+
 export type AssembleWicaOptions = {
   readonly ports: WicaPorts
   /** The agents' storage on the platform's database, and the wake of their streams' readers. */
   readonly agentsStorage: AgentsRuntimeOptions['storage']
   readonly wake: Wake
+  /** Where the files are kept, without which Wica does not start (ADR 0072). */
+  readonly files: FilesOptions
   /** The platform's WebSocket upgrade, for the streams and the machines. */
   readonly upgradeWebSocket: UpgradeWebSocket
   readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
@@ -153,6 +176,15 @@ export type AssembleWicaOptions = {
   readonly channels?: readonly NotificationChannel[]
   readonly embeddings?: Embeddings
   readonly secrets?: Secrets
+  /**
+   * Runs the scripts agents write to be woken (ADR 0076), whose runs `secrets` seals: without
+   * either, agents set no check.
+   */
+  readonly scripts?: Scripts
+  /** Told that a check has a new time to run at, on a platform that sets an alarm. */
+  readonly scheduled?: () => void
+  /** Awaited before a script runs, on a platform that may end everything while one computes. */
+  readonly begins?: () => Promise<unknown>
   readonly consents?: Consents
   /** A new secret for a webhook address; a random one when absent. */
   readonly newToken?: () => string
@@ -184,6 +216,11 @@ export type AssembledWica = {
    * process keeps running calls it on a timer. Returns how many it forgot.
    */
   readonly forgetIdleGuests: () => Promise<Result<number, ErasureFailure>>
+  /**
+   * Keeps or removes the files that have waited for a day, and finishes what stopped half-way: a
+   * platform whose process keeps running calls it on a timer (ADR 0072).
+   */
+  readonly tidyFiles: () => Promise<Result<void, StorageUnavailable>>
   /** Everything a person can do, which the routes and the agents' tools reach (ADR 0056). */
   readonly services: Services
   /** Closes the connections the agents hold to their Connectors. */
@@ -212,6 +249,7 @@ export function tasksGoneNotices(
 
 export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const { ports, now } = options
+  const files = createFiles({ ...options.files, records: ports.files, now })
   const newId = options.newId ?? randomId
   const background =
     options.background ??
@@ -404,6 +442,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   }
 
   const runtime = agentsRuntime({
+    files,
     knownTo: knownOf(options),
     storage: (changed) => {
       const storage = options.agentsStorage(changed)
@@ -482,7 +521,36 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         callIds === undefined
           ? ports.calls.forgetCaller(agentCaller(conversationId))
           : ports.calls.forgetCalls(agentCaller(conversationId), callIds),
+      scripted: (agent, check, tools) => {
+        return scriptedCalls({
+          services: servicesOf,
+          tools,
+          conversationId: agent.id,
+          callerOf: (callId) => callerOfCheck(agent, check.id, callId, check.trust),
+          now,
+        })
+      },
+      ofCheck: ({ agentId, id }) => {
+        const caller = checkCaller(agentId, id)
+        return {
+          withdraw: () => ports.calls.withdraw(caller),
+          forget: (callIds) =>
+            callIds === undefined
+              ? ports.calls.forgetCaller(caller)
+              : ports.calls.forgetCalls(caller, callIds),
+        }
+      },
     },
+    ...(options.scripts && options.secrets
+      ? {
+          checks: {
+            scripts: options.scripts,
+            seal: options.secrets,
+            ...(options.scheduled ? { scheduled: options.scheduled } : {}),
+            ...(options.begins ? { begins: options.begins } : {}),
+          },
+        }
+      : {}),
     channels: options.channels ?? [],
     quotas,
     authorization,
@@ -535,6 +603,8 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     agents: {
       agents: runtime.agents,
       newId,
+      files,
+      shelf: runtime.shelf,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
       models,
@@ -579,6 +649,11 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         eraseConversations: (ownerId) => runtime.agents.eraseOwner(ownerId),
         now,
       }),
+    async tidyFiles() {
+      const settled = await runtime.settleFiles()
+      const cleared = await files.clear()
+      return settled.ok ? cleared : settled
+    },
     close: () => connectors.close(),
   }
 }

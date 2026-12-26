@@ -13,15 +13,16 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
+import { out } from '../../scripts/out.ts'
 import { PRETEND_OPENROUTER_CODE, PRETEND_REPLY, startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(60_000)
 const STEP_MS = 10_000
-const dist = fileURLToPath(new URL('../../dist/index.html', import.meta.url))
+const dist = out('index.html')
 
 let browser: Browser
 let home = ''
@@ -250,7 +251,8 @@ test('the person opens a folder and the terminal of the computer Wica runs on, a
     await page.getByRole('button', { name: 'Cancel' }).click()
     expect(await terminal.isChecked()).toBe(false)
     await terminal.click()
-    await page.getByRole('button', { name: 'Open it' }).click()
+    await press(page.getByRole('button', { name: 'Open it' }))
+    await ready(page)
     await page.getByText('While the terminal is open').waitFor()
     await page.getByRole('button', { name: 'Close /home/ada/projects' }).click()
     await page.getByText('No folder is open yet.').waitFor()

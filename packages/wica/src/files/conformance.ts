@@ -1,0 +1,239 @@
+import { describe, expect, test } from 'bun:test'
+import type { ConformanceDatabases } from '../storage.ts'
+import { postgresFileStore } from './adapters/postgres/store.ts'
+import { sqliteFileStore } from './adapters/sqlite/store.ts'
+import type { FileStore, ObjectStore, StoredFile } from './port.ts'
+
+const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
+  if (!result.ok) throw new Error(`failed: ${Bun.inspect(result.failure)}`)
+  return result.value
+}
+
+const streamOf = (chunks: readonly Uint8Array<ArrayBuffer>[], failure?: Error) => {
+  let next = 0
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull(controller) {
+      const chunk = chunks[next++]
+      if (chunk) controller.enqueue(chunk)
+      else if (failure) controller.error(failure)
+      else controller.close()
+    },
+  })
+}
+
+/** Bytes that no compression or text decoding leaves the same, in pieces of uneven sizes. */
+function pieces(size: number): Uint8Array<ArrayBuffer>[] {
+  const bytes = new Uint8Array(size)
+  for (let at = 0; at < size; at += 65_536)
+    crypto.getRandomValues(bytes.subarray(at, Math.min(size, at + 65_536)))
+  const cut: Uint8Array<ArrayBuffer>[] = []
+  for (let at = 0, step = 1; at < size; at += step, step = (step * 7) % 100_003)
+    cut.push(bytes.subarray(at, at + step))
+  return cut
+}
+
+const read = async (objects: ObjectStore, key: string) => {
+  const found = value(await objects.get(key))
+  return found === null ? null : new Uint8Array(await new Response(found).arrayBuffer())
+}
+
+export type OpenObjects = () => Promise<{
+  readonly objects: ObjectStore
+  readonly close: () => Promise<void>
+}>
+
+/** Runs the behavior `ObjectStore` promises against each adapter, on the runtime Wica runs it on. */
+export function objectStoreConformance(stores: Readonly<Record<string, OpenObjects>>): void {
+  for (const [name, open] of Object.entries(stores)) {
+    describe(`ObjectStore: ${name}`, () => {
+      test('gives back the bytes it was given, and nothing once they are removed', async () => {
+        const { objects, close } = await open()
+        const key = crypto.randomUUID()
+        expect(await read(objects, key)).toBeNull()
+        const file = pieces(3_000_000)
+        const whole = new Uint8Array(await new Blob(file).arrayBuffer())
+        value(await objects.put(key, streamOf(file), whole.length))
+        expect(Buffer.compare((await read(objects, key)) as Uint8Array, whole)).toBe(0)
+        // Another key is another object.
+        expect(await read(objects, crypto.randomUUID())).toBeNull()
+        value(await objects.remove(key))
+        expect(await read(objects, key)).toBeNull()
+        value(await objects.remove(key))
+        await close()
+      })
+
+      test('keeps an empty object, and replaces one', async () => {
+        const { objects, close } = await open()
+        const key = crypto.randomUUID()
+        value(await objects.put(key, streamOf([]), 0))
+        expect(await read(objects, key)).toEqual(new Uint8Array())
+        value(await objects.put(key, streamOf([new Uint8Array([1, 2])]), 2))
+        expect(await read(objects, key)).toEqual(new Uint8Array([1, 2]))
+        await close()
+      })
+
+      test('shows nothing of a body that fails half-way', async () => {
+        const { objects, close } = await open()
+        const key = crypto.randomUUID()
+        const cut = await objects.put(
+          key,
+          streamOf(pieces(1_000_000), new Error('the sender is gone')),
+          3_000_000,
+        )
+        expect(cut.ok).toBe(false)
+        expect(await read(objects, key)).toBeNull()
+        value(await objects.remove(key))
+        await close()
+      })
+
+      test('gives an object to a reader who leaves before its end', async () => {
+        const { objects, close } = await open()
+        const key = crypto.randomUUID()
+        const file = pieces(2_000_000)
+        value(await objects.put(key, streamOf(file), 2_000_000))
+        const reader = value(await objects.get(key))?.getReader()
+        expect((await reader?.read())?.value?.length).toBeGreaterThan(0)
+        await reader?.cancel()
+        expect((await read(objects, key))?.length).toBe(2_000_000)
+        await close()
+      })
+    })
+  }
+}
+
+const t0 = new Date('2026-12-20T10:00:00.123Z')
+const later = (ms: number) => new Date(t0.getTime() + ms)
+
+const file = (id: string, change: Partial<StoredFile> = {}): StoredFile => ({
+  id,
+  person: 'ada',
+  conversationId: 'garden',
+  origin: 'call',
+  name: 'plan.png',
+  mediaType: 'image/png',
+  // Larger than a 32-bit number.
+  size: 3_999_999_999,
+  state: 'arriving',
+  createdAt: t0,
+  ...change,
+})
+
+/** Runs the behavior `FileStore` promises against every adapter of the port. */
+export function fileStoreConformance(databases: ConformanceDatabases): void {
+  const adapters: Record<string, () => Promise<{ store: FileStore; close: () => Promise<void> }>> =
+    {
+      postgres: async () => {
+        const { db, close } = await databases.postgres()
+        return { store: postgresFileStore(db), close }
+      },
+      sqlite: async () => {
+        const { db, close } = await databases.sqlite()
+        return { store: sqliteFileStore(db), close }
+      },
+      d1: async () => {
+        const { db, close } = await databases.d1()
+        return { store: sqliteFileStore(db), close }
+      },
+    }
+  for (const [name, open] of Object.entries(adapters)) {
+    describe(`FileStore on ${name}`, () => {
+      test('keeps a record as it was written, once', async () => {
+        const { store, close } = await open()
+        expect(value(await store.get('a'))).toBeNull()
+        value(await store.insert(file('a')))
+        expect(value(await store.get('a'))).toEqual(file('a'))
+        expect((await store.insert(file('a', { person: 'bob' }))).ok).toBe(false)
+        expect(value(await store.get('a'))?.person).toBe('ada')
+        await close()
+      })
+
+      test('lists the files of conversations, the oldest first', async () => {
+        const { store, close } = await open()
+        value(await store.insert(file('b', { createdAt: later(1) })))
+        value(await store.insert(file('c')))
+        value(await store.insert(file('d', { conversationId: 'kitchen', createdAt: later(2) })))
+        value(await store.insert(file('e', { conversationId: 'attic' })))
+        const ids = async (...conversations: string[]) =>
+          value(await store.of(conversations)).map(({ id }) => id)
+        expect(await ids('garden')).toEqual(['c', 'b'])
+        expect(await ids('garden', 'kitchen')).toEqual(['c', 'b', 'd'])
+        expect(await ids()).toEqual([])
+        // More conversations than one statement takes on D1.
+        expect(await ids(...Array.from({ length: 150 }, (_, n) => `c${n}`), 'attic')).toEqual(['e'])
+        await close()
+      })
+
+      test('changes a record only from the states and the age it is asked for', async () => {
+        const { store, close } = await open()
+        value(await store.insert(file('a')))
+        const move = async (...asked: Parameters<FileStore['move']>) =>
+          value(await store.move(...asked))
+        expect(await move('a', { from: ['waiting'] }, { state: 'kept' })).toBe(false)
+        expect(await move('b', { from: ['arriving'] }, { state: 'kept' })).toBe(false)
+        const before = later(-1)
+        expect(await move('a', { from: ['arriving'], before }, { state: 'leaving' })).toBe(false)
+        expect(value(await store.get('a'))).toEqual(file('a'))
+        const at = later(5)
+        expect(
+          await move('a', { from: ['leaving', 'arriving'] }, { state: 'waiting', createdAt: at }),
+        ).toBe(true)
+        expect(value(await store.get('a'))).toEqual(file('a', { state: 'waiting', createdAt: at }))
+        expect(
+          await move('a', { from: ['waiting'], before: at }, { state: 'leaving', name: '' }),
+        ).toBe(true)
+        expect(value(await store.get('a'))?.name).toBe('')
+        await close()
+      })
+
+      test('removes only the record of a file that is leaving', async () => {
+        const { store, close } = await open()
+        value(await store.insert(file('a')))
+        value(await store.insert(file('b', { state: 'leaving' })))
+        for (const id of ['a', 'b', 'c']) value(await store.remove(id))
+        expect(value(await store.get('a'))).not.toBeNull()
+        expect(value(await store.get('b'))).toBeNull()
+        await close()
+      })
+
+      test('gives what is due page by page, everyone’s or one person’s', async () => {
+        const { store, close } = await open()
+        for (const id of ['a', 'b', 'c', 'd'])
+          value(await store.insert(file(id, { person: id === 'c' ? 'bob' : 'ada' })))
+        value(await store.insert(file('young', { createdAt: later(10) })))
+        value(await store.insert(file('kept', { state: 'kept' })))
+        const due = async (after: string, person?: string) =>
+          value(
+            await store.due({
+              states: ['arriving', 'leaving'],
+              before: later(1),
+              after,
+              limit: 2,
+              ...(person === undefined ? {} : { person }),
+            }),
+          ).map(({ id }) => id)
+        expect(await due('')).toEqual(['a', 'b'])
+        expect(await due('b')).toEqual(['c', 'd'])
+        expect(await due('d')).toEqual([])
+        expect(await due('a', 'ada')).toEqual(['b', 'd'])
+        await close()
+      })
+
+      test('gives the files of conversations to a person', async () => {
+        const { store, close } = await open()
+        value(await store.insert(file('a')))
+        value(await store.insert(file('b', { conversationId: 'kitchen' })))
+        value(await store.give(['garden'], 'bob'))
+        expect(value(await store.get('a'))?.person).toBe('bob')
+        expect(value(await store.get('b'))?.person).toBe('ada')
+        await close()
+      })
+
+      test('says so when its database is gone', async () => {
+        const { store, close } = await open()
+        await close()
+        const failed = await store.get('a')
+        expect(failed.ok ? null : failed.failure._tag).toBe('StorageUnavailable')
+      })
+    })
+  }
+}

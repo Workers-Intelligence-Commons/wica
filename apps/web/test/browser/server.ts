@@ -29,6 +29,7 @@ export function startCheckServer(folder: string, web: string): CheckServer {
   const database = openWicaDatabase(join(folder, 'wica.db'))
   const server = localServer({
     db: database.db,
+    files: join(folder, 'files'),
     launchToken: LAUNCH_TOKEN,
     model: { id: 'demo', port: demoModel(15) },
     suites: webSuites,

@@ -4,6 +4,7 @@ import { journalConformance, runSuite } from '@workers-intelligence-commons/test
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { EVERY_GRANT } from '../authz/port.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
+import { fail } from '../result.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
 import { emailChannel } from './adapters/email/channel.ts'
 import { ntfyChannel } from './adapters/ntfy/channel.ts'
@@ -15,6 +16,9 @@ import { sqliteAgentStore } from './adapters/sqlite/store.ts'
 import { webPushChannel } from './adapters/web-push/channel.ts'
 import type {
   AgentStore,
+  Check,
+  CheckChange,
+  CheckRun,
   Conversation,
   ChannelTarget,
   Embeddings,
@@ -116,6 +120,37 @@ const timer = (overrides: Partial<Timer> = {}): Timer => ({
   note: 'check the mail',
   nextAt: at(30),
   everyMs: null,
+  movedFrom: null,
+  ...overrides,
+})
+
+/** A run that waits for the person, after a call it made. */
+const waitingRun: CheckRun = {
+  id: 'r1',
+  at: at(10),
+  state: 'waiting',
+  tries: 0,
+  stops: 0,
+  sealed: 'sealed',
+  asks: ['r1:0'],
+  answered: false,
+  unknown: [],
+}
+
+const check = (overrides: Partial<Check> = {}): Check => ({
+  id: 'k1',
+  agentId: 'a1',
+  note: 'new mail',
+  script: "return { wake: false, remember: 'é\\n' }",
+  everyMs: 300_000,
+  nextAt: at(10),
+  trust: 'known',
+  remembered: null,
+  failures: 0,
+  last: null,
+  run: null,
+  version: 1,
+  createdAt: at(0),
   ...overrides,
 })
 
@@ -143,6 +178,95 @@ export function agentStoreConformance(
       return { value: store, log: logs.sqlite(db), close }
     },
   }
+  /** The adapters again, on a log that refuses every change once `broken` is set. */
+  const failing = { broken: false }
+  const refusing =
+    <D>(logOn: SyncLogOn<D>): SyncLogOn<D> =>
+    (db) => {
+      const log = logOn(db)
+      return {
+        ...log,
+        append: async (stream, changes) =>
+          failing.broken
+            ? fail({ _tag: 'StorageUnavailable' as const, cause: 'the log refuses' })
+            : log.append(stream, changes),
+      }
+    }
+  const onRefusingLog = {
+    postgres: async () => {
+      const { db, close } = await databases.postgres()
+      return { value: postgresAgentStore(db, refusing(logs.postgres)), close }
+    },
+    sqlite: async () => {
+      const { db, close } = await databases.sqlite()
+      return { value: sqliteAgentStore(db, refusing(logs.sqlite)), close }
+    },
+  }
+  for (const [name, open] of Object.entries(onRefusingLog))
+    test(`agent store on ${name}: a conversation whose entry the index refuses leaves neither itself nor its first wake-up`, async () => {
+      const { value: store, close } = await open()
+      failing.broken = true
+      expect((await store.createConversation(agent(), message('born', 'birth'))).ok).toBe(false)
+      failing.broken = false
+      expect(value(await store.conversation('a1'))).toBeNull()
+      expect(value(await store.queued('a1'))).toEqual([])
+      expect(value(await store.agentsWithQueue())).toEqual([])
+      // Made again, it is whole, and what fires next waits behind its birth.
+      value(await store.createConversation(agent(), message('born', 'birth')))
+      const waits = timer()
+      value(await store.setTimer(waits))
+      expect(value(await store.fireTimer(waits, null, message('fired', 'f1'), at(31)))).toBe(true)
+      expect(value(await store.queued('a1')).map((w) => w.key)).toEqual(['birth', 'f1'])
+      await close()
+    })
+
+  for (const [name, open] of Object.entries(onRefusingLog))
+    test(`agent store on ${name}: a timer whose entry the index refuses stays as it was, and wakes nobody`, async () => {
+      const { value: store, close } = await open()
+      const waits = timer({ everyMs: 3_600_000 })
+      const cancelled = timer({ id: 't2' })
+      value(await store.createConversation(agent()))
+      value(await store.setTimer(waits))
+      value(await store.setTimer(cancelled))
+      value(await store.cancelTimer('a1', 't2', at(1), at(0)))
+      failing.broken = true
+      const changes = [
+        await store.setTimer(timer({ id: 't3' })),
+        await store.fireTimer(waits, at(90), message('fired', 'f1'), at(30)),
+        await store.fireTimer(waits, null, message('fired', 'f2'), at(30)),
+        await store.moveTimer(waits, { nextAt: at(60), movedFrom: at(30) }),
+        await store.cancelTimer('a1', 't1', at(2), at(0)),
+        await store.restoreTimer('a1', 't2', at(0)),
+      ]
+      failing.broken = false
+      expect(changes.map(({ ok: done }) => done)).toEqual(changes.map(() => false))
+      expect(value(await store.timersOf('a1'))).toEqual([waits])
+      expect(value(await store.queued('a1'))).toEqual([])
+      expect(value(await store.restoreTimer('a1', 't2', at(0)))).toEqual(cancelled)
+      await close()
+    })
+  for (const [name, open] of Object.entries(onRefusingLog))
+    test(`agent store on ${name}: a check whose entry the index refuses stays as it was, and wakes nobody`, async () => {
+      const { value: store, close } = await open()
+      value(await store.createConversation(agent()))
+      value(await store.addCheck(check(), 10))
+      value(await store.addCheck(check({ id: 'k2' }), 10))
+      value(await store.cancelCheck('a1', 'k2', at(12)))
+      failing.broken = true
+      const changes = [
+        await store.addCheck(check({ id: 'k3' }), 10),
+        await store.moveCheck(check(), { nextAt: null }, { wake: message('woken'), at: at(12) }),
+        await store.cancelCheck('a1', 'k1', at(12)),
+        await store.cancelCheck('a1', 'k1', null),
+        await store.restoreCheck('a1', 'k2', at(0), 10),
+      ]
+      failing.broken = false
+      expect(changes.map(({ ok: done }) => done)).toEqual(changes.map(() => false))
+      expect(value(await store.checksOf('a1'))).toEqual([check()])
+      expect(value(await store.queued('a1'))).toEqual([])
+      expect(value(await store.restoreCheck('a1', 'k2', at(0), 10))).toMatchObject({ id: 'k2' })
+      await close()
+    })
   for (const [name, open] of Object.entries(remote))
     adapters[name] = async (changed) => {
       const { store, log, close } = await open(changed)
@@ -543,8 +667,332 @@ export function agentStoreConformance(
           ['t2', at(70)],
         ])
         expect(value(await store.queued('a1')).map((w) => w.key ?? null)).toEqual(['f1', null])
-        expect(value(await store.cancelTimer('a1', 't2'))).toBe(true)
-        expect(value(await store.cancelTimer('a1', 't2'))).toBe(false)
+        expect(value(await store.cancelTimer('a1', 't2', at(40), at(0)))).toBe(true)
+        expect(value(await store.cancelTimer('a1', 't2', at(41), at(0)))).toBe(false)
+        await close()
+      })
+
+      test('leaves a cancelled timer out of everything, and puts it back as it was for a while', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        const repeating = timer({ setBy: 'person', nextAt: at(10), everyMs: 3_600_000 })
+        value(await store.setTimer(repeating))
+        value(await store.setTimer(timer({ id: 't2' })))
+        value(await store.cancelTimer('a1', 't1', at(5), at(0)))
+        expect(value(await store.timersOf('a1')).map((t) => t.id)).toEqual(['t2'])
+        expect(value(await store.dueTimers(at(20), 10))).toEqual([])
+        expect(value(await store.nextTimerAt())).toEqual(at(30))
+        expect(value(await store.fireTimer(repeating, at(70), message('fired'), at(20)))).toBe(
+          false,
+        )
+        expect(value(await store.moveTimer(repeating, { nextAt: at(50), movedFrom: at(10) }))).toBe(
+          false,
+        )
+        expect(value(await store.queued('a1'))).toEqual([])
+        // Too late, it is gone; in time, it is back with its words, its setter and its moment.
+        expect(value(await store.restoreTimer('a1', 't1', at(6)))).toBeNull()
+        expect(value(await store.restoreTimer('a1', 't1', at(5)))).toEqual(repeating)
+        expect(value(await store.restoreTimer('a1', 't1', at(5)))).toBeNull()
+        expect(value(await store.dueTimers(at(20), 10))).toEqual([repeating])
+        // Those cancelled long ago are forgotten when another one is.
+        value(await store.cancelTimer('a1', 't1', at(6), at(0)))
+        value(await store.cancelTimer('a1', 't2', at(60), at(7)))
+        expect(value(await store.restoreTimer('a1', 't1', at(0)))).toBeNull()
+        expect(value(await store.restoreTimer('a1', 't2', at(7)))?.id).toBe('t2')
+        await close()
+      })
+
+      test('moves a timer only while it waits for the moment its reader saw', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.setTimer(timer()))
+        expect(value(await store.moveTimer(timer(), { nextAt: at(90), movedFrom: null }))).toBe(
+          true,
+        )
+        expect(value(await store.moveTimer(timer(), { nextAt: at(120), movedFrom: null }))).toBe(
+          false,
+        )
+        expect(value(await store.timersOf('a1'))).toEqual([timer({ nextAt: at(90) })])
+        expect(value(await store.dueTimers(at(60), 10))).toEqual([])
+        await close()
+      })
+
+      test('keeps where a moved time was until it fires, also while it is cancelled', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        const repeating = timer({ everyMs: 3_600_000 })
+        const once = { ...repeating, nextAt: at(50), movedFrom: at(30) }
+        const twice = { ...once, nextAt: at(70) }
+        const shown = async () =>
+          value(await log.snapshot(indexStream('ada'))).entries.find((e) => e.key === 'timer:a1/t1')
+            ?.value
+        value(await store.setTimer(repeating))
+        expect(await shown()).not.toHaveProperty('movedFrom')
+        expect(value(await store.moveTimer(repeating, once))).toBe(true)
+        expect(await shown()).toMatchObject({
+          nextAt: at(50).toISOString(),
+          movedFrom: at(30).toISOString(),
+        })
+        // It is due where it moved, and no longer where it was.
+        expect(value(await store.dueTimers(at(49), 10))).toEqual([])
+        expect(value(await store.nextTimerAt())).toEqual(at(50))
+        expect(value(await store.moveTimer(once, twice))).toBe(true)
+        value(await store.cancelTimer('a1', 't1', at(5), at(0)))
+        expect(value(await store.restoreTimer('a1', 't1', at(0)))).toEqual(twice)
+        expect(value(await store.dueTimers(at(70), 10))).toEqual([twice])
+        expect(value(await store.fireTimer(twice, at(90), message('fired', 'f1'), at(70)))).toBe(
+          true,
+        )
+        expect(value(await store.timersOf('a1'))).toEqual([{ ...repeating, nextAt: at(90) }])
+        expect(await shown()).not.toHaveProperty('movedFrom')
+        // Set again under the same name, nothing of the move stays.
+        value(await store.moveTimer({ ...repeating, nextAt: at(90) }, { ...once, nextAt: at(95) }))
+        value(await store.setTimer(repeating))
+        expect(value(await store.timersOf('a1'))).toEqual([repeating])
+        await close()
+      })
+
+      test("keeps the timers that wait in the person's index, and wakes its readers", async () => {
+        const woken: string[] = []
+        const { value: store, log, close } = await open(async (stream) => void woken.push(stream))
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(aChannel()))
+        value(await store.createConversation(seat))
+        const planned = async () =>
+          Object.fromEntries(
+            value(await log.snapshot(indexStream('ada')))
+              .entries.filter(({ key }) => key.startsWith('timer:'))
+              .map((e) => [e.key, e.value]),
+          )
+        /** What `change` leaves in the index, once it told its readers. */
+        const after = async (change: Promise<{ ok: boolean }>) => {
+          woken.length = 0
+          expect((await change).ok).toBe(true)
+          expect(woken).toContain(indexStream('ada'))
+          return planned()
+        }
+        const shown = {
+          id: 't1',
+          agentId: 'a1',
+          conversationId: 'a1',
+          note: 'check the mail',
+          nextAt: at(30).toISOString(),
+          everyMs: 3_600_000,
+        }
+        const repeating = timer({ everyMs: 3_600_000 })
+        expect(await after(store.setTimer(repeating))).toEqual({ 'timer:a1/t1': shown })
+        expect(
+          await after(store.fireTimer(repeating, at(90), message('fired', 'f1'), at(30))),
+        ).toEqual({ 'timer:a1/t1': { ...shown, nextAt: at(90).toISOString() } })
+        expect(await after(store.cancelTimer('a1', 't1', at(31), at(0)))).toEqual({})
+        expect(await after(store.restoreTimer('a1', 't1', at(0)))).toEqual({
+          'timer:a1/t1': { ...shown, nextAt: at(90).toISOString() },
+        })
+        const again = timer({ nextAt: at(90), everyMs: null })
+        value(await store.setTimer(again))
+        expect(await after(store.moveTimer(again, { nextAt: at(100), movedFrom: null }))).toEqual({
+          'timer:a1/t1': { ...shown, nextAt: at(100).toISOString(), everyMs: null },
+        })
+        expect(
+          await after(store.fireTimer({ ...again, nextAt: at(100) }, null, message('x'), at(100))),
+        ).toEqual({})
+        // What an agent planned in a channel is its own too, and says where it wakes.
+        expect(await after(store.setTimer(timer({ agentId: 'ch1:a1' })))).toEqual({
+          'timer:ch1:a1/t1': {
+            ...shown,
+            conversationId: 'ch1:a1',
+            channelId: 'ch1',
+            everyMs: null,
+          },
+        })
+        // The deadline of a call is not something the agent planned.
+        value(await store.setTimer(timer({ id: 'deadline' })))
+        expect(Object.keys(await planned())).toEqual(['timer:ch1:a1/t1'])
+        expect(await after(store.erase(['ch1:a1', 'a1']))).toEqual({})
+        await close()
+      })
+
+      test('keeps the checks of each agent as they are, and changes one at the version seen only', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(agent({ id: 'a2', title: 'Other' })))
+        value(await store.addCheck(check(), 10))
+        expect(value(await store.addCheck(check({ note: 'added twice' }), 10))).toBe(false)
+        const more = Array.from({ length: 5 }, (_, i) => check({ id: `more${i}` }))
+        const added = await Promise.all(more.map((it) => store.addCheck(it, 3)))
+        expect(added.filter((it) => value(it))).toHaveLength(2)
+        for (const { id } of more) value(await store.cancelCheck('a1', id, null))
+        value(await store.addCheck(check({ agentId: 'a2', trust: 'untrusted' }), 10))
+        expect(value(await store.checksOf('a1'))).toEqual([check()])
+        expect(value(await store.check('a2', 'k1'))?.trust).toBe('untrusted')
+        expect(value(await store.check('a1', 'nothing'))).toBeNull()
+        const run = { ...waitingRun, tries: 1, unknown: ['send'] }
+        const waiting = value(await store.moveCheck(check(), { nextAt: null, run }))
+        expect(waiting).toEqual(check({ nextAt: null, run, version: 2 }))
+        const last = { at: at(12), answer: 'yes', text: 'New mail' } as const
+        const change = { nextAt: at(15), run: null, last, remembered: '[1]', failures: 0 }
+        const wake = { wake: message('woken', 'k1:r1'), at: at(12) }
+        // Someone who saw it before the change neither changes it nor wakes anyone.
+        expect(value(await store.moveCheck(check(), change, wake))).toBeNull()
+        expect(value(await store.queued('a1'))).toEqual([])
+        const moved = value(await store.moveCheck(waiting as Check, change, wake))
+        expect(moved).toEqual(check({ ...change, version: 3 }))
+        expect(value(await store.checksOf('a1'))).toEqual([moved as Check])
+        expect(value(await store.queued('a1')).map((w) => w.key)).toEqual(['k1:r1'])
+        expect(value(await store.cancelCheck('a1', 'k1', null))).toBe(true)
+        expect(value(await store.cancelCheck('a1', 'k1', null))).toBe(false)
+        expect(value(await store.moveCheck(moved as Check, { failures: 1 }))).toBeNull()
+        expect(value(await store.checksOf('a2'))).toHaveLength(1)
+        await close()
+      })
+
+      test('puts a check back for a while after it was ended, with the calls its run had made', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        const waits = check({ nextAt: null, run: waitingRun, remembered: '[1]' })
+        value(await store.addCheck(waits, 2))
+        value(await store.addCheck(check({ id: 'k2', nextAt: null }), 2))
+        for (const id of ['k1', 'k2']) {
+          expect(value(await store.cancelCheck('a1', id, at(20)))).toBe(true)
+          expect(value(await store.cancelCheck('a1', id, at(21)))).toBe(false)
+        }
+        // Meanwhile it is nowhere, runs no more, and leaves its place to another.
+        expect(value(await store.check('a1', 'k1'))).toBeNull()
+        expect(value(await store.checksOf('a1'))).toEqual([])
+        expect(value(await store.dueChecks(at(90), 10))).toEqual([])
+        expect(value(await store.nextCheckAt())).toBeNull()
+        expect(value(await store.moveCheck(waits, { failures: 1 }))).toBeNull()
+        value(await store.addCheck(check({ id: 'k3', nextAt: at(99) }), 1))
+        expect(value(await store.restoreCheck('a1', 'k1', at(21), 1))).toBeNull()
+        // Its agent has enough others: it waits, and is put back once there is room.
+        expect(value(await store.restoreCheck('a1', 'k1', at(20), 1))).toBe('full')
+        expect(value(await store.checksOf('a1')).map(({ id }) => id)).toEqual(['k3'])
+        // It goes on from the calls it made, and is due at once.
+        const run = { ...waitingRun, state: 'held', stops: 1 } as const
+        const back = check({ nextAt: at(20), run, remembered: '[1]', version: 2 })
+        expect(value(await store.restoreCheck('a1', 'k1', at(20), 9))).toEqual(back)
+        expect(value(await store.restoreCheck('a1', 'k1', at(20), 9))).toBeNull()
+        expect(value(await store.dueChecks(at(20), 10))).toEqual([back])
+        // Whoever ran it before the stop changes nothing more.
+        expect(value(await store.moveCheck(waits, { failures: 1 }))).toBeNull()
+        // Each stop counts, so that a run put back twice is not taken for the one of before.
+        value(await store.cancelCheck('a1', 'k1', at(22)))
+        expect(value(await store.restoreCheck('a1', 'k1', at(20), 9))).toEqual({
+          ...back,
+          nextAt: at(22),
+          run: { ...run, stops: 2 },
+          version: 3,
+        })
+        // One that had stopped by itself is put back as it was.
+        expect(value(await store.restoreCheck('a1', 'k2', at(0), 9))).toMatchObject({
+          nextAt: null,
+          run: null,
+        })
+        await close()
+      })
+
+      test('names the ended checks it still keeps, and erases those ended long before', async () => {
+        const { value: store, close } = await open()
+        for (const id of ['a1', 'a2'])
+          value(await store.createConversation(agent({ id, title: id })))
+        for (const id of ['k1', 'k2', 'k3', 'k4']) value(await store.addCheck(check({ id }), 9))
+        value(await store.addCheck(check({ agentId: 'a2' }), 9))
+        value(await store.cancelCheck('a1', 'k1', at(20)))
+        value(await store.cancelCheck('a1', 'k2', at(40)))
+        value(await store.cancelCheck('a1', 'k3', null))
+        value(await store.cancelCheck('a2', 'k1', at(20)))
+        const ended = async (of: Parameters<typeof store.endedChecks>[0]) =>
+          value(await store.endedChecks(of))
+            .map(({ agentId, id }) => `${agentId}/${id}`)
+            .toSorted()
+        expect(await ended({ agentId: 'a1' })).toEqual(['a1/k1', 'a1/k2'])
+        expect(await ended({ before: at(40) })).toEqual(['a1/k1', 'a2/k1'])
+        value(await store.eraseEndedChecks(at(40)))
+        expect(await ended({ before: at(90) })).toEqual(['a1/k2'])
+        expect(value(await store.restoreCheck('a1', 'k1', at(0), 9))).toBeNull()
+        expect(value(await store.restoreCheck('a1', 'k3', at(0), 9))).toBeNull()
+        expect(value(await store.checksOf('a1')).map(({ id }) => id)).toEqual(['k4'])
+        await close()
+      })
+
+      test("keeps the checks in the person's index, which changes only when what they wait for does", async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(aChannel()))
+        value(await store.createConversation(seat))
+        const index = async () => value(await log.snapshot(indexStream('ada')))
+        const listed = async () =>
+          Object.fromEntries(
+            (await index()).entries
+              .filter(({ key }) => key.startsWith('check:'))
+              .map((e) => [e.key, e.value]),
+          )
+        const entry = {
+          id: 'k1',
+          agentId: 'a1',
+          conversationId: 'a1',
+          note: 'new mail',
+          everyMs: 300_000,
+          state: 'watching',
+        }
+        value(await store.addCheck(check(), 10))
+        expect(await listed()).toEqual({ 'check:a1/k1': entry })
+        const { head } = await index()
+        const run = { ...waitingRun, state: 'running', sealed: null, asks: [] } as const
+        let now = check()
+        const move = async (change: CheckChange) => {
+          now = value(await store.moveCheck(now, change)) as Check
+        }
+        const last = { at: at(11), answer: 'no', text: null } as const
+        // A run and its answer write nothing there, however many come.
+        for (let i = 0; i < 3; i++) {
+          await move({ nextAt: at(15), run })
+          await move({ nextAt: at(20), run: null, last })
+        }
+        expect((await index()).head).toBe(head)
+        await move({ nextAt: null, run: { ...run, state: 'waiting', asks: ['r1:0'] } })
+        expect(await listed()).toEqual({ 'check:a1/k1': { ...entry, state: 'waiting' } })
+        await move({ nextAt: null, run: null, failures: 3 })
+        expect(await listed()).toEqual({ 'check:a1/k1': { ...entry, state: 'stopped' } })
+        value(await store.cancelCheck('a1', 'k1', at(30)))
+        expect(await listed()).toEqual({})
+        value(await store.restoreCheck('a1', 'k1', at(0), 10))
+        expect(await listed()).toEqual({ 'check:a1/k1': { ...entry, state: 'stopped' } })
+        // One an agent set from its seat in a channel says where.
+        value(await store.addCheck(check({ agentId: 'ch1:a1' }), 10))
+        expect((await listed())['check:ch1:a1/k1']).toEqual({
+          ...entry,
+          conversationId: 'ch1:a1',
+          channelId: 'ch1',
+        })
+        value(await store.erase(['ch1:a1', 'a1']))
+        expect(await listed()).toEqual({})
+        await close()
+      })
+
+      test('finds the due checks, but for those of an agent stopped, in the trash or asked to wait', async () => {
+        const { value: store, close } = await open()
+        for (const id of ['a1', 'a2', 'a3', 'a4'])
+          value(await store.createConversation(agent({ id, title: id })))
+        value(await store.addCheck(check({ nextAt: at(12) }), 10))
+        value(await store.addCheck(check({ id: 'k2', nextAt: null }), 10))
+        value(await store.addCheck(check({ agentId: 'a2', nextAt: at(8) }), 10))
+        value(await store.addCheck(check({ agentId: 'a3', nextAt: at(9) }), 10))
+        value(await store.addCheck(check({ agentId: 'a4', nextAt: at(40) }), 10))
+        const due = async (waiting?: readonly string[]) =>
+          value(await store.dueChecks(at(20), 10, waiting)).map((it) => `${it.agentId}/${it.id}`)
+        expect(await due()).toEqual(['a2/k1', 'a3/k1', 'a1/k1'])
+        expect(value(await store.dueChecks(at(20), 1)).map((it) => it.agentId)).toEqual(['a2'])
+        value(await store.updateConversation('a2', { stopped: true }))
+        value(await store.trash('a3', at(5)))
+        expect(await due()).toEqual(['a1/k1'])
+        expect(value(await store.nextCheckAt())).toEqual(at(12))
+        expect(await due(['a1'])).toEqual([])
+        expect(value(await store.nextCheckAt(['a1']))).toEqual(at(40))
+        expect(value(await store.nextCheckAt(['a1', 'a4']))).toBeNull()
+        value(await store.updateConversation('a2', { stopped: false }))
+        value(await store.trash('a3', null))
+        expect(await due()).toEqual(['a2/k1', 'a3/k1', 'a1/k1'])
         await close()
       })
 
@@ -684,6 +1132,7 @@ export function agentStoreConformance(
         value(await store.setMemory('a1', 'remember'))
         value(await store.enqueue('a1', message('hello'), at(1)))
         value(await store.setTimer(timer()))
+        value(await store.addCheck(check(), 10))
         value(await store.putEmbeddings('a1', new Map([['i1', [1]]])))
         value(
           await store.holdNotification({
@@ -704,6 +1153,7 @@ export function agentStoreConformance(
         expect(value(await store.agentByWebhook('hook'))).toBeNull()
         expect(value(await store.queued('a1'))).toEqual([])
         expect(value(await store.timersOf('a1'))).toEqual([])
+        expect(value(await store.checksOf('a1'))).toEqual([])
         expect(value(await store.embeddings('a1')).size).toBe(0)
         expect(value(await store.dueNotifications(at(40)))).toEqual([])
         expect(value(await store.agentsWithQueue())).toEqual([])

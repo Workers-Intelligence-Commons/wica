@@ -5,9 +5,12 @@
 // says "vault", a reply in Markdown a few letters at a time when it says "markdown", a reply of
 // long words, links, code and formulas when it says "wide".
 //
-// Four messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
+// Some messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
 // "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
 // then waits for an approval; "dozens" takes sixty steps; "ponder" only thinks before it answers.
+// "frost" notifies the person, then answers; "gas" tells them something, uses a tool, then goes
+// on. They start from a request to the Wicamarade's webhook
+// address too, so that it speaks without the person having written.
 //
 // In a channel, it chooses not to answer another Wicamarade's message that says "nod".
 //
@@ -17,7 +20,7 @@
 //
 // It also uses Wica itself (ADR 0056): "connect notion" connects the pretend Notion, "dark theme"
 // and "light theme" change the theme, "make a key" proposes an API key for an hour, and
-// `use <tool> {"its": "input"}` calls any of Wica's tools.
+// `use <tool> {"its": "input"}` calls any of Wica's tools, or one of its own such as `set_check`.
 
 import {
   type AssistantPart,
@@ -106,6 +109,7 @@ export const openTools: readonly ToolSpec[] = [
     ['query', 'access_token'],
     ['access_token'],
   ),
+  outside('plans__draw', 'Draws a plan of the garden.', ['garden']),
   outside('notion__create_page', 'Writes a page in Notion.', ['title', 'text']),
 ]
 
@@ -113,6 +117,10 @@ const RECEIPTS = Array.from({ length: 14 }, (_, i) => ({
   page: ['Glass panes', 'Tomato seeds', 'Watering can', 'Compost'][i % 4],
   price: [96, 8, 12, 20][i % 4],
 }))
+
+/** A picture that would run a script if it were a page: the script writes over what is around it. */
+const PICTURE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="green"/><script>top.document.title = "the picture ran"</script></svg>'
 
 const done = (text: string, isError = false) => ({
   type: 'done' as const,
@@ -124,6 +132,16 @@ const done = (text: string, isError = false) => ({
 async function runOpen(tool: string, input: Record<string, string>, delayMs: number) {
   await new Promise((resolve) => setTimeout(resolve, delayMs * 4))
   if (tool === 'mail__search_messages') return done('The mail did not answer.', true)
+  if (tool === 'plans__draw')
+    return {
+      type: 'done' as const,
+      output: (['image/svg+xml', 'application/pdf'] as const).map((mediaType) => ({
+        type: 'file' as const,
+        uri: `data:${mediaType};base64,${btoa(PICTURE)}`,
+        mediaType,
+        sha256: '0',
+      })),
+    }
   if (tool === 'notion__create_page') return done('Saved, 14 lines.')
   return done(JSON.stringify(input['query']?.includes('March') ? [] : RECEIPTS))
 }
@@ -197,12 +215,30 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
     ],
     [say('It is settled and written down.')],
   ],
+  drawing: [[use('plans__draw', { garden: 'north' })], [say('Here is the plan.')]],
   dozens: [
     ...Array.from({ length: 30 }, (_, i) => [
       think(`Box ${i + 1} of 30, then the next one.`),
       use('notion__search', { query: `box ${i + 1}` }),
     ]),
     [say('All thirty boxes are sorted.')],
+  ],
+  frost: [
+    [
+      use('notify', {
+        title: 'Frost tonight',
+        text: 'Bring the lemon tree in before eight.',
+        urgency: 'normal',
+      }),
+    ],
+    [say('I told you about the frost.')],
+  ],
+  gas: [
+    [
+      say('There is a gas leak: call the plumber at once.'),
+      use('mail__search_messages', { query: 'plumber' }),
+    ],
+    [say('Noted.')],
   ],
   ponder: [
     [
@@ -212,12 +248,22 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
   ],
 }
 
-/** The next response of the turn the person's last message started, `null` for any other message. */
+const wordsOf = (e: ModelRequest['view'][number]) =>
+  'parts' in e ? e.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : ''
+
+/**
+ * The next response of the turn that the person's last message, or the last request to its webhook
+ * address, started; `null` for any other message.
+ */
 function turnStep(request: ModelRequest): AssistantPart[] | null {
-  const from = request.view.findLastIndex((e) => e.kind === 'message')
+  const from = request.view.findLastIndex(
+    (e) =>
+      e.kind === 'message' ||
+      (e.kind === 'context' && wordsOf(e).startsWith('A request reached your webhook address')),
+  )
   const message = request.view[from]
-  if (message === undefined || !('parts' in message) || !('id' in message)) return null
-  const words = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+  if (message === undefined || !('id' in message)) return null
+  const words = wordsOf(message)
   const turn = Object.entries(TURNS).find(([word]) => new RegExp(`\\b${word}\\b`, 'iu').test(words))
   if (turn === undefined) return null
   // Each response of these turns but the last calls one tool.
@@ -361,11 +407,16 @@ function respond(request: ModelRequest): AssistantPart[] {
       { type: 'tool_call', callId, tool: 'stay_silent', input: {} },
     ]
   const wica = wicaCall(words)
-  if (wica)
+  if (wica) {
+    // A tool of its own is called as it is, and one of Wica's through the tool that calls them.
+    const own = request.tools.some((spec) => spec.name === wica.tool)
     return [
       { type: 'text', text: 'I will do it.' },
-      { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
+      own
+        ? { type: 'tool_call', callId, ...wica }
+        : { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
     ]
+  }
   if (/\bask\b/iu.test(words))
     return [
       { type: 'text', text: 'I need to know one thing first.' },
@@ -432,12 +483,15 @@ function respond(request: ModelRequest): AssistantPart[] {
   ]
 }
 
-export function demoModel(delayMs = 60): ModelPort {
+/** What a demonstration makes the model say to a request, or `null` for what it says to anyone. */
+export type DemoScript = (request: ModelRequest) => AssistantPart[] | null
+
+export function demoModel(delayMs = 60, script: DemoScript = () => null): ModelPort {
   return modelFromPromise({
     contextSize: 100_000,
     reasoningLevels: ['off'],
     async *stream(request, signal) {
-      const parts = respond(request)
+      const parts = script(request) ?? respond(request)
       for (const part of parts) {
         if (part.type === 'tool_call' || part.text === undefined) continue
         // A reply in Markdown arrives a few letters at a time, as a model's tokens do.

@@ -91,7 +91,8 @@ describe('editing an earlier message', () => {
     // One conversation, whose index entry names the journal to show.
     expect(value(await fx.agents.list('ada')).map((a) => a.id)).toEqual([agent.id])
     const index = value(await fx.log.snapshot(indexStream('ada')))
-    expect(index.entries.map((e) => [e.key, (e.value as { journal: string }).journal])).toEqual([
+    const shown = index.entries.filter((e) => e.key.startsWith('agent:'))
+    expect(shown.map((e) => [e.key, (e.value as { journal: string }).journal])).toEqual([
       [`agent:${agent.id}`, `${agent.id}~1`],
     ])
     await fx.close()

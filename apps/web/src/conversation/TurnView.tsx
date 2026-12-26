@@ -23,6 +23,7 @@ import { failureWords } from './failure-words.ts'
 import type { Folds } from './folds.ts'
 import { plainReceived, plainSent } from './plain.ts'
 import { PageFrame } from '../pages/PageFrame.tsx'
+import { Kept } from '../shelf/Kept.tsx'
 import { Parts } from './Parts.tsx'
 import { Said } from './Said.tsx'
 import { useSought } from './sought.ts'
@@ -171,9 +172,11 @@ export function TurnView(props: {
                 page={shown}
                 maker={props.replier}
                 newest={turn.newest}
+                running={turn.running}
               />,
             ]
       })}
+      <Kept steps={turn.steps} running={turn.running} />
       {turn.answer.map((entry, i) => props.draw(entry, i < turn.answer.length - 1))}
       {inWork ? null : now}
       {turn.requests.map((entry) => props.draw(entry, false))}

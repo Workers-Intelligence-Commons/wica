@@ -1,6 +1,7 @@
 // The views of a room's dock (the wica-interface skill, "The right dock"), in the order of its
-// tabs: what Wica told the person there, the texts the Wicamarade wrote, the machines it reaches,
-// and the whole conversation as Markdown, with everything the room folds or leaves out.
+// tabs: the shelf, where what is worth keeping stays, what Wica told the person there, the notes the
+// Wicamarade keeps for itself, the machines it reaches, and the whole conversation as Markdown, with
+// everything the room folds or leaves out.
 
 import { Icon } from '@workers-intelligence-commons/icons'
 import { useConversation, useResource } from '@workers-intelligence-commons/wica-react'
@@ -10,10 +11,12 @@ import { describe } from '../failures.ts'
 import { LinkButton } from '../Link.tsx'
 import { useNoticeLog } from '../notices.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
-import { Empty, Unread } from '../ui/kit.tsx'
+import { Empty, Help, Unread } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { markdownFileName, timeOf } from './backroom.ts'
 import type { DockView } from './Room.tsx'
+import { Shelf } from '../shelf/Shelf.tsx'
+import { SHELF_VIEW } from '../shelf/room.ts'
 import { usedInAll, wholeConversation } from './whole.ts'
 
 /** Every toast of the room, with its time, so that nothing is lost when a toast leaves. */
@@ -84,7 +87,12 @@ function NoteFolder(props: { readonly folder: string; readonly root: string }) {
 /** What the Wicamarade wrote to keep: its notes, its general note among them. */
 function TextsWritten(props: { readonly agentId: string }) {
   const root = `agent/${props.agentId}/`
-  return <NoteFolder folder={root} root={root} />
+  return (
+    <>
+      <Help>It keeps these for itself, to remember. What you keep together is on the shelf.</Help>
+      <NoteFolder folder={root} root={root} />
+    </>
+  )
 }
 
 /** The person's machines, which their Wicamarades reach. */
@@ -178,6 +186,13 @@ export function backRoomViews(room: {
 }): DockView[] {
   const { conversationId, agentId, title, replier } = room
   const views: DockView[] = [
+    {
+      id: SHELF_VIEW,
+      icon: 'scroll',
+      label: 'The shelf',
+      word: 'Shelf',
+      render: () => <Shelf />,
+    },
     {
       id: 'told',
       icon: 'bell',

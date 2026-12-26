@@ -6,6 +6,10 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_CHECK_PREFIX,
+  INDEX_TIMER_PREFIX,
+  type IndexCheck,
+  type IndexTimer,
 } from '@workers-intelligence-commons/wica-client/api'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
@@ -13,7 +17,12 @@ import type { Grants } from '../../authz/port.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
   type Branch,
+  type Check,
+  type CheckAnswer,
+  type CheckChange,
+  type CheckRun,
   currentJournal,
+  DEADLINE_TIMER,
   journalsOf,
   type Conversation,
   type ConversationChange,
@@ -316,7 +325,151 @@ export const toTimer = (row: {
   note: string
   nextAt: Date
   everyMs: number | null
-}): Timer => ({ ...row, setBy: row.setBy as Timer['setBy'] })
+  movedFrom: Date | null
+}): Timer => ({
+  agentId: row.agentId,
+  id: row.id,
+  setBy: row.setBy as Timer['setBy'],
+  note: row.note,
+  nextAt: row.nextAt,
+  everyMs: row.everyMs,
+  movedFrom: row.movedFrom,
+})
+
+/**
+ * The change a timer leads to in the index stream of its conversation's person (ADR 0011): its
+ * `timer:` entry while it is `planned`, none once it fired for the last time or was cancelled. The
+ * deadline of a call is Wica's own, and nothing the agent planned, so it has no entry.
+ */
+export function timerChange(
+  timer: Timer,
+  { owner, place }: { readonly owner: string; readonly place: string | null },
+  planned: boolean,
+): { stream: string; change: ChangeInput } | null {
+  if (timer.id === DEADLINE_TIMER) return null
+  const seat = place === null ? null : (JSON.parse(place) as Place)
+  const value: IndexTimer = {
+    id: timer.id,
+    agentId: seat?.kind === 'seat' ? seat.agent : timer.agentId,
+    conversationId: timer.agentId,
+    ...(seat?.kind === 'seat' ? { channelId: seat.channel } : {}),
+    note: timer.note,
+    nextAt: timer.nextAt.toISOString(),
+    everyMs: timer.everyMs,
+    ...(timer.movedFrom === null ? {} : { movedFrom: timer.movedFrom.toISOString() }),
+  }
+  return {
+    stream: indexStream(owner),
+    change: {
+      key: `${INDEX_TIMER_PREFIX}${timer.agentId}/${timer.id}`,
+      value: planned ? value : null,
+    },
+  }
+}
+
+/** The changes that take the entries of `timers` out of the index, as their conversations go. */
+export const timersErased = (
+  timers: readonly (Parameters<typeof toTimer>[0] & { readonly cancelledAt: Date | null })[],
+  erased: readonly Conversation[],
+) =>
+  timers.flatMap((row) => {
+    const of = erased.find(({ id }) => id === row.agentId)
+    if (of === undefined || row.cancelledAt !== null) return []
+    const entry = timerChange(toTimer(row), { owner: of.owner, place: null }, false)
+    return entry === null ? [] : [entry]
+  })
+
+type CheckRow = Omit<Check, 'trust' | 'last' | 'run'> & {
+  readonly trust: string
+  readonly last: string | null
+  readonly run: string | null
+}
+
+/** The JSON of a value with its date `at` as text. */
+const dated = (text: string | null) => {
+  if (text === null) return null
+  const value = JSON.parse(text) as { at: string }
+  return { ...value, at: new Date(value.at) }
+}
+
+export const toCheck = (row: CheckRow): Check => ({
+  id: row.id,
+  agentId: row.agentId,
+  note: row.note,
+  script: row.script,
+  everyMs: row.everyMs,
+  nextAt: row.nextAt,
+  trust: row.trust === 'untrusted' ? 'untrusted' : 'known',
+  remembered: row.remembered,
+  failures: row.failures,
+  last: dated(row.last) as CheckAnswer | null,
+  run: dated(row.run) as CheckRun | null,
+  version: row.version,
+  createdAt: row.createdAt,
+})
+
+/** The columns a change of a check sets, its version aside. */
+export const checkColumns = ({ last, run, ...change }: CheckChange) => ({
+  ...change,
+  ...(last === undefined ? {} : { last: last && JSON.stringify(last) }),
+  ...(run === undefined ? {} : { run: run && JSON.stringify(run) }),
+})
+
+export const checkRow = ({ last, run, ...check }: Check): CheckRow => ({
+  ...check,
+  last: last && JSON.stringify(last),
+  run: run && JSON.stringify(run),
+})
+
+/**
+ * The entry of a check in the index of its agent's person: that it is there and whether it waits,
+ * which changes seldom, and not its answers, which would make the index grow at every run.
+ */
+export function checkChange(
+  check: Check,
+  { owner, place }: { readonly owner: string; readonly place: string | null },
+  there: boolean,
+): { stream: string; change: ChangeInput } {
+  const seat = place === null ? null : (JSON.parse(place) as Place)
+  const value: IndexCheck = {
+    id: check.id,
+    agentId: seat?.kind === 'seat' ? seat.agent : check.agentId,
+    conversationId: check.agentId,
+    ...(seat?.kind === 'seat' ? { channelId: seat.channel } : {}),
+    note: check.note,
+    everyMs: check.everyMs,
+    state: stateOf(check),
+  }
+  return {
+    stream: indexStream(owner),
+    change: {
+      key: `${INDEX_CHECK_PREFIX}${check.agentId}/${check.id}`,
+      value: there ? value : null,
+    },
+  }
+}
+
+const stateOf = ({ run, nextAt }: Pick<Check, 'run' | 'nextAt'>): IndexCheck['state'] =>
+  run?.state === 'waiting' && nextAt === null
+    ? 'waiting'
+    : run === null && nextAt === null
+      ? 'stopped'
+      : 'watching'
+
+/** Whether the entry of a check in the index is another after a change of it. */
+export const entryChanged = (before: Check, after: Check) => stateOf(before) !== stateOf(after)
+
+/** The changes that take the entries of `checks` out of the index, as their conversations go. */
+export const checksErased = (
+  checks: readonly (Parameters<typeof toCheck>[0] & { readonly cancelledAt: Date | null })[],
+  erased: readonly Conversation[],
+) =>
+  checks.flatMap((row) => {
+    const of = erased.find(({ id }) => id === row.agentId)
+    return of === undefined || row.cancelledAt !== null
+      ? []
+      : [checkChange(toCheck(row), { owner: of.owner, place: null }, false)]
+  })
 
 export const NO_SETTINGS: NotificationSettings = { targets: [], quietHours: null }
 

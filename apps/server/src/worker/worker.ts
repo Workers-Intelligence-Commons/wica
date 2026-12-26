@@ -20,6 +20,7 @@ import {
   setupTokenMessage,
   type MachineObjects,
   machineObject,
+  tidyFilesOnCloudflare,
   machineSuites,
   personAgents,
 } from '@workers-intelligence-commons/wica/platform/cloudflare'
@@ -31,6 +32,7 @@ import {
   connectorClientsSetting,
   modelWaysSetting,
   cloudflareEmailSetting,
+  cloudflareFilesSetting,
   embeddingsSetting,
   instanceSetting,
   machineSuiteSetting,
@@ -42,17 +44,22 @@ import {
   guestDailyMessagesSetting,
   type Settings,
 } from '@workers-intelligence-commons/wica/platform/settings'
+import type { R2Binding } from '@workers-intelligence-commons/wica/platform/files'
+import { inPlaceScripts } from '@workers-intelligence-commons/wica/platform/scripts'
 import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
 import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica/platform/sqlite'
 import { drizzle as d1 } from 'drizzle-orm/d1'
 import { drizzle as durableSqlite } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
+import engine from 'quickjs-wasi/quickjs.wasm'
 import { migrations } from './migrations.ts'
 
 type Env = {
   readonly DB: D1Database
   readonly PEOPLE: DurableObjectNamespace
   readonly MACHINES: DurableObjectNamespace
+  /** The bucket of the files (ADR 0072), without which Wica answers nothing. */
+  readonly FILES?: R2Binding
   readonly WICA_MODEL_URL?: string
   readonly WICA_MODEL?: string
   readonly WICA_DEFAULT_MODEL?: string
@@ -74,6 +81,9 @@ const PERSON_HEADER = 'x-wica-person'
 
 const now = () => new Date()
 
+/** Runs the scripts of agents beside Wica: a Worker starts no process, and ends one that computes on. */
+const scripts = inPlaceScripts(() => engine)
+
 /** Each machine's Durable Object, named by the machine's identifier. */
 const machineObjects = (env: Env): MachineObjects => ({
   get(machineId) {
@@ -90,6 +100,8 @@ const settingsOf = (env: Env): Settings =>
   Object.fromEntries(
     Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   )
+
+const filesOf = (env: Env) => cloudflareFilesSetting(settingsOf(env), env.FILES)
 
 const machinesOf = (env: Env): CloudflareMachines => ({
   objects: machineObjects(env),
@@ -145,6 +157,8 @@ async function toPerson(env: Env, personId: string, original: Request): Promise<
 // Wica on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
 export default {
   fetch(request: Request, env: Env, context: ExecutionContext): Response | Promise<Response> {
+    // The people's objects keep the files; the Worker says at once when they could not.
+    filesOf(env)
     const guestDailyMessages = guestDailyMessagesSetting(settingsOf(env))
     const wica = cloudflareFront({
       db: d1(env.DB),
@@ -161,7 +175,7 @@ export default {
   /**
    * The cron trigger of `wrangler.jsonc`, each hour: forgets the guests idle for 30 days, and
    * while this Wica has no administrator, prints a new setup token in the Worker's logs, which
-   * `wrangler tail` and the dashboard's Workers Logs show (ADR 0040).
+   * `wrangler tail` and the dashboard's Workers Logs show (ADR 0040). It also tidies the files.
    */
   scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext): void {
     context.waitUntil(
@@ -177,6 +191,16 @@ export default {
         now,
       }).then((forgotten) => {
         if (!forgotten.ok) console.error('could not forget the idle guests', forgotten.failure)
+      }),
+    )
+    context.waitUntil(
+      tidyFilesOnCloudflare({
+        db: d1(env.DB),
+        files: filesOf(env),
+        forward: (personId, request) => toPerson(env, personId, request),
+        now,
+      }).then((tidied) => {
+        if (!tidied.ok) console.error('could not tidy the files', tidied.failure)
       }),
     )
   },
@@ -225,6 +249,7 @@ export class PersonObject {
       wicaDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
       personId: person,
+      files: filesOf(env),
       auth: authMode(env),
       ...(model ? { model: defaultModel(model) } : {}),
       ...(instanceDefault ? { instanceDefault } : {}),
@@ -233,6 +258,7 @@ export class PersonObject {
       dailyWakes: dailyWakesSetting(settings),
       prices: pricesSetting(settings),
       channels: channelsSetting(settings, now, emailOf(env)),
+      scripts,
       ...(masterKey ? { masterKey } : {}),
       ...(embeddings ? { embeddings } : {}),
       instance: instanceSetting(settings),
@@ -243,6 +269,7 @@ export class PersonObject {
         if (at === null) await this.#state.storage.deleteAlarm()
         else await this.#state.storage.setAlarm(at)
       },
+      written: () => this.#state.storage.sync(),
       machines: machinesOf(env),
       ...(env.WICA_URL ? { publicAddress: env.WICA_URL } : {}),
       // A guest who signs in brings their conversations from the guest's own object.

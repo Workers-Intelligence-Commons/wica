@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { AgentRow, ModelsView, WicaClient } from '@workers-intelligence-commons/wica-client'
 import { ICONS } from '@workers-intelligence-commons/icons'
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 // oxlint-disable-next-line import/no-unassigned-import
@@ -15,8 +16,9 @@ const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { buttonWords } = await import('../src/composer/choice.ts')
-const { waitingOf, withHeld, roomOf, doorsOf, alsoWaiting, doorWords, offersTools, asksWords } =
-  await import('../src/rooms/Hall.tsx')
+const { doorsOf, doorWords, offersTools } = await import('../src/rooms/Hall.tsx')
+const { alsoWaiting, asksWords, roomOf, waitingOf, withHeld } =
+  await import('../src/rooms/waiting.ts')
 const { EntryView } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
@@ -29,7 +31,9 @@ const { Aside, Empty, Help } = await import('../src/ui/kit.tsx')
 const { Rename } = await import('../src/ui/Rename.tsx')
 const { WicaProvider } = await import('@workers-intelligence-commons/wica-react')
 
-const html = renderToStaticMarkup
+/** Nothing reads the client while the page is drawn on the server, so an empty one does. */
+const html = (page: ReactNode) =>
+  renderToStaticMarkup(<WicaProvider client={{} as WicaClient}>{page}</WicaProvider>)
 
 describe('an icon alone', () => {
   test('says its words to screen readers and in a tooltip, and draws an icon of wic-icons', () => {
@@ -128,7 +132,7 @@ describe('a room', () => {
       replier: 'Papers',
       place: '/c/c1',
     }).map((view) => view.id)
-    expect(ids).toEqual(['told', 'notes', 'machines', 'transcript'])
+    expect(ids).toEqual(['shelf', 'told', 'notes', 'machines', 'transcript'])
   })
 
   test('names its tabs for what they hold: the notes the Wicamarade keeps, and the transcript', () => {
@@ -140,6 +144,7 @@ describe('a room', () => {
       place: '/c/c1',
     }).map((view) => [view.word, view.label])
     expect(named).toEqual([
+      ['Shelf', 'The shelf'],
       ['Notices', 'What Wica told you here'],
       ['Notes', 'What Basil keeps in its notes'],
       ['Machines', 'Machines'],
@@ -279,6 +284,11 @@ const state = (requests: number, unread: number) => ({
     input: { kind: 'confirm' as const, question: 'Now?' },
   })),
   lastReply: { key: 'r', text: 'Done.' },
+  news: Array.from({ length: unread }, (_, i) => ({
+    key: `t${i}`,
+    text: 'Done.',
+    places: [i + 1],
+  })),
   failure: null as string | null,
   tools: [],
   crab: 'rest' as const,
@@ -388,7 +398,7 @@ describe('the house crab', () => {
 describe('the hall', () => {
   test('shows a Wicamarade that waits only once, above the doors', () => {
     const agents = [named('a'), named('b')]
-    const focal = { kind: 'result', agent: agents[1]!, unread: 1, text: 'Done.' } as const
+    const focal = { kind: 'result', agent: agents[1]!, journal: 'garden', news: [] } as const
     const other = { kind: 'failure', agent: agents[0]!, failure: 'Refused.' } as const
     expect(doorsOf(agents, [focal]).map((a) => a.id)).toEqual(['a'])
     expect(doorsOf(agents, [focal, other])).toEqual([])

@@ -19,6 +19,7 @@ import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 import { chatText, fakeNet, json } from './fake-net.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 const at = new Date('2026-12-16T10:00:00.000Z')
@@ -68,6 +69,7 @@ async function setUp() {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },

@@ -12,6 +12,7 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(5)))
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -76,6 +77,7 @@ export async function setUp(settings: Record<string, string> = GOOGLE_CLIENT) {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },

@@ -296,7 +296,11 @@ export function kindOfTool(ruled: RuledTool): ServiceKind | null {
 }
 
 /** A tool of `port` as a service of one conversation. */
-const serviceOf = (port: ToolsPort | null, kind: ServiceKind, ruled: RuledTool): Service => ({
+export const serviceOf = (
+  port: ToolsPort | null,
+  kind: ServiceKind,
+  ruled: RuledTool,
+): Service => ({
   name: ruled.tool,
   description: '',
   kind,

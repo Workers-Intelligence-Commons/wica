@@ -29,9 +29,11 @@ export function accountRoutes(options: {
     '/export',
     reach('export_my_data', (c, result) => {
       if (result instanceof Refusal) return null
-      const { name, file } = result as ExportedFile
+      const { name, body } = result as ExportedFile
       c.header('content-disposition', `attachment; filename="${name}"`)
-      return c.json(file)
+      c.header('content-type', 'application/zip')
+      c.header('cache-control', 'private, no-store')
+      return c.body(body)
     }),
   )
   return app

@@ -88,6 +88,26 @@ type InUse = {
 // Authenticated with the ciphertext, so a ciphertext copied onto another secret does not open.
 const context = ({ owner, name }: SecretRef) => JSON.stringify([owner.kind, ownerId(owner), name])
 
+/** The context of a text another module seals, which no secret's own can equal. */
+const textContext = (of: string) => `text:${of}`
+
+/** A sealed text as it is kept, or `null` when it is something else. */
+function readSealed(text: string): Omit<SealedSecret, 'kind'> | null {
+  try {
+    const raw: unknown = JSON.parse(text)
+    if (!isRecord(raw) || !isTextRecord(raw.dataKey)) return null
+    const { masterKeyId, wrapped } = raw.dataKey
+    return typeof raw.nonce === 'string' &&
+      typeof raw.ciphertext === 'string' &&
+      masterKeyId !== undefined &&
+      wrapped !== undefined
+      ? { nonce: raw.nonce, ciphertext: raw.ciphertext, dataKey: { masterKeyId, wrapped } }
+      : null
+  } catch {
+    return null
+  }
+}
+
 const serialize = (material: SecretMaterial): string =>
   JSON.stringify(
     material.kind === 'key'
@@ -133,19 +153,30 @@ export function createSecrets(options: SecretsOptions): Secrets {
   const sleep = options.sleep ?? defaultSleep
   const tokenFetch = options.fetch ?? globalThis.fetch
 
-  async function sealMaterial(
-    ref: SecretRef,
-    material: SecretMaterial,
-  ): Promise<Result<SealedSecret, MasterKeyUnavailable>> {
+  /** Encrypts `text` under a data key of its own, which the master key encrypts. */
+  async function sealUnder(
+    of: string,
+    text: string,
+  ): Promise<Result<Omit<SealedSecret, 'kind'>, MasterKeyUnavailable>> {
     const raw = randomKey()
     try {
       const wrapped = await masterKey.wrap(raw)
       if (!wrapped.ok) return wrapped
-      const sealed = await seal(await aesKey(raw), encodeText(serialize(material)), context(ref))
-      return ok({ kind: material.kind, ...sealed, dataKey: wrapped.value })
+      return ok({
+        ...(await seal(await aesKey(raw), encodeText(text), of)),
+        dataKey: wrapped.value,
+      })
     } finally {
       raw.fill(0)
     }
+  }
+
+  async function sealMaterial(
+    ref: SecretRef,
+    material: SecretMaterial,
+  ): Promise<Result<SealedSecret, MasterKeyUnavailable>> {
+    const sealed = await sealUnder(context(ref), serialize(material))
+    return sealed.ok ? ok({ kind: material.kind, ...sealed.value }) : sealed
   }
 
   async function openMaterial(
@@ -343,6 +374,27 @@ export function createSecrets(options: SecretsOptions): Secrets {
         }
       }
       return ok(Known.of(values))
+    },
+
+    async seal(of, text) {
+      const sealed = await sealUnder(textContext(of), text)
+      return sealed.ok ? ok(JSON.stringify(sealed.value)) : sealed
+    },
+    async open(of, sealed) {
+      const read = readSealed(sealed)
+      if (read === null) return fail({ _tag: 'SealBroken', cause: 'it is no sealed text' })
+      const raw = await masterKey.unwrap(read.dataKey)
+      if (!raw.ok)
+        return raw.failure._tag === 'MasterKeyUnavailable'
+          ? fail(raw.failure)
+          : fail({ _tag: 'SealBroken', cause: raw.failure })
+      try {
+        return ok(decodeText(await open(await aesKey(raw.value), read, textContext(of))))
+      } catch (cause) {
+        return fail({ _tag: 'SealBroken', cause })
+      } finally {
+        raw.value.fill(0)
+      }
     },
 
     async rewrapDataKeys() {

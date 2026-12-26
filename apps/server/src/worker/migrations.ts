@@ -42,6 +42,10 @@ import m0036 from '@workers-intelligence-commons/wica/migrations/sqlite/0036_thr
 import m0037 from '@workers-intelligence-commons/wica/migrations/sqlite/0037_notes.sql'
 import m0038 from '@workers-intelligence-commons/wica/migrations/sqlite/0038_everyone_is_an_agent.sql'
 import m0039 from '@workers-intelligence-commons/wica/migrations/sqlite/0039_default_models.sql'
+import m0040 from '@workers-intelligence-commons/wica/migrations/sqlite/0040_files.sql'
+import m0041 from '@workers-intelligence-commons/wica/migrations/sqlite/0041_shelf.sql'
+import m0042 from '@workers-intelligence-commons/wica/migrations/sqlite/0042_seen_marks.sql'
+import m0043 from '@workers-intelligence-commons/wica/migrations/sqlite/0043_planned_and_checks.sql'
 
 export const migrations = {
   journal,
@@ -86,5 +90,9 @@ export const migrations = {
     m0037,
     m0038,
     m0039,
+    m0040,
+    m0041,
+    m0042,
+    m0043,
   },
 }

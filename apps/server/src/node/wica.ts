@@ -4,7 +4,7 @@
 // official instance.
 
 import { lookup } from 'node:dns/promises'
-import { readFile } from 'node:fs/promises'
+import * as fs from 'node:fs/promises'
 import { upgradeWebSocket } from '@hono/node-server'
 import {
   createConsents,
@@ -59,6 +59,8 @@ import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/n
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import type { NodeConfig } from './config.ts'
+import { openObjects } from './objects.ts'
+import { nodeScripts } from './scripts.ts'
 
 /** `LISTEN/NOTIFY` over postgres.js, which listens on a connection of its own. */
 export function postgresJsNotifications(sql: Sql): PostgresNotifications {
@@ -81,6 +83,8 @@ export type ComposedWica = {
   readonly agents: { tick(): Promise<{ ok: true; value: Date | null } | { ok: false }> }
   /** Forgets the guests idle for 30 days; the process calls it on a timer. */
   readonly forgetIdleGuests: () => Promise<unknown>
+  /** Settles the files and finishes what stopped half-way; the process calls it on a timer. */
+  readonly tidyFiles: () => Promise<unknown>
   readonly close: () => Promise<void>
 }
 
@@ -119,6 +123,7 @@ export async function nodeWica(
   notifications: PostgresNotifications,
 ): Promise<ComposedWica> {
   const { settings } = config
+  const objects = await openObjects(config.files.place)
   const guestDailyMessages = guestDailyMessagesSetting(settings)
   const ports = postgresPorts(db, guestDailyMessages === null ? {} : { guestDailyMessages })
   const woken = await postgresWake(notifications)
@@ -170,13 +175,14 @@ export async function nodeWica(
   // Only the official instance links Claude organizations, with its own OAuth app (ADR 0050).
   const linkedBilling = linkedBillingSetting(settings, {
     instance,
-    readFile: (path) => readFile(path, 'utf8'),
+    readFile: (path) => fs.readFile(path, 'utf8'),
     fetch: outward,
     now,
   })
   const wica = assembleWica({
     ports,
     agentsStorage: postgresAgentsStorage(db),
+    files: { objects, maxBytes: config.files.maxBytes },
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) } },
@@ -201,6 +207,7 @@ export async function nodeWica(
     channels: channelsSetting(settings, now, email, outward),
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
+    scripts: nodeScripts(),
     consents: createConsents(ports.consent, instance),
     interfaceAddress: interfaceAddressSetting(settings),
     ownAddress: () => config.publicUrl,
@@ -211,6 +218,7 @@ export async function nodeWica(
     app: atPublicOrigin(wica.app, config.publicUrl),
     agents: wica.agents,
     forgetIdleGuests: wica.forgetIdleGuests,
+    tidyFiles: wica.tidyFiles,
     close,
   }
 }

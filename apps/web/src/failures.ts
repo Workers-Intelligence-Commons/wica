@@ -35,6 +35,10 @@ export function describe(failure: ClientFailure): string {
       return 'This version is no longer in the conversation.'
     case 'UnknownNote':
       return 'This note is not there any more.'
+    case 'UnknownThing':
+      return 'This is not on the shelf any more.'
+    case 'ThingChanged':
+      return 'This changed meanwhile. Try again.'
     case 'NoteChanged':
       return 'This note changed meanwhile. Open it again to see the new text.'
     case 'Changed':
@@ -43,6 +47,10 @@ export function describe(failure: ClientFailure): string {
       return 'It is working. Try again once it is done.'
     case 'AgentStopped':
       return 'It is on a break. Resume it first.'
+    case 'TimerMoved':
+      return 'Its time has just changed.'
+    case 'TooManyChecks':
+      return 'This Wicamarade already watches for as many things as it can. Stop one of them, then try again.'
     case 'InvalidTimer':
     case 'InvalidLimit':
       return failure.reason ?? 'Wica refused this value.'
@@ -78,6 +86,10 @@ export function describe(failure: ClientFailure): string {
       return failure.reason === undefined
         ? 'A tool with this name exists already. Choose another name.'
         : `This name is taken: ${failure.reason} Choose another one.`
+    case 'UnknownFile':
+      return 'This file does not exist any more, or is not yours.'
+    case 'FileTooLarge':
+      return failure.reason ?? 'This file is larger than this Wica keeps.'
     case 'UnknownSkill':
       return 'This skill does not exist, or you may not see it.'
     case 'UnknownConfirmation':

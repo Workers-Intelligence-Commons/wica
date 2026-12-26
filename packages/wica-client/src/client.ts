@@ -56,6 +56,10 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_SEEN_PREFIX,
+  type SeenMark,
+  INDEX_CHECK_PREFIX,
+  INDEX_TIMER_PREFIX,
   type AgentResourcesView,
   type GuestKeyView,
   type IndexAgent,
@@ -64,6 +68,8 @@ import {
   type OwnSpendingView,
   type IndexConversation,
   type IndexSeat,
+  type IndexCheck,
+  type IndexTimer,
   type IdentityView,
   type LocalServerView,
   type MachineEndpointView,
@@ -98,12 +104,21 @@ import {
   type SkillPatchBody,
   type SkillView,
   type StreamRead,
+  type PostponeTimerBody,
   type TimerBody,
+  type CheckView,
+  type RestoredMoment,
+  type TimerMoment,
   type TimerView,
   type RequestAnswerBody,
   type RequestView,
   type ToolAnswerBody,
   type VisibilityView,
+  type FileView,
+  type SavedTextView,
+  type TextVersionView,
+  type ThingContentView,
+  type ThingView,
   type NoteHeadView,
   type NoteView,
   type NotesView,
@@ -114,7 +129,7 @@ import { defaultTimers } from './sync/clock.ts'
 import { pollingConnect } from './sync/polling.ts'
 import { type Connection, connectionTo } from './sync/connection.ts'
 import type { Connect, FollowerOptions, ReplicaStore, Timers } from './sync/follower.ts'
-import { conversationStream, indexStream } from './sync/protocol.ts'
+import { conversationStream, indexStream, shelfStream } from './sync/protocol.ts'
 import { type SharedStream, sharedStream } from './sync/shared.ts'
 import { memoryReplicaStore } from './sync/stores.ts'
 import { webSocketConnect } from './sync/websocket.ts'
@@ -164,6 +179,12 @@ export type ChannelRow = IndexChannel
 
 /** A row of the seats collection: where an agent's journal of a channel is now. */
 export type SeatRow = IndexSeat
+
+/** A row of what the person has seen, one for each journal they saw something of (ADR 0075). */
+export type SeenRow = SeenMark
+/** A row of the planned collection: a timer that waits. */
+export type TimerRow = IndexTimer
+export type CheckRow = IndexCheck
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -297,7 +318,9 @@ export function createWicaClient(options: WicaClientOptions) {
           method,
           ...(body === undefined
             ? {}
-            : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+            : body instanceof Blob
+              ? { headers: { 'content-type': body.type || 'application/octet-stream' }, body }
+              : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
         }),
       )
     } catch (cause) {
@@ -564,6 +587,9 @@ export function createWicaClient(options: WicaClientOptions) {
     arrange: (conversationId: string, body: ArrangementBody) =>
       call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
 
+    /** Adds `marks` to what the person has seen (ADR 0075), which their other devices follow. */
+    markSeen: (marks: readonly SeenMark[]) => call('POST', apiPaths.seen(), { marks }, none),
+
     // Conversations, with an agent or none (ADR 0023)
     /**
      * Starts a conversation without agent; the first message follows through `send`. Without a
@@ -687,11 +713,24 @@ export function createWicaClient(options: WicaClientOptions) {
       call('DELETE', apiPaths.trashed(conversationId), undefined, none),
 
     // Timers, webhook and limits
-    timers: (agentId: string) => call<{ timers: TimerView[] }>('GET', apiPaths.timers(agentId)),
+    timers: (agentId: string) =>
+      call<{ timers: TimerView[]; checks: CheckView[] }>('GET', apiPaths.timers(agentId)),
     setTimer: (agentId: string, body: TimerBody) =>
       call<TimerView>('POST', apiPaths.timers(agentId), body),
     cancelTimer: (agentId: string, timerId: string) =>
       call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
+    /**
+     * Puts back a timer or a check cancelled less than a day ago; `InvalidTimer` when there is none,
+     * `TooManyChecks` while the agent has as many checks as it may.
+     */
+    restoreTimer: (agentId: string, timerId: string) =>
+      call<RestoredMoment>('POST', apiPaths.restoreTimer(agentId, timerId), {}),
+    /**
+     * Moves the next time of a timer; `TimerMoved` when that is no longer the one the body names,
+     * `InvalidTimer` past the one after it, or when the timer no longer waits.
+     */
+    postponeTimer: (agentId: string, timerId: string, body: PostponeTimerBody) =>
+      call<TimerMoment>('PATCH', apiPaths.timer(agentId, timerId), body),
     /** The notes and folders of a folder of notes (ADR 0058); the roots without one. */
     notes: (folder = '') =>
       call<NotesView>('GET', `${apiPaths.notes()}?folder=${encodeURIComponent(folder)}`),
@@ -929,9 +968,9 @@ export function createWicaClient(options: WicaClientOptions) {
      * client sends it in `GUEST_HEADER` with each request, as a `fetch` that adds it does.
      */
     createGuest: () => call<GuestKeyView>('POST', apiPaths.guests(), {}),
-    /** Everything the account holds, as one JSON document. */
-    exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
-    /** The address of the same document, for a browser to download as a file. */
+    /** Everything the account holds, as a ZIP file: `wica.json`, and the files it names. */
+    exportData: () => call('GET', apiPaths.myExport(), undefined, (r) => r.blob()),
+    /** The address of the same file, for a browser to download. */
     exportAddress: () => `${base}${apiPaths.myExport()}`,
     /** The person's API keys; only from a browser session. */
     apiKeys: () => call<{ keys: ApiKeyView[] }>('GET', apiPaths.apiKeys()),
@@ -946,6 +985,94 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Disconnects a program: it stops acting for the person at once. */
     disconnectProgram: (program: string) =>
       call('DELETE', apiPaths.program(program), undefined, none),
+
+    // The shelf of a room (ADR 0073)
+
+    /** Puts a new text on the shelf; the same `action` again gives the text it made. */
+    newText: (
+      room: string,
+      text: {
+        readonly name: string
+        readonly text: string
+        readonly folder?: string
+        readonly action?: string
+      },
+    ) => call<SavedTextView>('POST', apiPaths.shelf(room), text),
+    newFolder: (
+      room: string,
+      folder: { readonly name: string; readonly things?: readonly string[] },
+    ) => call<ThingView>('POST', apiPaths.shelfFolders(room), folder),
+    /** Puts things in a folder of their shelf, or out of any with `null`. */
+    moveThings: (room: string, things: readonly string[], folder: string | null) =>
+      call(
+        'PUT',
+        apiPaths.shelfFolders(room),
+        { things, ...(folder === null ? {} : { folder }) },
+        none,
+      ),
+    /** Keeps the page the call showed in the conversation. */
+    keepPage: (conversationId: string, callId: string) =>
+      call<ThingView>('POST', apiPaths.shelfPages(conversationId), { call: callId }),
+    /** Keeps a file of the conversation. */
+    keepFile: (conversationId: string, file: string) =>
+      call<{ things: ThingView[] }>('POST', apiPaths.shelfFiles(conversationId), { file }),
+    /** Says what the person has open of the shelf, so that a Wicamarade knows it. */
+    openOnShelf: (room: string, thing: string | null) =>
+      call('PUT', apiPaths.shelfOpen(room), thing === null ? {} : { thing }, none),
+    /** The things of the shelf whose name or whole text holds these words. */
+    findOnShelf: (room: string, words: string) =>
+      call<{ things: ThingView[] }>(
+        'GET',
+        `${apiPaths.shelf(room)}?search=${encodeURIComponent(words)}`,
+      ),
+    thing: (id: string) => call<ThingContentView>('GET', apiPaths.thing(id)),
+    renameThing: (id: string, name: string) => call('PATCH', apiPaths.thing(id), { name }, none),
+    /** Erases it for good, a folder with what it holds. */
+    eraseThing: (id: string) => call('DELETE', apiPaths.thing(id), undefined, none),
+    /**
+     * Saves a text the person wrote from `was`, with what others wrote meanwhile. `action` names
+     * the save, so that one sent twice counts once.
+     */
+    saveText: (
+      id: string,
+      save: { readonly was: string; readonly text: string; readonly action: string },
+    ) => call<SavedTextView>('PUT', apiPaths.thingText(id), save),
+    textVersions: (id: string) =>
+      call<{ versions: TextVersionView[] }>('GET', apiPaths.thingVersions(id)),
+    textVersion: (id: string, version: number) =>
+      call<ThingContentView>('GET', apiPaths.thingVersion(id, version)),
+    bringBackText: (id: string, version: number) =>
+      call<SavedTextView>('POST', apiPaths.thingVersion(id, version), {}),
+    takeOffShelf: (id: string) => call('PUT', apiPaths.thingOff(id), {}, none),
+    putBackOnShelf: (id: string) => call('DELETE', apiPaths.thingOff(id), undefined, none),
+    /** Sends the Wicamarade what a page kept on the shelf says. */
+    sendFromKeptPage: (id: string, message: { readonly text: string; readonly id: string }) =>
+      call('POST', apiPaths.thingMessages(id), message, none),
+    /** What is on the shelf of a room, kept current, what was taken off included. */
+    shelf: (room: string): Collection<ThingView, string> =>
+      collectionOf<ThingView>(
+        shelfStream(room),
+        '',
+        (_key, value) => value as ThingView,
+        (row) => row.id,
+      ),
+
+    // The files kept with conversations
+
+    files: (conversationId: string) =>
+      call<{ files: FileView[] }>('GET', apiPaths.files(conversationId)),
+    /** The bytes of a file, whose type is the one Wica lets a browser read it as. */
+    file: (fileId: string) => call('GET', apiPaths.file(fileId), undefined, (r) => r.blob()),
+    /** The address of a file, for a browser to download it. */
+    fileAddress: (fileId: string) => `${base}${apiPaths.file(fileId)}`,
+    /** Keeps a file with the conversation. */
+    addFile: (conversationId: string, name: string, file: Blob) =>
+      call<FileView>(
+        'POST',
+        `${apiPaths.files(conversationId)}?name=${encodeURIComponent(name)}`,
+        file,
+      ),
+    removeFile: (fileId: string) => call('DELETE', apiPaths.file(fileId), undefined, none),
 
     // Skills
     /** The skills the person may use or manage: theirs, their organizations' and the instance's. */
@@ -1080,6 +1207,33 @@ export function createWicaClient(options: WicaClientOptions) {
         INDEX_SEAT_PREFIX,
         (_key, value) => value as SeatRow,
         (row) => row.id,
+      ),
+
+    /** What the person has seen of each journal, on whichever device, kept current (ADR 0075). */
+    seen: (personId: string): Collection<SeenRow, string> =>
+      collectionOf<SeenRow>(
+        indexStream(personId),
+        INDEX_SEEN_PREFIX,
+        (_key, value) => value as SeenRow,
+        (row) => row.journal,
+      ),
+
+    /** The timers that wait, of every agent of the person, kept current. */
+    planned: (personId: string): Collection<TimerRow, string> =>
+      collectionOf<TimerRow>(
+        indexStream(personId),
+        INDEX_TIMER_PREFIX,
+        (_key, value) => value as TimerRow,
+        (row) => `${row.conversationId}/${row.id}`,
+      ),
+
+    /** The checks of every agent of the person (ADR 0076), kept current. */
+    watching: (personId: string): Collection<CheckRow, string> =>
+      collectionOf<CheckRow>(
+        indexStream(personId),
+        INDEX_CHECK_PREFIX,
+        (_key, value) => value as CheckRow,
+        (row) => `${row.conversationId}/${row.id}`,
       ),
 
     /**

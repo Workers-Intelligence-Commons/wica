@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Browser, chromium, type Page } from 'playwright-core'
+import { out } from '../../scripts/out.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 
@@ -27,7 +28,7 @@ const web = fileURLToPath(new URL('../..', import.meta.url))
 const OWNER = 'local'
 
 const shapes = [
-  { name: 'at the root', base: '', folder: join(web, 'dist') },
+  { name: 'at the root', base: '', folder: out() },
   { name: 'under /space', base: '/space', folder: join(web, 'dist-space') },
 ] as const
 
@@ -35,7 +36,7 @@ let browser: Browser
 let home = ''
 
 beforeAll(async () => {
-  if (!existsSync(join(web, 'dist/index.html')))
+  if (!existsSync(out('index.html')))
     throw new Error('No web build: run `bun run build` in apps/web first.')
   const built = Bun.spawnSync(['bun', 'scripts/build.ts'], {
     cwd: web,

@@ -15,6 +15,7 @@ import { type Browser, chromium, type Page } from 'playwright-core'
 import { VAULT_SECRET } from '../e2e/demo-model.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(60_000)
@@ -138,6 +139,30 @@ describe('a turn of several steps', () => {
     await second.goto(page.url())
     expect(await read(second)).toEqual(live)
     await other.close()
+    await context.close()
+  })
+
+  test('shows an image a tool returned as an image only, and gives its other files to download', async () => {
+    const { context, page } = await room('Plans')
+    await say(page, 'Make me a drawing')
+    await reply(page, 'Here is the plan.').waitFor()
+    await page.locator('button.wic-work-line', { hasText: 'Worked' }).waitFor()
+    await line(page).click()
+    await steps(page).first().locator('button').first().click()
+    const image = page.getByRole('img', { name: 'An image' })
+    await image.waitFor()
+    // The picture is the one the store keeps, drawn whole, and its script did not run.
+    const widths = await page
+      .locator('.wic-step img')
+      .evaluateAll((all) => all.map((it) => (it as HTMLImageElement).naturalWidth))
+    expect(widths).toEqual([320])
+    expect(await page.title()).not.toBe('the picture ran')
+    const link = page.getByRole('link', { name: 'File application/pdf' })
+    const address = await link.getAttribute('href')
+    expect(address).toContain('/api/files/')
+    const downloading = page.waitForEvent('download')
+    await link.click()
+    expect((await downloading).suggestedFilename()).toBe('file.pdf')
     await context.close()
   })
 
@@ -276,7 +301,9 @@ describe('a request that holds a secret', () => {
     expect(await page.content()).not.toContain(VAULT_SECRET)
     // The same request in the hall, where it is answered too.
     await page.goto(wica.url)
-    const inHall = page.locator('.wic-question', { hasText: 'May it use the tool' })
+    await press(page.getByRole('button', { name: /^Open/ }))
+    await ready(page)
+    const inHall = page.locator('.wica-stories .wic-question', { hasText: 'May it use the tool' })
     await inHall.waitFor()
     expect(await page.content()).not.toContain(VAULT_SECRET)
     await inHall.getByRole('button', { name: 'Show what Wica hides' }).click()

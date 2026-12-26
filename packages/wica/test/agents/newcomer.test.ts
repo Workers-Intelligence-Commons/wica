@@ -9,11 +9,13 @@ import type { ModelRequest } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import type { ConversationView, RequestView } from '@workers-intelligence-commons/wica-client'
 import { upgradeWebSocket } from 'hono/bun'
+import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { asPerson } from '../../src/authz/port.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage } from '../../src/platform/sqlite.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 const CONTEXT = 'It keeps the papers of a bakery. The person speaks French.'
 const PROPOSED = { name: 'Fournil', context: CONTEXT }
@@ -32,10 +34,11 @@ const lastWords = (request: ModelRequest) =>
  * Wica, whose crab with no name proposes `Fournil` at the first message, proposes it again as it
  * was when the person writes YES, and under another name when they write OTHER.
  */
-async function open(proposed: object = PROPOSED) {
+async function open(proposed: object = PROPOSED, on: 'sqlite' | 'postgres' = 'sqlite') {
   asked = []
   let calls = 0
   t = await whole({
+    on,
     script: (request) => {
       if (!isCrab(request)) return reply('Hello, I am new here.')
       asked.push(request)
@@ -119,6 +122,9 @@ const agents = async (who = 'bob') => {
   return found.value
 }
 const names = async () => (await agents()).map((agent) => agent.title)
+/** Of which conversations of the person Wica keeps what they saw. */
+const marked = async () =>
+  (await t.keysOf(indexStream('bob'))).filter((key) => key.startsWith('seen:agent-'))
 const said = async (id: string) => JSON.stringify(await does('read_messages', { conversation: id }))
 
 test('the crab asks first in the language of the browser, makes nothing before the person accepts, and then is over', async () => {
@@ -241,21 +247,26 @@ test('one conversation makes one Wicamarade, however often it is asked for', asy
   expect(await names()).toEqual(['Fournil'])
 })
 
-test('what was cut while it was made is finished, and never made again', async () => {
-  await open()
-  const { id } = (await start()).conversation
-  await tell(id, 'My papers')
-  const maker = { kind: 'agent', conversationId: id } as const
-  const both = await Promise.all([
-    t.wica.agents.create('bob', PROPOSED, maker),
-    t.wica.agents.create('bob', PROPOSED, maker),
-  ])
-  await t.settle()
-  expect(both.every((it) => it.ok)).toBe(true)
-  expect(await names()).toEqual(['Fournil'])
-  // Born once.
-  expect(births()).toHaveLength(1)
-})
+test.each(['sqlite', 'postgres'] as const)(
+  'on %s, asked for twice at once, it is born once, with what the person told, and nothing of it is seen',
+  async (on) => {
+    await open(PROPOSED, on)
+    const { id } = (await start()).conversation
+    await tell(id, 'My papers')
+    const maker = { kind: 'agent', conversationId: id } as const
+    const both = await Promise.all([
+      t.wica.agents.create('bob', PROPOSED, maker),
+      t.wica.agents.create('bob', PROPOSED, maker),
+    ])
+    await t.settle()
+    expect(both.every((it) => it.ok)).toBe(true)
+    expect(await names()).toEqual(['Fournil'])
+    // Born once.
+    expect(births()).toHaveLength(1)
+    expect(JSON.stringify(births()[0]?.view)).toContain(CONTEXT)
+    expect(await marked()).toEqual((await agents()).map((it) => `seen:${it.id}`))
+  },
+)
 
 test('a page loaded again after the birth finds the one it made, and begins no other', async () => {
   await open()
@@ -331,6 +342,7 @@ test('where only the Test provider would answer, nothing is said and the page is
   const bare = assembleWica({
     ports: t.ports,
     agentsStorage: sqliteAgentsStorage(t.db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },
@@ -511,6 +523,26 @@ test('cut as it is made, it is made whole at the next try: born once, with what 
   expect(births()).toHaveLength(1)
   expect(JSON.stringify(births()[0]?.view)).toContain(CONTEXT)
   expect(await start({ of: id })).toHaveProperty('made')
+  // What it says before the person looks counts as new.
+  expect(await marked()).toEqual((await agents()).map((it) => `seen:${it.id}`))
+})
+
+test('cut once it is stored, before the conversation wrote it down, it is finished as one never cut', async () => {
+  await open()
+  const { id } = (await start()).conversation
+  await tell(id, 'My papers')
+  const client = (t.db as unknown as { $client: Database }).$client
+  client.run(
+    `CREATE TRIGGER cut BEFORE UPDATE ON conversations WHEN NEW.place LIKE '%"made":"agent-%' BEGIN SELECT RAISE(ABORT, 'cut'); END`,
+  )
+  const maker = { kind: 'agent', conversationId: id } as const
+  expect(await t.wica.agents.create('bob', PROPOSED, maker)).toMatchObject({ ok: false })
+  client.run('DROP TRIGGER cut')
+  const [born] = await agents()
+  expect(await start({ of: id })).toMatchObject({ made: born!.id })
+  expect(births()).toHaveLength(1)
+  expect(JSON.stringify(births()[0]?.view)).toContain(CONTEXT)
+  expect(await marked()).toEqual([`seen:${born!.id}`])
 })
 
 test('what the sheet does not show is refused, and the crab is told what to leave out', async () => {

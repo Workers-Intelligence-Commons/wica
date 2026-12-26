@@ -12,10 +12,11 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
+import { out } from '../../scripts/out.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 
 // A browser takes longer than a function; a step that waits gives up well before the test does.
 setDefaultTimeout(30_000)
@@ -23,7 +24,7 @@ const STEP_MS = 5_000
 /** A step of a test that loads several Wicas and pages while the other files run. */
 const BUSY_MS = 15_000
 
-const dist = fileURLToPath(new URL('../../dist/index.html', import.meta.url))
+const dist = out('index.html')
 
 let wica: Awaited<ReturnType<typeof startDemoWica>>
 let browser: Browser
@@ -75,6 +76,14 @@ const middle = async (page: Page, selector: string) => {
 
 const toast = (page: Page) => page.locator('.wica-toast').first()
 
+/** Puts off the pile of stories, so that the hall is whole. */
+const later = async (page: Page) => {
+  const button = page.getByRole('button', { name: 'Later', exact: true })
+  await button.waitFor({ timeout: BUSY_MS })
+  await press(button)
+  await ready(page)
+}
+
 beforeAll(async () => {
   if (!existsSync(dist)) throw new Error('No web build: run `bun run build` in apps/web first.')
   wica = await startDemoWica('single-person')
@@ -101,6 +110,10 @@ beforeAll(async () => {
   await api(page, 'POST', `/api/conversations/${ids.Papers}/messages`, {
     parts: [{ type: 'text', text: 'Find my Résumé and the receipt for the shed.' }],
   })
+  // Its reply is over before any test: one that came later would be news in the hall of another.
+  await page.goto(`${wica.url}/a/${ids.Papers}`)
+  await page.getByText('the page shows the text as it arrives.').waitFor({ timeout: BUSY_MS })
+  await page.getByRole('button', { name: 'Stop' }).waitFor({ state: 'detached' })
   await context.close()
 }, 60_000)
 
@@ -498,18 +511,20 @@ describe('the keyboard alone in the hall', () => {
       await say(page, 'Use the tool')
       await page.locator('.wic-question', { hasText: 'May it use the tool' }).waitFor()
       await page.goto(wica.url)
-      await page.locator('.wica-focal .wic-question').waitFor()
+      await page.locator('.wica-pile').waitFor()
       // The first stop of the page, as in a room: a way past the rail, the lists and the doors.
       await page.keyboard.press('Tab')
       expect(
         await page.evaluate(() => (document.activeElement as HTMLElement).textContent?.trim()),
       ).toBe('Go to what waits for you')
       await page.keyboard.press('Enter')
-      // The focus is on what the hall leads with, where its answer is: a button or a link of it.
-      // Other tests of this file leave things waiting, so what leads is not always a request.
-      await page.waitForFunction(
-        () => document.activeElement?.closest('.wica-main .wica-focal') != null,
-      )
+      // The focus is on the button of the pile, which opens the first story on its name.
+      await page.waitForFunction(() => document.activeElement?.closest('.wica-pile') != null)
+      await ready(page)
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.activeElement?.matches('.wica-story-name'))
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => document.activeElement?.closest('.wica-pile') != null)
       // What this test asked for does not stay waiting for the tests that follow.
       await page.goto(`${wica.url}/a/${id}`)
       await page.getByRole('button', { name: 'Refuse', exact: true }).click()
@@ -525,6 +540,7 @@ describe('the keyboard alone in the hall, before what waits is ready', () => {
     await say(page, 'Use the tool')
     await page.locator('.wic-question', { hasText: 'May it use the tool' }).waitFor()
     await page.goto(wica.url)
+    await later(page)
     await page.locator('.wica-focal .wic-question').waitFor()
     // While Wica checks what a request allows, its answers wait, disabled; a busy computer makes
     // that moment long enough for a person to press the way past the lists.
@@ -532,10 +548,7 @@ describe('the keyboard alone in the hall, before what waits is ready', () => {
       for (const button of document.querySelectorAll<HTMLButtonElement>('.wica-focal button'))
         button.disabled = true
     })
-    await page.keyboard.press('Tab')
-    expect(
-      await page.evaluate(() => (document.activeElement as HTMLElement).textContent?.trim()),
-    ).toBe('Go to what waits for you')
+    await page.getByRole('button', { name: 'Go to what waits for you' }).focus()
     await page.keyboard.press('Enter')
     await page.waitForFunction(
       () => document.activeElement?.closest('.wica-main .wica-focal') != null,
@@ -1032,47 +1045,50 @@ describe('asking what a button is', () => {
 })
 
 describe('what a press shows', () => {
-  test('every kind of control answers the pointer, then the press', async () => {
-    const { context, page } = await open(1280)
-    const look = (selector: string) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((element) =>
-          [element, ...element.querySelectorAll('*')]
-            .map((e) => {
-              const s = getComputedStyle(e)
-              return [s.transform, s.backgroundColor, s.filter, s.textDecorationLine].join(' ')
-            })
-            .join('|'),
-        )
-    const places = [
-      ['/', ['.wica-side-end .wica-row', '.wica-door']],
-      ['/settings/appearance', ['.wica-nav-link:not(.wica-nav-current)', '.wica-chip']],
-      [`/a/${ids.Papers}`, ['.wica-wall .wic-ib:not(:disabled)']],
-    ] as const
-    for (const [path, controls] of places) {
-      await page.goto(`${wica.url}${path}`)
-      for (const control of controls) {
-        await page.locator(control).first().waitFor()
-        await page.mouse.move(700, 5)
-        await page.waitForTimeout(300)
-        const rest = await look(control)
-        await page.locator(control).first().hover()
-        await page.waitForTimeout(300)
-        const hovered = await look(control)
-        expect(`${control} ${hovered}`).not.toBe(`${control} ${rest}`)
-        await page.mouse.down()
-        await page.waitForTimeout(300)
-        const pressed = await look(control)
-        // Released elsewhere, the press does nothing.
-        await page.mouse.move(700, 5)
-        await page.mouse.up()
-        expect(`${control} ${pressed}`).not.toBe(`${control} ${hovered}`)
+  // Its own Wica: what another test left waiting would stand in the hall in place of the doors.
+  test('every kind of control answers the pointer, then the press', () =>
+    inOwnWica(async () => {
+      const { context, page } = await open(1280)
+      const { body } = await api(page, 'POST', '/api/agents', { name: 'Pressed' })
+      const look = (selector: string) =>
+        page
+          .locator(selector)
+          .first()
+          .evaluate((element) =>
+            [element, ...element.querySelectorAll('*')]
+              .map((e) => {
+                const s = getComputedStyle(e)
+                return [s.transform, s.backgroundColor, s.filter, s.textDecorationLine].join(' ')
+              })
+              .join('|'),
+          )
+      const places = [
+        ['/', ['.wica-side-end .wica-row', '.wica-door']],
+        ['/settings/appearance', ['.wica-nav-link:not(.wica-nav-current)', '.wica-chip']],
+        [`/a/${body.id}`, ['.wica-wall .wic-ib:not(:disabled)']],
+      ] as const
+      for (const [path, controls] of places) {
+        await page.goto(`${wica.url}${path}`)
+        for (const control of controls) {
+          await page.locator(control).first().waitFor()
+          await page.mouse.move(700, 5)
+          await page.waitForTimeout(300)
+          const rest = await look(control)
+          await page.locator(control).first().hover()
+          await page.waitForTimeout(300)
+          const hovered = await look(control)
+          expect(`${control} ${hovered}`).not.toBe(`${control} ${rest}`)
+          await page.mouse.down()
+          await page.waitForTimeout(300)
+          const pressed = await look(control)
+          // Released elsewhere, the press does nothing.
+          await page.mouse.move(700, 5)
+          await page.mouse.up()
+          expect(`${control} ${pressed}`).not.toBe(`${control} ${hovered}`)
+        }
       }
-    }
-    await context.close()
-  })
+      await context.close()
+    }))
 })
 
 /** What adds a room is whole on a screen 500 pixels high, with nothing over it. */
@@ -1101,17 +1117,22 @@ describe('what must stay on the screen', () => {
   })
 
   for (const width of [1280, 360])
-    test(`is what adds a room, under a long list, at ${width} pixels`, async () => {
-      const { context, page } = await open(width, 500)
-      await addsARoom(page)
-      await context.close()
-    })
+    test(`is what adds a room, under a long list, at ${width} pixels`, () =>
+      inOwnWica(async () => {
+        const { context, page } = await open(width, 500)
+        for (let i = 1; i <= 12; i++) await api(page, 'POST', '/api/agents', { name: `Row ${i}` })
+        await page.goto(wica.url)
+        await page.locator('.wica-side-lists .wica-row', { hasText: 'Row 12' }).waitFor()
+        await addsARoom(page)
+        await context.close()
+      }))
 
   test('is what adds a room, under a request as tall as the screen of a phone', () =>
     inOwnWica(async () => {
       const { context, page } = await open(360, 500)
       await makeWaiting(page, 'Letters')
       await page.goto(wica.url)
+      await later(page)
       await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
       await addsARoom(page)
       // The end of the list is not left under it: scrolled to, the last room is above it.
@@ -1306,6 +1327,7 @@ describe('the hall on a tablet', () => {
       const { context, page } = await open(768, 1024)
       await makeWaiting(page, 'Notes')
       await page.goto(wica.url)
+      await later(page)
       // Its own request, the only one in this Wica.
       await page.getByRole('button', { name: 'Allow' }).first().waitFor({ timeout: 15_000 })
       const door = page.locator('[role="main"] [role="link"][aria-label^="Notes"]')
@@ -1323,6 +1345,7 @@ describe('the hall on a tablet', () => {
       })
     }
     await page.goto(wica.url)
+    await later(page)
     const line = page.locator('.wica-other-link').first()
     await line.waitFor({ timeout: 15_000 })
     const box = (await line.boundingBox())!
@@ -1344,9 +1367,11 @@ describe('the hall with two Wicamarades that wait', () => {
           context.setDefaultTimeout(BUSY_MS)
           const waiting: Record<string, string> = { Letters: await makeWaiting(page, 'Letters') }
           await page.goto(wica.url)
+          await later(page)
           await page.getByRole('button', { name: 'Allow' }).first().waitFor()
           waiting.Parcels = await makeWaiting(page, 'Parcels')
           await page.goto(wica.url)
+          await later(page)
           // Both requests are in the hall: the older leads and the other is listed under it.
           await page.locator('.wica-other-link').first().waitFor()
           // On a phone the hall is a list of rows; wider, a row of doors, in the hall and not the sidebar.
@@ -1363,7 +1388,11 @@ describe('the hall with two Wicamarades that wait', () => {
             await door.click()
             await page.waitForURL((url) => url.pathname.endsWith(`/${id}`))
             await page.goBack()
+            // Coming back is another visit, which begins with the pile.
+            await later(page)
             await page.locator('.wica-other-link, .wica-focal-door').first().waitFor()
+            // Home keeps its own address: the room's never takes its place in the history.
+            expect(new URL(page.url()).pathname).toBe('/')
           }
           await context.close()
         }),

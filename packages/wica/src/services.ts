@@ -9,9 +9,12 @@ import { adminServices } from './admin/services.ts'
 import { accountServices } from './account/services.ts'
 import { readRules } from './agents/bodies.ts'
 import { grantable } from './agents/grantable.ts'
-import { reachAgentOf, reachOf } from './agents/reach.ts'
+import { filesIn } from './agents/files.ts'
+import { reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
+import { PAGE_MAX } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
+import { shownBytes } from './files/shown.ts'
 import { createAuthenticator } from './auth/authenticator.ts'
 import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
@@ -23,7 +26,7 @@ import { createQuotas } from './quotas/quotas.ts'
 import { type Conversation, currentJournal } from './agents/port.ts'
 import { asAgent, cascade, guestIdOf, isGuest, type Principal, rightsOf } from './authz/port.ts'
 import { connectorServices } from './connectors/services.ts'
-import { pageServices } from './connectors/pages.ts'
+import { PAGE_MESSAGE_MAX, pageServices } from './connectors/pages.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import { closedTerminal } from './machines/this-computer.ts'
 import { machineServices } from './machines/services.ts'
@@ -32,6 +35,7 @@ import { ownerKey } from './orgs/port.ts'
 import { ok } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
+import { shelfServices } from './shelf/services.ts'
 import {
   type CallKey,
   type CallRecord,
@@ -56,6 +60,30 @@ export const agentCaller = (conversationId: string): string => `${AGENT}${conver
 /** The conversation of `caller`, or `null` for a program. */
 export const conversationOfCaller = (caller: string): string | null =>
   caller.startsWith(AGENT) ? caller.slice(AGENT.length) : null
+
+const CHECK = 'check:'
+
+/** Who calls, for the calls of the script of an agent's check (ADR 0076). */
+export const checkCaller = (agentId: string, checkId: string): string =>
+  `${CHECK}${agentId}:${checkId}`
+/** The agent and the check of `caller`, or `null` when no check calls. */
+export function checkOfCaller(caller: string): { agentId: string; checkId: string } | null {
+  if (!caller.startsWith(CHECK)) return null
+  // The identifier of a conversation may hold a colon, and that of a check holds none.
+  const end = caller.lastIndexOf(':')
+  return { agentId: caller.slice(CHECK.length, end), checkId: caller.slice(end + 1) }
+}
+
+/** The script of a check as it calls a service: its agent, whose rights and rules are its own. */
+export const callerOfCheck = (
+  agent: Conversation,
+  checkId: string,
+  callId: string,
+  trust: 'known' | 'untrusted',
+): Caller => ({
+  ...callerOfAgent(agent, callId, async () => trust),
+  caller: checkCaller(agent.id, checkId),
+})
 
 /** A conversation's agent as it calls a service, with the trust of what woke it. */
 export const callerOfAgent = (
@@ -164,6 +192,16 @@ const NO_PAGES: NonNullable<NonNullable<WicaOptions['connectors']>['pages']> = {
   isPublic: () => false,
 }
 
+/** The items of a journal, as the streams' log holds them; `null` when it did not answer. */
+const itemsIn = (agents: NonNullable<WicaOptions['agents']>) => async (journal: string) => {
+  const entries = await agents.log.snapshot(conversationStream(journal))
+  if (!entries.ok) return null
+  return entries.value.entries
+    .map(({ value }) => value as unknown as { seq: number; item: Item })
+    .toSorted((a, b) => a.seq - b.seq)
+    .map(({ item }) => item)
+}
+
 /** The services of the pages of Connectors (ADR 0059), over the conversations' journals. */
 function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']>) {
   const rights = rightsOf(options.ports.authorization, options.ports.orgs)
@@ -171,14 +209,7 @@ function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']
     ...(options.connectors?.pages ?? NO_PAGES),
     conversationOf: (call, id, action) =>
       reachOf(agents.agents, rights)(call.principal, id, action),
-    async itemsOf(journal) {
-      const entries = await agents.log.snapshot(conversationStream(journal))
-      if (!entries.ok) return null
-      return entries.value.entries
-        .map(({ value }) => value as unknown as { seq: number; item: Item })
-        .toSorted((a, b) => a.seq - b.seq)
-        .map(({ item }) => item)
-    },
+    itemsOf: itemsIn(agents),
     own: options.interfaceAddress === undefined ? [] : [options.interfaceAddress],
     async message(conversation, callId, text, key) {
       const sent = await agents.agents.pageMessage(conversation.id, callId, text, key)
@@ -203,6 +234,11 @@ export function wicaServices(options: WicaOptions): Services {
 
   /** Wakes the agent whose call the person answered; a program asks again by itself. */
   const wake = async (person: string, { caller, callId }: CallKey) => {
+    const check = checkOfCaller(caller)
+    if (check !== null) {
+      await agents?.agents.checkAnswered(person, check.agentId, check.checkId)
+      return
+    }
     const conversation = conversationOfCaller(caller)
     if (conversation !== null) await agents?.agents.answerTool(person, conversation, callId, {})
   }
@@ -239,6 +275,15 @@ export function wicaServices(options: WicaOptions): Services {
       const found = await agents?.agents.find(conversation)
       return found?.ok && found.value?.owner === person
         ? callerOfAgent(found.value, callId, async () => 'known')
+        : null
+    }
+    const check = checkOfCaller(caller)
+    if (check !== null) {
+      const found = await agents?.agents.find(check.agentId)
+      const kept = await agents?.agents.checks(person, check.agentId)
+      const own = kept?.ok ? kept.value.find(({ id }) => id === check.checkId) : undefined
+      return found?.ok && found.value?.owner === person && own
+        ? callerOfCheck(found.value, own.id, callId, own.trust)
         : null
     }
     const program = caller.slice(programCaller(person, '').length)
@@ -365,6 +410,14 @@ export function wicaServices(options: WicaOptions): Services {
         ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
         // The export leaves Wica too, so it reads what every other reader reads (ADR 0060).
         log: shownOf(options, agents),
+        files: agents.files,
+        shelf: agents.shelf,
+        async shownFiles(personId) {
+          const values = await known(personId)
+          return values.ok
+            ? ok((file, bytes) => shownBytes(file, bytes, values.value).body)
+            : values
+        },
         skills: ports.skills,
         apiKeys: ports.auth.apiKeys,
         connectors: ports.connectors,
@@ -375,6 +428,21 @@ export function wicaServices(options: WicaOptions): Services {
         ...(options.consents ? { consents: options.consents } : {}),
       }),
       ...pagesOf(options, agents),
+      ...shelfServices({
+        shelf: agents.shelf,
+        files: agents.files,
+        conversationOf: (call, id, action) =>
+          reachOf(agents.agents, rights)(call.principal, id, action),
+        itemsOf: itemsIn(agents),
+        async message(conversationId, { callId, name }, text, key) {
+          const sent = await agents.agents.pageMessage(conversationId, callId, text, key, name)
+          return sent.ok
+        },
+        readableBy,
+        filesIn,
+        pageMax: PAGE_MAX,
+        messageMax: PAGE_MESSAGE_MAX,
+      }),
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),
         conversationOf: (call, id, action) =>
@@ -468,9 +536,22 @@ export function wicaServices(options: WicaOptions): Services {
         services: () => services,
         wake,
         programOf: async ({ caller, person }) =>
-          conversationOfCaller(caller) === null
+          conversationOfCaller(caller) === null && checkOfCaller(caller) === null
             ? programName(person, caller.slice(programCaller(person, '').length))
             : null,
+        async checkOf({ caller, person }) {
+          const named = checkOfCaller(caller)
+          if (named === null) return null
+          const [agent, kept] = await Promise.all([
+            agents.agents.find(named.agentId),
+            agents.agents.checks(person, named.agentId),
+          ])
+          if (!agent.ok || !kept.ok) return new Refusal('StorageUnavailable')
+          const check = kept.value.find(({ id }) => id === named.checkId)
+          return agent.value === null || check === undefined
+            ? null
+            : { conversation: named.agentId, agent: agent.value.title, note: check.note }
+        },
         knownTo: known,
       }),
     )

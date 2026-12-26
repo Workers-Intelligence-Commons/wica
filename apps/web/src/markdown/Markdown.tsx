@@ -11,7 +11,7 @@
 // are React Native components, as everywhere in the interface. `Markdown.native.tsx` shows the
 // text plainly on iOS and Android.
 
-import { type ComponentProps, type JSX, useEffect, useId } from 'react'
+import { type ComponentProps, createContext, type JSX, useContext, useEffect, useId } from 'react'
 import { StyleSheet, type TextStyle, View } from 'react-native'
 import {
   type Components,
@@ -24,7 +24,7 @@ import {
 } from 'streamdown'
 import { Caught } from '../ui/Caught.tsx'
 import { color, text } from '../ui/theme.ts'
-import { WebText } from '../ui/web.ts'
+import { classes, WebPressable, WebText } from '../ui/web.ts'
 import { codeInInks } from './highlight.ts'
 import { safeHref } from './links.ts'
 import { keepFormulasFitting, mathInReply, mathWhileStreaming } from './math.ts'
@@ -59,6 +59,7 @@ export function ReadyMarkdown() {
 
 function Drawn(props: Reply) {
   const streaming = props.streaming === true
+  const ticks = useContext(TickContext) !== null
   // Streamdown takes no ref, so its element is found by a name of its own.
   const id = useId()
   useEffect(() => {
@@ -73,7 +74,7 @@ function Drawn(props: Reply) {
       // A finished reply is read as written; only a reply still arriving is completed.
       parseIncompleteMarkdown={streaming}
       isAnimating={streaming}
-      components={components}
+      components={ticks ? tickable : components}
       plugins={streaming ? pluginsWhileStreaming : plugins}
       remarkPlugins={remarkPlugins}
       rehypePlugins={rehypePlugins}
@@ -174,6 +175,37 @@ function InlineCode({ children }: Props<'code'>) {
   )
 }
 
+/**
+ * What a press on the box of a thing to do does, in a text the person may change: it gets the box,
+ * whose place among those of its text says which one it is. `null` where nobody ticks anything.
+ */
+export const TickContext = createContext<((box: HTMLElement) => void) | null>(null)
+
+/** The box of a thing to do. */
+function Box({ checked }: Props<'input'>) {
+  const tick = useContext(TickContext)
+  // A press by the keyboard is told by the page, so the box is found from what was pressed.
+  const press = (target: unknown) => {
+    const box = (target as HTMLElement).closest<HTMLElement>('.wica-tick')
+    if (box !== null) tick?.(box)
+  }
+  return (
+    <WebPressable
+      role="checkbox"
+      aria-checked={checked === true}
+      aria-label={checked === true ? 'Done' : 'To do'}
+      style={classes('wica-tick wic-focus')}
+      onPress={(event) => press(event.target)}
+      onKeyDown={(pressed) => {
+        const event = pressed as unknown as KeyboardEvent
+        if (event.key !== ' ') return
+        event.preventDefault()
+        press(event.target)
+      }}
+    />
+  )
+}
+
 const components: Components = {
   a: Link,
   img: Image,
@@ -185,6 +217,9 @@ const components: Components = {
   h6: heading(6),
   inlineCode: InlineCode,
 }
+
+/** In a text the person may change, whose boxes they tick. */
+const tickable: Components = { ...components, input: Box }
 
 const plugins: PluginConfig = { code: codeInInks, math: mathInReply }
 const pluginsWhileStreaming: PluginConfig = { code: codeInInks, math: mathWhileStreaming }

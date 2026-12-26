@@ -29,6 +29,8 @@ WORKDIR /app
 # Model Context Protocol SDK's, and Wica stops at its start with "ZodLazy is not a constructor".
 COPY --from=build /app/apps/server/dist/ ./
 COPY --from=build /app/packages/wica/migrations/postgres ./migrations
+# A volume mounted here takes this owner, so that Wica writes the files it keeps (ADR 0072).
+RUN mkdir -p /data/files && chown node:node /data/files
 USER node
 EXPOSE 3000
 CMD ["node", "main.js"]

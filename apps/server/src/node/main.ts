@@ -1,10 +1,9 @@
 // The process of Wica's Node entry, which Compose, Docker and Fly.io run: migrates Postgres,
-// serves Wica behind the reverse proxy, fires the agents' timers, and forgets the guests idle for 30
-// days. While Wica has no administrator, it prints a setup token in its log (ADR 0040). Run as
+// serves Wica behind the reverse proxy, fires the agents' timers, forgets the guests idle for 30 days,
+// and tidies the files. While Wica has no administrator, it prints a setup token in its log (ADR 0040). Run as
 // `node main.js admin grant <email or account id>`, it makes that account an administrator
 // instead, and stops.
 
-import { serve } from '@hono/node-server'
 import { repeatForever, tickForever } from '@workers-intelligence-commons/wica'
 import {
   announceSetupToken,
@@ -14,8 +13,8 @@ import { postgresPorts } from '@workers-intelligence-commons/wica/platform/postg
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'
-import { WebSocketServer } from 'ws'
 import { readConfig } from './config.ts'
+import { serveNode } from './serve.ts'
 import { nodeWica, postgresJsNotifications } from './wica.ts'
 
 const config = readConfig(process.env)
@@ -35,16 +34,14 @@ if (command !== undefined) {
 }
 await announceSetupToken(postgresPorts(db).orgs, new Date(), (line) => console.log(line))
 const wica = await nodeWica(config, db, postgresJsNotifications(sql))
-const server = serve({
-  fetch: wica.app.fetch,
-  port: config.port,
-  websocket: { server: new WebSocketServer({ noServer: true }) },
-})
+const server = serveNode(wica.app.fetch, config.port)
 const stopTicking = tickForever(wica.agents)
 const stopForgetting = repeatForever(wica.forgetIdleGuests, 3_600_000)
+const stopTidying = repeatForever(wica.tidyFiles, 3_600_000)
 
 process.once('SIGTERM', () => {
   stopTicking()
   stopForgetting()
+  stopTidying()
   server.close(() => void wica.close().then(() => sql.end()))
 })

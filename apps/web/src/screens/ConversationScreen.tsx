@@ -31,6 +31,7 @@ import { useNotice } from '../notices.tsx'
 import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
+import { Planned } from '../rooms/Planned.tsx'
 import { Room } from '../rooms/Room.tsx'
 import { BornCrab, bornHere } from '../newcomer/Birth.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
@@ -147,7 +148,9 @@ function WithAgent(props: { readonly info: ConversationView }) {
         : {})}
       roomId={info.id}
       receiver={{ id: info.id, name }}
+      shelf={{ changes: reads === null }}
       under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
+      planned={<Planned agentId={info.id} name={name} reads={reads} paused={stopped} />}
       views={backRoomViews({
         conversationId: info.id,
         agentId: info.id,
@@ -249,6 +252,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
       title={title}
       crab={null}
       roomId={info.id}
+      {...(guest ? {} : { shelf: { changes: reads === null } })}
       views={
         guest
           ? []

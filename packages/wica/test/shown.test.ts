@@ -7,11 +7,20 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { type ToolSpec, toolsFromPromise } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
-import { createWicaClient, HIDDEN, type Item } from '@workers-intelligence-commons/wica-client'
+import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
+import {
+  createWicaClient,
+  HIDDEN,
+  indexStream,
+  type Item,
+} from '@workers-intelligence-commons/wica-client'
+import { shownLog } from '../src/agents/shown.ts'
 import { asPerson } from '../src/authz/port.ts'
+import { fail } from '../src/result.ts'
 import type { Secrets } from '../src/secrets/port.ts'
 import { whole } from './fixtures/whole-wica.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
+import { accountIn } from './fixtures/unzip.ts'
 
 /** A Connector's token Wica stores for the person. */
 const STORED = 'door-token-5c1d9e7a1f'
@@ -180,8 +189,11 @@ const items = async (journal: string): Promise<Item[]> => {
     : []
 }
 
-/** The bytes of a file in its address, one character each. */
-const decoded = (uri: string | undefined) => atob(uri?.split(',')[1] ?? '')
+/** The bytes of a kept file as the browser downloads them, one character each. */
+async function downloaded(uri: string): Promise<string> {
+  const answer = await fetch(`${wica.url}/api/files/${fileOfUri(uri)}`, { headers: { cookie } })
+  return String.fromCharCode(...new Uint8Array(await answer.arrayBuffer()))
+}
 
 test('the browser reads a call without the secrets Wica stores and the fields its tool declares, and the person who judges it sees it whole', async () => {
   const listener = client.conversationStream(id).listen(() => {})
@@ -215,9 +227,8 @@ test('the browser reads a call without the secrets Wica stores and the fields it
     { uri: string },
   ]
   expect(said.text).toBe(`opened with ${HIDDEN}\nthen ${HIDDEN}\nalso ${LOOKALIKE} ${BOB} ${ORG}`)
-  expect(decoded(file.uri)).toBe(`API_URL=https://example.org\nKEY=${HIDDEN}\n`)
-  expect(file.uri.startsWith('data:application/octet-stream;base64,')).toBe(true)
-  expect(decoded(image.uri)).toBe(
+  expect(await downloaded(file.uri)).toBe(`API_URL=https://example.org\nKEY=${HIDDEN}\n`)
+  expect(await downloaded(image.uri)).toBe(
     `${String.fromCharCode(...PICTURE)}${HIDDEN}${String.fromCharCode(0xff)}`,
   )
 
@@ -245,6 +256,54 @@ test('the browser reads a call without the secrets Wica stores and the fields it
   expect(JSON.stringify(stored)).toContain(STORED)
 })
 
+test('the note of what an agent planned shows no secret either, whole in its index or as a change', async () => {
+  const start = value(await client.read(indexStream('local'), null))
+  const planned = value(
+    await wica.runtime.agents.setTimer(
+      'local',
+      id,
+      { note: `open it with ${STORED}, not ${BOB}`, inMinutes: 60 },
+      'agent',
+    ),
+  )
+  received.length = 0
+  const note = `open it with ${HIDDEN}, not ${BOB}`
+  const all = value(await client.read(indexStream('local'), null))
+  const change = value(await client.read(indexStream('local'), start.head))
+  if (all.kind !== 'reload' || change.kind !== 'changes') throw new Error('not both ways')
+  const key = `timer:${id}/${planned.id}`
+  expect(all.entries.find((e) => e.key === key)?.value).toMatchObject({ note })
+  expect(change.changes).toMatchObject([{ op: 'put', key, value: { note } }])
+  // Nor does stopping it, putting it back or moving it, and the agent still finds it whole.
+  value(await client.cancelTimer(id, planned.id))
+  value(await client.restoreTimer(id, planned.id))
+  const at = new Date(Date.now() + 7_200_000).toISOString()
+  value(await client.postponeTimer(id, planned.id, { from: planned.nextAt.toISOString(), at }))
+  expect(received.join('')).not.toContain(STORED)
+  expect(value(await wica.runtime.agents.timers('local', id))[0]?.note).toContain(STORED)
+  // What a check watches for is written by the agent too (ADR 0076).
+  const watched = `check:${id}/k1`
+  const entry = { id: 'k1', agentId: id, conversationId: id, everyMs: 60_000, state: 'watching' }
+  const kept = { ...entry, note: `open it with ${STORED}, not ${BOB}` }
+  value(await wica.runtime.log.append(indexStream('local'), [{ key: watched, value: kept }]))
+  const read = value(await client.read(indexStream('local'), null))
+  if (read.kind !== 'reload') throw new Error('not whole')
+  expect(read.entries.find((e) => e.key === watched)?.value).toEqual({ ...entry, note })
+})
+
+test('a person whose secrets Wica cannot read keeps their list of rooms, with the notes of what is planned hidden whole', async () => {
+  const log = shownLog(wica.runtime.log, {
+    find: wica.runtime.agents.find,
+    knownTo: async () => fail({ _tag: 'StorageUnavailable', cause: 'no master key' }),
+  })
+  const read = value(await log.snapshot(indexStream('local')))
+  expect(read.entries.map(({ key }) => key)).toContain(`agent:${id}`)
+  const notes = read.entries.flatMap(({ key, value: it }) =>
+    key.startsWith('timer:') || key.startsWith('check:') ? [(it as { note: string }).note] : [],
+  )
+  expect(notes).toEqual([HIDDEN, HIDDEN])
+})
+
 test('a program with a key reads the conversation and the account export without them (ADR 0060)', async () => {
   // Runs after the test above, so the log holds the call whole, before and after its rewrite.
   expect(JSON.stringify(await wica.runtime.log.snapshot(`conversation:${id}`))).toContain(STORED)
@@ -256,7 +315,7 @@ test('a program with a key reads the conversation and the account export without
   const { token } = (await made.json()) as { token: string }
   for (const headers of [{ authorization: `Bearer ${token}` }, { cookie }]) {
     const exported = await fetch(`${wica.url}/api/me/export`, { headers })
-    const file = await exported.text()
+    const file = JSON.stringify(await accountIn(exported))
     expect([exported.status, file.includes('door__open')]).toEqual([200, true])
     hidesOnlyWhatWicaKnows(file)
     const read = await fetch(`${wica.url}/api/conversations/${id}/messages?limit=200`, { headers })

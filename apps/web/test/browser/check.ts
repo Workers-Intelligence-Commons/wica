@@ -1,9 +1,9 @@
 // The browser checks of the interface, which `bun run ready` runs: the rules of the wica-interface
 // skill that only a drawn page can show. It builds the web export, starts the local server from
 // code with its files in a temporary folder, opens the interface in Chromium at 360, 768, 1280 and
-// 1920 pixels, and checks setup, the hall, a room with its dock closed and open, a room while a
-// reply in Markdown streams, every page of Settings, and the page a model provider sends the
-// browser back to:
+// 1920 pixels, and checks setup, the hall, the pile of stories and a story, a room with its dock
+// closed and open, a room while a reply in Markdown streams, every page of Settings, and the page a
+// model provider sends the browser back to:
 //
 // - scrolling is vertical only, and nothing in a reply reaches past its edges;
 // - every element a person can click is at least 44 by 44 pixels, and can be scrolled to;
@@ -27,14 +27,16 @@ import { delimiter, join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { installRules, type Rules } from './rules.ts'
 import { installMeasures, type Measures } from '@workers-intelligence-commons/checks'
+import { out } from '../../scripts/out.ts'
 import { startCheckServer } from './server.ts'
+import { press, ready } from './ready.ts'
 
 const WIDTHS = [360, 768, 1280, 1920] as const
 /** The height of the window at each width: a phone's, then a laptop's. */
 const heightAt = (width: number) => (width < 768 ? 740 : 900)
 
 const web = join(import.meta.dir, '../..')
-const dist = join(web, 'dist')
+const dist = out()
 
 /** The names Chromium and Google Chrome install under. */
 const BROWSERS = [
@@ -187,6 +189,17 @@ async function step(name: string, body: () => Promise<void>) {
   }
 }
 
+/** Plans a moment when the Wicamarade of the room at `room` wakes. */
+const plan = (page: Page, room: string, body: object) =>
+  page.evaluate(
+    async ([path, sent]) => {
+      const headers = { 'content-type': 'application/json' }
+      const answer = await fetch(path!, { method: 'POST', headers, body: sent! })
+      if (!answer.ok) throw new Error(`nothing could be planned: ${answer.status}`)
+    },
+    [`/api/agents/${room.split('/').at(-1)}/timers`, JSON.stringify(body)],
+  )
+
 /** Makes a Wicamarade from the hall, and gives the address of its room. */
 async function makeWicamarade(page: Page, name: string): Promise<string> {
   await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
@@ -269,6 +282,41 @@ async function run(browser: Browser, url: string, launch: string) {
   await page.goto(url)
   const paperwork = await makeWicamarade(page, 'Paperwork')
 
+  // The paper calendar of a room, and its window with everything open in it.
+  await step('something planned', async () => {
+    await plan(page, paperwork, {
+      note: 'Look whether the town hall has answered.',
+      inMinutes: 1500,
+    })
+    await plan(page, paperwork, {
+      note: 'Sort the letters of the day.',
+      inMinutes: 4000,
+      everyMinutes: 1440,
+    })
+  })
+  for (const scheme of ['light', 'dark'] as const)
+    for (const width of scheme === 'light' ? WIDTHS : ([360, 1280] as const))
+      await step(`the calendar of a room, ${scheme}, at ${width}px`, async () => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: heightAt(width) })
+        await page.goto(new URL(paperwork, url).href)
+        await page.locator('.wica-planned').waitFor()
+        await checkPlace(page, `a room with a calendar, ${scheme}`, width, width >= 768)
+        await page.locator('.wica-planned').click()
+        await page
+          .getByRole('button', { name: /^Postpone/u })
+          .last()
+          .click()
+        await page.getByRole('button', { name: /^Another date/u }).click()
+        place = `what is planned, ${scheme} at ${width}px`
+        await settled(page)
+        await shoot(page, `what-is-planned-${scheme}-${width}`)
+        await measured(page)
+        for (const name of ['reachable', 'silent', 'floats'] as const)
+          report(await rule(page, name))
+      })
+  await page.emulateMedia({ colorScheme: 'light' })
+
   for (const width of WIDTHS)
     await step(`a reply streaming at ${width}px`, async () => {
       await page.setViewportSize({ width, height: heightAt(width) })
@@ -335,6 +383,44 @@ async function run(browser: Browser, url: string, launch: string) {
     })
     await page.emulateMedia({ colorScheme: 'light' })
   }
+
+  // A question that waits puts the pile in the hall, until it is answered in its story.
+  await step('a question in the hall', async () => {
+    await page.goto(new URL(paperwork, url).href)
+    await page.locator('.wic-composer-field').fill('ask')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText('Which day suits you?').waitFor()
+  })
+  for (const width of WIDTHS)
+    for (const colorScheme of ['light', 'dark'] as const)
+      await step(`the stories, ${colorScheme}, at ${width}px`, async () => {
+        await page.setViewportSize({ width, height: heightAt(width) })
+        await page.emulateMedia({ colorScheme })
+        await page.goto(url)
+        await page.locator('.wica-pile').waitFor()
+        await ready(page)
+        await checkPlace(page, `the pile, ${colorScheme}`, width)
+        await press(page.getByRole('button', { name: 'Open it' }))
+        await page.locator('.wica-story').waitFor()
+        await ready(page)
+        await checkPlace(page, `a story, ${colorScheme}`, width, false)
+        // An answer that fails is told in the story, over nothing the person needs.
+        await page.route('**/api/**', (route) =>
+          route.request().method() === 'GET' ? route.continue() : route.abort(),
+        )
+        await page.getByRole('button', { name: /^Monday/u }).click()
+        await page.locator('.wica-stories .wica-toast').waitFor()
+        place = `a story with a toast, ${colorScheme}, at ${width}px`
+        await settled(page)
+        await shoot(page, `toast-story-${width}-${colorScheme}`)
+        await checkToast(page)
+        await page.unroute('**/api/**')
+      })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await step('the answer in a story', async () => {
+    await page.getByRole('button', { name: /^Monday/u }).click()
+    await page.locator('.wica-stories').waitFor({ state: 'detached' })
+  })
 
   // A toast with an Undo stays until the person acts, so one toast is checked at every width, in
   // the hall where it shows first, then in a room the person moves to.

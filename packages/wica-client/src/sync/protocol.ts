@@ -160,6 +160,9 @@ export function parseWicaMessage(text: string): WicaMessage | null {
  */
 export const conversationStream = (journal: string): string => `conversation:${journal}`
 
+/** The stream of the shelf of a room (ADR 0073), one entry per thing, keyed by its identifier. */
+export const shelfStream = (room: string): string => `shelf:${room}`
+
 /**
  * The identifier of a conversation's journal after `rewrites` rewrites by the person (ADR 0033):
  * the conversation's own identifier before the first, then `<id>~<rewrites>`. Only the last one is

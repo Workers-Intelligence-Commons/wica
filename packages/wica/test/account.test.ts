@@ -8,6 +8,7 @@ import { createWicaClient, type WicaClient } from '@workers-intelligence-commons
 import type { ConsentText, Instance } from '../src/consent/port.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 import { recordingOpenAi } from './models/fake-net.ts'
+import { accountIn } from './fixtures/unzip.ts'
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
   if (!result.ok) throw new Error(JSON.stringify(result.failure))
@@ -143,7 +144,7 @@ test("the account's answers, its gifts to the commons, and everything it holds i
     updatedAt: at,
   })
 
-  const file = value(await client.exportData())
+  const file = await accountIn(value(await client.exportData()))
   const text = JSON.stringify(file)
   expect(text).not.toContain('bobs-notes')
   expect(file['account']).toMatchObject({ id: 'local', name: 'Ada Lovelace' })

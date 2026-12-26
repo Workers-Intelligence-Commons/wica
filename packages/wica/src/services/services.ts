@@ -19,6 +19,7 @@ import {
   type CallRecord,
   type CallStore,
   type CallWay,
+  CUT_SHORT,
   type JointChange,
   Ran,
   Refusal,
@@ -474,12 +475,7 @@ export function createServices({
       case 'denied':
         return refused(new Refusal('Forbidden', record.reason ?? 'The person refused this call.'))
       case 'running':
-        return refused(
-          new Refusal(
-            'StorageUnavailable',
-            'This call was cut short, so it may have acted or not. Look before calling again.',
-          ),
-        )
+        return refused(new Refusal('StorageUnavailable', CUT_SHORT))
       case 'waiting':
         if (record.wait?.for !== 'sign-in' && record.wait?.for !== 'model-sign-in')
           return { type: 'waiting', wait: record.wait! }

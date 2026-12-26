@@ -8,7 +8,11 @@ import type {
   ConversationView,
   Item,
   NewAgentBody,
+  CheckRow,
+  TimerRow,
   ReasoningLevel,
+  SeenRow,
+  ThingView,
 } from '@workers-intelligence-commons/wica-client'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
@@ -80,7 +84,81 @@ export function useChannels(): ChannelsState {
   )
 }
 
+/** What the person has seen on whichever device (ADR 0075), kept current from their index. */
+export function useSeenRows(): {
+  /** Whose rows they are; `null` before the session is known. */
+  readonly person: string | null
+  readonly rows: readonly SeenRow[]
+  readonly isLoading: boolean
+} {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.seen(person)))
+  const rows = query.data
+  return useMemo(
+    () => ({ person, rows: [...(rows ?? [])], isLoading: person === null || query.isLoading }),
+    [rows, person, query.isLoading],
+  )
+}
+
+const NOTHING: readonly never[] = []
+
+/** What `rows` holds of an agent, in the order of `by`; the same empty list when there is nothing. */
+const useOwn = <Row extends { readonly agentId: string; readonly id: string }>(
+  rows: Iterable<Row> | undefined,
+  agentId: string,
+  by: (row: Row) => string,
+): readonly Row[] =>
+  useMemo(() => {
+    const own = [...(rows ?? [])].filter((row) => row.agentId === agentId)
+    return own.length === 0
+      ? NOTHING
+      : own.toSorted((a, b) => by(a).localeCompare(by(b)) || a.id.localeCompare(b.id))
+  }, [rows, agentId, by])
+
+const moment = (row: TimerRow) => row.nextAt
+const words = (row: CheckRow) => row.note
+
+/**
+ * The timers of an agent that wait, in its conversations and in its channels, the next one first,
+ * kept current from the person's index stream.
+ */
+export function usePlanned(agentId: string): readonly TimerRow[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.planned(person)))
+  return useOwn<TimerRow>(query.data, agentId, moment)
+}
+
+/** What an agent watches for with a script (ADR 0076), in the same places and kept current alike. */
+export function useWatching(agentId: string): readonly CheckRow[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.watching(person)))
+  return useOwn<CheckRow>(query.data, agentId, words)
+}
+
+/**
+ * The checks of every agent that wait for the person, by name in one text, which changes as soon as
+ * one starts or stops waiting.
+ */
+export function useChecksWaiting(): string {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.watching(person)))
+  return useMemo(
+    () =>
+      [...(query.data ?? [])]
+        .flatMap((row) => (row.state === 'waiting' ? [`${row.conversationId}/${row.id}`] : []))
+        .toSorted()
+        .join(),
+    [query.data],
+  )
+}
+
 export type ConversationState = StreamSnapshot & {
+  /** The journal the items are of. */
+  readonly journal: string
   /** The conversation's items, in journal order. */
   readonly items: readonly Item[]
   readonly isLoading: boolean
@@ -163,7 +241,7 @@ export function useConversation(conversationId: string): ConversationState {
     () => [...(rows ?? [])].toSorted((a, b) => a.seq - b.seq).map((row) => row.item),
     [rows],
   )
-  return { ...stream, items, isLoading: query.isLoading }
+  return { ...stream, journal, items, isLoading: query.isLoading }
 }
 
 /**
@@ -277,6 +355,33 @@ export function useRegenerate(
     [client, conversationId],
   )
   return useAction(regenerate)
+}
+
+export type ShelfState = {
+  /** What is on the shelf, the oldest first. */
+  readonly things: readonly ThingView[]
+  /** What was taken off and can be put back, the latest first. */
+  readonly taken: readonly ThingView[]
+  readonly isLoading: boolean
+}
+
+/** The shelf of a room (ADR 0073), kept current; `null` reads none. */
+export function useShelf(room: string | null): ShelfState {
+  const client = useWicaClient()
+  const query = useLiveQuery(() => (room === null ? undefined : client.shelf(room)))
+  const rows = query.data
+  return useMemo(() => {
+    const all = [...(rows ?? [])]
+    return {
+      things: all
+        .filter(({ takenAt }) => takenAt === null)
+        .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt)),
+      taken: all
+        .filter(({ takenAt }) => takenAt !== null)
+        .toSorted((a, b) => (b.takenAt ?? '').localeCompare(a.takenAt ?? '')),
+      isLoading: room !== null && query.isLoading,
+    }
+  }, [rows, room, query.isLoading])
 }
 
 /** Gives a conversation without agent an agent, whose own conversation goes on from it. */

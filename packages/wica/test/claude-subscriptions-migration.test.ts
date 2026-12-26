@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import { describe, expect, test } from 'bun:test'
-import { Miniflare } from 'miniflare'
+import { startMiniflare } from './miniflare.ts'
 
 // ADR 0045: Wica no longer signs in to Claude subscriptions, and its migration 28 deletes the
 // Anthropic subscription credentials a database holds, on every storage, while an Anthropic API
@@ -79,7 +79,7 @@ describe('the migration that deletes the Claude subscriptions', () => {
   })
 
   test('on D1', async () => {
-    const miniflare = new Miniflare({
+    const miniflare = startMiniflare({
       workers: [
         {
           config: {

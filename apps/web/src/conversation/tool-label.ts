@@ -31,6 +31,7 @@ const OWN: Readonly<Record<string, ToolSaid>> = {
   edit_note: { done: 'Changed a note', doing: 'Changing a note', icon: 'notebook' },
   move_note: { done: 'Moved a note', doing: 'Moving a note', icon: 'notebook' },
   notify: { done: 'Sent you a notification', doing: 'Sending you a notification', icon: 'bell' },
+  set_check: { done: 'Set a check', doing: 'Setting a check', icon: 'calendar-blank' },
   set_timer: { done: 'Set a timer', doing: 'Setting a timer', icon: 'calendar-blank' },
   current_time: {
     done: 'Looked at the time',

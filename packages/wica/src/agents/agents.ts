@@ -13,7 +13,12 @@ import {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
-import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
+import {
+  indexStream,
+  journalId,
+  journalOf as journalOfName,
+} from '@workers-intelligence-commons/wica-client/protocol'
+import type { SeenMark, SeenStore } from '../seen/port.ts'
 import { calledTool, rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
 import {
   alwaysAllows,
@@ -38,6 +43,7 @@ import { HOUSE_TITLE, openHouse } from './house.ts'
 import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
+import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { createNotifier } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
@@ -45,6 +51,7 @@ import {
   TRASH_DAYS,
   conversationResource,
   currentJournal,
+  DEADLINE_TIMER,
   journalsOf,
   type Conversation,
   type ConversationChange,
@@ -61,6 +68,7 @@ import {
   type NewAgent,
   type NotificationChannel,
   type Rewrite,
+  type Stopper,
   type Wake,
 } from './port.ts'
 import {
@@ -76,9 +84,9 @@ import { READ_HISTORY, SEARCH_HISTORY } from './tools.ts'
 import { type KnownTo, sightOver } from './shown.ts'
 import { Known } from '../secrets/port.ts'
 import { type Limits, rulesOfProgram, withinMaker } from './starting.ts'
-import { budgetPath, createRunner, DEADLINE_TIMER, type LiveText } from './runner.ts'
+import { budgetPath, createRunner, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
-import { firing, plan } from './timers.ts'
+import { firing, keptSince, plan, postponed } from './timers.ts'
 import {
   backgroundOutcomeWake,
   birthWake,
@@ -95,6 +103,9 @@ import {
   WAKE_META,
   webhookWake,
 } from './wakes.ts'
+import type { Files } from '../files/port.ts'
+import type { Shelf } from '../shelf/port.ts'
+import { filesIn, withCopies } from './files.ts'
 import { afterBirthNote, isBirthOver } from './wicamarade.ts'
 
 /** The identifiers of the calls `items` make. */
@@ -131,6 +142,21 @@ export type AgentsDeps = {
   readonly generalNote?: (agentId: string) => Promise<string>
   /** The services of Wica as each agent's tools (ADR 0056); absent, agents reach none. */
   readonly services?: AgentServices
+  /**
+   * The files kept with the conversations (ADR 0072), which go where their conversation goes;
+   * absent, the journals hold what calls return.
+   */
+  readonly files?: Pick<Files, 'of' | 'copy' | 'give' | 'forget'>
+  /**
+   * The shelves of the conversations (ADR 0073), which go with them; absent, no conversation has
+   * one.
+   */
+  readonly shelf?: Pick<Shelf, 'copy' | 'forget' | 'sweep' | 'pageData'>
+  /**
+   * The scripts that wake agents (ADR 0076), whose functions are the agents' `services` and tools;
+   * absent, agents have none.
+   */
+  readonly checks?: CheckOptions
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
@@ -151,6 +177,8 @@ export type AgentsDeps = {
   readonly streamOf: (conversationId: string) => string
   /** The streams' log, from which erasing a conversation removes its stream and its history. */
   readonly log: Pick<SyncLog, 'erase' | 'trim'>
+  /** What the person has seen of their conversations (ADR 0075). */
+  readonly seen: SeenStore
   readonly now: () => Date
   /** A new unique identifier. */
   readonly newId: () => string
@@ -354,11 +382,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
     generalNote,
     journals: deps.journal,
     notifier,
+    ...(deps.shelf ? { keptPage: deps.shelf.pageData } : {}),
     model: deps.model,
     ...(deps.chosenModel ? { chosen: chosenFor(deps.chosenModel) } : {}),
     toolSources: deps.toolSources,
     ...(deps.skills ? { skills: deps.skills } : {}),
     ...(deps.services ? { services: deps.services } : {}),
+    ...(deps.checks && deps.services ? { checks: () => checks as Checks } : {}),
     wicaRules: deps.wicaRules ?? [],
     ...(deps.rules ? { rules: deps.rules } : {}),
     authorization: deps.authorization,
@@ -383,6 +413,29 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.stopWatchMs === undefined ? {} : { stopWatchMs: deps.stopWatchMs }),
   })
 
+  const { services } = deps
+  /** The scripts that wake agents; `null` when this Wica runs none. */
+  const checks: Checks | null =
+    deps.checks && services
+      ? createChecks({
+          ...deps.checks,
+          store,
+          keptOf: services.ofCheck,
+          callOf: async (agent, check) =>
+            services.scripted(agent, check, await assembled.toolsInCheck(agent, journal, check)),
+          mayWake: (agentId) => mayWake(agentId),
+          drain: (agentId) => background(runner.drain(agentId)),
+          async notify(agent, title, text) {
+            if (agent.hidden) return
+            const note = { personId: agent.owner, agentId: agent.id, title, text }
+            await notifier.notify({ ...note, urgency: 'normal' })
+          },
+          background,
+          now: deps.now,
+          newId: deps.newId,
+        })
+      : null
+
   const channels = createChannels({
     store,
     journals: {
@@ -393,7 +446,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
     newId: deps.newId,
     instructionsOf: generalNote,
     wake: (seat, wake) => wakeAgent(seat, wake),
+    nothingSeen: (seat) => nothingSeen(seat),
   })
+
+  /**
+   * Counts nothing as seen of a conversation that has just begun, so that whatever is said there
+   * before the person opens Wica is unread (ADR 0075). A failure is left alone: a conversation
+   * nothing counted still shows what an agent chose to tell the person.
+   */
+  const nothingSeen = async ({ id, owner }: Conversation) =>
+    void (await deps.seen.mark(owner, [{ journal: id, upTo: 0, alone: [] }]))
 
   /** The conversation, if it is the person's. */
   async function owned(
@@ -664,6 +726,28 @@ export function createAgents(deps: AgentsDeps): Agents & {
     )
 
   /**
+   * `items` of `source` for the journal of `agent`, naming its own copy of each file, since a file
+   * goes with one conversation.
+   */
+  async function copyFiles(
+    items: readonly Item[],
+    source: Conversation,
+    agent: Conversation,
+  ): Promise<Result<readonly Item[], AgentFailure>> {
+    const names = new Set(filesIn(items))
+    if (!deps.files || names.size === 0) return ok(items)
+    const held = await deps.files.of([source.id])
+    if (!held.ok) return held
+    const copies = new Map<string, string>()
+    for (const file of held.value.filter(({ id }) => names.has(id))) {
+      const copy = await deps.files.copy(file, { conversationId: agent.id, person: agent.owner })
+      if (!copy.ok) return copy
+      copies.set(file.id, copy.value.id)
+    }
+    return ok(await withCopies(items, copies))
+  }
+
+  /**
    * What begins every new conversation of the thread (ADR 0057): that earlier ones exist and how
    * to reach them, then the agent's general note (ADR 0058).
    */
@@ -831,8 +915,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * Erases the conversation and the seats that go with it: their journals' streams first, then
-   * their rows, timers and webhook addresses with their index entries, then the history of the
-   * index stream, which still holds their titles. Each step erases what is left, so running again
+   * their files and their shelves, then their rows, timers and webhook addresses with their index
+   * entries, then the history of the index stream, which still holds their titles. Each step erases what is left, so running again
    * after a failure finishes the erasure.
    */
   async function eraseTree(root: Conversation): Promise<Result<void, AgentFailure>> {
@@ -843,6 +927,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
         const erased = await deps.log.erase(deps.streamOf(id))
         if (!erased.ok) return fail({ _tag: 'StorageUnavailable', cause: erased.failure.cause })
       }
+    const files = await deps.files?.forget(tree.value.map(({ id }) => id))
+    if (files && !files.ok) return files
+    const shelves = await deps.shelf?.forget(tree.value.map(({ id }) => id))
+    if (shelves && !shelves.ok) return shelves
+    if (checks)
+      for (const { id } of tree.value) {
+        const erased = await checks.erase(id)
+        if (!erased.ok) return erased
+      }
     if (deps.services)
       for (const { id } of tree.value) {
         const forgotten = await deps.services.forget(id)
@@ -852,6 +945,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const left = await leaveChannels(root)
       if (!left.ok) return left
     }
+    const seen = await deps.seen.forget(root.owner, tree.value.flatMap(journalsOf))
+    if (!seen.ok) return seen
     const rows = await store.erase(tree.value.map((c) => c.id))
     if (!rows.ok) return rows
     const trimmed = await deps.log.trim(indexStream(root.owner), 0)
@@ -957,12 +1052,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok(undefined)
   }
 
+  /** Stops the turn of the conversation and holds the runs of its checks. */
+  function stopWork(conversation: Conversation, by: Stopper) {
+    background(runner.stop(conversation.id, by))
+    if (checks) background(checks.stop(conversation.id))
+  }
+
+  /** Goes on with what waited while the conversation was held, and with the runs of its checks. */
+  function resumeWork(conversationId: string) {
+    background(runner.drain(conversationId))
+    if (checks) background(checks.resume(conversationId))
+  }
+
   /** Puts the conversation in the trash, and stops its work and that of its seats. */
   async function putInTrash(id: string): Promise<Result<Conversation, AgentFailure>> {
     const trashed = await store.trash(id, deps.now())
     if (!trashed.ok) return trashed
     const tree = await withSeats(trashed.value)
-    if (tree.ok) for (const c of tree.value) background(runner.stop(c.id, { kind: 'person' }))
+    if (tree.ok) for (const c of tree.value) stopWork(c, { kind: 'person' })
     return trashed
   }
 
@@ -971,7 +1078,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const restored = await store.trash(id, null)
     if (!restored.ok) return restored
     const tree = await withSeats(restored.value)
-    if (tree.ok) for (const c of tree.value) background(runner.drain(c.id))
+    if (tree.ok) for (const c of tree.value) resumeWork(c.id)
     return restored
   }
 
@@ -1041,11 +1148,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
         }
         const fired = firing(timer, now)
         if (fired === null) continue
-        const last = new Date(timer.nextAt.getTime() + fired.missed * (timer.everyMs ?? 0))
         const value =
           timer.id === DEADLINE_TIMER
             ? deadlineWake(timer.nextAt)
-            : timerWake(timer, last, fired.missed)
+            : timerWake(timer, fired.last, fired.missed)
         const result = await store.fireTimer(timer, fired.next, value, now)
         if (!result.ok) return result
       }
@@ -1064,6 +1170,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const found = await store.conversation(await bornId(maker))
     if (!found.ok || found.value === null) return found
     if (maker.place?.kind === 'newcomer' && maker.place.made === null) {
+      // As any agent just made, before its first words, which count as unread (ADR 0075).
+      await nothingSeen(found.value)
       const place = { kind: 'newcomer', made: found.value.id } as const
       const written = await store.updateConversation(maker.id, { place })
       if (!written.ok) return written
@@ -1118,8 +1226,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
           ? undefined
           : birthWake(made.id, context, maker === undefined ? 'owner' : 'known')
       const created = await store.createConversation(made, birth)
-      if (created.ok && birth) background(runner.drain(made.id))
-      if (asking === null) return created
+      if (asking === null) {
+        if (created.ok) await nothingSeen(created.value)
+        if (created.ok && birth) background(runner.drain(made.id))
+        return created
+      }
       // Whether this request or another one made it, it is the same one.
       const born = await alreadyBorn(asking)
       if (!born.ok) return born
@@ -1179,8 +1290,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!agent.ok) return agent
       const changed = await store.updateConversation(agentId, { stopped })
       if (changed.ok) {
-        if (stopped) background(runner.stop(agentId, by))
-        else background(runner.drain(agentId))
+        if (stopped) stopWork(agent.value, by)
+        else resumeWork(agentId)
       }
       return changed
     },
@@ -1247,7 +1358,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
         : fail({ _tag: 'StorageUnavailable', cause: index.failure.cause })
     },
 
-    takeGuestConversations: (personId, guestOwner) => store.giveConversations(guestOwner, personId),
+    async takeGuestConversations(personId, guestOwner) {
+      const held = await everything(guestOwner)
+      if (!held.ok) return held
+      const given = await deps.files?.give(
+        held.value.map(({ id }) => id),
+        personId,
+      )
+      return given && !given.ok ? given : store.giveConversations(guestOwner, personId)
+    },
     async handOverGuestConversations(guestOwner) {
       const found = await store.agentsOf(guestOwner, null)
       if (!found.ok) return found
@@ -1271,6 +1390,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
         // A journal received before, from a hand-over that stopped half-way, stays.
         const copied = await copyJournal(conversation.id, items)
         if (!copied.ok) return copied
+        // Until the journal names them here, the guest's own journal keeps the files.
+        const given = await deps.files?.give([conversation.id], personId)
+        if (given && !given.ok) return given
       }
       return ok(handed.length)
     },
@@ -1395,7 +1517,11 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const items = await journalOf(conversationId)
       if (!items.ok) return items
       // The journal is written before the agent exists, so no one reads it half written.
-      const opened = await openGivenAgent(agent, source.value, items.value)
+      const copied = await copyFiles(items.value, source.value, agent)
+      if (!copied.ok) return copied
+      const shelf = await deps.shelf?.copy(source.value.id, agent.id, agent.owner)
+      if (shelf && !shelf.ok) return fail({ _tag: 'StorageUnavailable', cause: shelf.failure })
+      const opened = await openGivenAgent(agent, source.value, copied.value)
       if (!opened.ok) return opened
       const created = await store.createConversation(agent)
       if (created.ok) return created
@@ -1580,6 +1706,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
       })
     },
 
+    async markSeen(personId, marks) {
+      const kept: SeenMark[] = []
+      for (const mark of marks) {
+        const { conversationId, rewrites } = journalOfName(mark.journal)
+        const found = await owned(personId, conversationId)
+        if (found.ok && rewrites <= found.value.rewrites) kept.push(mark)
+        else if (!found.ok && found.failure._tag === 'StorageUnavailable') return found
+      }
+      return deps.seen.mark(personId, kept)
+    },
+
     async send(personId, agentId, parts, options) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
@@ -1679,9 +1816,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async interrupt(personId, agentId, by = { kind: 'person' }) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
-      for (const member of channelPlace(agent.value)?.members ?? [])
-        background(runner.stop(seatId(agentId, member), by))
-      background(runner.stop(agentId, by))
+      for (const member of channelPlace(agent.value)?.members ?? []) {
+        const seat = await store.conversation(seatId(agentId, member))
+        if (!seat.ok) return seat
+        if (seat.value) stopWork(seat.value, by)
+      }
+      stopWork(agent.value, by)
       return ok(undefined)
     },
     async resume(personId, agentId) {
@@ -1702,6 +1842,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         note: request.note,
         nextAt: planned.nextAt,
         everyMs: planned.everyMs,
+        movedFrom: null,
       }
       const set = await store.setTimer(timer)
       return set.ok ? ok(timer) : set
@@ -1709,12 +1850,65 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async cancelTimer(personId, agentId, timerId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      return store.cancelTimer(agentId, timerId)
+      const now = deps.now()
+      return store.cancelTimer(agentId, timerId, now, keptSince(now))
+    },
+    async restoreTimer(personId, agentId, timerId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      const restored = await store.restoreTimer(agentId, timerId, keptSince(deps.now()))
+      if (!restored.ok) return restored
+      return restored.value === null
+        ? fail({ _tag: 'InvalidTimer', reason: 'this timer can no longer be put back' })
+        : ok(restored.value)
+    },
+    async postponeTimer(personId, agentId, timerId, move) {
+      const waiting = await this.timers(personId, agentId)
+      if (!waiting.ok) return waiting
+      const timer = waiting.value.find(({ id }) => id === timerId)
+      const to = postponed(timer, move, deps.now())
+      if ('_tag' in to) return fail(to)
+      const moved = await store.moveTimer(timer!, to)
+      if (!moved.ok) return moved
+      if (moved.value) return ok({ ...timer!, ...to })
+      // It fired, moved or was cancelled in between: read again, it says which.
+      return this.postponeTimer(personId, agentId, timerId, move)
     },
     async timers(personId, agentId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      return store.timersOf(agentId)
+      const timers = await store.timersOf(agentId)
+      return timers.ok ? ok(timers.value.filter(({ id }) => id !== DEADLINE_TIMER)) : timers
+    },
+
+    async checks(personId, agentId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      return store.checksOf(agentId)
+    },
+    async cancelCheck(personId, agentId, checkId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      return checks ? checks.cancel(agentId, checkId) : ok(false)
+    },
+    async restoreCheck(personId, agentId, checkId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      const restored = checks ? await checks.restore(agentId, checkId) : ok(null)
+      if (!restored.ok) return restored
+      if (restored.value === 'full')
+        return fail({
+          _tag: 'TooManyChecks',
+          reason: `this agent has ${MOST_CHECKS} other checks: cancel one, then put this one back`,
+        })
+      return restored.value === null
+        ? fail({ _tag: 'InvalidTimer', reason: 'this check can no longer be put back' })
+        : ok(restored.value)
+    },
+    async checkAnswered(personId, agentId, checkId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      return checks ? checks.answered(agentId, checkId) : ok(undefined)
     },
 
     async newWebhook(personId, agentId) {
@@ -1739,12 +1933,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
       return wakeAgent(agent.value, mcpWake(server, body, notificationId))
     },
-    async pageMessage(agentId, callId, body, key) {
+    async pageMessage(agentId, callId, body, key, kept) {
       const agent = await store.conversation(agentId)
       if (!agent.ok) return agent
       if (agent.value === null)
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
-      return wakeAgent(agent.value, pageWake(callId, body, key))
+      return wakeAgent(agent.value, pageWake(callId, body, key, kept))
     },
     async backgroundOutcome(agentId, callId, output, isError) {
       const agent = await store.conversation(agentId)
@@ -1890,6 +2084,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async tick() {
       const fired = await fireTimers()
       if (!fired.ok) return fired
+      const looked = checks ? await checks.runDue() : ok<ReadonlySet<string>>(new Set())
+      if (!looked.ok) return looked
       const waiting = fired.value
       const released = await notifier.releaseHeld()
       if (!released.ok) return released
@@ -1898,11 +2094,23 @@ export function createAgents(deps: AgentsDeps): Agents & {
       for (const agentId of queued.value) background(runner.drain(agentId))
       const trashDue = await emptyTrash()
       if (!trashDue.ok) return trashDue
+      const shelfDue = (await deps.shelf?.sweep()) ?? ok(null)
+      if (!shelfDue.ok) return shelfDue
       const timerDue = await store.nextTimerAt([...waiting])
       if (!timerDue.ok) return timerDue
       // The timers that wait have no moment of their own, so they are looked at again.
-      const again = waiting.size === 0 ? null : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
-      return ok(earlier(earlier(timerDue.value, trashDue.value), again))
+      const checkDue = checks ? await store.nextCheckAt([...looked.value]) : ok(null)
+      if (!checkDue.ok) return checkDue
+      const again =
+        waiting.size + looked.value.size === 0
+          ? null
+          : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
+      return ok(
+        earlier(
+          earlier(earlier(timerDue.value, checkDue.value), earlier(trashDue.value, shelfDue.value)),
+          again,
+        ),
+      )
     },
   }
 }

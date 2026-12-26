@@ -5,9 +5,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { reply } from '@workers-intelligence-commons/testing'
 import {
   createWicaClient,
+  indexStream,
   type WicaClient,
   type ItemRow,
   type NewAgentBody,
+  type TimerRow,
 } from '@workers-intelligence-commons/wica-client'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 
@@ -33,6 +35,12 @@ async function rewrittenJournal(conversationId: string): Promise<string> {
     journal = value(await client.conversationInfo(conversationId)).journal
   }
   return journal
+}
+
+/** The entries of the person's index, as a client that reads it whole gets them. */
+const indexed = async () => {
+  const read = value(await client.read(indexStream('local'), null))
+  return read.kind === 'reload' ? read.entries : []
 }
 
 /** The names of the person's secrets, as Wica stores them. */
@@ -154,7 +162,54 @@ describe('the client against a single-person instance', () => {
     const timer = value(await client.setTimer(agent.id, { note: 'Check the mail', inMinutes: 60 }))
     expect(timer).toMatchObject({ note: 'Check the mail', setBy: 'person', everyMs: null })
     expect(value(await client.timers(agent.id)).timers.map((t) => t.id)).toEqual([timer.id])
+    // It moves, goes, and comes back; the person's index says each time what is planned.
+    const planned = async () =>
+      (await indexed())
+        .filter(({ key }) => key === `timer:${agent.id}/${timer.id}`)
+        .map((entry) => (entry.value as unknown as TimerRow).nextAt)
+    expect(await planned()).toEqual([timer.nextAt])
+    const at = new Date(Date.parse(timer.nextAt) + 3_600_000).toISOString()
+    expect(
+      value(await client.postponeTimer(agent.id, timer.id, { from: timer.nextAt, at })),
+    ).toEqual({
+      id: timer.id,
+      nextAt: at,
+    })
+    expect(await planned()).toEqual([at])
     expect(value(await client.cancelTimer(agent.id, timer.id))).toEqual({ cancelled: true })
+    expect(await planned()).toEqual([])
+    expect(
+      await client.postponeTimer(agent.id, timer.id, { from: timer.nextAt, at }),
+    ).toMatchObject({
+      ok: false,
+      failure: { _tag: 'InvalidTimer' },
+    })
+    expect(value(await client.restoreTimer(agent.id, timer.id))).toEqual({
+      id: timer.id,
+      nextAt: at,
+    })
+    expect(await planned()).toEqual([at])
+    expect(await client.restoreTimer(agent.id, timer.id)).toMatchObject({
+      ok: false,
+      failure: { _tag: 'InvalidTimer' },
+    })
+    const daily = value(
+      await client.setTimer(agent.id, { note: 'Read the news', inMinutes: 60, everyMinutes: 1440 }),
+    )
+    // One time of what repeats moves alone, as far as the one after it and no further.
+    const first = Date.parse(daily.nextAt)
+    const hours = (count: number) => new Date(first + count * 3_600_000).toISOString()
+    value(await client.postponeTimer(agent.id, daily.id, { from: hours(0), at: hours(5) }))
+    value(await client.postponeTimer(agent.id, daily.id, { from: hours(5), at: hours(24) }))
+    const [moved] = value(await client.timers(agent.id)).timers.filter((t) => t.id === daily.id)
+    expect(moved).toMatchObject({ nextAt: hours(24), movedFrom: hours(0), everyMs: 86_400_000 })
+    for (const [from, to, _tag] of [
+      [24, 25, 'InvalidTimer'],
+      [5, 6, 'TimerMoved'],
+    ] as const)
+      expect(
+        await client.postponeTimer(agent.id, daily.id, { from: hours(from), at: hours(to) }),
+      ).toMatchObject({ ok: false, failure: { _tag } })
 
     const general = `agent/${agent.id}/general.md`
     value(await client.writeNote(general, 'Ada prefers mornings.'))

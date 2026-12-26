@@ -37,7 +37,10 @@ import type { TokenPrices } from '../quotas/model.ts'
 import { createSecrets } from '../secrets/secrets.ts'
 import { rewrapDataKeysAtStart } from './secrets.ts'
 import type { MasterKey } from '../secrets/port.ts'
-import { assembleWica } from './assemble.ts'
+import { assembleWica, type FilesOptions } from './assemble.ts'
+import { createFiles, UNSETTLED_MS } from '../files/files.ts'
+import type { StorageUnavailable } from '../files/port.ts'
+import type { Scripts } from '../scripts/port.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { inProcessWake } from '../sync/adapters/in-process/wake.ts'
 import { sqliteAgentsStorage, sqlitePorts } from './sqlite.ts'
@@ -111,6 +114,9 @@ export const ERASE_OWNER_PATH = '/.wica/erase-owner'
  */
 export const HAND_OVER_PATH = '/.wica/hand-over'
 
+/** The path at which the Worker asks a person's object to settle the files it holds (ADR 0072). */
+export const TIDY_FILES_PATH = '/.wica/tidy-files'
+
 /** How long after a failed tick the alarm tries again, as `tickForever` waits at most. */
 const RETRY_FAILED_TICK_MS = 60_000
 
@@ -120,6 +126,8 @@ export type PersonAgentsOptions = {
   /** The Durable Object's own SQLite, already migrated. */
   readonly agentsDb: SqliteSyncDatabase
   readonly personId: string
+  /** Where the files are kept (ADR 0072), the same as the Worker's. */
+  readonly files: Omit<FilesOptions, 'person'>
   /** The same mode as the Worker's, so the object authenticates requests as the Worker did. */
   readonly auth: AuthMode
   /** The instance's own model, which the instance's access reaches; absent, it has none. */
@@ -137,6 +145,8 @@ export type PersonAgentsOptions = {
   readonly channels?: readonly NotificationChannel[]
   /** Lets agents search their history by meaning. */
   readonly embeddings?: Embeddings
+  /** Runs the scripts agents write to be woken (ADR 0076); absent, agents set no check. */
+  readonly scripts?: Scripts
   /** Encrypts the data keys of the secrets; absent, Wica keeps no secret. */
   readonly masterKey?: MasterKey
   /** Whether Wica is the official instance, with its texts. */
@@ -146,6 +156,8 @@ export type PersonAgentsOptions = {
   readonly now: () => Date
   /** Keeps work going after a request answered: the object's `waitUntil`. */
   readonly background: (work: Promise<unknown>) => void
+  /** Resolves once everything written to the object's storage is on disk. */
+  readonly written?: () => Promise<void>
   /** Sets the object's alarm, or deletes it for `null`. */
   readonly setAlarm: (at: Date | null) => Promise<void>
   /** The machines; absent, the person's agents have no Machines MCP. */
@@ -251,6 +263,9 @@ export function personAgents(options: PersonAgentsOptions): {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(options.agentsDb),
+    // The records are in D1 with everyone's. A guest's conversation keeps its identifier as it
+    // moves to a person, so the guest's object must not remove the files that moved with it.
+    files: { ...options.files, person: options.personId },
     wake,
     upgradeWebSocket: durableObjectUpgradeWebSocket,
     auth: { mode: options.auth },
@@ -263,6 +278,16 @@ export function personAgents(options: PersonAgentsOptions): {
     ...(options.channels ? { channels: options.channels } : {}),
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),
     ...(secrets ? { secrets } : {}),
+    ...(options.scripts ? { scripts: options.scripts } : {}),
+    // A check that ran or was set moves the alarm.
+    scheduled: () => options.background(tick()),
+    // Cloudflare ends the object when a script computes for too long, so the alarm that takes the
+    // run up again, and the run itself, are on disk before it starts: else it would start over
+    // without end.
+    begins: async () => {
+      await tick()
+      await options.written?.()
+    },
     ...(options.instance ? { consents: createConsents(ports.consent, options.instance) } : {}),
     // The Worker reads the person from the token, to send the webhook to this object.
     newToken: () => personToken(options.personId, newId().replaceAll('-', '')),
@@ -316,6 +341,8 @@ export function personAgents(options: PersonAgentsOptions): {
           ? Response.json({ conversations: handed.value })
           : new Response(null, { status: 503 })
       }
+      if (request.method === 'POST' && path === TIDY_FILES_PATH)
+        return new Response(null, { status: (await wica.tidyFiles()).ok ? 204 : 503 })
       const response = await wica.app.fetch(request)
       options.background(tick())
       return response
@@ -340,6 +367,36 @@ export function forgetIdleGuestsOnCloudflare(options: {
     now: options.now,
     eraseConversations: (ownerId) => eraseOwnerApart(options.forward, ownerId),
   })
+}
+
+/**
+ * Finishes what stopped half-way in the files, and has each person's object settle those that have
+ * waited for a day, from the Worker's cron trigger (ADR 0072): only that object reads the journals
+ * that name them.
+ */
+export async function tidyFilesOnCloudflare(options: {
+  readonly db: SqliteDatabase
+  readonly files: Omit<FilesOptions, 'person'>
+  readonly forward: Forward
+  readonly now: () => Date
+}): Promise<Result<void, StorageUnavailable>> {
+  const records = sqlitePorts(options.db).files
+  const { now } = options
+  let outcome = await createFiles({ ...options.files, records, now }).clear()
+  const before = new Date(now().getTime() - UNSETTLED_MS)
+  const people = new Set<string>()
+  for (let after: string | undefined = ''; after !== undefined;) {
+    const page = await records.due({ states: ['waiting'], before, after, limit: 100 })
+    if (!page.ok) return page
+    for (const { person } of page.value) people.add(person)
+    after = page.value.at(-1)?.id
+  }
+  for (const person of people) {
+    const answer = await ask(options.forward, person, TIDY_FILES_PATH)
+    if (!(answer instanceof Response) || !answer.ok)
+      outcome = fail({ _tag: 'StorageUnavailable', cause: answer })
+  }
+  return outcome
 }
 
 /**

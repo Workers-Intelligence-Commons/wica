@@ -3,7 +3,17 @@
 
 import type { Input, Item, Meta, Part, Trust } from '@workers-intelligence-commons/harness'
 import { quoted } from '../services/port.ts'
-import type { QueuedWake, Saw, Sender, SendOptions, Timer, Wake, WakeSource } from './port.ts'
+import type {
+  Check,
+  CheckAnswer,
+  QueuedWake,
+  Saw,
+  Sender,
+  SendOptions,
+  Timer,
+  Wake,
+  WakeSource,
+} from './port.ts'
 
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
@@ -149,6 +159,40 @@ export function timerWake(timer: Timer, due: Date, missed: number): Wake {
   }
 }
 
+/** A check that answered yes, or that stopped after its failures and needs its agent (ADR 0076). */
+export function checkWake(
+  check: Check,
+  runId: string,
+  last: CheckAnswer,
+  trust: 'known' | 'untrusted',
+  /** Whether it stopped, and the tools whose call was cut short in this run. */
+  { stops, unknown }: { readonly stops: boolean; readonly unknown: readonly string[] },
+): Wake {
+  const { id, note, script } = check
+  const answer = stops ? 'failed' : unknown.length > 0 ? 'unknown' : 'yes'
+  const said = last.text ?? ''
+  const cut =
+    unknown.length === 0
+      ? ''
+      : `Your check ${id} (${note}) was cut short while it called ${unknown.join(', ')}, and the call was not made again. Nobody knows whether it acted: look, and make it yourself only if it did not.\n\n`
+  return {
+    source: { kind: 'check', checkId: id, answer },
+    input: {
+      type: 'context',
+      role: 'user',
+      trust,
+      parts: text(
+        answer === 'yes'
+          ? `Your check ${id} (${note}) answered yes:\n${said}`
+          : answer === 'unknown'
+            ? `${cut}The check goes on at its next time. This run ${last.answer === 'yes' ? `answered yes:\n${said}` : last.answer === 'no' ? 'answered no.' : `ended with:\n${said}`}`
+            : `${cut}Your check ${id} (${note}) stopped, so nothing watches this for you now. Its last run ended with:\n${said}\n\nIf it is still needed and the script can be repaired, call set_check with the repaired script and "replaces": "${id}". Otherwise remove it with cancel_timer. Its script is:\n${script}`,
+      ),
+    },
+    key: `check:${id}:${runId}`,
+  }
+}
+
 export const deadlineWake = (at: Date): Wake => ({
   source: { kind: 'deadline' },
   input: { type: 'timeout' },
@@ -180,16 +224,21 @@ export const mcpWake = (server: string, body: string, notificationId: string): W
 
 /**
  * A message of a page the agent showed (ADR 0059). Wica did not write the page, so its words are
- * not the person's, even though the person acted in it to send them.
+ * not the person's, even though the person acted in it to send them. `kept` is the name of a page
+ * kept on a shelf (ADR 0073).
  */
-export const pageWake = (callId: string, body: string, key: string): Wake => ({
+export const pageWake = (callId: string, body: string, key: string, kept?: string): Wake => ({
   source: { kind: 'page', callId },
   input: {
     type: 'context',
     role: 'user',
     trust: 'untrusted',
     parts: text(
-      `The page you showed with the call ${callId} sends this, as the person acted in it:\n${body}`,
+      `${
+        kept === undefined
+          ? `The page you showed with the call ${callId}`
+          : `The page ${quoted(kept)} of yours, kept on the shelf,`
+      } sends this, as the person acted in it:\n${body}`,
     ),
   },
   key: `page:${callId}:${key}`,

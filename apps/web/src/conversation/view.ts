@@ -218,10 +218,19 @@ const textOf = (parts: readonly Part[]) =>
 
 /** The words a wake-up shows, by its source as Wica recorded it on the item. */
 function wakeText(item: Item, parts: readonly Part[]): string {
-  const source = (item.meta as { wake?: { kind?: string; server?: string } } | undefined)?.wake
+  const source = (
+    item.meta as { wake?: { kind?: string; server?: string; answer?: string } } | undefined
+  )?.wake
   switch (source?.kind) {
     case 'timer':
       return `Woken by a timer. ${textOf(parts)}`
+    case 'check':
+      // The first line names the check for the Wicamarade; the rest is what its script says.
+      return source.answer === 'yes'
+        ? `Woken by a check it had set. ${textOf(parts).split('\n').slice(1).join('\n')}`
+        : source.answer === 'unknown'
+          ? 'Woken because a check it had set was stopped in the middle of something, to see how far that went.'
+          : 'Woken because a check it had set stopped working.'
     case 'webhook':
       return 'Woken by another service, through its address.'
     case 'mcp':

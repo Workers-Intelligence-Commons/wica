@@ -154,6 +154,8 @@ export type ChannelsDeps = {
   readonly instructionsOf: (agentId: string) => Promise<string>
   /** Queues `wake` for the seat and runs its queue in the background. */
   readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
+  /** Counts nothing as seen of a seat that has just been made (ADR 0075). */
+  readonly nothingSeen: (seat: Conversation) => Promise<void>
 }
 
 /** Who writes a message in a channel: the person, or one of its agents. */
@@ -232,6 +234,7 @@ export function createChannels(deps: ChannelsDeps) {
       deletedAt: null,
     })
     if (!made.ok) return made
+    await deps.nothingSeen(made.value)
     return store
       .conversation(id)
       .then((seat) =>

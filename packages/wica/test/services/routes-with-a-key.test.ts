@@ -6,6 +6,7 @@ import { asPerson } from '../../src/authz/port.ts'
 import { SERVED } from '../../src/services/http.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { whole } from '../fixtures/whole-wica.ts'
+import { accountIn } from '../fixtures/unzip.ts'
 
 test('every read route answers an API key as it answers the interface', async () => {
   const t = await whole()
@@ -32,7 +33,9 @@ test('every read route answers an API key as it answers the interface', async ()
           const answer = await t.wica.app.request(address, { headers })
           // A program is given the path of an address of Wica, as an agent is.
           // The moment of the question, and that of the sign-in, which a key has not.
-          const said = (await answer.text())
+          const file = answer.headers.get('content-type') === 'application/zip'
+          const text = file ? JSON.stringify(await accountIn(answer)) : await answer.text()
+          const said = text
             .replaceAll('http://localhost/', '/')
             .replace(/"(signedInAt|exportedAt)":[^,]+/gu, '')
           return [path, answer.status, said] as const

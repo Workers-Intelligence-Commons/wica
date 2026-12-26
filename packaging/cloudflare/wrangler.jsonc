@@ -14,6 +14,11 @@
       "migrations_dir": "../../packages/wica/migrations/sqlite",
     },
   ],
+  // The files, such as the images that tools return (ADR 0072), without which Wica answers nothing.
+  // Make the bucket before the deploy with `wrangler r2 bucket create wica-files`, and leave it
+  // private. Cloudflare refuses a request larger than the account's plan allows, 100 MB on the
+  // smaller ones, whatever WICA_FILE_MAX_MB says.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "wica-files" }],
   // Each machine's socket lives in its own Durable Object, which holds no storage of its own.
   "durable_objects": {
     "bindings": [
@@ -25,7 +30,8 @@
     { "tag": "v1", "new_sqlite_classes": ["PersonObject"] },
     { "tag": "v2", "new_sqlite_classes": ["MachineObject"] },
   ],
-  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029). Each
+  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029), and
+  // removes the files that nothing holds (ADR 0072). Each
   // person's object empties its own trash from its alarm.
   "triggers": { "crons": ["17 * * * *"] },
   // The interface is served from the CDN; Wica's own paths go to the Worker first, except the
@@ -71,6 +77,8 @@
     "WICA_DEFAULT_MODEL": "",
     "WICA_DEFAULT_REASONING": "",
     "WICA_DAILY_WAKES": "100",
+    // The largest file kept, in millions of bytes; empty, 100.
+    "WICA_FILE_MAX_MB": "",
     // Ways a provider opens only to a kind of application, off unless "true" (ADR 0050): a
     // person's ChatGPT plan, for an open-source application running where its user is, and
     // OpenCode Go, for coding agents.

@@ -23,7 +23,13 @@ import { PRESENCE_WORDS } from '../rooms/presence.ts'
 import { useChannelsForMe } from '../rooms/reads.ts'
 import { usePauseActivity } from '../conversation/pause.ts'
 import { giftPlace, type Receiver } from '../rooms/Tools.tsx'
-import { type RoomState, useRoomState, useRoomStates, useWaitingChannels } from '../rooms/watch.tsx'
+import {
+  type RoomState,
+  unreadIn,
+  useRoomState,
+  useRoomStates,
+  useWaitingChannels,
+} from '../rooms/watch.tsx'
 import { NewChannel } from '../screens/ChannelRoom.tsx'
 import { FolderWindow } from './FolderWindow.tsx'
 import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
@@ -159,24 +165,33 @@ export function WicamaradeRow(props: {
   )
 }
 
-/** A channel's row: who is in it is in its room; the row says when they wait for the person. */
+/**
+ * A channel's row: who is in it is in its room; the row says when they wait for the person, and
+ * counts the replies they have not read there.
+ */
 export function ChannelRow(props: {
   readonly channel: ChannelIndexRow
   readonly current: boolean
 }) {
   const { channel } = props
   const sub = useWaitingChannels().has(channel.id) ? PRESENCE_WORDS.waiting : ''
+  const unread = unreadIn(useRoomStates(), channel.id)
   return (
     <RoomRow
       to={{ page: 'conversation', conversationId: channel.id }}
       current={props.current}
-      label={[channel.title, sub].filter(Boolean).join(', ')}
+      label={[channel.title, sub, unread > 0 ? `${unread} unread` : ''].filter(Boolean).join(', ')}
     >
       <Icon name="users" size={20} />
       <WebView style={classes('wica-row-text')}>
         <WebText style={classes('wica-row-title')}>{channel.title || 'Untitled'}</WebText>
         {sub ? <WebText style={classes('wica-row-line')}>{sub}</WebText> : null}
       </WebView>
+      {unread > 0 ? (
+        <WebText style={classes('wica-unread')} aria-hidden>
+          {unread}
+        </WebText>
+      ) : null}
     </RoomRow>
   )
 }

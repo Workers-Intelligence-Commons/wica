@@ -14,6 +14,10 @@ const usable = (element: Element | null): element is HTMLElement =>
   element.closest('[inert], dialog:not([open])') === null &&
   element.checkVisibility({ visibilityProperty: true })
 
+let byItself = false
+/** Whether the focus that arrives now was put there by the page, and not by the person. */
+export const movesByItself = () => byItself
+
 /** Something left the page from this place: after `previous` in `parent`. */
 type Place = { readonly parent: Element; readonly previous: Element | null }
 
@@ -127,7 +131,9 @@ export function keepFocus(document: Document): () => void {
         : usable(from.element)
           ? from.element
           : nextOf(from.place)
+    byItself = true
     next?.focus({ preventScroll: !next.closest('.wica-focal') })
+    byItself = false
   }
   // Two frames: what a screen focuses itself, as it opens a field or closes a window, goes first.
   const look = () => {

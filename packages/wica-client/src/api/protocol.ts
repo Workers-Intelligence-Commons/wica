@@ -33,6 +33,9 @@ export const API_PREFIX = '/api'
  * - `UnknownMessage` (404): the conversation holds no message of the person with this identifier;
  * - `AgentStopped` (409): the conversation is stopped and takes no input;
  * - `InvalidTimer` and `InvalidLimit` (422): Wica refused the timer or the limit;
+ * - `TimerMoved` (409): the timer no longer waits for the time the request names, because it fired or
+ *   was moved; `reason` gives the one it waits for now;
+ * - `TooManyChecks` (409): the agent has as many checks as it may, so none is put back until one ends;
  * - `NotOffered` (404): this server does not run the feature, such as secrets on a server without a
  *   master key, or the contributor setting outside the official instance;
  * - `OutdatedVersion` (409): the person answered a text that changed since they read it;
@@ -95,12 +98,18 @@ export type ApiErrorTag =
   | 'HasAgent'
   | 'UnknownMessage'
   | 'UnknownNote'
+  | 'UnknownFile'
+  | 'FileTooLarge'
   | 'NoteChanged'
   | 'Changed'
+  | 'UnknownThing'
+  | 'ThingChanged'
   | 'UnknownBranch'
   | 'Working'
   | 'AgentStopped'
   | 'InvalidTimer'
+  | 'TimerMoved'
+  | 'TooManyChecks'
   | 'InvalidLimit'
   | 'NotAMember'
   | 'NotOffered'
@@ -145,8 +154,12 @@ export type ApiErrorTag =
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownNote: 404,
+  UnknownFile: 404,
+  FileTooLarge: 413,
   NoteChanged: 409,
   Changed: 409,
+  UnknownThing: 404,
+  ThingChanged: 409,
   InvalidRequest: 400,
   Unauthenticated: 401,
   Forbidden: 403,
@@ -158,6 +171,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   Working: 409,
   AgentStopped: 409,
   InvalidTimer: 422,
+  TimerMoved: 409,
+  TooManyChecks: 409,
   InvalidLimit: 422,
   NotAMember: 403,
   NotOffered: 404,
@@ -333,6 +348,37 @@ export type TimerView = {
   /** An ISO 8601 date. */
   readonly nextAt: string
   readonly everyMs: number | null
+  /** When it would have fired next, had this one time not been moved; `null` when it was not. */
+  readonly movedFrom: string | null
+}
+
+/** When a timer that was moved or put back fires. */
+export type TimerMoment = Pick<TimerView, 'id' | 'nextAt'>
+
+/** What was put back, a timer or a check, and when it comes next; `null` for a check that stopped. */
+export type RestoredMoment = { readonly id: string; readonly nextAt: string | null }
+
+/** A check of an agent (ADR 0076): a script that runs repeatedly and says whether to wake it. */
+export type CheckView = {
+  readonly id: string
+  /** What it watches for, in the agent's words. */
+  readonly note: string
+  readonly script: string
+  readonly everyMs: number
+  /**
+   * `scheduled` until its next run, `running`, `waiting` for the person's answer to one of its
+   * calls, or `stopped` after its failures, until its agent repairs it.
+   */
+  readonly state: 'scheduled' | 'running' | 'waiting' | 'stopped'
+  /** When it runs next, an ISO 8601 date; `null` unless it is scheduled. */
+  readonly nextAt: string | null
+  /** Its last answer; `null` before the first. */
+  readonly last: {
+    readonly at: string
+    readonly answer: 'no' | 'yes' | 'failed'
+    /** The prompt of a yes, or why it failed. */
+    readonly text: string | null
+  } | null
 }
 
 export type Urgency = 'low' | 'normal' | 'high'
@@ -1276,6 +1322,13 @@ export type TimerBody = {
   readonly everyMinutes?: number
 }
 
+/**
+ * Moves the next time of a timer from `from`, the `nextAt` that was read, to `at`, both ISO 8601
+ * dates; the times after it keep their hours. In the same minute as the time after it, it becomes
+ * one with it.
+ */
+export type PostponeTimerBody = { readonly from: string; readonly at: string }
+
 /** A new conversation without agent. */
 /** A new conversation without agent; with no title, it takes one from its first message. */
 /** A new conversation: its title, and the organization it spends for, when not the person. */
@@ -1491,10 +1544,15 @@ export type SecretField = {
 
 /** A call of one of Wica's services that waits for the person. */
 export type RequestView = {
-  /** Who calls: `agent:<conversation>` or `program:<person>:<program>`. */
+  /**
+   * Who calls: `agent:<conversation>`, `program:<person>:<program>`, or
+   * `check:<conversation>:<check>` for the script of an agent's check.
+   */
   readonly caller: string
   /** The name a program was connected under; absent for an agent, or for a program now gone. */
   readonly program?: string
+  /** The check whose script calls, with its agent (ADR 0076). */
+  readonly check?: { readonly conversation: string; readonly agent: string; readonly note: string }
   readonly callId: string
   /** The service it calls, and what it sends. */
   readonly service: string
@@ -1758,6 +1816,95 @@ export type IndexSeat = {
 export const INDEX_SEAT_PREFIX = 'seat:'
 
 /**
+ * What a person has seen of one journal (ADR 0075), by the place of its items in it, the first one
+ * at 1. A mark only grows.
+ */
+export type SeenMark = {
+  /** The journal, as `journalId` names it. */
+  readonly journal: string
+  /** Every item up to this place was seen. */
+  readonly upTo: number
+  /** The places seen beyond it, in order. */
+  readonly alone: readonly number[]
+}
+
+/** The key prefix, in a person's index stream, of what they have seen of each journal. */
+export const INDEX_SEEN_PREFIX = 'seen:'
+
+/** How many marks one request takes, and how many places one mark holds beyond `upTo`. */
+export const SEEN_MARKS_MAX = 200
+export const SEEN_ALONE_MAX = 1000
+
+/** Both marks of a journal in one: what either says was seen was seen. */
+export function mergeSeen(a: SeenMark | null, b: SeenMark): SeenMark {
+  const upTo = Math.max(a?.upTo ?? 0, b.upTo)
+  const alone = [...new Set([...(a?.alone ?? []), ...b.alone])]
+    .filter((place) => place > upTo)
+    .toSorted((x, y) => x - y)
+  return { journal: b.journal, upTo, alone }
+}
+
+/** Whether the mark says that the item at `place` was seen. */
+export const isSeen = (mark: SeenMark | null, place: number): boolean =>
+  mark !== null && (place <= mark.upTo || mark.alone.includes(place))
+
+/**
+ * The value of the entry of a timer that waits, keyed `timer:<conversationId>/<id>`, in its person's
+ * index stream. It goes once the timer fired for the last time or was cancelled.
+ */
+export type IndexTimer = {
+  readonly id: string
+  /** The agent it wakes. */
+  readonly agentId: string
+  /** The conversation it wakes it in, which its service calls name: the agent's own, or its seat. */
+  readonly conversationId: string
+  /** The channel of that seat (ADR 0057). */
+  readonly channelId?: string
+  /** What it is for, without the secrets Wica knows. */
+  readonly note: string
+  /** An ISO 8601 date. */
+  readonly nextAt: string
+  /** How long after `nextAt` it fires again, and so on; `null` for once. */
+  readonly everyMs: number | null
+  /** When it would have fired next, had this one time not been moved; the times after count from it. */
+  readonly movedFrom?: string
+}
+
+/**
+ * The first time after `now` of a timer that repeats every `everyMs` and whose next time is `from`,
+ * without `from` itself: the latest that one can move to. All are in milliseconds.
+ */
+export const regularAfter = (from: number, everyMs: number, now: number): number =>
+  from + (Math.max(0, Math.floor((now - from) / everyMs)) + 1) * everyMs
+
+/** The key prefix of timers in an index stream. */
+export const INDEX_TIMER_PREFIX = 'timer:'
+
+/**
+ * A check of an agent (ADR 0076), under the key `check:<conversation>/<check>`. What it answered is
+ * not here, because it changes at each run: the list of timers of the conversation gives it.
+ */
+export type IndexCheck = {
+  readonly id: string
+  /** The agent it wakes. */
+  readonly agentId: string
+  /** The conversation it wakes the agent in, which names it with `id`. */
+  readonly conversationId: string
+  /** The channel of that conversation, when the agent watches from its seat there. */
+  readonly channelId?: string
+  /** What it watches for, in the agent's words. */
+  readonly note: string
+  readonly everyMs: number
+  /**
+   * `watching`, `waiting` for the person's answer to one of its calls, or `stopped` after its
+   * failures or a refusal, until its agent repairs it.
+   */
+  readonly state: 'watching' | 'waiting' | 'stopped'
+}
+
+export const INDEX_CHECK_PREFIX = 'check:'
+
+/**
  * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an
  * agent's, as Wica wrote it there for everyone in the channel.
  */
@@ -1864,12 +2011,113 @@ export type NotesView = {
   readonly folders: readonly (string | { readonly folder: string; readonly what: string })[]
 }
 
+/** A file kept with a conversation (ADR 0072). */
+export type FileView = {
+  readonly id: string
+  readonly conversationId: string
+  /** What brought it: a call of a tool, or the person. */
+  readonly origin: 'call' | 'person'
+  readonly name: string
+  readonly mediaType: string
+  /** In bytes, as it is kept; one a call returned is read without the secrets Wica knows. */
+  readonly size: number
+  readonly createdAt: string
+}
+
+/** What begins the address of a file in a journal, when Wica keeps the file apart (ADR 0072). */
+const FILE_URI = 'wica-file:'
+
+/** The address by which a journal names the kept file `id`. */
+export const fileUri = (id: string): string => `${FILE_URI}${id}`
+
+/** The kept file `uri` names; `null` for any other address, such as a file held in the journal. */
+export const fileOfUri = (uri: string): string | null =>
+  uri.startsWith(FILE_URI) ? uri.slice(FILE_URI.length) : null
+
+/** What is on the shelf of a room (ADR 0073). */
+export type ThingKind = 'text' | 'page' | 'file' | 'folder'
+
+/** Who last wrote a text or changed a page: the person, or a Wicamarade by its identifier. */
+export type ThingWriter =
+  | { readonly kind: 'person'; readonly id: string }
+  | { readonly kind: 'agent'; readonly id: string }
+
+/** A thing of a shelf without what it holds, as the shelf's stream gives it. */
+export type ThingView = {
+  readonly id: string
+  /** The conversation whose shelf holds it. */
+  readonly room: string
+  readonly kind: ThingKind
+  readonly name: string
+  /** The folder it is in; `null` for one that lies on the shelf itself. */
+  readonly folder: string | null
+  /** What it was kept from: `call:<id>` for a page a call showed, `file:<id>` for a file. */
+  readonly source: string | null
+  /** The version of a text, one more at each change; 0 for anything else. */
+  readonly version: number
+  readonly by: ThingWriter
+  /** The first words of a text. */
+  readonly excerpt: string
+  /** The kept file, for a thing that is one. */
+  readonly file: { readonly id: string; readonly mediaType: string; readonly size: number } | null
+  readonly createdAt: string
+  /** When what it holds last changed. */
+  readonly updatedAt: string
+  /** When it was taken off the shelf; `null` while it is there. */
+  readonly takenAt: string | null
+}
+
+/** A page kept on a shelf, with the last data its Wicamarade gave it. */
+export type KeptPageView = { readonly html: string; readonly data?: Record<string, unknown> }
+
+/** A thing with what it holds. */
+export type ThingContentView = ThingView & {
+  readonly text?: string
+  readonly page?: KeptPageView
+}
+
+/** What saving a text gives back: the text as it now is, with what others wrote meanwhile. */
+export type SavedTextView = ThingContentView & {
+  readonly text: string
+  /** Both changed the same words, so both versions of the paragraph stay. */
+  readonly twice: boolean
+}
+
+export type TextVersionView = {
+  readonly version: number
+  readonly by: ThingWriter
+  readonly at: string
+}
+
+export type ShelfView = { readonly things: readonly ThingView[] }
+
 export const apiPaths = {
+  /** The shelf of a room (ADR 0073): list it, or put a text on it. */
+  shelf: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf`,
+  shelfFolders: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/folders`,
+  shelfPages: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/pages`,
+  shelfFiles: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/files`,
+  /** What the person has open on it. */
+  shelfOpen: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/open`,
+  thing: (id: string) => `${API_PREFIX}/shelf/${segment(id)}`,
+  thingText: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/text`,
+  thingVersions: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/versions`,
+  thingVersion: (id: string, version: number) =>
+    `${API_PREFIX}/shelf/${segment(id)}/versions/${version}`,
+  /** Takes it off the shelf, or puts it back. */
+  thingOff: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/off`,
+  thingMessages: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/messages`,
+  /** The files of a conversation: list them, or send one, named by `?name=`, as the body. */
+  files: (conversationId: string) => `${API_PREFIX}/conversations/${segment(conversationId)}/files`,
+  /** The bytes of one file. */
+  file: (fileId: string) => `${API_PREFIX}/files/${segment(fileId)}`,
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,
   channels: () => `${API_PREFIX}/channels`,
   channel: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}`,
   goOn: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}/go-on`,
+  /** What the person has seen of their conversations (ADR 0075). */
+  seen: () => `${API_PREFIX}/seen`,
   arrangement: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/arrangement`,
   /** The conversations without agent: start one, or search them by title. */
@@ -1921,6 +2169,8 @@ export const apiPaths = {
   timers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/timers`,
   timer: (agentId: string, timerId: string) =>
     `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}`,
+  restoreTimer: (agentId: string, timerId: string) =>
+    `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}/restore`,
   notes: () => `${API_PREFIX}/notes`,
   note: () => `${API_PREFIX}/notes/note`,
   webhook: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/webhook`,
