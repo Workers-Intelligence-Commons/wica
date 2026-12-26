@@ -11,8 +11,17 @@ import { Composer, TextInput } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { draftOf, keepDraft } from '../conversation/kept.ts'
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
+import { commentsOf, draftOf, keepComments, keepDraft } from '../conversation/kept.ts'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -28,6 +37,18 @@ import {
   modelOptions,
   UNAVAILABLE,
 } from './choice.ts'
+import {
+  afterSending,
+  commentedOn,
+  type Comments,
+  messageWith,
+  NO_COMMENTS,
+  takesComments,
+  withoutPassage,
+  withText,
+  type Written,
+} from './comments.ts'
+import { PassagesWritten } from './Passages.tsx'
 import { ProviderLogo } from './ProviderLogo.tsx'
 import { explains } from '../explain/explanations.ts'
 
@@ -97,13 +118,53 @@ export function MessageComposer(props: {
   const models = props.models.state === 'ready' ? props.models.value : null
   const { draft, focus, onCancel } = props
   const zone = useRef<unknown>(null)
-  const [begun] = useState(
-    () => props.defaultValue ?? (draft === undefined ? undefined : draftOf(draft)),
+  const [begun] = useState(() => {
+    if (props.defaultValue === undefined)
+      return draft === undefined
+        ? { field: undefined, comments: NO_COMMENTS }
+        : { field: draftOf(draft), comments: commentsOf(draft) }
+    // An edit starts from the whole message: its last words are the field's.
+    const stretches = stretchesOf(props.defaultValue)
+    const last = stretches.at(-1)!
+    return { field: last.text, comments: { before: stretches.slice(0, -1), about: last.about } }
+  })
+  const [comments, setComments] = useState<Comments>(begun.comments)
+  const latest = useRef(comments)
+  const field = useCallback(
+    () =>
+      (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
+        '.wic-composer-field',
+      ) ?? null,
+    [],
   )
-  const field = () =>
-    (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
-      '.wic-composer-field',
-    ) ?? null
+  const comment = useCallback(
+    (next: Comments) => {
+      latest.current = next
+      setComments(next)
+      if (draft !== undefined) keepComments(draft, next)
+    },
+    [draft],
+  )
+  /** Changes the passages and the words of the field together, and goes on in the field. */
+  const rewrite = useCallback(
+    (change: (now: Written) => Written) => {
+      const element = field()
+      if (element === null) return
+      const next = change({ comments: latest.current, field: element.value })
+      comment(next.comments)
+      typeIn(element, next.field)
+      element.focus({ preventScroll: true })
+      element.setSelectionRange(next.field.length, next.field.length)
+    },
+    [comment, field],
+  )
+  useEffect(
+    () =>
+      draft === undefined
+        ? undefined
+        : takesComments(draft, (ref) => rewrite((now) => commentedOn(now, ref))),
+    [draft, rewrite],
+  )
   // The design system's composer holds its own text, so what is typed is kept from its field.
   useEffect(() => {
     const element = field()
@@ -111,7 +172,7 @@ export function MessageComposer(props: {
     const keep = () => keepDraft(draft, element.value)
     element.addEventListener('input', keep)
     return () => element.removeEventListener('input', keep)
-  }, [draft])
+  }, [draft, field])
   useEffect(() => {
     if (focus === undefined || (focus === 'keyboard' && !matchMedia(KEYBOARD).matches)) return
     // After the page that closes a dialog gave the focus back to the dialog's button.
@@ -123,7 +184,7 @@ export function MessageComposer(props: {
       element.setSelectionRange(element.value.length, element.value.length)
     })
     return () => cancelAnimationFrame(frame)
-  }, [focus])
+  }, [focus, field])
   const cancel = useRef(onCancel)
   cancel.current = onCancel
   // Escape leaves an edit, unless it closes the list of models first.
@@ -136,17 +197,31 @@ export function MessageComposer(props: {
     return () => element?.removeEventListener('keydown', escape)
   }, [])
   return (
-    <WebView ref={zone as never} {...explains('composer')} style={classes('wica-explain-zone')}>
+    <WebView
+      ref={zone as never}
+      {...explains('composer')}
+      style={classes(
+        `wica-explain-zone${comments.before.length > 0 || comments.about ? ' wica-commenting' : ''}`,
+      )}
+    >
+      <PassagesWritten
+        comments={comments}
+        onText={(index, text) => comment(withText(latest.current, index, text))}
+        onRemove={(index) => rewrite((now) => withoutPassage(now, index))}
+        onDone={() => field()?.focus()}
+      />
       <Composer
         label={props.label ?? 'Message'}
         placeholder={props.placeholder}
-        defaultValue={begun}
+        defaultValue={begun.field}
         sendLabel={props.sendLabel}
         running={props.running}
         onStop={props.onStop}
         onCancel={props.onCancel}
         onSend={async (text) => {
-          await props.onSend(text)
+          const sent = latest.current
+          await props.onSend(messageWith({ comments: sent, field: text }))
+          comment(afterSending(sent, latest.current))
           // What the person began to write since, in another tab, stays.
           if (draft !== undefined && draftOf(draft).trim() === text) keepDraft(draft, '')
         }}
@@ -154,6 +229,13 @@ export function MessageComposer(props: {
       />
     </WebView>
   )
+}
+
+/** Writes in a field that holds its own text as a person would, so that it takes the words. */
+function typeIn(element: HTMLTextAreaElement, words: string) {
+  if (element.value === words) return
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, words)
+  element.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
 /** A window with a mouse, wide enough not to be a phone's, where a keyboard is at hand. */

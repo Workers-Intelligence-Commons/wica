@@ -13,6 +13,7 @@
     "./api": "./src/api/protocol.ts",
     "./protocol": "./src/sync/protocol.ts",
     "./merge": "./src/text/merge.ts",
+    "./passage": "./src/text/passage.ts",
     "./indexeddb": "./src/sync/indexeddb.ts"
   },
   "scripts": {

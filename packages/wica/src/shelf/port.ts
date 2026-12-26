@@ -2,6 +2,7 @@
 // texts, and what the person has open; and of the shelf over it, which the rest of Wica uses. A change and its entry in the shelf's stream commit together.
 
 import type { ThingKind } from '@workers-intelligence-commons/wica-client/api'
+import type { Place } from '@workers-intelligence-commons/wica-client/passage'
 import type { StoredFile } from '../files/port.ts'
 import type { Result } from '../result.ts'
 
@@ -164,7 +165,10 @@ export interface Shelf {
       readonly action?: string
     },
   ): Outcome<Saved>
-  /** Replaces one exact passage of the text as it is now. */
+  /**
+   * Replaces one exact passage of the text as it is now. When `old` is there several times, `place`,
+   * where a person commented on it, says which one: the one that stands there now, or none.
+   */
   edit(
     id: string,
     edit: {
@@ -172,6 +176,7 @@ export interface Shelf {
       readonly old: string
       readonly new: string
       readonly every: boolean
+      readonly place?: Place
     },
   ): Outcome<Saved>
   /** Makes an earlier version the text again, as one more change that can be undone too. */

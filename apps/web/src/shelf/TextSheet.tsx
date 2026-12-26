@@ -15,6 +15,12 @@ import type {
   ThingContentView,
   ThingView,
 } from '@workers-intelligence-commons/wica-client/api'
+import {
+  passageIn,
+  passageNow,
+  type PassageRef,
+  versionsSince,
+} from '@workers-intelligence-commons/wica-client/passage'
 import { useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import {
   type KeyboardEvent,
@@ -28,6 +34,8 @@ import {
   useRef,
   useState,
 } from 'react'
+import { commentOn } from '../composer/comments.ts'
+import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { describe } from '../failures.ts'
 import { Markdown, TickContext } from '../markdown/Markdown.tsx'
@@ -39,8 +47,8 @@ import { draftFor } from './drafts.ts'
 import { useHeld } from './hold.ts'
 import { around } from './piece.ts'
 import { slid } from './slide.ts'
-import { whenOf } from './place.ts'
-import { bringIntoView } from './view.ts'
+import { useShelfPlace, whenOf } from './place.ts'
+import { bringIntoView, chosenIn, highlight, type Passage } from './view.ts'
 import { useWriterName } from './who.ts'
 
 const SAVING: Readonly<Record<DraftState['saving'], string>> = {
@@ -145,6 +153,31 @@ export function TextSheet(props: {
       ),
     [state.others, state.back, text],
   )
+  const place = useShelfPlace()
+  const { pointed, found } = usePointed(thing, draft, text)
+  const [foundAt, foundTo] = [found?.start, found?.end]
+  // The passage of a message comes into view once, and its words stay marked until the person goes on.
+  const shown = useRef<PassageRef | null>(null)
+  useLayoutEffect(() => {
+    const passage =
+      foundAt === undefined || foundTo === undefined ? null : { start: foundAt, end: foundTo }
+    highlight(view.current, text, passage)
+    if (passage === null || pointed === null || view.current === null || shown.current === pointed)
+      return
+    shown.current = pointed
+    bringIntoView(view.current, text, passage)
+  }, [foundAt, foundTo, pointed, text, writing, reading])
+  useEffect(() => () => highlight(null, '', null), [])
+  const { unpoint } = place ?? {}
+  useEffect(() => {
+    if (pointed === null) return
+    draft.shut()
+    setReading(false)
+  }, [draft, pointed])
+  useEffect(() => {
+    if (writing !== null && shown.current !== null && shown.current === pointed) unpoint?.()
+  }, [writing, pointed, unpoint])
+
   // What the person undoes may be far from what they look at: it comes into view.
   const undone = useRef(false)
   useLayoutEffect(() => {
@@ -161,6 +194,49 @@ export function TextSheet(props: {
     draft.shut()
     draft.flush()
   }
+  /** What was chosen as the person began to press "Comment", which the press may let go. */
+  const chosen = useRef<Passage | null>(null)
+  const choosing = () => (sheet.current === null ? null : chosenIn(sheet.current, text))
+  /** What is chosen in the field, which keeps it when the focus goes to a button. */
+  const chosenInField = (open: Passage) => {
+    const it = field.current
+    return it === null || it.selectionStart === it.selectionEnd
+      ? null
+      : { start: open.start + it.selectionStart, end: open.start + it.selectionEnd }
+  }
+  /** Puts a passage in the message of the room: the words chosen in the paragraph, or all of it. */
+  const comment = (block: Passage) => {
+    const words = block === writing ? chosenInField(block) : (chosen.current ?? choosing())
+    chosen.current = null
+    const passage =
+      words !== null && words.start < block.end && words.end > block.start ? words : block
+    const { text: now, version } = draft.state()
+    const ref = passageIn(now, passage, {
+      thing: thing.id,
+      name: thing.name,
+      // What is not saved yet is in the version that this saves.
+      version: draft.dirty() ? version + 1 : version,
+    })
+    if (ref === null || place === null) return
+    getSelection()?.removeAllRanges()
+    leave()
+    if (!commentOn(place.room, ref)) return
+    // On a phone the text gives half of the screen back to the conversation.
+    requestAnimationFrame(() => {
+      if (view.current !== null) bringIntoView(view.current, draft.state().text, passage)
+    })
+  }
+  const commentButton = (block: Passage) =>
+    place === null || !place.changes || gone ? null : (
+      <WebView style={classes('wica-piece-comment')}>
+        <IconButton
+          icon="chat-circle-dots"
+          label="Comment"
+          tip="left"
+          onPress={() => comment(block)}
+        />
+      </WebView>
+    )
   /** Goes on writing in another piece. */
   const write = (block: Block, caret: number) => draft.open(block.start, block.end, caret)
   const leaving = useRef(leave)
@@ -171,6 +247,7 @@ export function TextSheet(props: {
    */
   const pressing = useRef(false)
   const pressed = (event: PointerEvent) => {
+    chosen.current = onComment(event) ? choosing() : null
     if (field.current === null || inWriting(event.target as Element)) return
     pressing.current = true
     const released = () => {
@@ -222,8 +299,14 @@ export function TextSheet(props: {
     const element = sheet.current?.closest<HTMLElement>('.wica-open-thing')
     if (!element) return
     const down = (event: PointerEvent) => press.current(event)
+    // The field keeps its cursor, and the text what is chosen in it, under a press of "Comment".
+    const keep = (event: globalThis.MouseEvent) => void (onComment(event) && event.preventDefault())
     element.addEventListener('pointerdown', down)
-    return () => element.removeEventListener('pointerdown', down)
+    element.addEventListener('mousedown', keep)
+    return () => {
+      element.removeEventListener('pointerdown', down)
+      element.removeEventListener('mousedown', keep)
+    }
   }, [reading, props.history])
   /** Writes at the end of the text, in a paragraph of its own. */
   const goOn = () => {
@@ -303,21 +386,23 @@ export function TextSheet(props: {
   const { before, after } = around(text, writing)
   // The piece being written counts as one, so that the others stay the same ones around it.
   const piece = (first: number) => (block: Block, i: number) => (
-    <Piece
-      key={first + i}
-      source={text.slice(block.start, block.end)}
-      at={block.start}
-      changes={changes}
-      touched={touched.has(block.start)}
-      onWrite={(caret) => write(block, caret)}
-      onTick={(index) => {
-        // The text may have changed elsewhere since this piece was drawn.
-        const now = draft.state().text
-        const source = now.slice(block.start, block.end)
-        draft.type(now.slice(0, block.start) + ticked(source, index) + now.slice(block.end))
-        draft.flush()
-      }}
-    />
+    <WebView key={first + i} style={classes('wica-piece-row')}>
+      <Piece
+        source={text.slice(block.start, block.end)}
+        at={block.start}
+        changes={changes}
+        touched={touched.has(block.start)}
+        onWrite={(caret) => write(block, caret)}
+        onTick={(index) => {
+          // The text may have changed elsewhere since this piece was drawn.
+          const now = draft.state().text
+          const source = now.slice(block.start, block.end)
+          draft.type(now.slice(0, block.start) + ticked(source, index) + now.slice(block.end))
+          draft.flush()
+        }}
+      />
+      {commentButton(block)}
+    </WebView>
   )
   return (
     <WebView style={classes('wica-text')}>
@@ -365,6 +450,9 @@ export function TextSheet(props: {
                     draft.heard(thing.version)
                   }}
                 />
+                {text.slice(writing.start, writing.end).trim() === ''
+                  ? null
+                  : commentButton(writing)}
                 <WebView
                   style={classes('wica-writing-tools')}
                   role="toolbar"
@@ -419,6 +507,19 @@ export function TextSheet(props: {
             draft.seen()
           }}
         />
+        {pointed === null || found === undefined || found?.changed === false ? null : (
+          <WebView style={classes('wica-text-others')} role="status">
+            <WebText role="paragraph" style={classes('wica-text-others-words')}>
+              {found === null
+                ? 'These words are not in the text any more. They were:'
+                : 'These words changed since the comment. They were:'}
+            </WebText>
+            <WebView style={classes('wica-passage-whole')}>
+              <Markdown text={pointed.words} />
+            </WebView>
+            <Button variant="quiet" label="Got it" onClick={() => unpoint?.()} />
+          </WebView>
+        )}
         {state.stuck === null ? null : (
           <WebView style={classes('wica-text-others')} role="status">
             <WebText role="paragraph" style={classes('wica-text-others-words')}>
@@ -450,6 +551,51 @@ export function TextSheet(props: {
     </WebView>
   )
 }
+
+/**
+ * The passage of a message the person pressed, when it is of this text, and where it is in the text
+ * now: `null` once it is gone, `undefined` until Wica said how the text was then.
+ */
+function usePointed(thing: ThingView, draft: Draft, text: string) {
+  const client = useWicaClient()
+  const place = useShelfPlace()
+  const mine = place?.pointed?.passage.thing === thing.id ? place.pointed : null
+  const [was, setWas] = useState<{ readonly of: object; readonly texts: readonly string[] } | null>(
+    null,
+  )
+  useEffect(() => {
+    if (mine === null) return
+    let left = false
+    void versionsFrom(client, thing.id, mine.passage.version).then((read) => {
+      if (!left) setWas({ of: mine, texts: read })
+    })
+    return () => void (left = true)
+  }, [client, draft, thing.id, mine])
+  const passage = mine?.passage ?? null
+  const ready = was !== null && was.of === mine
+  const found = useMemo(
+    () =>
+      passage !== null && ready ? passageNow(was.texts, text, passage, passage.words) : undefined,
+    [passage, ready, was, text],
+  )
+  return { pointed: passage, found }
+}
+
+/** What a text said in each version since the one a passage was commented in, the first one first. */
+async function versionsFrom(client: ReturnType<typeof useWicaClient>, id: string, version: number) {
+  const all = await client.textVersions(id)
+  if (!all.ok) return []
+  const read = await Promise.all(
+    versionsSince(
+      all.value.versions.map((it) => it.version),
+      version,
+    ).map((it) => client.textVersion(id, it)),
+  )
+  return read.flatMap((it) => (it.ok && it.value.text !== undefined ? [it.value.text] : []))
+}
+
+const onComment = (event: Event) =>
+  (event.target as Element | null)?.closest?.('.wica-piece-comment') != null
 
 /** Whether an element is the piece being written, or a tool of it. */
 const inWriting = (element: Element | null) => element?.closest?.('.wica-writing') != null

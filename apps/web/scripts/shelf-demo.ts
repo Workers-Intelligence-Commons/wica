@@ -4,12 +4,19 @@
 //
 //   bun run build && PORT=4212 bun scripts/shelf-demo.ts     # in apps/web
 //
+// On a passage commented with the button beside it, it understands "plus court", "supprime" and
+// "remplace par…", changes that passage and no other, and answers a question without changing it.
 // It understands a few sentences: "Écris l'invitation", "Montre-moi la liste des courses",
 // "Raccourcis le deuxième paragraphe" and "Ajoute que…", on the text that is open.
 
 import type { AssistantPart } from '@workers-intelligence-commons/harness'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import type { ThingView } from '@workers-intelligence-commons/wica-client/api'
+import {
+  placeWritten,
+  type Stretch,
+  stretchesOf,
+} from '@workers-intelligence-commons/wica-client/passage'
 import { type DemoScript, LIST_PAGE } from '../test/e2e/demo-model.ts'
 import { startDemoWica } from '../test/e2e/wica.ts'
 
@@ -71,6 +78,68 @@ const onOpenText = (
   return [{ type: 'text', text: said }]
 }
 
+/** What a comment asks to make of the words it is about; `null` when it asks for no change. */
+const madeOf = (words: string, comment: string): string | null => {
+  const instead =
+    /^(?:remplace[rz]?|mets|écris)(?: ça| ceci)? (?:par )?[:«"“ ]*(.+?)[»"” ]*$/isu.exec(
+      comment.trim(),
+    )?.[1]
+  if (instead !== undefined) return instead
+  if (/supprim|enlève|retire/iu.test(comment)) return ''
+  if (/court|raccourci/iu.test(comment)) {
+    const first = /^.*?[.!?](?=\s|$)/su.exec(words)?.[0] ?? words
+    if (first !== words) return first
+    return `${words
+      .split(/\s+/u)
+      .slice(0, 5)
+      .join(' ')
+      .replace(/[,;:.]$/u, '')}.`
+  }
+  return null
+}
+
+/** Answers the passages a message comments on: one call for each change asked for, then a sentence. */
+const onPassages = (
+  stretches: readonly Stretch[],
+  results: readonly string[],
+  id: string,
+): AssistantPart[] => {
+  const changes = stretches.flatMap(({ about, text: comment }) => {
+    const made = about === null ? null : madeOf(about.words, comment)
+    return about === null || made === null ? [] : [{ about, made }]
+  })
+  const next = changes[results.length]
+  if (next !== undefined)
+    return [
+      {
+        type: 'tool_call',
+        callId: `${id}-${results.length}`,
+        tool: 'edit_on_shelf',
+        input: {
+          thing: next.about.thing,
+          place: placeWritten(next.about),
+          old: next.about.words,
+          new: next.made,
+        },
+      },
+    ]
+  const [first] = stretches.filter(({ about }) => about !== null)
+  const done = results.filter((result) => result.includes('"version"')).length
+  return [
+    {
+      type: 'text',
+      text:
+        changes.length === 0
+          ? `Vous me parlez du paragraphe ${first!.about!.paragraph} de « ${first!.about!.name} ». Je n’y ai rien changé. Dites-moi « plus court », « supprime » ou « remplace par… ».`
+          : done < changes.length
+            ? 'Ces mots ne sont plus dans le texte comme vous les aviez commentés. Je n’ai rien changé d’autre.'
+            : done === 1
+              ? 'C’est fait : j’ai changé ce passage, et rien d’autre.'
+              : `C’est fait : j’ai changé ces ${done} passages, et rien d’autre.`,
+    },
+  ]
+}
+
 const script: DemoScript = (request) => {
   const from = request.view.findLastIndex((entry) => entry.kind === 'message')
   const message = request.view[from]
@@ -83,6 +152,8 @@ const script: DemoScript = (request) => {
         ? [entry.output.map((p) => (p.type === 'text' ? p.text : '')).join('')]
         : [],
     )
+  const stretches = stretchesOf(words)
+  if (stretches.some(({ about }) => about !== null)) return onPassages(stretches, results, id)
   if (/invitation/iu.test(words))
     return results.length > 0
       ? [

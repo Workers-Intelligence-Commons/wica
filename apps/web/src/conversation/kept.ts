@@ -4,9 +4,11 @@
 // the shelf that Wica did not take yet. Signing out forgets it all.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
+import { type Comments, NO_COMMENTS } from '../composer/comments.ts'
 
 const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
+const commentsKey = (place: string) => `${PREFIX}comments:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
 const textKey = (thing: string, slot: string) => `${PREFIX}thing:${thing}:${slot}`
 const pauseKey = (conversationId: string) => `${PREFIX}pause:${conversationId}`
@@ -47,6 +49,15 @@ export const draftOf = (place: string): string => read(draftKey(place)) ?? ''
 
 export const keepDraft = (place: string, text: string) =>
   write(draftKey(place), text.trim() === '' ? null : text)
+
+/** The passages the message begun in `place` comments on (ADR 0073). */
+export const commentsOf = (place: string): Comments => readJson(commentsKey(place), NO_COMMENTS)
+
+export const keepComments = (place: string, { before, about }: Comments) =>
+  write(
+    commentsKey(place),
+    before.length === 0 && about === null ? null : JSON.stringify({ before, about }),
+  )
 
 /**
  * A message Wica took, the last item the conversation held when the person sent it, and the branch

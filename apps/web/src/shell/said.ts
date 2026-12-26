@@ -1,6 +1,7 @@
 // The words a person looks for in what was said in a room, whatever their case and accents. Pure.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
+import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
 import { plainText } from '../markdown/plain.ts'
 import { findAll } from '../rooms/find.ts'
 
@@ -23,7 +24,7 @@ export function saidIn(items: readonly Item[], search: string): Said | null {
   const words = search.split(/\s+/u).filter(Boolean)
   if (words.length === 0) return null
   for (const item of items.toReversed()) {
-    const text = plainText(wordsOf(item))
+    const text = plainText(plainMessage(wordsOf(item)))
     const matches = words.map((word) => findAll(text, word)[0])
     const [first] = matches
     if (first === undefined || matches.includes(undefined)) continue

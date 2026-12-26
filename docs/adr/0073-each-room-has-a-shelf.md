@@ -46,6 +46,16 @@ A text is shown set, and the piece being written shows its Markdown. What anothe
 
 What the person has open beside the conversation is told to the Wicamarade when it looks at the shelf, so that "shorten the second paragraph" needs no name. The Wicamarade reads the shelf when it needs to, and nothing of it is added to each message.
 
+### A comment on a passage is part of the message that makes it
+
+A person speaks of a passage by pointing at it: one press on a paragraph puts it in the message they are writing, or only the words they chose in it. The press changes nothing in the text. What is done with the passage is up to what the person writes about it.
+
+The message holds the passage in its own words: the name of the text, the exact words, the paragraph they are in, and the place and version they were at, each followed by its comment. A message has no other part for it, so that the journal, another device, a copy of the conversation and the Wicamarade all hold the same thing. A person never sees how this is written: they see a piece of paper with the name of the text and its first words.
+
+The message quotes the words commented on and nothing around them, because someone may read a conversation without being allowed to read what is on the shelf.
+
+When the text says the same words at several places, the place tells the one that was commented on, followed from version to version. A change there is made at that place or refused, never made at another by a guess. The same following leads a person from the message to what the passage became; when it is gone, or the text is, Wica says so and shows the words as they were.
+
 ### The conversation says who may see and change what is on its shelf
 
 Seeing a thing asks the authorization ([ADR 0040](0040-one-authorization-system-for-every-resource-and-every-principal.md)) whether one may see the conversation, and changing it whether one may write there. In a channel, every member that may write there may change the shelf, its Wicamarades included. Everything the person can do there has its tool ([ADR 0056](0056-everything-a-person-can-do-is-a-tool.md)), except to erase at once, which always asks the person.

@@ -1,4 +1,5 @@
-// Brings a passage of an open text into view, whether its piece is drawn or being written.
+// Where a passage of an open text is on the screen: brings it into view, whether its piece is drawn or
+// being written, marks its words, and reads the ones the person chose.
 
 import { sourcePlace } from './blocks.ts'
 
@@ -33,25 +34,84 @@ function lineAt(view: HTMLElement, text: string, place: number): Line | null {
   if (field !== null && start <= place && (piece === undefined || start >= at(piece)))
     return lineIn(field, place - start)
   if (piece === undefined) return pieces[0]?.getBoundingClientRect() ?? null
-  const source = text.slice(at(piece))
-  const words = document.createTreeWalker(piece, NodeFilter.SHOW_TEXT)
+  const spot = spotsIn(piece, text)(place)
+  if (spot === null) return piece.getBoundingClientRect()
+  const range = document.createRange()
+  range.setStart(spot.node, spot.offset)
+  range.setEnd(spot.node, Math.min(spot.offset + 1, spot.node.data.length))
+  return range.getBoundingClientRect()
+}
+
+type Spot = { readonly node: Text; readonly offset: number }
+
+/** Finds in a drawn piece the letter that a place of the text comes to, or the last one. */
+function spotsIn(piece: HTMLElement, text: string): (place: number) => Spot | null {
+  const from = at(piece)
+  const source = text.slice(from)
+  const nodes: { readonly node: Text; readonly start: number }[] = []
   let drawn = ''
+  const words = document.createTreeWalker(piece, NodeFilter.SHOW_TEXT)
   for (let node = words.nextNode(); node !== null; node = words.nextNode()) {
-    const before = drawn.length
+    nodes.push({ node: node as Text, start: drawn.length })
     drawn += node.textContent
-    if (sourcePlace(source, drawn) < place - at(piece)) continue
-    const range = document.createRange()
-    let offset = 0
-    while (
-      offset < drawn.length - before - 1 &&
-      sourcePlace(source, drawn.slice(0, before + offset + 1)) <= place - at(piece)
-    )
-      offset++
-    range.setStart(node, offset)
-    range.setEnd(node, Math.min(offset + 1, drawn.length - before))
-    return range.getBoundingClientRect()
   }
-  return piece.getBoundingClientRect()
+  return (place) => {
+    // The longest start of the piece that the source holds before the place.
+    let [low, high] = [0, drawn.length]
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2)
+      if (sourcePlace(source, drawn.slice(0, middle)) <= place - from) low = middle
+      else high = middle - 1
+    }
+    const held = nodes.findLast(({ start }) => start <= low)
+    return held === undefined ? null : { node: held.node, offset: low - held.start }
+  }
+}
+
+const HIGHLIGHT = 'wica-passage'
+
+/** Marks the words of a passage where they are drawn, or no words with `null`. */
+export function highlight(view: HTMLElement | null, text: string, passage: Passage | null) {
+  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return
+  CSS.highlights.delete(HIGHLIGHT)
+  if (view === null || passage === null) return
+  const ranges = [...view.querySelectorAll<HTMLElement>('[data-at]')].flatMap((piece, i, all) => {
+    const next = all[i + 1]
+    if (at(piece) >= passage.end || (next !== undefined && at(next) <= passage.start)) return []
+    const spot = spotsIn(piece, text)
+    const [from, to] = [spot(Math.max(at(piece), passage.start)), spot(passage.end)]
+    if (from === null || to === null) return []
+    const range = document.createRange()
+    range.setStart(from.node, from.offset)
+    range.setEnd(to.node, to.offset)
+    return [range]
+  })
+  CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
+}
+
+/** The words the person chose in the drawn text, by their places; `null` for none. */
+export function chosenIn(view: HTMLElement, text: string): Passage | null {
+  const selection = getSelection()
+  if (selection === null || selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  const placeOf = (node: Node, offset: number) => {
+    const piece = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
+      '[data-at]',
+    )
+    if (piece == null || !view.contains(piece)) return null
+    const before = document.createRange()
+    before.selectNodeContents(piece)
+    before.setEnd(node, offset)
+    return at(piece) + sourcePlace(text.slice(at(piece)), before.toString())
+  }
+  const start = placeOf(range.startContainer, range.startOffset)
+  const end = placeOf(range.endContainer, range.endOffset)
+  if (start === null || end === null || end <= start) return null
+  // The marks of Markdown before the first word are no words the person saw.
+  const marks = /^\s*(?:(?:#{1,6}|>|[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|[*_`~]+)*/u.exec(
+    text.slice(start, end),
+  )![0].length
+  return start + marks < end ? { start: start + marks, end } : null
 }
 
 /** The line of a field that holds a place of its words: a copy that ends there is as tall as it. */

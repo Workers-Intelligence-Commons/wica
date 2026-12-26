@@ -14,6 +14,7 @@ import {
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
+import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
 import { calledTool, rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
 import {
   alwaysAllows,
@@ -231,7 +232,7 @@ const AUTO_TITLE_MAX = 60
 /** The title a first message gives: its text on one line, cut at `AUTO_TITLE_MAX`. */
 function titleOf(parts: readonly Part[]): string {
   const text = parts
-    .flatMap((part) => (part.type === 'text' ? [part.text] : []))
+    .flatMap((part) => (part.type === 'text' ? [plainMessage(part.text)] : []))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim()

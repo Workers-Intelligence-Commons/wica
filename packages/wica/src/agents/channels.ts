@@ -7,6 +7,7 @@
 
 import { type Item, type Part, replay, type Trust } from '@workers-intelligence-commons/harness'
 import { SAID_IN_CHANNEL_META, STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
+import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { journalId, seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { fail, ok, type Result } from '../result.ts'
 import {
@@ -97,6 +98,12 @@ export function afterReply(
   const holds = held.to.length > 0 && replies >= REPLY_LIMIT
   return { place: { ...place, replies, held: holds ? held : place.held }, holds }
 }
+
+/** What the author says, without the words of the passages they comment on: those name nobody. */
+const ownWords = (parts: readonly Part[]) =>
+  stretchesOf(textOf(parts))
+    .map(({ text }) => text)
+    .join('\n')
 
 const textOf = (parts: readonly Part[]) =>
   parts
@@ -359,7 +366,7 @@ export function createChannels(deps: ChannelsDeps) {
   /** Whom a message of the person in the channel is for, and whose request it answers. */
   async function audience(channel: Conversation, place: ChannelPlace, parts: readonly Part[]) {
     const asking = await askingIn(channel, place)
-    const named = namedIn(textOf(parts), await membersOf(place))
+    const named = namedIn(ownWords(parts), await membersOf(place))
     const to = recipients(place, null, named, asking)
     // A sentence answers the request of the one it names, or of the only one that asks; when
     // several ask and it names nobody, it goes to the host and answers none: the person says which.
@@ -416,7 +423,7 @@ export function createChannels(deps: ChannelsDeps) {
     const to =
       author.kind === 'person'
         ? (await audience(channel, place, parts)).to
-        : recipients(place, from, namedIn(textOf(parts), await membersOf(place)))
+        : recipients(place, from, namedIn(ownWords(parts), await membersOf(place)))
     if (author.kind === 'person') {
       const changed = await store.updateConversation(channel.id, {
         place: { ...place, replies: 0, held: null },
@@ -600,7 +607,7 @@ export function createChannels(deps: ChannelsDeps) {
       }
       const posted = await post(changed.value, message)
       if (!posted.ok) return posted
-      const to = recipients(place, null, namedIn(textOf(message.parts), await membersOf(place)))
+      const to = recipients(place, null, namedIn(ownWords(message.parts), await membersOf(place)))
       await deliver(changed.value, message, { kind: 'person' }, to, seatRewrites)
       return changed
     },

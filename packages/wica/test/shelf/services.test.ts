@@ -13,6 +13,7 @@ import { shelfStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { agentStreamRights } from '../../src/api/rights.ts'
 import { asPerson } from '../../src/authz/port.ts'
+import { passageIn, placeWritten } from '@workers-intelligence-commons/wica-client/passage'
 import { Refusal } from '../../src/services/port.ts'
 import { OFF_MS } from '../../src/shelf/shelf.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
@@ -186,6 +187,29 @@ describe('a passage', () => {
     expect(refused(await edit({ old: 'a', new: 'y' }))).toBe('InvalidRequest')
     done(await edit({ old: 'a', new: '$&', every: true }))
     expect((await asAda<ThingContentView>('read_from_shelf', { thing })).text).toBe('$& b $&')
+  })
+
+  test('commented on is the one that changes, among the same words elsewhere', async () => {
+    const thing = await letter('Come.\n\nCome.\n\nBring a chair.')
+    const now = async () => (await asAda<ThingContentView>('read_from_shelf', { thing })).text
+    const save = async (was: string, text: string) => asAda('write_on_shelf', { thing, was, text })
+    // The second "Come." of the first version.
+    const ref = passageIn((await now())!, { start: 7, end: 12 }, { thing, name: 'L', version: 1 })!
+    const edit = (input: object) =>
+      asAgent(t.agent, 'edit_on_shelf', { thing, old: 'Come.', place: placeWritten(ref), ...input })
+    // The person goes on writing: another one comes above, version after version.
+    let text = (await now())!
+    for (const more of ['Hello.\n\n', 'Come.\n\n']) {
+      await save(text, more + text)
+      text = more + text
+    }
+    done(await edit({ new: 'Come early.' }))
+    expect(await now()).toBe('Come.\n\nHello.\n\nCome.\n\nCome early.\n\nBring a chair.')
+    // It says something else now: the same words elsewhere are not it.
+    expect(refused(await edit({ new: 'No.' }))).toBe('InvalidRequest')
+    // What is no place is as if none was given.
+    expect(refused(await edit({ new: 'No.', place: 'second' }))).toBe('InvalidRequest')
+    expect(await now()).toContain('Come early.')
   })
 })
 

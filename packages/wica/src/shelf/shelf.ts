@@ -2,6 +2,12 @@
 // in merges what it writes with what the others wrote meanwhile, and every way out takes the files.
 
 import { mergeTexts } from '@workers-intelligence-commons/wica-client/merge'
+import {
+  passageNow,
+  type Place,
+  placesOfWords,
+  versionsSince,
+} from '@workers-intelligence-commons/wica-client/passage'
 import type { Files, StoredFile } from '../files/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import {
@@ -248,6 +254,37 @@ export function createShelf(deps: {
     return ok(oneMoment ? [last.version] : [])
   }
 
+  /**
+   * Which of the places of `body` that say `old` is where a comment was made; `null` when none is
+   * sure to be.
+   */
+  async function standing(
+    id: string,
+    old: string,
+    body: string,
+    place: Place,
+  ): Outcome<number | null> {
+    const versions = await store.versions(id)
+    if (!versions.ok) return versions
+    const since: string[] = []
+    for (const version of versionsSince(
+      versions.value.map((it) => it.version),
+      place.version,
+    )) {
+      const read = await store.version(id, version)
+      if (!read.ok) return read
+      if (read.value !== null) since.push(read.value.text)
+    }
+    // The passage may be longer than what is replaced in it: where it stands says which one it is.
+    const words = since[0]?.slice(place.start, place.end) ?? old
+    const found = passageNow(since, body, place, words.includes(old) ? words : old)
+    if (found === null) return ok(null)
+    const there = placesOfWords(body, old).filter(
+      (at) => at < found.end && at + old.length > found.start,
+    )
+    return ok(there.length === 1 ? there[0]! : null)
+  }
+
   /** Gives a kept page other data, or another page in its place. */
   async function changePage(
     id: string,
@@ -342,11 +379,21 @@ export function createShelf(deps: {
         readonly old: string
         readonly new: string
         readonly every: boolean
+        readonly place?: Place
       },
     ) =>
       write(id, edit.by, null, async (current) => {
         const parts = (current.body ?? '').split(edit.old)
         const times = edit.old === '' ? 0 : parts.length - 1
+        if (times > 1 && !edit.every && edit.place !== undefined) {
+          const at = await standing(id, edit.old, current.body ?? '', edit.place)
+          if (!at.ok) return at
+          if (at.value !== null) {
+            const [before, after] = [at.value, at.value + edit.old.length]
+            const body = current.body ?? ''
+            return ok({ text: body.slice(0, before) + edit.new + body.slice(after) })
+          }
+        }
         if (times === 0 || (times > 1 && !edit.every)) return fail({ _tag: 'Passage', times })
         return ok({ text: parts.join(edit.new) })
       }),
