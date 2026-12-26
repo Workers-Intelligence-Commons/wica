@@ -12,7 +12,8 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { draftOf, flightOf, keepDraft, whileSent, fieldOn } from '../conversation/kept.ts'
+import { draftOf, flightOf, keepDraft, whileSent } from '../conversation/kept.ts'
+import { type SharedDraft, shareDraft } from './shared-draft.ts'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -74,16 +75,6 @@ export const sentChoice = (choice: Choice) => ({
   ...(choice.reasoning === null ? {} : { reasoning: choice.reasoning }),
 })
 
-/** Writes `words` after what the field holds, as if typed, and leaves the cursor where it was. */
-function writeAfter(element: HTMLTextAreaElement, words: string) {
-  const { value, selectionStart, selectionEnd } = element
-  const whole = value.trim() === '' ? words : `${value}\n\n${words}`
-  // Past React, which holds the value of the field, so that it hears the change.
-  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, whole)
-  element.dispatchEvent(new Event('input', { bubbles: true }))
-  if (value.trim() !== '') element.setSelectionRange(selectionStart, selectionEnd)
-}
-
 export function MessageComposer(props: {
   readonly models: Resource<ModelsView>
   readonly choice: ChoiceState
@@ -116,21 +107,23 @@ export function MessageComposer(props: {
       (draft === undefined || flightOf(draft)?.text === draftOf(draft).trim()
         ? undefined
         : draftOf(draft)),
+    /** What was kept then. */
+    kept: draft === undefined ? '' : draftOf(draft),
   }))
   const field = () =>
     (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
       '.wic-composer-field',
     ) ?? null
+  const shared = useRef<SharedDraft | null>(null)
   // The design system's composer holds its own text, so what is typed is kept from its field.
   useEffect(() => {
     const element = field()
     if (element === null || draft === undefined) return
-    const keep = () => keepDraft(draft, element.value)
-    element.addEventListener('input', keep)
-    const gone = fieldOn(draft, (words) => writeAfter(element, words))
+    const its = shareDraft(element, draft, begun.kept)
+    shared.current = its
     return () => {
-      element.removeEventListener('input', keep)
-      gone()
+      its.stop()
+      shared.current = null
     }
   }, [draft, begun])
   // Those words come back, before what was written since, when Wica did not take them.
@@ -140,9 +133,10 @@ export function MessageComposer(props: {
     let here = true
     flight.done.catch(() => {
       if (!here) return
+      shared.current?.meet()
       const text = [flight.text, field()?.value ?? ''].filter((it) => it.trim() !== '').join('\n\n')
       keepDraft(draft, text)
-      setBegun((now) => ({ field: now.field + 1, text }))
+      setBegun((now) => ({ field: now.field + 1, text, kept: draftOf(draft) }))
     })
     return () => {
       here = false
@@ -185,6 +179,8 @@ export function MessageComposer(props: {
         onSend={async (text) => {
           const done = props.onSend(text)
           await (draft === undefined ? done : whileSent(draft, text, done))
+          // The field then drops what was sent by itself, which no input says.
+          setTimeout(() => shared.current?.meet())
         }}
         tools={<ModelChoice models={models} choice={props.choice} />}
       />

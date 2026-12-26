@@ -2,6 +2,8 @@
 // open says nothing: only a pointer that moved, a press, a key, a wheel, words that came, or the
 // page being opened or brought back count. A scroll does not, since the page scrolls by itself.
 
+import { writesByItself } from './write-into.ts'
+
 /**
  * How long after a sign the person is still taken to be here. Short, because waiting costs nothing:
  * what comes later while they read without moving counts at their next sign, as long as it stayed
@@ -21,6 +23,7 @@ export function onSign(listener: () => void): () => void {
 }
 
 const sign = () => {
+  if (writesByItself()) return
   last = performance.now()
   for (const listener of listeners) listener()
 }

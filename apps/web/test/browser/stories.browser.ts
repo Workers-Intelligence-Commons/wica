@@ -967,6 +967,96 @@ describe('what the person began in a story that is gone', () => {
     }))
 })
 
+/** The room of a Wicamarade in another tab of the same browser, behind the one in front. */
+async function roomBehind(context: BrowserContext, address: string, late = false) {
+  const tab = await context.newPage()
+  await tab.addInitScript((asleep) => {
+    Object.defineProperty(document, 'hidden', { get: () => true })
+    // A tab the browser put to sleep hears nothing of the others until the person is back in it.
+    if (asleep) addEventListener('storage', (event) => event.stopImmediatePropagation(), true)
+  }, late)
+  await tab.goto(address)
+  await words(tab).waitFor()
+  return tab
+}
+/** Waits until the field of a room holds exactly this. */
+const holds = async (tab: Page, text: string) => {
+  for (let i = 0; i < 50 && (await words(tab).inputValue()) !== text; i++) await Bun.sleep(100)
+  expect(await words(tab).inputValue()).toBe(text)
+}
+
+describe('words begun in a room open in two tabs', () => {
+  for (const width of [360, 1440])
+    for (const late of [false, true])
+      test(`receive those of a closed story${late ? ', in a tab that slept' : ''}, at ${width} pixels`, () =>
+        inHall(['Garden'], { width }, async ({ page, context, url, ids, speak }) => {
+          const address = `${url}/a/${ids['Garden']}`
+          const behind = await roomBehind(context, address, late)
+          await words(behind).fill('Written before')
+          await speak('Garden')
+          await press(button(page, 'Open it'))
+          await field(page, 'Garden').fill('Bring the tree')
+          await page.waitForTimeout(1200)
+          await page.keyboard.press('Escape')
+          await page.getByText('Your words for Garden are in the field of its room.').waitFor()
+          if (!late) {
+            await holds(behind, 'Written before\n\nBring the tree')
+            const cursor = await words(behind).evaluate(
+              (e) => (e as HTMLTextAreaElement).selectionEnd,
+            )
+            expect(cursor).toBe('Written before'.length)
+          }
+          await words(behind).focus()
+          await behind.keyboard.type(', twice')
+          await holds(behind, 'Written before, twice\n\nBring the tree')
+          await page.goto(address)
+          await holds(page, 'Written before, twice\n\nBring the tree')
+        }))
+
+  for (const width of [360, 1440])
+    test(`are typed in both without a loss, and leave both once sent, at ${width} pixels`, () =>
+      inHall(['Garden'], { width }, async ({ page, context, url, ids }) => {
+        const address = `${url}/a/${ids['Garden']}`
+        const behind = await roomBehind(context, address)
+        await page.goto(address)
+        await words(page).focus()
+        await page.keyboard.type('One')
+        await holds(behind, 'One')
+        await words(behind).press('End')
+        await behind.keyboard.type(' two')
+        await holds(page, 'One two')
+        await words(page).press('Home')
+        await page.keyboard.type('Zero ')
+        await holds(behind, 'Zero One two')
+        await words(page).press('Enter')
+        for (const tab of [page, behind]) await holds(tab, '')
+      }))
+
+  test('wait for the word being dictated, which stays whole', () =>
+    inHall(['Garden'], { width: 1440 }, async ({ page, context, url, ids }) => {
+      const address = `${url}/a/${ids['Garden']}`
+      const behind = await roomBehind(context, address)
+      await page.goto(address)
+      await words(page).focus()
+      const hand = await context.newCDPSession(page)
+      const compose = (text: string) =>
+        hand.send('Input.imeSetComposition', {
+          text,
+          selectionStart: text.length,
+          selectionEnd: text.length,
+        })
+      await compose('Bring')
+      await holds(page, 'Bring')
+      await words(behind).press('End')
+      await behind.keyboard.type(' from the other tab')
+      await page.waitForTimeout(300)
+      await compose('Bring the tree')
+      await holds(page, 'Bring the tree')
+      await hand.send('Input.insertText', { text: 'Bring the tree in' })
+      for (const tab of [page, behind]) await holds(tab, 'Bring the tree in from the other tab')
+    }))
+})
+
 test('the pile comes back after the last story, though the focus went into the quick question', () =>
   inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, speak }) => {
     await speak('Garden')

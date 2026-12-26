@@ -40,6 +40,7 @@ import { NewAgent } from '../screens/NewAgent.tsx'
 import { inOrganization, useOrganizationPlace } from '../shell/organization.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { movesByItself } from '../ui/keep-focus.ts'
+import { writesByItself } from '../ui/write-into.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { CostMeter, useMonthCost } from './Cost.tsx'
 import { HouseCrab } from './HouseCrab.tsx'
@@ -628,7 +629,7 @@ function QuickQuestion(props: {
     /** What the person does in a field that had the focus by itself makes it theirs. */
     const acts = (event: Event) => {
       if (event instanceof KeyboardEvent && (event.repeat || event.key === 'Tab')) return
-      if (entered) return
+      if (entered || writesByItself()) return
       entered = true
       look()
     }

@@ -127,7 +127,7 @@ export const onceFree = (place: string, move: () => void): Promise<void> => {
 }
 
 /** The fields on the page, by the place of their draft. */
-const fields = new Map<string, Set<(words: string) => void>>()
+const fields = new Map<string, Set<() => void>>()
 const waiting = new Set<() => void>()
 const changed = () => {
   for (const listener of waiting) listener()
@@ -139,16 +139,25 @@ export function onDraftLeft(listener: () => void): () => void {
   return () => void waiting.delete(listener)
 }
 
-/** Says that a field for `place` is on the page; `add` puts words after those it holds. */
-export function fieldOn(place: string, add: (words: string) => void): () => void {
+/** Says that a field for `place` is on the page; `meet` has it take in what is kept there. */
+export function fieldOn(place: string, meet: () => void): () => void {
   const here = fields.get(place) ?? new Set()
-  fields.set(place, here.add(add))
+  fields.set(place, here.add(meet))
   const release = holdPlace(place)
   return () => {
-    here.delete(add)
+    here.delete(meet)
     release()
     changed()
   }
+}
+
+/** Calls `listener` when another tab changes the message begun in `place`. */
+export function onDraftElsewhere(place: string, listener: () => void): () => void {
+  const heard = (event: StorageEvent) => {
+    if (event.key === draftKey(place) || event.key === null) listener()
+  }
+  window.addEventListener('storage', heard)
+  return () => window.removeEventListener('storage', heard)
 }
 
 /** Whether the words of `place` are in a field of the page, or on their way to Wica. */
@@ -165,7 +174,7 @@ export function moveDraft(place: string, room: string): boolean {
   const there = draftOf(room)
   keepDraft(room, there === '' ? words : `${there}\n\n${words}`)
   const open = [...(fields.get(room) ?? [])]
-  for (const add of open) add(words)
+  for (const meet of open) meet()
   return open.length > 0
 }
 

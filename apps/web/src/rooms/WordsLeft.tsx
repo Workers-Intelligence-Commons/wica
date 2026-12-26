@@ -34,7 +34,9 @@ export function WordsLeft() {
     for (const place of formPlaces()) if (isFormOver(rooms.current, place)) forgetForm(place)
     for (const draft of storyDrafts()) {
       const { place, room } = draft
-      const isLeft = () => !isHeld(place) && leftFor(rooms.current, draft) !== null
+      // A tab behind leaves it to the one in front, which tells the person where their words went.
+      const isLeft = () =>
+        !document.hidden && !isHeld(place) && leftFor(rooms.current, draft) !== null
       if (asked.current.has(place) || !isLeft()) continue
       asked.current.add(place)
       void onceFree(place, () => {
@@ -53,8 +55,11 @@ export function WordsLeft() {
       clearTimeout(timer)
       timer = setTimeout(() => look.current())
     })
+    const back = () => look.current()
+    document.addEventListener('visibilitychange', back)
     return () => {
       clearTimeout(timer)
+      document.removeEventListener('visibilitychange', back)
       stop()
     }
   }, [])
