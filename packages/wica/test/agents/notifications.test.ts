@@ -223,31 +223,31 @@ describe('what notifies', () => {
   })
 })
 
-describe('an address that never answers', () => {
-  /** Ada's two devices never answer; Bob's channel keeps what it is given. */
-  const withSilence = async () => {
-    const told: string[] = []
-    let answer = () => {}
-    const silence = new Promise<void>((done) => (answer = done))
-    const channel: NotificationChannel = {
-      channel: 'email',
-      send: async (target, { title }) => {
-        const { address } = target as { address: string }
-        if (address.startsWith('silent')) await silence
-        told.push(`${address}: ${title}`)
-        return { ok: true, value: undefined }
-      },
-    }
-    const fx = await agentsFixture({ script: () => ask, channels: [channel] })
-    const at = (address: string) =>
-      ({ channel: 'email', address: `${address}@example.org`, minimum: 'low' }) as const
-    const none = { quietHours: null }
-    const adas = { targets: [at('silent1'), at('silent2')], ...none }
-    value(await fx.store.setNotificationSettings('ada', adas))
-    value(await fx.store.setNotificationSettings('bob', { targets: [at('bob')], ...none }))
-    return { ...fx, told, answer: () => answer() }
-  }
+const at = (address: string) =>
+  ({ channel: 'email', address: `${address}@example.org`, minimum: 'low' }) as const
 
+/** Ada's two devices never answer; Bob's channel keeps what it is given. */
+const withSilence = async () => {
+  const told: string[] = []
+  const silence = Promise.withResolvers<void>()
+  const channel: NotificationChannel = {
+    channel: 'email',
+    send: async (target, { title }) => {
+      const { address } = target as { address: string }
+      if (address.startsWith('silent')) await silence.promise
+      told.push(`${address}: ${title}`)
+      return { ok: true, value: undefined }
+    },
+  }
+  const fx = await agentsFixture({ script: () => ask, channels: [channel] })
+  const none = { quietHours: null }
+  const adas = { targets: [at('silent1'), at('silent2')], ...none }
+  value(await fx.store.setNotificationSettings('ada', adas))
+  value(await fx.store.setNotificationSettings('bob', { targets: [at('bob')], ...none }))
+  return { ...fx, told, answer: silence.resolve }
+}
+
+describe('an address that never answers', () => {
   test('delays neither another person nor the clock, which fires what is due', async () => {
     const fx = await withSilence()
     for (const person of ['ada', 'bob']) {

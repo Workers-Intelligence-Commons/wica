@@ -274,7 +274,7 @@ describe('the stories', () => {
         await press(button(page, 'Open them'))
         await story(page, 'Garden').waitFor()
         await press(button(page, /^Monday/u))
-        await page.getByRole('dialog').getByText('Answered.').waitFor()
+        await page.getByRole('dialog').getByText('Answered: Monday').waitFor()
         await story(page, 'Papers').waitFor()
         await page.getByRole('dialog').getByText('Seventeen times three is fifty-one.').waitFor()
         await page.waitForTimeout(1100)
@@ -366,7 +366,7 @@ describe('the stories', () => {
         const other = await context.newPage()
         await other.goto(`${url}/a/${ids.Garden}`)
         await press(button(other, /^Monday/u))
-        await page.getByRole('dialog').getByText('Answered.').waitFor()
+        await page.getByRole('dialog').getByText('Answered: Monday').waitFor()
         await page.waitForTimeout(1500)
         expect(await field(page, 'Garden').inputValue()).toBe('On Sunday I')
         await field(page, 'Garden').fill('')
@@ -1182,6 +1182,31 @@ describe('what the person has seen, on two devices of one account', () => {
         await pile(phone).waitFor({ state: 'detached' })
       },
     ))
+
+  test('shows the answer that was kept when both answer one question at the same moment', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, tell, another }) => {
+      const phone = await another()
+      await tell('Garden', 'ask')
+      for (const one of [page, phone]) await press(button(one, 'Open it'))
+      const answers = [
+        [page, button(page, /^Monday/u)],
+        [phone, button(phone, /^Friday/u)],
+      ] as const
+      const told = answers.map(([one]) =>
+        one
+          .getByRole('dialog')
+          .getByText(/^Answered/u)
+          .evaluate((e) => e.textContent),
+      )
+      for (const [one, answer] of answers) {
+        await answer.waitFor()
+        await ready(one)
+      }
+      await Promise.all(answers.map(([, answer]) => answer.click()))
+      const [first, second] = await Promise.all(told)
+      expect(first).toMatch(/^Answered: (Monday|Friday)/u)
+      expect(second).toBe(first!)
+    }))
 
   test('comes back from the one that was offline, and never becomes unseen', () =>
     inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, another, speak }) => {

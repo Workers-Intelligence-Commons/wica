@@ -192,6 +192,48 @@ describe.each([360, 768, 1280, 1440])('at %ipx', (width) => {
     }
   }
 
+  if (width >= 768)
+    test('the words of its button cover no word of the paragraph, and show whole', async () => {
+      for (const nth of [0, 1, 2, 12]) {
+        await row(nth).scrollIntoViewIfNeeded()
+        await row(nth).hover()
+        await row(nth).getByRole('button', { name: 'Comment' }).hover()
+        const tip = row(nth).locator('.wic-tip')
+        await tip.waitFor()
+        const { covered, whole } = await tip.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const words = document.createRange()
+          words.selectNodeContents(
+            element.closest('.wica-piece-row')!.querySelector('.wica-piece')!,
+          )
+          const lines = [...words.getClientRects()].filter(({ width: wide }) => wide > 0)
+          // What clips the tooltip leaves its corners unpainted, a point just inside is enough.
+          const paints = (x: number, y: number) => {
+            element.style.pointerEvents = 'auto'
+            const top = document.elementFromPoint(x, y)
+            element.style.pointerEvents = ''
+            return top === element
+          }
+          return {
+            covered: lines.filter(
+              (line) =>
+                line.left < box.right &&
+                line.right > box.left &&
+                line.top < box.bottom &&
+                line.bottom > box.top,
+            ).length,
+            whole:
+              paints(box.left + 8, box.top + 4) &&
+              paints(box.right - 8, box.top + 4) &&
+              paints(box.left + 8, box.bottom - 4) &&
+              paints(box.right - 8, box.bottom - 4),
+          }
+        })
+        expect([nth, covered, whole]).toEqual([nth, 0, true])
+        await page.mouse.move(2, 2)
+      }
+    })
+
   test('one press puts the paragraph in the message, and the Wicamarade changes that place only', async () => {
     await field().fill('Bonjour')
     const before = await row(2).boundingBox()

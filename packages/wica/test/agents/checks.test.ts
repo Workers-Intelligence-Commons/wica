@@ -346,8 +346,7 @@ describe('a call of a check that needs the person', () => {
         const [{ caller, callId }] = (await waiting()) as [RequestView]
         await does('answer_request', { caller, callId, decision: { answer: 'allow' } })
       },
-      stopped: async () =>
-        does('cancel_agent_timer', { agent: t.agent, timer: (await only()).id }),
+      stopped: async () => does('cancel_agent_timer', { agent: t.agent, timer: (await only()).id }),
       paused: async () => t.wica.agents.setStopped('ada', t.agent, true),
     }
     for (const [how, end] of Object.entries(ends)) {

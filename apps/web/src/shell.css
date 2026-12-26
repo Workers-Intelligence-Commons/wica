@@ -1987,7 +1987,24 @@
 #root .wica-piece-comment {
   position: absolute;
   top: 0;
+  bottom: 0;
   right: 2px;
+  pointer-events: none;
+}
+/* Its tooltip stands over the paragraph, and under the first one, whose top is the sheet's edge:
+   it covers none of the words that the comment is about. */
+#root .wica-piece-comment .wic-ib {
+  position: static;
+  pointer-events: auto;
+}
+#root .wica-piece-comment .wic-tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+#root .wica-piece-row:first-child > .wica-piece-comment .wic-tip {
+  top: calc(100% + 6px);
+  bottom: auto;
 }
 @media (hover: hover) {
   #root .wica-piece-row > .wica-piece-comment {

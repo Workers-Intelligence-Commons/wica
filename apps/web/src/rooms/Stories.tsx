@@ -5,6 +5,7 @@
 
 import {
   useAction,
+  useConversation,
   useModels,
   useWicaClient,
   type Resource,
@@ -21,6 +22,7 @@ import { Markdown } from '../markdown/Markdown.tsx'
 import { ToastSlot, useNotice } from '../notices.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { draftOf } from '../conversation/kept.ts'
+import { answeredWords } from '../conversation/view.ts'
 import { replaced, useReplaced } from '../ui/replaced.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inkOf, LiveCrab } from './Avatar.tsx'
@@ -40,7 +42,7 @@ import {
 import { WaitingSheet } from './WaitingSheet.tsx'
 
 /** How long an answered story says so before the next one comes. */
-const ANSWERED_MS = 700
+const ANSWERED_MS = 1200
 /** How long Wica takes at most to take a sentence as the answer to a request. */
 const SENTENCE_MS = 2500
 
@@ -53,12 +55,30 @@ const nameOf = (story: Story): string =>
       : story.agent.name
 
 /** What a story says once it no longer waits. */
-const overWords = (story: Story): string =>
-  story.kind === 'failure'
-    ? 'It started again.'
-    : story.kind === 'held'
-      ? 'They go on.'
-      : 'Answered.'
+function Over({ story }: { readonly story: Story }) {
+  if (story.kind === 'request') return <AnswerKept story={story} />
+  return (
+    <OverText>
+      {story.kind === 'failure'
+        ? 'It started again.'
+        : story.kind === 'held'
+          ? 'They go on.'
+          : 'Answered.'}
+    </OverText>
+  )
+}
+
+const OverText = (props: { readonly children: string }) => (
+  <WebText role="status" style={classes('wica-result-text')}>
+    {props.children}
+  </WebText>
+)
+
+/** The answer the conversation kept, which may be the one given on another device just before. */
+function AnswerKept({ story }: { readonly story: Extract<Story, { kind: 'request' }> }) {
+  const { items } = useConversation(story.seat?.conversationId ?? story.agent.id)
+  return <OverText>{answeredWords(items, story.request.callId)}</OverText>
+}
 
 export function Stories(props: {
   /** What waits now. */
@@ -279,9 +299,7 @@ function StorySheet(props: {
       </WebView>
       <WebView style={classes('wica-focal wica-story-sheet')}>
         {over ? (
-          <WebText role="status" style={classes('wica-result-text')}>
-            {overWords(story)}
-          </WebText>
+          <Over story={story} />
         ) : story.kind === 'result' ? (
           <WebView style={classes('wica-result')}>
             <WebText style={classes('wica-tape')}>{tellsWords(story)}</WebText>

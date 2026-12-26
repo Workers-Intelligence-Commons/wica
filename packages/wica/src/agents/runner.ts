@@ -667,8 +667,8 @@ export function createRunner(deps: RunnerDeps): Runner {
         })
       ).ok
     if (timer !== undefined || note === undefined) return true
-    const again = { id, agentId, setBy, note, nextAt: until, everyMs: null, movedFrom: null }
-    return (await deps.store.setTimer(again)).ok
+    const kept = { id, agentId, setBy, note, nextAt: until, everyMs: null, movedFrom: null }
+    return (await deps.store.setTimer(kept)).ok
   }
 
   /**

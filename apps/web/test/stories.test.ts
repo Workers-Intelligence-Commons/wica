@@ -4,7 +4,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import type { AgentRow, ChannelRow, Item } from '@workers-intelligence-commons/wica-client'
-import { conversationView, type Request } from '../src/conversation/view.ts'
+import { answeredWords, conversationView, type Request } from '../src/conversation/view.ts'
 import { newsOf, placeOfCount, saidIn, seenAtFirst, seenWithoutGap } from '../src/rooms/news.ts'
 import {
   addressed,
@@ -110,6 +110,26 @@ describe('a reply to something the person did makes no story', () => {
     test(what, () => expect(texts(items)).toEqual([]))
 })
 
+const limit = () => woken({ kind: 'limit', limit: 3, until: at })
+/** A call whose leave the person gave or refused. */
+const decided = (how: string, more: object = {}) => [
+  call('w', 'write'),
+  item({ kind: 'permission', callId: 'w', answer: 'pending' }),
+  item({
+    kind: 'permission',
+    callId: 'w',
+    answer: how,
+    meta: { wake: { kind: 'person', ...more } },
+  }),
+]
+
+test('a story that is over says the answer the conversation kept', () => {
+  expect(answeredWords([asks('q'), answer('q')], 'q')).toBe('Answered: Monday')
+  expect(answeredWords(decided('allow'), 'w')).toBe('You allowed it.')
+  expect(answeredWords(decided('deny'), 'w')).toBe('You refused it.')
+  expect(answeredWords(decided('deny', { sentence: true }), 'w')).toBe('Answered in your words.')
+})
+
 describe('what it chooses to say makes one', () => {
   const sources: Record<string, object> = {
     'a timer': { kind: 'timer', timerId: 't', setBy: 'agent', due: at, missed: 0 },
@@ -128,7 +148,6 @@ describe('what it chooses to say makes one', () => {
     })
 
   test('when its limit of wake-ups is reached, beside what it does and waits for', () => {
-    const limit = () => woken({ kind: 'limit', limit: 3, until: at })
     const before = [said('Plan it'), asks('q')]
     const [told, ...others] = texts([...before, limit(), answer('q'), reply('Noted.')])
     expect(told).toContain('limit of 3 wake-ups a day')

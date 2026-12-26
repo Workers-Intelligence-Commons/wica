@@ -253,6 +253,33 @@ function wakeText(item: Item, parts: readonly Part[]): string {
   }
 }
 
+/** The longest answer a story repeats once it is over. */
+const ANSWER_SHOWN = 160
+
+/** How the call `callId` was answered, as the conversation keeps it. */
+export function answeredWords(items: readonly Item[], callId: string): string {
+  const own = items.filter((item) => 'callId' in item && item.callId === callId)
+  const call = own.find((item) => item.kind === 'tool_call')
+  if (call?.kind === 'tool_call' && call.tool === ASK_USER_TOOL) {
+    const result = own.find((item) => item.kind === 'tool_result')
+    const text = result?.kind === 'tool_result' ? textOf(result.output) : ''
+    if (text === '') return 'Answered.'
+    return `Answered: ${text.length > ANSWER_SHOWN ? `${text.slice(0, ANSWER_SHOWN).trimEnd()}…` : text}`
+  }
+  const decided = own.findLast((item) => item.kind === 'permission')
+  // A question a tool asked while it ran comes after its permission, and its answer is a form.
+  if (decided?.kind !== 'permission' || own.some((item) => item.kind === 'tool_question'))
+    return 'Answered.'
+  // A sentence is kept as a refusal the Wicamarade reads (ADR 0063), whatever it says.
+  if ((decided.meta?.['wake'] as { sentence?: true } | undefined)?.sentence === true)
+    return 'Answered in your words.'
+  return decided.answer === 'allow'
+    ? 'You allowed it.'
+    : decided.answer === 'deny'
+      ? 'You refused it.'
+      : 'Answered.'
+}
+
 /** What an interrupt writes as the result of each call it stops, just before its own item. */
 const STOPPED = 'Interrupted.'
 

@@ -234,7 +234,7 @@ export function TextSheet(props: {
         <IconButton
           icon="chat-circle-dots"
           label={nameOf(block)}
-          tip="left"
+          tip="up"
           onPress={() => comment(block)}
         />
       </WebView>
