@@ -527,6 +527,164 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
   })
 })
 
+/** Whether the whole of it is inside what holds it, and nothing lies over it. */
+const inSight = (it: Locator, view: string) =>
+  it.evaluate((element, holder) => {
+    const box = element.getBoundingClientRect()
+    const around = element.closest(holder)!.getBoundingClientRect()
+    const over = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return (
+      box.top >= around.top - 1 &&
+      box.bottom <= around.bottom + 1 &&
+      (element.contains(over) || over?.contains(element) === true)
+    )
+  }, view)
+
+describe.each([360, 1440])('far down, at %ipx', (width) => {
+  let context: BrowserContext
+  let page: Page
+  let room = ''
+
+  beforeEach(async () => {
+    context = await browser.newContext({
+      viewport: { width, height: width < 768 ? 740 : 900 },
+      reducedMotion: 'reduce',
+      ...(width < 768 ? { hasTouch: true, isMobile: true } : {}),
+    })
+    context.setDefaultTimeout(STEP_MS)
+    page = await context.newPage()
+    await page.goto(wica.launch)
+    await api(page, 'POST', '/api/me/setup', {})
+    room = (await api<{ id: string }>(page, 'POST', '/api/agents', { name: `Far ${++rooms}` })).id
+  })
+  afterEach(() => context.close())
+
+  const openShelf = async () => {
+    await page.goto(`${wica.url}/`)
+    await page.locator(`a[href*="${room}"]`).first().click()
+    await page.locator('.wica-room .wic-composer-field').waitFor()
+    if (width < 768) await page.locator('[data-back-room]').click()
+    await page.getByRole('tab', { name: /shelf/iu }).waitFor()
+    // On a phone, the back room may open on the shelf already.
+    if (!(await page.locator('.wica-shelf').isVisible()))
+      await page.getByRole('tab', { name: /shelf/iu }).click()
+    await page.locator('[data-thing]').first().waitFor()
+  }
+
+  test('undoing and redoing show the place they change, and mark it', async () => {
+    const paragraphs = Array.from({ length: 40 }, (_, i) => `Paragraph ${i + 1} says what it says.`)
+    // One list is one piece, taller than the screen.
+    const list = Array.from({ length: 60 }, (_, i) => `- [ ] thing ${i + 1}`).join('\n')
+    const letter = await api(page, 'POST', `/api/conversations/${room}/shelf`, {
+      name: 'Long',
+      text: `${paragraphs.join('\n\n')}\n\n${list}`,
+    })
+    await openShelf()
+    await page.locator('[data-thing]', { hasText: 'Long' }).click()
+    const piece = (n: number) => page.locator('.wica-piece', { hasText: `Paragraph ${n} says` })
+    const field = page.locator('.wica-writing')
+    await piece(2).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' More')
+    await piece(40).click()
+    expect(await inSight(field, '.wica-text-scroll')).toBe(true)
+    await page.keyboard.press('Control+z')
+    // The letters of a word are undone at once.
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLTextAreaElement>('.wica-writing textarea')?.value ===
+          'Paragraph 2 says what it says. ' ||
+        document.querySelector<HTMLTextAreaElement>('.wica-writing textarea')?.value ===
+          'Paragraph 2 says what it says.',
+    )
+    expect(await inSight(field, '.wica-text-scroll')).toBe(true)
+    expect(await field.getAttribute('class')).toContain('wica-piece-changed')
+    await piece(40).click()
+    await page.keyboard.press('Control+Shift+z')
+    await page.locator('.wica-writing.wica-piece-changed').waitFor()
+    expect(await inSight(field, '.wica-text-scroll')).toBe(true)
+    await page.keyboard.press('Escape')
+
+    // A box far down a list, undone from the top of the text.
+    await page.locator('.wica-tick').nth(50).click()
+    await piece(1).scrollIntoViewIfNeeded()
+    await page.locator('.wica-text-scroll').evaluate((it) => (it.scrollTop = 0))
+    await page.locator('body').evaluate(() => (document.activeElement as HTMLElement).blur())
+    await page.keyboard.press('Control+z')
+    await page.locator('.wica-piece-changed').waitFor()
+    expect(await inSight(page.locator('.wica-tick').nth(50), '.wica-text-scroll')).toBe(true)
+
+    // What someone changed since stays, and the person reads why.
+    await piece(39).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('Extra')
+    await page.keyboard.press('Escape')
+    const now = await settledOn(
+      () => textOf(page, letter.id),
+      (text) => text.includes('Extra'),
+    )
+    await api(page, 'PUT', `/api/shelf/${letter.id}/text`, {
+      was: now,
+      text: now.replace('Extra', 'Else'),
+      action: crypto.randomUUID(),
+    })
+    await page.locator('.wica-piece', { hasText: 'Else' }).waitFor()
+    const before = await textOf(page, letter.id)
+    await page.keyboard.press('Control+z')
+    await page.getByText('Your last change can no longer be undone').waitFor()
+    await Bun.sleep(1200)
+    expect(await textOf(page, letter.id)).toBe(before)
+  })
+
+  /** Presses where the thing is, without the scroll that Playwright may add. */
+  const pressed = async (it: Locator) => {
+    const box = (await it.boundingBox())!
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3)
+  }
+
+  test('what acts on the picked things stays in sight while sixty of them scroll', async () => {
+    for (let i = 1; i <= 60; i++)
+      await api(page, 'POST', `/api/conversations/${room}/shelf`, {
+        name: `Report ${i}`,
+        text: 'Nothing new.',
+      })
+    for (let i = 1; i <= 9; i++)
+      await api(page, 'POST', `/api/conversations/${room}/shelf/folders`, {
+        name: `Folder ${i}`,
+        things: [],
+      })
+    await openShelf()
+    const things = page.locator('[data-thing][data-kind="text"]')
+    const folder = page.locator('[data-thing][data-kind="folder"]').first()
+    const above = await top(folder)
+    await page.getByRole('button', { name: 'Put in a folder' }).click()
+    const bar = page.locator('.wica-picking')
+    await bar.waitFor()
+    expect(await top(folder)).toBe(above)
+    for (const [at, said] of [
+      [0, '1 thing picked'],
+      [30, '2 things picked'],
+    ] as const) {
+      await things.nth(at).evaluate((it) => it.scrollIntoView({ block: 'center' }))
+      const before = await top(things.nth(at))
+      await pressed(things.nth(at))
+      await page.getByText(said).waitFor()
+      expect(await top(things.nth(at))).toBe(before)
+    }
+    const name = page.getByRole('button', { name: 'A new folder' })
+    for (const at of [0, 30, 59]) {
+      await things.nth(at).focus()
+      expect(await inSight(things.nth(at), '.wica-dock-body')).toBe(true)
+      expect(await inSight(name, '.wica-dock-body')).toBe(true)
+    }
+    expect((await bar.boundingBox())!.height).toBeLessThan(300)
+    await page.getByLabel('A folder of the shelf').selectOption({ label: 'Folder 7' })
+    await page.getByRole('button', { name: 'Put them there' }).click()
+    await bar.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Folder 7, folder, 2 things' }).waitFor()
+  })
+})
+
 const write = async (at: Page, piece: string, words: string, delay = 0) => {
   await at.locator('.wica-piece', { hasText: piece }).click()
   await at.keyboard.press('End')

@@ -325,6 +325,57 @@ describe('the draft of a text', () => {
     expect(it.draft.state().text).toBe('Un.\n\nTrois.\n\nQuatre.')
   })
 
+  test('says it when the last change can no longer be undone, and undoes nothing older on that press', async () => {
+    const wica = server('Un.\n\nDeux.')
+    const it = driven(wica, { at: null })
+    it.draft.open(0, 3, 3)
+    it.draft.write('Un. Premier ajout.', null)
+    it.draft.open(20, 25, 5)
+    it.draft.write('Deux. Second ajout.', null)
+    await settle(it)
+    wica.agent((t) => t.replace('Second ajout', 'Second ajout corrige'))
+    it.draft.heard(wica.view().version)
+    await settle(it)
+    const before = it.draft.state().text
+    expect(it.draft.undo()).toBe(false)
+    expect(it.draft.state()).toMatchObject({ text: before, stuck: 'undo' })
+    expect(it.draft.undo()).toBe(true)
+    expect(it.draft.state()).toMatchObject({
+      text: 'Un.\n\nDeux. Second ajout corrige.',
+      stuck: null,
+      back: { before },
+    })
+    // Doing it again opens the paragraph it changes, wherever the person went meanwhile.
+    it.draft.open(5, 10, 0)
+    expect(it.draft.redo()).toBe(true)
+    const { text, open } = it.draft.state()
+    expect(text.slice(open!.start, open!.end)).toBe('Un. Premier ajout.')
+    it.draft.write('Un. Autre.', null)
+    expect(it.draft.state().back).toBeNull()
+  })
+
+  test('says that two versions follow each other when undo brings one back beside the other', async () => {
+    const first = 'Bonjour.\n\nChacun apporte un plat pour la table.\n\nFin.'
+    const wica = server(first)
+    const it = driven(wica, { at: null })
+    it.draft.open(10, 47, 0)
+    it.draft.write('', null)
+    it.draft.shut()
+    await settle(it)
+    expect(wica.view().text).toBe('Bonjour.\n\nFin.')
+    wica.agent(
+      () => 'Bonjour a tous.\n\nChacun apporte un plat et une chaise pour la table.\n\nFin.',
+    )
+    it.draft.heard(wica.view().version)
+    await settle(it)
+    expect(it.draft.state().twice).toBe(false)
+    expect(it.draft.undo()).toBe(true)
+    const { text, twice } = it.draft.state()
+    expect(text).toContain('Chacun apporte un plat pour la table.')
+    expect(text).toContain('Chacun apporte un plat et une chaise pour la table.')
+    expect(twice).toBe(true)
+  })
+
   test('loses, doubles, glues and hides no sentence, whatever several do at the edges of paragraphs', async () => {
     let doubled = 0
     for (let seed = 1; seed <= 3000; seed++) {

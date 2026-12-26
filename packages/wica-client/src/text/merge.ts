@@ -166,8 +166,10 @@ export const wordsOf = (text: string): string[] =>
 const WORD_END = /[\p{L}\p{N}\p{M}_'’]$/u
 const WORD_START = /^[\p{L}\p{N}\p{M}_'’]/u
 
-/** What the merge gives, and whether both changed the same words, whose two versions then stay. */
+/** What the merge gives, and whether two versions of the same words are in it. */
 export type Merged = { readonly text: string; readonly twice: boolean }
+/** `clash` when both changed the same words, not only wrote alike ones. */
+export type MergedTexts = Merged & { readonly clash: boolean }
 
 /** Stands, while two changes are merged, for the empty paragraph the person is about to write in. */
 export const SLOT = '\uE000'
@@ -305,6 +307,57 @@ function repeats(merged: string, mine: string, theirs: string): boolean {
   )
 }
 
+/** The sentences of a text by their words, the shortest left out. */
+const passages = (text: string) =>
+  new Map(
+    [...timesSaid(text).keys()].map((said) => [
+      said,
+      new Map(wordsOf(said.toLowerCase()).map((word) => [word, weightOf([word])])),
+    ]),
+  )
+type Words = ReadonlyMap<string, number>
+const sum = (words: Iterable<number>) => [...words].reduce((all, weight) => all + weight, 0)
+
+/** Whether two sentences share more than `share` of the letters in the words of the shorter one. */
+function closeWords(a: Words, b: Words, share: number): boolean {
+  const both = sum([...a].filter(([word]) => b.has(word)).map(([, weight]) => weight))
+  return both > share * Math.min(sum(a.values()), sum(b.values()))
+}
+
+/** Two people often write alike without writing the same thing: only close sentences are versions. */
+const CLOSE = 0.75
+
+/** The sentences `text` says and `before` did not, those that replace one of `before` left out. */
+export function newSentences(before: string, text: string): string[] {
+  const [old, now] = [passages(before), passages(text)]
+  const gone = [...old].filter(([said]) => !now.has(said))
+  return [...now]
+    .filter(
+      ([said, words]) => !old.has(said) && !gone.some(([, was]) => closeWords(was, words, CLOSE)),
+    )
+    .map(([said]) => said)
+}
+
+/** The sentences of a text, the shortest left out. */
+export const sentencesOf = (text: string): string[] => [...passages(text).keys()]
+
+/** Whether `text` holds a sentence of `ours` and another version of it from `others`. */
+export function holdsBoth(
+  text: string,
+  ours: readonly string[],
+  others: readonly string[],
+  share = CLOSE,
+): boolean {
+  if (ours.length === 0 || others.length === 0) return false
+  const said = passages(text)
+  const wordsIn = (all: readonly string[]) =>
+    all.flatMap((it) => (said.has(it) ? [[it, said.get(it)!] as const] : []))
+  const rest = wordsIn(others)
+  return wordsIn(ours).some(([one, words]) =>
+    rest.some(([other, theirs]) => one !== other && closeWords(words, theirs, share)),
+  )
+}
+
 /** Blocks of `was` that belong together, and the blocks they became on each side, ends left out. */
 type Group = {
   readonly was: readonly [number, number]
@@ -394,11 +447,13 @@ type Put = {
  * words, both changes are made; where they changed the same words, the paragraph of both stays,
  * `mine` first; where one removed what the other rewrote, what was rewritten stays.
  */
-export function mergeTexts(was: string, mine: string, theirs: string): Merged {
-  if (mine === was || mine === theirs) return { text: theirs, twice: false }
-  if (theirs === was) return { text: mine, twice: false }
+export function mergeTexts(was: string, mine: string, theirs: string): MergedTexts {
+  if (mine === was || mine === theirs) return { text: theirs, twice: false, clash: false }
+  if (theirs === was) return { text: mine, twice: false, clash: false }
   const merged = mergeUnits(cut(was), cut(mine), cut(theirs), mergeBlock, () => '\n\n')
-  return { ...merged, twice: merged.twice || repeats(merged.text, mine, theirs) }
+  const clash = merged.twice || repeats(merged.text, mine, theirs)
+  const twice = clash || holdsBoth(merged.text, newSentences(was, mine), newSentences(was, theirs))
+  return { text: merged.text, twice, clash }
 }
 
 /**

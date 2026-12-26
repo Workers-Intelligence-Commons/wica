@@ -57,7 +57,11 @@ describe('mergeTexts', () => {
         'Semer les tomates en avril, puis arroser.',
         'Semer les tomates en mars, puis arroser chaque soir.',
       ),
-    ).toEqual({ text: 'Semer les tomates en avril, puis arroser chaque soir.', twice: false })
+    ).toEqual({
+      text: 'Semer les tomates en avril, puis arroser chaque soir.',
+      twice: false,
+      clash: false,
+    })
   })
 
   test('keeps what one rewrote when the other removed it', () => {
@@ -97,10 +101,18 @@ describe('mergeTexts', () => {
     ).toEqual({
       text: 'A.\n\nOn part mardi.\n\nOn part jeudi.\n\nB.',
       twice: true,
+      clash: true,
     })
     expect(
       mergeTexts('- un\n- deux\n- trois', '- un\n- douze\n- trois', '- un\n- vingt\n- trois').text,
     ).toBe('- un\n- douze\n- vingt\n- trois')
+  })
+
+  test('says that two versions of a paragraph follow each other when both wrote it at one place', () => {
+    const mine = 'Un.\n\nChacun apporte un plat pour la table.\n\nFin.'
+    const theirs = 'Un.\n\nChacun apporte un plat et une chaise pour la table.\n\nFin.'
+    expect(mergeTexts('Un.\n\nFin.', mine, theirs).twice).toBe(true)
+    expect(mergeTexts('Un.\n\nFin.', mine, 'Un.\n\nVenez tous samedi.\n\nFin.').twice).toBe(false)
   })
 
   test('follows a paragraph that one splits or joins while the other writes in it', () => {
@@ -119,6 +131,7 @@ describe('mergeTexts', () => {
     expect(mergeTexts('un', 'un\ndeux', 'un\ntrois')).toEqual({
       text: 'un\ndeux\ntrois',
       twice: false,
+      clash: false,
     })
   })
 

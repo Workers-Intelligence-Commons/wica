@@ -34,12 +34,13 @@ import { Markdown, TickContext } from '../markdown/Markdown.tsx'
 import { Failure, Unread } from '../ui/kit.tsx'
 import { enterAt, type LineKind, marked, sourcePlace, ticked, wrapped } from './blocks.ts'
 import { useChange } from './actions.tsx'
-import type { Draft, DraftState, ServerText } from './draft.ts'
+import { differs, type Draft, type DraftState, type ServerText } from './draft.ts'
 import { draftFor } from './drafts.ts'
 import { useHeld } from './hold.ts'
 import { around } from './piece.ts'
 import { slid } from './slide.ts'
 import { whenOf } from './place.ts'
+import { bringIntoView } from './view.ts'
 import { useWriterName } from './who.ts'
 
 const SAVING: Readonly<Record<DraftState['saving'], string>> = {
@@ -136,9 +137,25 @@ export function TextSheet(props: {
 
   const blocks = useMemo(() => blocksOf(text), [text])
   const touched = useMemo(
-    () => (state.others === null ? new Set<number>() : changedBlocks(state.others.before, text)),
-    [state.others, text],
+    () =>
+      new Set(
+        [state.others, state.back].flatMap((it) =>
+          it === null ? [] : [...changedBlocks(it.before, text)],
+        ),
+      ),
+    [state.others, state.back, text],
   )
+  // What the person undoes may be far from what they look at: it comes into view.
+  const undone = useRef(false)
+  useLayoutEffect(() => {
+    if (!undone.current || view.current === null || sheet.current === null) return
+    undone.current = false
+    if (state.back === null) return
+    const { at, added } = differs(state.back.before, text)
+    const words = text.slice(at, at + added)
+    const blank = words.length - words.trimStart().length
+    bringIntoView(view.current, text, { start: at + blank, end: at + words.trimEnd().length })
+  }, [state, reading, text])
 
   const leave = () => {
     draft.shut()
@@ -169,7 +186,11 @@ export function TextSheet(props: {
   }
   // Undo is Wica's own: the browser forgets what it can undo each time a text changes from elsewhere.
   useEffect(() => {
-    const undo = (back: boolean) => (back ? draft.undo() : draft.redo())
+    const undo = (back: boolean) => {
+      undone.current = true
+      if (back ? draft.undo() : draft.redo()) setReading(false)
+      else undone.current = false
+    }
     const ours = (at: Element | null) =>
       at === null || at === document.body || at.closest('.wica-text') !== null
     const key = (event: globalThis.KeyboardEvent) => {
@@ -186,14 +207,15 @@ export function TextSheet(props: {
       event.preventDefault()
       undo(event.inputType === 'historyUndo')
     }
-    if (!changes) return
+    // Nothing changes in a text that is hidden behind its versions.
+    if (!changes || props.history) return
     document.addEventListener('keydown', key)
     document.addEventListener('beforeinput', asked)
     return () => {
       document.removeEventListener('keydown', key)
       document.removeEventListener('beforeinput', asked)
     }
-  }, [draft, changes])
+  }, [draft, changes, props.history])
   const press = useRef(pressed)
   press.current = pressed
   useEffect(() => {
@@ -309,7 +331,13 @@ export function TextSheet(props: {
               <WebView
                 // The same field whatever comes above it: a new one would lose the keys typed meanwhile.
                 key="writing"
-                style={classes('wica-writing')}
+                style={classes(
+                  `wica-writing${
+                    [...touched].some((at) => at >= writing.start && at <= writing.end)
+                      ? ' wica-piece-changed'
+                      : ''
+                  }`,
+                )}
                 onBlur={(blurred) => {
                   const event = blurred as unknown as FocusEvent
                   // The window losing the focus is no reason to leave the piece.
@@ -327,6 +355,7 @@ export function TextSheet(props: {
                   label="The words of this piece"
                   className="wica-bare-field wica-writing-field"
                   rows={1}
+                  data-start={writing.start}
                   value={text.slice(writing.start, writing.end)}
                   onChange={(event) => draft.write(event.target.value, null)}
                   onKeyDown={onKey}
@@ -390,6 +419,15 @@ export function TextSheet(props: {
             draft.seen()
           }}
         />
+        {state.stuck === null ? null : (
+          <WebView style={classes('wica-text-others')} role="status">
+            <WebText role="paragraph" style={classes('wica-text-others-words')}>
+              {state.stuck === 'undo'
+                ? 'Your last change can no longer be undone: someone changed the same words since.'
+                : 'This change can no longer be done again: someone changed the same words since.'}
+            </WebText>
+          </WebView>
+        )}
         {state.refused === null || gone ? null : (
           <WebView style={classes('wica-text-refused')}>
             <Failure>

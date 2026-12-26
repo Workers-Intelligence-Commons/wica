@@ -40,7 +40,7 @@ The person sees that a text was changed, by whom and where, until they say they 
 
 ### The person writes in the text as they read it, one piece at a time
 
-A text is shown set, and the piece being written shows its Markdown. What another changes moves neither the cursor nor the piece under the person's pointer, because someone who takes time between aiming and pressing would press something else. The piece being written covers whole paragraphs, or an empty place between two, so that what another adds to it shows in it, and the person never erases words they have not seen. The person undoes what they did, whatever others wrote since. This needs no editor from elsewhere: the text stays the plain Markdown the Wicamarade reads.
+A text is shown set, and the piece being written shows its Markdown. What another changes moves neither the cursor nor the piece under the person's pointer, because someone who takes time between aiming and pressing would press something else. The piece being written covers whole paragraphs, or an empty place between two, so that what another adds to it shows in it, and the person never erases words they have not seen. The person undoes what they did, whatever others wrote since: the place that changes comes into view and is marked, and a change that others wrote over is said to be past undoing, before anything older is undone. Whenever two versions of the same words stand in the text, the person is told so, whatever brought them there. This needs no editor from elsewhere: the text stays the plain Markdown the Wicamarade reads.
 
 ### Wica says which thing is open
 
