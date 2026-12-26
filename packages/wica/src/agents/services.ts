@@ -16,6 +16,7 @@ import {
   SEEN_MARKS_MAX,
   type SeenMark,
   type SendBody,
+  type ShownCall,
   type Stopper,
 } from '@workers-intelligence-commons/wica-client/api'
 import { conversationStream, journalOf } from '@workers-intelligence-commons/wica-client/protocol'
@@ -37,8 +38,10 @@ import type { ModelAccess } from '../models/port.ts'
 import type { OrgStore } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import {
+  type Agreement,
   type Answered,
   type CallOrigin,
+  canonical,
   type Decision,
   flag,
   idOf,
@@ -88,8 +91,10 @@ import {
   currentJournal,
   isNewcomer,
   type NewAgent,
+  type Saw,
   type Sender,
 } from './port.ts'
+import { unshown, wroteToSheet } from './newcomer.ts'
 import { agentRefusal, readableBy, reachAgentOf, reachOf } from './reach.ts'
 import { openInEditor } from './wakes.ts'
 import { type Sight, shownInput } from './shown.ts'
@@ -112,7 +117,7 @@ const stopperOf = (principal: Principal): Stopper =>
 
 export type AgentServicesOptions = {
   readonly authorization: Authorization
-  readonly orgs: Pick<OrgStore, 'viewer'>
+  readonly orgs: Pick<OrgStore, 'viewer' | 'organization'>
   readonly agents: Agents
   /** Whether a message's model is one its conversation's access reaches. */
   readonly models: Pick<ModelAccess, 'reaches'>
@@ -166,12 +171,6 @@ const ANSWERED_IN_WORDS =
   'Read it. If they agree, make the same call again, the same tool with the same input, and it ' +
   'goes once without asking. If they do not, or say something else, do not make it, and answer ' +
   'what they wrote.'
-
-/** The same, when they had changed some of it on its sheet: what they saw is what they answer. */
-const changedInWords = (changes: Readonly<Record<string, unknown>>) =>
-  `${ANSWERED_IN_WORDS} Before they wrote, they had changed these fields of its input: ` +
-  `${JSON.stringify(changes)}. The same input is now yours with these in place, and so is any ` +
-  'other one you make of it.'
 
 /** Messages one read returns at most. */
 const READ_LIMIT = 200
@@ -441,7 +440,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   const send = async (call: ServiceCall, conversation: Conversation, message: SendBody) => {
     const refused = (await unreachable(conversation, message.model)) ?? (await counted(call))
     if (refused) return refused
-    const { parts, reasoning, id, model, changed } = message
+    const { parts, reasoning, id, model, answers } = message
     // The interface reads the conversation's stream, so only the others need the place to read from.
     const before = isInterface(call.principal) ? [] : await entriesOf(conversation)
     if (before === null) return unavailable()
@@ -455,7 +454,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     })
     if (!sent.ok) return agentRefusal(sent.failure)
     // A person who writes while a request waits for them answers it with their sentence.
-    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts, changed)
+    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts, answers)
     return { sent: true, after: before.at(-1)?.seq ?? 0 }
   }
 
@@ -469,7 +468,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     call: ServiceCall,
     conversation: Conversation,
     parts: readonly Part[],
-    changed: SendBody['changed'],
+    answers: SendBody['answers'],
   ) => {
     // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
     // of the seat it is for (ADR 0063).
@@ -478,13 +477,51 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       if (seats.ok) for (const seat of seats.value) await answerIn(call, seat)
       return
     }
-    await answerIn(call, conversation, changed)
+    await answerIn(call, conversation, answers)
+  }
+
+  /**
+   * Whether the sheet of the new agent shows now what the person was shown as they answered it:
+   * the same call, for the same payer (ADR 0074).
+   */
+  const isCurrent = async (it: Conversation, callId: string, shown: ShownCall | undefined) => {
+    const [found, waits] = [
+      await agents.find(it.id),
+      await agents.waitingInput(it.owner, it.id, callId),
+    ]
+    if (!found.ok || !waits.ok) return unavailable()
+    if (waits.value === null) return false
+    // The page receives the call with the secrets Wica hides, until the person asks for them.
+    const sight = await options.sight(it)
+    if (!sight.ok) return unavailable()
+    const { tool, input } = waits.value
+    const showed = shown && canonical(shown.input)
+    return (
+      shown !== undefined &&
+      found.value !== null &&
+      shown.organizationId === found.value.organizationId &&
+      (showed === canonical(input) || showed === canonical(shownInput(tool, input, sight.value)))
+    )
+  }
+
+  /** What the person saw as they wrote in front of the sheet, `null` when it is not so any more. */
+  const sawOf = async (
+    it: Conversation,
+    callId: string,
+    answers: SendBody['answers'],
+  ): Promise<Saw | null> => {
+    if (answers?.callId !== callId) return null
+    const { shown, changes } = answers
+    if ((await isCurrent(it, callId, shown)) !== true) return null
+    if (changes && !(await options.answerableInWords(it.id, callId, changes))) return null
+    const { organizationId } = shown
+    return { organizationId, ...(changes ? { changes } : {}) }
   }
 
   const answerIn = async (
     call: ServiceCall,
     conversation: Conversation,
-    changed?: SendBody['changed'],
+    answers?: SendBody['answers'],
   ) => {
     const entries = await entriesOf(conversation)
     if (entries === null) return
@@ -493,9 +530,11 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       (it) => it.permission === 'pending' && it.result !== 'final' && !it.outcome,
     )
     for (const { callId } of waiting) {
-      const changes = changed?.callId === callId ? changed.changes : undefined
-      if (!(await options.answerableInWords(conversation.id, callId, changes))) continue
-      const reason = changes === undefined ? ANSWERED_IN_WORDS : changedInWords(changes)
+      if (!(await options.answerableInWords(conversation.id, callId))) continue
+      const saw = isNewcomer(conversation) ? await sawOf(conversation, callId, answers) : null
+      const reason = !isNewcomer(conversation)
+        ? ANSWERED_IN_WORDS
+        : wroteToSheet(saw !== null, saw?.changes)
       const decision = { answer: 'deny', reason } as const
       const { address, request } = call
       const kept = await options.decided(call.principal, conversation.id, callId, decision, {
@@ -508,13 +547,31 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         conversation.id,
         callId,
         decision,
-        changes === undefined ? {} : { changes },
+        saw === null ? {} : { saw },
       )
     }
   }
 
   // -------------------------------------------------------------------------------------------
   // What an agent is given
+
+  /** Whether the agent that calls is the conversation that makes a new one (ADR 0074). */
+  const ofNewcomer = async (principal: Principal): Promise<boolean | Refusal> => {
+    if (principal.kind !== 'agent') return false
+    const found = await agents.find(principal.agentId)
+    return found.ok ? found.value !== null && isNewcomer(found.value) : unavailable()
+  }
+
+  /** Why the call of that conversation holds what its sheet does not show; `null` for any other. */
+  const notShown = async ({ principal, person }: ServiceCall, input: Input) => {
+    const newcomer = await ofNewcomer(principal)
+    if (newcomer instanceof Refusal) return newcomer
+    if (!newcomer) return null
+    const theirs = await offered(person)
+    if (theirs instanceof Refusal) return theirs
+    const why = unshown(input, theirs.connectors)
+    return why === null ? null : invalid(why)
+  }
 
   /** The name of each thing the person may give, by kind. */
   const offered = async (owner: string): Promise<AgentResourcesView | Refusal> => {
@@ -635,16 +692,13 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     {
       name: 'create_agent',
       kind: 'change',
-      right: 'agent.create',
+      right: async (call, input) =>
+        (await denyOwn(call.principal, 'agent.create')) ?? (await notShown(call, input)),
       // The default rules let an agent make another one (ADR 0057).
       own: async ({ principal }) => principal.kind === 'agent',
       // The conversation that makes a new agent makes nothing before the person accepts (ADR 0074).
-      async asks({ principal }) {
-        if (principal.kind !== 'agent') return false
-        const found = await agents.find(principal.agentId)
-        // One that cannot be read asks: nobody is made unasked.
-        return !found.ok || (found.value !== null && isNewcomer(found.value))
-      },
+      // One that cannot be read asks: nobody is made unasked.
+      asks: async ({ principal }) => (await ofNewcomer(principal)) !== false,
       amends: {
         fields: ['name', 'connectors', 'folder'],
         takes: (input) => readNewAgent(input) !== null,
@@ -660,11 +714,26 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           folder: text(
             "The folder of the person's list it goes in, by its name: the same name puts several agents together. Empty for none.",
           ),
+          agreed: flag(
+            'Only where a new agent speaks for itself before it exists: true when the last message of the person accepts it as its sheet shows it. Left out, the sheet shows and nothing is made.',
+          ),
         },
         ['name'],
       ),
-      run: (call, input) =>
-        making(call, input, (agent, maker) => agents.create(call.person, agent, maker)),
+      async run(call, input) {
+        const { agreed } = (call.state ?? {}) as { readonly agreed?: Agreement }
+        // It is made for whom the person saw as they agreed, or not at all.
+        const wanted = agreed ? { ...input, organizationId: agreed.organizationId } : input
+        const made = await making(call, wanted, (agent, maker) =>
+          agents.create(call.person, agent, maker),
+        )
+        return agreed && made instanceof Refusal && made.error === 'Forbidden'
+          ? new Refusal(
+              'Changed',
+              'Who you will work for changed as they accepted, so nothing was made. Make the same call again without agreed: they read the sheet as it is now.',
+            )
+          : made
+      },
     },
     {
       name: 'give_conversation_agent',
@@ -877,11 +946,23 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           language,
           ...(typeof of === 'string' ? { of } : {}),
         })
-        return given(opened, ({ conversation, talks, made }) => ({
+        const done = await opened
+        if (!done.ok) return agentRefusal(done.failure)
+        const { conversation, talks, made, returned } = done.value
+        const left = returned === undefined ? null : await options.orgs.organization(returned)
+        return {
           conversation: conversationView(conversation),
           talks,
           ...(made === undefined ? {} : { made }),
-        }))
+          ...(returned === undefined
+            ? {}
+            : {
+                returned: {
+                  organizationId: returned,
+                  name: left?.ok ? (left.value?.name ?? null) : null,
+                },
+              }),
+        }
       },
     },
     {
@@ -1003,10 +1084,10 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         {
           conversation: CONVERSATION,
           ...MESSAGE,
-          changed: {
+          answers: {
             type: 'object',
             description:
-              'What the person changed in the request the message answers, by its call, in the page of Wica only.',
+              'The request the message answers, with what its sheet showed, in the page of Wica only.',
           },
         },
         ['conversation'],
@@ -1367,13 +1448,38 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         if (read === null) return invalid()
         const closed = (await elsewhere(call, it)) ?? (await blind(call, it, read))
         if (closed) return closed
+        const { answer, ...said } = read.decision
+        const accepts = answer === 'allow' && isNewcomer(it)
+        const shown = 'shown' in said ? said.shown : undefined
+        if (accepts) {
+          const current = await isCurrent(it, read.callId, shown)
+          if (current instanceof Refusal) return current
+          if (!current)
+            return new Refusal('Changed', 'What this sheet shows has changed. Read it again.')
+          // Said now, while the person looks, rather than once the crab cannot do it.
+          if (shown?.organizationId) {
+            const place = { kind: 'organization', id: shown.organizationId } as const
+            const allowed = await may(call.principal, 'agent.create', place)
+            if (allowed === null) return unavailable()
+            if (!allowed) return new Refusal('NotAMember')
+          }
+        }
         // Wica keeps the person's answer to a call of its own tool before it wakes the agent,
         // which is never asked whether the person agreed. Another tool's call has no record here.
         const { address, request } = call
-        const kept = await options.decided(call.principal, it.id, read.callId, read.decision, {
-          ...(address ? { address } : {}),
-          ...(request ? { request } : {}),
-        })
+        const kept = await options.decided(
+          call.principal,
+          it.id,
+          read.callId,
+          {
+            ...read.decision,
+            ...(accepts && shown ? { agreed: { organizationId: shown.organizationId } } : {}),
+          } as Decision,
+          {
+            ...(address ? { address } : {}),
+            ...(request ? { request } : {}),
+          },
+        )
         if (kept instanceof Refusal) return kept
         const { decision } = read
         const woken = await agents.decide(

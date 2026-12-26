@@ -41,6 +41,8 @@ export function describe(failure: ClientFailure): string {
       return 'This changed meanwhile. Try again.'
     case 'NoteChanged':
       return 'This note changed meanwhile. Open it again to see the new text.'
+    case 'Changed':
+      return 'What this shows has changed. Read it again before you answer.'
     case 'Working':
       return 'It is working. Try again once it is done.'
     case 'AgentStopped':

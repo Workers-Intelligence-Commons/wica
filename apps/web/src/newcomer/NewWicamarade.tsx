@@ -62,16 +62,32 @@ export function NewWicamarade(props: {
   const { newcomers } = useConversations()
   const [opened, setOpened] = useState<LedConversationView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const [form, setForm] = useState(false)
+  /** The form, and who it starts with: what it holds stays when the conversation moves under it. */
+  const [form, setForm] = useState<{ readonly open: boolean; readonly works: string | null }>({
+    open: false,
+    works: props.organizationId,
+  })
+  /** The organization the conversation left because the person may not make one for it any more. */
+  const [returned, setReturned] = useState<LedConversationView['returned']>(undefined)
   const id = opened?.conversation.id ?? null
-  const organizationId = opened ? opened.conversation.organizationId : props.organizationId
+  // Its entry in the person's list is live: another page may have moved it.
+  const row = newcomers.find((it) => it.id === id)
+  const organizationId =
+    opened === null
+      ? props.organizationId
+      : row === undefined
+        ? opened.conversation.organizationId
+        : row.organizationId
   const models = useModels(organizationId ?? undefined)
   const heard = useMemo(
     () => offered(models, (model) => model.provider.id !== TEST_PROVIDER),
     [models],
   )
 
-  /** Asks Wica for the conversation; `chosen` moves it to who the person just chose. */
+  /**
+   * Asks Wica for the conversation; `chosen` moves it to who the person just chose. It answers
+   * whether the page now says why something was refused before.
+   */
   const open = useCallback(
     async (of: string | null, works: string | null, chosen: boolean) => {
       const answer = await client.openNewAgent({
@@ -82,17 +98,23 @@ export function NewWicamarade(props: {
       })
       if (!answer.ok) {
         const words = describe(answer.failure)
-        if (!chosen) return setFailure(words)
-        return notice({ text: words, warn: true })
+        if (chosen) notice({ text: words, warn: true })
+        else setFailure(words)
+        return false
       }
       setFailure(null)
       const { made, conversation } = answer.value
       // It was made while this page was closed or cut: the person goes to its room.
-      if (made !== undefined) return navigate({ page: 'agent', agentId: made }, { replace: true })
+      if (made !== undefined) {
+        navigate({ page: 'agent', agentId: made }, { replace: true })
+        return true
+      }
       setOpened(answer.value)
+      setReturned(answer.value.returned)
       // The address names it, so that a page loaded again after the birth finds the room.
       if (conversation.id !== of)
         navigate({ page: 'new-wicamarade', conversationId: conversation.id }, { replace: true })
+      return answer.value.returned !== undefined
     },
     [client, notice],
   )
@@ -104,7 +126,7 @@ export function NewWicamarade(props: {
     void begin()
   })
 
-  const made = newcomers.find((row) => row.id === id)?.newcomer?.made ?? null
+  const made = row?.newcomer?.made ?? null
   const listed = made !== null && agents.some((agent) => agent.id === made)
   useEffect(() => {
     if (made === null) return
@@ -118,8 +140,18 @@ export function NewWicamarade(props: {
   }, [made, listed])
 
   const workFor = (to: string | null) => open(id, to, true)
+  // Refused, it asks again who it works for: the person's roles may have changed meanwhile, and the
+  // room then says so in place of the refusal.
+  const refused = async () => (await open(id, organizationId, false)) && returned === undefined
+  const showForm = () => setForm({ open: true, works: organizationId })
+  /** Said for as long as the page is open, since who pays is not a passing news. */
+  const left =
+    returned === undefined ? null : (
+      <Help>{`You can no longer make a Wicamarade for ${returned.name ?? 'this organization'}, so this one works for you.`}</Help>
+    )
   const worksFor = (
     <WorksFor
+      key={returned?.organizationId ?? ''}
       value={organizationId}
       onChange={(to) => void workFor(to)}
       hint="It uses the models of who it works for, and so does this conversation."
@@ -144,7 +176,7 @@ export function NewWicamarade(props: {
       actions={
         // While nobody can answer, the form is the way on, and its button leads the page.
         opened?.talks === false ? null : (
-          <Button variant="quiet" onClick={() => setForm(true)} label="Use a form instead" />
+          <Button variant="quiet" onClick={() => showForm()} label="Use a form instead" />
         )
       }
     >
@@ -156,7 +188,7 @@ export function NewWicamarade(props: {
         )
       ) : (
         <Conversation
-          conversation={opened.conversation}
+          conversation={{ ...opened.conversation, organizationId }}
           models={heard}
           replier={NEWCOMER}
           crab={null}
@@ -165,19 +197,22 @@ export function NewWicamarade(props: {
             figure,
             look: 'wica-newcomer-turn',
             answersTo: firstAnswers,
+            note: left,
             before: worksFor,
             folds: true,
-            sheet: (request, said, onChanged) =>
+            onRefused: refused,
+            sheet: (request, said, onShown) =>
               (request.type === 'approval' || request.type === 'wait') &&
               request.tool === 'create_agent' ? (
                 <ProposalSheet
-                  key={request.callId}
+                  key={`${request.callId} ${returned?.organizationId ?? ''}`}
                   from={NEWCOMER}
                   conversationId={opened.conversation.id}
                   callId={request.callId}
                   input={request.input}
                   said={said}
-                  onChanged={onChanged}
+                  onShown={onShown}
+                  onRefused={refused}
                   organizationId={organizationId}
                   onWorksFor={workFor}
                 />
@@ -190,7 +225,7 @@ export function NewWicamarade(props: {
                     : `${payer.name} has no model that can answer yet, so your new Wicamarade cannot talk with you. You can still make it with the form.`}
                 </HouseCrab>
                 <WebView style={classes('wica-newcomer-ways')}>
-                  <Button variant="primary" onClick={() => setForm(true)} label="Use the form" />
+                  <Button variant="primary" onClick={() => showForm()} label="Use the form" />
                   {payer !== undefined && manages(payer.role) ? (
                     <LinkButton
                       look="quiet"
@@ -217,10 +252,10 @@ export function NewWicamarade(props: {
         />
       )}
       <NewAgent
-        key={organizationId ?? ''}
-        open={form}
-        organizationId={organizationId}
-        onClose={() => setForm(false)}
+        key={form.works ?? ''}
+        open={form.open}
+        organizationId={form.works}
+        onClose={() => setForm({ ...form, open: false })}
         onCreated={(agentId) => navigate({ page: 'agent', agentId }, { replace: true })}
       />
     </Room>

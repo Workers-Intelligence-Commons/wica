@@ -1408,7 +1408,7 @@
 #root .wica-room-body .wica-edit .wic-composer {
   padding-inline: 0;
 }
-#root .wica-room-body .wica-works-for {
+#root .wica-room-body :is(.wica-works-for, .wica-led-note) {
   padding-inline: var(--talk-edge);
 }
 /* On a phone the choice of who it works for takes room: the crab shrinks, and its card stays whole. */

@@ -16,6 +16,7 @@ import type {
   ReasoningLevel,
   RestoreBody,
   SendBody,
+  ShownCall,
   TimerBody,
   ToolAnswerBody,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -172,20 +173,26 @@ const isActionId = (value: unknown) => typeof value === 'string' && /^[\w-]{8,12
 const isModelName = (value: unknown) =>
   typeof value === 'string' && value.length <= 300 && /^[^/\s]+\/\S+$/u.test(value)
 
-const isChanged = (value: unknown) =>
-  isRecord(value) && isName(value.callId) && isRecord(value.changes)
+const isShown = (value: unknown): value is ShownCall =>
+  isRecord(value) && 'input' in value && nullableText(value.organizationId)
+
+const isAnswered = (value: unknown) =>
+  isRecord(value) &&
+  isName(value.callId) &&
+  isShown(value.shown) &&
+  optional(value, 'changes', isRecord)
 
 export function readSend(body: unknown): SendBody | null {
   if (!isRecord(body) || !Array.isArray(body.parts) || body.parts.length === 0) return null
   if (!body.parts.every(isPart)) return null
   const options = readSendOptions(body)
-  if (options === null || !optional(body, 'changed', isChanged)) return null
+  if (options === null || !optional(body, 'answers', isAnswered)) return null
   return {
     parts: body.parts,
     ...options,
-    ...(body.changed === undefined
+    ...(body.answers === undefined
       ? {}
-      : { changed: body.changed as NonNullable<SendBody['changed']> }),
+      : { answers: body.answers as NonNullable<SendBody['answers']> }),
   }
 }
 
@@ -229,7 +236,8 @@ export function readDecision(body: unknown): DecisionBody | null {
   if (
     decision.answer === 'allow' &&
     optional(decision, 'joint', (it) => it === true) &&
-    optional(decision, 'changes', isRecord)
+    optional(decision, 'changes', isRecord) &&
+    optional(decision, 'shown', isShown)
   )
     return {
       callId: body.callId,
@@ -237,6 +245,7 @@ export function readDecision(body: unknown): DecisionBody | null {
         answer: 'allow',
         ...(decision.joint === true ? { joint: true } : {}),
         ...(isRecord(decision.changes) ? { changes: decision.changes } : {}),
+        ...(isShown(decision.shown) ? { shown: decision.shown } : {}),
       },
     }
   if (decision.answer === 'deny' && isText(decision.reason, 2000))

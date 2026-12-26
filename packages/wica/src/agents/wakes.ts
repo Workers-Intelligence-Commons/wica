@@ -7,6 +7,7 @@ import type {
   Check,
   CheckAnswer,
   QueuedWake,
+  Saw,
   Sender,
   SendOptions,
   Timer,
@@ -127,7 +128,7 @@ export function sentAgain(item: Item, options: Omit<SendOptions, 'from'>): Wake 
 export function permissionDecision(
   callId: string,
   decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
-  inWords?: { readonly changes?: Readonly<Record<string, unknown>> },
+  inWords?: { readonly saw?: Saw },
 ): Wake {
   return {
     source: { kind: 'person', ...(inWords ? { sentence: true as const, ...inWords } : {}) },

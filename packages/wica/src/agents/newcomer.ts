@@ -9,7 +9,7 @@ import {
   NEWCOMER_LANGUAGES,
   type NewcomerLanguage,
 } from '@workers-intelligence-commons/wica-client/api'
-import { ok, type Result } from '../result.ts'
+import { fail, ok, type Result } from '../result.ts'
 import { type LedDeps, ledConversations } from './led.ts'
 import type { AgentFailure, Conversation, LedOpened } from './port.ts'
 
@@ -21,6 +21,51 @@ export const NEWCOMER_META = 'newcomer'
 
 /** The services the crab has as its tools, besides asking the person: nothing else is its work. */
 export const NEWCOMER_SERVICES = ['create_agent', 'list_agents', 'list_what_to_give'] as const
+
+/** The fields its call may hold: those its sheet shows the person, and what says they agreed. */
+const SHOWN = ['name', 'context', 'connectors', 'folder', 'agreed']
+
+/**
+ * Why its call cannot be shown as it is, for the crab to put it right; `null` when it can: the
+ * person accepts nothing that the sheet does not say. `services` are those they may give.
+ */
+export function unshown(
+  input: Readonly<Record<string, unknown>>,
+  services: readonly { readonly id: string }[],
+): string | null {
+  const more = Object.keys(input).filter((field) => !SHOWN.includes(field))
+  if (more.length > 0)
+    return `The person is not shown ${more.join(', ')}, so nothing was proposed. Make the same call again without ${more.length > 1 ? 'them' : 'it'}.`
+  const { context, connectors } = input
+  if (typeof context !== 'string' || context.trim() === '')
+    return 'Nothing was proposed: write in context what the Wicamarade must know at its birth, then make the call again.'
+  const unknown = (Array.isArray(connectors) ? connectors : []).filter(
+    (id) => !services.some((service) => service.id === id),
+  )
+  return unknown.length === 0
+    ? null
+    : `They have no service ${unknown.map((id) => JSON.stringify(id)).join(', ')}, so nothing was proposed. Take the ids from list_what_to_give, or leave ${unknown.length > 1 ? 'them' : 'it'} out, then make the call again.`
+}
+
+/**
+ * What the crab reads in place of a button when the person writes in front of its sheet. `current`:
+ * the sheet they saw is still so, and their sentence may accept it.
+ */
+export const wroteToSheet = (
+  current: boolean,
+  changes: Readonly<Record<string, unknown>> | undefined,
+): string =>
+  [
+    'The person did not press the button: they wrote the message that follows. Nothing was made.',
+    changes === undefined
+      ? ''
+      : `Before they wrote, they had changed on the sheet: ${JSON.stringify(changes)}. Put that in every call you make from now on.`,
+    current
+      ? 'If their message accepts you as the sheet shows you, and asks nothing and changes nothing, make the same call with agreed true, now. In every other case, answer what they wrote, then make the call without agreed: it shows them the sheet and makes nothing.'
+      : 'The sheet had changed meanwhile, so their message cannot accept it. Make the same call without agreed: they read the sheet as it is now.',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
 /** The first question in each language, with the answers its buttons give. */
 const FIRST: Record<NewcomerLanguage, readonly [question: string, ...answers: string[]]> = {
@@ -133,16 +178,21 @@ Give create_agent:
 - connectors: the ids of the services it needs, from list_what_to_give. It gets none you leave out.
 - folder: the folder of the Wicamarades it belongs with, such as those that each follow one project, when list_agents shows one. Otherwise leave it out.
 
-Leave out everything else it takes. Call it for one Wicamarade only: when they want several, make the first one here, and say that they can ask for the next one afterwards.
+Leave out everything else it takes: the sheet does not show it, so the call is refused. Call it for one Wicamarade only: when they want several, make the first one here, and say that they can ask for the next one afterwards.
 
 # After you introduced yourself
 
+create_agent makes you in two cases only: they press the button, or you call it with agreed true right after a message of theirs that accepts you. Without agreed, it always shows the sheet again and makes nothing. So before you set agreed, read their last message alone, and ask whether someone who had never seen the rest would say: "this person accepts what they were just shown, as it is". If not, or if you hesitate, leave agreed out.
+
 - They accept with the button: you exist, and this conversation is over.
-- They write that they agree and ask for no change: call create_agent again with exactly the same input. When the answer to your call says that they changed fields of it, such as the name, put those in, and leave the rest as it was.
-- They want something changed: change it, say in one sentence what is different, and call create_agent with the change.
+- They write that they accept, and ask for nothing else: make the same call with agreed true, and write nothing before it.
+- They ask a question, or they hesitate: answer in one or two sentences, then make the same call without agreed, so that the sheet is in front of them again.
+- They ask to see it again, or say yes to something else than being made, such as a question of yours: make the same call without agreed.
+- They want something changed: say in one sentence what is different, and call create_agent with the change, without agreed. When they do not say what to change it to, ask them first.
 - They say it does not suit them, without saying why: ask what they would like instead, in one question.
+- The answer to your call says that they changed something on the sheet, such as the name: keep it in every call from then on.
 - The name is taken: say so, choose another one, and call create_agent again.
-- create_agent fails for another reason: read what it says. If you can put it right, such as a service that no longer exists, call it again without that. If you cannot, say in one sentence that it did not work, and that the form at the top of the page makes one too.
+- create_agent refuses for another reason: do what it says, and call it again. If you cannot, say in one sentence that it did not work, and that the form at the top of the page makes one too.
 - They want none after all: tell them that nothing was made. Do not ask why.
 
 # How you speak
@@ -169,16 +219,35 @@ export type NewcomerDeps = LedDeps & {
    */
   readonly organizationId: string | null
   readonly chosen: boolean
+  /** Whether the person may make an agent that works for `organizationId` now. */
+  readonly mayWorkFor: (organizationId: string | null) => Promise<Result<boolean, AgentFailure>>
+  /** Moves the conversation to who it works for; `left` is the organization it had to leave. */
+  readonly move: (
+    conversation: Conversation,
+    organizationId: string | null,
+    left: string | null,
+  ) => Promise<Result<Conversation, AgentFailure>>
 }
 
 const isSaid = (item: Item) => item.meta?.[NEWCOMER_META] !== undefined
 
 /**
  * Opens the person's unfinished conversation, or begins one. While no model can answer, nothing is
- * said there: the page says what is missing.
+ * said there: the page says what is missing. One that works for an organization the person may no
+ * longer make an agent for comes back to them, and so does one asked for there: only a choice of
+ * theirs is refused.
  */
 export async function openNewcomer(deps: NewcomerDeps): Promise<Result<LedOpened, AgentFailure>> {
   const led = ledConversations(deps)
+  let { organizationId } = deps
+  let returned: string | null = null
+  const wanted = await deps.mayWorkFor(organizationId)
+  if (!wanted.ok) return wanted
+  if (organizationId !== null && !wanted.value) {
+    if (deps.chosen) return fail({ _tag: 'NotAMember', organizationId })
+    returned = organizationId
+    organizationId = null
+  }
   const over: Conversation[] = []
   let current: Conversation | null = null
   // The first one made goes on, when two pages that began at once left two.
@@ -195,7 +264,7 @@ export async function openNewcomer(deps: NewcomerDeps): Promise<Result<LedOpened
   if (current === null) {
     const made = await led.made({
       ...(await deps.next(over.at(-1) ?? null)),
-      organizationId: deps.organizationId,
+      organizationId,
     })
     if (!made.ok) return made
     current = made.value
@@ -208,12 +277,25 @@ export async function openNewcomer(deps: NewcomerDeps): Promise<Result<LedOpened
   const before = await led.read(current)
   if (!before.ok) return before
   const spoken = before.value.some((item) => item.kind === 'message')
-  if (current.organizationId !== deps.organizationId && (deps.chosen || !spoken)) {
-    const moved = await deps.workFor(current, deps.organizationId)
+  const stays = await deps.mayWorkFor(current.organizationId)
+  if (!stays.ok) return stays
+  if (!stays.value) returned = current.organizationId
+  // One it left before is said again, on every page, for as long as it is so.
+  const left = current.place?.kind === 'newcomer' ? (current.place.left ?? null) : null
+  if (returned === null && left !== null && !deps.chosen) {
+    const again = await deps.mayWorkFor(left)
+    if (!again.ok) return again
+    if (!again.value) returned = left
+  }
+  const place =
+    deps.chosen || !spoken ? organizationId : stays.value ? current.organizationId : null
+  if (current.organizationId !== place || returned !== left) {
+    const moved = await deps.move(current, place, returned)
     if (!moved.ok) return moved
     current = moved.value
   }
-  if (!(await deps.talks(current))) return ok({ conversation: current, talks: false })
+  const back = returned === null ? {} : { returned }
+  if (!(await deps.talks(current))) return ok({ conversation: current, talks: false, ...back })
   const items = await led.opened(current, OPENING)
   if (!items.ok) return items
   const [text, ...answers] = FIRST[deps.language]
@@ -223,5 +305,5 @@ export async function openNewcomer(deps: NewcomerDeps): Promise<Result<LedOpened
     { text, meta: { [NEWCOMER_META]: { answers, language: deps.language } } },
     isSaid,
   )
-  return said.ok ? ok({ conversation: current, talks: true }) : said
+  return said.ok ? ok({ conversation: current, talks: true, ...back }) : said
 }

@@ -340,14 +340,19 @@ export function sqliteAgentStore(
   }
 
   return {
-    async createConversation(conversation) {
+    async createConversation(conversation, first) {
       return withIndex(
         (tx, index) => {
           tx.insert(conversations).values(newConversationRow(conversation)).run()
+          if (first) enqueueIn(tx, conversation.id, first, conversation.createdAt)
           for (const entry of indexChanges(conversation)) index(entry.stream, entry.change)
           return conversation
         },
-        () => db.delete(conversations).where(eq(conversations.id, conversation.id)).run(),
+        () =>
+          db.transaction((tx) => {
+            tx.delete(agentQueue).where(eq(agentQueue.agentId, conversation.id)).run()
+            tx.delete(conversations).where(eq(conversations.id, conversation.id)).run()
+          }),
       )
     },
     async conversation(id) {

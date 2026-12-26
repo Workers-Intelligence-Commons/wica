@@ -253,16 +253,16 @@ export function useSend(
   agentId: string,
 ): ActionState<
   { readonly id: string },
-  [text: string, reasoning?: ReasoningLevel, model?: string, changed?: SendBody['changed']]
+  [text: string, reasoning?: ReasoningLevel, model?: string, answers?: SendBody['answers']]
 > {
   const client = useWicaClient()
   const send = useCallback(
-    (text: string, reasoning?: ReasoningLevel, model?: string, changed?: SendBody['changed']) =>
+    (text: string, reasoning?: ReasoningLevel, model?: string, answers?: SendBody['answers']) =>
       client.send(agentId, {
         parts: [{ type: 'text', text }],
         ...(reasoning === undefined ? {} : { reasoning }),
         ...(model === undefined ? {} : { model }),
-        ...(changed === undefined ? {} : { changed }),
+        ...(answers === undefined ? {} : { answers }),
       }),
     [client, agentId],
   )

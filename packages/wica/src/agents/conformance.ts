@@ -203,6 +203,24 @@ export function agentStoreConformance(
     },
   }
   for (const [name, open] of Object.entries(onRefusingLog))
+    test(`agent store on ${name}: a conversation whose entry the index refuses leaves neither itself nor its first wake-up`, async () => {
+      const { value: store, close } = await open()
+      failing.broken = true
+      expect((await store.createConversation(agent(), message('born', 'birth'))).ok).toBe(false)
+      failing.broken = false
+      expect(value(await store.conversation('a1'))).toBeNull()
+      expect(value(await store.queued('a1'))).toEqual([])
+      expect(value(await store.agentsWithQueue())).toEqual([])
+      // Made again, it is whole, and what fires next waits behind its birth.
+      value(await store.createConversation(agent(), message('born', 'birth')))
+      const waits = timer()
+      value(await store.setTimer(waits))
+      expect(value(await store.fireTimer(waits, null, message('fired', 'f1'), at(31)))).toBe(true)
+      expect(value(await store.queued('a1')).map((w) => w.key)).toEqual(['birth', 'f1'])
+      await close()
+    })
+
+  for (const [name, open] of Object.entries(onRefusingLog))
     test(`agent store on ${name}: a timer whose entry the index refuses stays as it was, and wakes nobody`, async () => {
       const { value: store, close } = await open()
       const waits = timer({ everyMs: 3_600_000 })
@@ -545,6 +563,17 @@ export function agentStoreConformance(
         expect(value(await store.memory('a1'))).toBe('')
         value(await store.setMemory('a1', 'The accountant is Zoé.'))
         expect(value(await store.memory('a1'))).toBe('The accountant is Zoé.')
+        await close()
+      })
+
+      test('makes a conversation with its first wake-up, or not at all', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent(), message('born', 'birth')))
+        expect(value(await store.queued('a1')).map((w) => w.input)).toEqual([message('born').input])
+        expect(value(await store.agentsWithQueue())).toEqual(['a1'])
+        // One already there keeps what it has, and gains no second wake-up.
+        expect((await store.createConversation(agent(), message('again', 'other'))).ok).toBe(false)
+        expect(value(await store.queued('a1'))).toHaveLength(1)
         await close()
       })
 
