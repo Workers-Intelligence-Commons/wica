@@ -700,9 +700,9 @@ describe('a press meant for what was on the screen', () => {
       await make.waitFor()
       await page.touchscreen.tap(...(await centreOf(make)))
       await page.waitForTimeout(500)
-      expect(await page.getByRole('dialog').count()).toBe(0)
+      expect(new URL(page.url()).pathname).toBe('/')
       await press(make)
-      await page.getByRole('dialog').waitFor()
+      await page.waitForURL((url) => url.pathname === '/new-wicamarade')
     }))
 
   for (const gap of [100, 600])

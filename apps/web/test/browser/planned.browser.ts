@@ -12,6 +12,7 @@ import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(40_000)
@@ -324,7 +325,13 @@ describe('the window', () => {
   test('gives back what was stopped when the person leaves the room by the browser’s way back', async () => {
     const { context, page, id, ids, timers } = await room(360, [MAIL])
     await page.goto(wica.url)
-    await page.locator(`a[href$="/${id}"]`).first().click()
+    // Home begins with the pile of stories, when something waits in it.
+    const door = page.locator(`a[href$="/${id}"]`).first()
+    const later = button(page, 'Later')
+    await door.or(later).first().waitFor()
+    if (await later.isVisible()) await press(later)
+    await ready(page)
+    await door.click()
     await calendar(page).click()
     await button(page, 'Stop: Check the mail').click()
     await button(page, 'Put back: Check the mail').waitFor()
@@ -494,6 +501,8 @@ describe('what is watched for with a script', () => {
     await calendar(page).click()
     await line(page, 'Bread').getByText('waiting for your agreement').waitFor()
     await page.getByRole('link', { name: 'Answer' }).click()
+    await press(page.getByRole('button', { name: /^Open (it|them)$/u }))
+    await ready(page)
     await page.getByText(`${name} asks you, to check: Bread`, { exact: true }).waitFor()
     await context.close()
   })

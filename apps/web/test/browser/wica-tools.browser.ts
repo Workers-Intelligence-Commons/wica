@@ -207,6 +207,8 @@ return { wake: true, prompt: 'The bakery has bread again.' }`
     await page.getByText('waits for the person', { exact: false }).first().waitFor()
     await page.goto(`${wica.interface}/`)
     const asks = 'Vie perso asks you, to check: fresh bread at the bakery'
+    await press(page.getByRole('button', { name: /^Open (it|them)$/u }))
+    await ready(page)
     await page.getByText(asks, { exact: true }).waitFor()
     await picture('8-check')
     await pressed(page, 'Allow')
