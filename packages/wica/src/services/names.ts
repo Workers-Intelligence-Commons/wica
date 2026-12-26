@@ -58,7 +58,12 @@ export function namer(
         return name === undefined ? [] : [[id, name] as const]
       }),
     )
-    const { conversation, catalogId } = isRecord(input) ? input : {}
+    const { conversation, catalogId, thing } = isRecord(input) ? input : {}
+    if (typeof thing === 'string' && services.all.has('read_from_shelf'))
+      Object.assign(
+        names,
+        Object.fromEntries(named(await services.byPerson(principal, 'read_from_shelf', { thing }))),
+      )
     // A known service is given by its id in the catalog, which no list of the person's holds.
     if (typeof catalogId === 'string' && services.all.has('list_known_services')) {
       const catalog = await services.byPerson(principal, 'list_known_services', {})

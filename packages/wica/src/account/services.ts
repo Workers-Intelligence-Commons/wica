@@ -114,6 +114,39 @@ export function accountServices(options: AccountOptions): readonly Service[] {
     return found
   }
 
+  /** What is on the shelves of `rooms`, those taken off included; `null` when it could not be read. */
+  const shelvesOf = async (rooms: readonly string[]) => {
+    const heads = await options.shelf.of(rooms)
+    if (!heads.ok) return null
+    const things = []
+    for (const { id } of heads.value) {
+      const found = await options.shelf.thing(id)
+      // Erased since the list was read.
+      if (!found.ok && found.failure._tag === 'UnknownThing') continue
+      if (!found.ok) return null
+      const { body, data, room, revision: _revision, openedAt: _openedAt, ...thing } = found.value
+      const versions = []
+      if (thing.kind === 'text') {
+        const listed = await options.shelf.versions(id)
+        if (!listed.ok) return null
+        for (const { version } of listed.value) {
+          const one = await options.shelf.version(id, version)
+          if (one.ok) versions.push(one.value)
+          else if (one.failure._tag !== 'UnknownVersion') return null
+        }
+      }
+      things.push({
+        ...thing,
+        conversationId: room,
+        ...(thing.kind === 'text' ? { text: body ?? '', versions } : {}),
+        ...(thing.kind === 'page'
+          ? { html: body ?? '', data: data === null ? null : (JSON.parse(data) as unknown) }
+          : {}),
+      })
+    }
+    return things
+  }
+
   /** Only a sign-in of the last minutes deletes the account, so an open session found cannot. */
   const signedInNow = (principal: Principal): Refusal | null => {
     const at = principal.kind === 'person' ? principal.signedInAt?.getTime() : undefined
@@ -322,11 +355,13 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           !accepted.ok
         )
           return unavailable()
-        const [files, shown] = await Promise.all([
-          options.files.of(everything.value.map(({ id }) => id)),
+        const rooms = everything.value.map(({ id }) => id)
+        const [files, shown, shelf] = await Promise.all([
+          options.files.of(rooms),
           options.shownFiles(person),
+          shelvesOf(rooms),
         ])
-        if (!files.ok || !shown.ok) return unavailable()
+        if (!files.ok || !shown.ok || shelf === null) return unavailable()
         const conversations = []
         for (const agent of everything.value) {
           const journals = []
@@ -358,6 +393,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
             contributedAt: mark.contributedAt.toISOString(),
           })),
           conversations,
+          shelf,
           notificationSettings,
           permissionRules: rules.value,
           skills: skills.value.map((skill) => ({

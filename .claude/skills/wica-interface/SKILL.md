@@ -94,10 +94,27 @@ From: the owner uses a mouse and a phone with a motor disability.
 
 The dock works like the side bar of a code editor, with a column of tabs on the outer right edge, each an icon with one word under it, always visible on desktop, and beside it one view at a time. Clicking a tab opens its view, and clicking the open tab closes it. Every room opens with the dock closed, showing only its tabs. When the person clicks a tab, the dock opens on the view they used last.
 
-The tabs, in this order: the notices (every toast of this room, with its time), the notes it keeps, machines it reaches, and the transcript, the whole conversation as Markdown (to read, copy or download). The whole conversation holds everything its journal records, in the order it happened and never shortened, the parts the room folds or leaves out included, so it is the one view that repeats what the main column shows.
+The tabs, in this order: the shelf with how many things it holds, the notices (every toast of this room, with its time), the notes it keeps, machines it reaches, and the transcript, the whole conversation as Markdown (to read, copy or download). The whole conversation holds everything its journal records, in the order it happened and never shortened, the parts the room folds or leaves out included, so it is the one view that repeats what the main column shows.
 
 Tests: (1) Open any room, and no view of the dock is open. (2) Open each view and pick any piece of its content. If that content is also visible in the main column, it fails, except in the whole conversation. (3) Count the views open at once, and more than one fails. (4) Open a view, leave the room, come back and click a tab. If the dock opens on another view than the last one used, it fails.
 From: "the right panel duplicated things and showed them inline; instead, like an editor, with vertical tabs, each opening one view"; the dock starts closed in every room and opens on the last view used; the conversation's view must show "really the whole conversation", as if the JSON were dumped in a readable format.
+
+## The shelf: what the room keeps, as real objects
+
+Each room has one shelf, in its dock, for everything worth keeping: texts, pages and files together ([ADR 0073](../../../docs/adr/0073-each-room-has-a-shelf.md)). The notes a Wicamarade keeps for itself are in another tab, whose first sentence says so.
+
+- **Each kind is an object, never a row with an icon.** A text is on a clipboard, a kept page is a sheet held by a pin, a file is a sheet held by a paper clip, and a folder is a cardboard folder with a label, which opens in place and lets its papers show. They are cut paper, drawn by `packages/crab` in the inks of the design system, and the lines on a text's sheet are as many and as long as its own.
+- **Its place is the side of the room, never its wall**, which holds what the person does on most visits.
+- **An open thing stands beside the conversation**, so that the person can speak of it and see it change. From 1280px it is a column beside it. Under that it lies over the top of the room, and the end of the conversation and its composer stay in reach under it. While the person writes in it on a phone, it takes the whole screen.
+- **A text is corrected where it is read.** A click on a piece writes in that piece, and a click on a box ticks it. There is no mode to enter and no button to save.
+- **What another changed is marked**, with who did it, until the person says they saw it. Nothing they are writing moves.
+- **A page is kept in one click from its own edge**, and the same place then opens it. What a Wicamarade wrote on the shelf shows under its work, as its object, and opens in one click.
+- **An empty shelf takes no attention**: its tab has no number, and one sentence says what goes there. From eight things on, a field finds one by its name or any of its words.
+- **Putting things together** takes picking them then a folder, and dragging one onto a folder does the same.
+- **What is taken off** offers to come back in the toast, and stays in a fold at the end of the shelf. Only there can it be erased, in two clicks. A text that someone else takes off or erases while it is open says so where it is read, with the way to keep it.
+
+Tests: `apps/web/test/browser/shelf.browser.ts` opens the shelf at 360, 768, 1280 and 1920 pixels. (1) Have a Wicamarade change a text while the person writes in another paragraph. If a word of either is missing, or nothing says who changed what, it fails. (2) Cut the network while writing, reload, and open the text again. If what was typed is gone, it fails. (3) With a thing open at any width, the composer can be reached without closing it, unless the person is writing in the thing. (4) Do every action with the keyboard alone. (5) Put thirty things on the shelf and find one by two of its words. (6) Keep the pointer on a button while a reply ends, and on a paragraph while a Wicamarade changes the one above. If it moves, it fails.
+From: "real objects, so that it feels alive": folders, "the things that hold papers on a cardboard plate", pins; one shelf for each room, for everything, on the side and not on the wall; the Wicamarade writes Markdown texts there and the person corrects them directly in place.
 
 ## The whole conversation, in the order it happened
 
@@ -128,6 +145,7 @@ The design system's README holds this rule for every app of the association: wha
 - Reasoning and tools are steps of the work, folded behind its line (see "The whole conversation, in the order it happened"). The reply's details (model, thinking level, time, tokens, cost) are behind an info icon ([ADR 0033](../../../docs/adr/0033-cache-kept-unless-the-person-rewrites.md)).
 - The composer's model button shows the logo of the provider whose credit the call uses, the model's short name and the thinking level in words, for example OpenRouter's logo then "Qwen4 35B · Medium". Choosing in its menu sets the model and thinking level the Wicamarade uses from then on. On a phone the button keeps the same words and wraps under the message field if they do not fit.
 - The composer offers no one-tap reply chips, on any screen size.
+- **What can be pressed stays where it is.** A button shows only once its place is final, for example when the reply that brings it has ended, and its room is kept empty until then. What someone else changes, on a shelf or in a text, never moves what the person has under their pointer. A person who takes time between aiming and pressing would otherwise press beside it, or press what slid there.
 - Everything behind a hover is also reachable by click or tap and by keyboard focus. Every icon alone has an accessible name and a tooltip with the same words. How a tooltip shows, hides and stays on the screen is the design system's rule, and its IconButton and Tip draw it.
 
 Tests: (1) For each piece of information, ask "does the person need this on most visits to this screen to understand or act?" If not and it is shown in full, it fails. (2) On a finished reply, reasoning is folded. (3) Without a mouse, every tooltip's content can be reached. (4) Without hovering, the composer shows the provider's logo, the model's name and the thinking level, and no reply chip.

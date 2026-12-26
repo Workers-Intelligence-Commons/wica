@@ -96,6 +96,8 @@ export type ApiErrorTag =
   | 'UnknownFile'
   | 'FileTooLarge'
   | 'NoteChanged'
+  | 'UnknownThing'
+  | 'ThingChanged'
   | 'UnknownBranch'
   | 'Working'
   | 'AgentStopped'
@@ -147,6 +149,8 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownFile: 404,
   FileTooLarge: 413,
   NoteChanged: 409,
+  UnknownThing: 404,
+  ThingChanged: 409,
   InvalidRequest: 400,
   Unauthenticated: 401,
   Forbidden: 403,
@@ -1823,7 +1827,79 @@ export const fileUri = (id: string): string => `${FILE_URI}${id}`
 export const fileOfUri = (uri: string): string | null =>
   uri.startsWith(FILE_URI) ? uri.slice(FILE_URI.length) : null
 
+/** What is on the shelf of a room (ADR 0073). */
+export type ThingKind = 'text' | 'page' | 'file' | 'folder'
+
+/** Who last wrote a text or changed a page: the person, or a Wicamarade by its identifier. */
+export type ThingWriter =
+  | { readonly kind: 'person'; readonly id: string }
+  | { readonly kind: 'agent'; readonly id: string }
+
+/** A thing of a shelf without what it holds, as the shelf's stream gives it. */
+export type ThingView = {
+  readonly id: string
+  /** The conversation whose shelf holds it. */
+  readonly room: string
+  readonly kind: ThingKind
+  readonly name: string
+  /** The folder it is in; `null` for one that lies on the shelf itself. */
+  readonly folder: string | null
+  /** What it was kept from: `call:<id>` for a page a call showed, `file:<id>` for a file. */
+  readonly source: string | null
+  /** The version of a text, one more at each change; 0 for anything else. */
+  readonly version: number
+  readonly by: ThingWriter
+  /** The first words of a text. */
+  readonly excerpt: string
+  /** The kept file, for a thing that is one. */
+  readonly file: { readonly id: string; readonly mediaType: string; readonly size: number } | null
+  readonly createdAt: string
+  /** When what it holds last changed. */
+  readonly updatedAt: string
+  /** When it was taken off the shelf; `null` while it is there. */
+  readonly takenAt: string | null
+}
+
+/** A page kept on a shelf, with the last data its Wicamarade gave it. */
+export type KeptPageView = { readonly html: string; readonly data?: Record<string, unknown> }
+
+/** A thing with what it holds. */
+export type ThingContentView = ThingView & {
+  readonly text?: string
+  readonly page?: KeptPageView
+}
+
+/** What saving a text gives back: the text as it now is, with what others wrote meanwhile. */
+export type SavedTextView = ThingContentView & {
+  readonly text: string
+  /** Both changed the same words, so the lines of both stay. */
+  readonly twice: boolean
+}
+
+export type TextVersionView = {
+  readonly version: number
+  readonly by: ThingWriter
+  readonly at: string
+}
+
+export type ShelfView = { readonly things: readonly ThingView[] }
+
 export const apiPaths = {
+  /** The shelf of a room (ADR 0073): list it, or put a text on it. */
+  shelf: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf`,
+  shelfFolders: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/folders`,
+  shelfPages: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/pages`,
+  shelfFiles: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/files`,
+  /** What the person has open on it. */
+  shelfOpen: (room: string) => `${API_PREFIX}/conversations/${segment(room)}/shelf/open`,
+  thing: (id: string) => `${API_PREFIX}/shelf/${segment(id)}`,
+  thingText: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/text`,
+  thingVersions: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/versions`,
+  thingVersion: (id: string, version: number) =>
+    `${API_PREFIX}/shelf/${segment(id)}/versions/${version}`,
+  /** Takes it off the shelf, or puts it back. */
+  thingOff: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/off`,
+  thingMessages: (id: string) => `${API_PREFIX}/shelf/${segment(id)}/messages`,
   /** The files of a conversation: list them, or send one, named by `?name=`, as the body. */
   files: (conversationId: string) => `${API_PREFIX}/conversations/${segment(conversationId)}/files`,
   /** The bytes of one file. */

@@ -28,6 +28,7 @@ let apiKey: string
 let agentId: string
 let threadId: string
 let fileId: string
+let thingId: string
 
 const asPerson = (path: string, init: RequestInit = {}) =>
   fetch(`${wica.url}${path}`, {
@@ -62,6 +63,11 @@ beforeAll(async () => {
     body: 'a file',
   })
   fileId = ((await file.json()) as { id: string }).id
+  const thing = await asPerson(`/api/conversations/${threadId}/shelf`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Letter', text: 'Dear all' }),
+  })
+  thingId = ((await thing.json()) as { id: string }).id
   await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   await wica.ports.orgs.setMember('acme', { personId: 'local', role: 'owner' })
   await wica.ports.orgs.setInstanceAdmin('local', true)
@@ -79,6 +85,8 @@ function filled(path: string): string {
     .replace(':conversation', threadId)
     .replace(':agent', agentId)
     .replace(':file', fileId)
+    .replace(':thing', thingId)
+    .replace(':version', '1')
     .replace(':text', 'terms')
     .replace(':timer', 'timer-1')
     .replace(':org', 'acme')

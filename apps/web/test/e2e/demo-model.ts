@@ -445,12 +445,15 @@ function respond(request: ModelRequest): AssistantPart[] {
   ]
 }
 
-export function demoModel(delayMs = 60): ModelPort {
+/** What a demonstration makes the model say to a request, or `null` for what it says to anyone. */
+export type DemoScript = (request: ModelRequest) => AssistantPart[] | null
+
+export function demoModel(delayMs = 60, script: DemoScript = () => null): ModelPort {
   return modelFromPromise({
     contextSize: 100_000,
     reasoningLevels: ['off'],
     async *stream(request, signal) {
-      const parts = respond(request)
+      const parts = script(request) ?? respond(request)
       for (const part of parts) {
         if (part.type === 'tool_call' || part.text === undefined) continue
         // A reply in Markdown arrives a few letters at a time, as a model's tokens do.

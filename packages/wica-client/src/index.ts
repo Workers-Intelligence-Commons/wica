@@ -42,12 +42,14 @@ export {
   journalId,
   journalOf,
   seatId,
+  shelfStream,
   reasoningChannel,
   replyChannel,
   type Change,
   type Entry,
   type Json,
 } from './sync/protocol.ts'
+export { changesBetween, type Merged, mergeTexts, type Piece, placeAfter } from './text/merge.ts'
 export { Replica, type AppliedChange, type ReplicaSnapshot } from './sync/replica.ts'
 export { type SharedStream, sharedStream } from './sync/shared.ts'
 export {

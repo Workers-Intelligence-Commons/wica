@@ -6,6 +6,7 @@
 import { expect, test } from 'bun:test'
 import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
 import type { Hono } from 'hono'
+import { asPerson } from '../../src/authz/port.ts'
 import { SERVED } from '../../src/services/http.ts'
 import { cloudflareFront } from '../../src/platform/cloudflare.ts'
 import { Refusal } from '../../src/services/port.ts'
@@ -231,6 +232,7 @@ test('what an agent always asks is what the decision lists, with a rule that all
     'deleting the account': ['delete_my_account', 'erase_account'],
     'erasing for good': [
       'erase_conversation',
+      'erase_from_shelf',
       'delete_skill',
       'remove_machine',
       'remove_endpoint',
@@ -249,7 +251,19 @@ test('what an agent always asks is what the decision lists, with a rule that all
   const t = await whole()
   const all = [{ tool: '*', answer: 'allow' }] as never
   expect((await t.ports.rules.setRules('instance', all, t.now())).ok).toBe(true)
-  const input = { conversation: t.other, itemId: 'i', person: 'bob', text: 'terms', version: '1' }
+  const thing = await t.wica.services.byPerson(asPerson('ada'), 'write_on_shelf', {
+    conversation: t.agent,
+    name: 'Letter',
+    text: 'Dear all',
+  })
+  const input = {
+    thing: (thing as { id: string }).id,
+    conversation: t.other,
+    itemId: 'i',
+    person: 'bob',
+    text: 'terms',
+    version: '1',
+  }
   for (const name of Object.values(always).flat()) {
     const service = t.wica.services.all.get(name)
     const taken = Object.keys((service?.input.properties ?? {}) as object)

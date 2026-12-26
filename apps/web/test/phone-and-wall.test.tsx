@@ -4,8 +4,9 @@
 
 import { describe, expect, test } from 'bun:test'
 import { ICONS } from '@workers-intelligence-commons/icons'
-import { createWicaClient } from '@workers-intelligence-commons/wica-client'
+import { createWicaClient, type WicaClient } from '@workers-intelligence-commons/wica-client'
 import type { RoomState } from '../src/rooms/watch.tsx'
+import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 // oxlint-disable-next-line import/no-unassigned-import
@@ -21,7 +22,9 @@ const { WicaProvider } = await import('@workers-intelligence-commons/wica-react'
 /** A client whose requests never answer: the frame draws without Wica. */
 const unanswered = createWicaClient({ url: 'http://wica.test', fetch: () => new Promise(() => {}) })
 
-const html = renderToStaticMarkup
+/** Nothing reads the client while the page is drawn on the server, so an empty one does. */
+const html = (page: ReactNode) =>
+  renderToStaticMarkup(<WicaProvider client={{} as WicaClient}>{page}</WicaProvider>)
 
 const views = [
   {

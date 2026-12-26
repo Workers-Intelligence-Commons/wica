@@ -11,6 +11,7 @@ import {
 } from '@workers-intelligence-commons/harness'
 import { Miniflare } from 'miniflare'
 import type { AgentStore } from '../../src/agents/port.ts'
+import type { ShelfStore } from '../../src/shelf/port.ts'
 import type { SyncLog } from '../../src/sync/port.ts'
 import { stopWithRun } from '../miniflare.ts'
 import { type Answer, type Call, decode, encode } from './codec.ts'
@@ -101,6 +102,7 @@ export type DurableAgentsStorage = {
   readonly store: AgentStore
   readonly journal: PromiseJournal
   readonly log: SyncLog
+  readonly shelf: ShelfStore
   /** Runs `write` on a log over a transaction of the object's database, then rolls it back. */
   readonly rolledBack: (write: (log: SyncLog) => Promise<unknown>) => Promise<void>
   readonly close: () => Promise<void>
@@ -131,6 +133,7 @@ export async function openDurableAgents(
     store: port<AgentStore>('store'),
     journal: port<PromiseJournal>('journal'),
     log: port<SyncLog>('log'),
+    shelf: port<ShelfStore>('shelf'),
     async rolledBack(write) {
       // The writes are recorded, then made inside the object's transaction.
       const writes: [string, unknown[]][] = []

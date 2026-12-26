@@ -51,6 +51,7 @@ import {
 } from './port.ts'
 import { HOUSE_INSTRUCTIONS } from './house.ts'
 import { agentTools } from './tools.ts'
+import type { Shelf } from '../shelf/port.ts'
 import { wicamaradeInstructions } from './wicamarade.ts'
 
 /** The model a conversation uses and its thinking level, or why it could not be chosen. */
@@ -63,6 +64,8 @@ export type AssembleDeps = {
   /** Every journal under its own identifier, for the earlier conversations of a thread. */
   readonly journals?: Pick<PromiseJournal, 'read'>
   readonly notifier: Notifier
+  /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
+  readonly keptPage?: Shelf['pageData']
   readonly embeddings?: Embeddings
   /** The model an agent calls, with its person's credential and the quotas already around it. */
   readonly model: (agent: Conversation) => ModelPort
@@ -337,6 +340,7 @@ export function assemble(deps: AssembleDeps): {
           ...(deps.journals ? { readJournalAt: (id: string) => deps.journals!.read(id) } : {}),
           notifier: deps.notifier,
           ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
+          ...(deps.keptPage ? { keptPage: deps.keptPage } : {}),
         }),
       )
       const gate = (action: Action, resource: Resource, port: ToolsPort) =>

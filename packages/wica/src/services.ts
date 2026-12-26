@@ -9,7 +9,9 @@ import { adminServices } from './admin/services.ts'
 import { accountServices } from './account/services.ts'
 import { readRules } from './agents/bodies.ts'
 import { grantable } from './agents/grantable.ts'
-import { reachAgentOf, reachOf } from './agents/reach.ts'
+import { filesIn } from './agents/files.ts'
+import { reachAgentOf, readableBy, reachOf } from './agents/reach.ts'
+import { PAGE_MAX } from './agents/tools.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
 import { shownBytes } from './files/shown.ts'
@@ -24,7 +26,7 @@ import { createQuotas } from './quotas/quotas.ts'
 import { type Conversation, currentJournal } from './agents/port.ts'
 import { asAgent, cascade, guestIdOf, isGuest, type Principal, rightsOf } from './authz/port.ts'
 import { connectorServices } from './connectors/services.ts'
-import { pageServices } from './connectors/pages.ts'
+import { PAGE_MESSAGE_MAX, pageServices } from './connectors/pages.ts'
 import { connectorSignIn } from './connectors/sign-in.ts'
 import { closedTerminal } from './machines/this-computer.ts'
 import { machineServices } from './machines/services.ts'
@@ -33,6 +35,7 @@ import { ownerKey } from './orgs/port.ts'
 import { ok } from './result.ts'
 import { skillServices } from './skills/services.ts'
 import { noteServices } from './notes/services.ts'
+import { shelfServices } from './shelf/services.ts'
 import {
   type CallKey,
   type CallRecord,
@@ -165,6 +168,16 @@ const NO_PAGES: NonNullable<NonNullable<WicaOptions['connectors']>['pages']> = {
   isPublic: () => false,
 }
 
+/** The items of a journal, as the streams' log holds them; `null` when it did not answer. */
+const itemsIn = (agents: NonNullable<WicaOptions['agents']>) => async (journal: string) => {
+  const entries = await agents.log.snapshot(conversationStream(journal))
+  if (!entries.ok) return null
+  return entries.value.entries
+    .map(({ value }) => value as unknown as { seq: number; item: Item })
+    .toSorted((a, b) => a.seq - b.seq)
+    .map(({ item }) => item)
+}
+
 /** The services of the pages of Connectors (ADR 0059), over the conversations' journals. */
 function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']>) {
   const rights = rightsOf(options.ports.authorization, options.ports.orgs)
@@ -172,14 +185,7 @@ function pagesOf(options: WicaOptions, agents: NonNullable<WicaOptions['agents']
     ...(options.connectors?.pages ?? NO_PAGES),
     conversationOf: (call, id, action) =>
       reachOf(agents.agents, rights)(call.principal, id, action),
-    async itemsOf(journal) {
-      const entries = await agents.log.snapshot(conversationStream(journal))
-      if (!entries.ok) return null
-      return entries.value.entries
-        .map(({ value }) => value as unknown as { seq: number; item: Item })
-        .toSorted((a, b) => a.seq - b.seq)
-        .map(({ item }) => item)
-    },
+    itemsOf: itemsIn(agents),
     own: options.interfaceAddress === undefined ? [] : [options.interfaceAddress],
     async message(conversation, callId, text, key) {
       const sent = await agents.agents.pageMessage(conversation.id, callId, text, key)
@@ -367,6 +373,7 @@ export function wicaServices(options: WicaOptions): Services {
         // The export leaves Wica too, so it reads what every other reader reads (ADR 0060).
         log: shownOf(options, agents),
         files: agents.files,
+        shelf: agents.shelf,
         async shownFiles(personId) {
           const values = await known(personId)
           return values.ok
@@ -383,6 +390,21 @@ export function wicaServices(options: WicaOptions): Services {
         ...(options.consents ? { consents: options.consents } : {}),
       }),
       ...pagesOf(options, agents),
+      ...shelfServices({
+        shelf: agents.shelf,
+        files: agents.files,
+        conversationOf: (call, id, action) =>
+          reachOf(agents.agents, rights)(call.principal, id, action),
+        itemsOf: itemsIn(agents),
+        async message(conversationId, { callId, name }, text, key) {
+          const sent = await agents.agents.pageMessage(conversationId, callId, text, key, name)
+          return sent.ok
+        },
+        readableBy,
+        filesIn,
+        pageMax: PAGE_MAX,
+        messageMax: PAGE_MESSAGE_MAX,
+      }),
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),
         conversationOf: (call, id, action) =>

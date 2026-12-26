@@ -43,6 +43,7 @@ import m0037 from '@workers-intelligence-commons/wica/migrations/sqlite/0037_not
 import m0038 from '@workers-intelligence-commons/wica/migrations/sqlite/0038_everyone_is_an_agent.sql'
 import m0039 from '@workers-intelligence-commons/wica/migrations/sqlite/0039_default_models.sql'
 import m0040 from '@workers-intelligence-commons/wica/migrations/sqlite/0040_files.sql'
+import m0041 from '@workers-intelligence-commons/wica/migrations/sqlite/0041_shelf.sql'
 
 export const migrations = {
   journal,
@@ -88,5 +89,6 @@ export const migrations = {
     m0038,
     m0039,
     m0040,
+    m0041,
   },
 }

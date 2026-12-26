@@ -15,6 +15,7 @@ import { journalOf } from '@workers-intelligence-commons/wica-client/protocol'
 import { Effect, Stream } from 'effect'
 import type { Files, Naming, StorageUnavailable, StoredFile } from '../files/port.ts'
 import { fail, ok, type Result } from '../result.ts'
+import type { Shelf } from '../shelf/port.ts'
 import { type AgentStore, journalsOf } from './port.ts'
 
 type FilePart = Extract<Part, { type: 'file' }>
@@ -251,14 +252,20 @@ export function withFiles(model: ModelPort, conversationId: string, files: Files
   }
 }
 
-/** What a conversation names now, in every journal it may have. */
+/** What a conversation names now, in every journal it may have and on its shelf (ADR 0073). */
 export const namingOf =
-  (store: Pick<AgentStore, 'conversation'>, journal: Pick<PromiseJournal, 'read'>) =>
+  (
+    store: Pick<AgentStore, 'conversation'>,
+    journal: Pick<PromiseJournal, 'read'>,
+    shelf: Pick<Shelf, 'filesOf'>,
+  ) =>
   async (conversationId: string): Promise<Result<Naming, StorageUnavailable>> => {
     const found = await store.conversation(conversationId)
     if (!found.ok) return fail({ _tag: 'StorageUnavailable', cause: found.failure })
-    const names = new Set<string>()
-    if (found.value === null) return ok({ exists: false, names })
+    if (found.value === null) return ok({ exists: false, names: new Set() })
+    const onShelf = await shelf.filesOf(conversationId)
+    if (!onShelf.ok) return onShelf
+    const names = new Set(onShelf.value)
     try {
       for (const id of journalsOf(found.value))
         for (const file of filesIn(await journal.read(id))) names.add(file)

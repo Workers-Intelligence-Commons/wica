@@ -29,6 +29,7 @@ import { itemText, searchable, searchItems } from './history.ts'
 import { readableBy } from './reach.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
+import type { Shelf } from '../shelf/port.ts'
 import { plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
@@ -221,6 +222,8 @@ export type AgentToolsDeps = {
   readonly readJournalAt?: (journal: string) => Promise<readonly Item[]>
   readonly notifier: Notifier
   readonly embeddings?: Embeddings
+  /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
+  readonly keptPage?: Shelf['pageData']
 }
 
 type Input = Record<string, unknown>
@@ -436,7 +439,17 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         const shown = (await deps.readJournal(agent.id)).some(
           (item) => item.kind === 'tool_call' && item.callId === page && item.tool === SHOW_PAGE,
         )
-        if (!shown) return done(`No page was shown by a call ${page}.`, true)
+        const seat = agent.place?.kind === 'seat' ? agent.place : null
+        const kept = await deps.keptPage?.(
+          seat?.channel ?? agent.id,
+          page,
+          `agent:${seat?.agent ?? agent.id}`,
+          input.data,
+        )
+        if (kept?.ok === false)
+          return done('The page could not take its new data: try again.', true)
+        if (!shown && kept?.value !== true)
+          return done(`No page was shown by a call ${page}.`, true)
         const display: AgentPageData = { type: 'wica_page_data', page, data: input.data }
         return {
           type: 'done',

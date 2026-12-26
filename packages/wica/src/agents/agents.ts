@@ -93,6 +93,7 @@ import {
   webhookWake,
 } from './wakes.ts'
 import type { Files } from '../files/port.ts'
+import type { Shelf } from '../shelf/port.ts'
 import { filesIn, withCopies } from './files.ts'
 import { afterBirthNote, isBirthOver } from './wicamarade.ts'
 
@@ -135,6 +136,11 @@ export type AgentsDeps = {
    * absent, the journals hold what calls return.
    */
   readonly files?: Pick<Files, 'of' | 'copy' | 'give' | 'forget'>
+  /**
+   * The shelves of the conversations (ADR 0073), which go with them; absent, no conversation has
+   * one.
+   */
+  readonly shelf?: Pick<Shelf, 'copy' | 'forget' | 'sweep' | 'pageData'>
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
@@ -345,6 +351,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     generalNote,
     journals: deps.journal,
     notifier,
+    ...(deps.shelf ? { keptPage: deps.shelf.pageData } : {}),
     model: deps.model,
     ...(deps.chosenModel ? { chosen: chosenFor(deps.chosenModel) } : {}),
     toolSources: deps.toolSources,
@@ -844,8 +851,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * Erases the conversation and the seats that go with it: their journals' streams first, then
-   * their files, then their rows, timers and webhook addresses with their index entries, then the history of the
-   * index stream, which still holds their titles. Each step erases what is left, so running again
+   * their files and their shelves, then their rows, timers and webhook addresses with their index
+   * entries, then the history of the index stream, which still holds their titles. Each step erases what is left, so running again
    * after a failure finishes the erasure.
    */
   async function eraseTree(root: Conversation): Promise<Result<void, AgentFailure>> {
@@ -858,6 +865,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       }
     const files = await deps.files?.forget(tree.value.map(({ id }) => id))
     if (files && !files.ok) return files
+    const shelves = await deps.shelf?.forget(tree.value.map(({ id }) => id))
+    if (shelves && !shelves.ok) return shelves
     if (deps.services)
       for (const { id } of tree.value) {
         const forgotten = await deps.services.forget(id)
@@ -1353,6 +1362,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       // The journal is written before the agent exists, so no one reads it half written.
       const copied = await copyFiles(items.value, source.value, agent)
       if (!copied.ok) return copied
+      const shelf = await deps.shelf?.copy(source.value.id, agent.id, agent.owner)
+      if (shelf && !shelf.ok) return fail({ _tag: 'StorageUnavailable', cause: shelf.failure })
       const opened = await openGivenAgent(agent, source.value, copied.value)
       if (!opened.ok) return opened
       const created = await store.createConversation(agent)
@@ -1697,12 +1708,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
       return wakeAgent(agent.value, mcpWake(server, body, notificationId))
     },
-    async pageMessage(agentId, callId, body, key) {
+    async pageMessage(agentId, callId, body, key, kept) {
       const agent = await store.conversation(agentId)
       if (!agent.ok) return agent
       if (agent.value === null)
         return fail({ _tag: 'UnknownConversation', conversationId: agentId })
-      return wakeAgent(agent.value, pageWake(callId, body, key))
+      return wakeAgent(agent.value, pageWake(callId, body, key, kept))
     },
     async backgroundOutcome(agentId, callId, output, isError) {
       const agent = await store.conversation(agentId)
@@ -1856,11 +1867,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
       for (const agentId of queued.value) background(runner.drain(agentId))
       const trashDue = await emptyTrash()
       if (!trashDue.ok) return trashDue
+      const shelfDue = (await deps.shelf?.sweep()) ?? ok(null)
+      if (!shelfDue.ok) return shelfDue
       const timerDue = await store.nextTimerAt([...waiting])
       if (!timerDue.ok) return timerDue
       // The timers that wait have no moment of their own, so they are looked at again.
       const again = waiting.size === 0 ? null : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
-      return ok(earlier(earlier(timerDue.value, trashDue.value), again))
+      return ok(earlier(earlier(timerDue.value, earlier(trashDue.value, shelfDue.value)), again))
     },
   }
 }

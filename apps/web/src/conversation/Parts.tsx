@@ -33,7 +33,7 @@ function Shown(props: { readonly uri: string; readonly label: string }) {
 }
 
 /** An image kept with the conversation's files. It is drawn as an image only, so nothing in it runs. */
-function KeptImage(props: {
+export function KeptImage(props: {
   readonly file: string
   readonly mediaType: string
   readonly label: string

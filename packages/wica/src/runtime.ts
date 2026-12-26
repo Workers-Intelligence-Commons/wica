@@ -9,6 +9,8 @@ import type { AgentStore } from './agents/port.ts'
 import { type KnownTo, shownLog } from './agents/shown.ts'
 import { filedJournal, namingOf, withFiles } from './agents/files.ts'
 import type { Files } from './files/port.ts'
+import type { ShelfStore } from './shelf/port.ts'
+import { createShelf } from './shelf/shelf.ts'
 import type { Principal } from './auth/port.ts'
 import type { Authorization } from './authz/port.ts'
 import { agentStreamRights } from './api/rights.ts'
@@ -22,6 +24,8 @@ export type AgentsStorage = {
   readonly store: AgentStore
   readonly journal: PromiseJournal
   readonly log: SyncLog
+  /** What is kept on the shelf of each conversation (ADR 0073). */
+  readonly shelf: ShelfStore
 }
 
 /** The platform's clock and timers, for a server that runs on real time. */
@@ -35,7 +39,7 @@ export const realTimers: Timers = {
 
 export type AgentsRuntimeOptions = Omit<
   AgentsDeps,
-  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log' | 'files'
+  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log' | 'files' | 'shelf'
 > & {
   /** Where the files that calls return are kept (ADR 0072). */
   readonly files: Files
@@ -99,9 +103,10 @@ export function repeatForever(work: () => Promise<unknown>, everyMs: number): ()
 export function agentsRuntime(options: AgentsRuntimeOptions) {
   const { storage, wake, timers, sync, ...deps } = options
   const { files } = deps
-  const { store, journal, log } = storage(
+  const { store, journal, log, ...stored } = storage(
     async (stream) => void (await wake.notify(stream, { kind: 'changed' })),
   )
+  const shelf = createShelf({ store: stored.shelf, files, now: deps.now, newId: deps.newId })
   const agents = createAgents({
     ...deps,
     model: (agent) => withFiles(deps.model(agent), agent.id, files),
@@ -115,6 +120,7 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     live: syncWriter(log, wake),
     streamOf: conversationStream,
     log,
+    shelf,
   })
   const server: StreamServer = createSyncServer<Principal>({
     log: shownLog(log, { find: (id) => agents.find(id), knownTo: deps.knownTo }),
@@ -126,8 +132,9 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
   return {
     agents,
     log,
+    shelf,
     server,
     /** Settles the files that have waited for a day, from what the conversations hold. */
-    settleFiles: () => files.settle(namingOf(store, journal)),
+    settleFiles: () => files.settle(namingOf(store, journal, shelf)),
   }
 }

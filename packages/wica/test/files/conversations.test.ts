@@ -329,3 +329,70 @@ describe('a file that a person brings', () => {
     expect(t.wica.store.held.size).toBe(0)
   })
 })
+
+describe('a file on a shelf (ADR 0073)', () => {
+  test('is a copy of its own when a call returned it, kept as long as it is there', async () => {
+    const t = await start()
+    const agent = value(await t.client.createAgent({ name: 'Architect' }))
+    const part = await t.drawn(agent.id)
+    const drawn = fileOfUri(part.uri) as string
+    const { things } = value(await t.client.keepFile(agent.id, drawn))
+    const file = things[0]?.file?.id as string
+    expect(file).not.toBe(drawn)
+    // Kept twice, it is there once.
+    expect(value(await t.client.keepFile(agent.id, drawn)).things[0]?.id).toBe(things[0]!.id)
+    t.later(UNSETTLED_MS + 1000)
+    value(await t.wica.runtime.settleFiles())
+    expect(t.wica.store.held.has(file)).toBe(true)
+    value(await t.client.eraseThing(things[0]!.id))
+    expect(t.wica.store.held.has(file)).toBe(false)
+    expect(t.wica.store.held.has(drawn)).toBe(true)
+  })
+
+  test('is the one the person brought, which leaves with it and is in the export', async () => {
+    const t = await start()
+    const agent = value(await t.client.createAgent({ name: 'Architect' }))
+    const other = value(await t.client.createAgent({ name: 'Other' }))
+    const brought = value(
+      await t.client.addFile(agent.id, 'list.txt', new Blob(['Milk'], { type: 'text/plain' })),
+    )
+    expect(failure(await t.client.keepFile(other.id, brought.id))).toBe('UnknownFile')
+    const { things } = value(await t.client.keepFile(agent.id, brought.id))
+    const thing = things[0]!
+    expect(thing).toMatchObject({ kind: 'file', name: 'list.txt', file: { id: brought.id } })
+    expect(failure(await t.client.removeFile(brought.id))).toBe('Forbidden')
+    const text = value(await t.client.newText(agent.id, { name: 'Letter', text: 'Dear all' }))
+    value(await t.client.saveText(text.id, { was: 'Dear all', text: 'Dear', action: 'a' }))
+    const entries = unzip(new Uint8Array(await value(await t.client.exportData()).arrayBuffer()))
+    const wica = JSON.parse(new TextDecoder().decode(entries.get('wica.json')))
+    expect(wica.shelf.map(({ name }: { name: string }) => name)).toEqual(['list.txt', 'Letter'])
+    expect(wica.shelf[1]).toMatchObject({
+      conversationId: agent.id,
+      text: 'Dear',
+      versions: [{ text: 'Dear' }, { text: 'Dear all' }],
+    })
+    expect(wica.files.map(({ id }: { id: string }) => id)).toContain(brought.id)
+    value(await t.client.eraseThing(thing.id))
+    expect(t.wica.store.held.has(brought.id)).toBe(false)
+  })
+})
+
+test('a guest keeps nothing on a shelf', async () => {
+  const t = await start()
+  const guest = (await (await fetch(`${t.wica.url}/auth/guests`, { method: 'POST' })).json()) as {
+    id: string
+    secret: string
+  }
+  const thread = value(
+    await t.wica.runtime.agents.startConversation(guestOwnerId(guest.id), 'As a guest'),
+  )
+  const answer = await fetch(`${t.wica.url}/api/conversations/${thread.id}/shelf`, {
+    method: 'POST',
+    headers: {
+      'x-wica-guest': `${guest.id}.${guest.secret}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ name: 'x', text: 'y' }),
+  })
+  expect(answer.status).toBe(403)
+})

@@ -10,12 +10,15 @@ import { type Action, authenticated, type AuthorizedEnv, refuse } from '../authz
 import type { Result } from '../result.ts'
 import type { Known } from '../secrets/port.ts'
 import { Refusal } from '../services/port.ts'
+import type { Shelf } from '../shelf/port.ts'
 import type { Bytes, Files, StoredFile } from './port.ts'
 import { shownBytes } from './shown.ts'
 
 export type FileRoutesOptions = {
   readonly authenticator: Authenticator
   readonly files: Files
+  /** The files the shelf of a conversation names (ADR 0073). */
+  readonly onShelf: Shelf['filesOf']
   /** The conversation once the principal may do `action` on it, or why not. */
   readonly reach: (
     principal: Principal,
@@ -151,6 +154,10 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
     if (!isInterface(c.var.principal)) return refuse(c, 'Forbidden')
     if (found.file.origin === 'call')
       return refuse(c, 'Forbidden', 'A tool returned this file, which goes with its conversation.')
+    const shelf = await options.onShelf(found.conversation.id)
+    if (!shelf.ok) return refuse(c, 'StorageUnavailable')
+    if (shelf.value.has(found.file.id))
+      return refuse(c, 'Forbidden', 'This file is on the shelf: erase it from there.')
     const removed = await files.remove(found.file)
     return removed.ok ? c.body(null, 204) : refuse(c, 'StorageUnavailable')
   })

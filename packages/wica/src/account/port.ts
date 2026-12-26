@@ -15,6 +15,7 @@ import type { Secrets } from '../secrets/port.ts'
 import type { SkillStore } from '../skills/port.ts'
 import type { SyncLog } from '../sync/port.ts'
 import type { Bytes, Files, StoredFile } from '../files/port.ts'
+import type { Shelf } from '../shelf/port.ts'
 import type { Result } from '../result.ts'
 
 /** Where each guest's conversations live when they live apart from the people's. */
@@ -51,6 +52,8 @@ export type AccountOptions = {
   readonly connectors: Pick<ConnectorStore, 'visibleTo'>
   /** The files of the person's conversations, which the export holds (ADR 0072). */
   readonly files: Pick<Files, 'of' | 'open'>
+  /** What is on the shelves of the person's conversations, which the export holds (ADR 0073). */
+  readonly shelf: Pick<Shelf, 'of' | 'thing' | 'versions' | 'version'>
   /**
    * How the bytes of the person's files leave Wica, without the secrets of the calls that returned
    * them (ADR 0060); the failure when those secrets could not be read.

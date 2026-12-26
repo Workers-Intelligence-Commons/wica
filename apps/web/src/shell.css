@@ -1528,6 +1528,14 @@
   font-size: 13px;
   line-height: 16px;
 }
+/* How many things are on the shelf, beside its icon, so that the tab keeps its place. */
+#root .wica-dock-tabs .wic-ib .wic-ib-count {
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 14px);
+  font-size: 13px;
+  line-height: 16px;
+}
 #root .wica-dock-view {
   display: flex;
   flex-direction: column;
@@ -1588,6 +1596,11 @@
   width: auto;
   justify-content: center;
   border-bottom: 1px solid var(--line);
+}
+#root .wica-room-phone .wica-dock-open .wica-dock-tabs .wic-ib {
+  flex: 1 1 0;
+  width: auto;
+  max-width: 84px;
 }
 #root .wica-room-phone .wica-dock-open .wica-dock-view {
   width: auto;
@@ -1685,6 +1698,552 @@
   font-family: var(--font-typewriter);
   font-size: 13px;
   line-height: 20px;
+}
+
+/* ---------- The shelf: objects cut in paper, and one of them open beside the conversation. */
+#root .wica-shelf {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  color: var(--ink);
+}
+#root .wica-shelf-tools {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* A field whose label the reader of the screen says and its place shows. */
+#root .wica-bare-field {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+}
+#root .wica-bare-field > .wic-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#root .wica-things {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: var(--space-3) var(--space-2);
+  align-items: start;
+}
+#root .wica-thing-object {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-1);
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+#root .wica-thing-paper {
+  display: block;
+  width: 84px;
+  height: 94px;
+  transition: transform var(--motion-quick) var(--ease-slide);
+}
+/* No two lie the same way: the paper leans, never its name. */
+#root .wica-thing-place:nth-child(3n + 1) .wica-thing-paper {
+  rotate: -1.5deg;
+}
+#root .wica-thing-place:nth-child(3n) .wica-thing-paper {
+  rotate: 1.2deg;
+}
+#root .wica-thing-object:hover .wica-thing-paper,
+#root .wica-thing-object:focus-visible .wica-thing-paper {
+  transform: translateY(-4px);
+}
+#root .wica-thing-over {
+  outline: 3px solid var(--ink);
+}
+#root .wica-thing-picked {
+  outline: 3px solid var(--ink);
+  background: var(--paper);
+}
+#root .wica-thing-name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#root .wica-folder-open {
+  grid-column: 1 / -1;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  background: var(--paper);
+  border-top: 6px solid var(--ochre);
+  clip-path: polygon(0 0, 100% 3px, 99.4% 100%, 0.5% calc(100% - 3px));
+}
+#root .wica-folder-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 44px;
+}
+#root .wica-folder-name {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 16px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+#root .wica-picking {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  width: 100%;
+}
+#root .wica-picking-words {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+}
+#root .wica-picking-where {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+#root .wica-taken {
+  border-top: 1px solid var(--line);
+}
+#root .wica-taken-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  color: var(--ink);
+  cursor: pointer;
+}
+#root .wica-taken-words {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+}
+#root .wica-taken-row {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-2);
+  min-height: 44px;
+}
+#root .wica-taken-name {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+}
+#root .wica-taken-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+/* A thing open takes the place of the shelf: its own head is the only one shown. On a wide screen
+   it stands beside the conversation; on a narrower one it lies over the top of the room, so that
+   the end of the conversation and its composer stay in reach under it. */
+#root .wica-dock-view:has(.wica-open-thing) {
+  width: clamp(420px, 34vw, 720px);
+}
+#root .wica-dock-view:has(.wica-open-thing) > .wica-dock-head {
+  display: none;
+}
+#root .wica-dock-body:has(.wica-open-thing) {
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+  padding: 0;
+}
+#root .wica-room-tablet .wica-dock:has(.wica-open-thing) {
+  position: static;
+}
+#root .wica-room-tablet .wica-dock-view:has(.wica-open-thing) {
+  left: 0;
+  bottom: auto;
+  width: auto;
+  height: 62%;
+  border-left: 0;
+  border-bottom: 2px solid var(--ink);
+}
+#root .wica-room-phone .wica-dock-open:has(.wica-open-thing) {
+  bottom: auto;
+  height: 58dvh;
+  border-bottom: 2px solid var(--ink);
+}
+#root .wica-room-phone .wica-dock-open:has(.wica-open-thing) .wica-dock-tabs {
+  display: none;
+}
+/* While the person writes in it on a phone, whose keyboard takes half of the screen, it takes all
+   that is left. */
+#root .wica-room-phone .wica-dock-open:has(.wica-writing-field > textarea:focus) {
+  height: 100dvh;
+}
+#root .wica-open-thing {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ink);
+}
+#root .wica-open-head {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 56px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+#root .wica-open-head .wica-bare-field {
+  flex: 1;
+}
+#root .wica-open-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 17px;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+#root .wica-open-body {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+#root .wica-text {
+  display: flex;
+  flex-direction: column;
+}
+#root .wica-text-sheet {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-3) 0;
+  background: var(--paper);
+  clip-path: polygon(0 3px, 100% 0, 99.6% 100%, 0.4% calc(100% - 3px));
+}
+#root .wica-piece,
+#root .wica-writing {
+  padding: 7px var(--space-4);
+  border-left: 4px solid transparent;
+}
+#root .wica-piece-open {
+  min-height: 44px;
+  cursor: text;
+}
+@media (hover: hover) {
+  #root .wica-piece-open:hover {
+    background: var(--paper-raised);
+  }
+}
+#root .wica-piece-changed {
+  border-left-color: var(--ochre);
+}
+#root .wica-writing {
+  border-left-color: var(--ink);
+}
+#root .wica-writing-field > textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  overflow: hidden;
+  resize: none;
+  margin: -7px 0;
+  padding: 7px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 30px;
+  overflow-wrap: anywhere;
+}
+#root .wica-writing-tools {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+#root .wica-writing-tool,
+#root .wica-text-more {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-2);
+  border: 0;
+  justify-content: center;
+  background: none;
+  cursor: pointer;
+}
+#root .wica-writing-word {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--ink-muted);
+}
+#root :is(.wica-writing-tool, .wica-text-more):hover .wica-writing-word {
+  color: var(--ink);
+}
+#root .wica-text-more {
+  padding: 0 var(--space-4) 0 calc(var(--space-4) + 4px);
+  text-align: left;
+}
+/* The box of a thing to do, in a target the finger finds, beside words that keep their own edge. */
+#root .wica-tick {
+  position: absolute;
+  left: -13px;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+#root .wica-tick::before {
+  content: '';
+  position: absolute;
+  inset: 13px;
+  border: 2px solid var(--ink);
+}
+#root .wica-tick[aria-checked='true']::before {
+  background: var(--ink);
+}
+#root .wica-tick[aria-checked='true']::after {
+  content: '';
+  position: absolute;
+  left: 19px;
+  top: 15px;
+  width: 6px;
+  height: 11px;
+  border: solid var(--paper);
+  border-width: 0 2px 2px 0;
+  rotate: 42deg;
+}
+#root .wica-text-sheet .wica-markdown ul:has(> li > .wica-tick) {
+  padding-left: 0;
+  list-style: none;
+}
+#root .wica-text-sheet .wica-markdown li:has(> .wica-tick) {
+  position: relative;
+  min-height: 44px;
+  padding: 7px 0 7px 32px;
+}
+#root .wica-text-sheet .wica-markdown li:has(> .wica-tick) + li {
+  margin-top: 0;
+}
+#root .wica-text-others,
+#root .wica-text-refused {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-left: 4px solid var(--ochre);
+  background: var(--paper);
+}
+#root .wica-text-refused {
+  border-left-color: var(--red);
+}
+#root .wica-text-others-words {
+  flex: 1 1 100%;
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+}
+#root .wica-text-state {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--ink-muted);
+}
+#root .wica-changes {
+  display: block;
+  padding: var(--space-3) var(--space-4);
+  background: var(--paper);
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 28px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#root .wica-changes ins {
+  background: var(--ochre);
+  color: var(--on-ochre);
+  text-decoration: none;
+}
+#root .wica-changes del {
+  color: var(--red-ink);
+  text-decoration: line-through;
+}
+#root .wica-text-version {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+#root .wica-text-version-who {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+}
+#root .wica-text-version-when {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  color: var(--ink-muted);
+}
+#root .wica-text-version-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+}
+#root .wica-text-version-text .wica-changes {
+  width: 100%;
+  box-sizing: border-box;
+}
+#root .wica-kept-line {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-serif);
+  font-size: 16px;
+}
+
+/* What a turn put on the shelf, under its work. */
+#root .wica-kept {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+#root .wica-kept-thing {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 56px;
+  padding: 0 var(--space-3) 0 var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+#root .wica-kept-thing:hover {
+  background: var(--paper-raised);
+}
+#root .wica-kept-paper {
+  flex: none;
+  width: 40px;
+  height: 45px;
+}
+#root .wica-kept-name {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-thing-paper {
+    transition: none;
+  }
+}
+
+/* React Native draws its texts in black, which only one of the two themes can read. */
+#root .wica-kept-name,
+#root .wica-thing-name,
+#root .wica-folder-name,
+#root .wica-picking-words,
+#root .wica-taken-words,
+#root .wica-taken-name,
+#root .wica-text-others-words,
+#root .wica-text-version-who,
+#root .wica-changes > span:not([role]),
+#root .wica-open-name,
+#root .wica-kept-line {
+  color: var(--ink);
+}
+/* The words scroll, and what is said of them stands under them. */
+#root .wica-open-body:has(> .wica-text, > .wica-text-scroll) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+#root .wica-text {
+  flex: 1;
+  min-height: 0;
+}
+#root .wica-text-scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+#root .wica-text-scroll > * {
+  flex-shrink: 0;
+}
+#root .wica-text-foot {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-4) var(--space-2);
+}
+/* A button waits for its place before it shows, and its place is kept for it. */
+#root .wica-page-moving .wica-page-edge button,
+#root .wica-page-moving .wica-page-still button,
+#root .wica-keep-page-waits,
+#root .wica-kept-waits {
+  visibility: hidden;
+}
+#root .wica-text-top,
+#root .wica-shelf-start {
+  align-items: flex-start;
 }
 
 /* ---------- Inside the conversation: the newest leads, the past steps back. */

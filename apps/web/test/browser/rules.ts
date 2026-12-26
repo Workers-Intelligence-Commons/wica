@@ -240,8 +240,8 @@ export function installRules(): void {
       const holder = node.parentElement
       if ((node.textContent ?? '').trim() === '' || holder === null || told.has(holder)) continue
       // A tooltip not asked for waits outside the page, and words for screen readers show nowhere.
-      if (!shown(holder) || holder.closest('.wic-tip, .wica-hidden, .wic-unseen, svg') !== null)
-        continue
+      const unseen = '.wic-tip, .wica-hidden, .wic-unseen, .wica-bare-field > .wic-label, svg'
+      if (!shown(holder) || holder.closest(unseen) !== null) continue
       const range = document.createRange()
       range.selectNodeContents(node)
       const box = range.getBoundingClientRect()

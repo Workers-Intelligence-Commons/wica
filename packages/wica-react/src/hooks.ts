@@ -8,6 +8,7 @@ import type {
   Item,
   NewAgentBody,
   ReasoningLevel,
+  ThingView,
 } from '@workers-intelligence-commons/wica-client'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
@@ -272,6 +273,33 @@ export function useRegenerate(
     [client, conversationId],
   )
   return useAction(regenerate)
+}
+
+export type ShelfState = {
+  /** What is on the shelf, the oldest first. */
+  readonly things: readonly ThingView[]
+  /** What was taken off and can be put back, the latest first. */
+  readonly taken: readonly ThingView[]
+  readonly isLoading: boolean
+}
+
+/** The shelf of a room (ADR 0073), kept current; `null` reads none. */
+export function useShelf(room: string | null): ShelfState {
+  const client = useWicaClient()
+  const query = useLiveQuery(() => (room === null ? undefined : client.shelf(room)))
+  const rows = query.data
+  return useMemo(() => {
+    const all = [...(rows ?? [])]
+    return {
+      things: all
+        .filter(({ takenAt }) => takenAt === null)
+        .toSorted((a, b) => a.createdAt.localeCompare(b.createdAt)),
+      taken: all
+        .filter(({ takenAt }) => takenAt !== null)
+        .toSorted((a, b) => (b.takenAt ?? '').localeCompare(a.takenAt ?? '')),
+      isLoading: room !== null && query.isLoading,
+    }
+  }, [rows, room, query.isLoading])
 }
 
 /** Gives a conversation without agent an agent, whose own conversation goes on from it. */

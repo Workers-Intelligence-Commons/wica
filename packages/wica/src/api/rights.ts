@@ -4,17 +4,19 @@ import {
   conversationStream,
   indexStream,
   journalOf,
+  shelfStream,
 } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Agents, conversationResource } from '../agents/port.ts'
 import { fail, ok } from '../result.ts'
 import type { StreamRights } from '../sync/port.ts'
 
 const CONVERSATION = conversationStream('')
+const SHELF = shelfStream('')
 
 /**
  * Who reads which stream, as the authorization decides: the index of a person, by whoever may see
  * that person's conversations, and a journal of a conversation, with an agent or none, by whoever
- * may see the conversation. Any other stream is read by no one.
+ * may see the conversation, and so for its shelf (ADR 0073). Any other stream is read by no one.
  */
 export function agentStreamRights(
   agents: Pick<Agents, 'find'>,
@@ -32,8 +34,12 @@ export function agentStreamRights(
           ? allowed
           : fail({ _tag: 'RightsUnavailable', cause: allowed.failure.cause })
       }
-      if (!stream.startsWith(CONVERSATION)) return ok(false)
-      const journal = journalOf(stream.slice(CONVERSATION.length))
+      const journal = stream.startsWith(CONVERSATION)
+        ? journalOf(stream.slice(CONVERSATION.length))
+        : stream.startsWith(SHELF)
+          ? { conversationId: stream.slice(SHELF.length), rewrites: 0 }
+          : null
+      if (journal === null) return ok(false)
       const found = await agents.find(journal.conversationId)
       if (!found.ok)
         return fail({

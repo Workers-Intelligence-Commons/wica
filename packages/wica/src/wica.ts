@@ -147,6 +147,7 @@ export function createWica(options: WicaOptions): Hono {
       fileRoutes({
         authenticator,
         files: agents.files,
+        onShelf: agents.shelf.filesOf,
         reach: reachOf(agents.agents, rightsOf(authorization, ports.orgs)),
         knownTo: knownOf(options),
       }),
