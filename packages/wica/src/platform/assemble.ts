@@ -174,6 +174,8 @@ export type AssembleWicaOptions = {
   /** Rules of this Wica that come before every rule a person sees, such as a demonstration's. */
   readonly wicaRules?: AgentsRuntimeOptions['wicaRules']
   readonly channels?: readonly NotificationChannel[]
+  /** How long a notification waits for the person to see what it is about; a few seconds when absent. */
+  readonly notifyAfterMs?: number
   readonly embeddings?: Embeddings
   readonly secrets?: Secrets
   /**
@@ -552,6 +554,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         }
       : {}),
     channels: options.channels ?? [],
+    ...(options.notifyAfterMs === undefined ? {} : { notifyAfterMs: options.notifyAfterMs }),
     ...(options.scheduled ? { scheduled: options.scheduled } : {}),
     quotas,
     authorization,

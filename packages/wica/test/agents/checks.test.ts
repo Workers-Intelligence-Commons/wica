@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { type ModelRequest, toolsFromPromise } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import type { CheckView, RequestView } from '@workers-intelligence-commons/wica-client/api'
+import type { NotificationChannel } from '../../src/agents/port.ts'
 import { asPerson } from '../../src/authz/port.ts'
 import { type Exchange, type Scripts } from '../../src/scripts/port.ts'
 import { type Whole, whole } from '../fixtures/whole-wica.ts'
@@ -52,6 +53,7 @@ async function open(
     free?: readonly string[]
     /** What a call of `send` waits for once it has sent. */
     sending?: () => Promise<void>
+    channels?: readonly NotificationChannel[]
   } = {},
 ) {
   inbox = []
@@ -60,6 +62,7 @@ async function open(
   let turn = 0
   t = await whole({
     ...(options.scripts ? { scripts: options.scripts } : {}),
+    ...(options.channels ? { channels: options.channels } : {}),
     tools: toolsFromPromise({
       list: () => [
         tool('mail', true),
@@ -319,6 +322,45 @@ describe('a call of a check that needs the person', () => {
     })
     // Nothing is left of the calls of a run that ended.
     expect(rows('service_calls')).not.toContain('"check:')
+  })
+
+  test('leaves the devices of the person once it is answered, or its check is stopped or paused', async () => {
+    const told: string[] = []
+    const channel: NotificationChannel = {
+      channel: 'web-push',
+      send: async (_target, { title }) => {
+        told.push(title)
+        return { ok: true, value: undefined }
+      },
+      takeBack: async (_target, left) => {
+        told.push(`taken back, ${left.length} left`)
+        return { ok: true, value: true }
+      },
+    }
+    await open({ channels: [channel] })
+    const device = { endpoint: 'https://push.example.org/a', keys: { p256dh: 'p', auth: 'a' } }
+    await t.wica.agents.addNotificationDevice('ada', { ...device, name: 'Phone' })
+    const ends: Record<string, () => Promise<unknown>> = {
+      // Refused or allowed, the script then says no, so nothing else happens.
+      answered: async () => {
+        const [{ caller, callId }] = (await waiting()) as [RequestView]
+        await does('answer_request', { caller, callId, decision: { answer: 'allow' } })
+      },
+      stopped: async () =>
+        does('cancel_agent_timer', { agent: t.agent, timer: (await only()).id }),
+      paused: async () => t.wica.agents.setStopped('ada', t.agent, true),
+    }
+    for (const [how, end] of Object.entries(ends)) {
+      await set('await tools.send({ n: 1 })\nreturn { wake: false }')
+      await t.settle()
+      expect([how, ...told.splice(0)]).toEqual([how, 'Vie perso waits for you'])
+      await end()
+      await t.settle()
+      expect([how, ...told.splice(0)]).toEqual([how, 'taken back, 0 left'])
+      for (const { id } of await checks())
+        await does('cancel_agent_timer', { agent: t.agent, timer: id })
+      await t.settle()
+    }
   })
 
   test('stopped while it waits for them and put back, asks them once again', async () => {

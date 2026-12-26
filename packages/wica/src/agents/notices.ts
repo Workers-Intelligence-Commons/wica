@@ -193,7 +193,10 @@ export const stillWaits =
     if (agent === null || agent.deletedAt !== null || agent.hidden) return false
     if (what.kind === 'check') {
       const check = await deps.store.check(agentId, what.checkId)
-      return !check.ok || (check.value?.run?.state === 'waiting' && check.value.run.asks.length > 0)
+      if (!check.ok) return true
+      // One that was answered has a moment to go on, before its run does.
+      const { run, nextAt } = check.value ?? { run: null, nextAt: null }
+      return run?.state === 'waiting' && run.asks.length > 0 && nextAt === null
     }
     if (what.kind === 'held') return agent.place?.kind === 'channel' && agent.place.held !== null
     if (what.journal !== currentJournal(agent)) return false

@@ -1083,7 +1083,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
   /** Stops the turn of the conversation and holds the runs of its checks. */
   function stopWork(conversation: Conversation, by: Stopper) {
     background(runner.stop(conversation.id, by))
-    if (checks) background(checks.stop(conversation.id))
+    const { owner } = conversation
+    // What it and its checks asked of the person leaves their devices.
+    const held = checks ? checks.stop(conversation.id) : Promise.resolve()
+    background(held.then(() => notifier.settle(owner)))
   }
 
   /** Goes on with what waited while the conversation was held, and with the runs of its checks. */
@@ -1727,6 +1730,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (found.value.agent === 'seat') return fail({ _tag: 'UnknownConversation', conversationId })
       const folder =
         arrangement.folder === undefined ? {} : { folder: arrangement.folder?.trim() || null }
+      if (arrangement.hidden === true) notifier.settle(personId)
       return store.updateConversation(conversationId, {
         ...folder,
         ...(arrangement.favorite === undefined ? {} : { favorite: arrangement.favorite }),
@@ -1919,7 +1923,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async cancelCheck(personId, agentId, checkId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      return checks ? checks.cancel(agentId, checkId) : ok(false)
+      const cancelled = checks ? await checks.cancel(agentId, checkId) : ok(false)
+      if (cancelled.ok && cancelled.value) notifier.settle(personId)
+      return cancelled
     },
     async restoreCheck(personId, agentId, checkId) {
       const agent = await ownAgent(personId, agentId)
@@ -1938,7 +1944,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async checkAnswered(personId, agentId, checkId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      return checks ? checks.answered(agentId, checkId) : ok(undefined)
+      const answered = checks ? await checks.answered(agentId, checkId) : ok(undefined)
+      if (answered.ok) notifier.settle(personId)
+      return answered
     },
 
     async newWebhook(personId, agentId) {

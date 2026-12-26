@@ -7,6 +7,7 @@ import { setSystemTime } from 'bun:test'
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
 import { upgradeWebSocket } from 'hono/bun'
+import type { NotificationChannel } from '../../src/agents/port.ts'
 import type { Action, Resource } from '../../src/authz/port.ts'
 import { createConsents } from '../../src/consent/consents.ts'
 import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
@@ -52,6 +53,8 @@ export async function whole(
     readonly scripts?: Scripts
     /** Where it keeps everything; the tables are then read as text on SQLite alone. */
     readonly on?: 'sqlite' | 'postgres'
+    /** Where notifications go, at once; nowhere when absent. */
+    readonly channels?: readonly NotificationChannel[]
   } = {},
 ) {
   const { db, close, stored, agentsStorage } = await storages[options.on ?? 'sqlite']()
@@ -89,6 +92,7 @@ export async function whole(
     assembleWica({
       scripts,
       ports,
+      ...(options.channels ? { channels: options.channels, notifyAfterMs: 0 } : {}),
       agentsStorage,
       files: kept,
       wake: inProcessWake(),
