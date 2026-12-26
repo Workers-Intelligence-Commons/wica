@@ -36,8 +36,8 @@ import {
   type RuleStore,
 } from '../authz/port.ts'
 import { ownerKey } from '../orgs/port.ts'
-import { AGENT_TOOL_META, isOwnTool } from '../services/port.ts'
-import { passes } from './pass.ts'
+import { AGENT_TOOL_META, type Agreement, isOwnTool } from '../services/port.ts'
+import { agreedInWords, passes } from './pass.ts'
 import type { Result } from '../result.ts'
 import { withPinnedMemory } from './compaction.ts'
 import { withDefaultReasoning, withSenderReasoning } from './reasoning.ts'
@@ -121,7 +121,7 @@ export type AgentServices = {
   readonly check: (
     agent: Conversation,
     request: PermissionRequest,
-    passed?: boolean,
+    passed?: boolean | Agreement,
   ) => Promise<PermissionAnswer>
   /**
    * Whether `rule`, first among the person's rules, would let a call of a tool of Wica's own pass
@@ -288,12 +288,17 @@ function permissionsOf(
   return {
     check: (request) =>
       Effect.flatMap(
-        Effect.promise(async () => passes(await read(request.conversationId), request)),
+        Effect.promise(async () => {
+          const items = await read(request.conversationId)
+          return isNewcomer(agent)
+            ? (agreedInWords(items, request) ?? false)
+            : passes(items, request)
+        }),
         (pass) =>
           isOwnTool(request) && services
             ? Effect.promise(() => services.check(agent, request, pass))
             : Effect.map(rules.check(request), (answer) =>
-                pass && answer.answer === 'pending'
+                pass !== false && answer.answer === 'pending'
                   ? ({ answer: 'allow', decidedBy: 'person' } as const)
                   : answer,
               ),

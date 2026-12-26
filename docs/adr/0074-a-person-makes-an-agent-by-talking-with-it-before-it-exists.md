@@ -1,6 +1,6 @@
 # 0074. A person makes an agent by talking with it before it exists
 
-Status: enforced, 2026-12-26, by tests that hold that nothing is made before the person accepts, whatever the rules allow, that one conversation makes one agent at most, whatever is pressed twice, repeated or cut, that the person changes the name, the Connectors and the folder as they accept, by the button or by a sentence, and nothing else, that the conversation is in no list and no search, that it works for whom the agent will work for, and that the Test provider never answers it. A test in a browser plays a conversation up to the birth, at the width of a phone and of a computer, and by the keyboard alone. No check holds how a real model leads the conversation. It replaces, in [ADR 0035](0035-wica-writes-instructions-and-tools.md), the rule of what making an agent asks the person for, and adds to [ADR 0063](0063-a-sentence-of-the-person-answers-a-request-that-waits.md) what a sentence answers when the person had changed the call.
+Status: enforced, 2026-12-26, by tests that hold that nothing is made before the person accepts, whatever the rules allow, that one conversation makes one agent at most, whatever is pressed twice, repeated or cut, that the person changes the name, the Connectors and the folder as they accept, by the button or by a sentence, and nothing else, that showing the proposal again never makes anything, that an acceptance of what is not shown any more is refused, that a call which holds what the person is not shown is refused, that an agent is stored with the wake-up that gives it its context or not at all, that a conversation for an organization the person may no longer make agents for comes back to them, that the conversation is in no list and no search, that it works for whom the agent will work for, and that the Test provider never answers it. A test in a browser plays a conversation up to the birth, at the width of a phone and of a computer, and by the keyboard alone. No check holds how a real model leads the conversation. It replaces, in [ADR 0035](0035-wica-writes-instructions-and-tools.md), the rule of what making an agent asks the person for, and replaces, in this conversation alone, the rule of [ADR 0063](0063-a-sentence-of-the-person-answers-a-request-that-waits.md) on what a sentence allows.
 
 ## Context
 
@@ -22,9 +22,21 @@ The conversation has instructions of its own and nothing else of its own. It mak
 
 In this conversation, the call that makes an agent always waits for the person, whatever the rules on tool calls allow. As they accept, the person may change the name, the Connectors and the folder, because these are theirs to choose and asking for a new proposal for each would cost them a sentence. A call says which of its fields the person may change so; no other field changes. A change it could not take is refused as the person answers, not once the call runs.
 
-The person may also agree with a sentence. It is then about the call as they saw it, with their changes: that call goes once, and the call as it was before they changed it asks again.
+One conversation makes one agent. The agent's identifier follows from the conversation, so an acceptance that arrives twice, or that is cut and taken up again, finds the agent already made. The agent is stored together with the wake-up that hands it its context, so that a cut leaves both or neither: an agent that knows nothing of what the person told would look finished, and nothing would say what it lacks. The conversation is over only once both are stored, and no model answers there any more.
 
-One conversation makes one agent. The agent's identifier follows from the conversation, so an acceptance that arrives twice, or that is cut and taken up again, finds the agent already made. Once it is made, no model answers there any more.
+### The person accepts what is shown to them, and only that
+
+The proposal shows everything the call would make: the name, the context, the Connectors, the folder and who the agent works for. A call that holds anything else, or a Connector the person does not have, is refused before it is shown, with words that say what to leave out.
+
+An acceptance carries what the person was shown. When that has changed since, for example because they chose another payer in a second window, Wica refuses the acceptance, makes nothing and shows the proposal as it is now. The agent is made for whom the person saw as they accepted, even when the conversation moves between the acceptance and the making.
+
+### A sentence accepts only when the agent says so at once
+
+Elsewhere in Wica, a sentence written while a call waits allows the same call once, whenever the agent makes it ([ADR 0063](0063-a-sentence-of-the-person-answers-a-request-that-waits.md)). Here the agent makes the same call to show its proposal again, after a question for instance, so that rule would make an agent that nobody accepted.
+
+In this conversation, a call says apart from its content whether the person accepted. Without that word, it shows the proposal and makes nothing. With it, the call goes only when it is the agent's immediate reply to the one sentence that answered the proposal, the person has said nothing else since, and it asks for the proposal as they saw it, with their changes. In every other case the call asks again.
+
+Whether a sentence accepts is still the reading of a model. The rule bounds what a wrong reading can make to what the person had in front of them as they wrote.
 
 ### The conversation waits for the person, and shows nowhere else
 
@@ -32,7 +44,7 @@ A person has at most one unfinished conversation of this kind. Leaving it makes 
 
 ### Who the agent works for pays for the conversation
 
-The conversation works for the person or the organization the agent will work for, and uses the models of whoever that is. The person can change it until they accept. Unlike in setup, a model that the instance offers may answer. The Test provider never does, because words written in advance cannot learn what a person wants. When no model can answer, the page says so, offers to connect one, and leads to the form.
+The conversation works for the person or the organization the agent will work for, and uses the models of whoever that is. The person can change it until they accept. When they may no longer make an agent for the organization, the conversation comes back to them, says so and keeps what was said, because otherwise every way of making one would be closed. Unlike in setup, a model that the instance offers may answer. The Test provider never does, because words written in advance cannot learn what a person wants. When no model can answer, the page says so, offers to connect one, and leads to the form.
 
 ### Its crab has no colour until it exists
 

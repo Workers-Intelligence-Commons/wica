@@ -9,7 +9,7 @@ import type {
   ClientResult,
   NewAgentBody,
 } from '@workers-intelligence-commons/wica-client'
-import { useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useAccount, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import {
   Button,
   Dialog,
@@ -24,6 +24,7 @@ import { ConnectorBoxes, useConnectorList } from './AgentConnectors.tsx'
 import { usable } from '../rooms/gift.ts'
 import { useFocusWhenOpen } from '../ui/focus.ts'
 import { Failure, P, Row, Stack, submitOnEnter, Unread } from '../ui/kit.tsx'
+import { startsWorkFor } from '../settings/tree.ts'
 import { WorksFor } from './WorksFor.tsx'
 import { text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
@@ -43,7 +44,14 @@ export function NewAgent(props: {
   /** What it is for and should know, which it reads once as it is born; empty, nothing. */
   const [context, setContext] = useState('')
   const field = useFocusWhenOpen(props.open)
-  const [organizationId, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
+  const account = useAccount()
+  const [chosenPlace, setOrganizationId] = useState<string | null>(props.organizationId ?? null)
+  // One the person may no longer make a Wicamarade for is not a choice: it works for them.
+  const organizationId =
+    account.state === 'ready' &&
+    !account.value.organizations.some((o) => o.id === chosenPlace && startsWorkFor(o.role))
+      ? null
+      : chosenPlace
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const list = useConnectorList()
@@ -71,7 +79,10 @@ export function NewAgent(props: {
     setFailure(null)
     const result = await made
     setBusy(false)
-    if (!result.ok) return setFailure(describe(result.failure))
+    if (!result.ok) {
+      if (result.failure._tag === 'NotAMember') void account.reload()
+      return setFailure(describe(result.failure))
+    }
     setName('')
     setContext('')
     props.onCreated(result.value.id)

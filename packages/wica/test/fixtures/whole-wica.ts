@@ -153,6 +153,12 @@ export async function whole(
     wica,
     started,
     model,
+    /** The keys of what a stream says now, such as a person's index. */
+    keysOf: async (stream: string) => {
+      const read = await agentsStorage(async () => {}).log.snapshot(stream)
+      if (!read.ok) throw new Error('no stream')
+      return read.value.entries.map((entry) => entry.key)
+    },
     ports,
     /** Wica's secrets, under a test master key. */
     secrets,

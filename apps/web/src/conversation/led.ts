@@ -27,6 +27,8 @@ export type Led = {
   readonly answersTo: (last: Item) => Answers | null
   /** In place of the composer, at the end of the conversation, while nobody can answer. */
   readonly instead: ReactNode | null
+  /** Above the composer, for as long as it is so. */
+  readonly note?: ReactNode
   /** Above the composer, until the person has written something. */
   readonly before?: ReactNode
   /**
@@ -36,11 +38,14 @@ export type Led = {
   readonly folds?: boolean
   /**
    * The sheet of a request that has one of its own here, with what the crab said as it asked;
-   * `null` for any other. `onChanged` hears what the person changed in the call, `null` for nothing.
+   * `null` for any other. `onShown` hears what the sheet shows, with what the person changed on it,
+   * which a sentence they write instead of its button takes along; `null` once it is gone.
    */
   readonly sheet?: (
     request: Request,
     said: string | null,
-    onChanged: (changed: SendBody['changed'] | null) => void,
+    onShown: (answers: SendBody['answers'] | null) => void,
   ) => ReactNode | null
+  /** Hears that Wica refused what the person did here, and answers whether the page now says why. */
+  readonly onRefused?: () => Promise<boolean>
 }

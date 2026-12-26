@@ -2,6 +2,7 @@
 // none, each one long conversation that the SDK harness runs, woken by inputs that wait in a queue,
 // by timers and by events.
 
+import type { Agreement } from '../services/port.ts'
 import type {
   InputBody,
   Item,
@@ -88,6 +89,8 @@ export type Place =
       readonly kind: 'newcomer'
       /** The agent it made, which ends it; `null` until then. */
       readonly made: string | null
+      /** The organization it left because the person may not make an agent for it any more. */
+      readonly left?: string
     }
 
 /** A conversation led by a crab of Wica, and whether a model that may answer it talks there now. */
@@ -96,6 +99,11 @@ export type LedOpened = {
   readonly talks: boolean
   /** The agent it made, once it is over (ADR 0074). */
   readonly made?: string
+  /**
+   * The organization the person asked for, or was making it for, and may not any more: it works for
+   * the person now, and says so until they choose or may again.
+   */
+  readonly returned?: string
 }
 
 /** Whether the conversation is the one in which the house crab sets Wica up with its person. */
@@ -381,6 +389,9 @@ export type CheckChange = Partial<
 /** Where a wake-up comes from. The journal item of the wake-up carries it in its `meta.wake`. */
 export type { Stopper }
 
+/** What the person saw of a call as they wrote about it, besides its input as it was made. */
+export type Saw = Agreement & { readonly changes?: Readonly<Record<string, unknown>> }
+
 export type WakeSource =
   /**
    * The person; `actionId` names the action the person's client sent, so the client confirms the
@@ -396,10 +407,10 @@ export type WakeSource =
        */
       readonly sentence?: true
       /**
-       * What the person had changed in the call they answered so: the call as they saw it is the
-       * one their sentence is about (ADR 0074).
+       * Where the sentence is about the sheet as it showed then (ADR 0074): who the call was for,
+       * and what the person had changed in it.
        */
-      readonly changes?: Readonly<Record<string, unknown>>
+      readonly saw?: Saw
       /** The message of a channel this is, by its identifier there (ADR 0057). */
       readonly said?: string
       readonly actionId?: string
@@ -593,7 +604,14 @@ export const titleWords = (query: string): string[] =>
  * put back or fires again, and goes when it is cancelled, fires for the last time or is erased.
  */
 export interface AgentStore {
-  createConversation(conversation: Conversation): Promise<Result<Conversation, StorageUnavailable>>
+  /**
+   * With `first`, its first wake-up is queued in the same transaction, at its time of creation: a
+   * conversation that must run once as it is made is never there without it.
+   */
+  createConversation(
+    conversation: Conversation,
+    first?: Wake,
+  ): Promise<Result<Conversation, StorageUnavailable>>
   conversation(id: string): Promise<Result<Conversation | null, StorageUnavailable>>
   /** The person's agents of `kind`, or their conversations without agent for `null`, oldest first. */
   agentsOf(
@@ -1319,14 +1337,14 @@ export interface Agents {
   /**
    * The person's decision on a call that waits for their permission. `inWords`: the decision is
    * a sentence the person sent instead of pressing a button, which the journal records as such,
-   * with what they had changed in the call.
+   * with what they saw of the call.
    */
   decide(
     personId: string,
     conversationId: string,
     callId: string,
     decision: PermissionDecision,
-    inWords?: { readonly changes?: Readonly<Record<string, unknown>> },
+    inWords?: { readonly saw?: Saw },
   ): Promise<Result<void, AgentFailure>>
   /** The answer to a question the agent asked with `ask_user`, the person's unless `from` gives it. */
   answer(

@@ -76,6 +76,27 @@ function nextOf(place: Place | null): HTMLElement | null {
   return next ?? title()
 }
 
+/** Whether the last thing the person did was to press a button or a link with the keyboard. */
+let byKey = false
+
+/**
+ * Whether what comes next was asked for with a key, on a button or a link: the focus may then go to
+ * it. Someone who types, dictates or points is left where they are.
+ */
+export const pressedByKey = () => byKey
+
+const PRESSED = 'a[href], button, [role="button"], input[type="radio"], input[type="checkbox"]'
+
+const pressed = (event: KeyboardEvent) => {
+  byKey =
+    (event.key === 'Enter' || event.key === ' ') &&
+    event.target instanceof Element &&
+    event.target.closest(PRESSED) !== null
+}
+const otherwise = () => {
+  byKey = false
+}
+
 type Held = { readonly element: HTMLElement; place: Place | null }
 
 /** Keeps the focus on the page. Call it once; it answers what stops it. */
@@ -137,6 +158,9 @@ export function keepFocus(document: Document): () => void {
     }
     if (last !== null && (document.activeElement ?? document.body) === document.body) look()
   })
+  document.addEventListener('keydown', pressed, true)
+  document.addEventListener('pointerdown', otherwise, true)
+  document.addEventListener('beforeinput', otherwise, true)
   document.addEventListener('focusin', took)
   document.addEventListener('focusout', look)
   changed.observe(document.body, {
@@ -146,6 +170,9 @@ export function keepFocus(document: Document): () => void {
     attributeFilter: ['disabled', 'open', 'hidden'],
   })
   return () => {
+    document.removeEventListener('keydown', pressed, true)
+    document.removeEventListener('pointerdown', otherwise, true)
+    document.removeEventListener('beforeinput', otherwise, true)
     document.removeEventListener('focusin', took)
     document.removeEventListener('focusout', look)
     changed.disconnect()

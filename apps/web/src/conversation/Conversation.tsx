@@ -78,6 +78,7 @@ import { Shore } from './Shore.tsx'
 import { usePauseActivity } from './pause.ts'
 import { Versions } from './Versions.tsx'
 import { reveal, useEndInSight } from './in-sight.ts'
+import { pressedByKey } from '../ui/keep-focus.ts'
 import { RanBefore } from './RanBefore.tsx'
 import { keepSent, notReadYet, type Sent, sentOf } from './kept.ts'
 
@@ -239,11 +240,13 @@ export function Conversation(props: {
 
   // Only the entries that appear while the page is open arrive pasted.
   const initial = useRef<Set<string> | null>(null)
-  /** What the person changed in the request that waits, which a sentence takes along. */
-  const changed = useRef<SendBody['changed'] | null>(null)
-  const hears = useCallback((it: SendBody['changed'] | null) => {
-    changed.current = it
+  /** What the sheet that waits shows the person, which a sentence of theirs takes along. */
+  const sheet = useRef<SendBody['answers'] | null>(null)
+  const hears = useCallback((it: SendBody['answers'] | null) => {
+    sheet.current = it
   }, [])
+  // Someone who came here with the keyboard starts on the question rather than under it.
+  const [byKey] = useState(() => props.led !== undefined && pressedByKey())
   const box = useRef<unknown>(null)
   // A channel is read once its seats are too, so that nothing of it arrives after the rest.
   const loading = conversation.isLoading || props.seats?.loading === true
@@ -259,13 +262,26 @@ export function Conversation(props: {
   // In a talk of a few questions, each one comes into view as it is asked, wherever the person was:
   // first the one Wica wrote, over the answers it offers, then each that the crab asks.
   const asked = props.led ? view.entries.findLast(isRequest)?.key : undefined
+  const noted = props.led?.note != null
   const offers = props.led !== undefined && !under && view.entries.length === 1
   useEffect(() => {
     if (loading) return
     const drawn = box.current as HTMLElement | null
-    if (asked !== undefined) reveal(drawn?.querySelector(`[data-entry="${asked}"]`))
-    else if (offers) reveal(drawn?.querySelector('[data-turn]'))
-  }, [asked, offers, loading])
+    const next =
+      asked !== undefined
+        ? drawn?.querySelector<HTMLElement>(`[data-entry="${asked}"]`)
+        : offers
+          ? drawn?.querySelector<HTMLElement>('[data-turn]')
+          : null
+    if (!next) return
+    reveal(next)
+    // A key pressed on the last answer goes on to the next question: its first control is one Tab
+    // away, and nothing is pressed by a key held too long.
+    if (!pressedByKey()) return
+    next.tabIndex = -1
+    next.focus({ preventScroll: true })
+    // What is said above the composer takes room from what was in view.
+  }, [asked, offers, loading, noted])
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>
@@ -299,8 +315,15 @@ export function Conversation(props: {
     showBranch.failure ??
     keepModel.failure
   // A failed action is passing news: the person goes on, and tries again if they want.
+  const refused = useRef(props.led?.onRefused)
+  refused.current = props.led?.onRefused
   useEffect(() => {
-    if (failure) notice({ text: describe(failure), warn: true })
+    if (!failure) return
+    const say = () => notice({ text: describe(failure), warn: true })
+    if (refused.current === undefined) return say()
+    void refused.current().then((said) => {
+      if (!said) say()
+    })
   }, [failure, notice])
 
   // A room whose messages were never read here still opens while Wica is out of reach: it says so,
@@ -329,7 +352,7 @@ export function Conversation(props: {
   const say = async (text: string) => {
     const { model, reasoning } = sentChoice(choice)
     const after = conversation.items.at(-1)?.id ?? null
-    const taken = await send.run(text, reasoning, model, changed.current ?? undefined)
+    const taken = await send.run(text, reasoning, model, sheet.current ?? undefined)
     if (!taken.ok) return taken
     setSent((before) => [...before, { id: taken.value.id, text, after, branch: thread.journal }])
     end.toEnd()
@@ -659,6 +682,9 @@ export function Conversation(props: {
             : {})}
         />
       ) : null}
+      {props.led?.note ? (
+        <WebView style={classes('wica-led-note')}>{props.led.note}</WebView>
+      ) : null}
       {props.led?.before && !wrote && !under ? (
         <WebView style={classes('wica-works-for')}>{props.led.before}</WebView>
       ) : null}
@@ -676,7 +702,7 @@ export function Conversation(props: {
             models={props.models}
             choice={choice}
             draft={id}
-            focus="keyboard"
+            {...(byKey ? {} : { focus: 'keyboard' as const })}
             {...(question ||
             [...view.entries, ...turns.flatMap((turn) => turn.requests)].some(
               (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
