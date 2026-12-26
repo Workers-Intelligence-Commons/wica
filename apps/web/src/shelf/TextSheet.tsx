@@ -217,8 +217,8 @@ export function TextSheet(props: {
   const leaving = useRef(leave)
   leaving.current = leave
   /**
-   * While the person presses another piece, the one they leave stays as it is: closing it would
-   * move the other away from under the press.
+   * While the person presses another piece or a button around the text, the piece they leave stays
+   * as it is: closing it would move what they press from under the press.
    */
   const pressing = useRef(false)
   const pressed = (event: PointerEvent) => {
@@ -238,8 +238,8 @@ export function TextSheet(props: {
   const press = useRef(pressed)
   press.current = pressed
   useEffect(() => {
-    const element = sheet.current
-    if (element === null) return
+    const element = sheet.current?.closest<HTMLElement>('.wica-open-thing')
+    if (!element) return
     const down = (event: PointerEvent) => press.current(event)
     element.addEventListener('pointerdown', down)
     return () => element.removeEventListener('pointerdown', down)

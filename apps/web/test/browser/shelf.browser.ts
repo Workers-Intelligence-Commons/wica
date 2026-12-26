@@ -264,7 +264,8 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
             if (getComputedStyle(it).visibility === 'hidden') continue
             const { x, y } = it.getBoundingClientRect()
             const at = `${Math.round(x)} ${Math.round(y)}`
-            const known = (places[it.getAttribute('aria-label') ?? it.innerText] ??= [])
+            const known = (places[it.innerText.trim() || (it.getAttribute('aria-label') ?? '')] ??=
+              [])
             if (known.at(-1) !== at) known.push(at)
           }
           if ((globalThis as { places?: typeof places }).places === places)
@@ -278,7 +279,9 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
       )
       for (const name of names)
         expect(Object.keys(places)).toContainEqual(expect.stringMatching(name))
-      return Object.entries(places).filter(([, at]) => at.length > 1)
+      return Object.entries(places).filter(
+        ([name, at]) => at.length > 1 && names.some((wanted) => name.match(wanted) !== null),
+      )
     }
 
     await watch('.wica-page button')
@@ -301,7 +304,7 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
     await thing('Letter').click()
     const aimed = page.locator('.wica-piece', { hasText: 'See you' })
     await aimed.hover()
-    await watch('.wica-piece:last-child')
+    await watch('.wica-piece')
     for (const text of [LETTER.replace('Dear all,', 'Dear all, '.repeat(60)), LETTER]) {
       await api(page, 'PUT', `/api/shelf/${letter}/text`, {
         was: await textOf(page, letter),

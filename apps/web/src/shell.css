@@ -1899,7 +1899,7 @@
 }
 /* While the person writes in it on a phone, whose keyboard takes half of the screen, it takes all
    that is left. */
-#root .wica-room-phone .wica-dock-open:has(.wica-writing-field > textarea:focus) {
+#root .wica-room-phone .wica-dock-open:has(.wica-writing-field) {
   height: 100dvh;
 }
 #root .wica-open-thing {
@@ -2240,6 +2240,10 @@
 #root .wica-keep-page-waits,
 #root .wica-kept-waits {
   visibility: hidden;
+}
+/* It stands beside the button that closes the page. */
+#root .wica-keep-page {
+  margin-left: auto;
 }
 #root .wica-text-top,
 #root .wica-shelf-start {

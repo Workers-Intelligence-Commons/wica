@@ -64,7 +64,10 @@ export function useHeld(
       spaced.current = piece
     } else if (short > 0) {
       const padding = Number.parseFloat(getComputedStyle(element).paddingBottom)
-      element.style.paddingBottom = `${padding + short}px`
+      const end = element.lastElementChild?.getBoundingClientRect().bottom ?? 0
+      // Under a short text, the empty part of the view fills before anything scrolls.
+      const empty = Math.max(0, element.getBoundingClientRect().bottom - padding - end)
+      element.style.paddingBottom = `${padding + empty + short}px`
       element.scrollTop += short
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps

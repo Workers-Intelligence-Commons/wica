@@ -2,7 +2,7 @@
 // rooms have an empty shelf, one in use and one of thirty things. The demonstration model answers,
 // and no provider is called.
 //
-//   bun run build && PORT=4192 bun scripts/shelf-demo.ts     # in apps/web
+//   bun run build && PORT=4212 bun scripts/shelf-demo.ts     # in apps/web
 //
 // It understands a few sentences: "Écris l'invitation", "Montre-moi la liste des courses",
 // "Raccourcis le deuxième paragraphe" and "Ajoute que…", on the text that is open.
