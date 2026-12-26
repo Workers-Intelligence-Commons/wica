@@ -148,6 +148,32 @@ export function callStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test("takes back a caller's calls that wait for the person, and none that was answered", async () => {
+        const { store, close } = await open()
+        for (const [id, status] of [
+          ['waits', 'waiting'],
+          ['agreed', 'allowed'],
+          ['refused', 'denied'],
+          ['runs', 'running'],
+          ['ended', 'done'],
+        ] as const)
+          value(await store.open(call(id, { status })))
+        value(await store.open(call('other', { caller: 'agent:b1' })))
+        value(await store.withdraw('agent:a1'))
+        const left = async (callId: string) =>
+          value(await store.get({ caller: 'agent:a1', callId }))?.status ?? null
+        expect(
+          await Promise.all(['waits', 'agreed', 'refused', 'runs', 'ended'].map(left)),
+        ).toEqual([null, 'allowed', 'denied', 'running', 'done'])
+        expect(value(await store.waiting('ada')).map(({ callId }) => callId)).toEqual(['other'])
+        // Taken back, it can no longer be answered, and the same call asks anew.
+        expect(
+          value(await store.move(call('waits'), ['waiting'], { status: 'running' }, t1)),
+        ).toBeNull()
+        expect(value(await store.open(call('waits')))).toMatchObject({ status: 'waiting' })
+        await close()
+      })
+
       test('erases the named calls of a caller, however many, whose identifiers then name new ones', async () => {
         const { store, close } = await open()
         const many = Array.from({ length: 250 }, (_, i) => `c${i}`)

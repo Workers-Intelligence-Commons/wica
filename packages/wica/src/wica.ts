@@ -18,6 +18,7 @@ import { fileRoutes } from './files/routes.ts'
 import { connectorRoutes } from './connectors/routes.ts'
 import {
   callerOfProgram,
+  checkOfCaller,
   conversationOfCaller,
   knownOf,
   shownOf,
@@ -113,9 +114,12 @@ export function createWica(options: WicaOptions): Hono {
           if (!waiting.ok) return null
           let page: string | null = null
           for (const call of waiting.value) {
+            if (call.wait?.for !== 'sign-in' || call.wait.account !== account) continue
+            const check = checkOfCaller(call.caller)
+            if (check !== null)
+              await agents.agents.checkAnswered(person, check.agentId, check.checkId)
             const conversation = conversationOfCaller(call.caller)
-            if (call.wait?.for !== 'sign-in' || call.wait.account !== account || !conversation)
-              continue
+            if (!conversation) continue
             const woken = await agents.agents.answerTool(person, conversation, call.callId, {})
             if (woken.ok) page ??= await roomOf(conversation)
           }

@@ -18,9 +18,14 @@ import {
 } from '../../src/agents/compaction.ts'
 import { searchItems } from '../../src/agents/history.ts'
 import { createNotifier } from '../../src/agents/notifier.ts'
-import type { AgentStore, HeldNotification, NotificationSettings } from '../../src/agents/port.ts'
+import type {
+  AgentStore,
+  HeldNotification,
+  NotificationSettings,
+  Timer,
+} from '../../src/agents/port.ts'
 import { quietUntil, route } from '../../src/agents/routing.ts'
-import { firing, plan } from '../../src/agents/timers.ts'
+import { firing, plan, postponed } from '../../src/agents/timers.ts'
 import { inputOf, messageWake, WAKE_META, withWakeSource } from '../../src/agents/wakes.ts'
 import { ok } from '../../src/result.ts'
 import { p256, subscription } from './keys.ts'
@@ -29,8 +34,19 @@ const at = (iso: string) => new Date(iso)
 const item = (id: string, body: Record<string, unknown>): Item =>
   ({ id, at: '2026-12-05T10:00:00.000Z', ...body }) as Item
 
+/** Moves the time `timer` waits for now. */
+const moving = (timer: Timer | undefined, to: string, now: Date) =>
+  postponed(timer, { from: timer?.nextAt.toISOString() ?? '', at: to }, now)
+
 describe('timers', () => {
-  const timer = { id: 't', agentId: 'a', setBy: 'agent' as const, note: '', everyMs: null }
+  const timer = {
+    id: 't',
+    agentId: 'a',
+    setBy: 'agent' as const,
+    note: '',
+    everyMs: null,
+    movedFrom: null,
+  }
 
   test('a timer not yet due does not fire', () => {
     expect(
@@ -38,16 +54,125 @@ describe('timers', () => {
     ).toBeNull()
   })
 
+  test('a timer that fires once moves to any moment to come', () => {
+    const now = at('2026-12-05T10:00:00Z')
+    const waits = { ...timer, nextAt: at('2026-12-05T11:00:00Z') }
+    // Sooner than it was is as good, as long as it is to come.
+    expect(moving(waits, '2026-12-05T10:30:00Z', now)).toEqual({
+      nextAt: at('2026-12-05T10:30:00Z'),
+      movedFrom: null,
+    })
+    for (const [moved, to] of [
+      [waits, '2026-12-05T10:00:00Z'],
+      [waits, 'tomorrow'],
+      [undefined, '2026-12-05T12:00:00Z'],
+    ] as const)
+      expect(moving(moved, to, now)).toMatchObject({ _tag: 'InvalidTimer' })
+  })
+
+  describe('one time of a timer that repeats, moved', () => {
+    const DAY = 86_400_000
+    /** Every day at 8:00, from the 6th. */
+    const daily: Timer = { ...timer, nextAt: at('2026-12-06T08:00:00Z'), everyMs: DAY }
+    const now = at('2026-12-05T10:00:00Z')
+    const moved = (from: Timer, to: string, when = now): Timer => {
+      const done = moving(from, to, when)
+      if ('_tag' in done) throw new Error(done.reason)
+      return { ...from, ...done }
+    }
+
+    test('fires there, and the times after it keep their hours', () => {
+      const once = moved(daily, '2026-12-06T11:30:00Z')
+      expect(firing(once, at('2026-12-06T08:00:00Z'))).toBeNull()
+      expect(firing(once, at('2026-12-06T11:30:10Z'))).toEqual({
+        missed: 0,
+        last: at('2026-12-06T11:30:00Z'),
+        next: at('2026-12-07T08:00:00Z'),
+      })
+    })
+
+    test('counts from where it was first, however many times it moves, and can go back there', () => {
+      const twice = moved(moved(daily, '2026-12-06T11:00:00Z'), '2026-12-06T20:00:00Z')
+      expect(firing(twice, at('2026-12-06T20:00:00Z'))?.next).toEqual(at('2026-12-07T08:00:00Z'))
+      expect(moved(twice, '2026-12-06T08:00:00Z')).toEqual(daily)
+    })
+
+    test('moved as far as the time after it, is one with it', () => {
+      const met = moved(daily, '2026-12-07T08:00:00Z')
+      expect(firing(met, at('2026-12-07T08:00:00Z'))).toEqual({
+        missed: 0,
+        last: at('2026-12-07T08:00:00Z'),
+        next: at('2026-12-08T08:00:00Z'),
+      })
+    })
+
+    test('does not move past the time after it, not even in two steps', () => {
+      const met = moved(daily, '2026-12-07T08:00:00Z')
+      for (const from of [daily, met])
+        expect(moving(from, '2026-12-07T08:01:00Z', now)).toMatchObject({ _tag: 'InvalidTimer' })
+    })
+
+    test('moved to the same minute as the time after it, on either side, is one with it', () => {
+      const seconds: Timer = { ...daily, nextAt: at('2026-12-06T08:00:41Z') }
+      for (const to of ['2026-12-07T08:00:00Z', '2026-12-07T08:00:59Z'])
+        expect(moving(seconds, to, now)).toEqual({
+          nextAt: at('2026-12-07T08:00:41Z'),
+          movedFrom: seconds.nextAt,
+        })
+      // The minute before is another time.
+      expect(moving(seconds, '2026-12-07T07:59:59Z', now)).toMatchObject({
+        nextAt: at('2026-12-07T07:59:59Z'),
+      })
+    })
+
+    test('asked about another time than the one it waits for, does not move and says which', () => {
+      const move = { from: '2026-12-05T08:00:00Z', at: '2026-12-06T09:00:00Z' }
+      const refused = postponed(daily, move, now)
+      expect(refused).toMatchObject({ _tag: 'TimerMoved' })
+      expect(refused).toHaveProperty('reason', expect.stringContaining('2026-12-06T08:00:00.000Z'))
+      expect(postponed(daily, { ...move, from: 'today' }, now)).toMatchObject({
+        _tag: 'InvalidTimer',
+      })
+    })
+
+    test('moved sooner, does not fire a second time where it was', () => {
+      const sooner = moved(daily, '2026-12-05T18:00:00Z')
+      expect(firing(sooner, at('2026-12-05T18:00:00Z'))?.next).toEqual(at('2026-12-07T08:00:00Z'))
+    })
+
+    test('found late, fires once and says which times it missed', () => {
+      const once = moved(daily, '2026-12-06T11:30:00Z')
+      expect(firing(once, at('2026-12-08T09:00:00Z'))).toEqual({
+        missed: 2,
+        last: at('2026-12-08T08:00:00Z'),
+        next: at('2026-12-09T08:00:00Z'),
+      })
+    })
+
+    test('already late, moves no later than the next time still to come', () => {
+      const late = at('2026-12-09T10:00:00Z')
+      expect(moving(daily, '2026-12-10T08:01:00Z', late)).toMatchObject({ _tag: 'InvalidTimer' })
+      const once = moved(daily, '2026-12-09T12:00:00Z', late)
+      expect(firing(once, at('2026-12-09T12:00:00Z'))).toEqual({
+        missed: 0,
+        last: at('2026-12-09T12:00:00Z'),
+        next: at('2026-12-10T08:00:00Z'),
+      })
+    })
+  })
+
   test('a repeating timer missed many times fires once, and next after now', () => {
     const repeating = { ...timer, nextAt: at('2026-12-05T10:00:00Z'), everyMs: 3_600_000 }
     expect(firing(repeating, at('2026-12-05T13:30:00Z'))).toEqual({
       missed: 3,
+      last: at('2026-12-05T13:00:00Z'),
       next: at('2026-12-05T14:00:00Z'),
     })
     expect(
       firing({ ...timer, nextAt: at('2026-12-05T10:00:00Z') }, at('2026-12-06T00:00:00Z')),
     ).toEqual({
       missed: 0,
+      last: at('2026-12-05T10:00:00Z'),
       next: null,
     })
   })

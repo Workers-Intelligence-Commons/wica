@@ -189,6 +189,17 @@ async function step(name: string, body: () => Promise<void>) {
   }
 }
 
+/** Plans a moment when the Wicamarade of the room at `room` wakes. */
+const plan = (page: Page, room: string, body: object) =>
+  page.evaluate(
+    async ([path, sent]) => {
+      const headers = { 'content-type': 'application/json' }
+      const answer = await fetch(path!, { method: 'POST', headers, body: sent! })
+      if (!answer.ok) throw new Error(`nothing could be planned: ${answer.status}`)
+    },
+    [`/api/agents/${room.split('/').at(-1)}/timers`, JSON.stringify(body)],
+  )
+
 /** Makes a Wicamarade from the hall, and gives the address of its room. */
 async function makeWicamarade(page: Page, name: string): Promise<string> {
   await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
@@ -269,6 +280,41 @@ async function run(browser: Browser, url: string, launch: string) {
   const garden = await makeWicamarade(page, 'Garden')
   await page.goto(url)
   const paperwork = await makeWicamarade(page, 'Paperwork')
+
+  // The paper calendar of a room, and its window with everything open in it.
+  await step('something planned', async () => {
+    await plan(page, paperwork, {
+      note: 'Look whether the town hall has answered.',
+      inMinutes: 1500,
+    })
+    await plan(page, paperwork, {
+      note: 'Sort the letters of the day.',
+      inMinutes: 4000,
+      everyMinutes: 1440,
+    })
+  })
+  for (const scheme of ['light', 'dark'] as const)
+    for (const width of scheme === 'light' ? WIDTHS : ([360, 1280] as const))
+      await step(`the calendar of a room, ${scheme}, at ${width}px`, async () => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: heightAt(width) })
+        await page.goto(new URL(paperwork, url).href)
+        await page.locator('.wica-planned').waitFor()
+        await checkPlace(page, `a room with a calendar, ${scheme}`, width, width >= 768)
+        await page.locator('.wica-planned').click()
+        await page
+          .getByRole('button', { name: /^Postpone/u })
+          .last()
+          .click()
+        await page.getByRole('button', { name: /^Another date/u }).click()
+        place = `what is planned, ${scheme} at ${width}px`
+        await settled(page)
+        await shoot(page, `what-is-planned-${scheme}-${width}`)
+        await measured(page)
+        for (const name of ['reachable', 'silent', 'floats'] as const)
+          report(await rule(page, name))
+      })
+  await page.emulateMedia({ colorScheme: 'light' })
 
   for (const width of WIDTHS)
     await step(`a reply streaming at ${width}px`, async () => {

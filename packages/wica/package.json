@@ -30,6 +30,7 @@
     "hono": "4.13.23",
     "jose": "6.3.0",
     "ldapts": "9.3.6",
+    "quickjs-wasi": "3.11.0",
     "samlify": "2.15.1"
   },
   "devDependencies": {

@@ -49,7 +49,7 @@ const nameOf = (story: Story): string =>
   story.kind === 'held'
     ? story.channel.title || 'Untitled'
     : story.kind === 'program'
-      ? (story.request.program ?? 'A program')
+      ? (story.request.check?.agent ?? story.request.program ?? 'A program')
       : story.agent.name
 
 /** What a story says once it no longer waits. */

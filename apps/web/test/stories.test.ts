@@ -13,6 +13,7 @@ import {
   keyOf,
   pileWords,
   roomOf,
+  agentOf,
   storiesOf,
   type Story,
   storyFrom,
@@ -242,6 +243,18 @@ describe('the stories', () => {
     expect(pileWords([told('b')])).toEqual({ title: '1 story for you', asks: null })
   })
 
+  test("show what a Wicamarade's check asks as that Wicamarade's, its seat in a channel too", () => {
+    const asked = (conversation: string) =>
+      ({
+        caller: `check:${conversation}:k`,
+        callId: 'c1',
+        check: { conversation, agent: 'A', note: 'the price' },
+      }) as Extract<Story, { kind: 'program' }>['request']
+    const stories = storiesOf([], [asked('a'), asked('kitchen:a')], [agent('b'), agent('a')])
+    expect(stories.map((story) => agentOf(story)?.id)).toEqual(['a', 'a'])
+    expect(crowdOf(stories).map((crab) => crab.agent.id)).toEqual(['a'])
+  })
+
   test('bring each Wicamarade once around the pile, with its first story', () => {
     const stories = [ask('a', '1'), ask('b', '2'), ask('a', '3'), program, told('a'), told('c')]
     expect(crowdOf(stories).map((crab) => [crab.agent.id, keyOf(crab.story)])).toEqual([
@@ -380,6 +393,9 @@ describe('what the person began in a story', () => {
     expect(isFormOver({ states: asking, programs }, 'program:x p')).toBe(false)
     expect(
       isFormOver({ states: asking, programs: { ...programs, known: true } }, 'program:x p'),
+    ).toBe(true)
+    expect(
+      isFormOver({ states: asking, programs: { ...programs, known: true } }, 'check:a:k c'),
     ).toBe(true)
   })
 })

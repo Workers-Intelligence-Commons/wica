@@ -1,24 +1,39 @@
 // When timers fire. Pure: the time comes in with each call.
 
-import type { Timer } from './port.ts'
+import { type PostponeTimerBody, regularAfter } from '@workers-intelligence-commons/wica-client/api'
+import type { AgentFailure, Timer } from './port.ts'
 
 /** The shortest period of a repeating timer, so an agent cannot wake itself in a tight loop. */
 export const MIN_PERIOD_MS = 60_000
 
+/** How long a cancelled timer can be put back. */
+export const CANCELLED_KEPT_MS = 86_400_000
+/** The moment since which what was cancelled can still be put back at `now`. */
+export const keptSince = (now: Date) => new Date(now.getTime() - CANCELLED_KEPT_MS)
+
 /**
- * What a due timer does at `now`: it fires once, whatever the number of times it missed, and its
- * next firing is the first one after `now`, or none for a timer that fires once.
+ * What a due timer does at `now`: it fires once, for the `last` time that came, whatever the number
+ * it missed before, and its next firing is the first one after `now`, or none for a timer that fires
+ * once. A time that was moved leaves the others where they were.
  */
 export function firing(
   timer: Timer,
   now: Date,
-): { readonly missed: number; readonly next: Date | null } | null {
-  const due = timer.nextAt.getTime()
+): { readonly missed: number; readonly last: Date; readonly next: Date | null } | null {
+  const { everyMs, nextAt } = timer
+  const due = nextAt.getTime()
   const at = now.getTime()
   if (due > at) return null
-  if (timer.everyMs === null) return { missed: 0, next: null }
-  const missed = Math.floor((at - due) / timer.everyMs)
-  return { missed, next: new Date(due + (missed + 1) * timer.everyMs) }
+  if (everyMs === null) return { missed: 0, last: nextAt, next: null }
+  const from = (timer.movedFrom ?? nextAt).getTime()
+  /** How many times came by `moment` after the one that `from` names. */
+  const came = (moment: number) => Math.max(0, Math.floor((moment - from) / everyMs))
+  const missed = came(at) - came(due)
+  return {
+    missed,
+    last: missed === 0 ? nextAt : new Date(from + came(at) * everyMs),
+    next: new Date(regularAfter(from, everyMs, at)),
+  }
 }
 
 export type TimerRequest = {
@@ -52,3 +67,41 @@ export function plan(
   if (everyMs !== null) return { nextAt: new Date(now.getTime() + everyMs), everyMs }
   return { error: 'give a date, a delay or a period' }
 }
+
+/** Where a timer asked at `now` to wait until `at` instead of `from` moves, or why it cannot. */
+export function postponed(
+  timer: Timer | undefined,
+  { from, at }: PostponeTimerBody,
+  now: Date,
+):
+  | Pick<Timer, 'nextAt' | 'movedFrom'>
+  | Extract<AgentFailure, { readonly _tag: 'InvalidTimer' | 'TimerMoved' }> {
+  if (timer === undefined) return invalid('this timer already fired or was cancelled')
+  const to = new Date(at)
+  for (const [date, said] of [
+    [new Date(from), from],
+    [to, at],
+  ] as const)
+    if (Number.isNaN(date.getTime())) return invalid(`"${said}" is not an ISO 8601 date`)
+  if (Date.parse(from) !== timer.nextAt.getTime())
+    return {
+      _tag: 'TimerMoved',
+      reason: `this timer no longer waits for ${from}: it fires next at ${timer.nextAt.toISOString()}`,
+    }
+  const past = 'this moment is already past'
+  if (timer.everyMs === null) return to > now ? { nextAt: to, movedFrom: null } : invalid(past)
+  const first = timer.movedFrom ?? timer.nextAt
+  const following = new Date(regularAfter(first.getTime(), timer.everyMs, now.getTime()))
+  // People choose to the minute, and two firings within one would be the same time twice.
+  if (minuteOf(to) === minuteOf(following)) return { nextAt: following, movedFrom: first }
+  if (to <= now) return invalid(past)
+  if (to > following)
+    return invalid(
+      `only this time moves, and the one after it comes at ${following.toISOString()}: give a moment no later than that`,
+    )
+  return { nextAt: to, movedFrom: to.getTime() === first.getTime() ? null : first }
+}
+
+const invalid = (reason: string) => ({ _tag: 'InvalidTimer', reason }) as const
+
+const minuteOf = (at: Date) => Math.floor(at.getTime() / 60_000)

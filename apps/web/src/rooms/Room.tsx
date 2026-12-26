@@ -57,6 +57,8 @@ export function Room(props: {
   readonly icon?: IconName
   /** A line under the name, such as who started a Wichild. */
   readonly about?: ReactNode
+  /** The paper calendar of a Wicamarade that has something planned, beside its name. */
+  readonly planned?: ReactNode
   /** The actions on the room itself, as icons. */
   readonly actions?: ReactNode
   readonly views: readonly DockView[]
@@ -204,6 +206,7 @@ export function Room(props: {
                 <WebText style={classes('wica-wall-about')}>{props.about}</WebText>
               ) : null}
             </WebView>
+            {props.planned}
             <WebView style={classes('wica-wall-right')}>
               <WebView style={classes('wica-wall-slot')}>
                 <ToastSlot />

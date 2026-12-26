@@ -45,11 +45,13 @@ import {
   type Settings,
 } from '@workers-intelligence-commons/wica/platform/settings'
 import type { R2Binding } from '@workers-intelligence-commons/wica/platform/files'
+import { inPlaceScripts } from '@workers-intelligence-commons/wica/platform/scripts'
 import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
 import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica/platform/sqlite'
 import { drizzle as d1 } from 'drizzle-orm/d1'
 import { drizzle as durableSqlite } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
+import engine from 'quickjs-wasi/quickjs.wasm'
 import { migrations } from './migrations.ts'
 
 type Env = {
@@ -78,6 +80,9 @@ type Env = {
 const PERSON_HEADER = 'x-wica-person'
 
 const now = () => new Date()
+
+/** Runs the scripts of agents beside Wica: a Worker starts no process, and ends one that computes on. */
+const scripts = inPlaceScripts(() => engine)
 
 /** Each machine's Durable Object, named by the machine's identifier. */
 const machineObjects = (env: Env): MachineObjects => ({
@@ -253,6 +258,7 @@ export class PersonObject {
       dailyWakes: dailyWakesSetting(settings),
       prices: pricesSetting(settings),
       channels: channelsSetting(settings, now, emailOf(env)),
+      scripts,
       ...(masterKey ? { masterKey } : {}),
       ...(embeddings ? { embeddings } : {}),
       instance: instanceSetting(settings),
@@ -263,6 +269,7 @@ export class PersonObject {
         if (at === null) await this.#state.storage.deleteAlarm()
         else await this.#state.storage.setAlarm(at)
       },
+      written: () => this.#state.storage.sync(),
       machines: machinesOf(env),
       ...(env.WICA_URL ? { publicAddress: env.WICA_URL } : {}),
       // A guest who signs in brings their conversations from the guest's own object.

@@ -19,6 +19,7 @@
     "@workers-intelligence-commons/wica-json-files": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
     "@workers-intelligence-commons/wica-oauth-client": "workspace:*",
+    "@workers-intelligence-commons/wica-script-process": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23"
   },

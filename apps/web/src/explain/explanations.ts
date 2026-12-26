@@ -22,6 +22,7 @@ export const EXPLANATIONS = {
   hall: 'Home, the hall: what waits for you first, then the doors of your Wicamarades.',
   pile: 'What waits for you. Open it, or click a crab to begin with its story. Crabs can be thrown.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
+  planned: 'When this Wicamarade wakes next. Click it to see all it planned and watches for.',
   'back-room':
     'The back room: the shelf, what Wica told you, the notes, the machines, and the transcript.',
   shelf:

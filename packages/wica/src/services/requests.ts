@@ -19,6 +19,8 @@ export type RequestServicesOptions = {
   readonly wake: (person: string, key: CallKey) => Promise<void>
   /** The name of the program that calls, when a program does and it is still known. */
   readonly programOf: (call: CallRecord) => Promise<string | null | Refusal>
+  /** The check whose script calls, when one does and it is still there (ADR 0076). */
+  readonly checkOf: (call: CallRecord) => Promise<RequestView['check'] | null | Refusal>
   /** The values of the secrets the person may use, which Wica hides in what waits (ADR 0060). */
   readonly knownTo: (person: string) => Promise<Result<Known, { readonly _tag: string }>>
 }
@@ -26,7 +28,7 @@ export type RequestServicesOptions = {
 /** A waiting call as a list shows it: without its secrets, which the person reads by asking. */
 const viewOf = (
   call: CallRecord,
-  program: string | null,
+  { program, check }: { program: string | null; check: RequestView['check'] | null },
   names: Readonly<Record<string, string>>,
   principal: Principal,
   known: Known,
@@ -37,6 +39,7 @@ const viewOf = (
         {
           caller: call.caller,
           ...(program === null ? {} : { program }),
+          ...(check ? { check } : {}),
           callId: call.callId,
           service: call.service,
           input: waitingSeenBy(principal, call.input, false, (it) => known.value(it)),
@@ -83,7 +86,10 @@ export function requestServices(options: RequestServicesOptions): readonly Servi
         for (const call of waiting) {
           const program = await options.programOf(call)
           if (program instanceof Refusal) return program
-          requests.push(...viewOf(call, program, await namesOf(call.input), principal, known.value))
+          const check = await options.checkOf(call)
+          if (check instanceof Refusal) return check
+          const from = { program, check }
+          requests.push(...viewOf(call, from, await namesOf(call.input), principal, known.value))
         }
         return { requests }
       },

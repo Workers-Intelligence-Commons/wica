@@ -11,7 +11,12 @@ import type {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
-import type { BranchRecord, Stopper, ToolRule } from '@workers-intelligence-commons/wica-client/api'
+import type {
+  BranchRecord,
+  PostponeTimerBody,
+  Stopper,
+  ToolRule,
+} from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
 export type Maker =
@@ -267,6 +272,9 @@ export type ConversationChange = Partial<
   >
 >
 
+/** The identifier of the timer that sends a turn's deadline back as a timeout. */
+export const DEADLINE_TIMER = 'deadline'
+
 /** Who set a timer: an agent, a program the person connected, or the person. */
 export type TimerSetter = 'agent' | 'program' | 'person'
 
@@ -283,7 +291,76 @@ export type Timer = {
   readonly note: string
   readonly nextAt: Date
   readonly everyMs: number | null
+  /**
+   * When the next time of a timer that repeats would have come, had this one not been moved to
+   * `nextAt`: the times after it still count from there. `null` when it was not moved.
+   */
+  readonly movedFrom: Date | null
 }
+
+/** What a check answered the last time it ran. */
+export type CheckAnswer = {
+  readonly at: Date
+  readonly answer: 'no' | 'yes' | 'failed'
+  /** The prompt of a yes, or why it failed. */
+  readonly text: string | null
+}
+
+/** A run of a check under way, which goes on after a restart of Wica or once the person answered. */
+export type CheckRun = {
+  readonly id: string
+  /** When it started, which its script reads as the time throughout. */
+  readonly at: Date
+  /** `waiting` for the person's answer to a call, or `held` since someone stopped it. */
+  readonly state: 'running' | 'waiting' | 'held'
+  /** How many times it was taken up after it was cut short, such as by a restart. */
+  readonly tries: number
+  /** How many times it was stopped, so that whoever ran it before a stop knows it from its own. */
+  readonly stops: number
+  /** The calls it made with their replies, sealed; `null` before the first. */
+  readonly sealed: string | null
+  /** The calls that wait for the person, by their identifiers. */
+  readonly asks: readonly string[]
+  /** The person answered while the run was not yet waiting: it goes on at once. */
+  readonly answered: boolean
+  /** The tools whose call was cut short, so that nobody knows whether it acted. */
+  readonly unknown: readonly string[]
+}
+
+/**
+ * A check of an agent (ADR 0076): a script Wica runs every `everyMs`, without a model, which says
+ * whether to wake the agent and with what words.
+ */
+export type Check = {
+  readonly id: string
+  readonly agentId: string
+  /** What it watches for, as the agent wrote it. */
+  readonly note: string
+  readonly script: string
+  readonly everyMs: number
+  /**
+   * When Wica looks at it next: its next run or, while it runs, when the run counts as cut short.
+   * `null` while it waits for the person, and once it stopped after its failures.
+   */
+  readonly nextAt: Date | null
+  /** The trust of the turn that wrote it, never the person's own. */
+  readonly trust: 'known' | 'untrusted'
+  /** What its last run kept for the next, as JSON; `null` when none did. */
+  readonly remembered: string | null
+  /** The runs that failed in a row. */
+  readonly failures: number
+  readonly last: CheckAnswer | null
+  readonly run: CheckRun | null
+  /** Grows by one at each change, so that two processes never both make one. */
+  readonly version: number
+  readonly createdAt: Date
+}
+
+export type CheckKey = Pick<Check, 'agentId' | 'id'>
+
+export type CheckChange = Partial<
+  Pick<Check, 'nextAt' | 'remembered' | 'failures' | 'last' | 'run'>
+>
 
 /** Where a wake-up comes from. The journal item of the wake-up carries it in its `meta.wake`. */
 export type { Stopper }
@@ -316,6 +393,12 @@ export type WakeSource =
       readonly due: string
       /** How many earlier times it missed, which fire with this one. */
       readonly missed: number
+    }
+  /** A check of the agent that answered yes, or that stopped and needs repair (ADR 0076). */
+  | {
+      readonly kind: 'check'
+      readonly checkId: string
+      readonly answer: 'yes' | 'failed' | 'unknown'
     }
   /** The deadline of a call that waits, from the harness's final state. */
   | { readonly kind: 'deadline' }
@@ -484,7 +567,9 @@ export const titleWords = (query: string): string[] =>
  * settings. On failure nothing has changed. Creating or changing a conversation writes its entry
  * into its person's index stream in the same transaction: `agent:<id>` for an agent,
  * `channel:<id>` for a channel, `conversation:<id>` for a conversation without agent, and
- * `seat:<id>` for a seat, which says only where its journal is now.
+ * `seat:<id>` for a seat, which says only where its journal is now. A timer that waits has its own,
+ * `timer:<agentId>/<id>`, which follows it in the same way: it changes when the timer is set, moved,
+ * put back or fires again, and goes when it is cancelled, fires for the last time or is erased.
  */
 export interface AgentStore {
   createConversation(conversation: Conversation): Promise<Result<Conversation, StorageUnavailable>>
@@ -582,10 +667,36 @@ export interface AgentStore {
   /** Who asked for a stop since the last call, or `null`, and clears the request. */
   takeStop(agentId: string): Promise<Result<Stopper | null, StorageUnavailable>>
 
-  /** Adds or replaces the timer with this identifier. */
+  /** Adds or replaces the timer with this identifier, a cancelled one included. */
   setTimer(timer: Timer): Promise<Result<void, StorageUnavailable>>
-  /** Removes the agent's timer; `false` when it had none with this identifier. */
-  cancelTimer(agentId: string, timerId: string): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Cancels the agent's timer at `at`; `false` when none with this identifier waits. It no longer
+   * fires and is in no list, and `restoreTimer` can put it back. The agent's timers cancelled
+   * before `keptSince` are forgotten.
+   */
+  cancelTimer(
+    agentId: string,
+    timerId: string,
+    at: Date,
+    keptSince: Date,
+  ): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Puts back, as it was, the timer cancelled at `since` or later, and returns it; `null` when there
+   * is none. One whose time passed meanwhile is due at once.
+   */
+  restoreTimer(
+    agentId: string,
+    timerId: string,
+    since: Date,
+  ): Promise<Result<Timer | null, StorageUnavailable>>
+  /**
+   * Moves `timer` to `to` if it still waits for `timer.nextAt`. `false` when it fired, moved or was
+   * cancelled first, and then nothing changes. Firing again ends a move: `movedFrom` is then `null`.
+   */
+  moveTimer(
+    timer: Timer,
+    to: Pick<Timer, 'nextAt' | 'movedFrom'>,
+  ): Promise<Result<boolean, StorageUnavailable>>
   timersOf(agentId: string): Promise<Result<readonly Timer[], StorageUnavailable>>
   /**
    * Timers due at `now`, oldest due first, at most `limit`. The timers of a conversation in the
@@ -613,6 +724,62 @@ export interface AgentStore {
     wake: Wake,
     at: Date,
   ): Promise<Result<boolean, StorageUnavailable>>
+
+  /**
+   * Keeps a new check, unless its agent has `most` of them already; `false` when it was not kept.
+   * Each check is an entry of its person's index stream, which these methods keep as for timers.
+   */
+  addCheck(check: Check, most: number): Promise<Result<boolean, StorageUnavailable>>
+  check(agentId: string, checkId: string): Promise<Result<Check | null, StorageUnavailable>>
+  /** The checks of the agent, the oldest first. */
+  checksOf(agentId: string): Promise<Result<readonly Check[], StorageUnavailable>>
+  /**
+   * Ends the agent's check at `at`; `false` when it had none with this identifier. It runs no more
+   * and is in no list, until `restoreCheck` puts it back. Its run under way is held with the calls
+   * it made, so that whoever ran it changes nothing more. With `null`, nothing of it is kept.
+   */
+  cancelCheck(
+    agentId: string,
+    checkId: string,
+    at: Date | null,
+  ): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Puts back a check ended at `since` or later as it was, with what it remembered. The run it had
+   * is due at once, still held, to go on from the calls it made and make none again. `null` when
+   * there is none, and `full` when its agent has `most`: it can then still be put back later.
+   */
+  restoreCheck(
+    agentId: string,
+    checkId: string,
+    since: Date,
+    most: number,
+  ): Promise<Result<Check | 'full' | null, StorageUnavailable>>
+  /** The checks that were ended and are still kept: those of `agentId`, or ended before a moment. */
+  endedChecks(
+    of: { readonly agentId: string } | { readonly before: Date },
+  ): Promise<Result<readonly CheckKey[], StorageUnavailable>>
+  /** Erases what is kept of the checks that were ended before a moment. */
+  eraseEndedChecks(before: Date): Promise<Result<void, StorageUnavailable>>
+  /**
+   * The checks to look at at `now`, oldest first, at most `limit`. Those of a conversation in the
+   * trash or stopped are left out, and so are those of the agents in `waiting`, as for timers.
+   */
+  dueChecks(
+    now: Date,
+    limit: number,
+    waiting?: readonly string[],
+  ): Promise<Result<readonly Check[], StorageUnavailable>>
+  /** When the next check is to be looked at, `null` for none, with the same ones left out. */
+  nextCheckAt(waiting?: readonly string[]): Promise<Result<Date | null, StorageUnavailable>>
+  /**
+   * Changes `check` as one step while it is still at `check.version`, and queues `wake`. Returns it
+   * as it is after, or `null` when it changed or was removed meanwhile, and then nothing changes.
+   */
+  moveCheck(
+    check: Check,
+    change: CheckChange,
+    wake?: { readonly wake: Wake; readonly at: Date },
+  ): Promise<Result<Check | null, StorageUnavailable>>
 
   notificationSettings(personId: string): Promise<Result<NotificationSettings, StorageUnavailable>>
   setNotificationSettings(
@@ -683,6 +850,10 @@ export type AgentFailure =
   /** The conversation is paused, and its messages cannot be changed until it is resumed. */
   | { readonly _tag: 'AgentStopped'; readonly conversationId: string }
   | { readonly _tag: 'InvalidTimer'; readonly reason: string }
+  /** The timer fired or was moved since the time the request names was read. */
+  | { readonly _tag: 'TimerMoved'; readonly reason: string }
+  /** The agent has as many checks as it may. */
+  | { readonly _tag: 'TooManyChecks'; readonly reason: string }
   /** A budget or a wake-up limit the quotas refused. */
   | { readonly _tag: 'InvalidLimit'; readonly reason: string }
   /** The person is not a member of the organization the conversation would spend for. */
@@ -1161,7 +1332,57 @@ export interface Agents {
     agentId: string,
     timerId: string,
   ): Promise<Result<boolean, AgentFailure>>
+  /**
+   * Puts back a timer cancelled less than a day ago, with the words and the trust of whoever set
+   * it; fails with `InvalidTimer` when there is none.
+   */
+  restoreTimer(
+    personId: string,
+    agentId: string,
+    timerId: string,
+  ): Promise<Result<Timer, AgentFailure>>
+  /**
+   * Moves the next time of a timer from `from`, the one the caller read, to `at`, ISO 8601 dates.
+   * Fails with `TimerMoved` when the timer waits for another time by now, so that a late request
+   * never moves the time after. Of a timer that repeats, the times after it keep their hours, so it
+   * moves at most to the one that follows, and then the two are one, as they are when `at` is in the
+   * same minute. Moved again, it still counts from where it was first. Fails with `InvalidTimer` past
+   * that, for a moment already past, and when the timer no longer waits.
+   */
+  postponeTimer(
+    personId: string,
+    agentId: string,
+    timerId: string,
+    move: PostponeTimerBody,
+  ): Promise<Result<Timer, AgentFailure>>
+  /** The timers that wait, without the deadline of a call, which is Wica's own. */
   timers(personId: string, agentId: string): Promise<Result<readonly Timer[], AgentFailure>>
+  /** The checks of the agent (ADR 0076), which it writes itself. */
+  checks(personId: string, agentId: string): Promise<Result<readonly Check[], AgentFailure>>
+  /**
+   * Ends a check and withdraws what it asked the person; `false` when there is none. For a day,
+   * `restoreCheck` can put it back, to go on from the calls it had made.
+   */
+  cancelCheck(
+    personId: string,
+    agentId: string,
+    checkId: string,
+  ): Promise<Result<boolean, AgentFailure>>
+  /**
+   * Puts back a check ended less than a day ago; fails with `InvalidTimer` when there is none, and
+   * with `TooManyChecks` when the agent has as many as it may, until one of them ends.
+   */
+  restoreCheck(
+    personId: string,
+    agentId: string,
+    checkId: string,
+  ): Promise<Result<Check, AgentFailure>>
+  /** Goes on with the run of a check, one of whose calls the person answered. */
+  checkAnswered(
+    personId: string,
+    agentId: string,
+    checkId: string,
+  ): Promise<Result<void, AgentFailure>>
 
   /** Gives the agent a webhook address, or a new one, and returns its secret part. */
   newWebhook(personId: string, agentId: string): Promise<Result<string, AgentFailure>>

@@ -42,7 +42,7 @@ export function isFormOver(
   const at = place.lastIndexOf(' ')
   const caller = place.slice(0, at)
   const callId = place.slice(at + 1)
-  if (caller.startsWith('program:'))
+  if (caller.startsWith('program:') || caller.startsWith('check:'))
     return (
       programs.known && !programs.waiting.some((it) => it.caller === caller && it.callId === callId)
     )

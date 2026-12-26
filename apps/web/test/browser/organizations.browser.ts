@@ -139,6 +139,11 @@ describe('a viewer in the room of the Wicamarade they made for the organization'
       const name = `Ops ${width}`
       const made = await api(member.page, 'POST', '/api/agents', { name, organizationId: 'coop' })
       expect(made.status).toBeLessThan(300)
+      const planned = await api(member.page, 'POST', `/api/agents/${made.body.id}/timers`, {
+        note: 'Count the flour',
+        inMinutes: 3000,
+      })
+      expect(planned.status).toBeLessThan(300)
       const owner = await open('owner', 1280)
       const members = (await api(owner.page, 'GET', '/api/admin/organizations/coop')).body.members
       const id = members.find((m: { name: string }) => m.name === 'member').personId
@@ -160,6 +165,13 @@ describe('a viewer in the room of the Wicamarade they made for the organization'
         )
         expect(await member.page.getByText('Say hello below').count()).toBe(0)
         expect(await member.page.getByText('You may not do this.').count()).toBe(0)
+        // What it planned can be read, with nothing to change it.
+        await member.page.getByRole('button', { name: /^Next: / }).click()
+        const plans = member.page.getByRole('dialog', { name: `What ${name} has planned` })
+        await plans.getByText('Count the flour').waitFor()
+        await plans.getByText(`Your role in ${NAME} lets you read this`).waitFor()
+        expect(await plans.getByRole('button').allTextContents()).toEqual(['Close'])
+        await plans.getByRole('button', { name: 'Close' }).click()
         // The way past the lists leads where there is something to reach: no field, so the
         // conversation.
         expect(

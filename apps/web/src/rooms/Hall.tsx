@@ -146,7 +146,7 @@ export function Hall(props: {
   const others = alsoWaiting(rest)
   // A program the person connected has no door: its request leads when no Wicamarade's does.
   const leads = focal === undefined || focal.kind === 'result' ? programsWaiting[0] : undefined
-  const stories = storiesOf(waiting, programsWaiting)
+  const stories = storiesOf(waiting, programsWaiting, agents)
   const piled = stories.length > 0 && !later
   // What the hall leads with: a press meant for one is not for the next one, nor for the doors.
   const frame = useRef<unknown>(null)

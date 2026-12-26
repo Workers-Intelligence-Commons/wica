@@ -439,6 +439,16 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Cancelling a timer',
     icon: 'calendar-blank',
   },
+  restore_agent_timer: {
+    done: 'Put a timer back',
+    doing: 'Putting a timer back',
+    icon: 'calendar-blank',
+  },
+  postpone_agent_timer: {
+    done: 'Moved a timer',
+    doing: 'Moving a timer',
+    icon: 'calendar-blank',
+  },
   list_notes: {
     done: 'Looked through notes',
     doing: 'Looking through notes',

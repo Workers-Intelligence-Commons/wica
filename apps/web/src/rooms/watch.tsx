@@ -5,7 +5,12 @@
 
 import type { AgentRow, RequestView } from '@workers-intelligence-commons/wica-client'
 import { journalOf, seatId } from '@workers-intelligence-commons/wica-client'
-import { useAgents, useConversation, useResource } from '@workers-intelligence-commons/wica-react'
+import {
+  useAgents,
+  useChecksWaiting,
+  useConversation,
+  useResource,
+} from '@workers-intelligence-commons/wica-react'
 import {
   createContext,
   type ReactNode,
@@ -68,7 +73,7 @@ type Rooms = {
   readonly programs: ProgramRequests
 }
 
-/** What the programs the person connected wait for, which no room shows. */
+/** What programs and the checks of Wicamarades (ADR 0076) wait for, which no room shows. */
 export type ProgramRequests = {
   readonly waiting: readonly RequestView[]
   /** Whether Wica said what they wait for. */
@@ -282,10 +287,15 @@ function SeatWatcher(props: {
   return null
 }
 
-/** What the programs wait for, read again while the page is in sight and as it comes back. */
+/** What programs and checks wait for, read again while the page is in sight and as it comes back. */
 function useProgramsWaiting(): ProgramRequests {
   const requests = useResource((client) => client.requests())
   const { reload } = requests
+  // What a check waits for shows at once, so that its person finds it as they come to answer.
+  const checks = useChecksWaiting()
+  useEffect(() => {
+    if (checks !== '') void reload()
+  }, [reload, checks])
   useEffect(() => {
     const read = () => {
       if (document.visibilityState === 'visible') void reload()
@@ -300,7 +310,9 @@ function useProgramsWaiting(): ProgramRequests {
   const all = requests.state === 'ready' ? requests.value.requests : undefined
   return useMemo(
     () => ({
-      waiting: (all ?? []).filter(({ caller }) => caller.startsWith('program:')),
+      waiting: (all ?? []).filter(
+        ({ caller }) => caller.startsWith('program:') || caller.startsWith('check:'),
+      ),
       known: all !== undefined,
       reload: () => void reload(),
     }),

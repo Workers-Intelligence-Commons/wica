@@ -146,7 +146,7 @@ function KeptCall(props: {
   )
 }
 
-/** A call of a program the person connected, such as a script or another application. */
+/** A call of a program the person connected, or of a check a Wicamarade set. */
 export function ProgramSheet(props: {
   readonly request: RequestView
   readonly onAnswered: () => void
@@ -155,7 +155,7 @@ export function ProgramSheet(props: {
   return (
     <KeptCall
       from={programAsks(request)}
-      asker="program"
+      asker={request.check ? 'Wicamarade' : 'program'}
       call={{ ...request, tool: request.service }}
       kept={request}
       onAnswered={props.onAnswered}
@@ -163,8 +163,11 @@ export function ProgramSheet(props: {
   )
 }
 
-/** Who asks, for a program: the name it was connected under. */
-export const programAsks = (request: RequestView) => `${request.program ?? 'A program'} asks you`
+/** Who asks: a program, by the name it was connected under, or a Wicamarade, for what it checks. */
+export const programAsks = (request: RequestView) =>
+  request.check
+    ? `${request.check.agent} asks you, to check: ${request.check.note}`
+    : `${request.program ?? 'A program'} asks you`
 
 /** A call that waits for the person's agreement, which the conversation alone shows as asked. */
 function Agreement(props: {

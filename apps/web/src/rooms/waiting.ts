@@ -36,8 +36,13 @@ export type Held = { readonly kind: 'held'; readonly channel: ChannelRow }
 /** What waits, those that wait as a whole channel too. */
 export type Waits = Waiting | Held
 
-/** One story: something that waits, or what a program the person connected asks, which has no room. */
-export type Story = Waits | { readonly kind: 'program'; readonly request: RequestView }
+/**
+ * One story: something that waits, or a request no room shows, of a program the person connected or
+ * of a check a Wicamarade set (ADR 0076), with that Wicamarade.
+ */
+export type Story =
+  | Waits
+  | { readonly kind: 'program'; readonly request: RequestView; readonly agent?: AgentRow }
 
 /**
  * Who asks, as the sheet and the line of the hall say it: where it asks too when that is a channel,
@@ -60,7 +65,7 @@ export const seatOf = (story: Story): Seat | undefined =>
 
 /** The Wicamarade a thing that waits is about; `undefined` for a channel as a whole or a program. */
 export const agentOf = (waiting: Story): AgentRow | undefined =>
-  waiting.kind === 'held' || waiting.kind === 'program' ? undefined : waiting.agent
+  waiting.kind === 'held' ? undefined : waiting.agent
 
 /** Where the person goes to answer what waits: the room of its Wicamarade, or its channel. */
 export const roomOf = (waiting: Waits): Route => {
@@ -129,11 +134,20 @@ export const withHeld = (waiting: readonly Waiting[], channels: readonly Channel
     channels.filter((c) => c.held).map((channel) => ({ kind: 'held' as const, channel })),
   )
 
-/** The stories: what waits, and what the programs the person connected ask. */
-export const storiesOf = (waiting: readonly Waits[], programs: readonly RequestView[]): Story[] =>
+/** The stories: what waits, and what programs and the checks of the Wicamarades ask. */
+export const storiesOf = (
+  waiting: readonly Waits[],
+  programs: readonly RequestView[],
+  agents: readonly AgentRow[] = [],
+): Story[] =>
   beforeNews(
     waiting,
-    programs.map((request) => ({ kind: 'program' as const, request })),
+    programs.map((request) => {
+      const from = request.check?.conversation
+      // A check set in a channel names the seat there, whose identifier ends with the Wicamarade's.
+      const agent = agents.find(({ id }) => from === id || from?.endsWith(`:${id}`))
+      return { kind: 'program' as const, request, ...(agent ? { agent } : {}) }
+    }),
   )
 
 /** What the hall lists under its focal point as waiting too: requests and failures, not replies. */

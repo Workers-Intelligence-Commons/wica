@@ -7,6 +7,8 @@ import type {
   ConversationView,
   Item,
   NewAgentBody,
+  CheckRow,
+  TimerRow,
   ReasoningLevel,
   SeenRow,
   ThingView,
@@ -95,6 +97,61 @@ export function useSeenRows(): {
   return useMemo(
     () => ({ person, rows: [...(rows ?? [])], isLoading: person === null || query.isLoading }),
     [rows, person, query.isLoading],
+  )
+}
+
+const NOTHING: readonly never[] = []
+
+/** What `rows` holds of an agent, in the order of `by`; the same empty list when there is nothing. */
+const useOwn = <Row extends { readonly agentId: string; readonly id: string }>(
+  rows: Iterable<Row> | undefined,
+  agentId: string,
+  by: (row: Row) => string,
+): readonly Row[] =>
+  useMemo(() => {
+    const own = [...(rows ?? [])].filter((row) => row.agentId === agentId)
+    return own.length === 0
+      ? NOTHING
+      : own.toSorted((a, b) => by(a).localeCompare(by(b)) || a.id.localeCompare(b.id))
+  }, [rows, agentId, by])
+
+const moment = (row: TimerRow) => row.nextAt
+const words = (row: CheckRow) => row.note
+
+/**
+ * The timers of an agent that wait, in its conversations and in its channels, the next one first,
+ * kept current from the person's index stream.
+ */
+export function usePlanned(agentId: string): readonly TimerRow[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.planned(person)))
+  return useOwn<TimerRow>(query.data, agentId, moment)
+}
+
+/** What an agent watches for with a script (ADR 0076), in the same places and kept current alike. */
+export function useWatching(agentId: string): readonly CheckRow[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.watching(person)))
+  return useOwn<CheckRow>(query.data, agentId, words)
+}
+
+/**
+ * The checks of every agent that wait for the person, by name in one text, which changes as soon as
+ * one starts or stops waiting.
+ */
+export function useChecksWaiting(): string {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.watching(person)))
+  return useMemo(
+    () =>
+      [...(query.data ?? [])]
+        .flatMap((row) => (row.state === 'waiting' ? [`${row.conversationId}/${row.id}`] : []))
+        .toSorted()
+        .join(),
+    [query.data],
   )
 }
 

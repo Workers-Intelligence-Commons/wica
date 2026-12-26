@@ -1,11 +1,14 @@
 import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,
+  CheckView,
   ConversationView,
+  TimerMoment,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import {
+  type Check,
   type Conversation,
   currentJournal,
   type NotificationSettings,
@@ -83,7 +86,29 @@ export const timerView = (timer: Timer): TimerView => ({
   note: timer.note,
   nextAt: timer.nextAt.toISOString(),
   everyMs: timer.everyMs,
+  movedFrom: timer.movedFrom?.toISOString() ?? null,
 })
+
+/** When a timer that changed fires, without its note, which may hold a secret Wica hides. */
+export const timerMoment = (timer: Timer): TimerMoment => ({
+  id: timer.id,
+  nextAt: timer.nextAt.toISOString(),
+})
+
+export const checkView = ({ id, note, script, everyMs, nextAt, run, last }: Check): CheckView => {
+  // A run that is held goes on at the next time, as a new one would begin.
+  const state =
+    run !== null && run.state !== 'held' ? run.state : nextAt === null ? 'stopped' : 'scheduled'
+  return {
+    id,
+    note,
+    script,
+    everyMs,
+    state,
+    nextAt: state === 'scheduled' ? (nextAt?.toISOString() ?? null) : null,
+    last: last && { ...last, at: last.at.toISOString() },
+  }
+}
 
 /**
  * A person's notification settings as the API shows them: an address that asks for proof says
