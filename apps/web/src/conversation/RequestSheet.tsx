@@ -166,7 +166,6 @@ function Agreement(props: {
   readonly conversationId: string
   readonly from: string
   readonly request: Extract<Request, { type: 'approval' }>
-  readonly onAnswered?: (() => void) | undefined
 }) {
   const { conversationId, from, request } = props
   const client = useWicaClient()
@@ -183,9 +182,7 @@ function Agreement(props: {
   }, [failure, notice])
   const allow = async (decision: CallDecision) => {
     const decided = await decide.run(conversationId, { callId: request.callId, decision })
-    if (!decided.ok) return
-    props.onAnswered?.()
-    showOnce(decided.value.secret)
+    if (decided.ok) showOnce(decided.value.secret)
   }
   // Wica says which rule would spare the person the next call like this one, through every rule
   // above and below theirs, and offers none when a rule it does not choose would still ask.
@@ -238,7 +235,6 @@ function AgentCall(props: {
   readonly conversationId: string
   readonly from: string
   readonly request: Extract<Request, { type: 'wait' }>
-  readonly onAnswered?: (() => void) | undefined
 }) {
   const { request } = props
   const { kept } = useKept(props.conversationId, request.callId)
@@ -247,7 +243,6 @@ function AgentCall(props: {
       from={props.from}
       kept={kept}
       call={{ ...request, caller: `${AGENT_CALLER}${props.conversationId}` }}
-      {...(props.onAnswered === undefined ? {} : { onAnswered: props.onAnswered })}
     />
   )
 }
@@ -257,8 +252,6 @@ export function RequestSheet(props: {
   /** Who asks, as the tape of the sheet says it. */
   readonly from: string
   readonly request: Request
-  /** Called once Wica took the answer. */
-  readonly onAnswered?: () => void
 }) {
   const client = useWicaClient()
   const answer = useAction(client.answer)
@@ -268,19 +261,17 @@ export function RequestSheet(props: {
   useEffect(() => {
     if (failure) notice({ text: describe(failure), warn: true })
   }, [failure, notice])
-  const { conversationId: id, from, request, onAnswered } = props
+  const { conversationId: id, from, request } = props
   const { callId } = request
   switch (request.type) {
     case 'approval':
-      return <Agreement conversationId={id} from={from} request={request} onAnswered={onAnswered} />
+      return <Agreement conversationId={id} from={from} request={request} />
     case 'question':
       return (
         <AskUser
           from={from}
           input={request.input}
-          onAnswer={async (given) => {
-            if ((await answer.run(id, { callId, answer: given })).ok) onAnswered?.()
-          }}
+          onAnswer={(given) => answer.run(id, { callId, answer: given })}
         />
       )
     case 'server-question':
@@ -288,13 +279,11 @@ export function RequestSheet(props: {
         <ServerQuestionSheet
           from={from}
           question={request.question}
-          onAnswer={async (given) => {
-            if ((await answerTool.run(id, { callId, answer: given })).ok) onAnswered?.()
-          }}
+          onAnswer={(given) => answerTool.run(id, { callId, answer: given })}
         />
       )
     case 'wait':
-      return <AgentCall conversationId={id} from={from} request={request} onAnswered={onAnswered} />
+      return <AgentCall conversationId={id} from={from} request={request} />
   }
 }
 

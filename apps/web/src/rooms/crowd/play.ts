@@ -97,7 +97,9 @@ export function startPlay(zone: HTMLElement, pile: HTMLElement): Play {
     crowd.live((now - last) / 1000)
     last = now
     draw()
-    point()
+    // One that stands under a pointer at rest stays: as it straightens up, its edge may leave the
+    // point, and it would walk off.
+    if (pointed === null || crowd.moodOf(pointed) !== 'planted') point()
     go()
   }
   function go() {
@@ -125,7 +127,7 @@ export function startPlay(zone: HTMLElement, pile: HTMLElement): Play {
 
   /**
    * Finds the crab under the pointer. A crab that walks under a pointer at rest tells the page
-   * nothing, so this looks again at each frame.
+   * nothing, so this looks again at each frame until one stands there.
    */
   function point() {
     const under = hovers && crabOf(document.elementFromPoint(hovers.x, hovers.y))
