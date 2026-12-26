@@ -12,8 +12,8 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
+import { out } from '../../scripts/out.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 
@@ -23,7 +23,7 @@ const STEP_MS = 5_000
 /** A step of a test that loads several Wicas and pages while the other files run. */
 const BUSY_MS = 15_000
 
-const dist = fileURLToPath(new URL('../../dist/index.html', import.meta.url))
+const dist = out('index.html')
 
 let wica: Awaited<ReturnType<typeof startDemoWica>>
 let browser: Browser

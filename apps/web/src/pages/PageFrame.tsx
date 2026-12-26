@@ -443,9 +443,13 @@ export function PageFrame(props: {
   )
 
   // New data from the Wicamarade reaches the page as a new result.
+  // The same ones, read again, would have it draw itself anew and lose what the person ticked in it.
+  const written = data === null ? null : JSON.stringify(data)
   useEffect(() => {
-    if (data !== null) shown.current?.showResult({ content: [], structuredContent: data } as never)
-  }, [data])
+    if (written === null) return
+    const structuredContent = JSON.parse(written)
+    shown.current?.showResult({ content: [], structuredContent } as never)
+  }, [written])
 
   if (closed)
     return (

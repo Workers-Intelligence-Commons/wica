@@ -2,8 +2,9 @@
 // the draft that loses no word whatever the order of the saves, the answers and what others write.
 
 import { describe, expect, test } from 'bun:test'
-import { mergeTexts, wordsOf } from '@workers-intelligence-commons/wica-client/merge'
-import { blocksOf, enterAt, marked, sourcePlace, ticked, wrapped } from '../src/shelf/blocks.ts'
+import { blocksOf, mergeTexts, wordsOf } from '@workers-intelligence-commons/wica-client/merge'
+import { enterAt, marked, sourcePlace, ticked, wrapped } from '../src/shelf/blocks.ts'
+import { around } from '../src/shelf/piece.ts'
 import { createDraft, type DraftPorts, type KeptDraft } from '../src/shelf/draft.ts'
 
 describe('the blocks of a text', () => {
@@ -132,6 +133,8 @@ const settle = async (it: ReturnType<typeof driven>) => {
     await it.tick()
   }
 }
+
+const sentencesIn = (text: string) => text.match(/[^.\n]+\./gu)?.map((it) => it.trim()) ?? []
 
 describe('the draft of a text', () => {
   test('sends a save that got no answer again as it was, so nothing is written twice', async () => {
@@ -262,5 +265,244 @@ describe('the draft of a text', () => {
         expect([seed, word, twice ? times > 0 : times === 1]).toEqual([seed, word, true])
       }
     }
+  })
+
+  test('keeps what is added at the edges of the open paragraph in sight, and out of Backspace', async () => {
+    for (const [added, expected] of [
+      [
+        (t: string) => t.replace('Rendez-vous', 'Important. Rendez-vous'),
+        'Important. Rendez-vous samedi.',
+      ],
+      [(t: string) => t.replace('samedi.', 'samedi. Merci.'), 'Rendez-vous samedi. Merci.'],
+      [(t: string) => t.replace('Bonjour.\n\n', 'Bonjour. '), 'Bonjour. Rendez-vous samedi.'],
+    ] as const) {
+      const wica = server('Bonjour.\n\nRendez-vous samedi.\n\nFin.')
+      const it = driven(wica, { at: null })
+      it.draft.open(10, 29, 0)
+      wica.agent(added)
+      it.draft.heard(2)
+      await settle(it)
+      const { text, open } = it.draft.state()
+      expect(text.slice(open!.start, open!.end)).toBe(expected)
+    }
+    const wica = server('Bonjour.\n\nRendez-vous samedi.')
+    const it = driven(wica, { at: null })
+    it.draft.open(10, 29, 0)
+    wica.agent((t) => t.replace('Rendez-vous', 'La cour est fermée.\n\nRendez-vous'))
+    it.draft.heard(2)
+    await settle(it)
+    it.draft.join()
+    expect(it.draft.state().text).toBe('Bonjour.\n\nLa cour est fermée.Rendez-vous samedi.')
+    it.draft.undo()
+    expect(it.draft.state().text).toBe('Bonjour.\n\nLa cour est fermée.\n\nRendez-vous samedi.')
+  })
+
+  test('puts what is written where a paragraph was removed in a paragraph of its own', async () => {
+    const wica = server('Un.\n\nDeux.\n\n## Fin')
+    const it = driven(wica, { at: null })
+    it.draft.open(5, 10, 5)
+    wica.agent((t) => t.replace('Deux.\n\n', ''))
+    it.draft.heard(2)
+    await settle(it)
+    it.draft.write('Je dicte.', null)
+    expect(it.draft.state().text).toBe('Un.\n\nJe dicte.\n\n## Fin')
+  })
+
+  test('undoes what the person did and leaves what others wrote since', async () => {
+    const wica = server('Un.\n\nDeux.\n\nTrois.')
+    const it = driven(wica, { at: null })
+    it.draft.open(5, 10, 5)
+    it.draft.write('', null)
+    it.draft.shut()
+    expect(it.draft.state().text).toBe('Un.\n\nTrois.')
+    await settle(it)
+    wica.agent((t) => `${t}\n\nQuatre.`)
+    it.draft.heard(wica.view().version)
+    await settle(it)
+    expect(it.draft.undo()).toBe(true)
+    expect(it.draft.state().text).toBe('Un.\n\nDeux.\n\nTrois.\n\nQuatre.')
+    expect(it.draft.redo()).toBe(true)
+    expect(it.draft.state().text).toBe('Un.\n\nTrois.\n\nQuatre.')
+  })
+
+  test('loses, doubles, glues and hides no sentence, whatever several do at the edges of paragraphs', async () => {
+    let doubled = 0
+    for (let seed = 1; seed <= 3000; seed++) {
+      let state = seed
+      const next = (n: number) => {
+        state = (state * 1_103_515_245 + 12_345) % 2_147_483_648
+        return Math.floor((state / 2_147_483_648) * n)
+      }
+      const first = ['Premier dit bonjour.', 'Second parle du jardin.', 'Dernier salue.']
+      const wica = server(first.join('\n\n'))
+      const written = [...first]
+      const removed = new Set<string>()
+      const alone = new Set<string>()
+      let count = 0
+      const sentence = (who: string) => {
+        const words = `${who}${++count} ecrit sa phrase ${count}.`
+        written.push(words)
+        return words
+      }
+      const forget = (text: string) => sentencesIn(text).forEach((it) => removed.add(it))
+      const people = ['Ada', 'Bob'].map((name) => {
+        const it = driven(wica, { at: null })
+        let caret = 0
+        it.draft.chooses(() => [caret, caret])
+        return { name, it, place: (at: number) => (caret = at) }
+      })
+      /** What a person sees: the paragraphs around the open piece, and what is in its field. */
+      const sees = (it: ReturnType<typeof driven>) => {
+        const { text, open } = it.draft.state()
+        const { before, after } = around(text, open)
+        const drawn = (blocks: typeof before) => blocks.map((b) => text.slice(b.start, b.end))
+        const field = open === null ? [] : [text.slice(open.start, open.end)]
+        return [...drawn(before), ...field, ...drawn(after)].join('\n\n')
+      }
+      const steps: string[] = []
+      const check = () => {
+        for (const { name, it } of people) {
+          const { text, open } = it.draft.state()
+          const seen = sees(it)
+          if (seen.replace(/\s/gu, '') !== text.replace(/\s/gu, ''))
+            throw new Error(JSON.stringify({ seed, hidden: name, text, open, steps }))
+          if (/\.\S/u.test(text))
+            throw new Error(JSON.stringify({ seed, glued: name, text, steps }))
+        }
+      }
+      for (let step = 0; step < 30; step++) {
+        const { name, it, place } = people[next(2)]!
+        const { text, open } = it.draft.state()
+        const blocks = blocksOf(text)
+        const act = next(11)
+        steps.push(`${name} ${act}`)
+        switch (act) {
+          case 0:
+          case 1: {
+            const block = blocks[next(blocks.length)]
+            if (block === undefined) break
+            it.draft.open(block.start, block.end, 0)
+            place(next(2) === 0 ? 0 : block.end - block.start)
+            break
+          }
+          case 2:
+            it.draft.open(text.trimEnd().length, text.trimEnd().length, 0)
+            place(0)
+            break
+          case 3:
+          case 4: {
+            if (open === null) break
+            const words = text.slice(open.start, open.end)
+            const said = sentence(name)
+            if (words.trim() === '') alone.add(said)
+            const all =
+              words.trim() === ''
+                ? said
+                : next(2) === 0
+                  ? `${said} ${words}`
+                  : `${words.trimEnd()} ${said}`
+            it.draft.write(all, null)
+            place(next(2) === 0 ? 0 : all.length)
+            break
+          }
+          case 5: {
+            if (open === null) break
+            // Enter at the end of the piece, and the caret waits in the new paragraph.
+            const words = `${text.slice(open.start, open.end).trimEnd()}\n\n`
+            if (words.trim() === '') break
+            it.draft.write(words, null)
+            place(words.length)
+            break
+          }
+          case 6: {
+            if (open === null || next(2) === 0) break
+            forget(text.slice(open.start, open.end))
+            it.draft.write('', null)
+            place(0)
+            if (next(2) === 0) it.draft.shut()
+            break
+          }
+          case 7: {
+            if (open === null) break
+            const before = around(text, open).before.at(-1)
+            if (!it.draft.join() || before === undefined) break
+            const { text: whole, open: now } = it.draft.state()
+            const at = before.end - before.start
+            const words = whole.slice(now!.start, now!.end)
+            const rest = words.slice(at)
+            sentencesIn(words).forEach((said) => alone.delete(said))
+            it.draft.write(rest === '' ? words : `${words.slice(0, at)} ${rest}`, null)
+            place(at)
+            break
+          }
+          case 8: {
+            // A Wicamarade adds at an edge, removes a paragraph, joins two or cuts one.
+            wica.agent((whole) => {
+              const parts = whole.split(/\n\s*\n/u).filter((part) => part.trim() !== '')
+              const at = next(Math.max(1, parts.length))
+              const part = parts[at] ?? ''
+              switch (next(6)) {
+                case 0:
+                  parts[at] = `${sentence('Wica')} ${part}`.trimEnd()
+                  break
+                case 1:
+                  parts[at] = `${part} ${sentence('Wica')}`.trimStart()
+                  break
+                case 2: {
+                  const said = sentence('Wica')
+                  alone.add(said)
+                  parts.splice(at, 0, said)
+                  break
+                }
+                case 3:
+                  forget(part)
+                  parts.splice(at, 1)
+                  break
+                case 4:
+                  if (at + 1 >= parts.length) break
+                  parts.splice(at, 2, `${part} ${parts[at + 1]}`)
+                  sentencesIn(parts[at]!).forEach((said) => alone.delete(said))
+                  break
+                default:
+                  parts[at] = part.replace('. ', '.\n\n')
+              }
+              return parts.join('\n\n')
+            })
+            for (const one of people) one.it.draft.heard(wica.view().version)
+            break
+          }
+          case 9:
+            await it.answer(next(4) === 0 ? 'lost' : 'ok')
+            for (const one of people) one.it.draft.heard(wica.view().version)
+            break
+          default:
+            await it.tick()
+        }
+        check()
+      }
+      for (let round = 0; round < 4; round++)
+        for (const { it } of people) {
+          it.draft.heard(wica.view().version)
+          await settle(it)
+          check()
+        }
+      const held = wica.view().text
+      const kept = sentencesIn(held)
+      // Two paragraphs written apart stay apart unless someone joined them.
+      for (const { start, end } of blocksOf(held)) {
+        const own = sentencesIn(held.slice(start, end)).filter((said) => alone.has(said))
+        if (own.length > 1) throw new Error(JSON.stringify({ seed, own, held, steps }))
+      }
+      const twice = wica.clashed() || people.some(({ it }) => it.draft.state().twice)
+      if (twice) doubled += 1
+      for (const said of written) {
+        const times = kept.filter((it) => it === said).length
+        if ((times === 0 && !removed.has(said)) || (times > 1 && !twice))
+          throw new Error(JSON.stringify({ seed, said, times, twice, held, steps }))
+      }
+    }
+    // One removes a paragraph while two others write in it: only then does it come back twice, and
+    // the person is told.
+    expect(doubled).toBeLessThan(200)
   })
 })

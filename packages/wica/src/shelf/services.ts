@@ -233,7 +233,7 @@ const saved = (call: ServiceCall, thing: WholeThing, twice: boolean, joined: boo
         version: thing.version,
         ...(twice
           ? {
-              note: 'Someone changed the same words meanwhile, so the lines of both are in the text now. Read it and settle with the person which ones stay.',
+              note: 'Someone changed the same words meanwhile, so both versions are in the text now, one after the other. Read it and settle with the person which ones stay.',
             }
           : joined
             ? { note: 'What someone else wrote in it meanwhile is kept with yours.' }

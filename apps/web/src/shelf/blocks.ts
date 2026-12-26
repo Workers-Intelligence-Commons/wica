@@ -1,36 +1,7 @@
-// The blocks of a Markdown text, which the person changes one at a time in place: the rest stays
-// drawn as it reads. A block is a run of lines with no empty line between them, or a fenced piece of
-// code whole. Every place is a place of the text itself, so what is not touched stays as written.
-
-export type Block = { readonly start: number; readonly end: number }
+// What the keys and the buttons write in a block of a Markdown text, which the person changes in
+// place while the rest stays drawn as it reads.
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/u
-
-/** The blocks of `text`, in order. */
-export function blocksOf(text: string): Block[] {
-  const blocks: Block[] = []
-  let start: number | null = null
-  let end = 0
-  let fence: string | null = null
-  let at = 0
-  for (const line of text.split('\n')) {
-    const mark = FENCE.exec(line)?.[1]
-    if (fence !== null) {
-      end = at + line.length
-      if (mark?.startsWith(fence) && line.trim() === mark) fence = null
-    } else if (line.trim() === '') {
-      if (start !== null) blocks.push({ start, end })
-      start = null
-    } else {
-      start ??= at
-      end = at + line.length
-      if (mark !== undefined) fence = mark
-    }
-    at += line.length + 1
-  }
-  if (start !== null) blocks.push({ start, end })
-  return blocks
-}
 
 /** A text and where the cursor stands in it. */
 export type Typed = { readonly text: string; readonly caret: number }

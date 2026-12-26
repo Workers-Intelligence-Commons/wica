@@ -1,17 +1,16 @@
-// While others change a text, the piece the person has under the pointer, or writes in, stays where
+// While others change a text, whatever the person has under the pointer, or writes in, stays where
 // it is on their screen: what changes above it scrolls away, and where nothing can scroll, a space
 // takes its place until the pointer leaves.
 
 import { placeAfter } from '@workers-intelligence-commons/wica-client/merge'
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 
-const PIECES = '[data-at], .wica-writing'
-/** The piece the person writes in, which has no place of its own to be found by. */
-const WRITING = 'writing'
+/** Finds again, in the sheet drawn anew, what must not move. */
+type Held = { readonly find: (sheet: HTMLElement) => Element | null; readonly top: number }
 
-type Held = { readonly at: number | typeof WRITING; readonly top: number }
-
-const isWriting = (piece: Element) => piece.classList.contains('wica-writing')
+const pieceAt = (sheet: HTMLElement, at: number) =>
+  sheet.querySelector<HTMLElement>(`[data-at="${at}"]`)
+const said = (it: Element) => (it.closest('li') ?? it).textContent
 
 export function useHeld(
   view: RefObject<HTMLDivElement | null>,
@@ -52,16 +51,16 @@ export function useHeld(
     held.current = null
     if (element === null || hold === null) return
     release()
-    const piece = element.querySelector<HTMLElement>(
-      hold.at === WRITING ? '.wica-writing' : `[data-at="${hold.at}"]`,
-    )
-    if (piece === null) return
+    const piece = hold.find(element)
+    if (!(piece instanceof HTMLElement)) return
     const off = () => piece.getBoundingClientRect().top - hold.top
     element.scrollTop += off()
     const short = Math.round(off())
     if (short < 0) {
-      piece.style.marginTop = `${-short}px`
-      spaced.current = piece
+      // The space goes above what holds it in the sheet, not inside a line of it.
+      const row = piece.closest<HTMLElement>('[data-at], .wica-writing') ?? piece
+      row.style.marginTop = `${-short}px`
+      spaced.current = row
     } else if (short > 0) {
       const padding = Number.parseFloat(getComputedStyle(element).paddingBottom)
       const end = element.lastElementChild?.getBoundingClientRect().bottom ?? 0
@@ -77,31 +76,34 @@ export function useHeld(
   return useCallback(
     (from, to) => {
       const element = view.current
-      if (element === null) return
-      const known = held.current
-      if (known !== null) {
-        if (known.at !== WRITING) held.current = { ...known, at: moved(from, to, known.at) }
+      if (element === null || held.current !== null) return
+      const under = pointer.current === null ? null : document.elementFromPoint(...pointer.current)
+      const top = element.getBoundingClientRect().top
+      const aimed =
+        (under !== null && under !== element && element.contains(under) ? under : null) ??
+        element.querySelector('.wica-writing') ??
+        [...element.querySelectorAll('[data-at]')].find(
+          (it) => it.getBoundingClientRect().bottom > top,
+        )
+      if (aimed === undefined) return
+      const piece = aimed.closest<HTMLElement>('[data-at]')
+      // What is no piece of the text, such as a button under it, is the same one afterwards.
+      if (piece === null) {
+        held.current = { find: () => aimed, top: aimed.getBoundingClientRect().top }
         return
       }
-      const under =
-        pointer.current === null
-          ? null
-          : (document.elementFromPoint(...pointer.current)?.closest(PIECES) ?? null)
-      const top = element.getBoundingClientRect().top
-      const piece =
-        (under !== null && element.contains(under) ? under : null) ??
-        element.querySelector('.wica-writing') ??
-        [...element.querySelectorAll(PIECES)].find((it) => it.getBoundingClientRect().bottom > top)
-      if (piece === undefined) return
-      held.current = {
-        at: isWriting(piece)
-          ? WRITING
-          : moved(from, to, Number((piece as HTMLElement).dataset['at'])),
-        top: piece.getBoundingClientRect().top,
+      const at = placeAfter(from, to, Number(piece.dataset['at']), 'after')
+      // Inside a piece, a box or a link is found again by its words.
+      const part = aimed.closest('.wica-tick, a, button')
+      const words = part === null || !piece.contains(part) ? null : said(part)
+      const find = (sheet: HTMLElement) => {
+        const now = pieceAt(sheet, at)
+        if (part === null || words === null || now === null) return now
+        const same = [...now.querySelectorAll('.wica-tick, a, button')]
+        return same.find((it) => said(it) === words) ?? now
       }
+      held.current = { find, top: (words === null ? piece : part!).getBoundingClientRect().top }
     },
     [view],
   )
 }
-
-const moved = (from: string, to: string, at: number) => placeAfter(from, to, at, 'after')

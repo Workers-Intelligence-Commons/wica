@@ -1872,7 +1872,7 @@ export type ThingContentView = ThingView & {
 /** What saving a text gives back: the text as it now is, with what others wrote meanwhile. */
 export type SavedTextView = ThingContentView & {
   readonly text: string
-  /** Both changed the same words, so the lines of both stay. */
+  /** Both changed the same words, so both versions of the paragraph stay. */
   readonly twice: boolean
 }
 

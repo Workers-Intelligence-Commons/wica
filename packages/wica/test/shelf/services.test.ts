@@ -88,7 +88,7 @@ describe('a text two people write at once', () => {
       text: was!.replace('Monday', 'Sunday'),
     })
     expect(saved.twice).toBe(true)
-    expect(saved.text).toContain('We meet on Sunday in the hall.\nWe meet on Friday in the hall.')
+    expect(saved.text).toContain('We meet on Sunday in the hall.\n\nWe meet on Friday in the hall.')
   })
 
   test('takes a save sent twice once', async () => {

@@ -36,6 +36,7 @@ import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { upgradeWebSocket, websocket } from 'hono/bun'
 import { appsServers } from '../../../../packages/wica/test/connectors/apps-server.ts'
 import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/fake-server.ts'
+import { out } from '../../scripts/out.ts'
 import { demoModel, type DemoScript, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
 import { memoryFiles } from '../../../../packages/wica/test/fixtures/memory-files.ts'
 
@@ -44,7 +45,7 @@ const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 const migrations = fileURLToPath(
   new URL('../../../../packages/wica/migrations/sqlite', import.meta.url),
 )
-const dist = fileURLToPath(new URL('../../dist', import.meta.url))
+const dist = out()
 
 const now = () => new Date()
 const notReady = () => new Response(null, { status: 503 })

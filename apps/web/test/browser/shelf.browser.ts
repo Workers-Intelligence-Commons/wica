@@ -20,7 +20,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installMeasures } from '@workers-intelligence-commons/checks'
 import type { ThingView } from '@workers-intelligence-commons/wica-client/api'
-import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
+import {
+  type Browser,
+  type BrowserContext,
+  chromium,
+  type Locator,
+  type Page,
+} from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { installRules } from './rules.ts'
@@ -98,6 +104,8 @@ async function settledOn<T>(read: () => Promise<T>, wanted: (value: T) => boolea
 const textOf = async (page: Page, id: string) =>
   (await api<{ text: string }>(page, 'GET', `/api/shelf/${id}`)).text
 
+const top = async (it: Locator) => Math.round((await it.boundingBox())!.y)
+
 describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
   let context: BrowserContext
   let page: Page
@@ -123,6 +131,11 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
     await page.locator('.wica-shelf').waitFor()
   }
   const thing = (name: string) => page.locator('[data-thing]', { hasText: name })
+  /** Where to press an object of the shelf. */
+  const middle = async (name: string) => {
+    const box = (await thing(name).boundingBox())!
+    return { x: box.x + box.width / 2, y: box.y + box.height / 3 }
+  }
   const measured = async (name: string) => {
     if (pictures) await page.screenshot({ path: join(pictures, `shelf-${width}-${name}.png`) })
     const found = await page.evaluate(() => [
@@ -241,6 +254,16 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
     await open.getByRole('button', { name: 'Let it run' }).click()
     const frame = open.locator('iframe').contentFrame()
     await frame.getByRole('checkbox').first().check()
+    // Another name for it leaves what is ticked in it.
+    const { things } = await api<{ things: ThingView[] }>(
+      page,
+      'GET',
+      `/api/conversations/${room}/shelf`,
+    )
+    await api(page, 'PATCH', `/api/shelf/${things[0]!.id}`, { name: 'Errands' })
+    await open.getByRole('heading', { name: 'Errands' }).waitFor()
+    await Bun.sleep(300)
+    expect(await frame.getByRole('checkbox').first().isChecked()).toBe(true)
     await frame.getByRole('button').click()
     await frame.getByText('Sent.').waitFor()
     await measured('page')
@@ -314,6 +337,128 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
       await Bun.sleep(1200)
     }
     expect(await moved(['See you'])).toEqual([])
+
+    // So does what can be pressed around and inside the pieces.
+    for (const name of ['Write more', 'milk']) {
+      const start = `Hello.\n\n- [ ] bread\n- [ ] milk`
+      const put = async (text: string) =>
+        api(page, 'PUT', `/api/shelf/${letter}/text`, {
+          was: await textOf(page, letter),
+          text,
+          action: crypto.randomUUID(),
+        })
+      await page.mouse.move(2, 2)
+      await put(start)
+      await page.locator('.wica-tick').nth(1).waitFor()
+      const aim = name === 'milk' ? page.locator('.wica-tick').nth(1) : page.getByText(name)
+      await aim.hover()
+      const was = await top(aim)
+      await put(
+        start
+          .replace('Hello.', 'Hello. '.repeat(90))
+          .replace('- [ ] bread', '- [ ] bread\n- [ ] eggs'),
+      )
+      await page.locator('.wica-tick').nth(2).waitFor()
+      const now = name === 'milk' ? page.locator('.wica-tick').nth(2) : aim
+      expect([name, await top(now)]).toEqual([name, was])
+    }
+  })
+
+  test('what is added at the edges of the open paragraph shows in it, and stays apart from it', async () => {
+    let letter = ''
+    await enter(async (id) => {
+      letter = (
+        await api(page, 'POST', `/api/conversations/${id}/shelf`, { name: 'Letter', text: LETTER })
+      ).id
+    })
+    await openShelf()
+    await thing('Letter').click()
+    const other = async (change: (text: string) => string) => {
+      const was = await textOf(page, letter)
+      await api(page, 'PUT', `/api/shelf/${letter}/text`, {
+        was,
+        text: change(was),
+        action: crypto.randomUUID(),
+      })
+    }
+    const field = page.locator('.wica-writing-field > textarea')
+    const shows = (words: string) =>
+      settledOn(
+        () => field.inputValue(),
+        (value) => value === words,
+      )
+    await page.locator('.wica-piece', { hasText: 'See you' }).click()
+    await page.keyboard.press('End')
+    await other((text) => text.replace('See you', 'Mind the step. See you'))
+    expect(await shows('Mind the step. See you')).toBe('Mind the step. See you')
+    await other((text) => `${text} soon`)
+    expect(await shows('Mind the step. See you soon')).toBe('Mind the step. See you soon')
+    // A paragraph put before it is drawn before it, and Backspace joins the two without losing any.
+    await other((text) => text.replace('Mind the step', 'The yard is closed.\n\nMind the step'))
+    await page.locator('.wica-piece', { hasText: 'The yard is closed.' }).waitFor()
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Backspace')
+    const joined = 'The yard is closed.Mind the step. See you soon'
+    expect(await field.inputValue()).toBe(joined)
+    await page.keyboard.press('Control+z')
+    expect(await field.inputValue()).toBe('Mind the step. See you soon')
+    // Its paragraph is removed: what is dictated then stands alone.
+    await other((text) =>
+      text.replace('\n\nMind the step. See you soon', '\n\n## End').replace('Mind the step', ''),
+    )
+    await other((text) => (text.includes('## End') ? text : `${text}\n\n## End`))
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.insertText('I dictate this.')
+    const held = await settledOn(
+      () => textOf(page, letter),
+      (text) => text.includes('I dictate this.'),
+    )
+    expect(held.split('\n\n')).toContain('I dictate this.')
+    expect(await page.locator('.wica-text-sheet').innerText()).toContain('The yard is closed.')
+  })
+
+  test('a hand that slides while it presses still opens, and choosing words stays possible', async () => {
+    await enter(async (id) => {
+      await api(page, 'POST', `/api/conversations/${id}/shelf`, { name: 'Letter', text: LETTER })
+      await api(page, 'POST', `/api/conversations/${id}/shelf`, { name: 'Plan', text: 'A plan.' })
+      await api(page, 'POST', `/api/conversations/${id}/shelf/folders`, { name: 'Party' })
+    })
+    await openShelf()
+    const slide = async (at: { x: number; y: number }, by: number) => {
+      await page.mouse.move(at.x, at.y)
+      await page.mouse.down()
+      for (let i = 1; i <= 4; i++) await page.mouse.move(at.x + (by * i) / 4, at.y)
+      await page.mouse.up()
+    }
+    await slide(await middle('Letter'), 14)
+    await page.locator('.wica-open-thing').waitFor()
+    const piece = page.locator('.wica-piece', { hasText: 'We meet on Saturday' })
+    const words = (await piece.boundingBox())!
+    const at = { x: words.x + 40, y: words.y + 20 }
+    for (const by of [6, 14]) {
+      await slide(at, by)
+      await page.locator('.wica-writing-field > textarea').waitFor()
+      await page.keyboard.press('Escape')
+      await piece.waitFor()
+    }
+    await slide(at, 110)
+    expect((await page.evaluate(() => getSelection()?.toString() ?? '')).length).toBeGreaterThan(3)
+    expect(await page.locator('.wica-writing').count()).toBe(0)
+    // Words chosen before do not take the next press.
+    await slide(at, 6)
+    await page.locator('.wica-writing-field > textarea').waitFor()
+    await page.getByRole('button', { name: 'Back to the shelf' }).click()
+
+    // A clear drag still puts a thing in a folder, and opens nothing.
+    const [from, to] = [await middle('Plan'), await middle('Party')]
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    for (let i = 1; i <= 6; i++)
+      await page.mouse.move(from.x + ((to.x - from.x) * i) / 6, from.y + ((to.y - from.y) * i) / 6)
+    await page.mouse.up()
+    await page.locator('.wica-folder-open [data-thing]', { hasText: 'Plan' }).waitFor()
+    expect(await page.locator('.wica-open-thing').count()).toBe(0)
   })
 
   test('everything is done with the keyboard, and what leaves can come back', async () => {
@@ -372,6 +517,7 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
         })
     })
     await openShelf()
+    await page.locator('[data-thing]').first().waitFor()
     expect(await page.locator('[data-thing]').count()).toBe(30)
     await measured('thirty')
     await page.getByRole('searchbox', { name: 'Find on the shelf' }).fill('number 23')
@@ -454,6 +600,30 @@ describe('one person in several windows', () => {
         (text) => text === both,
       ),
     ).toBe(both)
+  })
+
+  test('two windows that write more at once make two paragraphs, which both see', async () => {
+    const other = await context.newPage()
+    await enter(page)
+    await enter(other)
+    await page.getByText('Write more').click()
+    await other.getByText('Write more').click()
+    await Promise.all([
+      page.keyboard.type('Ada writes this here.', { delay: 60 }),
+      other.keyboard.type('Bob writes that there.', { delay: 60 }),
+    ])
+    for (const at of [page, other]) await at.keyboard.press('Escape')
+    const held = await settledOn(
+      () => textOf(page, letter),
+      (text) => text.includes('this here.') && text.includes('that there.'),
+    )
+    expect(held.split('\n\n').slice(-2).toSorted()).toEqual([
+      'Ada writes this here.',
+      'Bob writes that there.',
+    ])
+    for (const at of [page, other])
+      for (const words of ['Ada writes this here.', 'Bob writes that there.'])
+        await at.locator('.wica-piece', { hasText: words }).waitFor()
   })
 
   test('a text erased while someone writes in it keeps their words within reach', async () => {

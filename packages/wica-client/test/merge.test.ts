@@ -60,16 +60,58 @@ describe('mergeTexts', () => {
     ).toEqual({ text: 'Semer les tomates en avril, puis arroser chaque soir.', twice: false })
   })
 
-  test('keeps both lines when both changed the same words, and says so', () => {
-    expect(mergeTexts('un\ndeux\ntrois', 'un\ndouze\ntrois', 'un\nvingt\ntrois')).toEqual({
-      text: 'un\ndouze\nvingt\ntrois',
-      twice: true,
-    })
-  })
-
   test('keeps what one rewrote when the other removed it', () => {
     expect(mergeTexts('un\ndeux\ntrois', 'un\ntrois', 'un\ndeux et demi\ntrois').text).toBe(
       'un\ndeux et demi\ntrois',
+    )
+  })
+
+  test('keeps paragraphs written at one place apart, whatever blank lines were there', () => {
+    expect(mergeTexts('un\n\n', 'un\n\nA moi.', 'un\n\nA toi.').text).toBe('un\n\nA moi.\n\nA toi.')
+    expect(mergeTexts('un\n\ndeux', 'un\n\nA moi.\n\ndeux', 'un\n\nA toi.\n\ndeux').text).toBe(
+      'un\n\nA moi.\n\nA toi.\n\ndeux',
+    )
+  })
+
+  test('repeats only the paragraph both changed when one rewrote the whole letter', () => {
+    const was =
+      'Bonjour à tous,\n\nLa fête a lieu samedi dans la cour.\n\nChacun apporte un plat.\n\nLéa'
+    const mine = was.replace('samedi', 'dimanche')
+    const theirs =
+      'Chers voisins,\n\nNous ferons la fête vendredi soir au jardin.\n\nVenez avec une salade.\n\nLéa Martin'
+    const { text, twice } = mergeTexts(was, mine, theirs)
+    expect(twice).toBe(true)
+    expect(text.split('\n\n').toSorted()).toEqual(
+      [...theirs.split('\n\n'), 'La fête a lieu dimanche dans la cour.'].toSorted(),
+    )
+    expect(mergeTexts(was, theirs, mine).text.split('\n\n').length).toBe(5)
+  })
+
+  test('puts the two versions of a paragraph in two paragraphs, and those of an item in two items', () => {
+    expect(
+      mergeTexts(
+        'A.\n\nOn part lundi.\n\nB.',
+        'A.\n\nOn part mardi.\n\nB.',
+        'A.\n\nOn part jeudi.\n\nB.',
+      ),
+    ).toEqual({
+      text: 'A.\n\nOn part mardi.\n\nOn part jeudi.\n\nB.',
+      twice: true,
+    })
+    expect(
+      mergeTexts('- un\n- deux\n- trois', '- un\n- douze\n- trois', '- un\n- vingt\n- trois').text,
+    ).toBe('- un\n- douze\n- vingt\n- trois')
+  })
+
+  test('follows a paragraph that one splits or joins while the other writes in it', () => {
+    expect(mergeTexts('Un. Deux.', 'Un.\n\nDeux.', 'Un. Deux. Trois.').text).toBe(
+      'Un.\n\nDeux. Trois.',
+    )
+    expect(mergeTexts('Un.\n\nDeux.', 'Un. Deux.', 'Un.\n\nDeux. Trois.').text).toBe(
+      'Un. Deux. Trois.',
+    )
+    expect(mergeTexts('Un.\n\nDeux.', 'Un. Deux.', 'Un.\n\nAutre.\n\nDeux.').text).toBe(
+      'Un.\n\nAutre.\n\nDeux.',
     )
   })
 

@@ -9,6 +9,7 @@
 import type { ClientFailure } from '@workers-intelligence-commons/wica-client'
 import type { SavedTextView, ThingWriter } from '@workers-intelligence-commons/wica-client/api'
 import { mergeTexts } from '@workers-intelligence-commons/wica-client/merge'
+import { brought, closed, followed, joined, type Open, written } from './piece.ts'
 
 type Answer<A> = Promise<
   { readonly ok: true; readonly value: A } | { readonly ok: false; readonly failure: ClientFailure }
@@ -35,6 +36,8 @@ export type DraftPorts = {
 /** What the person sees of it. */
 export type DraftState = {
   readonly text: string
+  /** The piece the person writes in. */
+  readonly open: Open | null
   readonly version: number
   readonly saving: 'saved' | 'typing' | 'saving' | 'waiting'
   /** Why Wica will not take it; what was typed stays here. */
@@ -47,8 +50,48 @@ export type DraftState = {
   readonly moved: { readonly from: string; readonly to: string } | null
 }
 
+type Chosen = () => readonly [number, number] | null
+const notChosen: Chosen = () => null
+
+/** One change of the person, which can be undone whatever others wrote since. */
+type Edit = {
+  readonly was: string
+  readonly now: string
+  /** The piece that was open before it. */
+  readonly open: Open | null
+  /** Where it wrote or removed letters, so that the next key goes on with it. */
+  readonly typed: { readonly at: number; readonly size: number } | null
+}
+
+/** The letters a key wrote or removed in one place. */
+function typedIn(was: string, now: string): Edit['typed'] {
+  const { at, removed, added } = differs(was, now)
+  if (removed + added !== 1) return null
+  return { at, size: added - removed }
+}
+
+/** The one place where two texts differ, and how much is in it on each side. */
+function differs(was: string, now: string) {
+  let at = 0
+  while (at < was.length && at < now.length && was[at] === now[at]) at++
+  let same = 0
+  while (same < Math.min(was.length, now.length) - at && was.at(-1 - same) === now.at(-1 - same))
+    same++
+  return { at, removed: was.length - same - at, added: now.length - same - at }
+}
+
+/** The piece as it was before a change, with the cursor where the change began. */
+function openBefore(open: Open | null, was: string, now: string): Open | null {
+  if (open === null) return null
+  const { at, removed } = differs(was, now)
+  const place = Math.max(0, Math.min(open.end - open.start, at + removed - open.start))
+  return { ...open, caret: [place, place] }
+}
+
 /** How long after the last key a text is saved. */
 export const TYPING_MS = 800
+/** How many changes can be undone. */
+const UNDOS = 200
 const RETRY_MS = [2000, 5000, 15_000, 30_000] as const
 
 /** The failures that pass: the same save is sent again. */
@@ -73,6 +116,7 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
   const listeners = new Set<() => void>()
   let state: DraftState = {
     text: kept?.text ?? start.text,
+    open: null,
     version: start.version,
     saving: 'saved',
     refused: null,
@@ -80,6 +124,11 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
     twice: false,
     moved: null,
   }
+
+  const undoing: Edit[] = []
+  let redoing: Edit[] = []
+  /** What is chosen in the field now, which only the page knows. */
+  let chosen: Chosen = notChosen
 
   const dirty = () => save !== null || state.text !== base
   const show = (change: Partial<DraftState>) => {
@@ -100,12 +149,13 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
    * what others wrote is new.
    */
   function take(now: ServerText, mine: string, twice: boolean) {
-    const merged = mergeTexts(mine, state.text, now.text)
+    const merged = brought(mine, state.text, now.text, state.open, chosen())
     const theirs = now.text !== mine
     const before = state.others?.before ?? state.text
     base = now.text
     show({
       text: merged.text,
+      open: merged.text === state.text ? state.open : merged.open,
       version: now.version,
       twice: state.twice || twice || merged.twice,
       others: theirs ? { before, by: now.by } : state.others,
@@ -161,6 +211,71 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
     wait(() => void send(), TYPING_MS)
   }
 
+  /** The person changed the text, and the piece they write in with it. */
+  function put(text: string, open: Open | null) {
+    if (text === state.text) return void (open === state.open || show({ open, moved: null }))
+    // What others wrote stays told apart from what the person writes after it.
+    const others =
+      state.others === null
+        ? null
+        : { ...state.others, before: mergeTexts(state.text, state.others.before, text).text }
+    show({ text, open, others, moved: null, ...(busy ? {} : { saving: 'typing' }) })
+    if (!busy && !reading) wait(() => void send(), TYPING_MS)
+  }
+  function edit(text: string, open: Open | null) {
+    if (text !== state.text) {
+      const typed = typedIn(state.text, text)
+      const last = undoing.at(-1)
+      const letter = typed === null ? '' : (typed.size > 0 ? text : state.text)[typed.at]!
+      // The letters of a word go together.
+      const goesOn =
+        typed !== null &&
+        last?.typed != null &&
+        last.now === state.text &&
+        last.typed.size === typed.size &&
+        typed.at === last.typed.at + (typed.size > 0 ? 1 : -1) &&
+        letter.trim() !== ''
+      if (goesOn) undoing[undoing.length - 1] = { ...last!, now: text, typed }
+      else
+        undoing.push({
+          was: state.text,
+          now: text,
+          open: openBefore(state.open, state.text, text),
+          typed,
+        })
+      if (undoing.length > UNDOS) undoing.shift()
+      redoing = []
+    }
+    put(text, open)
+  }
+  /** Takes back the last change of `from`, keeping what others wrote since. */
+  function back(from: Edit[], to: Edit[]): boolean {
+    for (let last = from.pop(); last !== undefined; last = from.pop()) {
+      const merged = mergeTexts(last.now, last.was, state.text)
+      // Others changed the same words since: there is nothing left to take back.
+      if (merged.twice || merged.text === state.text) continue
+      const caret = last.open?.caret ?? [0, 0]
+      const open =
+        last.open === null || merged.text === last.was
+          ? last.open
+          : followed(last.was, merged.text, last.open, caret)
+      to.push({ was: state.text, now: merged.text, open: state.open, typed: null })
+      const end = open === null ? 0 : open.end - open.start
+      put(merged.text, open === null ? null : { ...open, caret: open.caret ?? [end, end] })
+      return true
+    }
+    return false
+  }
+  /** Leaves the piece; an empty one leaves no hole, and goes with what emptied it. */
+  function shut() {
+    if (state.open === null) return
+    const text = closed(state.text, state.open)
+    const last = undoing.at(-1)
+    if (text !== state.text && last?.now === state.text)
+      undoing[undoing.length - 1] = { ...last, now: text, typed: null }
+    put(text, null)
+  }
+
   if (kept !== null) {
     // Wica may hold more than this device knew: the answer to the save says it.
     if (save === null && start.text !== base) take(start, base, false)
@@ -173,17 +288,33 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    /** The person changed the text. */
-    type(text: string) {
-      if (text === state.text) return
-      // What others wrote stays told apart from what the person writes after it.
-      const others =
-        state.others === null
-          ? null
-          : { ...state.others, before: mergeTexts(state.text, state.others.before, text).text }
-      show({ text, others, moved: null, ...(busy ? {} : { saving: 'typing' }) })
-      if (!busy && !reading) wait(() => void send(), TYPING_MS)
+    /** The person changed the text elsewhere than in the piece they write in. */
+    type: (text: string) => edit(text, state.open),
+    /** Gives the page's way to say what is chosen in the field. */
+    chooses: (tell: Chosen) => void (chosen = tell),
+    /** Opens the paragraph from `from` to `to`, or an empty place when they are the same. */
+    open(from: number, to: number, caret: number) {
+      const was = state.text
+      const after = state.open !== null && from >= state.open.end
+      shut()
+      const by = after ? state.text.length - was.length : 0
+      put(state.text, { start: from + by, end: to + by, caret: [caret, caret] })
     },
+    /** The open piece says `words` now. */
+    write(words: string, caret: Open['caret']) {
+      if (state.open === null) return
+      const done = written(state.text, state.open, words, caret)
+      edit(done.text, done.open)
+    },
+    /** Joins the open piece to the paragraph before it. */
+    join() {
+      const done = state.open === null ? null : joined(state.text, state.open)
+      if (done !== null) edit(done.text, done.open)
+      return done !== null
+    },
+    shut,
+    undo: () => back(undoing, redoing),
+    redo: () => back(redoing, undoing),
     /** Saves now, such as when the person leaves the text. */
     flush: () => void send(),
     /** The shelf says the text is at `version`. */
@@ -213,7 +344,7 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
     drop() {
       callOff?.()
       save = null
-      show({ text: base, refused: null, saving: 'saved', moved: null })
+      show({ text: base, open: null, refused: null, saving: 'saved', moved: null })
     },
     dirty,
   }

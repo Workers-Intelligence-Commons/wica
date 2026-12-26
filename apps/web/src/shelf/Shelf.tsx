@@ -4,7 +4,7 @@
 // picking them.
 
 import { explains } from '../explain/explanations.ts'
-import { Button, TextInput } from '@workers-intelligence-commons/components'
+import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import type { ThingView } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Paper } from '@workers-intelligence-commons/wica-crab'
@@ -121,7 +121,12 @@ function Things(props: { readonly place: ShelfPlace }) {
     (thing, folder) => void move([thing], folder),
   )
 
-  if (isLoading) return null
+  if (isLoading)
+    return (
+      <WebView style={classes('wica-shelf')}>
+        <Skeleton lines={3} label="Opening the shelf" />
+      </WebView>
+    )
   if (things.length === 0 && taken.length === 0)
     return (
       <WebView {...explains('shelf')} style={classes('wica-shelf')}>

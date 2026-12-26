@@ -7,7 +7,8 @@ import { Button, Skeleton, TextArea } from '@workers-intelligence-commons/compon
 import {
   changesBetween,
   type Piece as Changed,
-  placeAfter,
+  type Block,
+  blocksOf,
 } from '@workers-intelligence-commons/wica-client/merge'
 import type {
   TextVersionView,
@@ -31,30 +32,15 @@ import { classes, WebPressable, WebText, WebView } from '../ui/web.ts'
 import { describe } from '../failures.ts'
 import { Markdown, TickContext } from '../markdown/Markdown.tsx'
 import { Failure, Unread } from '../ui/kit.tsx'
-import {
-  type Block,
-  blocksOf,
-  enterAt,
-  type LineKind,
-  marked,
-  sourcePlace,
-  ticked,
-  wrapped,
-} from './blocks.ts'
+import { enterAt, type LineKind, marked, sourcePlace, ticked, wrapped } from './blocks.ts'
 import { useChange } from './actions.tsx'
 import type { Draft, DraftState, ServerText } from './draft.ts'
 import { draftFor } from './drafts.ts'
 import { useHeld } from './hold.ts'
+import { around } from './piece.ts'
+import { slid } from './slide.ts'
 import { whenOf } from './place.ts'
 import { useWriterName } from './who.ts'
-
-/** The piece the person writes in, as places of the text, and where to put the cursor in it. */
-type Writing = {
-  readonly start: number
-  readonly end: number
-  /** From and to, inside the piece; `null` leaves the cursor where the browser has it. */
-  readonly caret: readonly [number, number] | null
-}
 
 const SAVING: Readonly<Record<DraftState['saving'], string>> = {
   saved: 'Saved',
@@ -86,54 +72,43 @@ export function TextSheet(props: {
   const composing = useRef(false)
   const view = useRef<HTMLDivElement | null>(null)
   const [state, setState] = useState(draft.state)
-  const [writing, setWriting] = useState<Writing | null>(() =>
-    props.fresh && changes && draft.state().text === ''
-      ? { start: 0, end: 0, caret: [0, 0] }
-      : null,
-  )
+  // A text just made opens ready to write in, once.
+  const [starts] = useState(() => props.fresh && changes && draft.state().text === '')
   const [reading, setReading] = useState(false)
-  const { text } = state
+  const { text, open: writing } = state
   const hold = useHeld(view, state)
 
-  // What comes from others moves the piece being written and its cursor along with the words.
+  // What comes from others leaves what the person looks at in its place.
   useEffect(() => {
     let moved = draft.state().moved
     const follow = () => {
       const now = draft.state()
-      if (now.moved !== null && now.moved !== moved) {
-        const { from, to } = now.moved
-        hold(from, to)
-        const at = field.current
-        setWriting((it) => {
-          if (it === null) return null
-          const begins = placeAfter(from, to, it.start, 'after')
-          const ends = Math.max(begins, placeAfter(from, to, it.end))
-          const place = (offset: number) =>
-            Math.min(ends, Math.max(begins, placeAfter(from, to, it.start + offset))) - begins
-          return {
-            start: begins,
-            end: ends,
-            caret: at === null ? null : [place(at.selectionStart), place(at.selectionEnd)],
-          }
-        })
-      }
+      if (now.moved !== null && now.moved !== moved) hold(now.moved.from, now.moved.to)
       moved = now.moved
       setState(now)
     }
+    draft.chooses(() => {
+      const it = field.current
+      return it === null ? null : [it.selectionStart, it.selectionEnd]
+    })
+    if (starts) draft.open(0, 0, 0)
     follow()
     return draft.subscribe(follow)
-  }, [draft, hold])
+  }, [draft, hold, starts])
   useEffect(() => onWords(text), [onWords, text])
   // A text being composed, as dictation does, is not touched until its words are there.
   useEffect(() => {
     if (!composing.current) draft.heard(thing.version)
   }, [draft, thing.version])
   useEffect(() => {
-    const leave = () => draft.flush()
+    const leave = () => {
+      draft.flush()
+    }
     const hidden = () => void (document.visibilityState === 'hidden' && leave())
     document.addEventListener('visibilitychange', hidden)
     return () => {
       document.removeEventListener('visibilitychange', hidden)
+      draft.shut()
       leave()
     }
   }, [draft])
@@ -165,55 +140,12 @@ export function TextSheet(props: {
     [state.others, text],
   )
 
-  const put = (piece: string, caret: Writing['caret']) => {
-    if (writing === null) return
-    const { start: from, end: to } = writing
-    setWriting({ start: from, end: from + piece.length, caret })
-    draft.type(text.slice(0, from) + piece + text.slice(to))
-  }
-  /**
-   * Changes the piece as the keyboard would, so that the browser can undo it: a value set from here
-   * would end what can be undone.
-   */
-  const rewrite = (it: HTMLTextAreaElement, next: string, caret: readonly [number, number]) => {
-    const was = it.value
-    let from = 0
-    while (from < was.length && from < next.length && was[from] === next[from]) from++
-    let same = 0
-    while (
-      same < Math.min(was.length, next.length) - from &&
-      was[was.length - 1 - same] === next[next.length - 1 - same]
-    )
-      same++
-    const added = next.slice(from, next.length - same)
-    it.setSelectionRange(from, was.length - same)
-    const done =
-      added === ''
-        ? document.execCommand('delete')
-        : document.execCommand('insertText', false, added)
-    if (!done || it.value !== next) return put(next, caret)
-    setWriting((now) => (now === null ? null : { ...now, caret }))
-  }
-  /** Closes the hole a piece left empty makes; gives how far what follows it moved. */
-  const closeHole = (): number => {
-    if (writing === null || text.slice(writing.start, writing.end).trim() !== '') return 0
-    const kept = text.slice(0, writing.start).trimEnd()
-    const next = text.slice(writing.end).trimStart()
-    const closed = kept === '' || next === '' ? kept + next : `${kept}\n\n${next}`
-    draft.type(closed)
-    return closed.length - text.length
-  }
   const leave = () => {
-    if (writing === null) return
-    closeHole()
-    setWriting(null)
+    draft.shut()
     draft.flush()
   }
   /** Goes on writing in another piece. */
-  const write = (block: Block, caret: number) => {
-    const by = writing !== null && block.start >= writing.end ? closeHole() : (closeHole(), 0)
-    setWriting({ start: block.start + by, end: block.end + by, caret: [caret, caret] })
-  }
+  const write = (block: Block, caret: number) => draft.open(block.start, block.end, caret)
   const leaving = useRef(leave)
   leaving.current = leave
   /**
@@ -235,6 +167,33 @@ export function TextSheet(props: {
     addEventListener('pointerup', released)
     addEventListener('pointercancel', released)
   }
+  // Undo is Wica's own: the browser forgets what it can undo each time a text changes from elsewhere.
+  useEffect(() => {
+    const undo = (back: boolean) => (back ? draft.undo() : draft.redo())
+    const ours = (at: Element | null) =>
+      at === null || at === document.body || at.closest('.wica-text') !== null
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || !ours(document.activeElement)) return
+      const letter = event.key.toLowerCase()
+      if (letter !== 'z' && letter !== 'y') return
+      event.preventDefault()
+      undo(letter === 'z' && !event.shiftKey)
+    }
+    // A phone and the browser's menu ask for it without a key.
+    const asked = (event: InputEvent) => {
+      if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return
+      if (event.target !== field.current) return
+      event.preventDefault()
+      undo(event.inputType === 'historyUndo')
+    }
+    if (!changes) return
+    document.addEventListener('keydown', key)
+    document.addEventListener('beforeinput', asked)
+    return () => {
+      document.removeEventListener('keydown', key)
+      document.removeEventListener('beforeinput', asked)
+    }
+  }, [draft, changes])
   const press = useRef(pressed)
   press.current = pressed
   useEffect(() => {
@@ -244,13 +203,11 @@ export function TextSheet(props: {
     element.addEventListener('pointerdown', down)
     return () => element.removeEventListener('pointerdown', down)
   }, [reading, props.history])
-  /** Writes at the end of the text, in a piece of its own. */
+  /** Writes at the end of the text, in a paragraph of its own. */
   const goOn = () => {
-    const kept = text.trimEnd()
-    const gap = kept === '' ? '' : '\n\n'
-    draft.type(kept + gap)
-    const end = kept.length + gap.length
-    setWriting({ start: end, end, caret: [0, 0] })
+    draft.shut()
+    const end = draft.state().text.trimEnd().length
+    draft.open(end, end, 0)
   }
   const step = (by: -1 | 1) => {
     if (writing === null) return
@@ -277,11 +234,11 @@ export function TextSheet(props: {
     } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault()
       const typed = enterAt(it.value, from, to)
-      rewrite(it, typed.text, [typed.caret, typed.caret])
+      draft.write(typed.text, [typed.caret, typed.caret])
     } else if ((event.ctrlKey || event.metaKey) && (event.key === 'b' || event.key === 'i')) {
       event.preventDefault()
       const next = wrapped(it.value, from, to, event.key === 'b' ? '**' : '*')
-      rewrite(it, next.text, [next.from, next.to])
+      draft.write(next.text, [next.from, next.to])
     } else if (alone && from === 0 && (event.key === 'ArrowUp' || event.key === 'ArrowLeft')) {
       if (blocks.some((block) => block.end <= writing.start)) event.preventDefault()
       step(-1)
@@ -293,17 +250,7 @@ export function TextSheet(props: {
       if (blocks.some((block) => block.start >= writing.end)) event.preventDefault()
       step(1)
     } else if (event.key === 'Backspace' && alone && from === 0) {
-      const before = blocks.findLast((block) => block.end <= writing.start)
-      if (before === undefined) return
-      event.preventDefault()
-      const joined = text.slice(before.start, before.end) + it.value
-      const caret = before.end - before.start
-      draft.type(text.slice(0, before.start) + joined + text.slice(writing.end))
-      setWriting({
-        start: before.start,
-        end: before.start + joined.length,
-        caret: [caret, caret],
-      })
+      if (draft.join()) event.preventDefault()
     }
   }
   const mark = (kind: LineKind | 'bold') => {
@@ -312,10 +259,10 @@ export function TextSheet(props: {
     const [from, to] = [it.selectionStart, it.selectionEnd]
     if (kind === 'bold') {
       const next = wrapped(it.value, from, to, '**')
-      return rewrite(it, next.text, [next.from, next.to])
+      return draft.write(next.text, [next.from, next.to])
     }
     const next = marked(it.value, from, to, kind)
-    rewrite(it, next.text, [next.caret, next.caret])
+    draft.write(next.text, [next.caret, next.caret])
   }
 
   if (props.history)
@@ -331,11 +278,7 @@ export function TextSheet(props: {
       />
     )
 
-  const shown = blocks.filter(
-    (block) => writing === null || block.end <= writing.start || block.start >= writing.end,
-  )
-  const before = writing === null ? shown : shown.filter((block) => block.end <= writing.start)
-  const after = writing === null ? [] : shown.filter((block) => block.start >= writing.end)
+  const { before, after } = around(text, writing)
   // The piece being written counts as one, so that the others stay the same ones around it.
   const piece = (first: number) => (block: Block, i: number) => (
     <Piece
@@ -384,7 +327,7 @@ export function TextSheet(props: {
                   className="wica-bare-field wica-writing-field"
                   rows={1}
                   value={text.slice(writing.start, writing.end)}
-                  onChange={(event) => put(event.target.value, null)}
+                  onChange={(event) => draft.write(event.target.value, null)}
                   onKeyDown={onKey}
                   onCompositionStart={() => void (composing.current = true)}
                   onCompositionEnd={() => {
@@ -504,10 +447,28 @@ const Piece = memo(
         onTick([...(box.current?.querySelectorAll('.wica-tick') ?? [])].indexOf(pressed)),
       [onTick],
     )
+    const from = useRef<readonly [number, number] | null>(null)
+    useEffect(() => {
+      const element = box.current
+      if (element === null) return
+      const down = (event: PointerEvent) => void (from.current = [event.clientX, event.clientY])
+      // Words already chosen are not dragged away by the press that opens the piece.
+      const still = (event: Event) => event.preventDefault()
+      element.addEventListener('pointerdown', down)
+      element.addEventListener('dragstart', still)
+      return () => {
+        element.removeEventListener('pointerdown', down)
+        element.removeEventListener('dragstart', still)
+      }
+    }, [props.changes])
     const press = (event: MouseEvent<HTMLElement>) => {
       // A link opens, and words the person chooses stay chosen.
       if ((event.target as HTMLElement).closest('a, button')) return
-      if (getSelection()?.isCollapsed === false) return
+      const chosen = getSelection()
+      if (chosen?.isCollapsed === false) {
+        if (slid(from.current, event) || event.shiftKey) return
+        chosen.removeAllRanges()
+      }
       props.onWrite(placePressed(event, props.source))
     }
     const drawn = (

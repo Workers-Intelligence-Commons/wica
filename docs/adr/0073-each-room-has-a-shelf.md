@@ -1,6 +1,6 @@
 # 0073. Each room has a shelf, where what is worth keeping stays and is changed by both
 
-Status: enforced, 2026-12-26, by the conformance suite of the shelf, which runs each adapter on the runtime Wica runs it on, by the tests of what may be done on a shelf and by whom, by random writing that holds that no word is lost, and by the browser checks, in which a person and a Wicamarade write in one text at once. No check holds what a real model does with the shelf.
+Status: enforced, 2026-12-26, by the conformance suite of the shelf, which runs each adapter on the runtime Wica runs it on, by the tests of what may be done on a shelf and by whom, by random writing of several authors that holds that no sentence is lost, run into another or hidden from who has the text open, and by the browser checks, in which a person and a Wicamarade write in one text at once. No check holds what a real model does with the shelf.
 
 ## Context
 
@@ -26,6 +26,8 @@ What both read and change is on the shelf. What a Wicamarade writes to remember 
 
 Whoever changes a text says which version they started from. When the text has moved since, Wica puts the two changes together. When both changed the same words, both stay, one after the other: a person can remove a sentence too many, and cannot find again one they never saw go.
 
+The paragraph is what the merge and the page both count in. Two paragraphs written apart never run into one, only the paragraph both changed is there twice, and each version is a paragraph of its own. A line does not do: a text has empty lines everywhere, which say nothing of where they stand.
+
 A browser keeps what is typed until Wica has answered that it holds it, across a cut network and a closed page. Each window keeps its own, and another one sends it only once that window is gone. Sending the same change again changes nothing, however much was written since.
 
 A text erased while someone writes in it stays on their screen until they leave it, and can be kept as a new one.
@@ -38,7 +40,7 @@ The person sees that a text was changed, by whom and where, until they say they 
 
 ### The person writes in the text as they read it, one piece at a time
 
-A text is shown set, and the piece being written shows its Markdown. What another changes moves neither the cursor nor the piece under the person's pointer, because someone who takes time between aiming and pressing would press something else. This needs no editor from elsewhere: the text stays the plain Markdown the Wicamarade reads.
+A text is shown set, and the piece being written shows its Markdown. What another changes moves neither the cursor nor the piece under the person's pointer, because someone who takes time between aiming and pressing would press something else. The piece being written covers whole paragraphs, or an empty place between two, so that what another adds to it shows in it, and the person never erases words they have not seen. The person undoes what they did, whatever others wrote since. This needs no editor from elsewhere: the text stays the plain Markdown the Wicamarade reads.
 
 ### Wica says which thing is open
 

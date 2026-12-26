@@ -1764,6 +1764,12 @@
 #root .wica-thing-over {
   outline: 3px solid var(--ink);
 }
+/* It follows the pointer, which finds the folder under it. */
+#root .wica-thing-dragged {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+}
 #root .wica-thing-picked {
   outline: 3px solid var(--ink);
   background: var(--paper);
