@@ -1432,11 +1432,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: onAgent('agent.manage'),
       own: itself('agent'),
       description:
-        'Put back a timer of an agent cancelled less than a day ago, as it was. One whose time passed meanwhile fires at once.',
+        'Put back a timer or a check of an agent cancelled less than a day ago, as it was. One whose time passed meanwhile fires at once.',
       input: object({ agent: AGENT, timer: text('The id it had.') }, ['timer']),
-      run: withAgent('agent.manage', (agent, _call, input) =>
-        given(agents.restoreTimer(agent.owner, agent.id, idOf(input.timer)), timerMoment),
-      ),
+      run: withAgent('agent.manage', async (agent, _call, input) => {
+        const id = idOf(input.timer)
+        const timer = await agents.restoreTimer(agent.owner, agent.id, id)
+        return timer.ok || timer.failure._tag !== 'InvalidTimer'
+          ? given(Promise.resolve(timer), timerMoment)
+          : given(agents.restoreCheck(agent.owner, agent.id, id), (check) => ({
+              id,
+              nextAt: checkView(check).nextAt,
+            }))
+      }),
     },
     {
       name: 'postpone_agent_timer',

@@ -78,7 +78,7 @@ import { Known } from '../secrets/port.ts'
 import { type Limits, rulesOfProgram, withinMaker } from './starting.ts'
 import { budgetPath, createRunner, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
-import { CANCELLED_KEPT_MS, firing, plan, postponed } from './timers.ts'
+import { firing, keptSince, plan, postponed } from './timers.ts'
 import {
   backgroundOutcomeWake,
   birthWake,
@@ -215,9 +215,6 @@ const TRASH_MS = TRASH_DAYS * DAY_MS
 const WAITING_AGAIN_MS = 60_000
 /** Conversations one tick erases from the trash at most; the next tick goes on. */
 const PURGE_BATCH = 50
-
-/** Timers cancelled since then can be put back at `now`. */
-const cancelledSince = (now: Date) => new Date(now.getTime() - CANCELLED_KEPT_MS)
 
 /** The earlier of two dates, either of which may be absent. */
 const earlier = (a: Date | null, b: Date | null) =>
@@ -1676,12 +1673,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
       const now = deps.now()
-      return store.cancelTimer(agentId, timerId, now, cancelledSince(now))
+      return store.cancelTimer(agentId, timerId, now, keptSince(now))
     },
     async restoreTimer(personId, agentId, timerId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      const restored = await store.restoreTimer(agentId, timerId, cancelledSince(deps.now()))
+      const restored = await store.restoreTimer(agentId, timerId, keptSince(deps.now()))
       if (!restored.ok) return restored
       return restored.value === null
         ? fail({ _tag: 'InvalidTimer', reason: 'this timer can no longer be put back' })
@@ -1715,6 +1712,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
       return checks ? checks.cancel(agent.value, checkId) : ok(false)
+    },
+    async restoreCheck(personId, agentId, checkId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      const restored = checks ? await checks.restore(agent.value, checkId) : ok(null)
+      if (!restored.ok) return restored
+      return restored.value === null
+        ? fail({ _tag: 'InvalidTimer', reason: 'this check can no longer be put back' })
+        : ok(restored.value)
     },
     async checkAnswered(personId, agentId, checkId) {
       const agent = await ownAgent(personId, agentId)

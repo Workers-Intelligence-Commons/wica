@@ -18,12 +18,15 @@ import { fail, ok, type Result } from '../../../result.ts'
 import { titleWords } from '../../port.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
-import type { AgentStore, StorageUnavailable, Timer, Wake } from '../../port.ts'
+import type { AgentStore, Check, StorageUnavailable, Timer, Wake } from '../../port.ts'
 import {
   changedColumns,
+  checkChange,
   checkColumns,
   checkRow,
+  checksErased,
   encodeWake,
+  entryChanged,
   indexChanges,
   journalHeads,
   likePattern,
@@ -121,6 +124,19 @@ const checkNotWaiting = (waiting: readonly string[] | undefined) =>
     ? undefined
     : notInArray(agentChecks.agentId, [...waiting])
 
+/** Those that were not ended. */
+const goesOn = isNull(agentChecks.cancelledAt)
+const theCheck = (agentId: string, checkId: string) =>
+  and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId), goesOn)
+
+/** What a check becomes as it ends: its run under way is over, and starts again once put back. */
+const ended = (row: typeof agentChecks.$inferSelect, at: Date) => ({
+  cancelledAt: at,
+  run: null,
+  nextAt: row.run === null ? row.nextAt : at,
+  version: row.version + 1,
+})
+
 /** A check whose conversation is neither in the trash nor stopped, where its checks wait. */
 const checkAwake = (tx: Tx) =>
   notExists(
@@ -165,6 +181,29 @@ async function enqueueIn(tx: Tx, agentId: string, wake: Wake, at: Date) {
   }
   await tx.insert(agentQueue).values(row)
   return toQueuedWake(row)
+}
+
+/** Whose index names what the agent planned, and where it works. */
+const seatOf = async (tx: Tx, agentId: string) => {
+  const [conversation] = await tx
+    .select({ owner: conversations.owner, place: conversations.place })
+    .from(conversations)
+    .where(eq(conversations.id, agentId))
+  return conversation
+}
+
+/** How many checks the agent has; those that are added meanwhile wait until `tx` ends. */
+const checksCounted = async (tx: Tx, agentId: string): Promise<number> => {
+  await tx
+    .select({ id: conversations.id })
+    .from(conversations)
+    .where(eq(conversations.id, agentId))
+    .for('update')
+  const kept = await tx
+    .select({ id: agentChecks.id })
+    .from(agentChecks)
+    .where(and(eq(agentChecks.agentId, agentId), goesOn))
+  return kept.length
 }
 
 /**
@@ -215,15 +254,26 @@ export function postgresAgentStore(
     work: (tx: Tx, entry: (timer: Timer, waits: boolean) => Promise<void>) => Promise<A>,
   ): Promise<Result<A, StorageUnavailable>> =>
     withIndex(async (tx, index) => {
-      const [conversation] = await tx
-        .select({ owner: conversations.owner, place: conversations.place })
-        .from(conversations)
-        .where(eq(conversations.id, agentId))
+      const conversation = await seatOf(tx, agentId)
       return work(tx, async (timer, waits) => {
         const entry = conversation && timerChange(timer, conversation, waits)
         if (entry) await index(entry.stream, entry.change)
       })
     })
+
+  /** Runs `work` on the checks of an agent in one transaction, with their entries as for timers. */
+  const withChecks = <A>(
+    agentId: string,
+    work: (tx: Tx, entry: (check: Check, there: boolean) => Promise<void>) => Promise<A>,
+  ): Promise<Result<A, StorageUnavailable>> =>
+    withIndex(async (tx, index) =>
+      work(tx, async (check, there) => {
+        const conversation = await seatOf(tx, agentId)
+        if (!conversation) return
+        const { stream, change } = checkChange(check, conversation, there)
+        await index(stream, change)
+      }),
+    )
 
   return {
     async createConversation(conversation) {
@@ -388,7 +438,10 @@ export function postgresAgentStore(
           .delete(agentTimers)
           .where(inArray(agentTimers.agentId, list))
           .returning()
-        await tx.delete(agentChecks).where(inArray(agentChecks.agentId, list))
+        const checks = await tx
+          .delete(agentChecks)
+          .where(inArray(agentChecks.agentId, list))
+          .returning()
         await tx.delete(agentHeldNotifications).where(inArray(agentHeldNotifications.agentId, list))
         await tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list))
         await tx
@@ -397,7 +450,11 @@ export function postgresAgentStore(
         for (const conversation of erased)
           for (const entry of indexChanges(conversation))
             await index(entry.stream, { key: entry.change.key, value: null })
-        for (const { stream, change } of timersErased(timers, erased)) await index(stream, change)
+        for (const { stream, change } of [
+          ...timersErased(timers, erased),
+          ...checksErased(checks, erased),
+        ])
+          await index(stream, change)
       })
     },
     async forgetPerson(personId) {
@@ -681,36 +738,21 @@ export function postgresAgentStore(
     },
 
     async addCheck(check, most) {
-      try {
-        const added = await db.transaction(async (tx) => {
-          // Two checks added at once are counted one after the other.
-          await tx
-            .select({ id: conversations.id })
-            .from(conversations)
-            .where(eq(conversations.id, check.agentId))
-            .for('update')
-          const kept = await tx
-            .select({ id: agentChecks.id })
-            .from(agentChecks)
-            .where(eq(agentChecks.agentId, check.agentId))
-          if (kept.length >= most) return []
-          return tx
-            .insert(agentChecks)
-            .values(checkRow(check))
-            .onConflictDoNothing()
-            .returning({ id: agentChecks.id })
-        })
-        return ok(added.length > 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+      return withChecks(check.agentId, async (tx, entry) => {
+        if ((await checksCounted(tx, check.agentId)) >= most) return false
+        const added = await tx
+          .insert(agentChecks)
+          .values(checkRow(check))
+          .onConflictDoNothing()
+          .returning({ id: agentChecks.id })
+        if (added.length === 0) return false
+        await entry(check, true)
+        return true
+      })
     },
     async check(agentId, checkId) {
       try {
-        const [row] = await db
-          .select()
-          .from(agentChecks)
-          .where(and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId)))
+        const [row] = await db.select().from(agentChecks).where(theCheck(agentId, checkId))
         return ok(row ? toCheck(row) : null)
       } catch (cause) {
         return unavailable(cause)
@@ -721,30 +763,61 @@ export function postgresAgentStore(
         const rows = await db
           .select()
           .from(agentChecks)
-          .where(eq(agentChecks.agentId, agentId))
+          .where(and(eq(agentChecks.agentId, agentId), goesOn))
           .orderBy(asc(agentChecks.createdAt), asc(agentChecks.id))
         return ok(rows.map(toCheck))
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async cancelCheck(agentId, checkId) {
-      try {
-        const rows = await db
-          .delete(agentChecks)
-          .where(and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId)))
-          .returning({ id: agentChecks.id })
-        return ok(rows.length > 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+    async cancelCheck(agentId, checkId, keep) {
+      return withChecks(agentId, async (tx, entry) => {
+        const [row] = await tx
+          .select()
+          .from(agentChecks)
+          .where(theCheck(agentId, checkId))
+          .for('update')
+        if (row === undefined) return false
+        const same = and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId))
+        if (keep === null) await tx.delete(agentChecks).where(same)
+        else {
+          await tx
+            .delete(agentChecks)
+            .where(and(eq(agentChecks.agentId, agentId), lt(agentChecks.cancelledAt, keep.since)))
+          await tx.update(agentChecks).set(ended(row, keep.at)).where(same)
+        }
+        await entry(toCheck(row), false)
+        return true
+      })
+    },
+    async restoreCheck(agentId, checkId, since, most) {
+      return withChecks(agentId, async (tx, entry) => {
+        if ((await checksCounted(tx, agentId)) >= most) return null
+        const [row] = await tx
+          .update(agentChecks)
+          .set({ cancelledAt: null })
+          .where(
+            and(
+              eq(agentChecks.agentId, agentId),
+              eq(agentChecks.id, checkId),
+              gte(agentChecks.cancelledAt, since),
+            ),
+          )
+          .returning()
+        if (row === undefined) return null
+        const check = toCheck(row)
+        await entry(check, true)
+        return check
+      })
     },
     async dueChecks(now, limit, waiting) {
       try {
         const rows = await db
           .select()
           .from(agentChecks)
-          .where(and(lte(agentChecks.nextAt, now), checkAwake(db), checkNotWaiting(waiting)))
+          .where(
+            and(lte(agentChecks.nextAt, now), goesOn, checkAwake(db), checkNotWaiting(waiting)),
+          )
           .orderBy(asc(agentChecks.nextAt), asc(agentChecks.agentId), asc(agentChecks.id))
           .limit(limit)
         return ok(rows.map(toCheck))
@@ -757,7 +830,9 @@ export function postgresAgentStore(
         const [row] = await db
           .select({ nextAt: agentChecks.nextAt })
           .from(agentChecks)
-          .where(and(isNotNull(agentChecks.nextAt), checkAwake(db), checkNotWaiting(waiting)))
+          .where(
+            and(isNotNull(agentChecks.nextAt), goesOn, checkAwake(db), checkNotWaiting(waiting)),
+          )
           .orderBy(asc(agentChecks.nextAt))
           .limit(1)
         return ok(row?.nextAt ?? null)
@@ -766,27 +841,18 @@ export function postgresAgentStore(
       }
     },
     async moveCheck(check, change, wake) {
-      try {
-        const moved = await db.transaction(async (tx) => {
-          const [row] = await tx
-            .update(agentChecks)
-            .set({ ...checkColumns(change), version: check.version + 1 })
-            .where(
-              and(
-                eq(agentChecks.agentId, check.agentId),
-                eq(agentChecks.id, check.id),
-                eq(agentChecks.version, check.version),
-              ),
-            )
-            .returning()
-          if (row === undefined) return null
-          if (wake !== undefined) await enqueueIn(tx, check.agentId, wake.wake, wake.at)
-          return toCheck(row)
-        })
-        return ok(moved)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+      return withChecks(check.agentId, async (tx, entry) => {
+        const [row] = await tx
+          .update(agentChecks)
+          .set({ ...checkColumns(change), version: check.version + 1 })
+          .where(and(theCheck(check.agentId, check.id), eq(agentChecks.version, check.version)))
+          .returning()
+        if (row === undefined) return null
+        if (wake !== undefined) await enqueueIn(tx, check.agentId, wake.wake, wake.at)
+        const moved = toCheck(row)
+        if (entryChanged(check, moved)) await entry(moved, true)
+        return moved
+      })
     },
 
     async notificationSettings(personId) {

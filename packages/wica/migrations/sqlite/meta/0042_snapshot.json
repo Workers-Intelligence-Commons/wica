@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a5c72bbc-cebb-40e4-9d54-e4c6e5bc1109",
+  "id": "375e278e-8ee0-40db-b364-dd85bdda2d9a",
   "prevId": "42a7724b-5f79-4475-a610-5f48183f205c",
   "tables": {
     "agent_checks": {
@@ -96,6 +96,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
+          "autoincrement": false
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },

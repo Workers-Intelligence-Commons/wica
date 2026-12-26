@@ -12,6 +12,7 @@ CREATE TABLE `agent_checks` (
 	`run` text,
 	`version` integer NOT NULL,
 	`created_at` integer NOT NULL,
+	`cancelled_at` integer,
 	PRIMARY KEY(`agent_id`, `id`)
 );
 --> statement-breakpoint

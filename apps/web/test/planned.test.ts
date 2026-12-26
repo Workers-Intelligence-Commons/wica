@@ -1,6 +1,6 @@
 // The words of the paper calendar on a room's wall, and the lines of its open window.
 
-import type { TimerRow } from '@workers-intelligence-commons/wica-client'
+import type { CheckRow, TimerRow } from '@workers-intelligence-commons/wica-client'
 import { afterEach, describe, expect, test } from 'bun:test'
 import {
   caughtUp,
@@ -9,11 +9,14 @@ import {
   followingOf,
   laterChoices,
   linesOf,
+  lookWords,
   momentWords,
   type Moved,
   movedTo,
   repeatWords,
   type Taken,
+  watchingWords,
+  watchWords,
   wasWords,
   whenWords,
 } from '../src/rooms/planned.ts'
@@ -205,5 +208,51 @@ describe('what was moved in the open window', () => {
     const again = movedTo(moved.row, new Date(2027, 0, 1, 9).toISOString(), moved)
     expect([moved.row.movedFrom, again.row.movedFrom]).toEqual([at(1), at(1)])
     expect(movedTo(again.row, at(1), again).row).toEqual(daily)
+  })
+})
+
+const check = (id: string, state: CheckRow['state'] = 'watching'): CheckRow => ({
+  id,
+  agentId: 'a1',
+  conversationId: 'a1',
+  note: id,
+  everyMs: 300_000,
+  state,
+})
+
+describe('what is watched for', () => {
+  const today = new Date(2026, 11, 26, 14, 5).toISOString()
+
+  test('comes after what has a date, whatever is planned later', () => {
+    const order = ['a1/one', 'a1/mail']
+    expect(shown([], [check('mail'), row('one', 1)], new Map())).toEqual(['one', 'mail'])
+    expect(shown(order, [row('one', 1), check('mail'), row('two', 2)], new Map())).toEqual([
+      'one',
+      'two',
+      'mail',
+    ])
+  })
+
+  test('says what it does now, and on the calendar what matters most of all of them', () => {
+    expect(watchWords('watching', true)).toBe('not watching during the break')
+    expect(watchWords('waiting', true)).toBe('waiting for your agreement')
+    const [watches, waits, stopped] = [check('a'), check('b', 'waiting'), check('c', 'stopped')]
+    expect(watchingWords([stopped, watches, waits], false)).toBe('waits for you')
+    expect(watchingWords([stopped, watches], false)).toBe('watching')
+    expect(watchingWords([stopped, watches], true)).toBe('on a break')
+    expect(watchingWords([stopped], false)).toBe('watch stopped')
+  })
+
+  test('says when it last looked and what it answered, in one line', () => {
+    expect(lookWords(null, now)).toBe('It has not finished looking yet.')
+    expect(lookWords({ at: today, answer: 'no', text: null }, now)).toBe(
+      'Last looked today, 14:05: nothing new.',
+    )
+    expect(lookWords({ at: today, answer: 'yes', text: 'New mail:\n  Léa' }, now)).toBe(
+      'Last looked today, 14:05, and found: “New mail: Léa”',
+    )
+    const long = lookWords({ at: today, answer: 'failed', text: 'x'.repeat(999) }, now)
+    expect(long).toStartWith('Last looked today, 14:05, and it failed: xxx')
+    expect(long.length).toBeLessThan(250)
   })
 })

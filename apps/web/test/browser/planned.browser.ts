@@ -64,7 +64,19 @@ async function room(width: number, wakes: readonly Wake[], called = 'Garden') {
   await page.getByRole('heading', { level: 1, name }).waitFor()
   const timers = async (): Promise<{ id: string; nextAt: string; movedFrom: string | null }[]> =>
     (await api(page, 'GET', `/api/agents/${id}/timers`)).body.timers
-  return { context, page, name, id: id as string, ids, plan, timers }
+  /** Has the Wicamarade watch for `note` with `script`, and waits until its first look is over. */
+  const watch = async (note: string, script: string): Promise<string> => {
+    const text = `use set_check ${JSON.stringify({ note, script, every_minutes: 5 })}`
+    await api(page, 'POST', `/api/conversations/${id}/messages`, { text })
+    for (let i = 0; i < 80; i++) {
+      const { checks } = (await api(page, 'GET', `/api/agents/${id}/timers`)).body
+      const check = checks.find((one: { note: string }) => one.note === note)
+      if (check !== undefined && check.state !== 'running') return check.id
+      await Bun.sleep(100)
+    }
+    throw new Error(`no check looks for ${note}`)
+  }
+  return { context, page, name, id: id as string, ids, plan, timers, watch }
 }
 
 const calendar = (page: Page) => page.locator('.wica-planned')
@@ -128,7 +140,6 @@ describe('the calendar', () => {
       { note: 'Every so often', inMinutes: 0, everyMinutes: 60 },
     ])
     await calendar(page).click()
-    await line(page, 'Now or never').getByText('Now').first().waitFor()
     await wica.tick()
     await line(page, 'Now or never').waitFor({ state: 'detached' })
     await line(page, 'Every so often')
@@ -386,9 +397,53 @@ describe('the window', () => {
   })
 })
 
+describe('what is watched for with a script', () => {
+  const QUIET = 'return { wake: false }'
+
+  test('shows on the paper only while nothing has a date, and is stopped and put back like the rest', async () => {
+    const { context, page, id, plan, watch } = await room(1280, [])
+    const check = await watch('A letter from the town hall', QUIET)
+    await calendar(page).getByText('watching').waitFor()
+    await calendar(page).click()
+    const letter = line(page, 'A letter from the town hall')
+    await letter.getByText('looks every 5 minutes').waitFor()
+    await letter.getByText(/^Last looked today, \d+:\d\d: nothing new\.$/u).waitFor()
+    expect(await button(page, 'Postpone: A letter from the town hall').count()).toBe(0)
+    // What has a date comes first, and takes the paper.
+    await plan(MAIL)
+    await line(page, 'Check the mail').waitFor()
+    expect(await page.getByRole('dialog').getByRole('listitem').first().textContent()).toContain(
+      'Check the mail',
+    )
+    expect(await calendar(page).textContent()).not.toContain('watching')
+
+    const checks = async (): Promise<{ id: string }[]> =>
+      (await api(page, 'GET', `/api/agents/${id}/timers`)).body.checks
+    await button(page, 'Stop: A letter from the town hall').click()
+    await button(page, 'Put back: A letter from the town hall').waitFor()
+    expect(await checks()).toEqual([])
+    await button(page, 'Put back: A letter from the town hall').click()
+    await button(page, 'Stop: A letter from the town hall').waitFor()
+    expect((await checks()).map((one) => one.id)).toEqual([check])
+    expect(await held(page)).toBe('Stop: A letter from the town hall')
+    await context.close()
+  })
+
+  test('says that it waits for the person, and leads to where they answer', async () => {
+    const { context, page, name, watch } = await room(360, [])
+    await watch('Bread', "await tools.write_note({ text: 'Bread' })\nreturn { wake: false }")
+    await calendar(page).getByText('waits for you').waitFor()
+    await calendar(page).click()
+    await line(page, 'Bread').getByText('waiting for your agreement').waitFor()
+    await page.getByRole('link', { name: 'Answer' }).click()
+    await page.getByText(`${name} asks you, to check: Bread`, { exact: true }).waitFor()
+    await context.close()
+  })
+})
+
 for (const width of [360, 768, 1280, 1920])
   test(`everything stays in its place and large enough to click, at ${width} pixels`, async () => {
-    const { context, page } = await room(
+    const { context, page, watch } = await room(
       width,
       [
         MAIL,
@@ -435,6 +490,11 @@ for (const width of [360, 768, 1280, 1920])
           })
           .map((e) => e.className)
       })
+    await watch(
+      `An answer at https://example.org/${'a-very-long-address-'.repeat(6)}`,
+      `return { wake: true, prompt: '${'a-word-that-never-ends-'.repeat(12)}' }`,
+    )
+    await watch('Bread', "await tools.write_note({ text: 'Bread' })\nreturn { wake: false }")
     await calendar(page).waitFor()
     await page.waitForTimeout(300)
     expect(await problems()).toEqual([])

@@ -18,7 +18,9 @@ import {
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import {
   type ConversationEntry,
+  INDEX_CHECK_PREFIX,
   INDEX_TIMER_PREFIX,
+  type IndexCheck,
   type IndexTimer,
   REWRITE_META,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -214,8 +216,9 @@ function showsCall(item: Item): boolean {
 const CONVERSATION = conversationStream('')
 const INDEX = indexStream('')
 
-/** Whether the entry `key` of an index is a timer, whose note may repeat what a call received. */
-const isTimer = (key: string) => key.startsWith(INDEX_TIMER_PREFIX)
+/** Whether the entry `key` of an index is a timer or a check, whose note may repeat what a call received. */
+const isPlanned = (key: string) =>
+  key.startsWith(INDEX_TIMER_PREFIX) || key.startsWith(INDEX_CHECK_PREFIX)
 
 const itemOf = (value: Json): Item => (value as unknown as ConversationEntry).item
 const withItem = (value: Json, item: Item): Json =>
@@ -260,7 +263,7 @@ export function sightOf(deps: {
 
 /**
  * What readers outside Wica may read of `log`. The streams of conversations lose what Wica hides
- * in their calls, and a person's index what it hides in the notes of their timers. A conversation
+ * in their calls, and a person's index what it hides in the notes of their timers and checks. A conversation
  * whose secrets Wica cannot read fails rather than show them; an index then hides these notes whole,
  * because everything else the person has is found through it.
  */
@@ -283,12 +286,12 @@ export function shownLog(
     const read = items ? ok(items) : await itemsIn(log, stream)
     return read.ok ? sight(found.value, read.value) : read
   }
-  /** Shows the timers of the index `stream` without the secrets of its person in their notes. */
-  async function timersIn(stream: string): Promise<(value: Json) => Json> {
+  /** Shows the timers and the checks of the index `stream` without the secrets of its person in their notes. */
+  async function plannedIn(stream: string): Promise<(value: Json) => Json> {
     const known = await deps.knownTo(stream.slice(INDEX.length))
     return (value) => {
-      const timer = value as unknown as IndexTimer
-      return { ...timer, note: known.ok ? known.value.text(timer.note) : HIDDEN }
+      const planned = value as unknown as IndexTimer | IndexCheck
+      return { ...planned, note: known.ok ? known.value.text(planned.note) : HIDDEN }
     }
   }
   return {
@@ -296,12 +299,12 @@ export function shownLog(
       const found = await log.read(stream, after, limit)
       if (found.ok && found.value.kind === 'changes' && stream.startsWith(INDEX)) {
         const { changes } = found.value
-        if (!changes.some(({ op, key }) => op === 'put' && isTimer(key))) return found
-        const shown = await timersIn(stream)
+        if (!changes.some(({ op, key }) => op === 'put' && isPlanned(key))) return found
+        const shown = await plannedIn(stream)
         return ok({
           ...found.value,
           changes: changes.map((change) =>
-            change.op === 'put' && isTimer(change.key)
+            change.op === 'put' && isPlanned(change.key)
               ? { ...change, value: shown(change.value) }
               : change,
           ),
@@ -331,12 +334,12 @@ export function shownLog(
       const found = await log.snapshot(stream)
       if (found.ok && stream.startsWith(INDEX)) {
         const { entries } = found.value
-        if (!entries.some(({ key }) => isTimer(key))) return found
-        const shown = await timersIn(stream)
+        if (!entries.some(({ key }) => isPlanned(key))) return found
+        const shown = await plannedIn(stream)
         return ok({
           ...found.value,
           entries: entries.map((entry) =>
-            isTimer(entry.key) ? { ...entry, value: shown(entry.value) } : entry,
+            isPlanned(entry.key) ? { ...entry, value: shown(entry.value) } : entry,
           ),
         })
       }

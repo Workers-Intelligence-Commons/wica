@@ -127,6 +127,8 @@ export const agentChecks = sqliteTable(
     run: text('run'),
     version: integer('version').notNull(),
     createdAt: at('created_at').notNull(),
+    /** When it was stopped; it is kept a while so that it can be put back. */
+    cancelledAt: at('cancelled_at'),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_checks_next').on(t.nextAt)],
 )

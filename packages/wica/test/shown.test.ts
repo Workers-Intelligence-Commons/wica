@@ -277,6 +277,14 @@ test('the note of what an agent planned shows no secret either, whole in its ind
   value(await client.postponeTimer(id, planned.id, { from: planned.nextAt.toISOString(), at }))
   expect(received.join('')).not.toContain(STORED)
   expect(value(await wica.runtime.agents.timers('local', id))[0]?.note).toContain(STORED)
+  // What a check watches for is written by the agent too (ADR 0072).
+  const watched = `check:${id}/k1`
+  const entry = { id: 'k1', agentId: id, conversationId: id, everyMs: 60_000, state: 'watching' }
+  const kept = { ...entry, note: `open it with ${STORED}, not ${BOB}` }
+  value(await wica.runtime.log.append(indexStream('local'), [{ key: watched, value: kept }]))
+  const read = value(await client.read(indexStream('local'), null))
+  if (read.kind !== 'reload') throw new Error('not whole')
+  expect(read.entries.find((e) => e.key === watched)?.value).toEqual({ ...entry, note })
 })
 
 test('a person whose secrets Wica cannot read keeps their list of rooms, with the notes of what is planned hidden whole', async () => {
@@ -287,9 +295,9 @@ test('a person whose secrets Wica cannot read keeps their list of rooms, with th
   const read = value(await log.snapshot(indexStream('local')))
   expect(read.entries.map(({ key }) => key)).toContain(`agent:${id}`)
   const notes = read.entries.flatMap(({ key, value: it }) =>
-    key.startsWith('timer:') ? [(it as { note: string }).note] : [],
+    key.startsWith('timer:') || key.startsWith('check:') ? [(it as { note: string }).note] : [],
   )
-  expect(notes).toEqual([HIDDEN])
+  expect(notes).toEqual([HIDDEN, HIDDEN])
 })
 
 test('a program with a key reads the conversation and the account export without them (ADR 0060)', async () => {

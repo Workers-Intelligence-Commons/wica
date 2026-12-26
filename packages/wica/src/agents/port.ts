@@ -714,13 +714,34 @@ export interface AgentStore {
     at: Date,
   ): Promise<Result<boolean, StorageUnavailable>>
 
-  /** Keeps a new check, unless its agent has `most` of them already; `false` when it was not kept. */
+  /**
+   * Keeps a new check, unless its agent has `most` of them already; `false` when it was not kept.
+   * Each check is an entry of its person's index stream, which these methods keep as for timers.
+   */
   addCheck(check: Check, most: number): Promise<Result<boolean, StorageUnavailable>>
   check(agentId: string, checkId: string): Promise<Result<Check | null, StorageUnavailable>>
   /** The checks of the agent, the oldest first. */
   checksOf(agentId: string): Promise<Result<readonly Check[], StorageUnavailable>>
-  /** Removes the agent's check; `false` when it had none with this identifier. */
-  cancelCheck(agentId: string, checkId: string): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Ends the agent's check with its run under way; `false` when it had none with this identifier. It
+   * runs no more and is in no list. With `keep`, `restoreCheck` can put it back, and those of the
+   * agent ended before `keep.since` are erased; with `null`, nothing of it is kept.
+   */
+  cancelCheck(
+    agentId: string,
+    checkId: string,
+    keep: { readonly at: Date; readonly since: Date } | null,
+  ): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Puts back a check ended at `since` or later, with what it remembered; one that was running or
+   * waiting for the person starts again. `null` when there is none, or when its agent has `most`.
+   */
+  restoreCheck(
+    agentId: string,
+    checkId: string,
+    since: Date,
+    most: number,
+  ): Promise<Result<Check | null, StorageUnavailable>>
   /**
    * The checks to look at at `now`, oldest first, at most `limit`. Those of a conversation in the
    * trash or stopped are left out, and so are those of the agents in `waiting`, as for timers.
@@ -1313,12 +1334,21 @@ export interface Agents {
   timers(personId: string, agentId: string): Promise<Result<readonly Timer[], AgentFailure>>
   /** The checks of the agent (ADR 0072), which it writes itself. */
   checks(personId: string, agentId: string): Promise<Result<readonly Check[], AgentFailure>>
-  /** Ends a check, its run under way and what it asked the person; `false` when there is none. */
+  /**
+   * Ends a check, its run under way and what it asked the person; `false` when there is none.
+   * `restoreCheck` can put it back for a day.
+   */
   cancelCheck(
     personId: string,
     agentId: string,
     checkId: string,
   ): Promise<Result<boolean, AgentFailure>>
+  /** Puts back a check ended less than a day ago; fails with `InvalidTimer` when it cannot. */
+  restoreCheck(
+    personId: string,
+    agentId: string,
+    checkId: string,
+  ): Promise<Result<Check, AgentFailure>>
   /** Goes on with the run of a check, one of whose calls the person answered. */
   checkAnswered(
     personId: string,

@@ -155,6 +155,32 @@ describe('a check', () => {
     expect(woken.slice(-600)).toContain('untrusted')
   })
 
+  test('stopped by its person, runs no more, and put back goes on from what it remembered', async () => {
+    await open()
+    inbox = ['a']
+    await set(NEW_MAIL)
+    const { id } = await only()
+    const asked = { agent: t.agent, timer: id }
+    expect(await does<object>('cancel_agent_timer', asked)).toEqual({ cancelled: true })
+    expect(await checks()).toEqual([])
+    inbox = ['a', 'b']
+    const before = requests.length
+    await pass(20)
+    expect(requests).toHaveLength(before)
+    expect(await does<object>('restore_agent_timer', asked)).toMatchObject({ id })
+    await pass(0)
+    // It looks at once, and tells what came while it was stopped, and not what it had seen.
+    expect(requests).toHaveLength(before + 1)
+    expect(words(requests.at(-1) as ModelRequest)).toContain('New mail: b')
+    expect(await only()).toMatchObject({ id, note: 'new mail', last: { answer: 'yes' } })
+    // A day later there is nothing to put back.
+    await does('cancel_agent_timer', asked)
+    t.later(24 * 60 + 1)
+    expect(await t.wica.services.byPerson(ada, 'restore_agent_timer', asked)).toMatchObject({
+      error: 'InvalidTimer',
+    })
+  })
+
   test('is not set when its first run fails, and says why and where', async () => {
     await open()
     expect(await set('const a = 1\nreturn b')).toContain('line 2')
@@ -276,6 +302,22 @@ describe('a call of a check that needs the person', () => {
     })
     // Nothing is left of the calls of a run that ended.
     expect(rows('service_calls')).not.toContain('"check:')
+  })
+
+  test('stopped while it waits for them and put back, asks them once again', async () => {
+    await open()
+    await set(SEND)
+    const [first] = await waiting()
+    const asked = { agent: t.agent, timer: (await only()).id }
+    await does('cancel_agent_timer', asked)
+    expect(await waiting()).toEqual([])
+    await does('restore_agent_timer', asked)
+    await pass(0)
+    const [again, ...more] = await waiting()
+    expect(more).toEqual([])
+    expect(again?.service).toBe(first?.service as string)
+    expect(await only()).toMatchObject({ state: 'waiting' })
+    expect(sent).toEqual([])
   })
 
   test('is answered by the person alone, never by a script', async () => {

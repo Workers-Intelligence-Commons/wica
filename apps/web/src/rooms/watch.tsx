@@ -5,7 +5,12 @@
 
 import type { AgentRow, RequestView } from '@workers-intelligence-commons/wica-client'
 import { seatId } from '@workers-intelligence-commons/wica-client'
-import { useAgents, useConversation, useResource } from '@workers-intelligence-commons/wica-react'
+import {
+  useAgents,
+  useChecksWaiting,
+  useConversation,
+  useResource,
+} from '@workers-intelligence-commons/wica-react'
 import {
   createContext,
   type ReactNode,
@@ -222,6 +227,11 @@ function SeatWatcher(props: {
 function useProgramsWaiting(): ProgramRequests {
   const requests = useResource((client) => client.requests())
   const { reload } = requests
+  // What a check waits for shows at once, so that its person finds it as they come to answer.
+  const checks = useChecksWaiting()
+  useEffect(() => {
+    if (checks !== '') void reload()
+  }, [reload, checks])
   useEffect(() => {
     const read = () => {
       if (document.visibilityState === 'visible') void reload()

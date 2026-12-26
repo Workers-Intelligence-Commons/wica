@@ -2,8 +2,8 @@
 // through"): when a Wicamarade wakes next, how often, what a later moment could be, and which lines
 // its window shows while it is open. Pure.
 
-import type { TimerRow } from '@workers-intelligence-commons/wica-client'
-import { regularAfter } from '@workers-intelligence-commons/wica-client/api'
+import type { CheckRow, TimerRow } from '@workers-intelligence-commons/wica-client'
+import { type CheckView, regularAfter } from '@workers-intelligence-commons/wica-client/api'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -114,6 +114,38 @@ export function fieldValue(at: Date): string {
   return `${String(at.getFullYear()).padStart(4, '0')}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`
 }
 
+/** A line of the window: something planned, or something watched for with a script (ADR 0072). */
+export type PlannedRow = TimerRow | CheckRow
+export const isCheck = (row: PlannedRow): row is CheckRow => 'state' in row
+
+/** What a check is doing; `paused` while its Wicamarade is, whose checks wait with it. */
+export function watchWords(state: CheckRow['state'], paused: boolean): string {
+  if (state === 'stopped') return 'no longer watching'
+  if (state === 'waiting') return 'waiting for your agreement'
+  return paused ? 'not watching during the break' : 'watching'
+}
+
+/** The beginning of a text, for a line that only has room for a sentence. */
+export const short = (text: string, most = 60) =>
+  text.length > most ? `${text.slice(0, most - 3).trimEnd()}…` : text
+
+/** When a check last looked and what it answered; `undefined` until Wica said so. */
+export function lookWords(last: CheckView['last'] | undefined, now: Date): string {
+  if (last === undefined) return ''
+  if (last === null) return 'It has not finished looking yet.'
+  const when = `Last looked ${momentWords(new Date(last.at), now)}`
+  const said = short((last.text ?? '').replaceAll(/\s+/gu, ' ').trim(), 200)
+  if (last.answer === 'no') return `${when}: nothing new.`
+  return last.answer === 'yes' ? `${when}, and found: “${said}”` : `${when}, and it failed: ${said}`
+}
+
+/** What the calendar says when nothing has a date, because its Wicamarade only watches. */
+export function watchingWords(checks: readonly CheckRow[], paused: boolean): string {
+  if (checks.some(({ state }) => state === 'waiting')) return 'waits for you'
+  if (checks.every(({ state }) => state === 'stopped')) return 'watch stopped'
+  return paused ? 'on a break' : 'watching'
+}
+
 /** What tells a timer from the others, in a window that also shows those of its channels. */
 export const lineKey = (row: Pick<TimerRow, 'conversationId' | 'id'>) =>
   `${row.conversationId}/${row.id}`
@@ -124,7 +156,7 @@ export const lineKey = (row: Pick<TimerRow, 'conversationId' | 'id'>) =>
  * the server has not answered yet.
  */
 export type Taken = {
-  readonly row: TimerRow
+  readonly row: PlannedRow
   readonly state: 'stopping' | 'stopped' | 'returning' | 'back'
   /** Whether the server's list was seen without it, so that finding it there again means it is back. */
   readonly left: boolean
@@ -133,7 +165,7 @@ export type Taken = {
 /** What is still held of `taken` once the server's list is `rows`; the same map when nothing moved. */
 export function caughtUp(
   taken: ReadonlyMap<string, Taken>,
-  rows: readonly TimerRow[],
+  rows: readonly PlannedRow[],
 ): ReadonlyMap<string, Taken> {
   const planned = new Set(rows.map(lineKey))
   let changed = false
@@ -177,15 +209,19 @@ export function followed(
   return kept.length === moved.size ? moved : new Map(kept)
 }
 
-export type Line = { readonly key: string; readonly row: TimerRow; readonly stopped: boolean }
+export type Line = { readonly key: string; readonly row: PlannedRow; readonly stopped: boolean }
+
+/** What orders the lines: the text of a date comes before `~`. */
+const momentOf = (row: PlannedRow) => (isCheck(row) ? '~' : row.nextAt)
 
 /**
  * The lines of the open window. A line keeps its place while its moment changes, so that nothing
- * moves under the hand of the person; a new one goes before the first that wakes later.
+ * moves under the hand of the person; a new one goes before the first that wakes later. What is
+ * watched for has no moment to wait for, so it comes after what has one.
  */
 export function linesOf(
   order: readonly string[],
-  rows: readonly TimerRow[],
+  rows: readonly PlannedRow[],
   taken: ReadonlyMap<string, Taken>,
 ): readonly Line[] {
   const found = new Map<string, Line>()
@@ -197,9 +233,9 @@ export function linesOf(
   const lines = order.flatMap((key) => found.get(key) ?? [])
   const fresh = [...found.values()]
     .filter(({ key }) => !order.includes(key))
-    .toSorted((a, b) => a.row.nextAt.localeCompare(b.row.nextAt))
+    .toSorted((a, b) => momentOf(a.row).localeCompare(momentOf(b.row)))
   for (const line of fresh) {
-    const at = lines.findIndex(({ row }) => row.nextAt > line.row.nextAt)
+    const at = lines.findIndex(({ row }) => momentOf(row) > momentOf(line.row))
     lines.splice(at === -1 ? lines.length : at, 0, line)
   }
   return lines

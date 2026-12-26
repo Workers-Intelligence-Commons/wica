@@ -54,6 +54,7 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_CHECK_PREFIX,
   INDEX_TIMER_PREFIX,
   type AgentResourcesView,
   type GuestKeyView,
@@ -63,6 +64,7 @@ import {
   type OwnSpendingView,
   type IndexConversation,
   type IndexSeat,
+  type IndexCheck,
   type IndexTimer,
   type IdentityView,
   type LocalServerView,
@@ -100,6 +102,8 @@ import {
   type StreamRead,
   type PostponeTimerBody,
   type TimerBody,
+  type CheckView,
+  type RestoredMoment,
   type TimerMoment,
   type TimerView,
   type RequestAnswerBody,
@@ -169,6 +173,7 @@ export type SeatRow = IndexSeat
 
 /** A row of the planned collection: a timer that waits. */
 export type TimerRow = IndexTimer
+export type CheckRow = IndexCheck
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -692,14 +697,15 @@ export function createWicaClient(options: WicaClientOptions) {
       call('DELETE', apiPaths.trashed(conversationId), undefined, none),
 
     // Timers, webhook and limits
-    timers: (agentId: string) => call<{ timers: TimerView[] }>('GET', apiPaths.timers(agentId)),
+    timers: (agentId: string) =>
+      call<{ timers: TimerView[]; checks: CheckView[] }>('GET', apiPaths.timers(agentId)),
     setTimer: (agentId: string, body: TimerBody) =>
       call<TimerView>('POST', apiPaths.timers(agentId), body),
     cancelTimer: (agentId: string, timerId: string) =>
       call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
-    /** Puts back a timer cancelled less than a day ago; `InvalidTimer` when there is none. */
+    /** Puts back a timer or a check cancelled less than a day ago; `InvalidTimer` when there is none. */
     restoreTimer: (agentId: string, timerId: string) =>
-      call<TimerMoment>('POST', apiPaths.restoreTimer(agentId, timerId), {}),
+      call<RestoredMoment>('POST', apiPaths.restoreTimer(agentId, timerId), {}),
     /**
      * Moves the next time of a timer; `TimerMoved` when that is no longer the one the body names,
      * `InvalidTimer` past the one after it, or when the timer no longer waits.
@@ -1099,6 +1105,15 @@ export function createWicaClient(options: WicaClientOptions) {
         indexStream(personId),
         INDEX_TIMER_PREFIX,
         (_key, value) => value as TimerRow,
+        (row) => `${row.conversationId}/${row.id}`,
+      ),
+
+    /** The checks of every agent of the person (ADR 0072), kept current. */
+    watching: (personId: string): Collection<CheckRow, string> =>
+      collectionOf<CheckRow>(
+        indexStream(personId),
+        INDEX_CHECK_PREFIX,
+        (_key, value) => value as CheckRow,
         (row) => `${row.conversationId}/${row.id}`,
       ),
 

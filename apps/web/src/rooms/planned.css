@@ -204,6 +204,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* What a check last answered: smaller than what it watches for, and as long as its words are. */
+#root .wica-plan-look {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 23px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
 #root .wica-plan-stopped .wica-plan-note {
   color: var(--ink-muted);
   text-decoration: line-through;

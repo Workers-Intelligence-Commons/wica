@@ -8,6 +8,8 @@ export const MIN_PERIOD_MS = 60_000
 
 /** How long a cancelled timer can be put back. */
 export const CANCELLED_KEPT_MS = 86_400_000
+/** The moment since which what was cancelled can still be put back at `now`. */
+export const keptSince = (now: Date) => new Date(now.getTime() - CANCELLED_KEPT_MS)
 
 /**
  * What a due timer does at `now`: it fires once, for the `last` time that came, whatever the number

@@ -24,7 +24,7 @@ import type {
   StorageUnavailable,
   Wake,
 } from './port.ts'
-import { MIN_PERIOD_MS } from './timers.ts'
+import { keptSince, MIN_PERIOD_MS } from './timers.ts'
 import { type AgentChecks, COMPACT } from './tools.ts'
 import { checkWake } from './wakes.ts'
 
@@ -642,7 +642,7 @@ export function createChecks(deps: ChecksDeps) {
         }
         // It is kept before it waits for its place, so that a stop meanwhile finds it.
         if (!(await placeSoon(agent.owner))) {
-          await store.cancelCheck(agent.id, id)
+          await store.cancelCheck(agent.id, id, null)
           return notSet('other checks run now: call it again in a few minutes.')
         }
         const outcome = await counted(check, agent, false, true)
@@ -653,7 +653,7 @@ export function createChecks(deps: ChecksDeps) {
               ? `its first run failed. ${outcome.verdict.reason}`
               : null
         if (failed !== null) {
-          await store.cancelCheck(agent.id, id)
+          await store.cancelCheck(agent.id, id, null)
           await (await deps.callsOf(agent, check)).forget()
           const kept = replaces === undefined ? '' : ` ${replaces} stays as it was.`
           return notSet(`${failed}${kept}`)
@@ -676,14 +676,25 @@ export function createChecks(deps: ChecksDeps) {
       },
     }),
 
-    /** Removes a check with what it asked the person. A run under way stops at its next call. */
+    /**
+     * Ends a check with what it asked the person, and keeps it a day for `restore`. A run under way
+     * stops at its next call.
+     */
     async cancel(agent: Conversation, checkId: string) {
       const found = await store.check(agent.id, checkId)
       if (!found.ok) return found
       if (found.value === null) return ok(false)
-      const cancelled = await store.cancelCheck(agent.id, checkId)
+      const at = now()
+      const cancelled = await store.cancelCheck(agent.id, checkId, { at, since: keptSince(at) })
       if (cancelled.ok) await (await deps.callsOf(agent, found.value)).forget()
       return cancelled
+    },
+
+    /** Puts back a check ended less than a day ago; `null` when it is gone, or the agent has enough. */
+    async restore(agent: Conversation, checkId: string) {
+      const restored = await store.restoreCheck(agent.id, checkId, keptSince(now()), MOST_CHECKS)
+      if (restored.ok && restored.value) schedule()
+      return restored
     },
 
     /** Ends the runs under way of the agent, whose checks run again at their next time. */

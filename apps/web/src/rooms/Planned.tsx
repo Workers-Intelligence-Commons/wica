@@ -3,12 +3,21 @@
 // Both follow the person's index, so they stay true while they are looked at.
 
 import { Button, Dialog, TextInput } from '@workers-intelligence-commons/components'
-import type { ClientFailure, TimerRow } from '@workers-intelligence-commons/wica-client'
-import { useChannels, usePlanned, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import type { CheckRow, ClientFailure, TimerRow } from '@workers-intelligence-commons/wica-client'
+import type { CheckView } from '@workers-intelligence-commons/wica-client/api'
+import { Icon } from '@workers-intelligence-commons/icons'
+import {
+  useChannels,
+  usePlanned,
+  useResource,
+  useWatching,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable } from 'react-native'
 import { explains } from '../explain/explanations.ts'
 import { describe } from '../failures.ts'
+import { LinkButton } from '../Link.tsx'
 import { useNotice } from '../notices.tsx'
 import { Failure, P, submitOnEnter } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -18,16 +27,22 @@ import {
   fieldValue,
   followed,
   followingOf,
+  isCheck,
   laterChoices,
   type Line,
   lineKey,
   linesOf,
+  lookWords,
   momentWords,
   type Moved,
   movedTo,
+  type PlannedRow,
   repeatWords,
+  short,
   type Taken,
   wasWords,
+  watchingWords,
+  watchWords,
   whenWords,
 } from './planned.ts'
 
@@ -53,23 +68,26 @@ type Of = {
 export function Planned(props: Of) {
   const { channels } = useChannels()
   const planned = usePlanned(props.agentId)
+  const watching = useWatching(props.agentId)
   // What it planned in a channel waits while that channel is in the trash.
   const rows = useMemo(
-    () =>
-      planned.filter(
+    (): readonly PlannedRow[] =>
+      [...planned, ...watching].filter(
         ({ channelId }) => channelId === undefined || channels.some(({ id }) => id === channelId),
       ),
-    [planned, channels],
+    [planned, watching, channels],
   )
   const [open, setOpen] = useState(false)
   const now = useClock()
-  const next = rows[0]
+  // A check that looks every few minutes mostly wakes nobody, so the paper never gives its next look.
+  const next = rows.find((row): row is TimerRow => !isCheck(row))
+  const checks = rows.filter(isCheck)
   return (
     <>
-      {next === undefined ? null : (
+      {rows.length === 0 ? null : (
         <Calendar
           next={next}
-          count={rows.length}
+          watched={watchingWords(checks, props.paused)}
           now={now}
           onPress={() => setOpen(true)}
           {...props}
@@ -94,26 +112,30 @@ export function Planned(props: Of) {
 
 function Calendar(props: {
   readonly name: string
-  readonly next: TimerRow
-  readonly count: number
+  /** The next wake-up the person can count on. */
+  readonly next: TimerRow | undefined
+  /** What it says without one, of what its Wicamarade watches for. */
+  readonly watched: string
   readonly now: Date
   readonly onPress: () => void
 }) {
-  const at = new Date(props.next.nextAt)
-  const words = whenWords(at, props.now)
-  const { month, day } = calendarPage(at)
+  const at = props.next === undefined ? null : new Date(props.next.nextAt)
+  const words = at === null ? props.watched : whenWords(at, props.now)
+  const page = at === null ? null : calendarPage(at)
   return (
     <Pressable
       role="button"
       aria-haspopup="dialog"
-      aria-label={`Next: ${words}. See what ${props.name} has planned`}
+      aria-label={`${at === null ? 'No date' : 'Next'}: ${words}. See what ${props.name} has planned`}
       onPress={props.onPress}
       {...explains('planned')}
       style={classes('wica-planned wic-focus')}
     >
       <WebView style={classes('wica-planned-sheet')}>
-        <WebText style={classes('wica-planned-month')}>{month}</WebText>
-        <WebText style={classes('wica-planned-day')}>{day}</WebText>
+        <WebText style={classes('wica-planned-month')}>{page?.month ?? ''}</WebText>
+        <WebText style={classes('wica-planned-day')}>
+          {page?.day ?? <Icon name="eye" size={24} />}
+        </WebText>
         <WebText style={classes('wica-planned-when')}>{words}</WebText>
       </WebView>
     </Pressable>
@@ -125,7 +147,7 @@ type Refused = { readonly said: string; readonly over: boolean }
 
 function PlannedWindow(
   props: Of & {
-    readonly rows: readonly TimerRow[]
+    readonly rows: readonly PlannedRow[]
     readonly now: Date
     readonly placeOf: (channelId: string) => string
     readonly onClose: () => void
@@ -141,9 +163,10 @@ function PlannedWindow(
   const [said, setSaid] = useState('')
   const held = caughtUp(taken, rows)
   if (held !== taken) setTaken(held)
+  const timers = rows.filter((row): row is TimerRow => !isCheck(row))
   /** What was moved here, kept as the server answered until its list shows it. */
   const [moved, setMoved] = useState<ReadonlyMap<string, Moved>>(new Map())
-  const ahead = followed(moved, rows)
+  const ahead = followed(moved, timers)
   if (ahead !== moved) setMoved(ahead)
   const lines = linesOf(
     order,
@@ -175,7 +198,8 @@ function PlannedWindow(
     }
   }, [client, notice])
 
-  const take = (row: TimerRow, state: Taken['state'] | null) =>
+  const looks = useLooks(rows, now)
+  const take = (row: PlannedRow, state: Taken['state'] | null) =>
     setTaken((all) => {
       const next = new Map(all)
       const key = lineKey(row)
@@ -183,7 +207,7 @@ function PlannedWindow(
       else next.set(key, { row, state, left: all.get(key)?.left ?? false })
       return next
     })
-  const stop = async (row: TimerRow) => {
+  const stop = async (row: PlannedRow) => {
     take(row, 'stopping')
     const done = await client.cancelTimer(row.conversationId, row.id)
     // It may have fired or been stopped just before: then there is nothing to put back.
@@ -196,7 +220,7 @@ function PlannedWindow(
     }
     return done.ok ? null : describe(done.failure)
   }
-  const putBack = async (row: TimerRow) => {
+  const putBack = async (row: PlannedRow) => {
     take(row, 'returning')
     const done = await client.restoreTimer(row.conversationId, row.id)
     if (!done.ok) {
@@ -205,7 +229,7 @@ function PlannedWindow(
       return notBack(done.failure)
     }
     // One whose moment has passed wakes the Wicamarade at once, and may never show again.
-    take(row, new Date(row.nextAt) > new Date() ? 'back' : null)
+    take(row, isCheck(row) || new Date(row.nextAt) > new Date() ? 'back' : null)
     setSaid(`Put back: ${row.note}`)
     return null
   }
@@ -243,7 +267,11 @@ function PlannedWindow(
         {reads !== null ? (
           <P>{`Your role in ${reads.name} lets you read this, and what is planned waits meanwhile. An admin of it can change your role.`}</P>
         ) : props.paused ? (
-          <P>{`${name} is paused. What comes due leaves this list, and ${name} does it once you resume it.`}</P>
+          <P>
+            {timers.length === 0 && rows.length > 0
+              ? `${name} is paused, and watches for nothing until you resume it.`
+              : `${name} is paused. What comes due leaves this list, and ${name} does it once you resume it.`}
+          </P>
         ) : null}
         {lines.length === 0 ? (
           <P>
@@ -261,6 +289,8 @@ function PlannedWindow(
                   line.row.channelId === undefined ? null : props.placeOf(line.row.channelId)
                 }
                 before={before.get(line.key) ?? null}
+                last={looks.get(line.key)}
+                paused={props.paused}
                 fixed={reads !== null}
                 onStop={() => stop(line.row)}
                 onPutBack={() => putBack(line.row)}
@@ -277,9 +307,6 @@ function PlannedWindow(
   )
 }
 
-/** The beginning of a note, for a toast of one sentence. */
-const short = (note: string) => (note.length > 60 ? `${note.slice(0, 57).trimEnd()}…` : note)
-
 const notBack = (failure: ClientFailure) =>
   failure._tag === 'InvalidTimer' ? 'It can no longer be put back.' : describe(failure)
 
@@ -287,7 +314,7 @@ const notBack = (failure: ClientFailure) =>
 function offer(
   client: ReturnType<typeof useWicaClient>,
   notice: ReturnType<typeof useNotice>,
-  gone: readonly TimerRow[],
+  gone: readonly PlannedRow[],
 ) {
   const [first] = gone
   if (first === undefined) return
@@ -310,12 +337,46 @@ function offer(
   })
 }
 
+/**
+ * What each check last answered, by the key of its line. The list the window follows leaves it out,
+ * because it changes at every look, so it is read here again as the clock of the window goes on.
+ */
+function useLooks(rows: readonly PlannedRow[], now: Date): ReadonlyMap<string, CheckView['last']> {
+  const checks: readonly CheckRow[] = rows.filter(isCheck)
+  const conversations = [...new Set(checks.map((row) => row.conversationId))].toSorted()
+  const states = checks.map((row) => `${row.id} ${row.state}`).join()
+  const looks = useResource(async (client) => {
+    const read = await Promise.all(
+      conversations.map(async (id) => ({ id, answer: await client.timers(id) })),
+    )
+    const refused = read.find(({ answer }) => !answer.ok)?.answer
+    if (refused && !refused.ok) return refused
+    const found = new Map<string, CheckView['last']>()
+    for (const { id, answer } of read)
+      if (answer.ok)
+        for (const check of answer.value.checks)
+          found.set(lineKey({ conversationId: id, id: check.id }), check.last)
+    return { ok: true as const, value: found }
+  }, conversations.join())
+  const { reload } = looks
+  const some = conversations.length > 0
+  useEffect(() => {
+    if (some) void reload()
+  }, [some, reload, now, states])
+  return looks.state === 'ready' ? looks.value : NOT_READ
+}
+
+const NOT_READ: ReadonlyMap<string, CheckView['last']> = new Map()
+
 function PlannedLine(props: {
   readonly line: Line
   readonly now: Date
   /** The channel it wakes in, by its name; `null` in its own room. */
   readonly channel: string | null
   readonly before: string | null
+  /** The last answer of a check, once it is read. */
+  readonly last: CheckView['last'] | undefined
+  readonly paused: boolean
   /** Whether the person may only read it. */
   readonly fixed: boolean
   readonly onStop: () => Promise<string | null>
@@ -365,12 +426,14 @@ function PlannedLine(props: {
     setSeen(null)
     setNext('postpone')
   }
-  const at = new Date(row.nextAt)
+  const check = isCheck(row) ? row : null
+  const timer = isCheck(row) ? null : row
+  const at = timer === null ? null : new Date(timer.nextAt)
   const how = [
-    repeatWords(row.everyMs),
-    ...(row.movedFrom === undefined
+    `${check === null ? '' : 'looks '}${repeatWords(row.everyMs)}`,
+    ...(timer?.movedFrom === undefined
       ? []
-      : [`moved this once from ${momentWords(new Date(row.movedFrom), props.now)}`]),
+      : [`moved this once from ${momentWords(new Date(timer.movedFrom), props.now)}`]),
     ...(props.channel === null ? [] : [`in ${props.channel}`]),
   ]
   return (
@@ -381,14 +444,23 @@ function PlannedLine(props: {
     >
       <WebView style={classes('wica-plan-text')}>
         <WebText style={classes('wica-plan-when')}>
-          {stopped ? 'Stopped' : whenWords(at, props.now)}
+          {stopped
+            ? 'Stopped'
+            : check === null
+              ? at && whenWords(at, props.now)
+              : watchWords(check.state, props.paused)}
           <WebText style={classes('wica-plan-how')}>
-            {` · ${[...(stopped ? [wasWords(at, props.now)] : []), ...how].join(', ')}`}
+            {` · ${[...(stopped && at ? [wasWords(at, props.now)] : []), ...how].join(', ')}`}
           </WebText>
         </WebText>
         <WebText role="paragraph" style={classes('wica-plan-note')}>
           {row.note}
         </WebText>
+        {check === null || stopped ? null : (
+          <WebText role="paragraph" style={classes('wica-plan-look')}>
+            {lookWords(props.last, props.now)}
+          </WebText>
+        )}
       </WebView>
       {props.fixed ? null : (
         // Stop keeps the right place and nothing takes it once pressed, so that a second click
@@ -402,8 +474,12 @@ function PlannedLine(props: {
                 busy={busy}
                 label="Put back"
                 aria-label={`Put back: ${row.note}`}
-                onClick={() => void run(props.onPutBack, 'postpone')}
+                onClick={() => void run(props.onPutBack, check === null ? 'postpone' : 'stop')}
               />
+            ) : timer === null ? (
+              check?.state === 'waiting' ? (
+                <LinkButton look="ink" to={{ page: 'home' }} label="Answer" />
+              ) : null
             ) : (
               <Button
                 data-plan="postpone"
@@ -413,7 +489,7 @@ function PlannedLine(props: {
                 aria-label={`Postpone: ${row.note}`}
                 aria-expanded={seen !== null}
                 onClick={() => {
-                  setSeen(seen === null ? row : null)
+                  setSeen(seen === null ? timer : null)
                   setFailure(null)
                 }}
               />

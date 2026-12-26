@@ -1,5 +1,5 @@
 {
-  "id": "f6ce5585-2b96-4185-b8dc-f9c47dcecc91",
+  "id": "e05545fa-fe0a-4286-89b6-4dc3df3fb546",
   "prevId": "fa115c80-9a9c-4597-af10-1ce3c7fa2461",
   "version": "7",
   "dialect": "postgresql",
@@ -85,6 +85,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "cancelled_at": {
+          "name": "cancelled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {

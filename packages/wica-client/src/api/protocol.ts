@@ -340,6 +340,9 @@ export type TimerView = {
 /** When a timer that was moved or put back fires. */
 export type TimerMoment = Pick<TimerView, 'id' | 'nextAt'>
 
+/** What was put back, a timer or a check, and when it comes next; `null` for a check that stopped. */
+export type RestoredMoment = { readonly id: string; readonly nextAt: string | null }
+
 /** A check of an agent (ADR 0072): a script that runs repeatedly and says whether to wake it. */
 export type CheckView = {
   readonly id: string
@@ -1765,6 +1768,30 @@ export const regularAfter = (from: number, everyMs: number, now: number): number
 
 /** The key prefix of timers in an index stream. */
 export const INDEX_TIMER_PREFIX = 'timer:'
+
+/**
+ * A check of an agent (ADR 0072), under the key `check:<conversation>/<check>`. What it answered is
+ * not here, because it changes at each run: the list of timers of the conversation gives it.
+ */
+export type IndexCheck = {
+  readonly id: string
+  /** The agent it wakes. */
+  readonly agentId: string
+  /** The conversation it wakes the agent in, which names it with `id`. */
+  readonly conversationId: string
+  /** The channel of that conversation, when the agent watches from its seat there. */
+  readonly channelId?: string
+  /** What it watches for, in the agent's words. */
+  readonly note: string
+  readonly everyMs: number
+  /**
+   * `watching`, `waiting` for the person's answer to one of its calls, or `stopped` after its
+   * failures or a refusal, until its agent repairs it.
+   */
+  readonly state: 'watching' | 'waiting' | 'stopped'
+}
+
+export const INDEX_CHECK_PREFIX = 'check:'
 
 /**
  * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an

@@ -12,6 +12,7 @@ CREATE TABLE "agent_checks" (
 	"run" text,
 	"version" integer NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
+	"cancelled_at" timestamp with time zone,
 	CONSTRAINT "agent_checks_agent_id_id_pk" PRIMARY KEY("agent_id","id")
 );
 --> statement-breakpoint

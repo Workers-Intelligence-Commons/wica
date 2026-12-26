@@ -21,7 +21,7 @@ export const EXPLANATIONS = {
   'quick-question': 'A quick question: ask anything, without a Wicamarade.',
   hall: 'Home, the hall: what waits for you first, then the doors of your Wicamarades.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
-  planned: 'What this Wicamarade planned, and when it wakes next. Click it to see it all.',
+  planned: 'When this Wicamarade wakes next. Click it to see all it planned and watches for.',
   'back-room':
     'The back room: what Wica told you, the notes, the machines, and the transcript of the conversation.',
   conversation: 'The conversation, newest at the bottom. Click a line to see how it was done.',

@@ -14,6 +14,7 @@ export {
   type ThreadState,
   useAgents,
   useChannels,
+  useChecksWaiting,
   useConversation,
   useConversations,
   useEdit,
@@ -21,6 +22,7 @@ export {
   useGiveAgent,
   useJournalItems,
   usePlanned,
+  useWatching,
   useSend,
   useThread,
 } from './hooks.ts'

@@ -6,7 +6,9 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_CHECK_PREFIX,
   INDEX_TIMER_PREFIX,
+  type IndexCheck,
   type IndexTimer,
 } from '@workers-intelligence-commons/wica-client/api'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
@@ -390,10 +392,19 @@ const dated = (text: string | null) => {
 }
 
 export const toCheck = (row: CheckRow): Check => ({
-  ...row,
+  id: row.id,
+  agentId: row.agentId,
+  note: row.note,
+  script: row.script,
+  everyMs: row.everyMs,
+  nextAt: row.nextAt,
   trust: row.trust === 'untrusted' ? 'untrusted' : 'known',
+  remembered: row.remembered,
+  failures: row.failures,
   last: dated(row.last) as CheckAnswer | null,
   run: dated(row.run) as CheckRun | null,
+  version: row.version,
+  createdAt: row.createdAt,
 })
 
 /** The columns a change of a check sets, its version aside. */
@@ -408,6 +419,56 @@ export const checkRow = ({ last, run, ...check }: Check): CheckRow => ({
   last: last && JSON.stringify(last),
   run: run && JSON.stringify(run),
 })
+
+/**
+ * The entry of a check in the index of its agent's person: that it is there and whether it waits,
+ * which changes seldom, and not its answers, which would make the index grow at every run.
+ */
+export function checkChange(
+  check: Check,
+  { owner, place }: { readonly owner: string; readonly place: string | null },
+  there: boolean,
+): { stream: string; change: ChangeInput } {
+  const seat = place === null ? null : (JSON.parse(place) as Place)
+  const value: IndexCheck = {
+    id: check.id,
+    agentId: seat?.kind === 'seat' ? seat.agent : check.agentId,
+    conversationId: check.agentId,
+    ...(seat?.kind === 'seat' ? { channelId: seat.channel } : {}),
+    note: check.note,
+    everyMs: check.everyMs,
+    state: stateOf(check),
+  }
+  return {
+    stream: indexStream(owner),
+    change: {
+      key: `${INDEX_CHECK_PREFIX}${check.agentId}/${check.id}`,
+      value: there ? value : null,
+    },
+  }
+}
+
+const stateOf = ({ run, nextAt }: Pick<Check, 'run' | 'nextAt'>): IndexCheck['state'] =>
+  run?.state === 'waiting' && nextAt === null
+    ? 'waiting'
+    : run === null && nextAt === null
+      ? 'stopped'
+      : 'watching'
+
+/** Whether the entry of a check in the index is another after a change of it. */
+export const entryChanged = (before: Check, after: Check) => stateOf(before) !== stateOf(after)
+
+/** The changes that take the entries of `checks` out of the index, as their conversations go. */
+export const checksErased = (
+  checks: readonly (Parameters<typeof toCheck>[0] & { readonly cancelledAt: Date | null })[],
+  erased: readonly Conversation[],
+) =>
+  checks.flatMap((row) => {
+    const of = erased.find(({ id }) => id === row.agentId)
+    return of === undefined || row.cancelledAt !== null
+      ? []
+      : [checkChange(toCheck(row), { owner: of.owner, place: null }, false)]
+  })
 
 export const NO_SETTINGS: NotificationSettings = { targets: [], quietHours: null }
 
