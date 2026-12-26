@@ -22,6 +22,7 @@ import { postgresAgentsStorage, postgresPorts } from '../../src/platform/postgre
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 type Dialect = 'sqlite' | 'postgres'
 type Sql = (statement: string) => Promise<unknown>
@@ -178,6 +179,7 @@ function assembled(
   const wica = assembleWica({
     ports,
     agentsStorage,
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth,
@@ -256,6 +258,7 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
     const person = personAgents({
       wicaDb: db,
       agentsDb,
+      files: memoryFiles(),
       personId: 'ada',
       auth: auth.mode,
       model: model(),

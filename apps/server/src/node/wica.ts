@@ -4,7 +4,7 @@
 // official instance.
 
 import { lookup } from 'node:dns/promises'
-import { readFile } from 'node:fs/promises'
+import * as fs from 'node:fs/promises'
 import { upgradeWebSocket } from '@hono/node-server'
 import {
   createConsents,
@@ -18,6 +18,12 @@ import {
   ldaptsDirectory,
   samlSignIn,
 } from '@workers-intelligence-commons/wica/platform/directory'
+import {
+  checkObjects,
+  folderObjects,
+  type ObjectStore,
+  s3Objects,
+} from '@workers-intelligence-commons/wica/platform/files'
 import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
 import {
   postgresAccountsDatabase,
@@ -81,6 +87,8 @@ export type ComposedWica = {
   readonly agents: { tick(): Promise<{ ok: true; value: Date | null } | { ok: false }> }
   /** Forgets the guests idle for 30 days; the process calls it on a timer. */
   readonly forgetIdleGuests: () => Promise<unknown>
+  /** Settles the files and finishes what stopped half-way; the process calls it on a timer. */
+  readonly tidyFiles: () => Promise<unknown>
   readonly close: () => Promise<void>
 }
 
@@ -112,6 +120,21 @@ function directorySignIns(settings: Settings, publicUrl: string): SignInMethod[]
   return methods
 }
 
+/** The store of the files, once it has answered: a store that does not stops the start (ADR 0072). */
+async function openObjects(place: NodeConfig['files']['place']): Promise<ObjectStore> {
+  const objects =
+    place.kind === 's3' ? s3Objects(place) : folderObjects({ folder: place.folder, fs })
+  const checked = await checkObjects(objects)
+  if (checked.ok) return objects
+  const { cause } = checked.failure
+  const why = cause instanceof Error ? cause.message : String(cause)
+  const what =
+    place.kind === 's3'
+      ? `the bucket ${place.bucket} of WICA_S3_BUCKET`
+      : `the folder ${place.folder} of WICA_FILES_FOLDER`
+  throw new Error(`Wica cannot keep files in ${what}: ${why}`, { cause })
+}
+
 /** Wica over a Postgres database and its notifications, already migrated. */
 export async function nodeWica(
   config: Omit<NodeConfig, 'databaseUrl' | 'port' | 'migrations'>,
@@ -119,6 +142,7 @@ export async function nodeWica(
   notifications: PostgresNotifications,
 ): Promise<ComposedWica> {
   const { settings } = config
+  const objects = await openObjects(config.files.place)
   const guestDailyMessages = guestDailyMessagesSetting(settings)
   const ports = postgresPorts(db, guestDailyMessages === null ? {} : { guestDailyMessages })
   const woken = await postgresWake(notifications)
@@ -170,13 +194,14 @@ export async function nodeWica(
   // Only the official instance links Claude organizations, with its own OAuth app (ADR 0050).
   const linkedBilling = linkedBillingSetting(settings, {
     instance,
-    readFile: (path) => readFile(path, 'utf8'),
+    readFile: (path) => fs.readFile(path, 'utf8'),
     fetch: outward,
     now,
   })
   const wica = assembleWica({
     ports,
     agentsStorage: postgresAgentsStorage(db),
+    files: { objects, maxBytes: config.files.maxBytes },
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) } },
@@ -211,6 +236,7 @@ export async function nodeWica(
     app: atPublicOrigin(wica.app, config.publicUrl),
     agents: wica.agents,
     forgetIdleGuests: wica.forgetIdleGuests,
+    tidyFiles: wica.tidyFiles,
     close,
   }
 }

@@ -55,6 +55,8 @@ import type { SecretRef, Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
 import type { GuestsApart } from '../account/port.ts'
+import { createFiles } from '../files/files.ts'
+import type { ObjectStore, StorageUnavailable } from '../files/port.ts'
 import type { Result } from '../result.ts'
 
 export type { TokenPrices }
@@ -86,11 +88,22 @@ export type QuotaSettings =
       readonly unrecorded?: (failure: QuotaFailure, path: QuotaPath, amount: number) => void
     }
 
+/** The store of the files' bytes (ADR 0072). */
+export type FilesOptions = {
+  readonly objects: ObjectStore
+  /** The largest file kept. */
+  readonly maxBytes: number
+  /** The one person whose files this server serves, as in a person's Durable Object; absent, all. */
+  readonly person?: string
+}
+
 export type AssembleWicaOptions = {
   readonly ports: WicaPorts
   /** The agents' storage on the platform's database, and the wake of their streams' readers. */
   readonly agentsStorage: AgentsRuntimeOptions['storage']
   readonly wake: Wake
+  /** Where the files are kept, without which Wica does not start (ADR 0072). */
+  readonly files: FilesOptions
   /** The platform's WebSocket upgrade, for the streams and the machines. */
   readonly upgradeWebSocket: UpgradeWebSocket
   readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
@@ -177,6 +190,11 @@ export type AssembledWica = {
    * process keeps running calls it on a timer. Returns how many it forgot.
    */
   readonly forgetIdleGuests: () => Promise<Result<number, ErasureFailure>>
+  /**
+   * Keeps or removes the files that have waited for a day, and finishes what stopped half-way: a
+   * platform whose process keeps running calls it on a timer (ADR 0072).
+   */
+  readonly tidyFiles: () => Promise<Result<void, StorageUnavailable>>
   /** Everything a person can do, which the routes and the agents' tools reach (ADR 0056). */
   readonly services: Services
   /** Closes the connections the agents hold to their Connectors. */
@@ -205,6 +223,7 @@ export function tasksGoneNotices(
 
 export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const { ports, now } = options
+  const files = createFiles({ ...options.files, records: ports.files, now })
   const newId = options.newId ?? randomId
   const background =
     options.background ??
@@ -397,6 +416,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   }
 
   const runtime = agentsRuntime({
+    files,
     knownTo: knownOf(options),
     storage: (changed) => {
       const storage = options.agentsStorage(changed)
@@ -526,6 +546,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     agents: {
       agents: runtime.agents,
       newId,
+      files,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket: options.upgradeWebSocket },
       models,
@@ -570,6 +591,11 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         eraseConversations: (ownerId) => runtime.agents.eraseOwner(ownerId),
         now,
       }),
+    async tidyFiles() {
+      const settled = await runtime.settleFiles()
+      const cleared = await files.clear()
+      return settled.ok ? cleared : settled
+    },
     close: () => connectors.close(),
   }
 }

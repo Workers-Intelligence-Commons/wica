@@ -17,6 +17,7 @@ import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { recordingOpenAi } from '../models/fake-net.ts'
 import { databases } from '../storage.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 async function assembled() {
   const { db, close } = await databases.sqlite()
@@ -34,6 +35,7 @@ async function assembled() {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },

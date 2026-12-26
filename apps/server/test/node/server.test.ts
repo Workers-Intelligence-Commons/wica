@@ -1,6 +1,9 @@
 // The Wica that the Node entry composes, on PGlite in place of the Postgres server.
 
-import { expect, test } from 'bun:test'
+import { afterAll, expect, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
 import type { PostgresNotifications } from '@workers-intelligence-commons/wica/platform/postgres'
@@ -12,6 +15,9 @@ import { nodeWica } from '../../src/node/wica.ts'
 const migrations = fileURLToPath(
   new URL('../../../../packages/wica/migrations/postgres', import.meta.url),
 )
+
+const folder = await mkdtemp(join(tmpdir(), 'wica-server-files-'))
+afterAll(() => rm(folder, { recursive: true, force: true }))
 
 const notificationsOf = (pg: PGlite): PostgresNotifications => ({
   listen: (channel, onPayload) => pg.listen(channel, onPayload),
@@ -30,6 +36,7 @@ test('serves the health, the API and the Wica MCP over Postgres', async () => {
       accountsSecret: null,
       model: { baseUrl: 'https://serving.example.org/v1', model: 'some-model' },
       dailyWakes: 100,
+      files: { place: { kind: 'folder', folder }, maxBytes: 1_000_000 },
       testMode: false,
       settings: {},
     },
@@ -62,6 +69,7 @@ test('sends the sign-in links by SMTP and offers email notifications once SMTP i
       accountsSecret: 'a-test-secret-of-at-least-thirty-two-characters',
       model: { baseUrl: 'https://serving.example.org/v1', model: 'some-model' },
       dailyWakes: 100,
+      files: { place: { kind: 'folder', folder }, maxBytes: 1_000_000 },
       testMode: false,
       settings: {
         WICA_SMTP_HOST: smtp.host,

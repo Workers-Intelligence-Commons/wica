@@ -24,10 +24,12 @@ import {
   type ServiceCall,
 } from '../services/port.ts'
 import { FRESH_SIGN_IN_MINUTES } from './erasure.ts'
+import type { Bytes } from '../files/port.ts'
 import type { AccountOptions } from './port.ts'
+import { type ZipEntry, zipped } from './zip.ts'
 
-/** What the export gives back: the file, and the name it is kept under. */
-export type ExportedFile = { readonly name: string; readonly file: object }
+/** What the export gives back: a ZIP file, written as it is read, and the name it is kept under. */
+export type ExportedFile = { readonly name: string; readonly body: Bytes }
 
 const unavailable = () => new Refusal('StorageUnavailable')
 
@@ -266,7 +268,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       },
     },
     {
-      // Everything the account holds, as one file, the trash included: never a secret's value, a
+      // Everything the account holds, as one ZIP file, the trash included: never a secret's value, a
       // password, a token, a key or a hash of one. An agent gets its address to give the person,
       // since a conversation cannot hold them all.
       name: 'export_my_data',
@@ -320,6 +322,11 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           !accepted.ok
         )
           return unavailable()
+        const [files, shown] = await Promise.all([
+          options.files.of(everything.value.map(({ id }) => id)),
+          options.shownFiles(person),
+        ])
+        if (!files.ok || !shown.ok) return unavailable()
         const conversations = []
         for (const agent of everything.value) {
           const journals = []
@@ -389,7 +396,33 @@ export function accountServices(options: AccountOptions): readonly Service[] {
             updatedAt: secret.updatedAt.toISOString(),
           })),
         }
-        return { name: `wica-${at.toISOString().slice(0, 10)}.json`, file } satisfies ExportedFile
+        /** The files, then what describes the account, which says of each file whether it is here. */
+        const entries = async function* (): AsyncGenerator<ZipEntry> {
+          const described = []
+          for (const stored of files.value) {
+            const opened = await options.files.open(stored)
+            // A download that breaks off says that something is missing, which a gap would not.
+            if (!opened.ok) throw new Error('a file could not be read', { cause: opened.failure })
+            const path = `files/${stored.id}-${stored.name.replaceAll(/[<>:"|?*]/gu, '_')}`
+            if (opened.value !== null) yield { name: path, body: shown.value(stored, opened.value) }
+            described.push({
+              id: stored.id,
+              conversationId: stored.conversationId,
+              origin: stored.origin,
+              name: stored.name,
+              mediaType: stored.mediaType,
+              createdAt: stored.createdAt.toISOString(),
+              // Removed since the export began, or lost by the store.
+              path: opened.value === null ? null : path,
+            })
+          }
+          const text = JSON.stringify({ ...file, files: described }, null, 2)
+          yield { name: 'wica.json', body: new Blob([text]).stream() }
+        }
+        return {
+          name: `wica-${at.toISOString().slice(0, 10)}.zip`,
+          body: zipped(entries()),
+        } satisfies ExportedFile
       },
     },
   ]

@@ -29,11 +29,11 @@ export function YourData(props: {
     <Stack gap={space[8]}>
       <Stack>
         <Heading level={3}>Download</Heading>
-        <P>Everything in your account, in one file. No key or password is in it.</P>
+        <P>Everything in your account, in one ZIP file. No key or password is in it.</P>
         <Fold more title="What is in it">
           <P>
-            Your account, your conversations with their messages, your skills, Connectors, rules and
-            settings.
+            Your account, your conversations with their messages and their files, your skills,
+            Connectors, rules and settings.
           </P>
         </Fold>
         <Row>

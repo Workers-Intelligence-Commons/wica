@@ -1,3 +1,4 @@
+import { sqliteFileStore } from '../files/adapters/sqlite/store.ts'
 import { sqliteNoteStore } from '../notes/adapters/sqlite/store.ts'
 import { sqliteAuthStores } from '../auth/adapters/sqlite/store.ts'
 import { sqliteConsentStore } from '../consent/adapters/sqlite/store.ts'
@@ -38,6 +39,7 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
     models: sqliteModelAccessStore(db),
     skills: sqliteSkillStore(db),
     notes: sqliteNoteStore(db),
+    files: sqliteFileStore(db),
   }
 }
 

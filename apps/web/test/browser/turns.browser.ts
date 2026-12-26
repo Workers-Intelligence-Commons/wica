@@ -141,6 +141,30 @@ describe('a turn of several steps', () => {
     await context.close()
   })
 
+  test('shows an image a tool returned as an image only, and gives its other files to download', async () => {
+    const { context, page } = await room('Plans')
+    await say(page, 'Make me a drawing')
+    await reply(page, 'Here is the plan.').waitFor()
+    await page.locator('button.wic-work-line', { hasText: 'Worked' }).waitFor()
+    await line(page).click()
+    await steps(page).first().locator('button').first().click()
+    const image = page.getByRole('img', { name: 'An image' })
+    await image.waitFor()
+    // The picture is the one the store keeps, drawn whole, and its script did not run.
+    const widths = await page
+      .locator('.wic-step img')
+      .evaluateAll((all) => all.map((it) => (it as HTMLImageElement).naturalWidth))
+    expect(widths).toEqual([320])
+    expect(await page.title()).not.toBe('the picture ran')
+    const link = page.getByRole('link', { name: 'File application/pdf' })
+    const address = await link.getAttribute('href')
+    expect(address).toContain('/api/files/')
+    const downloading = page.waitForEvent('download')
+    await link.click()
+    expect((await downloading).suggestedFilename()).toBe('file.pdf')
+    await context.close()
+  })
+
   test('writes a thought in front of the person, then folds it when the next step begins', async () => {
     const { context, page } = await room('Live')
     await say(page, 'Put my receipts in order')

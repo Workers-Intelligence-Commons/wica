@@ -10,6 +10,7 @@ import { guestOwnerId } from '../src/authz/port.ts'
 import type { Email } from '../src/email/port.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
 import { recordingOpenAi } from './models/fake-net.ts'
+import { accountIn } from './fixtures/unzip.ts'
 
 const MINUTE = 60_000
 const DAY = 86_400_000
@@ -102,7 +103,7 @@ test('the export holds the trash, and no secret, key or proof of an address', as
     }),
   )
 
-  const file = value(await client.exportData())
+  const file = await accountIn(value(await client.exportData()))
   const text = JSON.stringify(file)
   expect(text).toContain('Dear diary')
   expect(file['conversations']).toEqual([

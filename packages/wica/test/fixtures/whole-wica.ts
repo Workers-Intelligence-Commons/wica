@@ -16,6 +16,7 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { callerOfAgent } from '../../src/services.ts'
 import { databases } from '../storage.ts'
+import { memoryFiles } from './memory-files.ts'
 
 const now = () => new Date()
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
@@ -68,6 +69,7 @@ export async function whole(
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },

@@ -92,6 +92,8 @@ import {
   WAKE_META,
   webhookWake,
 } from './wakes.ts'
+import type { Files } from '../files/port.ts'
+import { filesIn, withCopies } from './files.ts'
 import { afterBirthNote, isBirthOver } from './wicamarade.ts'
 
 /** The identifiers of the calls `items` make. */
@@ -128,6 +130,11 @@ export type AgentsDeps = {
   readonly generalNote?: (agentId: string) => Promise<string>
   /** The services of Wica as each agent's tools (ADR 0056); absent, agents reach none. */
   readonly services?: AgentServices
+  /**
+   * The files kept with the conversations (ADR 0072), which go where their conversation goes;
+   * absent, the journals hold what calls return.
+   */
+  readonly files?: Pick<Files, 'of' | 'copy' | 'give' | 'forget'>
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
@@ -648,6 +655,28 @@ export function createAgents(deps: AgentsDeps): Agents & {
     )
 
   /**
+   * `items` of `source` for the journal of `agent`, naming its own copy of each file, since a file
+   * goes with one conversation.
+   */
+  async function copyFiles(
+    items: readonly Item[],
+    source: Conversation,
+    agent: Conversation,
+  ): Promise<Result<readonly Item[], AgentFailure>> {
+    const names = new Set(filesIn(items))
+    if (!deps.files || names.size === 0) return ok(items)
+    const held = await deps.files.of([source.id])
+    if (!held.ok) return held
+    const copies = new Map<string, string>()
+    for (const file of held.value.filter(({ id }) => names.has(id))) {
+      const copy = await deps.files.copy(file, { conversationId: agent.id, person: agent.owner })
+      if (!copy.ok) return copy
+      copies.set(file.id, copy.value.id)
+    }
+    return ok(await withCopies(items, copies))
+  }
+
+  /**
    * What begins every new conversation of the thread (ADR 0057): that earlier ones exist and how
    * to reach them, then the agent's general note (ADR 0058).
    */
@@ -815,7 +844,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * Erases the conversation and the seats that go with it: their journals' streams first, then
-   * their rows, timers and webhook addresses with their index entries, then the history of the
+   * their files, then their rows, timers and webhook addresses with their index entries, then the history of the
    * index stream, which still holds their titles. Each step erases what is left, so running again
    * after a failure finishes the erasure.
    */
@@ -827,6 +856,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
         const erased = await deps.log.erase(deps.streamOf(id))
         if (!erased.ok) return fail({ _tag: 'StorageUnavailable', cause: erased.failure.cause })
       }
+    const files = await deps.files?.forget(tree.value.map(({ id }) => id))
+    if (files && !files.ok) return files
     if (deps.services)
       for (const { id } of tree.value) {
         const forgotten = await deps.services.forget(id)
@@ -1188,7 +1219,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
         : fail({ _tag: 'StorageUnavailable', cause: index.failure.cause })
     },
 
-    takeGuestConversations: (personId, guestOwner) => store.giveConversations(guestOwner, personId),
+    async takeGuestConversations(personId, guestOwner) {
+      const held = await everything(guestOwner)
+      if (!held.ok) return held
+      const given = await deps.files?.give(
+        held.value.map(({ id }) => id),
+        personId,
+      )
+      return given && !given.ok ? given : store.giveConversations(guestOwner, personId)
+    },
     async handOverGuestConversations(guestOwner) {
       const found = await store.agentsOf(guestOwner, null)
       if (!found.ok) return found
@@ -1212,6 +1251,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
         // A journal received before, from a hand-over that stopped half-way, stays.
         const copied = await copyJournal(conversation.id, items)
         if (!copied.ok) return copied
+        // Until the journal names them here, the guest's own journal keeps the files.
+        const given = await deps.files?.give([conversation.id], personId)
+        if (given && !given.ok) return given
       }
       return ok(handed.length)
     },
@@ -1309,7 +1351,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const items = await journalOf(conversationId)
       if (!items.ok) return items
       // The journal is written before the agent exists, so no one reads it half written.
-      const opened = await openGivenAgent(agent, source.value, items.value)
+      const copied = await copyFiles(items.value, source.value, agent)
+      if (!copied.ok) return copied
+      const opened = await openGivenAgent(agent, source.value, copied.value)
       if (!opened.ok) return opened
       const created = await store.createConversation(agent)
       if (created.ok) return created

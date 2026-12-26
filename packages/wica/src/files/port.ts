@@ -1,0 +1,139 @@
+// The files Wica keeps (ADR 0072): their bytes in a store of objects, and what Wica knows of each
+// one in its database.
+
+import type { Result } from '../result.ts'
+
+export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
+
+/** The bytes of a file as they pass, never held whole. */
+export type Bytes = ReadableStream<Uint8Array<ArrayBuffer>>
+
+/** Where the bytes of the files are, each under a key made of letters, digits, `-` and `_`. */
+export interface ObjectStore {
+  /**
+   * Keeps the `size` bytes of `body` under `key`, in place of what was there. The object is
+   * readable only once it is whole: a `body` that fails makes this fail, and shows nothing of it.
+   */
+  put(key: string, body: Bytes, size: number): Promise<Result<void, StorageUnavailable>>
+  /** The object under `key`, or `null` when there is none. */
+  get(key: string): Promise<Result<Bytes | null, StorageUnavailable>>
+  /** Removes the object, and what an interrupted `put` left of it. Nothing under `key` is no failure. */
+  remove(key: string): Promise<Result<void, StorageUnavailable>>
+}
+
+/**
+ * Where a file stands. Its record is written before its bytes and removed after them, so every
+ * object has a record:
+ * - `arriving`: its bytes are not all there yet;
+ * - `waiting`: it is whole, and Wica has not checked yet that its conversation kept it;
+ * - `kept`: it is whole, and goes with its conversation;
+ * - `leaving`: its bytes are being removed.
+ */
+export type FileState = 'arriving' | 'waiting' | 'kept' | 'leaving'
+
+/** What brought the file: a call of a tool that returned it, or its person. */
+export type FileOrigin = 'call' | 'person'
+
+export type StoredFile = {
+  /** Names the file, and its object. */
+  readonly id: string
+  /** The person whose conversation it is. */
+  readonly person: string
+  readonly conversationId: string
+  readonly origin: FileOrigin
+  readonly name: string
+  readonly mediaType: string
+  /** In bytes. */
+  readonly size: number
+  readonly state: FileState
+  /** When it last began to arrive. */
+  readonly createdAt: Date
+}
+
+/** The records of the files. */
+export interface FileStore {
+  /** Writes a new record. */
+  insert(file: StoredFile): Promise<Result<void, StorageUnavailable>>
+  get(id: string): Promise<Result<StoredFile | null, StorageUnavailable>>
+  /** The files of the conversations, in every state, the oldest first. */
+  of(conversationIds: readonly string[]): Promise<Result<StoredFile[], StorageUnavailable>>
+  /**
+   * Changes the record when it is in a state of `from`, and older than `before` when it is given.
+   * Returns whether it was: of two changes at once, one finds the other's state.
+   */
+  move(
+    id: string,
+    when: { readonly from: readonly FileState[]; readonly before?: Date },
+    to: Partial<Pick<StoredFile, 'name' | 'createdAt'>> & { readonly state: FileState },
+  ): Promise<Result<boolean, StorageUnavailable>>
+  /** Removes the record of a file that is `leaving`. */
+  remove(id: string): Promise<Result<void, StorageUnavailable>>
+  /**
+   * At most `limit` files in one of `states` made before `before`, of `person` when it is given, by
+   * identifier, after the identifier `after`.
+   */
+  due(asked: {
+    readonly states: readonly FileState[]
+    readonly before: Date
+    readonly person?: string
+    readonly after: string
+    readonly limit: number
+  }): Promise<Result<StoredFile[], StorageUnavailable>>
+  /** Gives the files of the conversations to `person`. */
+  give(
+    conversationIds: readonly string[],
+    person: string,
+  ): Promise<Result<void, StorageUnavailable>>
+}
+
+export type NewFile = Pick<
+  StoredFile,
+  'person' | 'conversationId' | 'origin' | 'name' | 'mediaType' | 'size'
+>
+
+export type AddFailure =
+  | StorageUnavailable
+  | { readonly _tag: 'TooLarge'; readonly maxBytes: number }
+  /** The bytes that came are not as many as was said. */
+  | { readonly _tag: 'WrongSize' }
+
+/** What a conversation names: whether it is there, and the files its journals hold. */
+export type Naming = { readonly exists: boolean; readonly names: ReadonlySet<string> }
+
+/** The files, with their bytes and their records kept together. */
+export interface Files {
+  /** The largest file this Wica keeps. */
+  readonly maxBytes: number
+  /** Keeps a file. One that fails half-way is removed later by `clear`. */
+  add(file: NewFile, body: Bytes): Promise<Result<StoredFile, AddFailure>>
+  /** A whole file, or `null`. */
+  find(id: string): Promise<Result<StoredFile | null, StorageUnavailable>>
+  /** The whole files of the conversations. */
+  of(conversationIds: readonly string[]): Promise<Result<StoredFile[], StorageUnavailable>>
+  /** The bytes of a file; `null` when they are gone. */
+  open(file: StoredFile): Promise<Result<Bytes | null, StorageUnavailable>>
+  /** Removes a file; one that fails half-way goes on when it is asked again, or by `clear`. */
+  remove(file: StoredFile): Promise<Result<void, StorageUnavailable>>
+  /** Removes every file of the conversations. */
+  forget(conversationIds: readonly string[]): Promise<Result<void, StorageUnavailable>>
+  /** Copies a file into another conversation, the same copy however many times it is asked. */
+  copy(
+    file: StoredFile,
+    to: { readonly conversationId: string; readonly person: string },
+  ): Promise<Result<StoredFile, StorageUnavailable>>
+  /** Gives the files of the conversations to `person`. */
+  give(
+    conversationIds: readonly string[],
+    person: string,
+  ): Promise<Result<void, StorageUnavailable>>
+  /** Removes what uploads and removals that stopped half-way left more than a day ago. */
+  clear(): Promise<Result<void, StorageUnavailable>>
+  /**
+   * Keeps each file that has waited for a day and that its conversation still holds, and removes
+   * the others: a file a call returned is held once a journal names it, one a person brought as
+   * long as the conversation is there.
+   */
+  settle(
+    naming: (conversationId: string) => Promise<Result<Naming, StorageUnavailable>>,
+  ): Promise<Result<void, StorageUnavailable>>
+}

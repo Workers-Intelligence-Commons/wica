@@ -30,6 +30,9 @@ import type { TokenPrices } from '../quotas/model.ts'
 import { DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
 import type { MasterKey } from '../secrets/port.ts'
+import type { S3Options } from '../files/adapters/s3/store.ts'
+import { type R2Binding, r2Objects } from '../files/adapters/r2/store.ts'
+import type { FilesOptions } from './assemble.ts'
 import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
 import type { DefaultModelOptions } from './models.ts'
 import type { ModelWays } from '../models/providers.ts'
@@ -562,4 +565,70 @@ export function linkedBillingSetting(
       { fetch: options.fetch, now: options.now },
     ),
   }
+}
+
+const DEFAULT_FILE_MAX_MB = 100
+/** Above it, one request to an S3 service could not carry a file, nor a ZIP file hold it simply. */
+const LARGEST_FILE_MB = 4000
+
+/** The largest file kept, in bytes, from `WICA_FILE_MAX_MB`: 100 MB when absent. */
+export function fileMaxSetting(settings: Settings): number {
+  const found = value(settings, 'WICA_FILE_MAX_MB')
+  if (found === null) return DEFAULT_FILE_MAX_MB * 1_000_000
+  const megabytes = Number(found)
+  if (!Number.isSafeInteger(megabytes) || megabytes < 1 || megabytes > LARGEST_FILE_MB)
+    throw new Error(`WICA_FILE_MAX_MB must be a whole number from 1 to ${LARGEST_FILE_MB}`)
+  return megabytes * 1_000_000
+}
+
+/** Where a server on Node keeps its files. */
+export type FilesPlace =
+  | { readonly kind: 'folder'; readonly folder: string }
+  | ({ readonly kind: 's3' } & S3Options)
+
+/**
+ * Where the files are kept (ADR 0072): the folder `WICA_FILES_FOLDER`, or the bucket `WICA_S3_BUCKET`
+ * of the service at `WICA_S3_ENDPOINT`, with `WICA_S3_REGION`, `WICA_S3_ACCESS_KEY_ID` and
+ * `WICA_S3_SECRET_ACCESS_KEY`. Wica does not start without one of the two.
+ */
+export function filesSetting(settings: Settings): FilesPlace {
+  const folder = value(settings, 'WICA_FILES_FOLDER')
+  const s3 = group(settings, {
+    endpoint: 'WICA_S3_ENDPOINT',
+    bucket: 'WICA_S3_BUCKET',
+    region: 'WICA_S3_REGION',
+    accessKeyId: 'WICA_S3_ACCESS_KEY_ID',
+    secretAccessKey: 'WICA_S3_SECRET_ACCESS_KEY',
+  })
+  if (folder !== null && s3 !== null)
+    throw new Error('Set WICA_FILES_FOLDER or the WICA_S3_ settings, not both')
+  if (folder !== null) {
+    if (!/^(?:\/|[A-Za-z]:[\\/])/u.test(folder))
+      throw new Error('WICA_FILES_FOLDER must be the full path of a folder')
+    return { kind: 'folder', folder }
+  }
+  if (s3 === null)
+    throw new Error(
+      'Wica has no place to keep files: set WICA_FILES_FOLDER to a folder that lasts, or ' +
+        'WICA_S3_ENDPOINT, WICA_S3_BUCKET, WICA_S3_REGION, WICA_S3_ACCESS_KEY_ID and ' +
+        'WICA_S3_SECRET_ACCESS_KEY to a bucket',
+    )
+  const address = s3.endpoint.replace('{bucket}', 'bucket')
+  if (!URL.canParse(address) || !/^https?:$/u.test(new URL(address).protocol))
+    throw new Error('WICA_S3_ENDPOINT must be an http or https address')
+  if (/[?#]/u.test(address)) throw new Error('WICA_S3_ENDPOINT must have no query')
+  return { kind: 's3', ...s3 }
+}
+
+/** Where a Worker keeps its files (ADR 0072): the R2 bucket of its `FILES` binding. */
+export function cloudflareFilesSetting(
+  settings: Settings,
+  binding: R2Binding | undefined,
+): FilesOptions {
+  if (binding === undefined)
+    throw new Error(
+      'Wica has no place to keep files: make an R2 bucket and bind it as FILES in r2_buckets of ' +
+        'packaging/cloudflare/wrangler.jsonc',
+    )
+  return { objects: r2Objects(binding), maxBytes: fileMaxSetting(settings) }
 }

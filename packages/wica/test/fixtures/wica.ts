@@ -10,7 +10,9 @@ import type { Instance } from '../../src/consent/port.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import { createFiles } from '../../src/files/files.ts'
 import { ok } from '../../src/result.ts'
+import { memoryFiles } from './memory-files.ts'
 import { databases } from '../storage.ts'
 import type { Authorization } from '../../src/authz/port.ts'
 import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
@@ -107,7 +109,10 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
         now,
       })
     : null
+  const store = memoryFiles()
+  const files = createFiles({ ...store, records: ports.files, now })
   const runtime = agentsRuntime({
+    files,
     authorization: ports.authorization,
     knownTo: knownTo({
       secrets: secrets ?? undefined,
@@ -175,6 +180,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     now,
     agents: {
       agents: runtime.agents,
+      files,
       newId: () => `request${++ids}`,
       log: runtime.log,
       sockets: { server: runtime.server, upgradeWebSocket },
@@ -198,6 +204,9 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     url,
     launch,
     runtime,
+    /** The files, and the store of their bytes. */
+    files,
+    store,
     /** Wica's secrets, when it keeps them. */
     secrets,
     /** Wica's HTTP server, whose routes a test walks. */

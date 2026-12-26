@@ -13,6 +13,7 @@ import {
   type NotificationChannel,
 } from '../../src/agents/port.ts'
 import type { LiveText } from '../../src/agents/runner.ts'
+import type { Files } from '../../src/files/port.ts'
 import { fail, ok } from '../../src/result.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
 import { databases } from '../storage.ts'
@@ -48,6 +49,8 @@ export async function agentsFixture(options: {
   readonly memberships?: Readonly<Record<string, readonly string[]>>
   /** Wraps the journal, for instance to make it fail. */
   readonly journal?: (journal: PromiseJournal) => PromiseJournal
+  /** The files kept with the conversations, over the fixture's database and clock. */
+  readonly files?: (db: Parameters<typeof sqliteAgentStore>[0], now: () => Date) => Files
   /** Decides instead of the fixed roles over `memberships`. */
   readonly authorization?: Authorization
   /** How long the model takes before each event of its responses, on the clock. */
@@ -69,6 +72,7 @@ export async function agentsFixture(options: {
       clock.now = new Date(clock.now.getTime() + ms)
     },
   }
+  const files = options.files?.(db, () => clock.now)
   const pending = new Set<Promise<unknown>>()
   let wakes = 0
   let ids = 0
@@ -86,6 +90,7 @@ export async function agentsFixture(options: {
       }),
       toolSources: options.toolSources ?? (() => []),
       channels: [channel],
+      ...(files ? { files } : {}),
       quotas: {
         takeWake: async (path) => {
           wakes++
@@ -136,6 +141,7 @@ export async function agentsFixture(options: {
     store,
     journal,
     model,
+    files,
     channel,
     clock,
     db,

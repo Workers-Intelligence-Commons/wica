@@ -6,7 +6,7 @@ import { expect, mock, test } from 'bun:test'
 mock.module('drizzle-orm/durable-sqlite/migrator', () => ({ migrate: async () => undefined }))
 mock.module('drizzle-orm/durable-sqlite', () => ({ drizzle: () => ({}) }))
 
-const { PersonObject } = await import('../../src/worker/worker.ts')
+const { default: worker, PersonObject } = await import('../../src/worker/worker.ts')
 
 const later = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 5))
 
@@ -38,6 +38,7 @@ function fakeState() {
 const env = {
   DB: {},
   PEOPLE: {},
+  FILES: {},
   WICA_MODEL_URL: 'https://serving.example.org/v1',
   WICA_MODEL: 'm',
 }
@@ -48,4 +49,19 @@ test('builds the agents of the person once for requests that arrive together', a
   // The health answers without storage, so only the build reads the object's storage.
   await Promise.all([object.fetch(request()), object.fetch(request())])
   expect(state.reads).toEqual(['person'])
+})
+
+test('answers nothing without the bucket of the files, and names what is missing', async () => {
+  const { FILES: _, ...without } = env
+  const object = new PersonObject(fakeState() as never, without as never)
+  await expect(object.fetch(request())).rejects.toThrow('bind it as FILES in r2_buckets')
+  const context = { waitUntil: () => undefined }
+  await expect(
+    (async () =>
+      worker.fetch(
+        new Request('https://wica.example.org/health'),
+        without as never,
+        context as never,
+      ))(),
+  ).rejects.toThrow('bind it as FILES in r2_buckets')
 })

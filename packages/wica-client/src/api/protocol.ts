@@ -93,6 +93,8 @@ export type ApiErrorTag =
   | 'HasAgent'
   | 'UnknownMessage'
   | 'UnknownNote'
+  | 'UnknownFile'
+  | 'FileTooLarge'
   | 'NoteChanged'
   | 'UnknownBranch'
   | 'Working'
@@ -142,6 +144,8 @@ export type ApiErrorTag =
 
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownNote: 404,
+  UnknownFile: 404,
+  FileTooLarge: 413,
   NoteChanged: 409,
   InvalidRequest: 400,
   Unauthenticated: 401,
@@ -1796,7 +1800,34 @@ export type NotesView = {
   readonly folders: readonly (string | { readonly folder: string; readonly what: string })[]
 }
 
+/** A file kept with a conversation (ADR 0072). */
+export type FileView = {
+  readonly id: string
+  readonly conversationId: string
+  /** What brought it: a call of a tool, or the person. */
+  readonly origin: 'call' | 'person'
+  readonly name: string
+  readonly mediaType: string
+  /** In bytes, as it is kept; one a call returned is read without the secrets Wica knows. */
+  readonly size: number
+  readonly createdAt: string
+}
+
+/** What begins the address of a file in a journal, when Wica keeps the file apart (ADR 0072). */
+const FILE_URI = 'wica-file:'
+
+/** The address by which a journal names the kept file `id`. */
+export const fileUri = (id: string): string => `${FILE_URI}${id}`
+
+/** The kept file `uri` names; `null` for any other address, such as a file held in the journal. */
+export const fileOfUri = (uri: string): string | null =>
+  uri.startsWith(FILE_URI) ? uri.slice(FILE_URI.length) : null
+
 export const apiPaths = {
+  /** The files of a conversation: list them, or send one, named by `?name=`, as the body. */
+  files: (conversationId: string) => `${API_PREFIX}/conversations/${segment(conversationId)}/files`,
+  /** The bytes of one file. */
+  file: (fileId: string) => `${API_PREFIX}/files/${segment(fileId)}`,
   agents: () => `${API_PREFIX}/agents`,
   agent: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}`,
   channels: () => `${API_PREFIX}/channels`,

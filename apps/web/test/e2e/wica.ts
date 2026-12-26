@@ -37,6 +37,7 @@ import { upgradeWebSocket, websocket } from 'hono/bun'
 import { appsServers } from '../../../../packages/wica/test/connectors/apps-server.ts'
 import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/fake-server.ts'
 import { demoModel, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
+import { memoryFiles } from '../../../../packages/wica/test/fixtures/memory-files.ts'
 
 const LAUNCH_TOKEN = 'launch-token-for-the-browser'
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
@@ -294,6 +295,7 @@ export async function startDemoWica(
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: {

@@ -102,6 +102,7 @@ import {
   type RequestView,
   type ToolAnswerBody,
   type VisibilityView,
+  type FileView,
   type NoteHeadView,
   type NoteView,
   type NotesView,
@@ -295,7 +296,9 @@ export function createWicaClient(options: WicaClientOptions) {
           method,
           ...(body === undefined
             ? {}
-            : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+            : body instanceof Blob
+              ? { headers: { 'content-type': body.type || 'application/octet-stream' }, body }
+              : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
         }),
       )
     } catch (cause) {
@@ -924,9 +927,9 @@ export function createWicaClient(options: WicaClientOptions) {
      * client sends it in `GUEST_HEADER` with each request, as a `fetch` that adds it does.
      */
     createGuest: () => call<GuestKeyView>('POST', apiPaths.guests(), {}),
-    /** Everything the account holds, as one JSON document. */
-    exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
-    /** The address of the same document, for a browser to download as a file. */
+    /** Everything the account holds, as a ZIP file: `wica.json`, and the files it names. */
+    exportData: () => call('GET', apiPaths.myExport(), undefined, (r) => r.blob()),
+    /** The address of the same file, for a browser to download. */
     exportAddress: () => `${base}${apiPaths.myExport()}`,
     /** The person's API keys; only from a browser session. */
     apiKeys: () => call<{ keys: ApiKeyView[] }>('GET', apiPaths.apiKeys()),
@@ -941,6 +944,23 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Disconnects a program: it stops acting for the person at once. */
     disconnectProgram: (program: string) =>
       call('DELETE', apiPaths.program(program), undefined, none),
+
+    // The files kept with conversations
+
+    files: (conversationId: string) =>
+      call<{ files: FileView[] }>('GET', apiPaths.files(conversationId)),
+    /** The bytes of a file, whose type is the one Wica lets a browser read it as. */
+    file: (fileId: string) => call('GET', apiPaths.file(fileId), undefined, (r) => r.blob()),
+    /** The address of a file, for a browser to download it. */
+    fileAddress: (fileId: string) => `${base}${apiPaths.file(fileId)}`,
+    /** Keeps a file with the conversation. */
+    addFile: (conversationId: string, name: string, file: Blob) =>
+      call<FileView>(
+        'POST',
+        `${apiPaths.files(conversationId)}?name=${encodeURIComponent(name)}`,
+        file,
+      ),
+    removeFile: (fileId: string) => call('DELETE', apiPaths.file(fileId), undefined, none),
 
     // Skills
     /** The skills the person may use or manage: theirs, their organizations' and the instance's. */

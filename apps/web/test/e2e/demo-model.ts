@@ -103,6 +103,7 @@ export const openTools: readonly ToolSpec[] = [
     ['query', 'access_token'],
     ['access_token'],
   ),
+  outside('plans__draw', 'Draws a plan of the garden.', ['garden']),
   outside('notion__create_page', 'Writes a page in Notion.', ['title', 'text']),
 ]
 
@@ -110,6 +111,10 @@ const RECEIPTS = Array.from({ length: 14 }, (_, i) => ({
   page: ['Glass panes', 'Tomato seeds', 'Watering can', 'Compost'][i % 4],
   price: [96, 8, 12, 20][i % 4],
 }))
+
+/** A picture that would run a script if it were a page: the script writes over what is around it. */
+const PICTURE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="green"/><script>top.document.title = "the picture ran"</script></svg>'
 
 const done = (text: string, isError = false) => ({
   type: 'done' as const,
@@ -121,6 +126,16 @@ const done = (text: string, isError = false) => ({
 async function runOpen(tool: string, input: Record<string, string>, delayMs: number) {
   await new Promise((resolve) => setTimeout(resolve, delayMs * 4))
   if (tool === 'mail__search_messages') return done('The mail did not answer.', true)
+  if (tool === 'plans__draw')
+    return {
+      type: 'done' as const,
+      output: (['image/svg+xml', 'application/pdf'] as const).map((mediaType) => ({
+        type: 'file' as const,
+        uri: `data:${mediaType};base64,${btoa(PICTURE)}`,
+        mediaType,
+        sha256: '0',
+      })),
+    }
   if (tool === 'notion__create_page') return done('Saved, 14 lines.')
   return done(JSON.stringify(input['query']?.includes('March') ? [] : RECEIPTS))
 }
@@ -194,6 +209,7 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
     ],
     [say('It is settled and written down.')],
   ],
+  drawing: [[use('plans__draw', { garden: 'north' })], [say('Here is the plan.')]],
   dozens: [
     ...Array.from({ length: 30 }, (_, i) => [
       think(`Box ${i + 1} of 30, then the next one.`),

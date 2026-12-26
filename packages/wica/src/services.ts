@@ -12,6 +12,7 @@ import { grantable } from './agents/grantable.ts'
 import { reachAgentOf, reachOf } from './agents/reach.ts'
 import { agentServices } from './agents/services.ts'
 import { knownTo, shownLog, sightOf } from './agents/shown.ts'
+import { shownBytes } from './files/shown.ts'
 import { createAuthenticator } from './auth/authenticator.ts'
 import { clientName } from './auth/port.ts'
 import { authServices } from './auth/services.ts'
@@ -365,6 +366,13 @@ export function wicaServices(options: WicaOptions): Services {
         ...(options.guestsApart ? { guestsApart: options.guestsApart } : {}),
         // The export leaves Wica too, so it reads what every other reader reads (ADR 0060).
         log: shownOf(options, agents),
+        files: agents.files,
+        async shownFiles(personId) {
+          const values = await known(personId)
+          return values.ok
+            ? ok((file, bytes) => shownBytes(file, bytes, values.value).body)
+            : values
+        },
         skills: ports.skills,
         apiKeys: ports.auth.apiKeys,
         connectors: ports.connectors,

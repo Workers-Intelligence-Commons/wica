@@ -3,7 +3,7 @@
 
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { tickForever } from '@workers-intelligence-commons/wica'
+import { repeatForever, tickForever } from '@workers-intelligence-commons/wica'
 import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
 import { smtpSender } from '@workers-intelligence-commons/wica/platform/smtp'
 import {
@@ -108,6 +108,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
       setShell: (open) => offer?.setShell(open) ?? null,
     },
     db: database.db,
+    files: join(dirname(paths.wicaDatabase), 'files'),
     launchToken,
     ...(settings.model ? { model: defaultModel(settings.model) } : {}),
     ...(settings.defaultChoice ? { instanceDefault: settings.defaultChoice } : {}),
@@ -124,6 +125,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   const server = serveLoopback(wica.app, options.port)
   const record = { url: server.url, launchToken, pid: process.pid }
   const stopTicking = tickForever(wica.agents)
+  const stopTidying = repeatForever(wica.tidyFiles, 3_600_000)
   const written = await writeLocalServer(paths.localServer, record)
   if (!written.ok) log(`Could not write ${paths.localServer}: wica acp will not find this server.`)
   if (!settings.model) log(NO_MODEL)
@@ -186,6 +188,7 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     async stop() {
       if (machine.ok) await machine.value.stop()
       stopTicking()
+      stopTidying()
       await removeLocalServer(paths.localServer)
       await server.stop()
       database.close()

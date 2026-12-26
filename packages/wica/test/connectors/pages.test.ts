@@ -16,6 +16,7 @@ import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
 import { appsServers, CALENDAR_URL, MAIL_URL, PAGE_HTML, PRIVATE_TITLE } from './apps-server.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 const now = () => new Date()
 
@@ -29,6 +30,7 @@ async function setUp(script: Script) {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },

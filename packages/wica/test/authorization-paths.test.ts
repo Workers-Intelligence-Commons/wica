@@ -27,6 +27,7 @@ let cookie: string
 let apiKey: string
 let agentId: string
 let threadId: string
+let fileId: string
 
 const asPerson = (path: string, init: RequestInit = {}) =>
   fetch(`${wica.url}${path}`, {
@@ -55,6 +56,12 @@ beforeAll(async () => {
     body: JSON.stringify({ title: 'A question' }),
   })
   threadId = ((await thread.json()) as { id: string }).id
+  const file = await asPerson(`/api/conversations/${threadId}/files?name=a.txt`, {
+    method: 'POST',
+    headers: { 'content-type': 'text/plain' },
+    body: 'a file',
+  })
+  fileId = ((await file.json()) as { id: string }).id
   await wica.ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: new Date() })
   await wica.ports.orgs.setMember('acme', { personId: 'local', role: 'owner' })
   await wica.ports.orgs.setInstanceAdmin('local', true)
@@ -71,6 +78,7 @@ function filled(path: string): string {
   return path
     .replace(':conversation', threadId)
     .replace(':agent', agentId)
+    .replace(':file', fileId)
     .replace(':text', 'terms')
     .replace(':timer', 'timer-1')
     .replace(':org', 'acme')

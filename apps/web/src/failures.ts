@@ -76,6 +76,10 @@ export function describe(failure: ClientFailure): string {
       return failure.reason === undefined
         ? 'A tool with this name exists already. Choose another name.'
         : `This name is taken: ${failure.reason} Choose another one.`
+    case 'UnknownFile':
+      return 'This file does not exist any more, or is not yours.'
+    case 'FileTooLarge':
+      return failure.reason ?? 'This file is larger than this Wica keeps.'
     case 'UnknownSkill':
       return 'This skill does not exist, or you may not see it.'
     case 'UnknownConfirmation':
