@@ -253,10 +253,12 @@ export function installRules(): void {
         const style = getComputedStyle(around)
         if (shortened(style)) ends = true
         if (ends) break
-        if (style.overflowX === 'visible') continue
+        if (style.overflowX === 'visible' && !around.matches('dialog:modal')) continue
         const clip = around.getBoundingClientRect()
         left = Math.max(left, clip.left)
         right = Math.min(right, clip.right)
+        // An open dialog is in the browser's top layer: no box around it clips what it holds.
+        if (around.matches('dialog:modal')) break
       }
       if (ends || (box.left >= left - 1.5 && box.right <= right + 1.5)) continue
       told.add(holder)

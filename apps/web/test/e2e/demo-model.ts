@@ -5,9 +5,12 @@
 // says "vault", a reply in Markdown a few letters at a time when it says "markdown", a reply of
 // long words, links, code and formulas when it says "wide".
 //
-// Four messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
+// Some messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
 // "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
 // then waits for an approval; "dozens" takes sixty steps; "ponder" only thinks before it answers.
+// "frost" notifies the person, then answers; "gas" tells them something, uses a tool, then goes
+// on. They start from a request to the Wicamarade's webhook
+// address too, so that it speaks without the person having written.
 //
 // In a channel, it chooses not to answer another Wicamarade's message that says "nod".
 //
@@ -201,6 +204,23 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
     ]),
     [say('All thirty boxes are sorted.')],
   ],
+  frost: [
+    [
+      use('notify', {
+        title: 'Frost tonight',
+        text: 'Bring the lemon tree in before eight.',
+        urgency: 'normal',
+      }),
+    ],
+    [say('I told you about the frost.')],
+  ],
+  gas: [
+    [
+      say('There is a gas leak: call the plumber at once.'),
+      use('mail__search_messages', { query: 'plumber' }),
+    ],
+    [say('Noted.')],
+  ],
   ponder: [
     [
       think('Seventeen times three: seventeen, thirty-four, fifty-one.'),
@@ -209,12 +229,22 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
   ],
 }
 
-/** The next response of the turn the person's last message started, `null` for any other message. */
+const wordsOf = (e: ModelRequest['view'][number]) =>
+  'parts' in e ? e.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : ''
+
+/**
+ * The next response of the turn that the person's last message, or the last request to its webhook
+ * address, started; `null` for any other message.
+ */
 function turnStep(request: ModelRequest): AssistantPart[] | null {
-  const from = request.view.findLastIndex((e) => e.kind === 'message')
+  const from = request.view.findLastIndex(
+    (e) =>
+      e.kind === 'message' ||
+      (e.kind === 'context' && wordsOf(e).startsWith('A request reached your webhook address')),
+  )
   const message = request.view[from]
-  if (message === undefined || !('parts' in message) || !('id' in message)) return null
-  const words = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+  if (message === undefined || !('id' in message)) return null
+  const words = wordsOf(message)
   const turn = Object.entries(TURNS).find(([word]) => new RegExp(`\\b${word}\\b`, 'iu').test(words))
   if (turn === undefined) return null
   // Each response of these turns but the last calls one tool.

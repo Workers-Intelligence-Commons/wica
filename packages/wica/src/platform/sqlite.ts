@@ -17,6 +17,7 @@ import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { sqliteAgentStore as agentStoreOf } from '../agents/adapters/sqlite/store.ts'
 import { sqliteJournal as journalOf } from '../agents/adapters/sqlite/journal.ts'
 import { sqliteSyncLog as logOf } from '../sync/adapters/sqlite/log.ts'
+import { sqliteSeenStore } from '../seen/adapters/sqlite/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on SQLite, for D1, Durable Objects and the local server. */
@@ -57,5 +58,6 @@ export function sqliteAgentsStorage(
     store: agentStoreOf(db, logOf, changed),
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
+    seen: sqliteSeenStore(db, logOf, changed),
   })
 }

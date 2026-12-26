@@ -1,0 +1,418 @@
+// The stories: what waits for the person, one thing at a time over the whole screen, answered where
+// it shows, with a button or in their own words (the wica-interface skill, "What waits is a pile of
+// stories"). They keep the list they opened with, so that what arrives meanwhile moves nothing
+// under the person's hand: it waits on the pile.
+
+import {
+  useAction,
+  useModels,
+  useWicaClient,
+  type Resource,
+} from '@workers-intelligence-commons/wica-react'
+import type { AgentRow, ModelsView } from '@workers-intelligence-commons/wica-client'
+import type { SeenMark } from '@workers-intelligence-commons/wica-client/api'
+import { Button, Dialog } from '@workers-intelligence-commons/components'
+import { Icon } from '@workers-intelligence-commons/icons'
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { MessageComposer, sentChoice, useChoice } from '../composer/MessageComposer.tsx'
+import { describe } from '../failures.ts'
+import { LinkButton } from '../Link.tsx'
+import { Markdown } from '../markdown/Markdown.tsx'
+import { ToastSlot, useNotice } from '../notices.tsx'
+import { ConnectionLine } from '../shell/ConnectionLine.tsx'
+import { draftOf } from '../conversation/kept.ts'
+import { replaced, useReplaced } from '../ui/replaced.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
+import { inkOf, LiveCrab } from './Avatar.tsx'
+import { onlyReadsWords, useOnlyReadsFor } from './reads.ts'
+import { useInSight, useSeen } from './use-seen.ts'
+import {
+  addressed,
+  agentOf,
+  draftFor,
+  keyOf,
+  roomOf,
+  seatOf,
+  type Story,
+  storyFrom,
+  tellsWords,
+} from './waiting.ts'
+import { WaitingSheet } from './WaitingSheet.tsx'
+
+/** How long an answered story says so before the next one comes. */
+const ANSWERED_MS = 700
+/** How long Wica takes at most to take a sentence as the answer to a request. */
+const SENTENCE_MS = 2500
+
+/** Whom a story is from, as its heading says it. */
+const nameOf = (story: Story): string =>
+  story.kind === 'held'
+    ? story.channel.title || 'Untitled'
+    : story.kind === 'program'
+      ? (story.request.program ?? 'A program')
+      : story.agent.name
+
+/** What a story says once it no longer waits. */
+const overWords = (story: Story): string =>
+  story.kind === 'failure'
+    ? 'It started again.'
+    : story.kind === 'held'
+      ? 'They go on.'
+      : 'Answered.'
+
+export function Stories(props: {
+  /** What waits now. */
+  readonly stories: readonly Story[]
+  /** The Wicamarades as they are now, such as with the model just picked for one. */
+  readonly agents: readonly AgentRow[]
+  /** The key of the story to begin with. */
+  readonly from: string
+  readonly onClose: () => void
+}) {
+  const { onClose } = props
+  const [list] = useState(props.stories)
+  const [at, setAt] = useState(() =>
+    Math.max(
+      0,
+      list.findIndex((story) => keyOf(story) === props.from),
+    ),
+  )
+  /** The stories shown since they opened: each keeps what the person began in it. */
+  const [visited, setVisited] = useState<ReadonlySet<number>>(() => new Set([at]))
+  const page = useRef<unknown>(null)
+  const kept = list[at]!
+  /** The story as its Wicamarade is now. */
+  const live = (one: Story): Story => {
+    const now = props.agents.find((agent) => agent.id === agentOf(one)?.id)
+    return now !== undefined && 'agent' in one ? { ...one, agent: now } : one
+  }
+  const story = live(kept)
+  const waits = new Set(props.stories.map(keyOf))
+  const isOver = (one: Story) => one.kind !== 'result' && !waits.has(keyOf(one))
+  const over = isOver(story)
+  // A story answered elsewhere is passed over, unless words the person wrote in it are still there.
+  const goes = new Set(
+    list.filter((one) => !isOver(one) || draftOf(draftFor(one)) !== '').map(keyOf),
+  )
+  const before = storyFrom(list, at, -1, goes)
+  const after = storyFrom(list, at, 1, goes)
+  const go = (to: number | null) => {
+    if (to === null) return onClose()
+    setVisited((all) => new Set([...all, to]))
+    setAt(to)
+  }
+
+  // A press meant for a story does not act on the next one, nor on the page once they close.
+  const box = () => page.current as HTMLElement | null
+  const asks = story.kind === 'request' ? story.request.type : ''
+  useReplaced(`${at} ${over} ${asks}`, box)
+  useLayoutEffect(() => {
+    const dialog = box()?.closest('dialog')
+    if (dialog) replaced(dialog)
+    return () => replaced(document.documentElement)
+  }, [])
+
+  // Where a low window scrolls the whole story, each one begins at its top.
+  useLayoutEffect(() => {
+    const element = box()
+    if (element) element.scrollTop = 0
+  }, [at])
+
+  // The first story begins at its name, and so does one that follows a sheet whose button held the
+  // focus and left with it. "Next" and the arrows keep the focus where it is.
+  const opened = useRef(false)
+  useEffect(() => {
+    const active = document.activeElement
+    // What a story put away held the focus of has lost it too.
+    const lost = active === null || active === document.body || active.closest('.wica-away')
+    if (opened.current && !lost) return
+    opened.current = true
+    const heading = box()?.querySelector<HTMLElement>(
+      '.wica-story:not(.wica-away) .wica-story-name',
+    )
+    if (!heading) return
+    heading.tabIndex = -1
+    heading.focus()
+  }, [at])
+
+  /** Goes on after an answer, unless the person went to another story, or writes in this one. */
+  const answered = useRef<(from: number) => void>(() => {})
+  answered.current = (from) => {
+    const field = box()?.querySelector<HTMLTextAreaElement>(
+      '.wica-story-reply:not(.wica-away) .wic-composer-field',
+    )
+    if (from !== at || (field?.value ?? '').trim() !== '') return
+    go(after)
+  }
+  useEffect(() => {
+    if (!over) return
+    const timer = setInterval(() => answered.current(at), ANSWERED_MS)
+    return () => clearInterval(timer)
+  }, [over, at])
+
+  const onKey = (event: KeyboardEvent) => {
+    const { target } = event
+    // Escape closes the list of models open over the stories, not the stories with it.
+    if (event.key === 'Escape' && event.currentTarget.querySelector('.wic-pop') !== null)
+      event.preventDefault()
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if ((target as HTMLElement).closest('textarea, input, select, [role="dialog"]')) return
+    if (event.key === 'ArrowRight' && after !== null) go(after)
+    if (event.key === 'ArrowLeft' && before !== null) go(before)
+  }
+  const name = nameOf(story)
+  const place = `Story ${at + 1} of ${list.length}`
+  return (
+    <Dialog open onClose={onClose} title="What waits for you">
+      <WebView ref={page} style={classes('wica-stories')} {...({ onKeyDown: onKey } as object)}>
+        <ConnectionLine />
+        <WebView style={classes('wica-stories-marks')} aria-hidden>
+          {list.map((one, i) => (
+            <WebView
+              key={keyOf(one)}
+              style={classes(
+                i <= at ? 'wica-stories-mark wica-stories-mark-on' : 'wica-stories-mark',
+              )}
+            />
+          ))}
+        </WebView>
+        <WebView style={classes('wica-stories-slot')}>
+          <ToastSlot />
+        </WebView>
+        <WebText role="status" style={classes('wica-hidden')}>
+          {`${place}, ${name}`}
+        </WebText>
+        {list.map((one, i) =>
+          visited.has(i) ? (
+            <StorySheet key={keyOf(one)} story={live(one)} shown={i === at} over={isOver(one)} />
+          ) : null,
+        )}
+        <WebView style={classes('wica-stories-foot')}>
+          {before === null ? null : (
+            <Button variant="quiet" onClick={() => go(before)} label="Back" />
+          )}
+          {list.map((one, i) =>
+            visited.has(i) && one.kind !== 'program' ? (
+              <Reply
+                key={keyOf(one)}
+                story={live(one) as Exclude<Story, { kind: 'program' }>}
+                stories={props.stories}
+                shown={i === at}
+                over={isOver(one)}
+                onNext={() => answered.current(i)}
+              />
+            ) : null,
+          )}
+          <Button
+            variant="ink"
+            onClick={() => go(after)}
+            label={after === null ? 'Finish' : 'Next'}
+          />
+        </WebView>
+      </WebView>
+    </Dialog>
+  )
+}
+
+/** All the news of a story as seen, and nothing said before it that the person did not see. */
+const markOf = ({ news, journal }: Extract<Story, { kind: 'result' }>): SeenMark => ({
+  journal,
+  upTo: 0,
+  alone: news.flatMap(({ places }) => places),
+})
+
+/** Who a story is from and what it says, or that it no longer waits. Put away, it keeps its form. */
+function StorySheet(props: {
+  readonly story: Story
+  readonly shown: boolean
+  readonly over: boolean
+}) {
+  const { story, shown, over } = props
+  const agent = agentOf(story)
+  const name = nameOf(story)
+  const seen = useSeen()
+  // News is read once it stayed in front of the person; a question stays until it is answered.
+  useInSight(shown && story.kind === 'result', keyOf(story), () => {
+    if (story.kind === 'result') seen?.mark(markOf(story))
+  })
+  return (
+    <WebView style={classes(shown ? 'wica-story' : 'wica-story wica-away')}>
+      <WebView
+        style={classes(
+          `wica-story-who${agent === undefined ? '' : ` wica-door-${inkOf(agent.id)}`}`,
+        )}
+      >
+        {agent === undefined ? (
+          <Icon name={story.kind === 'program' ? 'plug' : 'users'} size={24} />
+        ) : (
+          <WebView style={classes('wica-story-crab')}>
+            <LiveCrab id={agent.id} size={180} />
+          </WebView>
+        )}
+        <WebText role="heading" aria-level={3} style={classes('wica-story-name')}>
+          {name}
+        </WebText>
+        {story.kind === 'program' ? null : (
+          <LinkButton
+            look="quiet"
+            to={roomOf(story)}
+            label={
+              story.kind === 'held' || seatOf(story) !== undefined
+                ? 'Go into the channel'
+                : 'Go into its room'
+            }
+          />
+        )}
+      </WebView>
+      <WebView style={classes('wica-focal wica-story-sheet')}>
+        {over ? (
+          <WebText role="status" style={classes('wica-result-text')}>
+            {overWords(story)}
+          </WebText>
+        ) : story.kind === 'result' ? (
+          <WebView style={classes('wica-result')}>
+            <WebText style={classes('wica-tape')}>{tellsWords(story)}</WebText>
+            {story.news.map((news) => (
+              <Markdown key={news.key} text={news.text} />
+            ))}
+          </WebView>
+        ) : (
+          <WaitingSheet waiting={story} />
+        )}
+      </WebView>
+    </WebView>
+  )
+}
+
+/** The conversation the person's words for a story go to, and what it runs with. */
+const roomTalkOf = (story: Exclude<Story, { kind: 'program' }>) => {
+  const channel = story.kind === 'held' ? story.channel : seatOf(story)?.channel
+  if (channel !== undefined)
+    return { id: channel.id, organizationId: channel.organizationId, model: null, reasoning: null }
+  const agent = agentOf(story)!
+  return {
+    id: agent.id,
+    organizationId: agent.organizationId,
+    model: agent.model,
+    reasoning: agent.reasoning ?? null,
+  }
+}
+
+/**
+ * The field that answers a story in the person's own words: a question takes them as its answer, a
+ * request that asks for leave is answered by the sentence (ADR 0063), and anything else is a
+ * message.
+ */
+function Reply(props: {
+  readonly story: Exclude<Story, { kind: 'program' }>
+  readonly stories: readonly Story[]
+  readonly shown: boolean
+  readonly over: boolean
+  readonly onNext: () => void
+}) {
+  const { story, over } = props
+  const talk = roomTalkOf(story)
+  const models = useModels(talk.organizationId ?? undefined)
+  const reads = useOnlyReadsFor(talk.organizationId)
+  const name = nameOf(story)
+  return (
+    <WebView
+      style={classes(`wica-composer-quiet wica-story-reply${props.shown ? '' : ' wica-away'}`)}
+    >
+      {reads !== null ? (
+        <WebText style={classes('wica-reads')}>{onlyReadsWords(reads.name, name)}</WebText>
+      ) : (
+        <Field {...props} story={story} over={over} talk={talk} models={models} name={name} />
+      )}
+    </WebView>
+  )
+}
+
+function Field(props: {
+  readonly story: Exclude<Story, { kind: 'program' }>
+  readonly stories: readonly Story[]
+  readonly shown: boolean
+  readonly over: boolean
+  readonly onNext: () => void
+  readonly talk: ReturnType<typeof roomTalkOf>
+  readonly models: Resource<ModelsView>
+  readonly name: string
+}) {
+  const { story, talk, name, shown, over } = props
+  const client = useWicaClient()
+  const seen = useSeen()
+  const notice = useNotice()
+  const keepModel = useAction(client.updateAgent)
+  const agent = agentOf(story)
+  const own = agent !== undefined && talk.id === agent.id
+  // The model picked here is the Wicamarade's from then on, as in its room (ADR 0065).
+  const choice = useChoice(
+    props.models.state === 'ready' ? props.models.value : null,
+    { model: talk.model, reasoning: talk.reasoning },
+    own
+      ? ({ model, reasoning }) =>
+          void keepModel.run(talk.id, { model, reasoning: reasoning ?? 'default' })
+      : undefined,
+  )
+  useEffect(() => {
+    if (keepModel.failure) notice({ text: describe(keepModel.failure), warn: true })
+  }, [keepModel.failure, notice])
+  /** A sentence went to a request, which some requests do not take as their answer. */
+  const [said, setSaid] = useState(false)
+  /** The message went: the next story comes once the field is empty again. */
+  const [sent, setSent] = useState(false)
+  const next = useRef(props.onNext)
+  next.current = props.onNext
+  useEffect(() => {
+    if (!sent) return
+    // The person went on by themselves: coming back to this story, they stay in it.
+    if (!shown) return setSent(false)
+    const timer = setInterval(() => next.current(), 100)
+    return () => clearInterval(timer)
+  }, [sent, shown])
+  useEffect(() => {
+    if (!said || over || !shown) return
+    const timer = setTimeout(() => {
+      notice({ text: `${agent?.name ?? name} reads it once you answer with a button here.` })
+      setSaid(false)
+    }, SENTENCE_MS)
+    return () => clearTimeout(timer)
+  }, [said, over, shown, agent, name, notice])
+
+  /** Says why nothing was sent; the composer keeps the words when the promise rejects. */
+  const away = useRef(!shown)
+  away.current = !shown
+  const refused = (failure: Parameters<typeof describe>[0]) => {
+    const words = `${away.current ? `Not sent to ${name}. ` : ''}${describe(failure)}`
+    notice({ text: words, warn: true })
+    return new Error(words)
+  }
+  const words = `Answer ${name} in your words`
+  return (
+    <MessageComposer
+      label={words}
+      placeholder={words}
+      models={props.models}
+      choice={choice}
+      draft={draftFor(story)}
+      onSend={async (text) => {
+        if (story.kind === 'request' && story.request.type === 'question' && !over) {
+          const { callId } = story.request
+          const answer = { callId, answer: { kind: 'text', text } } as const
+          const given = await client.answer(story.seat?.conversationId ?? talk.id, answer)
+          if (!given.ok) throw refused(given.failure)
+          return
+        }
+        const taken = await client.send(talk.id, {
+          parts: [{ type: 'text', text: addressed(text, story, props.stories) }],
+          ...sentChoice(choice),
+        })
+        if (!taken.ok) throw refused(taken.failure)
+        if (story.kind === 'result') seen?.mark(markOf(story))
+        // A request says itself whether the sentence answered it: then it waits no more.
+        if (story.kind === 'request' && !over) setSaid(true)
+        else setSent(true)
+      }}
+    />
+  )
+}

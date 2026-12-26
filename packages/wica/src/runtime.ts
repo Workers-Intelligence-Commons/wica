@@ -11,6 +11,7 @@ import type { Principal } from './auth/port.ts'
 import type { Authorization } from './authz/port.ts'
 import { agentStreamRights } from './api/rights.ts'
 import type { StreamServer } from './api/port.ts'
+import type { SeenStore } from './seen/port.ts'
 import { createSyncServer, type SyncServerOptions } from './sync/server.ts'
 import type { SyncLog, Timers, Wake } from './sync/port.ts'
 import { syncWriter } from './sync/writer.ts'
@@ -20,6 +21,8 @@ export type AgentsStorage = {
   readonly store: AgentStore
   readonly journal: PromiseJournal
   readonly log: SyncLog
+  /** What each person has seen of their conversations (ADR 0072). */
+  readonly seen: SeenStore
 }
 
 /** The platform's clock and timers, for a server that runs on real time. */
@@ -33,7 +36,7 @@ export const realTimers: Timers = {
 
 export type AgentsRuntimeOptions = Omit<
   AgentsDeps,
-  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log'
+  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log' | 'seen'
 > & {
   /** Decides who reads which stream, and which tools each agent receives. */
   readonly authorization: Authorization
@@ -94,7 +97,7 @@ export function repeatForever(work: () => Promise<unknown>, everyMs: number): ()
 /** The agents, and the server of their streams, which a platform serves over its WebSocket. */
 export function agentsRuntime(options: AgentsRuntimeOptions) {
   const { storage, wake, timers, sync, ...deps } = options
-  const { store, journal, log } = storage(
+  const { store, journal, log, seen } = storage(
     async (stream) => void (await wake.notify(stream, { kind: 'changed' })),
   )
   const agents = createAgents({
@@ -104,6 +107,7 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     live: syncWriter(log, wake),
     streamOf: conversationStream,
     log,
+    seen,
   })
   const server: StreamServer = createSyncServer<Principal>({
     log: shownLog(log, { find: (id) => agents.find(id), knownTo: deps.knownTo }),

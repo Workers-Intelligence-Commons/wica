@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 
 setDefaultTimeout(60_000)
 const STEP_MS = 10_000
@@ -187,6 +188,8 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect(asked.status).toBe(202)
     const { waiting } = (await asked.json()) as { waiting: { call: string } }
     await page.goto(wica.interface)
+    await press(page.getByRole('button', { name: 'Open it' }))
+    await ready(page)
     await page.getByText('My agenda asks you').waitFor()
     await picture('7-program')
     await pressed(page, 'Allow')

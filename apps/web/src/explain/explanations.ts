@@ -20,6 +20,7 @@ export const EXPLANATIONS = {
   'new-wicamarade': 'Make a new Wicamarade: someone who works for you, with its own name and room.',
   'quick-question': 'A quick question: ask anything, without a Wicamarade.',
   hall: 'Home, the hall: what waits for you first, then the doors of your Wicamarades.',
+  pile: 'What waits for you. Open it, or click a crab to begin with its story. Crabs can be thrown.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
   'back-room':
     'The back room: what Wica told you, the notes, the machines, and the transcript of the conversation.',
@@ -58,6 +59,7 @@ const REGIONS: ReadonlySet<string> = new Set<ExplanationKey>([
   'rail',
   'rooms',
   'hall',
+  'pile',
   'wall',
   'back-room',
   'conversation',

@@ -2,6 +2,7 @@
 // in the hall alone for a program the person connected, which has no room.
 
 import type { RequestView, Wait } from '@workers-intelligence-commons/wica-client'
+import { FormPlace, forgetForm } from './form.ts'
 import {
   useAction,
   useAgents,
@@ -82,6 +83,9 @@ function useKept(conversationId: string, callId: string) {
   return { kept, loading: waiting.state === 'loading' }
 }
 
+/** Where what the person fills in for a call is kept, by who asks and the call. */
+export const formPlace = (caller: string, callId: string) => `${caller} ${callId}`
+
 /** A call kept by Wica, of a Wicamarade or a program, with everything it may wait for. */
 function KeptCall(props: {
   readonly from: string
@@ -107,7 +111,7 @@ function KeptCall(props: {
     if (failure) notice({ text: describe(failure), warn: true })
   }, [failure, notice])
   return (
-    <>
+    <FormPlace value={formPlace(call.caller, call.callId)}>
       <WaitSheet
         from={from}
         tool={call.tool}
@@ -124,6 +128,7 @@ function KeptCall(props: {
         onAnswer={async (given) => {
           const answered = await answer.run({ caller: call.caller, callId: call.callId, ...given })
           if (!answered.ok) return
+          forgetForm(formPlace(call.caller, call.callId))
           showOnce(answered.value.secret)
           props.onAnswered?.()
         }}
@@ -137,7 +142,7 @@ function KeptCall(props: {
           }}
         />
       ) : null}
-    </>
+    </FormPlace>
   )
 }
 
@@ -182,7 +187,9 @@ function Agreement(props: {
   }, [failure, notice])
   const allow = async (decision: CallDecision) => {
     const decided = await decide.run(conversationId, { callId: request.callId, decision })
-    if (decided.ok) showOnce(decided.value.secret)
+    if (!decided.ok) return
+    forgetForm(formPlace(`${AGENT_CALLER}${conversationId}`, request.callId))
+    showOnce(decided.value.secret)
   }
   // Wica says which rule would spare the person the next call like this one, through every rule
   // above and below theirs, and offers none when a rule it does not choose would still ask.
@@ -247,12 +254,23 @@ function AgentCall(props: {
   )
 }
 
-export function RequestSheet(props: {
+type Asked = {
   readonly conversationId: string
   /** Who asks, as the tape of the sheet says it. */
   readonly from: string
   readonly request: Request
-}) {
+}
+
+export function RequestSheet(props: Asked) {
+  const place = formPlace(`${AGENT_CALLER}${props.conversationId}`, props.request.callId)
+  return (
+    <FormPlace value={place}>
+      <Asks {...props} place={place} />
+    </FormPlace>
+  )
+}
+
+function Asks(props: Asked & { readonly place: string }) {
   const client = useWicaClient()
   const answer = useAction(client.answer)
   const answerTool = useAction(client.answerTool)
@@ -271,7 +289,9 @@ export function RequestSheet(props: {
         <AskUser
           from={from}
           input={request.input}
-          onAnswer={(given) => answer.run(id, { callId, answer: given })}
+          onAnswer={async (given) => {
+            if ((await answer.run(id, { callId, answer: given })).ok) forgetForm(props.place)
+          }}
         />
       )
     case 'server-question':
@@ -279,7 +299,9 @@ export function RequestSheet(props: {
         <ServerQuestionSheet
           from={from}
           question={request.question}
-          onAnswer={(given) => answerTool.run(id, { callId, answer: given })}
+          onAnswer={async (given) => {
+            if ((await answerTool.run(id, { callId, answer: given })).ok) forgetForm(props.place)
+          }}
         />
       )
     case 'wait':

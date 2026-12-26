@@ -23,6 +23,7 @@ export type { AnswerState } from './answer.ts'
 import { type Grants, placed, type Resource } from '../authz/port.ts'
 import type { Cap } from '../quotas/port.ts'
 import type { Result } from '../result.ts'
+import type { SeenMark } from '../seen/port.ts'
 
 /** Days a conversation stays in the trash before Wica erases it (ADR 0027). */
 export const TRASH_DAYS = 30
@@ -870,6 +871,11 @@ export interface Agents {
     parts: readonly Part[],
     trust: 'known' | 'untrusted',
   ): Promise<Result<Conversation, AgentFailure>>
+  /**
+   * Adds `marks` to what the person has seen of their conversations (ADR 0072). A mark of a
+   * conversation that is not theirs, such as one just erased, changes nothing.
+   */
+  markSeen(personId: string, marks: readonly SeenMark[]): Promise<Result<void, AgentFailure>>
   /** Puts a conversation in a folder, among the favorites, or hides it: nothing else changes. */
   arrange(
     personId: string,

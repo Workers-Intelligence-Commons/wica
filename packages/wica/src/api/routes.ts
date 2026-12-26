@@ -83,6 +83,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/channels', serve('create_channel', 201))
   app.patch('/channels/:conversation', serve('change_channel'))
   app.post('/channels/:conversation/go-on', serve('let_agents_go_on'))
+  app.post('/seen', serve('mark_seen'))
   // The notes (ADR 0058), each named by its path, its root first.
   app.get('/notes', serve('list_notes'))
   app.get('/notes/search', serve('search_notes', 200, noteSearch))

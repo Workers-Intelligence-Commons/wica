@@ -25,6 +25,7 @@ import {
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { forgetSecrets } from './conversation/form.ts'
 import { forgetKept } from './conversation/kept.ts'
 import { describe } from './failures.ts'
 import { serverAddress, withCookies } from './server.ts'
@@ -44,6 +45,7 @@ import { startsWorkFor } from './settings/tree.ts'
 import { Setup } from './setup/Setup.tsx'
 import { setupDue } from './setup/setup.ts'
 import { RoomsProvider } from './rooms/watch.tsx'
+import { WordsLeft } from './rooms/WordsLeft.tsx'
 import { JUST_ME, Rail } from './shell/Rail.tsx'
 import { RoomList } from './shell/RoomList.tsx'
 import { OrganizationProvider, useOrganizationPlace } from './shell/organization.tsx'
@@ -53,6 +55,8 @@ import { Caught } from './ui/Caught.tsx'
 import { Row, Standalone, Unread, WicaMark } from './ui/kit.tsx'
 import { ReadyMarkdown } from './markdown/Markdown'
 import { keepFocus } from './ui/keep-focus.ts'
+import { watchPerson } from './ui/person-here.ts'
+import { guardPresses } from './ui/replaced.ts'
 import { useLayout } from './ui/useLayout.ts'
 // Metro puts the stylesheets in the build, in this order, and serves them the same way while
 // developing; the imports have no value.
@@ -82,6 +86,8 @@ applyTheme()
 /** `page`: the page the address names, which Expo Router draws. */
 export function App(props: { readonly page: ReactNode }) {
   useEffect(() => (typeof document === 'undefined' ? undefined : keepFocus(document)), [])
+  useEffect(() => (typeof document === 'undefined' ? undefined : guardPresses(window)), [])
+  useEffect(() => (typeof document === 'undefined' ? undefined : watchPerson(window)), [])
   const client = useMemo(
     () =>
       createWicaClient({
@@ -221,6 +227,7 @@ function Session(props: { readonly page: ReactNode }) {
       .signOut()
       .then(() => {
         forgetKept()
+        forgetSecrets()
         return replicas?.forgetAll()
       })
       .catch(() => undefined)
@@ -230,6 +237,7 @@ function Session(props: { readonly page: ReactNode }) {
       <SetupFirst>
         <OrganizationProvider>
           <RoomsProvider currentRoom={roomOf(route)}>
+            <WordsLeft />
             <FollowTheme client={client} />
             <TakeGuestConversations client={client} />
             <ExplainProvider>

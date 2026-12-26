@@ -3322,3 +3322,364 @@
     padding: var(--space-1) 0;
   }
 }
+
+/* ---------- The pile of stories, closed, and the crabs around it. The floor of the hall takes all
+   the room there is, and the crabs are placed on it by the play (rooms/crowd/play.ts). */
+#root .wica-hall-piled {
+  padding: 0;
+}
+#root .wica-hall-piled > .wica-gathering {
+  --crab: 112px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1 0 auto;
+  box-sizing: border-box;
+  max-width: none;
+  padding: 96px var(--space-4);
+  overflow: hidden;
+}
+/* Over every crab, so that none ever covers its buttons or takes their click. */
+#root .wica-pile {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-6);
+  width: min(400px, calc(100% - 100px));
+}
+#root .wica-pile-top {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
+  min-height: 260px;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border-top: 6px solid var(--ink);
+  background: var(--paper-raised);
+  clip-path: polygon(0 1.5%, 100% 0, 99% 98.5%, 0.8% 100%);
+  text-align: center;
+}
+/* The two sheets under it lean, and the top one stays level. They end where it does, over "Later". */
+#root .wica-pile::before,
+#root .wica-pile::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 calc(44px + var(--space-6));
+  z-index: -1;
+  clip-path: polygon(0 1.5%, 100% 0, 99% 98.5%, 0.8% 100%);
+}
+#root .wica-pile::before {
+  background: var(--red-soft);
+  transform: rotate(-4deg);
+}
+#root .wica-pile::after {
+  background: var(--ochre);
+  transform: rotate(4deg);
+}
+#root .wica-pile-title {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 38px;
+  color: var(--ink);
+  text-align: center;
+}
+#root .wica-pile-top > .wica-hall-calm {
+  text-align: center;
+}
+#root .wica-pointing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--crab);
+  height: var(--crab);
+  will-change: transform;
+  cursor: grab;
+  /* A finger that begins on a crab catches it; the page scrolls from the floor and from the pile. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#root .wica-pointing:is(:hover, :focus-visible),
+#root .wica-pointing[data-mood='flying'] {
+  z-index: 1;
+}
+#root .wica-pointing[data-mood='carried'] {
+  z-index: 2;
+  cursor: grabbing;
+}
+#root .wica-pointing-crab {
+  position: relative;
+  width: 100%;
+}
+#root .wica-pointing-crab > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* The whole crab moves: its claw stays still, so that thirty of them are drawn once each. */
+#root .wica-pointing .wica-crab * {
+  animation: none;
+}
+#root .wica-pointing-name {
+  position: absolute;
+  bottom: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 var(--space-1);
+  background: var(--paper);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 20px;
+  color: var(--ink);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+#root .wica-pointing:not(:hover, :focus-visible) > .wica-pointing-name {
+  visibility: hidden;
+}
+/* A dizzy crab: two scraps of paper turn over its head. */
+#root .wica-pointing-dizzy {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: -4%;
+  width: 0;
+  height: 0;
+}
+#root .wica-pointing[data-mood='dizzy'] .wica-pointing-dizzy {
+  display: flex;
+}
+#root .wica-pointing-dizzy::before,
+#root .wica-pointing-dizzy::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  background: var(--ochre);
+  clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+  animation: wica-dizzy 0.9s linear infinite;
+}
+#root .wica-pointing-dizzy::after {
+  background: var(--red);
+  animation-delay: -0.45s;
+}
+@keyframes wica-dizzy {
+  0%,
+  100% {
+    transform: translate(-26px, 0);
+  }
+  25% {
+    transform: translate(0, 7px) scale(1.2);
+  }
+  50% {
+    transform: translate(26px, 0);
+  }
+  75% {
+    transform: translate(0, -7px) scale(0.8);
+  }
+}
+@container wica-hall (width < 720px) {
+  #root .wica-hall-piled > .wica-gathering {
+    padding-block: 72px;
+  }
+  #root .wica-pile {
+    width: min(400px, calc(100% - 130px));
+  }
+}
+
+/* ---------- The stories, over the whole screen: who it is from, what it says, and the field that
+   answers it, which stays in place while a long story scrolls. */
+/* The design system's dialog, as tall and as wide as the screen. */
+#root .wic-dialog:has(> * > * > .wica-stories) {
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  transform: none;
+}
+#root .wic-dialog-sheet:has(> * > .wica-stories) {
+  height: 100%;
+  max-height: none;
+  background: var(--paper);
+  clip-path: none;
+}
+#root .wic-dialog-body:has(> .wica-stories) {
+  display: flex;
+  overflow: hidden;
+  padding: 0 var(--space-6) var(--space-4);
+}
+#root .wica-stories {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  gap: var(--space-3);
+}
+#root .wica-stories > * {
+  flex-shrink: 0;
+}
+#root .wica-stories-marks {
+  display: flex;
+  flex-direction: row;
+  gap: var(--space-1);
+}
+#root .wica-stories-mark {
+  flex: 1;
+  height: 7px;
+  background: var(--line);
+}
+#root .wica-stories-mark-on {
+  background: var(--ink);
+}
+#root .wica-stories-slot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+}
+#root .wica-stories > .wica-story {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 620px);
+  gap: var(--space-8);
+  align-content: safe center;
+  align-items: center;
+  justify-content: center;
+}
+#root .wica-story-who {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+#root .wica-story-crab > svg {
+  max-width: 100%;
+}
+#root .wica-story-name {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 38px;
+  max-width: 100%;
+  color: var(--ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#root .wica-story-name:focus {
+  outline: none;
+}
+#root .wica-story-sheet {
+  max-width: none;
+  min-width: 0;
+}
+/* A story the person went on from, which keeps what they began in it. */
+#root .wica-stories .wica-away {
+  display: none;
+}
+#root .wica-stories-foot {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--space-4);
+}
+#root .wica-story-reply {
+  flex: 1;
+  min-width: 0;
+  max-width: 720px;
+}
+#root .wica-story-reply .wic-composer {
+  padding: 0;
+}
+@media (max-width: 767px) {
+  #root .wic-dialog-body:has(> .wica-stories) {
+    padding: 0 var(--space-3) var(--space-2);
+  }
+  #root .wica-stories > .wica-story {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--space-3);
+  }
+  #root .wica-story-who {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  #root .wica-story-crab {
+    width: 72px;
+  }
+  #root .wica-story-crab > svg {
+    width: 100%;
+    height: auto;
+  }
+  #root .wica-story-name {
+    flex: 1 1 auto;
+    max-width: calc(100% - 84px);
+    font-size: 24px;
+    line-height: 30px;
+    text-align: left;
+  }
+  #root .wica-stories-foot {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  #root .wica-stories-foot > :last-child {
+    margin-left: auto;
+  }
+  #root .wica-stories-foot > .wica-story-reply {
+    order: -1;
+    flex: 1 0 100%;
+  }
+}
+
+/* What has just come takes no press for a moment (ui/replaced.ts), and shows it. */
+[data-fresh]
+  :is(button, a[href], [role='button'], [role='link'], [type='checkbox']):not(.wica-pointing) {
+  opacity: 0.45;
+}
+[data-fresh] :is(button, a[href], [role='button'], [role='link'], [type='checkbox']) {
+  cursor: progress;
+}
+/* A window too low to hold a story and its field at once scrolls them together, under a small head,
+   so that the question is read whole. */
+@media (max-height: 600px) {
+  #root .wic-dialog-sheet:has(> * > .wica-stories) > .wic-dialog-head {
+    padding-block: var(--space-1) 0;
+  }
+  #root .wica-stories {
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: var(--space-2);
+  }
+  #root .wica-stories > .wica-story {
+    flex: none;
+    overflow: visible;
+    align-content: start;
+  }
+  #root .wica-story-crab {
+    width: 72px;
+  }
+  #root .wica-story-crab > svg {
+    width: 100%;
+    height: auto;
+  }
+}
