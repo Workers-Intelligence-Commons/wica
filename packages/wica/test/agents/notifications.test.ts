@@ -268,7 +268,7 @@ describe('an address that never answers', () => {
 
   test('is tried once at a time, however often the person asks for a test', async () => {
     const fx = await withSilence()
-    const again = { ok: false, failure: { _tag: 'TestedJustNow' } }
+    const again = { ok: false, failure: { _tag: 'TestedJustNow' } } as const
     const first = fx.agents.testNotifications('ada')
     expect(await fx.agents.testNotifications('ada')).toEqual(again)
     fx.answer()
