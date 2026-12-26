@@ -289,7 +289,7 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
     await page.locator('.wic-composer-field').press('Enter')
     await page.getByRole('button', { name: 'Keep this page on the shelf' }).waitFor()
     await Bun.sleep(1000)
-    expect(await moved(['Keep this page', 'Close the page', 'Let it run'])).toEqual([])
+    expect(await moved([/^Keep$/u, 'Close the page', 'Let it run'])).toEqual([])
 
     // What comes on the shelf while the person looks at it leaves the others where they are.
     await openShelf()
@@ -342,10 +342,8 @@ describe.each([360, 768, 1280, 1920])('at %ipx', (width) => {
     await page.keyboard.type('Party')
     await page.keyboard.press('Enter')
     await thing('Party').waitFor()
-    if (!(await thing('Plan').isVisible())) {
-      await thing('Party').focus()
-      await page.keyboard.press('Enter')
-    }
+    // A new folder opens by itself on what was put in it.
+    await thing('Plan').waitFor()
     await measured('folder')
     await thing('Plan').focus()
     await page.keyboard.press('Enter')
