@@ -33,6 +33,8 @@ export const API_PREFIX = '/api'
  * - `UnknownMessage` (404): the conversation holds no message of the person with this identifier;
  * - `AgentStopped` (409): the conversation is stopped and takes no input;
  * - `InvalidTimer` and `InvalidLimit` (422): Wica refused the timer or the limit;
+ * - `TimerMoved` (409): the timer no longer waits for the time the request names, because it fired or
+ *   was moved; `reason` gives the one it waits for now;
  * - `NotOffered` (404): this server does not run the feature, such as secrets on a server without a
  *   master key, or the contributor setting outside the official instance;
  * - `OutdatedVersion` (409): the person answered a text that changed since they read it;
@@ -98,6 +100,7 @@ export type ApiErrorTag =
   | 'Working'
   | 'AgentStopped'
   | 'InvalidTimer'
+  | 'TimerMoved'
   | 'InvalidLimit'
   | 'NotAMember'
   | 'NotOffered'
@@ -154,6 +157,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   Working: 409,
   AgentStopped: 409,
   InvalidTimer: 422,
+  TimerMoved: 409,
   InvalidLimit: 422,
   NotAMember: 403,
   NotOffered: 404,
@@ -1219,8 +1223,12 @@ export type TimerBody = {
   readonly everyMinutes?: number
 }
 
-/** Moves the next time of a timer to `at`, an ISO 8601 date; the times after it keep their hours. */
-export type PostponeTimerBody = { readonly at: string }
+/**
+ * Moves the next time of a timer from `from`, the `nextAt` that was read, to `at`, both ISO 8601
+ * dates; the times after it keep their hours. In the same minute as the time after it, it becomes
+ * one with it.
+ */
+export type PostponeTimerBody = { readonly from: string; readonly at: string }
 
 /** A new conversation without agent. */
 /** A new conversation without agent; with no title, it takes one from its first message. */

@@ -117,6 +117,9 @@ function Calendar(props: {
   )
 }
 
+/** Why a line did not move, and whether the time it was asked for is over. */
+type Refused = { readonly said: string; readonly over: boolean }
+
 function PlannedWindow(
   props: Of & {
     readonly rows: readonly TimerRow[]
@@ -195,12 +198,23 @@ function PlannedWindow(
     setSaid(`Put back: ${row.note}`)
     return null
   }
-  const postpone = async (row: TimerRow, to: Date) => {
-    const done = await client.postponeTimer(row.conversationId, row.id, { at: to.toISOString() })
-    if (!done.ok)
-      return done.failure._tag === 'InvalidTimer'
-        ? `It did not move: it has just woken ${name}, or was stopped.`
-        : describe(done.failure)
+  const postpone = async (row: TimerRow, to: Date): Promise<Refused | null> => {
+    const done = await client.postponeTimer(row.conversationId, row.id, {
+      from: row.nextAt,
+      at: to.toISOString(),
+    })
+    if (!done.ok) {
+      const { failure } = done
+      if (failure._tag === 'InvalidTimer')
+        return { said: `It did not move: it has just woken ${name}, or was stopped.`, over: true }
+      if (failure._tag !== 'TimerMoved') return { said: describe(failure), over: false }
+      // The list this window follows may not show it yet.
+      const planned = await client.timers(row.conversationId)
+      const changed = planned.ok ? planned.value.timers.find(({ id }) => id === row.id) : undefined
+      const shown =
+        changed === undefined ? '' : `, to ${momentWords(new Date(changed.nextAt), new Date())}`
+      return { said: `It did not move: its time has just changed${shown}.`, over: true }
+    }
     setBefore((all) =>
       all.has(lineKey(row)) ? all : new Map([...all, [lineKey(row), row.nextAt]]),
     )
@@ -234,7 +248,7 @@ function PlannedWindow(
                 fixed={reads !== null}
                 onStop={() => stop(line.row)}
                 onPutBack={() => putBack(line.row)}
-                onPostpone={(to) => postpone(line.row, to)}
+                onPostpone={postpone}
               />
             ))}
           </WebView>
@@ -290,10 +304,14 @@ function PlannedLine(props: {
   readonly fixed: boolean
   readonly onStop: () => Promise<string | null>
   readonly onPutBack: () => Promise<string | null>
-  readonly onPostpone: (to: Date) => Promise<string | null>
+  readonly onPostpone: (seen: TimerRow, to: Date) => Promise<Refused | null>
 }) {
   const { row, stopped } = props.line
-  const [choosing, setChoosing] = useState(false)
+  /**
+   * The line as it was when the person began to choose a later moment. The choice is about that
+   * time even if it comes or changes meanwhile, and is then refused instead of moving another one.
+   */
+  const [seen, setSeen] = useState<TimerRow | null>(null)
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const line = useRef<unknown>(null)
@@ -316,8 +334,20 @@ function PlannedLine(props: {
     setBusy(false)
     setFailure(failed)
     if (failed !== null) return
-    setChoosing(false)
+    setSeen(null)
     setNext(then)
+  }
+  const choose = async (from: TimerRow, to: Date) => {
+    let over = false
+    await run(async () => {
+      const refused = await props.onPostpone(from, to)
+      over = refused?.over ?? false
+      return refused?.said ?? null
+    }, 'postpone')
+    // What was offered was about a time that is gone: choosing again starts from the new one.
+    if (!over) return
+    setSeen(null)
+    setNext('postpone')
   }
   const at = new Date(row.nextAt)
   const how = [
@@ -365,8 +395,11 @@ function PlannedLine(props: {
                 disabled={busy}
                 label="Postpone"
                 aria-label={`Postpone: ${row.note}`}
-                aria-expanded={choosing}
-                onClick={() => setChoosing(!choosing)}
+                aria-expanded={seen !== null}
+                onClick={() => {
+                  setSeen(seen === null ? row : null)
+                  setFailure(null)
+                }}
               />
             )}
           </WebView>
@@ -384,14 +417,14 @@ function PlannedLine(props: {
           </WebView>
         </WebView>
       )}
-      {choosing && !stopped && !props.fixed ? (
+      {seen !== null && !stopped && !props.fixed ? (
         <Later
-          at={at}
+          at={new Date(seen.nextAt)}
           now={props.now}
-          following={() => followingOf(row, new Date())}
-          before={row.everyMs === null ? props.before : (row.movedFrom ?? null)}
+          following={() => followingOf(seen, new Date())}
+          before={seen.everyMs === null ? props.before : (seen.movedFrom ?? null)}
           busy={busy}
-          onChoose={(to) => void run(() => props.onPostpone(to), 'postpone')}
+          onChoose={(to) => void choose(seen, to)}
         />
       ) : null}
       {failure === null ? null : <Failure>{failure}</Failure>}
@@ -418,8 +451,10 @@ function Later(props: {
   const chooseOwn = () => {
     const to = new Date(own ?? '')
     if (Number.isNaN(to.getTime())) return setWrong('Pick a day and a time.')
-    if (to <= new Date()) return setWrong('This moment has passed. Pick a later one.')
     const last = props.following()
+    // The field has no seconds: in the minute of the next one, it means the next one.
+    if (last !== null && own === fieldValue(last)) return props.onChoose(last)
+    if (to <= new Date()) return setWrong('This moment has passed. Pick a later one.')
     if (last !== null && to > last)
       return setWrong(`The next one comes ${momentWords(last, now)}. Pick a moment before it.`)
     props.onChoose(to)
@@ -427,7 +462,7 @@ function Later(props: {
   return (
     <WebView role="group" aria-label="Postpone it to" style={classes('wica-plan-later')}>
       {following === null ? null : (
-        <P>Only this time moves. The next ones keep their usual time.</P>
+        <P>{`Only this time moves. The next one still comes ${momentWords(following, now)}.`}</P>
       )}
       <WebView style={classes('wica-plan-choices')}>
         {[

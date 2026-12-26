@@ -99,7 +99,7 @@ test('a member who becomes a viewer reads what they made for the organization, a
   const timers = async (agent: string) =>
     (
       (await t.wica.services.byPerson(bob, 'list_agent_timers', { agent })) as {
-        timers: { id: string; note: string }[]
+        timers: { id: string; note: string; nextAt: string }[]
       }
     ).timers
   for (const agent of [made.id, own.id]) {
@@ -140,7 +140,11 @@ test('a member who becomes a viewer reads what they made for the organization, a
     ['PATCH', `/agents/${made.id}`, { name: 'Renamed' }],
     ['POST', `/conversations/${made.id}/messages`, { text: 'Hello again' }],
     ['POST', `/agents/${made.id}/timers`, { note: 'new', inMinutes: 5 }],
-    ['PATCH', `/agents/${made.id}/timers/${later?.id}`, { at: '2126-01-01T00:00:00Z' }],
+    [
+      'PATCH',
+      `/agents/${made.id}/timers/${later?.id}`,
+      { from: later?.nextAt, at: '2126-01-01T00:00:00Z' },
+    ],
     ['DELETE', `/agents/${made.id}/timers/${later?.id}`, {}],
     ['POST', `/agents/${made.id}/timers/${gone?.id}/restore`, {}],
     // Its notes replace its memory (ADR 0058).
@@ -155,7 +159,10 @@ test('a member who becomes a viewer reads what they made for the organization, a
     ['send_to_conversation', { conversation: made.id, text: 'From an agent' }],
     ['set_agent_timer', { agent: made.id, note: 'new', inMinutes: 5 }],
     ['cancel_agent_timer', { agent: made.id, timer: later?.id }],
-    ['postpone_agent_timer', { agent: made.id, timer: later?.id, at: '2126-01-01T00:00:00Z' }],
+    [
+      'postpone_agent_timer',
+      { agent: made.id, timer: later?.id, from: later?.nextAt, at: '2126-01-01T00:00:00Z' },
+    ],
     ['restore_agent_timer', { agent: made.id, timer: gone?.id }],
     ['change_agent', { agent: made.id, name: 'Renamed' }],
   ] as const)

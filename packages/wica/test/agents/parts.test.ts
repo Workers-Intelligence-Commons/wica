@@ -34,6 +34,10 @@ const at = (iso: string) => new Date(iso)
 const item = (id: string, body: Record<string, unknown>): Item =>
   ({ id, at: '2026-12-05T10:00:00.000Z', ...body }) as Item
 
+/** Moves the time `timer` waits for now. */
+const moving = (timer: Timer | undefined, to: string, now: Date) =>
+  postponed(timer, { from: timer?.nextAt.toISOString() ?? '', at: to }, now)
+
 describe('timers', () => {
   const timer = {
     id: 't',
@@ -54,7 +58,7 @@ describe('timers', () => {
     const now = at('2026-12-05T10:00:00Z')
     const waits = { ...timer, nextAt: at('2026-12-05T11:00:00Z') }
     // Sooner than it was is as good, as long as it is to come.
-    expect(postponed(waits, '2026-12-05T10:30:00Z', now)).toEqual({
+    expect(moving(waits, '2026-12-05T10:30:00Z', now)).toEqual({
       nextAt: at('2026-12-05T10:30:00Z'),
       movedFrom: null,
     })
@@ -63,7 +67,7 @@ describe('timers', () => {
       [waits, 'tomorrow'],
       [undefined, '2026-12-05T12:00:00Z'],
     ] as const)
-      expect(postponed(moved, to, now)).toHaveProperty('error')
+      expect(moving(moved, to, now)).toMatchObject({ _tag: 'InvalidTimer' })
   })
 
   describe('one time of a timer that repeats, moved', () => {
@@ -72,8 +76,8 @@ describe('timers', () => {
     const daily: Timer = { ...timer, nextAt: at('2026-12-06T08:00:00Z'), everyMs: DAY }
     const now = at('2026-12-05T10:00:00Z')
     const moved = (from: Timer, to: string, when = now): Timer => {
-      const done = postponed(from, to, when)
-      if ('error' in done) throw new Error(done.error)
+      const done = moving(from, to, when)
+      if ('_tag' in done) throw new Error(done.reason)
       return { ...from, ...done }
     }
 
@@ -105,7 +109,30 @@ describe('timers', () => {
     test('does not move past the time after it, not even in two steps', () => {
       const met = moved(daily, '2026-12-07T08:00:00Z')
       for (const from of [daily, met])
-        expect(postponed(from, '2026-12-07T08:00:01Z', now)).toHaveProperty('error')
+        expect(moving(from, '2026-12-07T08:01:00Z', now)).toMatchObject({ _tag: 'InvalidTimer' })
+    })
+
+    test('moved to the same minute as the time after it, on either side, is one with it', () => {
+      const seconds: Timer = { ...daily, nextAt: at('2026-12-06T08:00:41Z') }
+      for (const to of ['2026-12-07T08:00:00Z', '2026-12-07T08:00:59Z'])
+        expect(moving(seconds, to, now)).toEqual({
+          nextAt: at('2026-12-07T08:00:41Z'),
+          movedFrom: seconds.nextAt,
+        })
+      // The minute before is another time.
+      expect(moving(seconds, '2026-12-07T07:59:59Z', now)).toMatchObject({
+        nextAt: at('2026-12-07T07:59:59Z'),
+      })
+    })
+
+    test('asked about another time than the one it waits for, does not move and says which', () => {
+      const move = { from: '2026-12-05T08:00:00Z', at: '2026-12-06T09:00:00Z' }
+      const refused = postponed(daily, move, now)
+      expect(refused).toMatchObject({ _tag: 'TimerMoved' })
+      expect(refused).toHaveProperty('reason', expect.stringContaining('2026-12-06T08:00:00.000Z'))
+      expect(postponed(daily, { ...move, from: 'today' }, now)).toMatchObject({
+        _tag: 'InvalidTimer',
+      })
     })
 
     test('moved sooner, does not fire a second time where it was', () => {
@@ -124,7 +151,7 @@ describe('timers', () => {
 
     test('already late, moves no later than the next time still to come', () => {
       const late = at('2026-12-09T10:00:00Z')
-      expect(postponed(daily, '2026-12-10T08:00:01Z', late)).toHaveProperty('error')
+      expect(moving(daily, '2026-12-10T08:01:00Z', late)).toMatchObject({ _tag: 'InvalidTimer' })
       const once = moved(daily, '2026-12-09T12:00:00Z', late)
       expect(firing(once, at('2026-12-09T12:00:00Z'))).toEqual({
         missed: 0,

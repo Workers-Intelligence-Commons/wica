@@ -169,14 +169,18 @@ describe('the client against a single-person instance', () => {
         .map((entry) => (entry.value as unknown as TimerRow).nextAt)
     expect(await planned()).toEqual([timer.nextAt])
     const at = new Date(Date.parse(timer.nextAt) + 3_600_000).toISOString()
-    expect(value(await client.postponeTimer(agent.id, timer.id, { at }))).toEqual({
+    expect(
+      value(await client.postponeTimer(agent.id, timer.id, { from: timer.nextAt, at })),
+    ).toEqual({
       id: timer.id,
       nextAt: at,
     })
     expect(await planned()).toEqual([at])
     expect(value(await client.cancelTimer(agent.id, timer.id))).toEqual({ cancelled: true })
     expect(await planned()).toEqual([])
-    expect(await client.postponeTimer(agent.id, timer.id, { at })).toMatchObject({
+    expect(
+      await client.postponeTimer(agent.id, timer.id, { from: timer.nextAt, at }),
+    ).toMatchObject({
       ok: false,
       failure: { _tag: 'InvalidTimer' },
     })
@@ -195,14 +199,17 @@ describe('the client against a single-person instance', () => {
     // One time of what repeats moves alone, as far as the one after it and no further.
     const first = Date.parse(daily.nextAt)
     const hours = (count: number) => new Date(first + count * 3_600_000).toISOString()
-    value(await client.postponeTimer(agent.id, daily.id, { at: hours(5) }))
-    value(await client.postponeTimer(agent.id, daily.id, { at: hours(24) }))
+    value(await client.postponeTimer(agent.id, daily.id, { from: hours(0), at: hours(5) }))
+    value(await client.postponeTimer(agent.id, daily.id, { from: hours(5), at: hours(24) }))
     const [moved] = value(await client.timers(agent.id)).timers.filter((t) => t.id === daily.id)
     expect(moved).toMatchObject({ nextAt: hours(24), movedFrom: hours(0), everyMs: 86_400_000 })
-    expect(await client.postponeTimer(agent.id, daily.id, { at: hours(25) })).toMatchObject({
-      ok: false,
-      failure: { _tag: 'InvalidTimer' },
-    })
+    for (const [from, to, _tag] of [
+      [24, 25, 'InvalidTimer'],
+      [5, 6, 'TimerMoved'],
+    ] as const)
+      expect(
+        await client.postponeTimer(agent.id, daily.id, { from: hours(from), at: hours(to) }),
+      ).toMatchObject({ ok: false, failure: { _tag } })
 
     const general = `agent/${agent.id}/general.md`
     value(await client.writeNote(general, 'Ada prefers mornings.'))

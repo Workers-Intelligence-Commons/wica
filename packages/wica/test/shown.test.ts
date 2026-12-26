@@ -274,7 +274,7 @@ test('the note of what an agent planned shows no secret either, whole in its ind
   value(await client.cancelTimer(id, planned.id))
   value(await client.restoreTimer(id, planned.id))
   const at = new Date(Date.now() + 7_200_000).toISOString()
-  value(await client.postponeTimer(id, planned.id, { at }))
+  value(await client.postponeTimer(id, planned.id, { from: planned.nextAt.toISOString(), at }))
   expect(received.join('')).not.toContain(STORED)
   expect(value(await wica.runtime.agents.timers('local', id))[0]?.note).toContain(STORED)
 })

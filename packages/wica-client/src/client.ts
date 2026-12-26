@@ -700,7 +700,10 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Puts back a timer cancelled less than a day ago; `InvalidTimer` when there is none. */
     restoreTimer: (agentId: string, timerId: string) =>
       call<TimerMoment>('POST', apiPaths.restoreTimer(agentId, timerId), {}),
-    /** Moves the next time of a timer; `InvalidTimer` past the one after it, or when it no longer waits. */
+    /**
+     * Moves the next time of a timer; `TimerMoved` when that is no longer the one the body names,
+     * `InvalidTimer` past the one after it, or when the timer no longer waits.
+     */
     postponeTimer: (agentId: string, timerId: string, body: PostponeTimerBody) =>
       call<TimerMoment>('PATCH', apiPaths.timer(agentId, timerId), body),
     /** The notes and folders of a folder of notes (ADR 0058); the roots without one. */

@@ -160,7 +160,20 @@ describe('the window', () => {
         movedFrom: usual,
       })
       await button(page, 'Postpone: Water the seeds').click()
-      await page.getByRole('button', { name: /^With the next one/u }).click()
+      // The field shows the next one's minute without its seconds, and means that same moment.
+      await page.getByRole('button', { name: /^Another date/u }).click()
+      await page.getByLabel('The day and the time').fill(
+        await page.evaluate(
+          (next) => {
+            const moment = new Date(next)
+            return new Date(moment.getTime() - moment.getTimezoneOffset() * 60_000)
+              .toISOString()
+              .slice(0, 16)
+          },
+          Date.parse(usual) + DAY * 60_000,
+        ),
+      )
+      await button(page, 'Move it there').click()
       await page.getByRole('group', { name: 'Postpone it to' }).waitFor({ state: 'detached' })
       expect(await water()).toMatchObject({
         nextAt: new Date(Date.parse(usual) + DAY * 60_000).toISOString(),
@@ -199,6 +212,44 @@ describe('the window', () => {
       await button(page, 'Stop: Water the seeds').waitFor()
       expect((await timers()).map((t) => t.id)).toEqual([mail!, seeds!])
       expect(await held(page)).toBe('Postpone: Water the seeds')
+      await context.close()
+    })
+
+  for (const own of [true, false])
+    test(`moves nothing when it fires while ${own ? 'a date of one’s own' : 'a ready choice'} is being picked`, async () => {
+      const { context, page, timers } = await room(1280, [
+        { note: 'Water the seeds', inMinutes: 0.05, everyMinutes: DAY },
+      ])
+      const [seen] = await timers()
+      await calendar(page).click()
+      await button(page, 'Postpone: Water the seeds').click()
+      if (own) {
+        await page.getByRole('button', { name: /^Another date/u }).click()
+        // Today, two hours from now, or as near to it as the day allows.
+        const soon = await page.evaluate(() => {
+          const at = new Date(Date.now() + 7_200_000)
+          return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+        })
+        await page.getByLabel('The day and the time').fill(soon)
+      }
+      while (Date.now() <= Date.parse(seen!.nextAt)) await Bun.sleep(100)
+      await wica.tick()
+      const next = new Date(Date.parse(seen!.nextAt) + DAY * 60_000).toISOString()
+      // The line shows the time it waits for now, while the person still picks.
+      await line(page, 'Water the seeds')
+        .getByText(/^tomorrow, /iu)
+        .first()
+        .waitFor()
+      await page.getByRole('button', { name: own ? 'Move it there' : /^One hour later/u }).click()
+      await page
+        .getByText(/^✕?It did not move: its time has just changed, to tomorrow, /u)
+        .waitFor()
+      expect(await timers()).toMatchObject([{ nextAt: next, movedFrom: null }])
+      expect(await held(page)).toBe('Postpone: Water the seeds')
+      // Asked again, it is about the time shown now.
+      await button(page, 'Postpone: Water the seeds').click()
+      await page.getByRole('button', { name: /^One hour later/u }).click()
+      await line(page, 'Water the seeds').getByText('moved this once from tomorrow').waitFor()
       await context.close()
     })
 

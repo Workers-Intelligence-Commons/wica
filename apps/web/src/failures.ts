@@ -41,6 +41,8 @@ export function describe(failure: ClientFailure): string {
       return 'It is working. Try again once it is done.'
     case 'AgentStopped':
       return 'It is on a break. Resume it first.'
+    case 'TimerMoved':
+      return 'Its time has just changed.'
     case 'InvalidTimer':
     case 'InvalidLimit':
       return failure.reason ?? 'Wica refused this value.'

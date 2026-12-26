@@ -1,7 +1,7 @@
 // When timers fire. Pure: the time comes in with each call.
 
-import { regularAfter } from '@workers-intelligence-commons/wica-client/api'
-import type { Timer } from './port.ts'
+import { type PostponeTimerBody, regularAfter } from '@workers-intelligence-commons/wica-client/api'
+import type { AgentFailure, Timer } from './port.ts'
 
 /** The shortest period of a repeating timer, so an agent cannot wake itself in a tight loop. */
 export const MIN_PERIOD_MS = 60_000
@@ -66,24 +66,40 @@ export function plan(
   return { error: 'give a date, a delay or a period' }
 }
 
-/** Where a timer asked at `now` to wait until `at` moves, or why it cannot. */
+/** Where a timer asked at `now` to wait until `at` instead of `from` moves, or why it cannot. */
 export function postponed(
   timer: Timer | undefined,
-  at: string,
+  { from, at }: PostponeTimerBody,
   now: Date,
-): Pick<Timer, 'nextAt' | 'movedFrom'> | { readonly error: string } {
-  if (timer === undefined) return { error: GONE }
+):
+  | Pick<Timer, 'nextAt' | 'movedFrom'>
+  | Extract<AgentFailure, { readonly _tag: 'InvalidTimer' | 'TimerMoved' }> {
+  if (timer === undefined) return invalid('this timer already fired or was cancelled')
   const to = new Date(at)
-  if (Number.isNaN(to.getTime())) return { error: `"${at}" is not an ISO 8601 date` }
-  if (to <= now) return { error: 'this moment is already past' }
-  if (timer.everyMs === null) return { nextAt: to, movedFrom: null }
-  const from = timer.movedFrom ?? timer.nextAt
-  const following = new Date(regularAfter(from.getTime(), timer.everyMs, now.getTime()))
-  if (to > following)
+  for (const [date, said] of [
+    [new Date(from), from],
+    [to, at],
+  ] as const)
+    if (Number.isNaN(date.getTime())) return invalid(`"${said}" is not an ISO 8601 date`)
+  if (Date.parse(from) !== timer.nextAt.getTime())
     return {
-      error: `only this time moves, and the one after it comes at ${following.toISOString()}: give a moment no later than that`,
+      _tag: 'TimerMoved',
+      reason: `this timer no longer waits for ${from}: it fires next at ${timer.nextAt.toISOString()}`,
     }
-  return { nextAt: to, movedFrom: to.getTime() === from.getTime() ? null : from }
+  const past = 'this moment is already past'
+  if (timer.everyMs === null) return to > now ? { nextAt: to, movedFrom: null } : invalid(past)
+  const first = timer.movedFrom ?? timer.nextAt
+  const following = new Date(regularAfter(first.getTime(), timer.everyMs, now.getTime()))
+  // People choose to the minute, and two firings within one would be the same time twice.
+  if (minuteOf(to) === minuteOf(following)) return { nextAt: following, movedFrom: first }
+  if (to <= now) return invalid(past)
+  if (to > following)
+    return invalid(
+      `only this time moves, and the one after it comes at ${following.toISOString()}: give a moment no later than that`,
+    )
+  return { nextAt: to, movedFrom: to.getTime() === first.getTime() ? null : first }
 }
 
-export const GONE = 'this timer already fired or was cancelled'
+const invalid = (reason: string) => ({ _tag: 'InvalidTimer', reason }) as const
+
+const minuteOf = (at: Date) => Math.floor(at.getTime() / 60_000)

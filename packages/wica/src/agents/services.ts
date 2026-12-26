@@ -1429,19 +1429,23 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: onAgent('agent.manage'),
       own: itself('agent'),
       description:
-        'Move the next time of a timer of an agent to another moment. Of a timer that repeats, only that time moves, no later than the one after it, and the others keep their hours.',
+        'Move the next time of a timer of an agent to another moment. Of a timer that repeats, only that time moves, no later than the one after it, and the others keep their hours. It is refused when the timer fired or was moved since you read its next time.',
       input: object(
         {
           agent: AGENT,
           timer: text('Its id, from list_agent_timers.'),
+          from: text('The time to move: its nextAt, as list_agent_timers gave it.'),
           at: text('When it fires instead, an ISO 8601 date with its time zone.'),
         },
-        ['timer', 'at'],
+        ['timer', 'from', 'at'],
       ),
       run: withAgent('agent.manage', async (agent, _call, input) =>
-        typeof input.at === 'string'
+        typeof input.from === 'string' && typeof input.at === 'string'
           ? given(
-              agents.postponeTimer(agent.owner, agent.id, idOf(input.timer), input.at),
+              agents.postponeTimer(agent.owner, agent.id, idOf(input.timer), {
+                from: input.from,
+                at: input.at,
+              }),
               timerMoment,
             )
           : invalid(),

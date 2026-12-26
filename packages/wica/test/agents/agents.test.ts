@@ -398,6 +398,12 @@ describe('an agent', () => {
       (await fx.items(agent.id))
         .filter((i) => i.kind === 'context')
         .map((i) => (i.meta?.[WAKE_META] as { due: string } | undefined)?.due)
+    /** Moves its next time, as the list shows it now, to `hours` after the start. */
+    const move = async (hours: number) => {
+      const [waits] = value(await fx.agents.timers('ada', agent.id))
+      const times = { from: waits!.nextAt.toISOString(), at: after(hours).toISOString() }
+      value(await fx.agents.postponeTimer('ada', agent.id, id, times))
+    }
     /** Goes on hour by hour until `hours` after the start. */
     const until = async (hours: number) => {
       while (fx.clock.now < after(hours)) {
@@ -407,18 +413,18 @@ describe('an agent', () => {
       }
     }
     // Moved twice, then stopped and put back: it stays where it was moved last.
-    value(await fx.agents.postponeTimer('ada', agent.id, id, after(27).toISOString()))
-    value(await fx.agents.postponeTimer('ada', agent.id, id, after(30).toISOString()))
+    await move(27)
+    await move(30)
     await until(10)
     value(await fx.agents.cancelTimer('ada', agent.id, id))
     await until(26)
     value(await fx.agents.restoreTimer('ada', agent.id, id))
     await until(49)
     // Moved as far as the time after it, the two are one.
-    value(await fx.agents.postponeTimer('ada', agent.id, id, after(96).toISOString()))
+    await move(96)
     await until(121)
     // Stopped past its moved moment, it wakes as soon as it is put back, then at its usual hour.
-    value(await fx.agents.postponeTimer('ada', agent.id, id, after(146).toISOString()))
+    await move(146)
     await until(130)
     value(await fx.agents.cancelTimer('ada', agent.id, id))
     await until(148)

@@ -76,7 +76,7 @@ import { Known } from '../secrets/port.ts'
 import { type Limits, rulesOfProgram, withinMaker } from './starting.ts'
 import { budgetPath, createRunner, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
-import { CANCELLED_KEPT_MS, firing, GONE, plan, postponed } from './timers.ts'
+import { CANCELLED_KEPT_MS, firing, plan, postponed } from './timers.ts'
 import {
   backgroundOutcomeWake,
   birthWake,
@@ -1639,15 +1639,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
         ? fail({ _tag: 'InvalidTimer', reason: 'this timer can no longer be put back' })
         : ok(restored.value)
     },
-    async postponeTimer(personId, agentId, timerId, at) {
+    async postponeTimer(personId, agentId, timerId, move) {
       const waiting = await this.timers(personId, agentId)
       if (!waiting.ok) return waiting
       const timer = waiting.value.find(({ id }) => id === timerId)
-      const to = postponed(timer, at, deps.now())
-      if ('error' in to) return fail({ _tag: 'InvalidTimer', reason: to.error })
+      const to = postponed(timer, move, deps.now())
+      if ('_tag' in to) return fail(to)
       const moved = await store.moveTimer(timer!, to)
       if (!moved.ok) return moved
-      return moved.value ? ok({ ...timer!, ...to }) : fail({ _tag: 'InvalidTimer', reason: GONE })
+      if (moved.value) return ok({ ...timer!, ...to })
+      // It fired, moved or was cancelled in between: read again, it says which.
+      return this.postponeTimer(personId, agentId, timerId, move)
     },
     async timers(personId, agentId) {
       const agent = await ownAgent(personId, agentId)

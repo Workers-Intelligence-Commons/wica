@@ -8,6 +8,7 @@ import {
   followingOf,
   laterChoices,
   linesOf,
+  momentWords,
   repeatWords,
   type Taken,
   wasWords,
@@ -95,6 +96,19 @@ describe('the later moments offered', () => {
     // The clocks of Paris go forward in the night before the 28th of March 2027.
     const [, day] = laterChoices(new Date('2027-03-27T07:00:00Z'), new Date('2027-03-20T07:00:00Z'))
     expect(day?.at.toISOString()).toBe('2027-03-28T06:00:00.000Z')
+  })
+
+  test('say when the next one really comes, an hour off its usual time once the clocks change', () => {
+    process.env['TZ'] = 'Europe/Paris'
+    const before = new Date('2027-03-27T06:00:00Z')
+    const row = { nextAt: '2027-03-27T07:00:00.000Z', everyMs: 86_400_000 }
+    const following = followingOf(row, before)!
+    expect(momentWords(following, before)).toBe('tomorrow, 9:00')
+    expect(
+      laterChoices(new Date(row.nextAt), before, following).map((choice) =>
+        momentWords(choice.at, before),
+      ),
+    ).toEqual(['today, 9:00', 'tomorrow, 8:00', 'tomorrow, 9:00'])
   })
 
   test('fill the field for a date of one’s own with the same moment', () => {

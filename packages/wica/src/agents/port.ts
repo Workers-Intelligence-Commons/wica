@@ -11,7 +11,12 @@ import type {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import type { AskUserAnswer } from '@workers-intelligence-commons/question-tools'
-import type { BranchRecord, Stopper, ToolRule } from '@workers-intelligence-commons/wica-client/api'
+import type {
+  BranchRecord,
+  PostponeTimerBody,
+  Stopper,
+  ToolRule,
+} from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 /** Who makes a conversation, when it is not the person in Wica's interface or in their editor. */
 export type Maker =
@@ -718,6 +723,8 @@ export type AgentFailure =
   /** The conversation is paused, and its messages cannot be changed until it is resumed. */
   | { readonly _tag: 'AgentStopped'; readonly conversationId: string }
   | { readonly _tag: 'InvalidTimer'; readonly reason: string }
+  /** The timer fired or was moved since the time the request names was read. */
+  | { readonly _tag: 'TimerMoved'; readonly reason: string }
   /** A budget or a wake-up limit the quotas refused. */
   | { readonly _tag: 'InvalidLimit'; readonly reason: string }
   /** The person is not a member of the organization the conversation would spend for. */
@@ -1201,16 +1208,18 @@ export interface Agents {
     timerId: string,
   ): Promise<Result<Timer, AgentFailure>>
   /**
-   * Moves the next time of a timer to `at`, an ISO 8601 date still to come. Of a timer that repeats,
-   * the times after it keep their hours, so it moves at most to the one that follows, and then the
-   * two are one. Moved again, it still counts from where it was first. Fails with `InvalidTimer`
-   * past that, and when the timer no longer waits.
+   * Moves the next time of a timer from `from`, the one the caller read, to `at`, ISO 8601 dates.
+   * Fails with `TimerMoved` when the timer waits for another time by now, so that a late request
+   * never moves the time after. Of a timer that repeats, the times after it keep their hours, so it
+   * moves at most to the one that follows, and then the two are one, as they are when `at` is in the
+   * same minute. Moved again, it still counts from where it was first. Fails with `InvalidTimer` past
+   * that, for a moment already past, and when the timer no longer waits.
    */
   postponeTimer(
     personId: string,
     agentId: string,
     timerId: string,
-    at: string,
+    move: PostponeTimerBody,
   ): Promise<Result<Timer, AgentFailure>>
   /** The timers that wait, without the deadline of a call, which is Wica's own. */
   timers(personId: string, agentId: string): Promise<Result<readonly Timer[], AgentFailure>>

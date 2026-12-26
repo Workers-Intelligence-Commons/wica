@@ -12,6 +12,7 @@ export function agentRefusal(failure: AgentFailure): Refusal {
     case 'Forbidden':
       return new Refusal('UnknownConversation')
     case 'InvalidTimer':
+    case 'TimerMoved':
     case 'InvalidLimit':
     case 'NotOffered':
     case 'DailyLimitReached':
