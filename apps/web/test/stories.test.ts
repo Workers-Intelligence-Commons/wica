@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { AgentRow, ChannelRow, Item } from '@workers-intelligence-commons/wica-client'
 import { conversationView, type Request } from '../src/conversation/view.ts'
-import { newsOf } from '../src/rooms/news.ts'
+import { newsOf, placeOfCount, repliesIn, seenWithoutGap } from '../src/rooms/news.ts'
 import {
   addressed,
   crowdOf,
@@ -36,22 +36,26 @@ const asks = (callId: string) =>
 const answer = (callId: string) =>
   item({ kind: 'tool_result', callId, output: [{ type: 'text', text: 'Monday' }] })
 
+const seenUpTo = (upTo: number, alone: readonly number[] = []) => ({ journal: 'a', upTo, alone })
+/** `seen`: how many items of the journal were seen, `null` when nothing counted it. */
 const news = (items: readonly Item[], seen: number | null, answered: readonly string[] = []) =>
-  newsOf(items, conversationView(items, new Map()), seen, answered).map(({ text, upTo }) => ({
-    text,
-    upTo,
-  }))
+  newsOf(
+    items,
+    conversationView(items, new Map()),
+    seen === null ? null : seenUpTo(seen),
+    answered,
+  ).map(({ text, places }) => ({ text, places }))
 
 describe('the news of a room', () => {
   test('is each answer the person did not read, up to the reply it ends on', () => {
     const items = [said('One'), reply('First.'), said('Two'), reply('Second.'), reply('And more.')]
     expect(news(items, 0)).toEqual([
-      { text: 'First.', upTo: 1 },
-      { text: 'Second.\n\nAnd more.', upTo: 3 },
+      { text: 'First.', places: [2] },
+      { text: 'Second.\n\nAnd more.', places: [4, 5] },
     ])
-    expect(news(items, 1)).toEqual([{ text: 'Second.\n\nAnd more.', upTo: 3 }])
-    expect(news(items, 3)).toEqual([])
-    // A room this browser never counted starts read.
+    expect(news(items, 2)).toEqual([{ text: 'Second.\n\nAnd more.', places: [4, 5] }])
+    expect(news(items, 5)).toEqual([])
+    // A room nothing counted yet starts as seen.
     expect(news(items, null)).toEqual([])
   })
 
@@ -64,17 +68,19 @@ describe('the news of a room', () => {
     const noted = [...asked, answer('q1'), reply('Noted.')]
     expect(news(noted, 0, ['q1'])).toEqual([])
     // Answered in its room, the same reply is news to a person who left before it came.
-    expect(news(noted, 0)).toEqual([{ text: 'Noted.', upTo: 1 }])
+    expect(news(noted, 0)).toEqual([{ text: 'Noted.', places: [4] }])
     const sent = [...noted, said('Thanks', 'sent'), reply('You are welcome.')]
-    expect(news(sent, 1, ['q1', 'sent'])).toEqual([])
+    expect(news(sent, 3, ['q1', 'sent'])).toEqual([])
     const later = [...sent, said('A clock wakes it', 'clock'), reply('It will freeze tonight.')]
-    expect(news(later, 2, ['q1', 'sent'])).toEqual([{ text: 'It will freeze tonight.', upTo: 3 }])
+    expect(news(later, 6, ['q1', 'sent'])).toEqual([
+      { text: 'It will freeze tonight.', places: [8] },
+    ])
   })
 
   test('leaves a new question from it to wait as a story', () => {
     const items = [said('Plan it'), asks('q1'), answer('q1'), reply('Noted.'), asks('q2')]
     const view = conversationView(items, new Map())
-    expect(newsOf(items, view, 0, ['q1'])).toEqual([])
+    expect(newsOf(items, view, seenUpTo(0), ['q1'])).toEqual([])
     const [story] = waitingOf([agent('a')], new Map([['a', roomStateOf(view, false, 0)]]))
     expect(story).toMatchObject({ kind: 'request', request: { callId: 'q2' } })
   })
@@ -94,7 +100,8 @@ const ask = (who: string, key: string, seat?: string): Story => ({
 const told = (who: string): Story => ({
   kind: 'result',
   agent: agent(who),
-  news: [{ key: 'k', text: 'Done.', upTo: 1 }],
+  journal: who,
+  news: [{ key: 'k', text: 'Done.', places: [2] }],
 })
 const program = {
   kind: 'program',
@@ -137,5 +144,26 @@ describe('the stories', () => {
     expect(addressed('Yes', stories[0]!, stories)).toBe('A, Yes')
     expect(addressed('Yes', stories[0]!, [stories[0]!, stories[2]!])).toBe('Yes')
     expect(addressed('Yes', stories[2]!, stories)).toBe('Yes')
+  })
+})
+
+describe('what counts as seen', () => {
+  const items = [said('One'), reply('First.'), said('Two'), reply('Second.'), reply('More.')]
+  const view = conversationView(items, new Map())
+
+  test('goes as far as nothing said before was missed', () => {
+    const replies = repliesIn(items, view)
+    expect(replies).toEqual([2, 4, 5])
+    expect(seenWithoutGap(replies, seenUpTo(0))).toBeNull()
+    // The last one was read in a story, the ones before were not.
+    expect(seenWithoutGap(replies, seenUpTo(0, [5]))).toBeNull()
+    expect(seenWithoutGap(replies, seenUpTo(0, [2, 5]))).toBe(2)
+    expect(seenWithoutGap(replies, seenUpTo(2, [4, 5]))).toBe(5)
+    expect(seenWithoutGap(replies, seenUpTo(5))).toBeNull()
+  })
+
+  test('begins with what an earlier Wica counted in this browser', () => {
+    const replies = repliesIn(items, view)
+    expect([0, 1, 3, 9].map((count) => placeOfCount(replies, count))).toEqual([0, 2, 5, 5])
   })
 })

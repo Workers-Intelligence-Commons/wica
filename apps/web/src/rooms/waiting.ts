@@ -18,7 +18,13 @@ export type Waiting =
       /** Set when the Wicamarade asks in its seat of a channel, not in its own room. */
       readonly seat?: { readonly conversationId: string; readonly channel: ChannelRow }
     }
-  | { readonly kind: 'result'; readonly agent: AgentRow; readonly news: readonly News[] }
+  | {
+      readonly kind: 'result'
+      readonly agent: AgentRow
+      /** The journal the news is of, where it counts as seen. */
+      readonly journal: string
+      readonly news: readonly News[]
+    }
 
 /** The Wicamarades of a channel answered each other as often as Wica lets them without the person. */
 export type Held = { readonly kind: 'held'; readonly channel: ChannelRow }
@@ -68,7 +74,8 @@ export function waitingOf(
     if (state === undefined) continue
     if (state.failure !== null) failures.push({ kind: 'failure', agent, failure: state.failure })
     for (const request of state.requests) requests.push({ kind: 'request', agent, request })
-    if (state.news.length > 0) results.push({ kind: 'result', agent, news: state.news })
+    if (state.news.length > 0)
+      results.push({ kind: 'result', agent, journal: state.journal ?? agent.id, news: state.news })
   }
   for (const [conversationId, state] of states) {
     const agent = agents.find((a) => a.id === state.seat?.agent)

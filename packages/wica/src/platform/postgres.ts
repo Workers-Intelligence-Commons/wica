@@ -17,6 +17,7 @@ import type { PostgresDatabase } from '../storage.ts'
 import { postgresAgentStore as agentStoreOf } from '../agents/adapters/postgres/store.ts'
 import { postgresJournal as journalOf } from '../agents/adapters/postgres/journal.ts'
 import { postgresSyncLog as logOf } from '../sync/adapters/postgres/log.ts'
+import { postgresSeenStore } from '../seen/adapters/postgres/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on Postgres, for Compose and any Postgres host. */
@@ -62,5 +63,6 @@ export function postgresAgentsStorage(
     store: agentStoreOf(db, logOf, changed),
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
+    seen: postgresSeenStore(db, logOf, changed),
   })
 }

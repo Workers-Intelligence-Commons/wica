@@ -13,7 +13,12 @@ import {
 } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { answerParts } from '@workers-intelligence-commons/question-tools'
-import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
+import {
+  indexStream,
+  journalId,
+  journalOf as journalOfName,
+} from '@workers-intelligence-commons/wica-client/protocol'
+import type { SeenMark, SeenStore } from '../seen/port.ts'
 import { calledTool, rootOf, sameConversation } from '@workers-intelligence-commons/wica-client/api'
 import {
   alwaysAllows,
@@ -148,6 +153,8 @@ export type AgentsDeps = {
   readonly streamOf: (conversationId: string) => string
   /** The streams' log, from which erasing a conversation removes its stream and its history. */
   readonly log: Pick<SyncLog, 'erase' | 'trim'>
+  /** What the person has seen of their conversations (ADR 0072). */
+  readonly seen: SeenStore
   readonly now: () => Date
   /** A new unique identifier. */
   readonly newId: () => string
@@ -836,6 +843,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const left = await leaveChannels(root)
       if (!left.ok) return left
     }
+    const seen = await deps.seen.forget(root.owner, tree.value.flatMap(journalsOf))
+    if (!seen.ok) return seen
     const rows = await store.erase(tree.value.map((c) => c.id))
     if (!rows.ok) return rows
     const trimmed = await deps.log.trim(indexStream(root.owner), 0)
@@ -1492,6 +1501,17 @@ export function createAgents(deps: AgentsDeps): Agents & {
         ...(arrangement.favorite === undefined ? {} : { favorite: arrangement.favorite }),
         ...(arrangement.hidden === undefined ? {} : { hidden: arrangement.hidden }),
       })
+    },
+
+    async markSeen(personId, marks) {
+      const kept: SeenMark[] = []
+      for (const mark of marks) {
+        const { conversationId, rewrites } = journalOfName(mark.journal)
+        const found = await owned(personId, conversationId)
+        if (found.ok && rewrites <= found.value.rewrites) kept.push(mark)
+        else if (!found.ok && found.failure._tag === 'StorageUnavailable') return found
+      }
+      return deps.seen.mark(personId, kept)
     },
 
     async send(personId, agentId, parts, options) {

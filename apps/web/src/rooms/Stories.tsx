@@ -10,6 +10,7 @@ import {
   type Resource,
 } from '@workers-intelligence-commons/wica-react'
 import type { AgentRow, ModelsView } from '@workers-intelligence-commons/wica-client'
+import type { SeenMark } from '@workers-intelligence-commons/wica-client/api'
 import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -20,11 +21,12 @@ import { Markdown } from '../markdown/Markdown.tsx'
 import { ToastSlot, useNotice } from '../notices.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { draftOf } from '../conversation/kept.ts'
-import { READY_MS, replaced, useReplaced } from '../ui/replaced.ts'
+import { replaced, useReplaced } from '../ui/replaced.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inkOf, LiveCrab } from './Avatar.tsx'
 import { onlyReadsWords, useOnlyReadsFor } from './reads.ts'
-import { markAnswered, markSeenUpTo } from './unread.ts'
+import { markAnswered } from './unread.ts'
+import { useInSight, useSeen } from './use-seen.ts'
 import { addressed, agentOf, draftFor, keyOf, roomOf, type Story, storyFrom } from './waiting.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
 
@@ -32,11 +34,6 @@ import { WaitingSheet } from './WaitingSheet.tsx'
 const ANSWERED_MS = 700
 /** How long Wica takes at most to take a sentence as the answer to a request. */
 const SENTENCE_MS = 2500
-/**
- * How long news stays in front of the person before it counts as read: a little less than what has
- * just come takes no press, so that the one who goes on with a press has read it.
- */
-const READ_MS = READY_MS - 100
 
 /** Whom a story is from, as its heading says it. */
 const nameOf = (story: Story): string =>
@@ -112,21 +109,6 @@ export function Stories(props: {
     if (element) element.scrollTop = 0
   }, [at])
 
-  // News is read once it stayed in front of the person; a question stays until it is answered.
-  useEffect(() => {
-    if (kept.kind !== 'result') return
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const look = () => {
-      clearTimeout(timer)
-      if (!document.hidden) timer = setTimeout(() => readAll(kept), READ_MS)
-    }
-    look()
-    document.addEventListener('visibilitychange', look)
-    return () => {
-      clearTimeout(timer)
-      document.removeEventListener('visibilitychange', look)
-    }
-  }, [kept])
   // The first story begins at its name, and so does one that follows a sheet whose button held the
   // focus and left with it. "Next" and the arrows keep the focus where it is.
   const opened = useRef(false)
@@ -223,9 +205,12 @@ export function Stories(props: {
   )
 }
 
-/** Counts all the news of a story as read. */
-const readAll = (story: Extract<Story, { kind: 'result' }>) =>
-  markSeenUpTo(story.agent.id, story.news.at(-1)!.upTo)
+/** All the news of a story as seen, and nothing said before it that the person did not see. */
+const markOf = ({ news, journal }: Extract<Story, { kind: 'result' }>): SeenMark => ({
+  journal,
+  upTo: 0,
+  alone: news.flatMap(({ places }) => places),
+})
 
 /** Who a story is from and what it says, or that it no longer waits. Put away, it keeps its form. */
 function StorySheet(props: {
@@ -236,6 +221,11 @@ function StorySheet(props: {
   const { story, shown, over } = props
   const agent = agentOf(story)
   const name = nameOf(story)
+  const seen = useSeen()
+  // News is read once it stayed in front of the person; a question stays until it is answered.
+  useInSight(shown && story.kind === 'result', () => {
+    if (story.kind === 'result') seen?.mark(markOf(story))
+  })
   return (
     <WebView style={classes(shown ? 'wica-story' : 'wica-story wica-away')}>
       <WebView
@@ -348,6 +338,7 @@ function Field(props: {
 }) {
   const { story, talk, name, shown, over } = props
   const client = useWicaClient()
+  const seen = useSeen()
   const notice = useNotice()
   const keepModel = useAction(client.updateAgent)
   const agent = agentOf(story)
@@ -417,7 +408,7 @@ function Field(props: {
         })
         if (!taken.ok) throw refused(taken.failure)
         if (own) markAnswered(talk.id, taken.value.id)
-        if (story.kind === 'result') readAll(story)
+        if (story.kind === 'result') seen?.mark(markOf(story))
         // A request says itself whether the sentence answered it: then it waits no more.
         if (story.kind === 'request' && !over) setSaid(true)
         else setSent(true)

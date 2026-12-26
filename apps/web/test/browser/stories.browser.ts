@@ -5,6 +5,7 @@
 //
 //   bun test test/browser/stories.browser.ts   # in apps/web, after `bun run build`
 
+import { Database } from 'bun:sqlite'
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -38,6 +39,8 @@ type Hall = {
   readonly ids: Readonly<Record<string, string>>
   /** Sends a message to a Wicamarade, away from its room. */
   readonly tell: (name: string, text: string) => Promise<void>
+  /** Opens another browser of the same account, such as the person's phone. */
+  readonly another: (width?: number) => Promise<Page>
 }
 
 /** Runs `body` in the hall of a new Wica that holds these Wicamarades, whose rooms are counted. */
@@ -47,12 +50,14 @@ async function inHall(
   body: (hall: Hall) => Promise<void>,
 ) {
   const { width, height = width < 768 ? 740 : 860 } = size
-  const wica = await startDemoWica('single-person', 0, { delayMs: 1 })
+  const file = join(home, `${crypto.randomUUID()}.db`)
+  const wica = await startDemoWica('single-person', 0, { delayMs: 1, file })
   const context = await browser.newContext({
     viewport: { width, height },
     ...(size.calm ? { reducedMotion: 'reduce' } : {}),
     ...(width < 768 ? { hasTouch: true, isMobile: true } : {}),
   })
+  const others: BrowserContext[] = []
   try {
     context.setDefaultTimeout(STEP_MS)
     // How many frames the page asks for, to see that nothing runs when nobody sees it.
@@ -82,18 +87,42 @@ async function inHall(
     const ids: Record<string, string> = {}
     for (const name of names) ids[name] = (await post('/api/agents', { name })).id
     await page.goto(wica.url)
-    // A room no browser counted starts read, so what is said from now on is news.
-    await page.waitForFunction(
-      (all) => all.every((id) => localStorage.getItem(`wica:seen:${id}`) !== null),
-      Object.values(ids),
-    )
+    // A room nothing counted yet starts as seen, so what is said from now on is news.
+    await counted(file, Object.values(ids))
     const tell = async (name: string, text: string) => {
       await post(`/api/conversations/${ids[name]}/messages`, { parts: [{ type: 'text', text }] })
     }
-    await body({ page, context, url: wica.url, ids, tell })
+    const another = async (wide = 360) => {
+      const other = await browser.newContext({
+        // Signed in to the same account, and nothing else of the first browser.
+        storageState: { cookies: await context.cookies(), origins: [] },
+        viewport: { width: wide, height: 740 },
+      })
+      other.setDefaultTimeout(STEP_MS)
+      others.push(other)
+      const its = await other.newPage()
+      await its.goto(wica.url)
+      return its
+    }
+    await body({ page, context, url: wica.url, ids, tell, another })
   } finally {
+    await Promise.all(others.map((other) => other.close()))
     await context.close()
     await wica.stop()
+  }
+}
+
+/** Waits until the account of the person keeps something of what they have seen of each of these. */
+async function counted(file: string, ids: readonly string[]) {
+  const db = new Database(file, { readonly: true })
+  try {
+    const row = db.query('select 1 from seen_marks where journal = ?')
+    for (let i = 0; ids.some((id) => row.get(id) === null); i++) {
+      if (i === 100) throw new Error('A room was never counted.')
+      await Bun.sleep(100)
+    }
+  } finally {
+    db.close()
   }
 }
 
@@ -861,3 +890,69 @@ for (const width of [360, 1280])
       await press(button(page, 'Finish'))
       await page.getByRole('dialog').waitFor({ state: 'detached' })
     }))
+
+const row = (page: Page, name: string) =>
+  page.getByRole('link', { name: new RegExp(`^${name}`, 'u') }).first()
+const unread = async (page: Page, name: string) =>
+  /\d unread/u.test((await row(page, name).getAttribute('aria-label')) ?? '')
+
+describe('what the person has seen, on two devices of one account', () => {
+  test('is seen on the other one without a reload, and a request stays until it is answered', () =>
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell, another }) => {
+      const phone = await another()
+      await tell('Garden', 'ask')
+      await tell('Papers', 'ponder')
+      for (const one of [page, phone]) await one.getByText('2 stories for you').waitFor()
+      await press(button(page, 'Open them'))
+      await story(page, 'Garden').waitFor()
+      await press(button(page, 'Next'))
+      await story(page, 'Papers').waitFor()
+      // Seen, the news leaves the pile of the phone; the question, seen too, still waits there.
+      await phone.getByText('1 story for you').waitFor()
+      await phone.getByText('1 needs your answer').waitFor()
+      await press(button(page, 'Back'))
+      await press(button(page, /^Monday/u))
+      await phone.getByText('1 needs your answer').waitFor({ state: 'detached' })
+    }))
+
+  test('comes back from the one that was offline, and never becomes unseen', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell, another }) => {
+      const phone = await another()
+      await tell('Garden', 'ponder')
+      await tell('Papers', 'ponder')
+      for (const one of [page, phone]) await one.getByText('2 stories for you').waitFor()
+      const lost = phone.context()
+      await lost.setOffline(true)
+      // Each reads one of the two while they cannot tell each other.
+      await openFrom(phone, 'Garden')
+      await phone.waitForTimeout(1200)
+      await phone.keyboard.press('Escape')
+      await phone.getByText('1 story for you').waitFor()
+      await openFrom(page, 'Papers')
+      await page.waitForTimeout(1200)
+      await page.keyboard.press('Escape')
+      await page.getByText('1 story for you').waitFor()
+      await lost.setOffline(false)
+      for (const one of [page, phone]) await pile(one).waitFor({ state: 'detached' })
+      // Nor does a third browser, which never saw any of it.
+      const third = await another(1280)
+      await row(third, 'Garden').waitFor()
+      await third.waitForTimeout(1500)
+      expect(await pile(third).count()).toBe(0)
+      expect(await unread(third, 'Garden')).toBe(false)
+    }))
+
+  test('keeps at the first opening what this browser had counted by itself', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, url, ids, tell }) => {
+      await tell('Garden', 'ponder')
+      await pile(page).waitFor()
+      // As the browser was before the account kept it: one reply read, counted here alone.
+      await page.evaluate((id) => localStorage.setItem(`wica:seen:${id}`, '1'), ids['Garden']!)
+      await page.goto(url)
+      await row(page, 'Garden').waitFor()
+      await pile(page).waitFor({ state: 'detached' })
+      expect(
+        await page.evaluate((id) => localStorage.getItem(`wica:seen:${id}`), ids['Garden']!),
+      ).toBe(null)
+    }))
+})

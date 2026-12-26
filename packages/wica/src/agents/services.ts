@@ -12,6 +12,9 @@ import {
   type AgentResourcesView,
   type ConversationEntry,
   type GrantableView,
+  SEEN_ALONE_MAX,
+  SEEN_MARKS_MAX,
+  type SeenMark,
   type SendBody,
   type Stopper,
 } from '@workers-intelligence-commons/wica-client/api'
@@ -230,6 +233,21 @@ const given = async <T>(
 ) => {
   const done = await result
   return done.ok ? view(done.value) : agentRefusal(done.failure)
+}
+
+const isPlace = (place: unknown) => Number.isSafeInteger(place) && (place as number) >= 0
+
+/** Whether what was sent is a mark of what was seen, whose places are places of a journal. */
+const isSeenMark = (sent: unknown): sent is SeenMark => {
+  if (typeof sent !== 'object' || sent === null) return false
+  const { journal, upTo, alone } = sent as Partial<SeenMark>
+  return (
+    typeof journal === 'string' &&
+    isPlace(upTo) &&
+    Array.isArray(alone) &&
+    alone.length <= SEEN_ALONE_MAX &&
+    alone.every(isPlace)
+  )
 }
 
 /** Whether the agent that calls names its own conversation. */
@@ -1125,6 +1143,33 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       run: withConversation('conversation.talk', async (channel) =>
         given(agents.letGoOn(channel.owner, channel.id), conversationView),
       ),
+    },
+    {
+      name: 'mark_seen',
+      // Only the person sees: no agent and no program says it for them.
+      kind: 'answer',
+      right: 'conversation.see',
+      description: 'Keep what the person has seen of their conversations.',
+      input: object(
+        {
+          marks: list(
+            object(
+              {
+                journal: text('The journal, as the conversation names it.'),
+                upTo: number('Every item up to this place was seen, the first one at 1.'),
+                alone: list({ type: 'number' }, 'The places seen beyond it.'),
+              },
+              ['journal', 'upTo', 'alone'],
+            ),
+            'What was seen, one mark for each journal.',
+          ),
+        },
+        ['marks'],
+      ),
+      run: async ({ person }, { marks }) =>
+        Array.isArray(marks) && marks.length <= SEEN_MARKS_MAX && marks.every(isSeenMark)
+          ? given(agents.markSeen(person, marks))
+          : invalid(),
     },
     {
       name: 'arrange_conversation',

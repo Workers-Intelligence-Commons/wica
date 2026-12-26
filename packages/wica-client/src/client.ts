@@ -54,6 +54,8 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_SEEN_PREFIX,
+  type SeenMark,
   type AgentResourcesView,
   type GuestKeyView,
   type IndexAgent,
@@ -162,6 +164,9 @@ export type ChannelRow = IndexChannel
 
 /** A row of the seats collection: where an agent's journal of a channel is now. */
 export type SeatRow = IndexSeat
+
+/** A row of what the person has seen, one for each journal they saw something of (ADR 0072). */
+export type SeenRow = SeenMark
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -561,6 +566,9 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Puts a conversation in a folder, among the favorites, or hides it (ADR 0057). */
     arrange: (conversationId: string, body: ArrangementBody) =>
       call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
+
+    /** Adds `marks` to what the person has seen (ADR 0072), which their other devices follow. */
+    markSeen: (marks: readonly SeenMark[]) => call('POST', apiPaths.seen(), { marks }, none),
 
     // Conversations, with an agent or none (ADR 0023)
     /**
@@ -1075,6 +1083,15 @@ export function createWicaClient(options: WicaClientOptions) {
         INDEX_SEAT_PREFIX,
         (_key, value) => value as SeatRow,
         (row) => row.id,
+      ),
+
+    /** What the person has seen of each journal, on whichever device, kept current (ADR 0072). */
+    seen: (personId: string): Collection<SeenRow, string> =>
+      collectionOf<SeenRow>(
+        indexStream(personId),
+        INDEX_SEEN_PREFIX,
+        (_key, value) => value as SeenRow,
+        (row) => row.journal,
       ),
 
     /**

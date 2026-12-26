@@ -280,7 +280,11 @@ const state = (requests: number, unread: number) => ({
     input: { kind: 'confirm' as const, question: 'Now?' },
   })),
   lastReply: { key: 'r', text: 'Done.' },
-  news: Array.from({ length: unread }, (_, i) => ({ key: `t${i}`, text: 'Done.', upTo: i + 1 })),
+  news: Array.from({ length: unread }, (_, i) => ({
+    key: `t${i}`,
+    text: 'Done.',
+    places: [i + 1],
+  })),
   failure: null as string | null,
   tools: [],
   crab: 'rest' as const,
@@ -390,7 +394,7 @@ describe('the house crab', () => {
 describe('the hall', () => {
   test('shows a Wicamarade that waits only once, above the doors', () => {
     const agents = [named('a'), named('b')]
-    const focal = { kind: 'result', agent: agents[1]!, news: [] } as const
+    const focal = { kind: 'result', agent: agents[1]!, journal: 'garden', news: [] } as const
     const other = { kind: 'failure', agent: agents[0]!, failure: 'Refused.' } as const
     expect(doorsOf(agents, [focal]).map((a) => a.id)).toEqual(['a'])
     expect(doorsOf(agents, [focal, other])).toEqual([])

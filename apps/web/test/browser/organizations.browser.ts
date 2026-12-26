@@ -14,6 +14,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from 'playwrig
 import { apiPaths } from '@workers-intelligence-commons/wica-client/api'
 import { PRETEND_REPLY, startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press } from './ready.ts'
 
 setDefaultTimeout(30_000)
 const STEP_MS = 8_000
@@ -471,4 +472,40 @@ describe('setup for a member of an organization that pays for a model', () => {
     await context.close()
     await owner.context.close()
   })
+})
+
+/** Opens Home as `person` with one story in it, from a Wicamarade they made for the organization. */
+const withStory = async (person: Person, width: number) => {
+  const { context, page } = await open(person, width)
+  const made = await api(page, 'POST', '/api/agents', {
+    name: `News of ${person}`,
+    organizationId: 'coop',
+  })
+  expect(made.status).toBeLessThan(300)
+  await page.goto(wica.url)
+  const db = new Database(join(folder, 'wica.db'), { readonly: true })
+  const counted = db.query('select 1 from seen_marks where journal = ?')
+  for (let i = 0; counted.get(made.body.id) === null && i < 80; i++) await Bun.sleep(100)
+  db.close()
+  await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
+    parts: [{ type: 'text', text: 'ponder' }],
+  })
+  await page.getByText(/^\d+ stor(y|ies) for you$/u).waitFor()
+  return { context, page }
+}
+
+test('what one person of the organization has seen changes nothing for another one', async () => {
+  const mine = await withStory('admin', 1280)
+  const theirs = await withStory('lowered', 360)
+  await press(mine.page.getByRole('button', { name: /^Open/ }))
+  await mine.page.waitForTimeout(1500)
+  await mine.page.keyboard.press('Escape')
+  await mine.page.locator('.wica-pile').waitFor({ state: 'detached' })
+  for (const reload of [false, true]) {
+    if (reload) await theirs.page.goto(wica.url)
+    await theirs.page.waitForTimeout(1000)
+    await theirs.page.getByText('1 story for you').waitFor()
+  }
+  await mine.context.close()
+  await theirs.context.close()
 })

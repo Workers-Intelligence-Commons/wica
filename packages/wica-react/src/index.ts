@@ -13,6 +13,7 @@ export {
   type ConversationsState,
   type ThreadState,
   useAgents,
+  useSeenRows,
   useChannels,
   useConversation,
   useConversations,

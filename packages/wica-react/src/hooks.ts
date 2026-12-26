@@ -8,6 +8,7 @@ import type {
   Item,
   NewAgentBody,
   ReasoningLevel,
+  SeenRow,
 } from '@workers-intelligence-commons/wica-client'
 import { useLiveQuery } from '@tanstack/react-db'
 import { useCallback, useMemo, useSyncExternalStore } from 'react'
@@ -79,7 +80,26 @@ export function useChannels(): ChannelsState {
   )
 }
 
+/** What the person has seen on whichever device (ADR 0072), kept current from their index. */
+export function useSeenRows(): {
+  /** Whose rows they are; `null` before the session is known. */
+  readonly person: string | null
+  readonly rows: readonly SeenRow[]
+  readonly isLoading: boolean
+} {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.seen(person)))
+  const rows = query.data
+  return useMemo(
+    () => ({ person, rows: [...(rows ?? [])], isLoading: person === null || query.isLoading }),
+    [rows, person, query.isLoading],
+  )
+}
+
 export type ConversationState = StreamSnapshot & {
+  /** The journal the items are of. */
+  readonly journal: string
   /** The conversation's items, in journal order. */
   readonly items: readonly Item[]
   readonly isLoading: boolean
@@ -162,7 +182,7 @@ export function useConversation(conversationId: string): ConversationState {
     () => [...(rows ?? [])].toSorted((a, b) => a.seq - b.seq).map((row) => row.item),
     [rows],
   )
-  return { ...stream, items, isLoading: query.isLoading }
+  return { ...stream, journal, items, isLoading: query.isLoading }
 }
 
 /**

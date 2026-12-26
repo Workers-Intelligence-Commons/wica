@@ -29,7 +29,7 @@ function see(items: readonly Item[], live: ReadonlyMap<string, string> = new Map
   const view = conversationView(items, live)
   const turns = turnsOf(view)
   const turn = turns.at(-1)!
-  const room = roomStateOf(view, false, null)
+  const room = roomStateOf(view, false)
   return {
     view,
     turn,
