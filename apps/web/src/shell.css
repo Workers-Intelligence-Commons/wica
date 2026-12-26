@@ -1445,7 +1445,8 @@
   #root .wica-wall-crab {
     margin-bottom: 12px;
   }
-  #root .wica-wall-crab > svg {
+  #root .wica-wall-crab > svg,
+  #root .wica-wall-crab .wica-born svg {
     width: auto;
     height: 48px;
   }

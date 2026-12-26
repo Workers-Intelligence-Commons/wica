@@ -116,7 +116,8 @@
   gap: var(--space-4);
   padding: var(--space-2) 0 var(--space-8);
 }
-#root .wica-languages {
+/* The answers a crab of Wica offers under its question. */
+#root .wica-answers {
   display: flex;
   flex-direction: row;
   flex-wrap: wrap;
@@ -358,5 +359,157 @@
   }
   #root .wica-room-body .wica-house-text {
     font-size: 18px;
+  }
+}
+
+/* ---------- A new Wicamarade: a crab of white paper, whose last words lead, larger than a reply. */
+@supports (color: light-dark(black, white)) {
+  /* White paper stays white in the dark theme. */
+  #root .wica-crab-blank polygon[fill='var(--paper-raised)'] {
+    fill: light-dark(var(--paper-raised), var(--ink));
+  }
+  #root .wica-crab-blank polygon[fill='var(--ink)'] {
+    fill: light-dark(var(--ink), var(--paper));
+  }
+}
+#root .wica-now.wica-newcomer-turn .wic-message-assistant {
+  font-size: 21px;
+  line-height: 32px;
+}
+#root .wica-now.wica-newcomer-turn .wic-turn-figured {
+  --turn-figure: 120px;
+}
+/* The words stand level with the crab, under the room its hat and its gestures take. */
+#root .wica-now.wica-newcomer-turn .wic-turn-body {
+  padding-top: var(--space-4);
+}
+#root .wica-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+#root .wica-newcomer-mute {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+#root .wica-newcomer-ways {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+/* Its birth: the white leaves from the feet up, then the hat lands. */
+#root .wica-born {
+  position: relative;
+}
+#root .wica-born > svg {
+  display: block;
+  overflow: visible;
+}
+#root .wica-born-white {
+  position: absolute;
+  inset: 0;
+  animation: wica-unwhite 600ms 100ms var(--ease-slide) both;
+}
+#root .wica-born-white > svg {
+  display: block;
+}
+#root .wica-born .wica-crab-hat {
+  animation: wica-hat 420ms 560ms var(--ease-paste) both;
+}
+@keyframes wica-unwhite {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    clip-path: inset(0 0 100% 0);
+  }
+}
+@keyframes wica-hat {
+  from {
+    transform: translateY(-34px);
+    opacity: 0;
+  }
+}
+#root .wica-wall-there {
+  animation: none;
+}
+@media (max-width: 767px) {
+  #root .wica-now.wica-newcomer-turn .wic-turn-figured {
+    --turn-figure: 48px;
+  }
+  /* A sheet takes the whole width, so that who it would be is read with the buttons in sight: the
+     crab is on the wall. */
+  #root .wica-now.wica-newcomer-turn:has(.wic-question) .wic-turn-figured {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #root .wica-now.wica-newcomer-turn:has(.wic-question) .wic-turn-figure {
+    display: none;
+  }
+  #root .wica-newcomer-turn .wic-question {
+    padding: var(--space-4) var(--space-4) var(--space-2);
+  }
+  #root .wica-newcomer-turn .wic-question-text {
+    margin-bottom: var(--space-2);
+  }
+  #root .wica-proposal .wic-field {
+    margin-bottom: 0;
+  }
+  #root .wica-newcomer-turn .wic-question-label {
+    margin-left: calc(-1 * var(--space-4));
+  }
+  #root .wica-newcomer-turn .wic-question-text {
+    font-size: 18px;
+    line-height: 26px;
+  }
+  #root .wica-proposal {
+    gap: var(--space-2);
+    padding-bottom: var(--space-2);
+  }
+  /* The question stays in sight over its answers: who it works for takes one line. */
+  #root :has(.wica-newcomer-turn) > .wica-works-for > div {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-3);
+  }
+  #root :has(.wica-newcomer-turn) > .wica-works-for [role='paragraph'] {
+    display: none;
+  }
+  /* While the sheet waits, the message field takes one line, so that the button that makes the new
+     one is in sight: the model is chosen before or after. */
+  #root :has(.wica-proposal) > .wica-composer .wic-composer-box {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+  #root :has(.wica-proposal) > .wica-composer .wic-composer-actions > .wic-pop-anchor:first-child,
+  #root :has(.wica-proposal) > .wica-composer .wic-composer-hint {
+    display: none;
+  }
+  #root .wica-now.wica-newcomer-turn:has(+ .wica-answers) .wic-turn-figured {
+    --turn-figure: 72px;
+  }
+  #root .wica-now.wica-newcomer-turn .wic-turn-body {
+    padding-top: 0;
+  }
+  #root .wica-now.wica-newcomer-turn .wic-message-assistant {
+    font-size: 19px;
+    line-height: 28px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-born .wica-crab-hat {
+    animation: none;
+  }
+  #root .wica-born-white {
+    animation: wica-fade-out 500ms 300ms linear both;
+  }
+}
+@keyframes wica-fade-out {
+  to {
+    opacity: 0;
   }
 }

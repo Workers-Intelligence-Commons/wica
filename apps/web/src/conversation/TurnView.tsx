@@ -48,7 +48,7 @@ import {
 import type { ConversationView, Entry } from './view.ts'
 
 /** The size the crab is drawn at; the stylesheet shrinks it with its column on a phone. */
-const CRAB = 78
+export const CRAB = 78
 
 export function TurnView(props: {
   readonly turn: TurnEntries
@@ -59,8 +59,10 @@ export function TurnView(props: {
   readonly conversationId: string
   /** The Wicamarade whose crab stands beside the turn; `null` for a quick question. */
   readonly crab: string | null
-  /** Whether the house crab answers, as in setup: it stands beside the turn in place of `crab`. */
-  readonly house?: boolean
+  /** The crab of Wica that answers, by what it does: it stands beside the turn, not `crab`. */
+  readonly figure?: (state: State) => ReactNode
+  /** Whether its work stays folded while a request waits, until the person opens it. */
+  readonly folded?: boolean
   /** What its crab does. */
   readonly state: State
   readonly replier: string
@@ -120,7 +122,7 @@ export function TurnView(props: {
   const line = { ...worked, title: props.named === undefined ? title : `${props.named}: ${title}` }
   const open =
     turn.steps.some((step) => sought(hiddenWords(step))) ||
-    folds.isOpen(turn.key, opensByItself(turn, view))
+    folds.isOpen(turn.key, props.folded !== true && opensByItself(turn, view))
   // A turn that only speaks says what it does under what it wrote, where the reply's own icons come.
   const now = turn.running ? (
     <Work
@@ -134,8 +136,8 @@ export function TurnView(props: {
   ) : null
   return (
     <Turn
-      {...(props.house
-        ? { figure: <Crab house pose="hold" size={CRAB} /> }
+      {...(props.figure
+        ? { figure: props.figure(props.state) }
         : props.crab === null
           ? {}
           : { figure: <Crab seed={props.crab} size={CRAB} state={props.state} /> })}

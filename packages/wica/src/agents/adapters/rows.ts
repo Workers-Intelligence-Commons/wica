@@ -252,6 +252,7 @@ export function indexChanges(
           title: conversation.title,
           deletedAt,
           ...(place?.kind === 'house' ? { house: true } : {}),
+          ...(place?.kind === 'newcomer' ? { newcomer: { made: place.made } } : {}),
         }
       : place?.kind === 'channel'
         ? {

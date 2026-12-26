@@ -177,6 +177,18 @@ function unspoken(result: unknown, secrets: Readonly<Record<string, string>> = {
   return known.value(result)
 }
 
+/** The input a call runs with: its own, with what the person changed as they agreed to it. */
+const amended = (service: Service, given: Input, state: unknown): Input =>
+  service.amends !== undefined && isRecord(state) && isRecord(state.changes)
+    ? { ...given, ...state.changes }
+    : given
+
+/** Whether the person may change `input` so: only the fields the service names, as it takes them. */
+const mayAmend = (service: Service | undefined, input: unknown, changes: Input): boolean =>
+  service?.amends !== undefined &&
+  Object.keys(changes).every((field) => service.amends?.fields.includes(field)) &&
+  service.amends.takes({ ...(isRecord(input) ? input : {}), ...changes })
+
 /** The kept result of a call, which a repeated call reads again. */
 type Kept =
   | { readonly value: unknown }
@@ -251,7 +263,11 @@ export function createServices({
     )
     if (!answer.ok) return unavailable()
     if (answer.value?.answer === 'deny') return answer.value
-    if (alwaysAsks(service, input) || service.makesSecret)
+    if (
+      alwaysAsks(service, input) ||
+      service.makesSecret ||
+      (await service.asks?.(callOf(caller, way)))
+    )
       return { answer: 'pending', decidedBy: 'wica' }
     return (
       answer.value ?? {
@@ -364,7 +380,7 @@ export function createServices({
   async function run(
     caller: Caller,
     service: Service,
-    given: Input,
+    sent: Input,
     {
       state,
       secrets,
@@ -379,6 +395,7 @@ export function createServices({
       readonly origin?: CallOrigin | undefined
     },
   ): Promise<{ readonly outcome: CallOutcome; readonly secret?: unknown }> {
+    const given = amended(service, sent, state)
     const done = await perform(
       service,
       {
@@ -646,14 +663,15 @@ export function createServices({
       return sparedBy(caller, found.service, found.given, rule)
     },
 
-    async answerableInWords(key) {
+    async answerableInWords(key, changes) {
       const found = await calls.get(key)
       if (!found.ok) return false
       const record = found.value
-      if (record === null) return true
+      if (record === null) return changes === undefined
       const service = all.get(record.service)
       return (
         service !== undefined &&
+        (changes === undefined || mayAmend(service, record.input, changes)) &&
         record.status === 'waiting' &&
         record.wait?.for === 'agreement' &&
         record.wait.joint === undefined &&
@@ -780,6 +798,8 @@ export function createServices({
           if (!record.wait.joint) return new Refusal('InvalidRequest')
         }
         const service = all.get(record.service)
+        if (decision.changes && !mayAmend(service, record.input, decision.changes))
+          return new Refusal('InvalidRequest')
         const stale = service?.agrees?.(principal)
         if (stale) return stale
         // A secret goes to the screen of the person who agrees, and a recent sign-in is theirs, of
@@ -791,7 +811,12 @@ export function createServices({
         key,
         ['waiting'],
         decision.answer === 'allow'
-          ? { status: 'allowed', wait: null, joint: decision.joint === true }
+          ? {
+              status: 'allowed',
+              wait: null,
+              joint: decision.joint === true,
+              ...(decision.changes === undefined ? {} : { state: { changes: decision.changes } }),
+            }
           : { status: 'denied', wait: null, state: null, reason: decision.reason },
         now(),
       )

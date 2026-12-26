@@ -68,6 +68,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/agents/:agent/put-away', serve('put_away_agent'))
 
   app.post('/setup/conversation', serve('open_setup_conversation'))
+  app.post('/agents/new/conversation', serve('open_new_agent_conversation'))
   app.post('/conversations', serve('start_conversation', 201))
   app.get(
     '/conversations',

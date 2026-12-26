@@ -40,7 +40,6 @@ import { useLayout } from '../ui/useLayout.ts'
 import { ToastSlot, useNotice } from '../notices.tsx'
 import { describe } from '../failures.ts'
 import { useStartConversation } from '../screens/ConversationScreen.tsx'
-import { NewAgent } from '../screens/NewAgent.tsx'
 import { inOrganization, useOrganizationPlace } from '../shell/organization.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -187,6 +186,9 @@ function ToolsButton(props: { readonly open: boolean; readonly onPress: () => vo
   )
 }
 
+/** Where a new Wicamarade is made. */
+const NEW_WICAMARADE: Route = { page: 'new-wicamarade', conversationId: null }
+
 export function Hall(props: {
   readonly route: Route
   readonly organizationId: string | null
@@ -203,7 +205,6 @@ export function Hall(props: {
   const channels = useChannelsForMe()
   const connection = useConnection()
   const cost = useMonthCost(props.organizationId)
-  const [creating, setCreating] = useState(false)
   const [everyOther, setEveryOther] = useState(false)
   const all = agents
   // What waits comes from every organization: it needs the person wherever it is.
@@ -270,18 +271,6 @@ export function Hall(props: {
         ) : null}
       </WebView>
     )
-  const making = (
-    <NewAgent
-      key={props.organizationId ?? ''}
-      open={creating}
-      organizationId={props.organizationId}
-      onClose={() => setCreating(false)}
-      onCreated={(agentId) => {
-        setCreating(false)
-        navigate({ page: 'agent', agentId })
-      }}
-    />
-  )
   if (phone)
     return (
       <WebView {...explains('hall')} style={classes('wica-hall-frame')}>
@@ -300,7 +289,7 @@ export function Hall(props: {
               <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
               <Button
                 variant="primary"
-                onClick={() => setCreating(true)}
+                onClick={() => navigate(NEW_WICAMARADE)}
                 label="Make your first Wicamarade"
               />
             </WebView>
@@ -315,7 +304,6 @@ export function Hall(props: {
             under={tray}
           />
         </WebView>
-        {making}
       </WebView>
     )
   return (
@@ -368,7 +356,7 @@ export function Hall(props: {
               <Pressable
                 role="button"
                 {...explains('new-wicamarade')}
-                onPress={() => setCreating(true)}
+                onPress={() => navigate(NEW_WICAMARADE)}
                 style={classes('wica-door wica-door-new wic-focus')}
               >
                 <Icon name="plus" size={24} />
@@ -398,7 +386,6 @@ export function Hall(props: {
           </>
         )}
       </WebView>
-      {making}
     </WebView>
   )
 }

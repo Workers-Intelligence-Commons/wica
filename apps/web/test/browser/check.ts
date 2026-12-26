@@ -190,6 +190,7 @@ async function step(name: string, body: () => Promise<void>) {
 /** Makes a Wicamarade from the hall, and gives the address of its room. */
 async function makeWicamarade(page: Page, name: string): Promise<string> {
   await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
+  await page.getByRole('button', { name: 'Use a form instead' }).click()
   await page.getByRole('textbox', { name: 'Name' }).fill(name)
   await page.getByRole('button', { name: 'Make the Wicamarade' }).click()
   await page.getByRole('heading', { level: 1, name }).waitFor()
@@ -281,6 +282,9 @@ async function run(browser: Browser, url: string, launch: string) {
     await step(`the hall at ${width}px`, async () => {
       await page.goto(url)
       await checkPlace(page, 'the hall', width)
+      await page.goto(new URL('/new-wicamarade', url).href)
+      await page.getByRole('group', { name: 'Answers' }).waitFor()
+      await checkPlace(page, 'a new Wicamarade', width, width >= 768)
     })
     await step(`a room at ${width}px`, async () => {
       await page.goto(new URL(garden, url).href)

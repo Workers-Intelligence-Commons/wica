@@ -752,9 +752,31 @@ export type ContributionView = {
  * talks there yet: the person's own, or one of the organization the conversation then names, which
  * pays for it. Until one does, the crab says only what Wica wrote for it.
  */
-export type SetupConversationView = {
+export type SetupConversationView = LedConversationView
+
+/** The languages in which Wica wrote the first question of a new agent (ADR 0074). */
+export const NEWCOMER_LANGUAGES = ['en', 'fr', 'es', 'de', 'it', 'pt', 'nl', 'pl'] as const
+export type NewcomerLanguage = (typeof NEWCOMER_LANGUAGES)[number]
+
+/**
+ * What asks for the conversation in which the person makes a new agent (ADR 0074). It works for
+ * `organizationId`, or for the person, when they said nothing there yet, or when they `chose` it.
+ */
+export type NewAgentConversationBody = {
+  readonly organizationId?: string
+  readonly chosen?: boolean
+  /** The language of the first question, as a browser names it. */
+  readonly language?: string
+  /** The conversation the page shows: once over, it answers with the agent it made. */
+  readonly of?: string
+}
+
+/** A conversation led by a crab of Wica, and whether a model that may answer it does yet. */
+export type LedConversationView = {
   readonly conversation: ConversationView
   readonly talks: boolean
+  /** The agent it made, once it is over (ADR 0074). */
+  readonly made?: string
 }
 
 /**
@@ -1186,12 +1208,28 @@ export type SendBody = {
    * so the client recognizes its message when it comes back through the stream (ADR 0011).
    */
   readonly id?: string
+  /**
+   * What the person had changed in the call that waits, on its sheet, as they wrote this in place
+   * of its button (ADR 0074): their sentence is about the call so changed.
+   */
+  readonly changed?: {
+    readonly callId: string
+    readonly changes: Readonly<Record<string, unknown>>
+  }
 }
 
 export type DecisionBody = {
   readonly callId: string
   readonly decision:
-    | { readonly answer: 'allow'; readonly joint?: true }
+    | {
+        readonly answer: 'allow'
+        readonly joint?: true
+        /**
+         * What the person changed in the call as they agreed to it, such as the name of a new
+         * agent (ADR 0074); refused for a field the call does not let them change.
+         */
+        readonly changes?: Readonly<Record<string, unknown>>
+      }
     | { readonly answer: 'deny'; readonly reason: string }
 }
 
@@ -1630,6 +1668,11 @@ export type IndexConversation = Arranged & {
    * shows and no list of conversations does.
    */
   readonly house?: true
+  /**
+   * Set on a conversation in which the person makes a new agent (ADR 0074), which no list shows:
+   * the agent it made, which ends it, or `null` until then.
+   */
+  readonly newcomer?: { readonly made: string | null }
 }
 
 /**
@@ -1775,6 +1818,7 @@ export const fixedFirstSegments = [
   'pair',
   'reset-password',
   'new',
+  'new-wicamarade',
   'a',
   'c',
 ] as const
@@ -1933,6 +1977,8 @@ export const apiPaths = {
   setup: () => `${API_PREFIX}/me/setup`,
   /** Opens the conversation in which the house crab sets Wica up with the person. */
   setupConversation: () => `${API_PREFIX}/setup/conversation`,
+  /** Opens the conversation in which the person makes a new agent. */
+  newAgentConversation: () => `${API_PREFIX}/agents/new/conversation`,
   /** Takes over the conversations of the guest key sent with the person's credential. */
   guestConversations: () => `${API_PREFIX}/me/guest-conversations`,
   /** Everything the account holds, as one JSON file. */

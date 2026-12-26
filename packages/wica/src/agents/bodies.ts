@@ -70,7 +70,7 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     !optional(body, 'toolMode', isToolMode) ||
     !optional(body, 'connectors', isConnectorList) ||
     !optional(body, 'context', isContext) ||
-    !optional(body, 'folder', isName) ||
+    !optional(body, 'folder', (it) => it === '' || isName(it)) ||
     !GRANT_FIELDS.every((field) => optional(body, field, isGrantList))
   )
     return null
@@ -86,7 +86,9 @@ export function readNewAgent(body: unknown): NewAgentBody | null {
     ...(typeof body.context === 'string' && body.context.trim() !== ''
       ? { context: body.context.trim() }
       : {}),
-    ...(typeof body.folder === 'string' ? { folder: body.folder.trim() } : {}),
+    ...(typeof body.folder === 'string' && body.folder !== ''
+      ? { folder: body.folder.trim() }
+      : {}),
   }
 }
 
@@ -170,11 +172,21 @@ const isActionId = (value: unknown) => typeof value === 'string' && /^[\w-]{8,12
 const isModelName = (value: unknown) =>
   typeof value === 'string' && value.length <= 300 && /^[^/\s]+\/\S+$/u.test(value)
 
+const isChanged = (value: unknown) =>
+  isRecord(value) && isName(value.callId) && isRecord(value.changes)
+
 export function readSend(body: unknown): SendBody | null {
   if (!isRecord(body) || !Array.isArray(body.parts) || body.parts.length === 0) return null
   if (!body.parts.every(isPart)) return null
   const options = readSendOptions(body)
-  return options === null ? null : { parts: body.parts, ...options }
+  if (options === null || !optional(body, 'changed', isChanged)) return null
+  return {
+    parts: body.parts,
+    ...options,
+    ...(body.changed === undefined
+      ? {}
+      : { changed: body.changed as NonNullable<SendBody['changed']> }),
+  }
 }
 
 /** What a message body says besides its parts: its identifier, model and reasoning level. */
@@ -214,10 +226,18 @@ export function readEdit(body: unknown): EditBody | null {
 export function readDecision(body: unknown): DecisionBody | null {
   if (!isRecord(body) || typeof body.callId !== 'string' || !isRecord(body.decision)) return null
   const { decision } = body
-  if (decision.answer === 'allow' && optional(decision, 'joint', (it) => it === true))
+  if (
+    decision.answer === 'allow' &&
+    optional(decision, 'joint', (it) => it === true) &&
+    optional(decision, 'changes', isRecord)
+  )
     return {
       callId: body.callId,
-      decision: { answer: 'allow', ...(decision.joint === true ? { joint: true } : {}) },
+      decision: {
+        answer: 'allow',
+        ...(decision.joint === true ? { joint: true } : {}),
+        ...(isRecord(decision.changes) ? { changes: decision.changes } : {}),
+      },
     }
   if (decision.answer === 'deny' && isText(decision.reason, 2000))
     return { callId: body.callId, decision: { answer: 'deny', reason: decision.reason } }

@@ -32,6 +32,7 @@ import { backRoomViews } from '../rooms/BackRoom.tsx'
 import { Blocking, HouseCrab } from '../rooms/HouseCrab.tsx'
 import { onlyReadsWords, useOnlyReadsFor } from '../rooms/reads.ts'
 import { Room } from '../rooms/Room.tsx'
+import { BornCrab, bornHere } from '../newcomer/Birth.tsx'
 import { RoomTray } from '../rooms/Tools.tsx'
 import { Menu, MenuRow, MenuRule } from '../ui/Menu.tsx'
 import { Empty, Page, PageBody, Row } from '../ui/kit.tsx'
@@ -132,6 +133,8 @@ function WithAgent(props: { readonly info: ConversationView }) {
   // A Viewer of the organization it works for reads it: Wica would refuse all that follows.
   const reads = useOnlyReadsFor(info.organizationId)
   const [tools, setTools] = useState(false)
+  // Made a moment ago in front of the person: it takes its colours where the white crab stood.
+  const [born] = useState(() => bornHere(info.id))
   useEffect(() => {
     if (update.failure) notice({ text: describe(update.failure), warn: true })
   }, [update.failure, notice])
@@ -139,6 +142,9 @@ function WithAgent(props: { readonly info: ConversationView }) {
     <Room
       title={name}
       crab={info.id}
+      {...(born
+        ? { already: true, figure: (size: number) => <BornCrab id={info.id} size={size} /> }
+        : {})}
       roomId={info.id}
       receiver={{ id: info.id, name }}
       under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}

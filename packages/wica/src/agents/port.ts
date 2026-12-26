@@ -48,7 +48,8 @@ export type AgentKind = 'agent' | 'channel' | 'seat'
 /**
  * Where a channel or a seat stands (ADR 0057). A conversation between two agents is a channel of
  * two, `between`, whose host is the agent that began it. `house` is the conversation without agent
- * in which Wica's house crab sets Wica up with its person, one per person (`house.ts`).
+ * in which Wica's house crab sets Wica up with its person, one per person (`house.ts`). `newcomer`
+ * is the one in which a person makes a new agent by talking with it (`newcomer.ts`, ADR 0074).
  */
 export type Place =
   | {
@@ -77,16 +78,31 @@ export type Place =
       readonly agent: string
     }
   | { readonly kind: 'house' }
+  | {
+      readonly kind: 'newcomer'
+      /** The agent it made, which ends it; `null` until then. */
+      readonly made: string | null
+    }
 
-/**
- * The house crab's conversation, and whether a model talks there now: one the person pays for, or
- * the organization the conversation then works for.
- */
-export type HouseOpened = { readonly conversation: Conversation; readonly talks: boolean }
+/** A conversation led by a crab of Wica, and whether a model that may answer it talks there now. */
+export type LedOpened = {
+  readonly conversation: Conversation
+  readonly talks: boolean
+  /** The agent it made, once it is over (ADR 0074). */
+  readonly made?: string
+}
 
 /** Whether the conversation is the one in which the house crab sets Wica up with its person. */
 export const isHouse = (conversation: Pick<Conversation, 'place'>): boolean =>
   conversation.place?.kind === 'house'
+
+/** Whether the conversation is one in which the person makes a new agent (ADR 0074). */
+export const isNewcomer = (conversation: Pick<Conversation, 'place'>): boolean =>
+  conversation.place?.kind === 'newcomer'
+
+/** Whether the conversation has a page of its own, so that no list and no search shows it. */
+export const isAside = (conversation: Pick<Conversation, 'place'>): boolean =>
+  isHouse(conversation) || isNewcomer(conversation)
 
 /** A message of an agent in a channel, which waits for the person to let the agents go on. */
 export type HeldMessage = {
@@ -301,6 +317,11 @@ export type WakeSource =
        * of that answer carries this, and the agent reads the sentence (ADR 0056).
        */
       readonly sentence?: true
+      /**
+       * What the person had changed in the call they answered so: the call as they saw it is the
+       * one their sentence is about (ADR 0074).
+       */
+      readonly changes?: Readonly<Record<string, unknown>>
       /** The message of a channel this is, by its identifier there (ADR 0057). */
       readonly said?: string
       readonly actionId?: string
@@ -825,7 +846,8 @@ export interface Agents {
    * A new agent of the person. Fails with `NameTaken` when another of the person's agents has
    * its name (ADR 0034). One made by `maker` starts within its maker's limits (ADR 0056); one an
    * agent makes spends from its maker's budget until the person gives it its own (ADR 0057). It
-   * fails with `OutsidePlace` when asked for another organization than the agent that makes it.
+   * fails with `OutsidePlace` when asked for another organization than the agent that makes it. A
+   * conversation that makes a new agent (ADR 0074) makes one at most, which it gives back again.
    */
   create(
     personId: string,
@@ -987,7 +1009,23 @@ export interface Agents {
   openHouse(
     personId: string,
     organizationIds?: readonly string[],
-  ): Promise<Result<HouseOpened, AgentFailure>>
+  ): Promise<Result<LedOpened, AgentFailure>>
+  /**
+   * Opens the conversation in which the person makes a new agent by talking with it (ADR 0074): the
+   * one they left unfinished, or another. It works for `organizationId`, or for the person, when
+   * they said nothing there yet or when they `chose` it; `language` is the one their browser asks
+   * for. `of` is the conversation their page shows: once it is over, it answers with the agent it
+   * made, and no other begins. Fails with `NotAMember` for an organization where they may make no agent.
+   */
+  openNewcomer(
+    personId: string,
+    options: {
+      readonly organizationId: string | null
+      readonly chosen?: boolean
+      readonly language?: unknown
+      readonly of?: string
+    },
+  ): Promise<Result<LedOpened, AgentFailure>>
   /**
    * Gives every conversation without agent of a guest to the person, once the guest signed in;
    * returns how many changed hands.
@@ -1103,14 +1141,15 @@ export interface Agents {
   ): Promise<Result<ToolRule | null, AgentFailure>>
   /**
    * The person's decision on a call that waits for their permission. `inWords`: the decision is
-   * a sentence the person sent instead of pressing a button, which the journal records as such.
+   * a sentence the person sent instead of pressing a button, which the journal records as such,
+   * with what they had changed in the call.
    */
   decide(
     personId: string,
     conversationId: string,
     callId: string,
     decision: PermissionDecision,
-    inWords?: true,
+    inWords?: { readonly changes?: Readonly<Record<string, unknown>> },
   ): Promise<Result<void, AgentFailure>>
   /** The answer to a question the agent asked with `ask_user`, the person's unless `from` gives it. */
   answer(

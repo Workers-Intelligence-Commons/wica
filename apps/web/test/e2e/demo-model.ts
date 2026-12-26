@@ -13,6 +13,8 @@
 //
 // Born with a context, it saves that context as its general note with its own note tool.
 //
+// As the crab with no name of a new Wicamarade, it plays the conversation of `newcomer-model.ts`.
+//
 // It also uses Wica itself (ADR 0056): "connect notion" connects the pretend Notion, "dark theme"
 // and "light theme" change the theme, "make a key" proposes an API key for an hour, and
 // `use <tool> {"its": "input"}` calls any of Wica's tools.
@@ -26,6 +28,7 @@ import {
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
+import { newcomerStep } from './newcomer-model.ts'
 
 /**
  * The secret the "vault" message makes the model send, which no page may show: the demonstration's
@@ -328,7 +331,7 @@ function wicaCall(words: string): { tool: string; input: unknown } | null {
 }
 
 function respond(request: ModelRequest): AssistantPart[] {
-  const step = turnStep(request)
+  const step = newcomerStep(request) ?? turnStep(request)
   if (step !== null) return step
   const last = request.view.at(-1)
   const trigger = request.view.findLast((e) => 'id' in e)

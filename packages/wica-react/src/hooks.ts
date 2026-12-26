@@ -1,4 +1,5 @@
 import type {
+  SendBody,
   AgentRow,
   BranchRecord,
   AgentView,
@@ -174,15 +175,16 @@ export function useSend(
   agentId: string,
 ): ActionState<
   { readonly id: string },
-  [text: string, reasoning?: ReasoningLevel, model?: string]
+  [text: string, reasoning?: ReasoningLevel, model?: string, changed?: SendBody['changed']]
 > {
   const client = useWicaClient()
   const send = useCallback(
-    (text: string, reasoning?: ReasoningLevel, model?: string) =>
+    (text: string, reasoning?: ReasoningLevel, model?: string, changed?: SendBody['changed']) =>
       client.send(agentId, {
         parts: [{ type: 'text', text }],
         ...(reasoning === undefined ? {} : { reasoning }),
         ...(model === undefined ? {} : { model }),
+        ...(changed === undefined ? {} : { changed }),
       }),
     [client, agentId],
   )
@@ -202,12 +204,14 @@ function useOwner(): string | null {
 
 export type ConversationsState = {
   /**
-   * The conversations without agent out of the trash, newest first, but the house crab's, which
-   * setup alone shows.
+   * The conversations without agent out of the trash, newest first, but those led by a crab of
+   * Wica, which their own pages show.
    */
   readonly conversations: readonly ConversationRow[]
   /** The conversation in which the house crab sets Wica up with the person, once it began. */
   readonly house: ConversationRow | null
+  /** Those in which the person makes a new agent (ADR 0074), which their own page alone shows. */
+  readonly newcomers: readonly ConversationRow[]
   readonly isLoading: boolean
 }
 
@@ -221,9 +225,10 @@ export function useConversations(): ConversationsState {
     const live = [...(rows ?? [])].filter(kept)
     return {
       conversations: live
-        .filter((row) => row.house !== true)
+        .filter((row) => row.house !== true && row.newcomer === undefined)
         .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt)),
       house: live.find((row) => row.house === true) ?? null,
+      newcomers: live.filter((row) => row.newcomer !== undefined),
       isLoading: owner === null || query.isLoading,
     }
   }, [rows, owner, query.isLoading])

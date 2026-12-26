@@ -82,6 +82,7 @@ import {
   type Agents,
   type Conversation,
   currentJournal,
+  isNewcomer,
   type NewAgent,
   type Sender,
 } from './port.ts'
@@ -141,7 +142,11 @@ export type AgentServicesOptions = {
    * Whether the person's sentence may answer the call that waits under `callId` instead of a
    * button; not when they must answer it themselves (ADR 0056).
    */
-  readonly answerableInWords: (conversationId: string, callId: string) => Promise<boolean>
+  readonly answerableInWords: (
+    conversationId: string,
+    callId: string,
+    changes?: Readonly<Record<string, unknown>>,
+  ) => Promise<boolean>
   /** The name a program of the person was connected under; `null` when Wica no longer knows it. */
   readonly programName: (person: string, program: string) => Promise<string | null | Refusal>
   /** The path of the agents' webhook addresses, joined to Wica's address with the token. */
@@ -155,6 +160,12 @@ const ANSWERED_IN_WORDS =
   'Read it. If they agree, make the same call again, the same tool with the same input, and it ' +
   'goes once without asking. If they do not, or say something else, do not make it, and answer ' +
   'what they wrote.'
+
+/** The same, when they had changed some of it on its sheet: what they saw is what they answer. */
+const changedInWords = (changes: Readonly<Record<string, unknown>>) =>
+  `${ANSWERED_IN_WORDS} Before they wrote, they had changed these fields of its input: ` +
+  `${JSON.stringify(changes)}. The same input is now yours with these in place, and so is any ` +
+  'other one you make of it.'
 
 /** Messages one read returns at most. */
 const READ_LIMIT = 200
@@ -409,7 +420,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
   const send = async (call: ServiceCall, conversation: Conversation, message: SendBody) => {
     const refused = (await unreachable(conversation, message.model)) ?? (await counted(call))
     if (refused) return refused
-    const { parts, reasoning, id, model } = message
+    const { parts, reasoning, id, model, changed } = message
     // The interface reads the conversation's stream, so only the others need the place to read from.
     const before = isInterface(call.principal) ? [] : await entriesOf(conversation)
     if (before === null) return unavailable()
@@ -423,7 +434,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     })
     if (!sent.ok) return agentRefusal(sent.failure)
     // A person who writes while a request waits for them answers it with their sentence.
-    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts)
+    if (isInterface(call.principal)) await answerWithWords(call, conversation, parts, changed)
     return { sent: true, after: before.at(-1)?.seq ?? 0 }
   }
 
@@ -437,6 +448,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
     call: ServiceCall,
     conversation: Conversation,
     parts: readonly Part[],
+    changed: SendBody['changed'],
   ) => {
     // In a channel, the requests wait in the seats of its Wicamarades: the sentence answers those
     // of the seat it is for (ADR 0063).
@@ -445,10 +457,14 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       if (seats.ok) for (const seat of seats.value) await answerIn(call, seat)
       return
     }
-    await answerIn(call, conversation)
+    await answerIn(call, conversation, changed)
   }
 
-  const answerIn = async (call: ServiceCall, conversation: Conversation) => {
+  const answerIn = async (
+    call: ServiceCall,
+    conversation: Conversation,
+    changed?: SendBody['changed'],
+  ) => {
     const entries = await entriesOf(conversation)
     if (entries === null) return
     const { calls } = replay(entries.map(({ item }) => item))
@@ -456,15 +472,23 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       (it) => it.permission === 'pending' && it.result !== 'final' && !it.outcome,
     )
     for (const { callId } of waiting) {
-      if (!(await options.answerableInWords(conversation.id, callId))) continue
-      const decision = { answer: 'deny', reason: ANSWERED_IN_WORDS } as const
+      const changes = changed?.callId === callId ? changed.changes : undefined
+      if (!(await options.answerableInWords(conversation.id, callId, changes))) continue
+      const reason = changes === undefined ? ANSWERED_IN_WORDS : changedInWords(changes)
+      const decision = { answer: 'deny', reason } as const
       const { address, request } = call
       const kept = await options.decided(call.principal, conversation.id, callId, decision, {
         ...(address ? { address } : {}),
         ...(request ? { request } : {}),
       })
       if (kept instanceof Refusal) continue
-      await agents.decide(conversation.owner, conversation.id, callId, decision, true)
+      await agents.decide(
+        conversation.owner,
+        conversation.id,
+        callId,
+        decision,
+        changes === undefined ? {} : { changes },
+      )
     }
   }
 
@@ -593,6 +617,17 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: 'agent.create',
       // The default rules let an agent make another one (ADR 0057).
       own: async ({ principal }) => principal.kind === 'agent',
+      // The conversation that makes a new agent makes nothing before the person accepts (ADR 0074).
+      async asks({ principal }) {
+        if (principal.kind !== 'agent') return false
+        const found = await agents.find(principal.agentId)
+        // One that cannot be read asks: nobody is made unasked.
+        return !found.ok || (found.value !== null && isNewcomer(found.value))
+      },
+      amends: {
+        fields: ['name', 'connectors', 'folder'],
+        takes: (input) => readNewAgent(input) !== null,
+      },
       description:
         'Create an agent of the person, with its own conversation and notes. Give it in `context` what it is for and what it should know, and only that: it reads it once as it is born, and keeps what it needs of it in its notes. An agent you create gets at most what you have, and spends from your budget; propose the rest.',
       input: object(
@@ -602,7 +637,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
             'What it is for and what it should know, in a few paragraphs: it keeps what it needs of it in its notes.',
           ),
           folder: text(
-            "The folder of the person's list it goes in, by its name: the same name puts several agents together.",
+            "The folder of the person's list it goes in, by its name: the same name puts several agents together. Empty for none.",
           ),
         },
         ['name'],
@@ -797,6 +832,38 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       },
     },
     {
+      name: 'open_new_agent_conversation',
+      kind: 'change',
+      right: 'agent.create',
+      description:
+        'Open the conversation in which the person makes a new agent by talking with it, the one they left unfinished or another, and say whether a model talks there yet. It makes the agent only once the person accepts.',
+      input: object({
+        organizationId: text(
+          'The organization the agent will work for; the person when left out. It moves an unfinished conversation only when the person said nothing there yet.',
+        ),
+        chosen: flag('true when the person chose who it works for: the conversation then moves.'),
+        language: text('The language of the first question, such as fr; English when left out.'),
+        of: text(
+          'The conversation already open: once it made its agent, the answer names that agent in made, and no other conversation begins.',
+        ),
+      }),
+      async run({ person }, input) {
+        if (isGuest(person)) return new Refusal('Forbidden')
+        const { organizationId, chosen, language, of } = input
+        const opened = agents.openNewcomer(person, {
+          organizationId: typeof organizationId === 'string' ? organizationId : null,
+          chosen: chosen === true,
+          language,
+          ...(typeof of === 'string' ? { of } : {}),
+        })
+        return given(opened, ({ conversation, talks, made }) => ({
+          conversation: conversationView(conversation),
+          talks,
+          ...(made === undefined ? {} : { made }),
+        }))
+      },
+    },
+    {
       name: 'start_conversation',
       kind: 'change',
       inEditor: true,
@@ -911,7 +978,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       own: madeByCaller('conversation'),
       description:
         'Send a message to an agent of the person, or in one of their conversations. Read the answer later with read_answer.',
-      input: object({ conversation: CONVERSATION, ...MESSAGE }, ['conversation']),
+      input: object(
+        {
+          conversation: CONVERSATION,
+          ...MESSAGE,
+          changed: {
+            type: 'object',
+            description:
+              'What the person changed in the request the message answers, by its call, in the page of Wica only.',
+          },
+        },
+        ['conversation'],
+      ),
       run: withConversation('conversation.talk', async (conversation, call, input) => {
         const message = messageIn(input)
         return message === null ? invalid('Give the message.') : send(call, conversation, message)

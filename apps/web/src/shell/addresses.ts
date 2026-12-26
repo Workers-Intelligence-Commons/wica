@@ -43,8 +43,12 @@ export function useAddressBook(route: Route, self: string | null, organizationId
       : null
   useEffect(() => {
     if (own === null || pathPart(own) === pathPart(location.pathname)) return
-    // The query and the fragment stay, such as a guest key handed in a link.
-    goTo(`${own.split('?')[0]}${location.search}${location.hash}`, { replace: true })
+    // The query and the fragment stay, such as a guest key handed in a link; the conversation that
+    // made a new Wicamarade does not, once the page left it for the room.
+    const query = new URLSearchParams(location.search)
+    query.delete('of')
+    const search = query.size === 0 ? '' : `?${query}`
+    goTo(`${own.split('?')[0]}${search}${location.hash}`, { replace: true })
   }, [own])
 }
 

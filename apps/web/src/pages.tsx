@@ -13,6 +13,7 @@ import { Settings } from './screens/Settings.tsx'
 import { ResetPassword } from './screens/SignIn.tsx'
 import { Trash } from './screens/Trash.tsx'
 import { HouseAgain } from './setup/Setup.tsx'
+import { NewWicamarade } from './newcomer/NewWicamarade.tsx'
 import { Hall } from './rooms/Hall.tsx'
 import { Blocking } from './rooms/HouseCrab.tsx'
 import { Page, PageBody } from './ui/kit.tsx'
@@ -70,6 +71,19 @@ export function ConversationPage() {
     />
   ) : (
     <ConversationScreen key={route.conversationId} conversationId={route.conversationId} />
+  )
+}
+
+/** The making of a new Wicamarade. */
+export function NewWicamaradePage() {
+  const route = useRoute()
+  const frame = useContext(FrameContext)
+  if (route.page !== 'new-wicamarade') return <NotFoundPage />
+  return (
+    <NewWicamarade
+      conversationId={route.conversationId}
+      organizationId={frame.mayStart ? frame.organizationId : null}
+    />
   )
 }
 

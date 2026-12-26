@@ -12,11 +12,18 @@ import { Effect, Result as Outcome } from 'effect'
 import type { Hono } from 'hono'
 import { isPublic } from './public-fetch.ts'
 import type { UpgradeWebSocket } from 'hono/ws'
-import type { Conversation, Agents, Embeddings, NotificationChannel } from '../agents/port.ts'
+import {
+  type Conversation,
+  type Agents,
+  type Embeddings,
+  isNewcomer,
+  type NotificationChannel,
+} from '../agents/port.ts'
+import { NEWCOMER_SERVICES } from '../agents/newcomer.ts'
 import { createModelAccess } from '../models/access.ts'
 import { type ModelWays, offeredProviders } from '../models/providers.ts'
 import { WICA_VERSION } from '../version.ts'
-import { type InstanceModel, type ModelChoice, NOT_LENT } from '../models/port.ts'
+import { type InstanceModel, type ModelChoice, NO_REAL_MODEL, NOT_LENT } from '../models/port.ts'
 import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
 import type { Principal } from '../auth/port.ts'
@@ -413,9 +420,10 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     chosenModel: async (agent) => {
       const chosen = await models.chosen(agent)
       if (chosen.ok) return { model: chosen.value.model, reasoning: chosen.value.reasoning }
-      return chosen.failure._tag === 'NoModelOfTheirOwn'
-        ? { unavailable: NOT_LENT }
-        : { unavailable: 'Wica could not tell which model to use. It tries again next time.' }
+      const { _tag } = chosen.failure
+      if (_tag === 'NoModelOfTheirOwn') return { unavailable: NOT_LENT }
+      if (_tag === 'NoRealModel') return { unavailable: NO_REAL_MODEL }
+      return { unavailable: 'Wica could not tell which model to use. It tries again next time.' }
     },
     toolSources,
     ...(options.wicaRules ? { wicaRules: options.wicaRules } : {}),
@@ -448,6 +456,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
             services: servicesOf,
             mode: agent.toolMode,
             withAgent: agent.agent !== null,
+            ...(isNewcomer(agent) ? { only: NEWCOMER_SERVICES } : {}),
             openedWith: async (id) => {
               const opened = (await journal.read(id)).find(({ kind }) => kind === 'opened')
               return opened?.kind === 'opened' ? opened.tools.map(({ name }) => name) : []

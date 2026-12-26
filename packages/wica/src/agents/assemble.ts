@@ -47,9 +47,11 @@ import {
   conversationResource,
   type Embeddings,
   isHouse,
+  isNewcomer,
   selfOf,
 } from './port.ts'
 import { HOUSE_INSTRUCTIONS } from './house.ts'
+import { NEWCOMER_INSTRUCTIONS } from './newcomer.ts'
 import { agentTools } from './tools.ts'
 import { wicamaradeInstructions } from './wicamarade.ts'
 
@@ -286,6 +288,15 @@ function permissionsOf(
   }
 }
 
+/** `model`, which answers nothing more once `isOver` holds, and costs nothing. */
+const until = (model: ModelPort, isOver: () => Promise<boolean>): ModelPort => ({
+  ...model,
+  stream: (request) =>
+    Stream.unwrap(
+      Effect.map(Effect.promise(isOver), (over) => (over ? Stream.empty : model.stream(request))),
+    ),
+})
+
 const noName = () =>
   Promise.reject(new ToolFailed({ message: "The agent's name could not be read" }))
 const unnamed: ToolsPort = toolsFromPromise({ list: noName, run: noName })
@@ -321,6 +332,12 @@ export function assemble(deps: AssembleDeps): {
     if (!self.ok) return null
     return self.value?.title ?? agent.title
   }
+  /** Whether the conversation `id` made the agent it was for (ADR 0074). */
+  const isOver = async (id: string): Promise<boolean> => {
+    const found = await deps.store.conversation(id)
+    const place = found.ok ? found.value?.place : null
+    return place?.kind === 'newcomer' && place.made !== null
+  }
   const model = async (agent: Conversation, listener?: CallListener) =>
     withPinnedMemory(await used(agent, listener), () => deps.generalNote(selfOf(agent)))
 
@@ -328,7 +345,8 @@ export function assemble(deps: AssembleDeps): {
     model,
     async harness(agent, journal, listener, birth = false) {
       // A birth only writes the agent's instructions, whose skill its own instructions hold.
-      const skills = deps.skills && !birth ? await deps.skills(agent) : undefined
+      const newcomer = isNewcomer(agent)
+      const skills = deps.skills && !birth && !newcomer ? await deps.skills(agent) : undefined
       const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
       const own = toolsFromPromise(
         agentTools(agent, {
@@ -342,24 +360,29 @@ export function assemble(deps: AssembleDeps): {
       const gate = (action: Action, resource: Resource, port: ToolsPort) =>
         toolsFor(deps.authorization, agent, action, resource, port)
       const itself = conversationResource(agent)
-      const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
+      const ownTools = [gate('agent.tools', itself, askUserTools)]
+      // The conversation that makes a new agent only asks, and makes it (ADR 0074).
+      if (!newcomer) ownTools.unshift(gate('agent.tools', itself, own))
       if (deps.services)
         ownTools.push(gate('agent.tools', itself, deps.services.tools(agent, journal)))
       const name = await nameOf(agent)
       // Without the name, the tools fail to list, so the conversation opens later rather than now
       // for an agent without one.
       if (name === null) ownTools.push(unnamed)
-      const tools = combineTools(...ownTools, ...deps.toolSources(agent))
+      const tools = combineTools(...ownTools, ...(newcomer ? [] : deps.toolSources(agent)))
       const checked = (port: ToolsPort) =>
         deps.services ? deps.services.checked(agent, journal, port) : port
       const instructions = [
         isHouse(agent) ? HOUSE_INSTRUCTIONS : '',
+        newcomer ? NEWCOMER_INSTRUCTIONS : '',
         agent.agent === null ? '' : wicamaradeInstructions(name ?? '', birth),
         agent.instructions,
       ]
         .filter(Boolean)
         .join('\n\n')
-      const port = await model(agent, listener)
+      const answering = await model(agent, listener)
+      // It is over once its agent is made, and whoever pays pays for nothing after that.
+      const port = newcomer ? until(answering, () => isOver(agent.id)) : answering
       return createHarness({
         model: withSenderReasoning(listener === undefined ? port : heard(port, listener.hear), () =>
           readJournal(agent.id),

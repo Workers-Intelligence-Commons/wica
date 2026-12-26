@@ -45,6 +45,7 @@ test('every page reads back from its address', () => {
     { page: 'sign-in', error: null },
     { page: 'conversation', conversationId: null, ownerId: OWNER },
     { page: 'trash' },
+    { page: 'new-wicamarade', conversationId: null },
     ...YOUR_SECTIONS.map((section) => ({
       page: 'settings' as const,
       place: { group: 'you' as const, section },
@@ -56,6 +57,7 @@ test('every page reads back from its address', () => {
   ]
   for (const id of identifiers())
     routes.push(
+      { page: 'new-wicamarade', conversationId: id },
       { page: 'agent', agentId: id, ownerId: OWNER },
       { page: 'conversation', conversationId: id, ownerId: OWNER },
       { page: 'pair', code: id },

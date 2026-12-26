@@ -45,6 +45,8 @@ import {
   type NewChannelBody,
   type ConversationView,
   type DecisionBody,
+  type LedConversationView,
+  type NewAgentConversationBody,
   type WaitingCallView,
   type AlwaysRuleView,
   type EditBody,
@@ -881,6 +883,9 @@ export function createWicaClient(options: WicaClientOptions) {
         apiPaths.setupConversation(),
         organizationId ? { organizationId } : {},
       ),
+    /** Opens the conversation in which the person makes a new agent by talking with it. */
+    openNewAgent: (body: NewAgentConversationBody) =>
+      call<LedConversationView>('POST', apiPaths.newAgentConversation(), body),
     /** Renames the person; only from a browser session. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),

@@ -198,6 +198,8 @@ export function serviceTools(options: {
   readonly mode: 'fixed' | 'open'
   /** Whether the conversation has an agent, which has the services marked `direct` from the start. */
   readonly withAgent?: boolean
+  /** The only services the conversation has, each a tool of its own; absent, it finds every one. */
+  readonly only?: readonly string[]
   readonly callerOf: (callId: string) => Promise<Caller>
   /** The names of the tools the conversation was opened with; none before it is open. */
   readonly openedWith: (conversationId: string) => Promise<readonly string[]>
@@ -205,6 +207,11 @@ export function serviceTools(options: {
   const all = () => [...options.services().all.values()].filter(offered)
   return {
     async list(conversationId) {
+      const { only } = options
+      if (only !== undefined)
+        return all()
+          .filter(({ name }) => only.includes(name))
+          .map(specOf)
       if (options.mode === 'open')
         return [
           FIND,
@@ -225,6 +232,8 @@ export function serviceTools(options: {
       return holds ? [FIND, USE, EARLIER, ...direct] : [FIND, USE, ...direct]
     },
     async run(request: ToolRequest) {
+      if (options.only !== undefined && !options.only.includes(request.tool))
+        return said(`This conversation has no tool ${request.tool}.`, true)
       if (request.tool === FIND_TOOLS) {
         const query = isRecord(request.input) ? request.input.query : undefined
         if (typeof query !== 'string' || query.trim() === '')

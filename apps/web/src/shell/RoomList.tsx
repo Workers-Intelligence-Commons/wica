@@ -27,7 +27,6 @@ import { type RoomState, useRoomState, useRoomStates, useWaitingChannels } from 
 import { NewChannel } from '../screens/ChannelRoom.tsx'
 import { FolderWindow } from './FolderWindow.tsx'
 import { arrangedList, hiddenWords, type Listed } from './arranged.ts'
-import { NewAgent } from '../screens/NewAgent.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inOrganization } from './organization.tsx'
@@ -199,7 +198,6 @@ export function RoomList(props: {
   const mayStart = props.mayStart !== false
   const { agents, isLoading } = useAgents()
   const { conversations } = useConversations()
-  const [creating, setCreating] = useState(false)
   const current =
     props.route.page === 'agent'
       ? props.route.agentId
@@ -260,7 +258,7 @@ export function RoomList(props: {
         role="button"
         {...explains('new-wicamarade')}
         style={classes('wica-row wica-row-quiet wic-focus')}
-        onPress={() => setCreating(true)}
+        onPress={() => navigate({ page: 'new-wicamarade', conversationId: null })}
       >
         <Icon name="plus" size={20} />
         <WebText style={classes('wica-row-title')}>New Wicamarade</WebText>
@@ -417,16 +415,6 @@ export function RoomList(props: {
           onClose={() => setFolderOpen(undefined)}
         />
       )}
-      <NewAgent
-        key={props.organizationId ?? ''}
-        open={creating}
-        organizationId={props.organizationId}
-        onClose={() => setCreating(false)}
-        onCreated={(agentId) => {
-          setCreating(false)
-          navigate({ page: 'agent', agentId })
-        }}
-      />
     </>
   )
 }
