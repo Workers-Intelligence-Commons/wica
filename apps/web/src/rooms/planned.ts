@@ -1,0 +1,150 @@
+// What the paper calendar of a room says (the wica-interface skill, "Wica is rooms you move
+// through"): when a Wicamarade wakes next, how often, what a later moment could be, and which lines
+// its window shows while it is open. Pure.
+
+import type { TimerRow } from '@workers-intelligence-commons/wica-client'
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+/** What came due wakes the Wicamarade within moments; after that, something holds it back. */
+const MOMENTS = 2 * MINUTE
+
+const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate())
+
+/** The days from `now` to `at` on a wall calendar, whatever the hours or a change of clocks. */
+const daysBetween = (now: Date, at: Date) =>
+  Math.round((midnight(at).getTime() - midnight(now).getTime()) / DAY)
+
+function dayWords(at: Date, now: Date): string {
+  const days = daysBetween(now, at)
+  if (days === 0) return 'today'
+  if (days === 1) return 'tomorrow'
+  if (days === -1) return 'yesterday'
+  if (days > 1 && days < 7) return at.toLocaleDateString('en-GB', { weekday: 'long' })
+  return at.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    // The year is said once the same day could be meant in another one.
+    ...(Math.abs(days) < 300 ? {} : { year: 'numeric' }),
+  })
+}
+
+/** A moment as a person says it, such as "tomorrow, 8:00". */
+export function whenWords(at: Date, now: Date): string {
+  const late = now.getTime() - at.getTime()
+  if (late >= 0 && late < MOMENTS) return 'now'
+  const said = `${dayWords(at, now)}, ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+  return late > 0 ? `waiting since ${said}` : said
+}
+
+/** When a stopped line would have woken it; once that has passed, putting it back wakes it now. */
+export const wasWords = (at: Date, now: Date) =>
+  at > now ? `it was ${whenWords(at, now)}` : 'its time has passed, so putting it back wakes it now'
+
+/** The page of a paper calendar for the day of `at`. */
+export const calendarPage = (at: Date) => ({
+  month: at.toLocaleDateString('en-GB', { month: 'short' }),
+  day: String(at.getDate()),
+})
+
+const every = (count: number, unit: string) =>
+  count === 1 ? `every ${unit}` : `every ${count} ${unit}s`
+
+/** Whether it repeats, such as "every day". */
+export function repeatWords(everyMs: number | null): string {
+  if (everyMs === null) return 'once'
+  for (const [length, unit] of [
+    [7 * DAY, 'week'],
+    [DAY, 'day'],
+    [HOUR, 'hour'],
+  ] as const)
+    if (everyMs % length === 0) return every(everyMs / length, unit)
+  return every(Math.max(1, Math.round(everyMs / MINUTE)), 'minute')
+}
+
+export type Choice = { readonly label: string; readonly at: Date }
+
+/** The later moments offered: from when it was planned, or from now once that has passed. */
+export function laterChoices(at: Date, now: Date): readonly Choice[] {
+  const from = at > now ? at : now
+  // A day later is the same time the next day, also when the clocks change in between.
+  const days = (count: number) => {
+    const later = new Date(from)
+    later.setDate(later.getDate() + count)
+    return later
+  }
+  return [
+    { label: 'One hour later', at: new Date(from.getTime() + HOUR) },
+    { label: 'One day later', at: days(1) },
+    { label: 'One week later', at: days(7) },
+  ]
+}
+
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** `at` as the browser's field for a date and a time writes it, in the person's own time. */
+export function fieldValue(at: Date): string {
+  return `${String(at.getFullYear()).padStart(4, '0')}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}`
+}
+
+/** What tells a timer from the others, in a window that also shows those of its channels. */
+export const lineKey = (row: Pick<TimerRow, 'conversationId' | 'id'>) =>
+  `${row.conversationId}/${row.id}`
+
+/**
+ * What the person stopped in the open window, or put back: its line stays until the server's list
+ * has caught up, and a stopped one as long as the window is open. While `stopping` or `returning`,
+ * the server has not answered yet.
+ */
+export type Taken = {
+  readonly row: TimerRow
+  readonly state: 'stopping' | 'stopped' | 'returning' | 'back'
+  /** Whether the server's list was seen without it, so that finding it there again means it is back. */
+  readonly left: boolean
+}
+
+/** What is still held of `taken` once the server's list is `rows`; the same map when nothing moved. */
+export function caughtUp(
+  taken: ReadonlyMap<string, Taken>,
+  rows: readonly TimerRow[],
+): ReadonlyMap<string, Taken> {
+  const planned = new Set(rows.map(lineKey))
+  let changed = false
+  const kept = new Map<string, Taken>()
+  for (const [key, one] of taken) {
+    const back = planned.has(key) && (one.state === 'back' || one.left)
+    const left = one.left || !planned.has(key)
+    changed ||= back || left !== one.left
+    if (!back) kept.set(key, left === one.left ? one : { ...one, left })
+  }
+  return changed ? kept : taken
+}
+
+export type Line = { readonly key: string; readonly row: TimerRow; readonly stopped: boolean }
+
+/**
+ * The lines of the open window. A line keeps its place while its moment changes, so that nothing
+ * moves under the hand of the person; a new one goes before the first that wakes later.
+ */
+export function linesOf(
+  order: readonly string[],
+  rows: readonly TimerRow[],
+  taken: ReadonlyMap<string, Taken>,
+): readonly Line[] {
+  const found = new Map<string, Line>()
+  for (const [key, { row, state }] of taken) found.set(key, { key, row, stopped: state !== 'back' })
+  for (const row of rows) {
+    const key = lineKey(row)
+    if (found.get(key)?.stopped !== true) found.set(key, { key, row, stopped: false })
+  }
+  const lines = order.flatMap((key) => found.get(key) ?? [])
+  const fresh = [...found.values()]
+    .filter(({ key }) => !order.includes(key))
+    .toSorted((a, b) => a.row.nextAt.localeCompare(b.row.nextAt))
+  for (const line of fresh) {
+    const at = lines.findIndex(({ row }) => row.nextAt > line.row.nextAt)
+    lines.splice(at === -1 ? lines.length : at, 0, line)
+  }
+  return lines
+}

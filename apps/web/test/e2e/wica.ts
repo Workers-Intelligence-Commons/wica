@@ -343,6 +343,8 @@ export async function startDemoWica(
     launch: `${origin}/auth/launch?token=${LAUNCH_TOKEN}`,
     /** The tool calls that reached the pretend calendar and mail server, by server. */
     appsCalls: apps.calls,
+    /** Fires what is due, as a platform does by itself; this server never does. */
+    tick: () => wica.agents.tick(),
     stop: async () => {
       await pages?.stop(true)
       await server.stop(true)

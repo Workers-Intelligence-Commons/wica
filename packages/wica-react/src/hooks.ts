@@ -7,6 +7,7 @@ import type {
   ConversationView,
   Item,
   NewAgentBody,
+  TimerRow,
   ReasoningLevel,
 } from '@workers-intelligence-commons/wica-client'
 import { useLiveQuery } from '@tanstack/react-db'
@@ -77,6 +78,25 @@ export function useChannels(): ChannelsState {
     }),
     [rows, person, query.isLoading],
   )
+}
+
+const NOTHING_PLANNED: readonly TimerRow[] = []
+
+/**
+ * The timers of an agent that wait, in its conversations and in its channels, the next one first,
+ * kept current from the person's index stream.
+ */
+export function usePlanned(agentId: string): readonly TimerRow[] {
+  const client = useWicaClient()
+  const person = usePerson()
+  const query = useLiveQuery(() => (person === null ? undefined : client.planned(person)))
+  const rows = query.data
+  return useMemo(() => {
+    const planned = [...(rows ?? [])].filter((row) => row.agentId === agentId)
+    return planned.length === 0
+      ? NOTHING_PLANNED
+      : planned.toSorted((a, b) => a.nextAt.localeCompare(b.nextAt) || a.id.localeCompare(b.id))
+  }, [rows, agentId])
 }
 
 export type ConversationState = StreamSnapshot & {

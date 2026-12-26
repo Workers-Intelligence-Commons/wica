@@ -1,0 +1,343 @@
+// The paper calendar on a Wicamarade's wall in a real browser: it hangs while something is planned,
+// and its window postpones, stops and puts back by clicks and by keyboard, while what fires, what
+// is added and what is stopped elsewhere shows by itself, from a phone to a wide screen.
+//
+//   bun run browser            # in apps/web: builds dist/, runs check.ts, then the browser tests
+
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { installMeasures } from '@workers-intelligence-commons/checks'
+import { type Browser, chromium, type Page } from 'playwright-core'
+import { startDemoWica } from '../e2e/wica.ts'
+import { findChromium } from './check.ts'
+import { installRules } from './rules.ts'
+
+setDefaultTimeout(40_000)
+const STEP_MS = 8_000
+
+let wica: Awaited<ReturnType<typeof startDemoWica>>
+let browser: Browser
+let home = ''
+
+const api = (page: Page, method: string, path: string, body?: unknown) =>
+  page.evaluate(
+    async ([m, p, b]) => {
+      const answer = await fetch(p as string, {
+        method: m as string,
+        headers: { 'content-type': 'application/json' },
+        ...(b === undefined ? {} : { body: JSON.stringify(b) }),
+      })
+      const text = await answer.text()
+      return { status: answer.status, body: text === '' ? null : JSON.parse(text) }
+    },
+    [method, path, body] as const,
+  )
+
+type Wake = { readonly note: string; readonly inMinutes: number; readonly everyMinutes?: number }
+
+/** How many rooms were made, because no two Wicamarades of a person share a name. */
+let rooms = 0
+
+/** The room of a new Wicamarade that has `wakes` planned. */
+async function room(width: number, wakes: readonly Wake[], called = 'Garden') {
+  const name = `${called} ${++rooms}`
+  const phone = width < 768
+  const context = await browser.newContext({
+    viewport: { width, height: phone ? 740 : 900 },
+    reducedMotion: 'reduce',
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
+  })
+  context.setDefaultTimeout(STEP_MS)
+  await context.addInitScript(installRules)
+  await context.addInitScript(`(${installMeasures.toString()})({ prose: '.wica-markdown' })`)
+  const page = await context.newPage()
+  await page.goto(wica.launch)
+  await page.waitForURL((url) => !url.pathname.startsWith('/auth'))
+  const { id } = (await api(page, 'POST', '/api/agents', { name })).body
+  const plan = async (wake: Wake): Promise<string> =>
+    (await api(page, 'POST', `/api/agents/${id}/timers`, wake)).body.id
+  const ids: string[] = []
+  for (const wake of wakes) ids.push(await plan(wake))
+  await page.goto(`${wica.url}/a/${id}`)
+  await page.getByRole('heading', { level: 1, name }).waitFor()
+  const timers = async (): Promise<{ id: string; nextAt: string }[]> =>
+    (await api(page, 'GET', `/api/agents/${id}/timers`)).body.timers
+  return { context, page, name, id: id as string, ids, plan, timers }
+}
+
+const calendar = (page: Page) => page.locator('.wica-planned')
+const line = (page: Page, note: string) => page.getByRole('listitem').filter({ hasText: note })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const held = (page: Page) =>
+  page.evaluate(
+    () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName,
+  )
+
+const DAY = 1440
+const MAIL: Wake = { note: 'Check the mail', inMinutes: 3 * DAY }
+const SEEDS: Wake = { note: 'Water the seeds', inMinutes: 4 * DAY, everyMinutes: DAY }
+
+beforeAll(async () => {
+  home = await mkdtemp(join(tmpdir(), 'wica-planned-browser-'))
+  wica = await startDemoWica('single-person')
+  browser = await chromium.launch({
+    executablePath: findChromium(),
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home },
+  })
+  const page = await browser.newPage()
+  await page.goto(wica.launch)
+  await api(page, 'POST', '/api/me/setup', {})
+  await page.close()
+}, 60_000)
+
+afterAll(async () => {
+  await browser?.close()
+  await wica?.stop()
+  if (home !== '') await rm(home, { recursive: true, force: true })
+})
+
+describe('the calendar', () => {
+  test('hangs only while something is planned, and follows what the Wicamarade adds and stops', async () => {
+    const { context, page, name, id, plan } = await room(1280, [])
+    await page.getByText('Say hello below').waitFor()
+    expect(await calendar(page).count()).toBe(0)
+    // Planned from elsewhere, it comes up without a reload.
+    const late = await plan(MAIL)
+    await calendar(page).waitFor()
+    const soon = await plan({ note: 'Look at the frost', inMinutes: 90 })
+    await page.waitForFunction(() =>
+      /today|tomorrow/u.test(document.querySelector('.wica-planned')?.textContent ?? ''),
+    )
+    await calendar(page).click()
+    await line(page, 'Look at the frost').waitFor()
+    await api(page, 'DELETE', `/api/agents/${id}/timers/${soon}`)
+    await line(page, 'Look at the frost').waitFor({ state: 'detached' })
+    await api(page, 'DELETE', `/api/agents/${id}/timers/${late}`)
+    await page.getByText(`${name} has nothing planned any more.`).waitFor()
+    await button(page, 'Close').click()
+    await page.waitForFunction(() => document.querySelector('.wica-planned') === null)
+    await page.waitForFunction(() => document.activeElement !== document.body)
+    await context.close()
+  })
+
+  test('drops from the open window what fires, and moves on what repeats', async () => {
+    const { context, page } = await room(1280, [
+      { note: 'Now or never', inMinutes: 0 },
+      { note: 'Every so often', inMinutes: 0, everyMinutes: 60 },
+    ])
+    await calendar(page).click()
+    await line(page, 'Now or never').getByText('Now').first().waitFor()
+    await wica.tick()
+    await line(page, 'Now or never').waitFor({ state: 'detached' })
+    await line(page, 'Every so often')
+      .getByText(/^(Today|Tomorrow), /iu)
+      .first()
+      .waitFor()
+    await context.close()
+  })
+})
+
+describe('the window', () => {
+  for (const width of [360, 1280])
+    test(`postpones, stops and puts back in clicks, at ${width} pixels`, async () => {
+      const { context, page, name, ids, timers } = await room(width, [MAIL, SEEDS])
+      const [mail, seeds] = ids
+      const [planned] = await timers()
+      const at = Date.parse(planned!.nextAt)
+      await calendar(page).click()
+      // One time of what repeats cannot move alone, so nothing offers it.
+      await button(page, 'Stop: Water the seeds').waitFor()
+      expect(await button(page, 'Postpone: Water the seeds').count()).toBe(0)
+      await page.getByText(`To change its times, write to ${name}.`).waitFor()
+
+      await button(page, 'Postpone: Check the mail').click()
+      await page.getByRole('button', { name: /^One hour later/u }).click()
+      await page.getByRole('group', { name: 'Postpone it to' }).waitFor({ state: 'detached' })
+      const moved = (await timers()).find((t) => t.id === mail)
+      expect(Date.parse(moved!.nextAt)).toBe(at + 3_600_000)
+      expect(await held(page)).toBe('Postpone: Check the mail')
+      // A slip of the hand is taken back the same way.
+      await button(page, 'Postpone: Check the mail').click()
+      await page.getByRole('button', { name: /^As it was before/u }).click()
+      await page.getByRole('group', { name: 'Postpone it to' }).waitFor({ state: 'detached' })
+      expect(Date.parse((await timers()).find((t) => t.id === mail)!.nextAt)).toBe(at)
+
+      // A double click on Stop stops once, and undoes nothing.
+      await button(page, 'Stop: Water the seeds').dblclick()
+      await button(page, 'Put back: Water the seeds').waitFor()
+      await page.waitForFunction(
+        () => document.activeElement?.getAttribute('aria-label') === 'Put back: Water the seeds',
+      )
+      expect((await timers()).map((t) => t.id)).toEqual([mail!])
+      await button(page, 'Put back: Water the seeds').click()
+      await button(page, 'Stop: Water the seeds').waitFor()
+      expect((await timers()).map((t) => t.id)).toEqual([mail!, seeds!])
+      expect(await held(page)).toBe('Stop: Water the seeds')
+      await context.close()
+    })
+
+  test('gives back what was stopped once it is closed, and with the last one the calendar', async () => {
+    const { context, page, ids, timers } = await room(1280, [MAIL])
+    await calendar(page).click()
+    await button(page, 'Stop: Check the mail').click()
+    await button(page, 'Put back: Check the mail').waitFor()
+    await button(page, 'Close').click()
+    await calendar(page).waitFor({ state: 'detached' })
+    await page.waitForFunction(() => document.activeElement !== document.body)
+    await button(page, 'Put it back').click()
+    await calendar(page).waitFor()
+    expect((await timers()).map((t) => t.id)).toEqual(ids)
+    await context.close()
+  })
+
+  test('gives back what was stopped when the person leaves the room by the browser’s way back', async () => {
+    const { context, page, id, ids, timers } = await room(360, [MAIL])
+    await page.goto(wica.url)
+    await page.locator(`a[href$="/${id}"]`).first().click()
+    await calendar(page).click()
+    await button(page, 'Stop: Check the mail').click()
+    await button(page, 'Put back: Check the mail').waitFor()
+    await page.goBack()
+    await button(page, 'Put it back').click()
+    await page.locator('.wica-toast').waitFor({ state: 'detached' })
+    expect((await timers()).map((t) => t.id)).toEqual(ids)
+    await context.close()
+  })
+
+  test('says what became of a stop the person did not wait for', async () => {
+    const { context, page, ids, timers } = await room(1280, [MAIL])
+    let answers = false
+    await page.route('**/api/agents/*/timers/*', async (route) => {
+      await Bun.sleep(600)
+      return answers ? route.continue() : route.abort()
+    })
+    const stopAndLeave = async () => {
+      await calendar(page).click()
+      await button(page, 'Stop: Check the mail').click()
+      await page.keyboard.press('Escape')
+      await page.locator('.wica-toast').waitFor()
+    }
+    await stopAndLeave()
+    // It failed: it says so, never that something stopped, and what is planned still hangs there.
+    expect(await page.locator('.wica-toast').textContent()).not.toContain('Stopped')
+    expect(await button(page, 'Put it back').count()).toBe(0)
+    expect((await timers()).map((t) => t.id)).toEqual(ids)
+    await page.locator('.wica-toast').getByRole('button').last().click()
+    await page.locator('.wica-toast').waitFor({ state: 'detached' })
+    answers = true
+    await stopAndLeave()
+    await button(page, 'Put it back').waitFor()
+    expect(await timers()).toEqual([])
+    await context.close()
+  })
+
+  test('is used by keyboard alone, a date of one’s own included', async () => {
+    const { context, page, timers } = await room(1280, [MAIL])
+    const press = async (name: string) => {
+      for (let i = 0; i < 40; i++) {
+        if ((await held(page))?.startsWith(name)) break
+        await page.keyboard.press('Tab')
+      }
+      expect(await held(page)).toStartWith(name)
+      await page.keyboard.press('Enter')
+    }
+    await press('Next: ')
+    await press('Postpone: Check the mail')
+    const other = page.getByRole('button', { name: /^Another date/u })
+    await other.focus()
+    await page.keyboard.press('Enter')
+    const field = page.getByLabel('The day and the time')
+    await page.waitForFunction(() => document.activeElement?.matches('input[type=datetime-local]'))
+    // A moment that has passed is told, and changes nothing.
+    await field.fill('2020-01-01T08:00')
+    await page.keyboard.press('Enter')
+    await page.getByText('This moment has passed. Pick a later one.').waitFor()
+    await field.fill('2099-03-04T08:05')
+    await page.keyboard.press('Enter')
+    await line(page, 'Check the mail').getByText('4 March 2099, 8:05').waitFor()
+    const at = await page.evaluate(() => new Date(2099, 2, 4, 8, 5).toISOString())
+    expect((await timers())[0]?.nextAt).toBe(at)
+    await press('Stop: Check the mail')
+    await page.waitForFunction(
+      () => document.activeElement?.getAttribute('aria-label') === 'Put back: Check the mail',
+    )
+    await page.keyboard.press('Enter')
+    await button(page, 'Stop: Check the mail').waitFor()
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => document.activeElement?.matches('.wica-planned'))
+    await context.close()
+  })
+})
+
+for (const width of [360, 768, 1280, 1920])
+  test(`everything stays in its place and large enough to click, at ${width} pixels`, async () => {
+    const { context, page } = await room(
+      width,
+      [
+        MAIL,
+        SEEDS,
+        {
+          note: `Read https://example.org/${'a-very-long-address-'.repeat(8)} and sum it up. `.repeat(
+            3,
+          ),
+          inMinutes: 200 * DAY,
+        },
+      ],
+      'The correspondence with the town hall',
+    )
+    const problems = async (inWindow = false) => [
+      ...(await page.evaluate(() => globalThis.wicMeasures.all())),
+      ...(await page.evaluate(
+        (open) => [
+          ...globalThis.wicaRules.reachable(),
+          ...globalThis.wicaRules.silent(),
+          // `cut` measures a window from the boxes of the page around it, which do not clip it.
+          ...(open ? [] : globalThis.wicaRules.cut()),
+        ],
+        inWindow,
+      )),
+    ]
+    /** The calendar covers neither the name nor a button of the wall. */
+    const over = () =>
+      page.evaluate(() => {
+        const sheet = document.querySelector('.wica-planned')!.getBoundingClientRect()
+        return [
+          ...document.querySelectorAll(
+            '.wica-wall-name, .wica-back a, .wica-wall-actions button, .wica-wall-actions [role=button], .wica-wall .wica-toast',
+          ),
+        ]
+          .filter((e) => {
+            const box = e.getBoundingClientRect()
+            return (
+              box.width > 0 &&
+              box.left < sheet.right - 1 &&
+              box.right > sheet.left + 1 &&
+              box.top < sheet.bottom - 1 &&
+              box.bottom > sheet.top + 1
+            )
+          })
+          .map((e) => e.className)
+      })
+    await calendar(page).waitFor()
+    await page.waitForTimeout(300)
+    expect(await problems()).toEqual([])
+    expect(await over()).toEqual([])
+    await calendar(page).click()
+    await button(page, 'Postpone: Check the mail').click()
+    await page.getByRole('button', { name: /^Another date/u }).click()
+    // The longest one, so that the toast that gives it back quotes an address nothing breaks.
+    await page.getByRole('button', { name: /^Stop: Read https/u }).click()
+    await page.getByRole('button', { name: /^Put back: Read https/u }).waitFor()
+    await page.waitForTimeout(400)
+    expect(await problems(true)).toEqual([])
+    await button(page, 'Close').click()
+    // With the toast that gives it back, and with the search open.
+    await page.locator('.wica-toast').waitFor()
+    await page.waitForTimeout(300)
+    expect(await over()).toEqual([])
+    await page.getByRole('button', { name: /^Find in this conversation/u }).click()
+    expect(await over()).toEqual([])
+    await context.close()
+  })

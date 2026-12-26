@@ -1,0 +1,144 @@
+// The words of the paper calendar on a room's wall, and the lines of its open window.
+
+import type { TimerRow } from '@workers-intelligence-commons/wica-client'
+import { afterEach, describe, expect, test } from 'bun:test'
+import {
+  caughtUp,
+  fieldValue,
+  laterChoices,
+  linesOf,
+  repeatWords,
+  type Taken,
+  wasWords,
+  whenWords,
+} from '../src/rooms/planned.ts'
+
+// `bun test` runs in UTC when nothing names a time zone.
+const zone = process.env['TZ'] ?? 'UTC'
+afterEach(() => {
+  process.env['TZ'] = zone
+})
+
+/** Saturday the 26th of December 2026, at 14:30. */
+const now = new Date(2026, 11, 26, 14, 30)
+
+test('a moment is said as a person says it', () => {
+  for (const [at, words] of [
+    [new Date(2026, 11, 26, 15, 5), 'today, 15:05'],
+    // Tomorrow is the next day, even less than a day away.
+    [new Date(2026, 11, 27, 8, 0), 'tomorrow, 8:00'],
+    [new Date(2026, 11, 28, 0, 0), 'Monday, 0:00'],
+    [new Date(2027, 0, 1, 9, 15), 'Friday, 9:15'],
+    // A week away has the same name as today.
+    [new Date(2027, 0, 2, 9, 15), '2 January, 9:15'],
+    [new Date(2028, 0, 2, 9, 15), '2 January 2028, 9:15'],
+    [new Date(2026, 11, 26, 14, 29), 'now'],
+    // What holds a Wicamarade back shows: it did not wake when it should have.
+    [new Date(2026, 11, 25, 8, 0), 'waiting since yesterday, 8:00'],
+  ] as const)
+    expect(whenWords(at, now)).toBe(words)
+})
+
+test('a stopped line says that putting it back wakes the Wicamarade now, once its time has passed', () => {
+  expect(wasWords(new Date(2026, 11, 27, 8, 0), now)).toBe('it was tomorrow, 8:00')
+  expect(wasWords(new Date(2026, 11, 26, 14, 0), now)).toContain('wakes it now')
+})
+
+test('how often it repeats is said in the largest unit that says it exactly', () => {
+  expect(repeatWords(null)).toBe('once')
+  const minutes = [1, 30, 60, 90, 120, 1440, 2880, 10_080]
+  expect(minutes.map((count) => repeatWords(count * 60_000))).toEqual([
+    'every minute',
+    'every 30 minutes',
+    'every hour',
+    'every 90 minutes',
+    'every 2 hours',
+    'every day',
+    'every 2 days',
+    'every week',
+  ])
+})
+
+const moments = (planned: Date) => laterChoices(planned, now).map((choice) => choice.at)
+
+describe('the later moments offered', () => {
+  test('count from when it was planned, or from now once that has passed', () => {
+    expect(moments(new Date(2026, 11, 27, 8, 0))).toEqual([
+      new Date(2026, 11, 27, 9, 0),
+      new Date(2026, 11, 28, 8, 0),
+      new Date(2027, 0, 3, 8, 0),
+    ])
+    expect(moments(new Date(2026, 11, 20, 8, 0))[0]).toEqual(new Date(2026, 11, 26, 15, 30))
+  })
+
+  test('keep the time of day when the clocks change', () => {
+    process.env['TZ'] = 'Europe/Paris'
+    // The clocks of Paris go forward in the night before the 28th of March 2027.
+    const [, day] = laterChoices(new Date('2027-03-27T07:00:00Z'), new Date('2027-03-20T07:00:00Z'))
+    expect(day?.at.toISOString()).toBe('2027-03-28T06:00:00.000Z')
+  })
+
+  test('fill the field for a date of one’s own with the same moment', () => {
+    const at = new Date(2027, 0, 3, 8, 5)
+    expect(new Date(fieldValue(at))).toEqual(at)
+  })
+})
+
+const row = (id: string, day: number): TimerRow => ({
+  id,
+  agentId: 'a1',
+  conversationId: 'a1',
+  note: id,
+  nextAt: new Date(2027, 0, day).toISOString(),
+  everyMs: null,
+})
+const shown = (...args: Parameters<typeof linesOf>) =>
+  linesOf(...args).map(({ row: of, stopped }) => (stopped ? `(${of.id})` : of.id))
+
+describe('the lines of the open window', () => {
+  const order = ['a1/one', 'a1/two', 'a1/three']
+  const stopped: Taken = { row: row('two', 2), state: 'stopped', left: false }
+
+  test('keep their place when their moment changes, and a new one goes where it wakes', () => {
+    expect(shown([], [row('one', 1), row('two', 2), row('three', 3)], new Map())).toEqual([
+      'one',
+      'two',
+      'three',
+    ])
+    expect(shown(order, [row('two', 2), row('three', 3), row('one', 9)], new Map())).toEqual([
+      'one',
+      'two',
+      'three',
+    ])
+    expect(shown(order, [row('one', 1), row('new', 2), row('three', 3)], new Map())).toEqual([
+      'one',
+      'new',
+      'three',
+    ])
+  })
+
+  test('keep what the person stopped where it was, whenever the list hears of it', () => {
+    let taken: ReadonlyMap<string, Taken> = new Map([['a1/two', stopped]])
+    const before = [row('one', 1), row('two', 2), row('three', 3)]
+    const after = [row('one', 1), row('three', 3)]
+    taken = caughtUp(taken, before)
+    expect(shown(order, before, taken)).toEqual(['one', '(two)', 'three'])
+    taken = caughtUp(taken, after)
+    expect(shown(order, after, taken)).toEqual(['one', '(two)', 'three'])
+    // Put back elsewhere, such as by the Wicamarade, it is planned again.
+    taken = caughtUp(taken, before)
+    expect(shown(order, before, taken)).toEqual(['one', 'two', 'three'])
+  })
+
+  test('keep what the person put back in sight until the list has it again', () => {
+    let taken: ReadonlyMap<string, Taken> = new Map([
+      ['a1/two', { ...stopped, state: 'back', left: true }],
+    ])
+    taken = caughtUp(taken, [row('one', 1)])
+    expect(shown(order, [row('one', 1)], taken)).toEqual(['one', 'two'])
+    taken = caughtUp(taken, [row('one', 1), row('two', 2)])
+    expect(taken.size).toBe(0)
+    // Fired since, it leaves.
+    expect(shown(order, [row('one', 1)], taken)).toEqual(['one'])
+  })
+})
