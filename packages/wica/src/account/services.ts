@@ -380,7 +380,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           conversations.push(conversationOf(agent, journals.at(-1) ?? [], journals.slice(0, -1)))
         }
 
-        const { confirmationsSent: _sent, ...kept } = notifications.value
+        const { confirmationsSent: _sent, testedAt: _testedAt, ...kept } = notifications.value
         const notificationSettings = { ...kept, targets: kept.targets.map(exportedTarget) }
         const at = now()
         const file = {

@@ -8,6 +8,7 @@ import { postgresSecretStore } from '../../src/secrets/adapters/postgres/store.t
 import { createSecrets, rawMasterKey } from '../../src/platform/secrets.ts'
 import { notificationChannels } from '../../src/platform/notifications.ts'
 import { webPushKeys } from '../../src/agents/adapters/web-push/keys.ts'
+import type { NotificationChannel } from '../../src/agents/port.ts'
 import { databases } from '../storage.ts'
 import { agentsFixture } from './fixture.ts'
 import { decrypted, subscription } from './keys.ts'
@@ -176,6 +177,7 @@ describe('what notifies', () => {
     expect(value(await fx.agents.tick())).toEqual(new Date('2026-12-05T12:00:00.000Z'))
     fx.clock.advance(2 * HOUR)
     value(await fx.agents.tick())
+    await fx.settle()
     expect(fx.channel.sent.map(({ title }) => title)).toEqual(['Two asks you'])
     await fx.close()
   })
@@ -188,7 +190,66 @@ describe('what notifies', () => {
     fx.clock.advance(HOUR)
     const other = fx.another()
     await Promise.all([other.tick(), fx.agents.tick(), other.tick()])
+    await fx.settle()
     expect(fx.channel.sent).toHaveLength(1)
+    await fx.close()
+  })
+})
+
+describe('an address that never answers', () => {
+  /** Ada's two devices never answer; Bob's channel keeps what it is given. */
+  const withSilence = async () => {
+    const told: string[] = []
+    let answer = () => {}
+    const silence = new Promise<void>((done) => (answer = done))
+    const channel: NotificationChannel = {
+      channel: 'email',
+      send: async (target, { title }) => {
+        const { address } = target as { address: string }
+        if (address.startsWith('silent')) await silence
+        told.push(`${address}: ${title}`)
+        return { ok: true, value: undefined }
+      },
+    }
+    const fx = await agentsFixture({ script: () => ask, channels: [channel] })
+    const at = (address: string) =>
+      ({ channel: 'email', address: `${address}@example.org`, minimum: 'low' }) as const
+    const none = { quietHours: null }
+    const adas = { targets: [at('silent1'), at('silent2')], ...none }
+    value(await fx.store.setNotificationSettings('ada', adas))
+    value(await fx.store.setNotificationSettings('bob', { targets: [at('bob')], ...none }))
+    return { ...fx, told, answer: () => answer() }
+  }
+
+  test('delays neither another person nor the clock, which fires what is due', async () => {
+    const fx = await withSilence()
+    for (const person of ['ada', 'bob']) {
+      const agent = value(await fx.agents.create(person, { name: 'Taxes' }))
+      value(await fx.agents.send(person, agent.id, say('Taxes')))
+    }
+    await fx.settle()
+    fx.clock.advance(5000)
+    const round = fx.agents.tick()
+    expect(await Promise.race([round, Bun.sleep(500).then(() => 'late')])).not.toBe('late')
+    await Bun.sleep(10)
+    expect(fx.told).toEqual(['bob@example.org: Taxes asks you'])
+    fx.answer()
+    await fx.settle()
+    expect(fx.told).toHaveLength(3)
+    await fx.close()
+  })
+
+  test('is tried once at a time, however often the person asks for a test', async () => {
+    const fx = await withSilence()
+    const again = { ok: false, failure: { _tag: 'TestedJustNow' } }
+    const first = fx.agents.testNotifications('ada')
+    expect(await fx.agents.testNotifications('ada')).toEqual(again)
+    fx.answer()
+    value(await first)
+    // Another process holds to it too.
+    expect(await fx.another().testNotifications('ada')).toEqual(again)
+    fx.clock.advance(10_000)
+    expect(value(await fx.agents.testNotifications('ada'))).toHaveLength(2)
     await fx.close()
   })
 })
@@ -228,6 +289,7 @@ describe('the browsers of a person', () => {
     fx.clock.advance(5000)
     fx.slowly(100)
     await Promise.all([fx.agents.tick(), fx.agents.tick()])
+    await fx.settle()
     // A message that came after another and knew less would have the newer notification leave.
     const [first, last] = fx.read.phone.map(({ waiting }) => waiting)
     expect(fx.read.phone.map(({ notification }) => notification?.kind)).toEqual([
@@ -288,6 +350,7 @@ describe('the browsers of a person', () => {
     expect(fx.read.phone).toEqual([])
     expect(fx.read.computer).toMatchObject([{ notification: { kind: 'test' } }])
     value(await fx.agents.turnNotificationDevice('ada', phone, true))
+    fx.clock.advance(10_000)
     fx.end('phone')
     expect(value(await fx.agents.testNotifications('ada')).map(({ taken }) => taken)).toEqual([
       false,

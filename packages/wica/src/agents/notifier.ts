@@ -30,6 +30,11 @@ const KEPT_MS = 7 * 24 * 60 * 60_000
  */
 const TAKEN_BACK_A_DAY = 4
 const DAY_MS = 24 * 60 * 60_000
+/**
+ * How long a person waits before they ask for another test. Each one goes to every address they
+ * gave, and one that does not answer keeps its place in their queue for that long.
+ */
+export const TEST_EVERY_MS = 10_000
 
 /** What becomes of a notification: it goes to `places` in a moment, or waits for quiet hours to end. */
 export type Delivery =
@@ -41,7 +46,10 @@ export type Later = (ms: number, work: () => Promise<unknown>) => void
 
 export type Notifier = {
   notify(notice: Notice): Promise<Result<Delivery, StorageUnavailable>>
-  /** Sends what is due, unless the person saw it meanwhile, and answers how many went. */
+  /**
+   * Has what is due leave, unless the person saw it meanwhile, and answers how many do. It waits
+   * for no address: the clock of every person calls it.
+   */
   sendDue(): Promise<Result<number, StorageUnavailable>>
   /** When the next one goes; `null` when none waits. */
   nextAt(): Promise<Result<Date | null, StorageUnavailable>>
@@ -49,8 +57,15 @@ export type Notifier = {
   waiting(personId: string): Promise<Result<readonly string[], StorageUnavailable>>
   /** Has what the person saw or answered leave their devices, in a moment. */
   settle(personId: string): void
-  /** Sends the person a notification everywhere they receive them, whatever the hour. */
-  test(personId: string): Promise<Result<readonly TestedTarget[], StorageUnavailable>>
+  /**
+   * Sends the person a notification everywhere they receive them, whatever the hour; one asked for
+   * within `TEST_EVERY_MS` of another fails with `TestedJustNow`.
+   */
+  test(
+    personId: string,
+  ): Promise<
+    Result<readonly TestedTarget[], StorageUnavailable | { readonly _tag: 'TestedJustNow' }>
+  >
 }
 
 /** An identifier short enough to send a hundred of them, the same for the same key. */
@@ -68,6 +83,8 @@ export function createNotifier(deps: {
   readonly now: () => Date
   readonly newId: () => string
   readonly later: Later
+  /** Runs work nobody waits for, and keeps the platform awake until it ends. */
+  readonly background: (work: Promise<unknown>) => void
   /** Called once a notification waits, for a platform that sets an alarm for its moment. */
   readonly scheduled?: () => void
   readonly graceMs?: number
@@ -79,14 +96,23 @@ export function createNotifier(deps: {
   const channelOf = <T extends ChannelTarget>(target: T) =>
     deps.channels.find((c) => c.channel === target.channel) as NotificationChannel<T> | undefined
 
+  /** The people whose test is on its way. */
+  const testing = new Set<string>()
+
   /**
    * Each message names what still waits, and a device drops the rest: one that left with less must
-   * not arrive after one that knew more, so they leave one after the other.
+   * not arrive after one that knew more, so those of one person leave one after the other. Nobody
+   * waits for the messages of another person.
    */
-  let last: Promise<unknown> = Promise.resolve()
-  function inTurn<A>(work: () => Promise<A>): Promise<A> {
-    const turn = last.then(work, work)
-    last = turn
+  const last = new Map<string, Promise<unknown>>()
+  function inTurn<A>(personId: string, work: () => Promise<A>): Promise<A> {
+    const before = last.get(personId) ?? Promise.resolve()
+    const turn = before.then(work, work)
+    last.set(personId, turn)
+    const leave = () => {
+      if (last.get(personId) === turn) last.delete(personId)
+    }
+    turn.then(leave, leave)
     return turn
   }
 
@@ -125,16 +151,18 @@ export function createNotifier(deps: {
     notification: NamedNotification,
     waiting: readonly string[],
   ): Promise<readonly TestedTarget[]> {
-    const tested: TestedTarget[] = []
-    for (const target of targets) {
-      // An address not yet proved to be the person's receives nothing but its confirmation.
-      if (!usable(target)) continue
-      const result = await channelOf(target)?.send(target, notification, waiting)
-      const taken = result?.ok === true
+    // An address not yet proved to be the person's receives nothing but its confirmation. The
+    // others go together, so that a silent one delays none of them.
+    const results = await Promise.all(
+      targets.filter(usable).map(async (target) => ({
+        target,
+        result: await channelOf(target)?.send(target, notification, waiting),
+      })),
+    )
+    // Each change rewrites the person's settings, so they are made one after the other.
+    for (const { target, result } of results)
       if (result !== undefined) await settled(notification.personId, target, result)
-      tested.push({ target, taken })
-    }
-    return tested
+    return results.map(({ target, result }) => ({ target, taken: result?.ok === true }))
   }
 
   /** Those sent to the person, those that wait for them apart from those that do not. */
@@ -166,20 +194,34 @@ export function createNotifier(deps: {
     const settings = await store.notificationSettings(personId)
     if (!settings.ok) return
     const at = now()
-    for (const target of settings.value.targets) {
-      if (target.channel !== 'web-push' || !usable(target)) continue
-      const before = target.takenBack
-      const today = before !== undefined && at.getTime() - Date.parse(before.since) < DAY_MS
-      const times = today ? before.times : 0
-      if (times >= TAKEN_BACK_A_DAY) continue
-      const result = await channelOf(target)?.takeBack?.(target, sent.value.waiting)
-      if (result === undefined || !(await settled(personId, target, result))) continue
-      const takenBack = { since: today ? before.since : at.toISOString(), times: times + 1 }
-      await changeDevice(personId, target.endpoint, (it) => ({ ...it, takenBack }))
+    const asked = await Promise.all(
+      settings.value.targets.map(async (target) => {
+        if (target.channel !== 'web-push' || !usable(target)) return null
+        const before = target.takenBack
+        const today = before !== undefined && at.getTime() - Date.parse(before.since) < DAY_MS
+        const times = today ? before.times : 0
+        if (times >= TAKEN_BACK_A_DAY) return null
+        const takenBack = { since: today ? before.since : at.toISOString(), times: times + 1 }
+        const result = await channelOf(target)?.takeBack?.(target, sent.value.waiting)
+        return result === undefined ? null : { target, takenBack, result }
+      }),
+    )
+    for (const it of asked) {
+      if (it === null || !(await settled(personId, it.target, it.result))) continue
+      const { takenBack } = it
+      await changeDevice(personId, it.target.endpoint, (target) => ({ ...target, takenBack }))
     }
   }
 
-  async function sendAll(): ReturnType<Notifier['sendDue']> {
+  /** Sends one that was taken, unless the person saw it while it waited for its turn. */
+  async function deliver(targets: readonly ChannelTarget[], notification: NamedNotification) {
+    const { id, personId } = notification
+    const sent = await sentTo(personId)
+    if (sent.ok && !sent.value.waiting.includes(id)) await store.releaseNotification(id)
+    else await send(targets, notification, sent.ok ? sent.value.waiting : [id])
+  }
+
+  const sendDue: Notifier['sendDue'] = async () => {
     const at = now()
     const due = await store.dueNotifications(at)
     if (!due.ok) return due
@@ -203,13 +245,11 @@ export function createNotifier(deps: {
       const taken = await store.takeNotification(id, at)
       if (!taken.ok) return taken
       if (!taken.value) continue
-      const sent = await sentTo(personId)
-      await send(decided.targets, notification, sent.ok ? sent.value.waiting : [id])
+      deps.background(inTurn(personId, () => deliver(decided.targets, notification)))
       went++
     }
     return ok(went)
   }
-  const sendDue: Notifier['sendDue'] = () => inTurn(sendAll)
 
   return {
     async notify({ key, ...notification }) {
@@ -241,17 +281,25 @@ export function createNotifier(deps: {
         const sent = await store.sentNotifications(personId)
         // Several stories read one after the other leave the devices together.
         if (sent.ok && sent.value.length > 0)
-          deps.later(graceMs, () => inTurn(() => takeBack(personId)))
+          deps.later(graceMs, () => inTurn(personId, () => takeBack(personId)))
         else settling.delete(personId)
       })
     },
-    test: (personId) =>
-      inTurn(async () => {
+    async test(personId) {
+      if (testing.has(personId)) return fail({ _tag: 'TestedJustNow' })
+      testing.add(personId)
+      try {
         const settings = await store.notificationSettings(personId)
         if (!settings.ok) return settings
-        const sent = await sentTo(personId)
-        return ok(
-          await send(
+        const at = now()
+        const before = Date.parse(settings.value.testedAt ?? '')
+        if (at.getTime() - before < TEST_EVERY_MS) return fail({ _tag: 'TestedJustNow' })
+        const testedAt = at.toISOString()
+        const kept = await store.setNotificationSettings(personId, { ...settings.value, testedAt })
+        if (!kept.ok) return kept
+        return await inTurn(personId, async () => {
+          const sent = await sentTo(personId)
+          const tested = await send(
             settings.value.targets,
             {
               id: deps.newId(),
@@ -265,8 +313,12 @@ export function createNotifier(deps: {
               path: '/settings/notifications',
             },
             sent.ok ? sent.value.waiting : [],
-          ),
-        )
-      }),
+          )
+          return ok(tested)
+        })
+      } finally {
+        testing.delete(personId)
+      }
+    },
   }
 }

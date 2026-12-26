@@ -20,7 +20,7 @@ export type VapidKeys = KeyPair & {
   readonly subject: string
 }
 
-/** How long a push service has to answer, since the next message waits for it. */
+/** How long a push service has to answer, since the person's next message waits for it. */
 const ANSWER_MS = 10_000
 
 const URGENCY: Record<Urgency, string> = { low: 'low', normal: 'normal', high: 'high' }

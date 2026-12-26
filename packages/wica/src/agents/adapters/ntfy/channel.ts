@@ -1,6 +1,9 @@
 import { fail, ok } from '../../../result.ts'
 import type { ChannelTarget, NotificationChannel, Urgency } from '../../port.ts'
 
+/** How long the server has to answer, since the person's next message waits for it. */
+const ANSWER_MS = 10_000
+
 type NtfyTarget = Extract<ChannelTarget, { channel: 'ntfy' }>
 
 const PRIORITY: Record<Urgency, string> = { low: '2', normal: '3', high: '5' }
@@ -21,6 +24,7 @@ export function ntfyChannel(
       try {
         const response = await send(url, {
           method: 'POST',
+          signal: AbortSignal.timeout(ANSWER_MS),
           body: notification.text,
           headers: {
             // Header values are bytes; ntfy reads a title outside Latin-1 from the RFC 2047 form.

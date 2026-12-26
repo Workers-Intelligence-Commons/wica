@@ -382,6 +382,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     later:
       deps.later ??
       ((ms, work) => background(new Promise((done) => setTimeout(done, ms)).then(work))),
+    background,
     ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
     ...(deps.notifyAfterMs === undefined ? {} : { graceMs: deps.notifyAfterMs }),
   })
@@ -2093,6 +2094,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         targets,
         quietHours: settings.quietHours,
         confirmationsSent: sent,
+        ...(before.value.testedAt === undefined ? {} : { testedAt: before.value.testedAt }),
       })
     },
     async notificationKey() {

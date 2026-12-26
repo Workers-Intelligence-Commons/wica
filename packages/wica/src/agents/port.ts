@@ -636,6 +636,8 @@ export type NotificationSettings = {
    * from a request: they bound how many emails a person can have Wica send.
    */
   readonly confirmationsSent?: readonly SentConfirmation[]
+  /** When the person last had Wica send a test, which bounds how often they can; kept likewise. */
+  readonly testedAt?: string
 }
 
 /** A confirmation link Wica sent to an address. */
@@ -1016,6 +1018,8 @@ export type AgentFailure =
   | { readonly _tag: 'Working'; readonly conversationId: string }
   /** The person had Wica send as many confirmation emails as it sends in a day. */
   | { readonly _tag: 'DailyLimitReached'; readonly reason: string }
+  /** The person asked for a test notification just after another. */
+  | { readonly _tag: 'TestedJustNow' }
 
 /**
  * Who writes when it is not the person in Wica's interface: the person in their editor, one of
@@ -1608,7 +1612,10 @@ export interface Agents {
   ): Promise<Result<void, AgentFailure>>
   /** Removes a browser of the person; one already gone is no failure. */
   removeNotificationDevice(personId: string, endpoint: string): Promise<Result<void, AgentFailure>>
-  /** Sends the person a notification everywhere they receive them, whatever the hour. */
+  /**
+   * Sends the person a notification everywhere they receive them, whatever the hour; one asked for
+   * just after another fails with `TestedJustNow`.
+   */
   testNotifications(personId: string): Promise<Result<readonly TestedTarget[], AgentFailure>>
   /** The identifiers of the notifications sent to the person that still wait for them. */
   waitingNotifications(personId: string): Promise<Result<readonly string[], AgentFailure>>

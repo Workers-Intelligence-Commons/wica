@@ -94,6 +94,8 @@ export function describe(failure: ClientFailure): string {
       return 'This skill does not exist, or you may not see it.'
     case 'UnknownDevice':
       return 'This device does not receive notifications any more. Reload the page.'
+    case 'TestedJustNow':
+      return 'A test was sent just now. Try again in ten seconds.'
     case 'UnknownConfirmation':
       return 'This confirmation link is used up or was replaced. Add the address again.'
     case 'UnknownMachine':

@@ -116,6 +116,7 @@ export const checkView = ({ id, note, script, everyMs, nextAt, run, last }: Chec
  */
 export const notificationSettingsView = ({
   confirmationsSent: _sent,
+  testedAt: _testedAt,
   ...settings
 }: NotificationSettings) => ({
   ...settings,

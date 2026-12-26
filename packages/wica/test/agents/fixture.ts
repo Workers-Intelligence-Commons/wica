@@ -156,6 +156,7 @@ export async function agentsFixture(options: {
         const due = later
         later = []
         for (const work of due) await work()
+        await settle()
       }
     },
     agents,

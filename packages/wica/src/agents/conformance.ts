@@ -1009,6 +1009,7 @@ export function agentStoreConformance(
           confirmationsSent: [
             { address: 'ada@example.org', tokenHash: 'hash', sentAt: '2026-03-02T09:00:00.000Z' },
           ],
+          testedAt: '2026-03-02T09:00:00.000Z',
         }
         value(await store.setNotificationSettings('ada', settings))
         value(await store.setPermissionRules('ada', [{ tool: 'notion__*', answer: 'allow' }]))

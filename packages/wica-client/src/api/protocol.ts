@@ -52,6 +52,7 @@ export const API_PREFIX = '/api'
  *   account of this label;
  * - `UnknownSkill` (404): no such skill, or not one the person may see;
  * - `UnknownDevice` (404): none of the person's browsers has this address for notifications;
+ * - `TestedJustNow` (429): the person asked for a test notification a few seconds after another;
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
@@ -128,6 +129,7 @@ export type ApiErrorTag =
   | 'UnknownSkill'
   | 'UnknownConfirmation'
   | 'UnknownDevice'
+  | 'TestedJustNow'
   | 'UnknownMachine'
   | 'UnknownPairing'
   | 'PairingClosed'
@@ -192,6 +194,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownSkill: 404,
   UnknownConfirmation: 404,
   UnknownDevice: 404,
+  TestedJustNow: 429,
   UnknownMachine: 404,
   UnknownPairing: 404,
   PairingClosed: 410,
