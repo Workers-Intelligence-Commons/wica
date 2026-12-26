@@ -194,10 +194,15 @@ export type ServerKeyWithheld = { readonly _tag: 'SecretWithheld'; readonly reas
  * of the payer reaches one.
  */
 export type NoModelOfTheirOwn = { readonly _tag: 'NoModelOfTheirOwn' }
+/** The conversation takes a model that answers what it is asked, and the Test provider's do not. */
+export type NoRealModel = { readonly _tag: 'NoRealModel' }
 
 /** Why the house crab's conversation has no model, as the person reads it. */
 export const NOT_LENT =
   'Connect a provider of your own first: Wica lends no model to set things up.'
+
+/** Why the conversation that makes a new agent has no model (ADR 0074), as the person reads it. */
+export const NO_REAL_MODEL = 'No model can answer here yet. Connect a provider of models first.'
 
 /** A key carried a provider setting the provider does not take, or a value of the wrong form. */
 export type RefusedSetting = {
@@ -234,6 +239,7 @@ export type ModelAccessFailure =
   | InvalidServer
   | ServerKeyWithheld
   | NoModelOfTheirOwn
+  | NoRealModel
 
 /** Who asks for the models, and whose access an agent of theirs would spend. */
 export type ModelsAudience = {
@@ -259,6 +265,8 @@ export interface ModelAccess {
    * again before each turn, so a change at any level holds from the next one. The house crab's
    * conversation takes only a model its payer's own access reaches, the person's or that of the
    * organization it works for, never the instance's, and fails with `NoModelOfTheirOwn` without one.
+   * The conversation that makes a new agent (ADR 0074) fails with `NoRealModel` where only the Test
+   * provider would answer.
    */
   chosen(
     agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,

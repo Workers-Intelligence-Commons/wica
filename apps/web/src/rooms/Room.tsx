@@ -53,10 +53,16 @@ export function Room(props: {
   readonly title: string
   /** The Wicamarade whose crab stands on the wall; `null` for a quick question or Settings. */
   readonly crab: string | null
+  /** What stands on the wall in place of a crab at rest, such as one that is being born. */
+  readonly figure?: (size: number) => ReactNode
+  /** The room takes the place of one the person is already in: no door opens. */
+  readonly already?: boolean
   /** The icon on the wall of a room without a crab; a quick question's by default. */
   readonly icon?: IconName
   /** A line under the name, such as who started a Wichild. */
   readonly about?: ReactNode
+  /** The paper calendar of a Wicamarade that has something planned, beside its name. */
+  readonly planned?: ReactNode
   /** The actions on the room itself, as icons. */
   readonly actions?: ReactNode
   readonly views: readonly DockView[]
@@ -132,7 +138,7 @@ export function Room(props: {
         ref={room as never}
         style={classes(`wica-room wica-room-${layout}${view ? ' wica-room-docked' : ''}`)}
       >
-        <WebView style={classes('wica-room-main wica-opening')}>
+        <WebView style={classes(props.already ? 'wica-room-main' : 'wica-room-main wica-opening')}>
           <WebView
             role="banner"
             style={classes(`wica-wall wica-wall-${ink}${finding ? ' wica-wall-finding' : ''}`)}
@@ -174,10 +180,12 @@ export function Room(props: {
             </WebView>
             <WebView
               style={classes(
-                props.crab === null ? 'wica-wall-crab wica-wall-icon' : 'wica-wall-crab',
+                `wica-wall-crab${props.crab === null && !props.figure ? ' wica-wall-icon' : ''}${props.already ? ' wica-wall-there' : ''}`,
               )}
             >
-              {props.crab === null ? (
+              {props.figure ? (
+                props.figure(phone ? 48 : 88)
+              ) : props.crab === null ? (
                 <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
               ) : (
                 <LiveCrab id={props.crab} size={phone ? 48 : 88} />
@@ -204,6 +212,7 @@ export function Room(props: {
                 <WebText style={classes('wica-wall-about')}>{props.about}</WebText>
               ) : null}
             </WebView>
+            {props.planned}
             <WebView style={classes('wica-wall-right')}>
               <WebView style={classes('wica-wall-slot')}>
                 <ToastSlot />

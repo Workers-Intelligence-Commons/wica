@@ -18,6 +18,7 @@ import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { sqliteAgentStore as agentStoreOf } from '../agents/adapters/sqlite/store.ts'
 import { sqliteJournal as journalOf } from '../agents/adapters/sqlite/journal.ts'
 import { sqliteSyncLog as logOf } from '../sync/adapters/sqlite/log.ts'
+import { sqliteSeenStore } from '../seen/adapters/sqlite/store.ts'
 import { sqliteShelfStore as shelfOf } from '../shelf/adapters/sqlite/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
@@ -60,6 +61,7 @@ export function sqliteAgentsStorage(
     store: agentStoreOf(db, logOf, changed),
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
+    seen: sqliteSeenStore(db, logOf, changed),
     shelf: shelfOf(db, logOf, changed),
   })
 }

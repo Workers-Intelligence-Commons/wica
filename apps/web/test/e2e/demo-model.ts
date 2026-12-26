@@ -5,17 +5,22 @@
 // says "vault", a reply in Markdown a few letters at a time when it says "markdown", a reply of
 // long words, links, code and formulas when it says "wide".
 //
-// Four messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
+// Some messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
 // "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
 // then waits for an approval; "dozens" takes sixty steps; "ponder" only thinks before it answers.
+// "frost" notifies the person, then answers; "gas" tells them something, uses a tool, then goes
+// on. They start from a request to the Wicamarade's webhook
+// address too, so that it speaks without the person having written.
 //
 // In a channel, it chooses not to answer another Wicamarade's message that says "nod".
 //
 // Born with a context, it saves that context as its general note with its own note tool.
 //
+// As the crab with no name of a new Wicamarade, it plays the conversation of `newcomer-model.ts`.
+//
 // It also uses Wica itself (ADR 0056): "connect notion" connects the pretend Notion, "dark theme"
 // and "light theme" change the theme, "make a key" proposes an API key for an hour, and
-// `use <tool> {"its": "input"}` calls any of Wica's tools.
+// `use <tool> {"its": "input"}` calls any of Wica's tools, or one of its own such as `set_check`.
 
 import {
   type AssistantPart,
@@ -26,6 +31,7 @@ import {
   type ToolsPort,
   toolsFromPromise,
 } from '@workers-intelligence-commons/harness'
+import { newcomerStep } from './newcomer-model.ts'
 
 /**
  * The secret the "vault" message makes the model send, which no page may show: the demonstration's
@@ -217,6 +223,23 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
     ]),
     [say('All thirty boxes are sorted.')],
   ],
+  frost: [
+    [
+      use('notify', {
+        title: 'Frost tonight',
+        text: 'Bring the lemon tree in before eight.',
+        urgency: 'normal',
+      }),
+    ],
+    [say('I told you about the frost.')],
+  ],
+  gas: [
+    [
+      say('There is a gas leak: call the plumber at once.'),
+      use('mail__search_messages', { query: 'plumber' }),
+    ],
+    [say('Noted.')],
+  ],
   ponder: [
     [
       think('Seventeen times three: seventeen, thirty-four, fifty-one.'),
@@ -225,12 +248,22 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
   ],
 }
 
-/** The next response of the turn the person's last message started, `null` for any other message. */
+const wordsOf = (e: ModelRequest['view'][number]) =>
+  'parts' in e ? e.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : ''
+
+/**
+ * The next response of the turn that the person's last message, or the last request to its webhook
+ * address, started; `null` for any other message.
+ */
 function turnStep(request: ModelRequest): AssistantPart[] | null {
-  const from = request.view.findLastIndex((e) => e.kind === 'message')
+  const from = request.view.findLastIndex(
+    (e) =>
+      e.kind === 'message' ||
+      (e.kind === 'context' && wordsOf(e).startsWith('A request reached your webhook address')),
+  )
   const message = request.view[from]
-  if (message === undefined || !('parts' in message) || !('id' in message)) return null
-  const words = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+  if (message === undefined || !('id' in message)) return null
+  const words = wordsOf(message)
   const turn = Object.entries(TURNS).find(([word]) => new RegExp(`\\b${word}\\b`, 'iu').test(words))
   if (turn === undefined) return null
   // Each response of these turns but the last calls one tool.
@@ -344,7 +377,7 @@ function wicaCall(words: string): { tool: string; input: unknown } | null {
 }
 
 function respond(request: ModelRequest): AssistantPart[] {
-  const step = turnStep(request)
+  const step = newcomerStep(request) ?? turnStep(request)
   if (step !== null) return step
   const last = request.view.at(-1)
   const trigger = request.view.findLast((e) => 'id' in e)
@@ -374,11 +407,16 @@ function respond(request: ModelRequest): AssistantPart[] {
       { type: 'tool_call', callId, tool: 'stay_silent', input: {} },
     ]
   const wica = wicaCall(words)
-  if (wica)
+  if (wica) {
+    // A tool of its own is called as it is, and one of Wica's through the tool that calls them.
+    const own = request.tools.some((spec) => spec.name === wica.tool)
     return [
       { type: 'text', text: 'I will do it.' },
-      { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
+      own
+        ? { type: 'tool_call', callId, ...wica }
+        : { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
     ]
+  }
   if (/\bask\b/iu.test(words))
     return [
       { type: 'text', text: 'I need to know one thing first.' },

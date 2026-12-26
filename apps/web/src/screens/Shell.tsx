@@ -8,7 +8,7 @@
 import { Button, Dialog } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Link } from '../Link.tsx'
-import { pathOf, type Route } from '../navigation.ts'
+import { isTalk, pathOf, type Route } from '../navigation.ts'
 import { ToastSlot } from '../notices.tsx'
 import { ConnectionLine } from '../shell/ConnectionLine.tsx'
 import { MessageFieldContext } from '../shell/message-field.ts'
@@ -23,27 +23,21 @@ import { drawTips } from '../ui/tips.ts'
 
 /** The pages that are rooms: they hold their own toast slot, in their wall. */
 export const isRoom = (route: Route) =>
-  route.page === 'agent' ||
-  route.page === 'conversation' ||
-  route.page === 'home' ||
-  route.page === 'settings' ||
-  route.page === 'trash'
+  isTalk(route) || route.page === 'home' || route.page === 'settings' || route.page === 'trash'
 
 /**
  * Whether the list of rooms shows beside the page on a tablet or a desktop: in the hall and in
- * every room of a Wicamarade or a quick question, not in Settings or the trash. On a phone the
+ * every room with a conversation, not in Settings or the trash. On a phone the
  * hall is the list.
  */
-export const withRooms = (route: Route) =>
-  route.page === 'home' || route.page === 'agent' || route.page === 'conversation'
+export const withRooms = (route: Route) => route.page === 'home' || isTalk(route)
 
 /**
  * Whether the page takes the whole screen without the rail: a conversation's room, on a phone, and
  * the conversation with the house crab, as setup does.
  */
 export const fullScreen = (route: Route, layout: Layout) =>
-  route.page === 'house' ||
-  (layout === 'phone' && (route.page === 'agent' || route.page === 'conversation'))
+  route.page === 'house' || (layout === 'phone' && isTalk(route))
 
 /** Past the rail and the list of rooms, for a person who moves with the keyboard. */
 const toComposer = () =>
@@ -74,9 +68,8 @@ function toWhatWaits() {
  */
 function SkipLink(props: { readonly route: Route; readonly writes: boolean }) {
   const waiting = useWaitingCount() > 0
-  const { page } = props.route
-  const room = page === 'agent' || page === 'conversation'
-  if (!room && !(page === 'home' && waiting)) return null
+  const room = isTalk(props.route)
+  if (!room && !(props.route.page === 'home' && waiting)) return null
   return (
     <Pressable
       role="button"

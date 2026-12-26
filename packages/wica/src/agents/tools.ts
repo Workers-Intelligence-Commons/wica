@@ -20,17 +20,20 @@ import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import { AGENT_TOOL_META } from '../services/port.ts'
 import {
   type AgentStore,
+  type Check,
   type Conversation,
   type Embeddings,
-  isHouse,
+  isAside,
+  type StorageUnavailable,
   type Urgency,
 } from './port.ts'
+import type { Result } from '../result.ts'
 import { itemText, searchable, searchItems } from './history.ts'
 import { readableBy } from './reach.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import type { Shelf } from '../shelf/port.ts'
-import { plan } from './timers.ts'
+import { keptSince, plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
 export const READ_HISTORY = 'read_history'
@@ -40,6 +43,7 @@ export const SET_TIMER = 'set_timer'
 export const LIST_TIMERS = 'list_timers'
 export const CURRENT_TIME = 'current_time'
 export const CANCEL_TIMER = 'cancel_timer'
+export const SET_CHECK = 'set_check'
 export const SEARCH_CONVERSATIONS = 'search_conversations'
 export const READ_CONVERSATION = 'read_conversation'
 /** Characters of a page an agent writes at most (ADR 0059). */
@@ -127,7 +131,51 @@ const SPECS: Record<string, ToolSpec> = {
     false,
   ),
   [CURRENT_TIME]: spec(CURRENT_TIME, 'The current date and time, in UTC.', {}, [], true),
-  [LIST_TIMERS]: spec(LIST_TIMERS, 'List your timers.', {}, [], true),
+  // How a script is written and what it may use is said here alone (ADR 0076).
+  [SET_CHECK]: spec(
+    SET_CHECK,
+    `Have Wica watch something for you with a script, and wake you only when the script says so. Use it instead of a repeating timer when code can tell whether there is something to do, such as a new message, a price under a limit or a page that changed: the script runs without you, so a run that finds nothing costs nothing.
+
+The script is JavaScript, the body of an async function. Wica runs it now, then every \`every_minutes\`. It ends with one of:
+- \`return { wake: false }\`: nothing happens.
+- \`return { wake: true, prompt: "…" }\`: you wake up and read \`prompt\`. Put in it what you will need to act, because you see nothing else of the run.
+Add \`remember\`, any small JSON value, to either: the next run finds it in \`remembered\`, which is null in the first run. Use it to tell what is new, or you will be woken again for the same thing at each run.
+
+In it, \`tools\` holds every tool you have, under its own name, and every tool find_wica_tools gives: \`await tools.current_time({})\`, or \`tools["name-with-dashes"]({ … })\`. Each takes the same input as when you call it and gives back what you would read: an object when that is JSON, else a text. One that fails throws. They have your permissions: a call that needs the person's agreement waits for it, and the check does not run again meanwhile. The tools of your turn do not work there (ask_user, compact_conversation, show_page, update_page): wake up and use them then. Nothing else is there: no network, no files, no import. \`new Date()\` is the time the run started, in UTC.
+
+Before you write it, call each tool it will use yourself, once, and read what it really gives back. A run makes at most 50 calls.
+
+For example:
+const { timers } = await tools.list_agent_timers({})
+const seen = remembered ?? []
+const added = timers.filter((t) => !seen.includes(t.id))
+const remember = timers.map((t) => t.id)
+if (remembered === null || added.length === 0) return { wake: false, remember }
+return { wake: true, prompt: "New timers: " + added.map((t) => t.note).join(", "), remember }
+
+You get the result of the first run at once. If it fails, the check is not set: read the error, repair the script and call again. Later, after three failures in a row, the check stops and you are woken to repair it. list_timers shows your checks and cancel_timer removes one: remove it once what it watches for no longer matters.`,
+    {
+      note: {
+        type: 'string',
+        description: 'What it watches for, in a few words the person can read.',
+      },
+      script: { type: 'string', description: 'The script.' },
+      every_minutes: { type: 'number', minimum: 1, description: 'How often it runs.' },
+      replaces: {
+        type: 'string',
+        description: 'The id of your check this one takes the place of, once its first run works.',
+      },
+    },
+    ['note', 'script', 'every_minutes'],
+    false,
+  ),
+  [LIST_TIMERS]: spec(
+    LIST_TIMERS,
+    'List your timers, and your checks with their scripts and last answers.',
+    {},
+    [],
+    true,
+  ),
   [STAY_SILENT]: spec(
     STAY_SILENT,
     'Choose not to answer the message another agent just sent you, for example when it only thanks you or needs nothing more. Nothing you write in this turn is posted, and the exchange between you ends there. Use it only for a message from an agent: the person who wrote to you waits for an answer.',
@@ -160,8 +208,8 @@ const SPECS: Record<string, ToolSpec> = {
   ),
   [CANCEL_TIMER]: spec(
     CANCEL_TIMER,
-    'Cancel one of your timers.',
-    { id: { type: 'string', description: 'The timer, as list_timers gives it.' } },
+    'Cancel one of your timers or checks.',
+    { id: { type: 'string', description: 'The timer or check, as list_timers gives it.' } },
     ['id'],
     false,
   ),
@@ -186,6 +234,8 @@ const SPECS: Record<string, ToolSpec> = {
 /** The tools a conversation lists: without agent, no thread to read, no timer and no notification. */
 export function agentToolNames(
   conversation: Pick<Conversation, 'agent' | 'place'>,
+  /** Whether this Wica runs checks. */
+  checks = false,
 ): readonly string[] {
   const agent = conversation.agent
   const own = [SEARCH_HISTORY, COMPACT, CURRENT_TIME, SHOW_PAGE, UPDATE_PAGE]
@@ -197,6 +247,7 @@ export function agentToolNames(
     READ_HISTORY,
     NOTIFY,
     SET_TIMER,
+    ...(checks ? [SET_CHECK] : []),
     LIST_TIMERS,
     CANCEL_TIMER,
     SEARCH_CONVERSATIONS,
@@ -210,7 +261,38 @@ const done = (value: string, isError = false): ToolRun => ({
   ...(isError ? { isError: true } : {}),
 })
 
+/** A check as list_timers says it. */
+function checkSaid({ id, note, everyMs, nextAt, run, last, script }: Check): string {
+  const when =
+    run?.state === 'waiting'
+      ? 'waits for the person'
+      : run?.state === 'running'
+        ? 'runs now'
+        : nextAt === null
+          ? 'stopped after its failures'
+          : `next at ${nextAt.toISOString()}`
+  const answered =
+    last === null
+      ? 'no answer yet'
+      : `answered ${last.answer} at ${last.at.toISOString()}${last.text === null ? '' : ` (${last.text})`}`
+  return `${id}: a check, every ${everyMs / 60_000} minutes, ${when}, ${answered}: ${note}\nIts script:\n${script}`
+}
+
 const failed = (what: string) => done(`Could not ${what}: Wica's storage did not answer.`, true)
+
+export type CheckRequest = {
+  readonly note: string
+  readonly script: string
+  readonly everyMinutes: number
+  /** The check it takes the place of, once its own first run did not fail. */
+  readonly replaces?: string
+}
+
+/** The checks of one agent, for its tools. */
+export type AgentChecks = {
+  /** Sets a check and says how its first run ended, in words for the agent. */
+  readonly set: (request: CheckRequest) => Promise<{ readonly ok: boolean; readonly said: string }>
+}
 
 export type AgentToolsDeps = {
   readonly store: AgentStore
@@ -224,6 +306,10 @@ export type AgentToolsDeps = {
   readonly embeddings?: Embeddings
   /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
   readonly keptPage?: Shelf['pageData']
+  /** The checks of the agent (ADR 0076); absent, it sets none. */
+  readonly checks?: AgentChecks & {
+    readonly cancel: (checkId: string) => Promise<Result<boolean, StorageUnavailable>>
+  }
 }
 
 type Input = Record<string, unknown>
@@ -239,7 +325,7 @@ const num = (input: Input, key: string): number | undefined =>
  * turn waits, and delivers the outcome.
  */
 export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTools {
-  const names = agentToolNames(agent)
+  const names = agentToolNames(agent, deps.checks !== undefined)
   const specs = names.flatMap((n) => (SPECS[n] ? [SPECS[n]] : []))
 
   /**
@@ -362,9 +448,21 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           note: str(input, 'note') ?? '',
           nextAt: planned.nextAt,
           everyMs: planned.everyMs,
+          movedFrom: null,
         })
         if (!set.ok) return failed('set the timer')
         return done(`Timer ${id} set for ${planned.nextAt.toISOString()}.`)
+      }
+      case SET_CHECK: {
+        if (!deps.checks) return done('This Wica runs no check.', true)
+        const replaces = str(input, 'replaces')
+        const { ok: isSet, said } = await deps.checks.set({
+          note: str(input, 'note') ?? '',
+          script: str(input, 'script') ?? '',
+          everyMinutes: num(input, 'every_minutes') ?? Number.NaN,
+          ...(replaces === undefined ? {} : { replaces }),
+        })
+        return done(said, !isSet)
       }
       case CURRENT_TIME: {
         // The day of the week goes with the date, since people name days by it.
@@ -375,19 +473,37 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       case LIST_TIMERS: {
         const timers = await deps.store.timersOf(agent.id)
         if (!timers.ok) return failed('list the timers')
-        if (timers.value.length === 0) return done('You have no timer.')
+        const checks = await deps.store.checksOf(agent.id)
+        if (!checks.ok) return failed('list the checks')
+        if (timers.value.length + checks.value.length === 0) return done('You have no timer.')
         return done(
-          timers.value
-            .map((t) => {
+          [
+            ...timers.value.map((t) => {
               const every = t.everyMs === null ? '' : `, every ${t.everyMs / 60_000} minutes`
-              return `${t.id}: next at ${t.nextAt.toISOString()}${every}, set by the ${t.setBy}: ${t.note}`
-            })
-            .join('\n'),
+              const moved =
+                t.movedFrom === null
+                  ? ''
+                  : ` (this one time moved from ${t.movedFrom.toISOString()})`
+              return `${t.id}: next at ${t.nextAt.toISOString()}${moved}${every}, set by the ${t.setBy}: ${t.note}`
+            }),
+            ...checks.value.map(checkSaid),
+          ].join('\n'),
         )
       }
       case CANCEL_TIMER: {
-        const cancelled = await deps.store.cancelTimer(agent.id, str(input, 'id') ?? '')
+        const id = str(input, 'id') ?? ''
+        const cancelled = await deps.store.cancelTimer(
+          agent.id,
+          id,
+          new Date(request.at),
+          keptSince(new Date(request.at)),
+        )
         if (!cancelled.ok) return failed('cancel the timer')
+        if (!cancelled.value && deps.checks) {
+          const removed = await deps.checks.cancel(id)
+          if (!removed.ok) return failed('cancel the check')
+          if (removed.value) return done('Check cancelled.')
+        }
         return cancelled.value
           ? done('Timer cancelled.')
           : done('You have no timer with this identifier.', true)
@@ -400,7 +516,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           20,
         )
         if (!found.ok) return failed('search the conversations')
-        const listed = found.value.filter((it) => !isHouse(it))
+        const listed = found.value.filter((it) => !isAside(it))
         if (listed.length === 0)
           return done('No conversation without agent has these words in its title.')
         return done(

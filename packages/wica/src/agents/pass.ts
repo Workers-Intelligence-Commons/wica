@@ -1,5 +1,5 @@
 // The one-time pass a person's sentence gives (ADR 0056: the answer holds for that one call and for
-// what the call would do). A person who writes to an agent while one of its calls waits for them
+// what the call would do, with what the person had changed in it, ADR 0074). A person who writes to an agent while one of its calls waits for them
 // answers that call with their sentence, and the agent reads the sentence. If the person agrees,
 // the agent may make the same call, the same tool with the same input, once more without being
 // asked again. Wica decides nothing from the words: the pass is there whatever the sentence says,
@@ -40,7 +40,14 @@ export function passes(
   return items.some((item, at) => {
     if (!answeredInWords(item) || item.kind !== 'permission') return false
     const asked = calls.find((call) => call.callId === item.callId)
-    if (asked === undefined || !sameCall(asked, asking)) return false
+    if (asked === undefined) return false
+    const source = wakeSourceOf(item)
+    const changes = source?.kind === 'person' ? source.changes : undefined
+    const seen = {
+      ...asked,
+      input: changes ? { ...(asked.input as object), ...changes } : asked.input,
+    }
+    if (!sameCall(seen, asking)) return false
     // The first call like it after the answer is the one the pass is for.
     const next = calls.find((call) => call.at > at && sameCall(call, asking))
     return next === undefined || next.callId === request.callId

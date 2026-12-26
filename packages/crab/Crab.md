@@ -10,6 +10,7 @@ The Wica crab, cut from paper in the inks of the current theme, so it reverses b
 - `<Crab house pose="card" size={420} />` draws Wica holding up a blank card above its head, for the words it cannot say. Set the text over the card's box, which `drawCrab()` returns as `card` in viewBox units and `crab()` writes in the `data-card` attribute. The card stays at tilt-1 so its text is never turned further.
 - `<Crab house pose="hold" size={200} />` draws the same raised claws with no card, for a card the page draws itself above the crab, as tall as its text. The claws reach the top of the drawing, so the card overlaps it a little.
 - `<Crab seed={agent.id} size={24} scrap />` draws the crab on its own scrap of paper, for a ground cut from one of its inks, such as the ochre strip of the current row of a list, where its ochre or red pieces would vanish.
+- `<Crab blank size={88} state="rest" />` draws a crab cut from white paper, with no hat, no colour and no decoration: a Wicamarade that does not exist yet. Its seed is ignored, and it takes the states like any other. The page keeps it light in the dark theme, by the class `wica-crab-blank`. It has the shapes of every crab in the same frame, so that the crab a Wicamarade is born with takes its place without a jump.
 - Without `label` the crab is hidden from screen readers, for when the agent's name is written beside it; give a label when the crab stands alone.
 - `crab(seed, options)` returns the same drawing as an SVG string, filled with the tokens' CSS variables. Its third argument, `resolve`, fills with fixed colours instead, for a file that must stand alone.
 - `partsFor(id)` returns the parts an id draws, without drawing.
@@ -46,7 +47,7 @@ Dark glasses, the pork-pie hat with a red band, the closed smile and the lean of
 
 ## Scraps
 
-`drawCrab()` returns the crab as scraps: polygons, each filled with one token. Some carry a `part` name (`eye`, `pupil`, `lens`, `mouth`, `card`, `swing`, `rise1` to `rise3`, `mark`) for an animation to find, such as a blink.
+`drawCrab()` returns the crab as scraps: polygons, each filled with one token. Some carry a `part` name (`eye`, `pupil`, `lens`, `mouth`, `hat`, `card`, `swing`, `rise1` to `rise3`, `mark`) for an animation to find, such as a blink.
 
 ## License
 

@@ -42,6 +42,7 @@ import { Markdown, TickContext } from '../markdown/Markdown.tsx'
 import { Failure, Unread } from '../ui/kit.tsx'
 import { enterAt, type LineKind, marked, sourcePlace, ticked, wrapped } from './blocks.ts'
 import { useChange } from './actions.tsx'
+import { commentNames } from './comment-names.ts'
 import { differs, type Draft, type DraftState, type ServerText } from './draft.ts'
 import { draftFor } from './drafts.ts'
 import { useHeld } from './hold.ts'
@@ -226,12 +227,13 @@ export function TextSheet(props: {
       if (view.current !== null) bringIntoView(view.current, draft.state().text, passage)
     })
   }
+  const nameOf = useMemo(() => commentNames(text), [text])
   const commentButton = (block: Passage) =>
     place === null || !place.changes || gone ? null : (
       <WebView style={classes('wica-piece-comment')}>
         <IconButton
           icon="chat-circle-dots"
-          label="Comment"
+          label={nameOf(block)}
           tip="left"
           onPress={() => comment(block)}
         />

@@ -16,6 +16,7 @@ import {
   createConsents,
   type Instance,
   type SignInMethod,
+  tickForever,
 } from '@workers-intelligence-commons/wica'
 import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
 import {
@@ -39,6 +40,7 @@ import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/f
 import { out } from '../../scripts/out.ts'
 import { demoModel, type DemoScript, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
 import { memoryFiles } from '../../../../packages/wica/test/fixtures/memory-files.ts'
+import { scriptsHere } from '../../../../packages/wica/test/scripts/engine.ts'
 
 const LAUNCH_TOKEN = 'launch-token-for-the-browser'
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
@@ -190,6 +192,8 @@ export async function startDemoWica(
      * so that a check starts from nothing.
      */
     readonly file?: string
+    /** Whether no model answers but the Test provider's, as on a Wica nobody connected one to. */
+    readonly mute?: boolean
     /** Milliseconds between two words of the demonstration model. */
     readonly delayMs?: number
     /** What the demonstration model says to some requests, before what it says to any. */
@@ -310,7 +314,9 @@ export async function startDemoWica(
     now: clock,
     // A model the person chose in the composer, such as one of the Test provider, answers;
     // otherwise the demonstration model, which also shows a server's form.
-    defaultModel: { id: 'demo', port: demoModel(options.delayMs, options.script) },
+    ...(options.mute === true
+      ? {}
+      : { defaultModel: { id: 'demo', port: demoModel(options.delayMs, options.script) } }),
     // No provider is reached: a key typed here goes nowhere.
     modelFetch: pretendOpenRouter(notion.fetch),
     quotas: { kind: 'none' },
@@ -330,9 +336,12 @@ export async function startDemoWica(
       },
     },
     secrets,
+    scripts: scriptsHere(),
     consents: createConsents(ports.consent, instance),
     ...(web.base === '' ? {} : { interfaceAddress: `${interfaceOrigin}${web.base}` }),
   })
+  // Timers and checks come due here as on every server.
+  const stopTicking = tickForever(wica.agents, { now: clock })
 
   handle = async (request, bun) => {
     if (new URL(request.url).pathname === NOTION_PAGE) return notion.page(request)
@@ -352,6 +361,7 @@ export async function startDemoWica(
     tick: () => wica.agents.tick(),
     stop: async () => {
       await pages?.stop(true)
+      stopTicking()
       await server.stop(true)
       await wica.close()
       client.close()

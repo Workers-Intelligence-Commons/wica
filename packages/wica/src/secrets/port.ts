@@ -100,6 +100,8 @@ export type RefreshNotReached = {
   readonly ref: SecretRef
   readonly cause: unknown
 }
+/** A sealed text that does not open: it was changed, moved elsewhere, or sealed by another key. */
+export type SealBroken = { readonly _tag: 'SealBroken'; readonly cause: unknown }
 /** Another turn held the refresh longer than Wica waits. */
 export type RefreshBusy = { readonly _tag: 'RefreshBusy'; readonly ref: SecretRef }
 /** A request went to an origin the secret is not for, and was not sent. */
@@ -196,6 +198,13 @@ export interface Secrets {
    * secret no master key opens is left out: Wica cannot read it either.
    */
   known(owners: readonly Owner[]): Promise<Result<Known, StorageUnavailable | MasterKeyUnavailable>>
+  /**
+   * Seals `text`, for a module that keeps it where it could be read or changed. It opens only with
+   * the same `context`, which says what it is and is not kept in it.
+   */
+  seal(context: string, text: string): Promise<Result<string, MasterKeyUnavailable>>
+  /** The text `seal` was given, or `SealBroken` when it is not the one sealed for `context`. */
+  open(context: string, sealed: string): Promise<Result<string, MasterKeyUnavailable | SealBroken>>
   /**
    * Encrypts again with the current master key every data key that an older master key
    * encrypted, and leaves the secrets themselves as they are. A data key no master key opens is

@@ -1,0 +1,293 @@
+/* The paper calendar on a room's wall (Planned.tsx) and its window. */
+
+/* A sheet hung from the top of the wall, beside the name: a strip with the month, the day, and under
+   them when the Wicamarade wakes. The scrap behind it tilts; the sheet and its words stay level. */
+#root .wica-planned {
+  position: relative;
+  flex: none;
+  align-self: flex-start;
+  width: 116px;
+  margin-top: -38px;
+  margin-bottom: 16px;
+  cursor: pointer;
+  transition: transform var(--motion-quick) var(--ease-paste);
+}
+#root .wica-planned::before {
+  content: '';
+  position: absolute;
+  inset: 3px -3px -4px 1px;
+  background: var(--line-strong);
+  transform: rotate(var(--tilt-2));
+  clip-path: polygon(1% 0, 100% 2%, 98% 100%, 0 98%);
+  transition: transform var(--motion-quick) var(--ease-paste);
+}
+#root .wica-planned-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: 7px;
+  background: var(--paper);
+  /* Its last corner is dog-eared: what is planned is only the first sheet of the block. */
+  clip-path: polygon(0 1%, 99% 0, 100% 86%, 88% 100%, 1% 99%);
+}
+#root .wica-planned-sheet::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12%;
+  height: 14%;
+  background: var(--line-strong);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+#root .wica-planned-month {
+  align-self: stretch;
+  height: 22px;
+  /* The two holes it hangs by. */
+  background:
+    radial-gradient(circle, var(--paper-raised) 3px, transparent 3.5px) 0 0 / 34px 100% no-repeat,
+    radial-gradient(circle, var(--paper-raised) 3px, transparent 3.5px) 100% 0 / 34px 100% no-repeat,
+    var(--ink);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+  color: var(--paper);
+}
+#root .wica-planned-day {
+  margin-top: 3px;
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 30px;
+  line-height: 34px;
+  color: var(--ink);
+}
+#root .wica-planned-when {
+  padding: 0 var(--space-2);
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+#root .wica-planned:hover {
+  transform: translateY(2px);
+}
+#root .wica-planned:hover::before {
+  transform: rotate(calc(-1 * var(--tilt-2)));
+}
+#root .wica-planned:active {
+  transform: translateY(4px);
+}
+/* The calendar hangs right beside the name, and the room's actions keep their corner. */
+#root .wica-wall:has(> .wica-planned) > .wica-wall-text {
+  flex: 0 1 calc(var(--wic-line, 0.5) * 64px + 8px);
+  min-width: min(25%, 120px);
+}
+/* With the search open the wall wraps, and the name takes only the width that is left. */
+#root .wica-wall-finding:has(> .wica-planned) > .wica-wall-text {
+  flex: 1;
+}
+#root .wica-wall:has(> .wica-planned) > .wica-wall-right {
+  min-width: 92px;
+  margin-left: auto;
+}
+
+/* A toast keeps to its side of the wall, whatever the words it quotes. */
+#root .wica-wall:has(> .wica-planned) .wica-toast-text {
+  overflow-wrap: anywhere;
+}
+
+/* A narrow room: a slip of the same paper in the top row, between the way back and the actions. */
+@container room (max-width: 720px) {
+  #root .wica-planned {
+    position: absolute;
+    top: var(--space-1);
+    right: 148px;
+    width: auto;
+    max-width: calc(100% - 148px - 68px);
+    margin: 0;
+  }
+  #root .wica-planned-sheet {
+    display: grid;
+    grid-template-columns: 32px auto;
+    grid-template-rows: 16px 28px;
+    align-items: center;
+    column-gap: 6px;
+    padding: 0 var(--space-2) 0 0;
+    clip-path: polygon(0 2%, 99% 0, 100% 78%, 93% 100%, 1% 98%);
+  }
+  #root .wica-planned-sheet::after {
+    width: 7%;
+    height: 22%;
+  }
+  #root .wica-planned-month {
+    height: 16px;
+    background: var(--ink);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  #root .wica-planned-day {
+    grid-area: 2 / 1;
+    margin: 0;
+    font-size: 20px;
+    line-height: 28px;
+    text-align: center;
+  }
+  #root .wica-planned-when {
+    grid-area: 1 / 2 / 3 / 3;
+    padding: 0;
+    font-size: 13px;
+    text-align: left;
+    overflow-wrap: normal;
+  }
+  #root .wica-wall:has(> .wica-planned) > .wica-wall-text {
+    flex: 1;
+    min-width: 0;
+  }
+  #root .wica-wall:has(> .wica-planned) > .wica-wall-right {
+    min-width: 0;
+    margin-left: 0;
+  }
+}
+
+/* The window: one strip of paper per thing planned. */
+#root .wica-plans {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+#root .wica-plans-list {
+  display: flex;
+  flex-direction: column;
+}
+#root .wica-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: 2px solid var(--line);
+}
+#root .wica-plan-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+#root .wica-plan-when {
+  font-family: var(--font-gothic);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-plan-when::first-letter {
+  text-transform: uppercase;
+}
+#root .wica-plan-how {
+  font-family: var(--font-gothic);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink-muted);
+}
+#root .wica-plan-note {
+  font-family: var(--font-serif);
+  font-size: 17px;
+  line-height: 25px;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* What a check last answered: smaller than what it watches for, and as long as its words are. */
+#root .wica-plan-look {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 23px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+#root .wica-plan-wrong {
+  align-items: flex-start;
+}
+#root .wica-plan-error {
+  font-family: var(--font-typewriter);
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#root .wica-plan-stopped .wica-plan-note {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+}
+#root .wica-plan-buttons {
+  display: grid;
+  grid-template-columns: 124px 84px;
+  gap: var(--space-2);
+}
+#root .wica-plan-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+#root .wica-plan-slot > .wic-btn {
+  padding-inline: var(--space-2);
+}
+#root .wica-plan > .wica-plan-later,
+#root .wica-plan > [role='alert'] {
+  grid-column: 1 / -1;
+}
+#root .wica-plan-later {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+}
+#root .wica-plan-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: var(--space-3);
+}
+#root .wica-option.wica-plan-choice {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+#root .wica-plan-own {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+#root .wica-plan-own > .wic-field {
+  flex: 0 1 280px;
+  min-width: 0;
+  margin: 0;
+}
+@media (max-width: 560px) {
+  #root .wica-plan {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #root .wica-plan-buttons {
+    justify-content: end;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .wica-planned,
+  #root .wica-planned::before {
+    transition: none;
+  }
+  #root .wica-planned:is(:hover, :active) {
+    transform: none;
+  }
+  #root .wica-planned:hover::before {
+    transform: rotate(var(--tilt-2));
+  }
+}

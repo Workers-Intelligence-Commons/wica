@@ -7,8 +7,10 @@ import {
   commentedOn,
   messageWith,
   NO_COMMENTS,
+  putBack,
   withoutPassage,
   withText,
+  withWords,
 } from '../src/composer/comments.ts'
 
 const ref = (words: string): PassageRef => ({
@@ -56,10 +58,51 @@ describe('the passages a message comments on', () => {
     })
   })
 
-  test('go when they are sent, and those added meanwhile stay', () => {
-    const { comments } = commentedOn({ comments: NO_COMMENTS, field: 'Hello' }, one)
-    expect(afterSending(comments, comments)).toEqual(NO_COMMENTS)
-    const during = commentedOn({ comments, field: 'Shorter' }, two)
-    expect(afterSending(comments, during.comments)).toEqual({ before: [], about: two })
+  const sent = commentedOn({ comments: NO_COMMENTS, field: 'Hello' }, one)
+  const whole = { ...sent, field: 'Shorter' }
+  const nothing = { comments: NO_COMMENTS, field: '' }
+
+  test('go when they are sent, and what was added meanwhile stays', () => {
+    expect(afterSending(whole, whole)).toEqual(nothing)
+    // As the browser gives them back, which are other objects.
+    expect(afterSending(whole, structuredClone(whole))).toEqual(nothing)
+    expect(afterSending(whole, commentedOn(whole, two))).toEqual({
+      comments: { before: [], about: two },
+      field: '',
+    })
+    expect(afterSending(whole, { ...whole, field: 'Shorter\n\nAnd warm' }).field).toBe('And warm')
+    // The field that replaced the one they left never held them.
+    const other = commentedOn(nothing, two)
+    expect(afterSending(whole, other)).toEqual(other)
+  })
+
+  test('come back before what was written since, when they could not be sent', () => {
+    expect(putBack(whole, whole)).toEqual(whole)
+    expect(putBack(whole, nothing)).toEqual(whole)
+    expect(putBack(whole, { comments: NO_COMMENTS, field: 'And warm' })).toEqual({
+      ...whole,
+      field: 'Shorter\n\nAnd warm',
+    })
+    expect(putBack(whole, { ...commentedOn(nothing, two), field: 'Longer' })).toEqual({
+      comments: { before: [...whole.comments.before, { about: one, text: 'Shorter' }], about: two },
+      field: 'Longer',
+    })
+  })
+
+  test('are never what the words of a story are about', () => {
+    expect(withWords(whole, 'Bring the tree')).toEqual({
+      comments: { before: [{ about: null, text: 'Hello\n\nBring the tree' }], about: one },
+      field: 'Shorter',
+    })
+    const alone = { ...commentedOn(nothing, one), field: 'Shorter' }
+    const both = withWords(alone, 'Bring the tree')
+    expect(both.comments.before).toEqual([{ about: null, text: 'Bring the tree' }])
+    // Those words stay when they came while the comment was on its way.
+    const left = { comments: NO_COMMENTS, field: 'Bring the tree' }
+    expect(afterSending(alone, both)).toEqual(left)
+    expect(afterSending(whole, withWords(whole, 'Bring the tree'))).toEqual(left)
+    expect(withWords({ comments: NO_COMMENTS, field: 'Before' }, 'After').field).toBe(
+      'Before\n\nAfter',
+    )
   })
 })

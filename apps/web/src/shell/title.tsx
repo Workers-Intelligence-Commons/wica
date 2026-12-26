@@ -22,6 +22,8 @@ export function pageName(route: Route, names: RoomNames = () => undefined): stri
       return route.conversationId === null
         ? 'New quick question'
         : (names(route.conversationId) ?? 'Quick question')
+    case 'new-wicamarade':
+      return 'New Wicamarade'
     case 'settings':
       return 'Settings'
     case 'house':

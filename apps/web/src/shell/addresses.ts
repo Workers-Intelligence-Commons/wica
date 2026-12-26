@@ -9,8 +9,16 @@ import {
   useConversations,
   useSession,
 } from '@workers-intelligence-commons/wica-react'
-import { useEffect } from 'react'
-import { enterSpace, goTo, learnOwners, pathOf, type Route } from '../navigation.ts'
+import { useContext, useEffect } from 'react'
+import {
+  basePath,
+  enterSpace,
+  goTo,
+  learnOwners,
+  PathContext,
+  pathOf,
+  type Route,
+} from '../navigation.ts'
 
 /** The path of `path`, decoded, to compare two ways of writing the same address. */
 const pathPart = (path: string) => {
@@ -35,6 +43,7 @@ export function useAddressBook(route: Route, self: string | null, organizationId
     learnOwners([...agents, ...channels, ...conversations], self)
     enterSpace(organizationId ?? self)
   }
+  const shown = `${basePath()}${useContext(PathContext)}`
   const own =
     route.page === 'agent' ||
     route.page === 'conversation' ||
@@ -42,10 +51,16 @@ export function useAddressBook(route: Route, self: string | null, organizationId
       ? pathOf(route)
       : null
   useEffect(() => {
-    if (own === null || pathPart(own) === pathPart(location.pathname)) return
-    // The query and the fragment stay, such as a guest key handed in a link.
-    goTo(`${own.split('?')[0]}${location.search}${location.hash}`, { replace: true })
-  }, [own])
+    // The page shown, and not `location`, which may still name the page the person left: a
+    // replacement asked for nothing would land after they went back, over the page they went to.
+    if (own === null || pathPart(own) === pathPart(shown)) return
+    // The query and the fragment stay, such as a guest key handed in a link; the conversation that
+    // made a new Wicamarade does not, once the page left it for the room.
+    const query = new URLSearchParams(location.search)
+    query.delete('of')
+    const search = query.size === 0 ? '' : `?${query}`
+    goTo(`${own.split('?')[0]}${search}${location.hash}`, { replace: true })
+  }, [own, shown])
 }
 
 /** The address book of a guest, whose conversations their guest's id owns. */

@@ -12,6 +12,7 @@ export {
   pendingCall,
   SERVICE_META,
 } from './tools.ts'
+export type { Scripted } from './scripted.ts'
 export * from './schema.ts'
 export * from './words.ts'
 export { waitingSeenBy } from './waiting.ts'

@@ -45,6 +45,8 @@ import {
   type NewChannelBody,
   type ConversationView,
   type DecisionBody,
+  type LedConversationView,
+  type NewAgentConversationBody,
   type WaitingCallView,
   type AlwaysRuleView,
   type EditBody,
@@ -54,6 +56,10 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_SEEN_PREFIX,
+  type SeenMark,
+  INDEX_CHECK_PREFIX,
+  INDEX_TIMER_PREFIX,
   type AgentResourcesView,
   type GuestKeyView,
   type IndexAgent,
@@ -62,6 +68,8 @@ import {
   type OwnSpendingView,
   type IndexConversation,
   type IndexSeat,
+  type IndexCheck,
+  type IndexTimer,
   type IdentityView,
   type LocalServerView,
   type MachineEndpointView,
@@ -96,7 +104,11 @@ import {
   type SkillPatchBody,
   type SkillView,
   type StreamRead,
+  type PostponeTimerBody,
   type TimerBody,
+  type CheckView,
+  type RestoredMoment,
+  type TimerMoment,
   type TimerView,
   type RequestAnswerBody,
   type RequestView,
@@ -167,6 +179,12 @@ export type ChannelRow = IndexChannel
 
 /** A row of the seats collection: where an agent's journal of a channel is now. */
 export type SeatRow = IndexSeat
+
+/** A row of what the person has seen, one for each journal they saw something of (ADR 0075). */
+export type SeenRow = SeenMark
+/** A row of the planned collection: a timer that waits. */
+export type TimerRow = IndexTimer
+export type CheckRow = IndexCheck
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -569,6 +587,9 @@ export function createWicaClient(options: WicaClientOptions) {
     arrange: (conversationId: string, body: ArrangementBody) =>
       call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
 
+    /** Adds `marks` to what the person has seen (ADR 0075), which their other devices follow. */
+    markSeen: (marks: readonly SeenMark[]) => call('POST', apiPaths.seen(), { marks }, none),
+
     // Conversations, with an agent or none (ADR 0023)
     /**
      * Starts a conversation without agent; the first message follows through `send`. Without a
@@ -692,11 +713,24 @@ export function createWicaClient(options: WicaClientOptions) {
       call('DELETE', apiPaths.trashed(conversationId), undefined, none),
 
     // Timers, webhook and limits
-    timers: (agentId: string) => call<{ timers: TimerView[] }>('GET', apiPaths.timers(agentId)),
+    timers: (agentId: string) =>
+      call<{ timers: TimerView[]; checks: CheckView[] }>('GET', apiPaths.timers(agentId)),
     setTimer: (agentId: string, body: TimerBody) =>
       call<TimerView>('POST', apiPaths.timers(agentId), body),
     cancelTimer: (agentId: string, timerId: string) =>
       call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
+    /**
+     * Puts back a timer or a check cancelled less than a day ago; `InvalidTimer` when there is none,
+     * `TooManyChecks` while the agent has as many checks as it may.
+     */
+    restoreTimer: (agentId: string, timerId: string) =>
+      call<RestoredMoment>('POST', apiPaths.restoreTimer(agentId, timerId), {}),
+    /**
+     * Moves the next time of a timer; `TimerMoved` when that is no longer the one the body names,
+     * `InvalidTimer` past the one after it, or when the timer no longer waits.
+     */
+    postponeTimer: (agentId: string, timerId: string, body: PostponeTimerBody) =>
+      call<TimerMoment>('PATCH', apiPaths.timer(agentId, timerId), body),
     /** The notes and folders of a folder of notes (ADR 0058); the roots without one. */
     notes: (folder = '') =>
       call<NotesView>('GET', `${apiPaths.notes()}?folder=${encodeURIComponent(folder)}`),
@@ -888,6 +922,9 @@ export function createWicaClient(options: WicaClientOptions) {
         apiPaths.setupConversation(),
         organizationId ? { organizationId } : {},
       ),
+    /** Opens the conversation in which the person makes a new agent by talking with it. */
+    openNewAgent: (body: NewAgentConversationBody) =>
+      call<LedConversationView>('POST', apiPaths.newAgentConversation(), body),
     /** Renames the person; only from a browser session. */
     setTheme: (theme: 'light' | 'dark' | 'system') =>
       call('PUT', apiPaths.theme(), { theme }, none),
@@ -1170,6 +1207,33 @@ export function createWicaClient(options: WicaClientOptions) {
         INDEX_SEAT_PREFIX,
         (_key, value) => value as SeatRow,
         (row) => row.id,
+      ),
+
+    /** What the person has seen of each journal, on whichever device, kept current (ADR 0075). */
+    seen: (personId: string): Collection<SeenRow, string> =>
+      collectionOf<SeenRow>(
+        indexStream(personId),
+        INDEX_SEEN_PREFIX,
+        (_key, value) => value as SeenRow,
+        (row) => row.journal,
+      ),
+
+    /** The timers that wait, of every agent of the person, kept current. */
+    planned: (personId: string): Collection<TimerRow, string> =>
+      collectionOf<TimerRow>(
+        indexStream(personId),
+        INDEX_TIMER_PREFIX,
+        (_key, value) => value as TimerRow,
+        (row) => `${row.conversationId}/${row.id}`,
+      ),
+
+    /** The checks of every agent of the person (ADR 0076), kept current. */
+    watching: (personId: string): Collection<CheckRow, string> =>
+      collectionOf<CheckRow>(
+        indexStream(personId),
+        INDEX_CHECK_PREFIX,
+        (_key, value) => value as CheckRow,
+        (row) => `${row.conversationId}/${row.id}`,
       ),
 
     /**

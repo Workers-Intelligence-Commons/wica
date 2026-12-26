@@ -15,6 +15,7 @@ import type { Principal } from './auth/port.ts'
 import type { Authorization } from './authz/port.ts'
 import { agentStreamRights } from './api/rights.ts'
 import type { StreamServer } from './api/port.ts'
+import type { SeenStore } from './seen/port.ts'
 import { createSyncServer, type SyncServerOptions } from './sync/server.ts'
 import type { SyncLog, Timers, Wake } from './sync/port.ts'
 import { syncWriter } from './sync/writer.ts'
@@ -24,6 +25,8 @@ export type AgentsStorage = {
   readonly store: AgentStore
   readonly journal: PromiseJournal
   readonly log: SyncLog
+  /** What each person has seen of their conversations (ADR 0075). */
+  readonly seen: SeenStore
   /** What is kept on the shelf of each conversation (ADR 0073). */
   readonly shelf: ShelfStore
 }
@@ -39,7 +42,7 @@ export const realTimers: Timers = {
 
 export type AgentsRuntimeOptions = Omit<
   AgentsDeps,
-  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log' | 'files' | 'shelf'
+  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log' | 'files' | 'shelf' | 'seen'
 > & {
   /** Where the files that calls return are kept (ADR 0072). */
   readonly files: Files
@@ -103,7 +106,7 @@ export function repeatForever(work: () => Promise<unknown>, everyMs: number): ()
 export function agentsRuntime(options: AgentsRuntimeOptions) {
   const { storage, wake, timers, sync, ...deps } = options
   const { files } = deps
-  const { store, journal, log, ...stored } = storage(
+  const { store, journal, log, seen, ...stored } = storage(
     async (stream) => void (await wake.notify(stream, { kind: 'changed' })),
   )
   const shelf = createShelf({ store: stored.shelf, files, now: deps.now, newId: deps.newId })
@@ -120,6 +123,7 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     live: syncWriter(log, wake),
     streamOf: conversationStream,
     log,
+    seen,
     shelf,
   })
   const server: StreamServer = createSyncServer<Principal>({

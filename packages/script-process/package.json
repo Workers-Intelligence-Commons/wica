@@ -1,0 +1,18 @@
+{
+  "name": "@workers-intelligence-commons/wica-script-process",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./child": "./src/child.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@workers-intelligence-commons/wica": "workspace:*",
+    "quickjs-wasi": "3.11.0"
+  }
+}

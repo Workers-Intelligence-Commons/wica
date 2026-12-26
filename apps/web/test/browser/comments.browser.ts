@@ -195,6 +195,13 @@ describe.each([360, 768, 1280, 1440])('at %ipx', (width) => {
   test('one press puts the paragraph in the message, and the Wicamarade changes that place only', async () => {
     await field().fill('Bonjour')
     const before = await row(2).boundingBox()
+    // A screen reader tells the button of each paragraph from the others.
+    const names = await page
+      .locator('.wica-piece-comment button')
+      .evaluateAll((all) => all.map((it) => it.getAttribute('aria-label')))
+    expect(names).toContain('Comment on 2, “Venez samedi avec…”')
+    expect(names).toContain('Comment on “Le voisin 8 apporte…”')
+    expect(new Set(names).size).toBe(names.length)
     await comment(2)
     expect(await focused()).toBe(true)
     expect(await field().inputValue()).toBe('')

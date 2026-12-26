@@ -346,6 +346,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Opening the setup with the house crab',
     icon: 'chat-circle-dots',
   },
+  open_new_agent_conversation: {
+    done: 'Opened the making of a new Wicamarade',
+    doing: 'Opening the making of a new Wicamarade',
+    icon: 'chat-circle-dots',
+  },
   start_conversation: {
     done: 'Started a conversation',
     doing: 'Starting a conversation',
@@ -437,6 +442,16 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
   cancel_agent_timer: {
     done: 'Cancelled a timer',
     doing: 'Cancelling a timer',
+    icon: 'calendar-blank',
+  },
+  restore_agent_timer: {
+    done: 'Put a timer back',
+    doing: 'Putting a timer back',
+    icon: 'calendar-blank',
+  },
+  postpone_agent_timer: {
+    done: 'Moved a timer',
+    doing: 'Moving a timer',
     icon: 'calendar-blank',
   },
   list_notes: {

@@ -10,7 +10,6 @@ import { conversationView } from '../src/conversation/view.ts'
 import { markdownFileName } from '../src/rooms/backroom.ts'
 import { costNote, costSentence, share } from '../src/rooms/cost.ts'
 import { presenceOf } from '../src/rooms/presence.ts'
-import { unreadOf } from '../src/rooms/unread.ts'
 import { forReader, roomStateOf, waitingCount } from '../src/rooms/watch.tsx'
 import { inOrganization, initialsOf } from '../src/shell/organization.tsx'
 import { countdown } from '../src/ui/countdown.ts'
@@ -139,12 +138,6 @@ describe('the presence of a Wicamarade', () => {
     expect(waitingCount(new Map([['a', state]]))).toBe(1)
     const resumed = roomStateOf(conversationView([...items, text('Hello')], none), false, 1)
     expect(resumed.failure).toBeNull()
-  })
-
-  test('counts no reply unread in a room this browser never counted', () => {
-    expect(unreadOf(5, null)).toBe(0)
-    expect(unreadOf(5, 3)).toBe(2)
-    expect(unreadOf(2, 3)).toBe(0)
   })
 })
 

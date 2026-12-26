@@ -49,6 +49,7 @@ import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { Hono } from 'hono'
 import { upgradeWebSocket, websocket } from 'hono/bun'
 import { embedded, type EmbeddedFiles } from './embedded.ts'
+import { localScripts } from './scripts.ts'
 import { webBuild } from './web.ts'
 
 /**
@@ -259,6 +260,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
     ...(options.masterKey
       ? { secrets: createSecrets({ store: ports.secrets, masterKey: options.masterKey, now }) }
       : {}),
+    scripts: localScripts(),
     // The machines this server pairs are the tools of its agents.
     machines: {
       links: withEndpointLinks(ports.machines, sockets),

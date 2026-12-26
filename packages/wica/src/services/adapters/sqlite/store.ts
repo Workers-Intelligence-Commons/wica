@@ -94,6 +94,16 @@ export function sqliteCallStore(db: SqliteDatabase): CallStore {
         return unavailable(cause)
       }
     },
+    async withdraw(caller) {
+      try {
+        await db
+          .delete(serviceCalls)
+          .where(and(eq(serviceCalls.caller, caller), eq(serviceCalls.status, 'waiting')))
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
     async forgetCalls(caller, callIds) {
       try {
         for (const some of inParts(callIds))

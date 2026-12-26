@@ -145,6 +145,20 @@ export type Service = {
    * kind `always` does.
    */
   readonly erases?: (input: Readonly<Record<string, unknown>>) => boolean
+  /**
+   * Whether this call of an agent waits for the person whatever the rules allow, as one of kind
+   * `always` does, while their sentence may still answer it (ADR 0074).
+   */
+  readonly asks?: (call: ServiceCall) => Promise<boolean>
+  /**
+   * Fields of its input the person may change as they agree to a call that waits for them: the call
+   * then runs with what they gave (ADR 0074).
+   */
+  readonly amends?: {
+    readonly fields: readonly string[]
+    /** Whether the service takes the input once changed, so that a wrong change is refused at once. */
+    readonly takes: (input: Readonly<Record<string, unknown>>) => boolean
+  }
   /** What the rules on tool calls read of it, besides its name; absent, what its kind says. */
   readonly ruled?: Pick<PermissionRequest, 'annotations' | 'meta'>
   /** The JSON schema of what it takes. */
@@ -281,6 +295,10 @@ export type CallPatch = Partial<
   Pick<CallRecord, 'status' | 'wait' | 'state' | 'joint' | 'reason' | 'result'>
 >
 
+/** What the same call reads again when it began and never ended. */
+export const CUT_SHORT =
+  'This call was cut short, so it may have acted or not. Look before calling again.'
+
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
 /** Keeps the calls of agents and programs, with the person's answers and the first results. */
@@ -306,6 +324,11 @@ export interface CallStore {
   forgetPerson(person: string): Promise<Result<void, StorageUnavailable>>
   /** Erases every call of one caller, such as an erased conversation. */
   forgetCaller(caller: string): Promise<Result<void, StorageUnavailable>>
+  /**
+   * Erases the calls of one caller that wait for the person, in one step: one the person agrees to
+   * at the same moment either stays or never acts.
+   */
+  withdraw(caller: string): Promise<Result<void, StorageUnavailable>>
   /**
    * Erases the calls of one caller with these identifiers, which then name new calls: a
    * conversation that was rewritten may number its calls the same way again.
@@ -349,6 +372,8 @@ export type Decision =
       readonly secrets?: Readonly<Record<string, string>>
       /** With the change of permission that goes with the call, accepted in the interface only. */
       readonly joint?: true
+      /** What the person changed in the fields the service lets them change. */
+      readonly changes?: Readonly<Record<string, unknown>>
     }
   | { readonly answer: 'deny'; readonly reason: string }
 
@@ -378,9 +403,9 @@ export interface Services {
    * Whether the call kept under `key` may be answered by a sentence of the person instead of a
    * button: not when the person must answer it themselves, such as a call that always asks, makes
    * a secret, needs a recent sign-in or comes with a change of permission. A call Wica kept
-   * nothing of may.
+   * nothing of may. `changes`: what the person had changed in it, which the service must take.
    */
-  answerableInWords(key: CallKey): Promise<boolean>
+  answerableInWords(key: CallKey, changes?: Readonly<Record<string, unknown>>): Promise<boolean>
   /**
    * Whether `rule`, first among the person's rules, would let a call like this one pass without
    * asking anyone, through every rule above and below the person's. Keeps nothing.

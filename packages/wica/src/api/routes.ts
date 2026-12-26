@@ -72,12 +72,15 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.get('/agents/:agent/timers', serve('list_agent_timers'))
   app.post('/agents/:agent/timers', serve('set_agent_timer', 201))
   app.delete('/agents/:agent/timers/:timer', serve('cancel_agent_timer'))
+  app.patch('/agents/:agent/timers/:timer', serve('postpone_agent_timer'))
+  app.post('/agents/:agent/timers/:timer/restore', serve('restore_agent_timer'))
   app.post('/agents/:agent/webhook', serve('renew_agent_webhook', 201))
   app.put('/agents/:agent/budget', serve('set_agent_budget'))
   app.put('/agents/:agent/wake-limit', serve('set_agent_wake_limit'))
   app.post('/agents/:agent/put-away', serve('put_away_agent'))
 
   app.post('/setup/conversation', serve('open_setup_conversation'))
+  app.post('/agents/new/conversation', serve('open_new_agent_conversation'))
   app.post('/conversations', serve('start_conversation', 201))
   app.get(
     '/conversations',
@@ -93,6 +96,7 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/channels', serve('create_channel', 201))
   app.patch('/channels/:conversation', serve('change_channel'))
   app.post('/channels/:conversation/go-on', serve('let_agents_go_on'))
+  app.post('/seen', serve('mark_seen'))
   // The notes (ADR 0058), each named by its path, its root first.
   app.get('/notes', serve('list_notes'))
   app.get('/notes/search', serve('search_notes', 200, noteSearch))

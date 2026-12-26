@@ -17,10 +17,13 @@ export const EXPLANATIONS = {
   person: 'You: your profile, the trash, and signing out.',
   rooms: 'The rooms of this organization: its Wicamarades, then your quick questions.',
   wicamarade: 'A Wicamarade works for you. Go into its room to talk to it.',
-  'new-wicamarade': 'Make a new Wicamarade: someone who works for you, with its own name and room.',
+  'new-wicamarade':
+    'Make a new Wicamarade: tell it what you would like it to do, and it gets a name and a room.',
   'quick-question': 'A quick question: ask anything, without a Wicamarade.',
   hall: 'Home, the hall: what waits for you first, then the doors of your Wicamarades.',
+  pile: 'What waits for you. Open it, or click a crab to begin with its story. Crabs can be thrown.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
+  planned: 'When this Wicamarade wakes next. Click it to see all it planned and watches for.',
   'back-room':
     'The back room: the shelf, what Wica told you, the notes, the machines, and the transcript.',
   shelf:
@@ -59,6 +62,7 @@ const REGIONS: ReadonlySet<string> = new Set<ExplanationKey>([
   'rail',
   'rooms',
   'hall',
+  'pile',
   'wall',
   'back-room',
   'shelf',

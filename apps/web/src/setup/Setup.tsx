@@ -11,6 +11,7 @@ import type {
   AccountView,
   ConversationView,
   ModelsView,
+  ModelView,
   ProviderAccessView,
 } from '@workers-intelligence-commons/wica-client'
 import {
@@ -22,8 +23,11 @@ import {
 } from '@workers-intelligence-commons/wica-react'
 import { Badge, Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { Crab } from '@workers-intelligence-commons/wica-crab'
 import { ProviderLogo } from '../composer/ProviderLogo.tsx'
 import { Conversation } from '../conversation/Conversation.tsx'
+import type { Answers, Led } from '../conversation/led.ts'
+import { CRAB } from '../conversation/TurnView.tsx'
 import { describe } from '../failures.ts'
 import { navigate, type Route } from '../navigation.ts'
 import { KeyWindow, SignInWindow } from '../settings/Models.tsx'
@@ -48,6 +52,12 @@ const LANGUAGES = [
   '中文',
 ]
 
+/** The languages stand under the crab's question about them. */
+const languagesOf: Led['answersTo'] = (last): Answers | null =>
+  last.meta?.['house'] === 'language'
+    ? { label: 'Languages', choices: LANGUAGES, placeholder: 'Or write another language' }
+    : null
+
 /** The section of the settings that opens the conversation again. */
 const FROM_SETTINGS: Route = {
   page: 'settings',
@@ -65,15 +75,26 @@ export function ownOnly(
   models: Resource<ModelsView>,
   payer: 'person' | 'organization' = 'person',
 ): Resource<ModelsView> {
+  return offered(models, (model) => model.access === payer)
+}
+
+/** The models that `may` answer, the first of them the default when the default is not one. */
+export function offered(
+  models: Resource<ModelsView>,
+  may: (model: ModelView) => boolean,
+): Resource<ModelsView> {
   if (models.state !== 'ready') return models
-  const own = models.value.models.filter((m) => m.access === payer)
+  const own = models.value.models.filter(may)
+  const [first] = own
   const kept = own.some((m) => m.id === models.value.default)
   return {
     ...models,
     value: {
       ...models.value,
       models: own,
-      ...(kept || own[0] === undefined ? {} : { default: own[0].id, defaultLevel: payer }),
+      ...(kept || first === undefined
+        ? {}
+        : { default: first.id, defaultLevel: first.access ?? 'reachable' }),
     },
   }
 }
@@ -170,8 +191,10 @@ export function Setup(props: {
             replier={HOUSE_CRAB}
             crab={null}
             placeholder="Write to Wica"
-            house={{
-              languages: LANGUAGES,
+            led={{
+              figure: () => <Crab house pose="hold" size={CRAB} />,
+              look: 'wica-house-turn',
+              answersTo: languagesOf,
               instead: opened.talks ? null : (
                 <ProviderPapers
                   onConnected={() => {
@@ -210,7 +233,7 @@ function Paper(props: { readonly label: string; readonly children: ReactNode }) 
  * The providers to connect, each on its paper: first those joined by signing in, then those that
  * need a key, then OpenCode Go apart.
  */
-function ProviderPapers(props: { readonly onConnected: () => void }) {
+export function ProviderPapers(props: { readonly onConnected: () => void }) {
   const access = useModelAccess({ kind: 'person' })
   const [keyFor, setKeyFor] = useState<ProviderAccessView | null>(null)
   const [signInTo, setSignInTo] = useState<ProviderAccessView | null>(null)

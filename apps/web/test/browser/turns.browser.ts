@@ -15,6 +15,7 @@ import { type Browser, chromium, type Page } from 'playwright-core'
 import { VAULT_SECRET } from '../e2e/demo-model.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(60_000)
@@ -300,7 +301,9 @@ describe('a request that holds a secret', () => {
     expect(await page.content()).not.toContain(VAULT_SECRET)
     // The same request in the hall, where it is answered too.
     await page.goto(wica.url)
-    const inHall = page.locator('.wic-question', { hasText: 'May it use the tool' })
+    await press(page.getByRole('button', { name: /^Open/ }))
+    await ready(page)
+    const inHall = page.locator('.wica-stories .wic-question', { hasText: 'May it use the tool' })
     await inHall.waitFor()
     expect(await page.content()).not.toContain(VAULT_SECRET)
     await inHall.getByRole('button', { name: 'Show what Wica hides' }).click()

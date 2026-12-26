@@ -33,6 +33,7 @@ import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
 import {
   currentJournal,
+  DEADLINE_TIMER,
   type Conversation,
   type AgentStore,
   type QueuedWake,
@@ -45,9 +46,6 @@ import {
 import { COMPACT } from './tools.ts'
 import { inputOf, withWakeSource } from './wakes.ts'
 import { isBirthOver } from './wicamarade.ts'
-
-/** The identifier of the timer that sends a turn's deadline back as a timeout. */
-export const DEADLINE_TIMER = 'deadline'
 
 /** Text the model writes, pushed live to the conversation's readers and never stored. */
 export type LiveText = {
@@ -132,6 +130,7 @@ const isOutsideMessage = ({ source, input }: Wake) =>
 
 const countsAsWake = (wake: Wake) =>
   wake.source.kind === 'timer' ||
+  wake.source.kind === 'check' ||
   wake.source.kind === 'webhook' ||
   wake.source.kind === 'mcp' ||
   wake.source.kind === 'agent'
@@ -589,6 +588,7 @@ export function createRunner(deps: RunnerDeps): Runner {
               note: 'deadline of a call that waits',
               nextAt: new Date(final.at),
               everyMs: null,
+              movedFrom: null,
             })
           }
           const permissions = state.calls.filter(

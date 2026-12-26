@@ -2,6 +2,7 @@ import { Effect, Stream } from 'effect'
 import type { Item, PromiseJournal, ToolsPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { createAgents } from '../../src/agents/agents.ts'
+import { sqliteSeenStore } from '../../src/seen/adapters/sqlite/store.ts'
 import { fixedRolesAuthorization } from '../../src/authz/adapters/fixed-roles/authorization.ts'
 import type { Authorization } from '../../src/authz/port.ts'
 import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
@@ -118,6 +119,7 @@ export async function agentsFixture(options: {
         }),
       streamOf: (id) => `conversation:${id}`,
       log: sqliteSyncLog(db),
+      seen: sqliteSeenStore(db, sqliteSyncLog),
       ...(options.live === undefined ? {} : { live: options.live }),
       now: () => clock.now,
       newId: () => `id${++ids}`,
