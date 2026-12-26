@@ -5,10 +5,13 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import {
   caughtUp,
   fieldValue,
+  followed,
   followingOf,
   laterChoices,
   linesOf,
   momentWords,
+  type Moved,
+  movedTo,
   repeatWords,
   type Taken,
   wasWords,
@@ -173,5 +176,34 @@ describe('the lines of the open window', () => {
     expect(taken.size).toBe(0)
     // Fired since, it leaves.
     expect(shown(order, [row('one', 1)], taken)).toEqual(['one'])
+  })
+})
+
+const at = (day: number) => new Date(2027, 0, day).toISOString()
+
+describe('what was moved in the open window', () => {
+  const once = movedTo(row('one', 1), at(2), undefined)
+  const twice = movedTo(once.row, at(3), once)
+  const held = (moved: Moved, listed: number | null) =>
+    followed(new Map([['a1/one', moved]]), listed === null ? [] : [row('one', listed)]).size === 1
+
+  test('stays as the server answered while the list shows a time it left, and no longer', () => {
+    expect([once.row.nextAt, twice.row.nextAt]).toEqual([at(2), at(3)])
+    expect([held(once, 1), held(twice, 1), held(twice, 2)]).toEqual([true, true, true])
+    // The list caught up, someone else moved it since, or it fired.
+    expect([held(once, 2), held(twice, 3), held(twice, 9), held(twice, null)]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ])
+  })
+
+  test('still counts from where it was first when it repeats, and forgets it once back there', () => {
+    const daily = { ...row('one', 1), everyMs: 86_400_000 }
+    const moved = movedTo(daily, new Date(2027, 0, 1, 5).toISOString(), undefined)
+    const again = movedTo(moved.row, new Date(2027, 0, 1, 9).toISOString(), moved)
+    expect([moved.row.movedFrom, again.row.movedFrom]).toEqual([at(1), at(1)])
+    expect(movedTo(again.row, at(1), again).row).toEqual(daily)
   })
 })

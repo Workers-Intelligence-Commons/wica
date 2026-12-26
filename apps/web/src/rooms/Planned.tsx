@@ -16,12 +16,15 @@ import {
   calendarPage,
   caughtUp,
   fieldValue,
+  followed,
   followingOf,
   laterChoices,
   type Line,
   lineKey,
   linesOf,
   momentWords,
+  type Moved,
+  movedTo,
   repeatWords,
   type Taken,
   wasWords,
@@ -138,7 +141,15 @@ function PlannedWindow(
   const [said, setSaid] = useState('')
   const held = caughtUp(taken, rows)
   if (held !== taken) setTaken(held)
-  const lines = linesOf(order, rows, held)
+  /** What was moved here, kept as the server answered until its list shows it. */
+  const [moved, setMoved] = useState<ReadonlyMap<string, Moved>>(new Map())
+  const ahead = followed(moved, rows)
+  if (ahead !== moved) setMoved(ahead)
+  const lines = linesOf(
+    order,
+    rows.map((row) => ahead.get(lineKey(row))?.row ?? row),
+    held,
+  )
   const keys = lines.map(({ key }) => key)
   if (keys.join('\n') !== order.join('\n')) setOrder(keys)
 
@@ -208,6 +219,7 @@ function PlannedWindow(
       if (failure._tag === 'InvalidTimer')
         return { said: `It did not move: it has just woken ${name}, or was stopped.`, over: true }
       if (failure._tag !== 'TimerMoved') return { said: describe(failure), over: false }
+      setMoved((all) => new Map([...all].filter(([key]) => key !== lineKey(row))))
       // The list this window follows may not show it yet.
       const planned = await client.timers(row.conversationId)
       const changed = planned.ok ? planned.value.timers.find(({ id }) => id === row.id) : undefined
@@ -215,6 +227,10 @@ function PlannedWindow(
         changed === undefined ? '' : `, to ${momentWords(new Date(changed.nextAt), new Date())}`
       return { said: `It did not move: its time has just changed${shown}.`, over: true }
     }
+    setMoved((all) => {
+      const key = lineKey(row)
+      return new Map([...all, [key, movedTo(row, done.value.nextAt, all.get(key))]])
+    })
     setBefore((all) =>
       all.has(lineKey(row)) ? all : new Map([...all, [lineKey(row), row.nextAt]]),
     )

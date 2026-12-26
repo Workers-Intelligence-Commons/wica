@@ -253,6 +253,46 @@ describe('the window', () => {
       await context.close()
     })
 
+  test('moves a line twice in a row while the list that shows it is late', async () => {
+    const { context, page, id, ids, timers } = await room(1280, [MAIL, SEEDS])
+    let slow = false
+    const late: (() => void)[] = []
+    await page.routeWebSocket(/\/api\/streams\//u, (socket) => {
+      const server = socket.connectToServer()
+      server.onMessage((message) =>
+        slow ? void late.push(() => socket.send(message)) : socket.send(message),
+      )
+    })
+    await page.reload()
+    await calendar(page).click()
+    const before = await timers()
+    slow = true
+    for (const note of ['Check the mail', 'Water the seeds'])
+      for (let i = 0; i < 2; i++) {
+        await button(page, `Postpone: ${note}`).click()
+        await page.getByRole('button', { name: /^One hour later/u }).click()
+        await page.getByRole('group', { name: 'Postpone it to' }).waitFor({ state: 'detached' })
+        expect(await page.getByText('It did not move').count()).toBe(0)
+      }
+    const later = (timer: string) =>
+      new Date(Date.parse(before.find((t) => t.id === timer)!.nextAt) + 7_200_000).toISOString()
+    expect((await timers()).map((t) => t.nextAt)).toEqual(ids.map(later))
+    const said = () => page.getByRole('dialog').getByRole('listitem').allTextContents()
+    const shown = await said()
+    // Once the list has caught up it says the same, and what others do shows again.
+    expect(late.length).toBeGreaterThan(0)
+    slow = false
+    for (const send of late) send()
+    await page.waitForTimeout(500)
+    expect(await said()).toEqual(shown)
+    await api(page, 'PATCH', `/api/agents/${id}/timers/${ids[0]}`, {
+      from: later(ids[0]!),
+      at: '2099-03-04T08:05:00Z',
+    })
+    await line(page, 'Check the mail').getByText('2099').waitFor()
+    await context.close()
+  })
+
   test('gives back what was stopped once it is closed, and with the last one the calendar', async () => {
     const { context, page, ids, timers } = await room(1280, [MAIL])
     await calendar(page).click()

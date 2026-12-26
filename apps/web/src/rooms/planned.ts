@@ -147,6 +147,36 @@ export function caughtUp(
   return changed ? kept : taken
 }
 
+/**
+ * A line the person moved in the open window, as the server answered: the list follows a little
+ * later, and until then still shows one of the times `left` behind.
+ */
+export type Moved = { readonly row: TimerRow; readonly left: readonly string[] }
+
+/** What `row` is once its next time is `nextAt`; `before` is what was already held of it. */
+export function movedTo(row: TimerRow, nextAt: string, before: Moved | undefined): Moved {
+  const { movedFrom, ...rest } = row
+  const first = movedFrom ?? row.nextAt
+  return {
+    row: {
+      ...rest,
+      nextAt,
+      ...(row.everyMs === null || first === nextAt ? {} : { movedFrom: first }),
+    },
+    left: [...(before?.left ?? []), row.nextAt].filter((time) => time !== nextAt),
+  }
+}
+
+/** What is still held of `moved` once the server's list is `rows`; the same map when nothing is over. */
+export function followed(
+  moved: ReadonlyMap<string, Moved>,
+  rows: readonly TimerRow[],
+): ReadonlyMap<string, Moved> {
+  const listed = new Map(rows.map((row) => [lineKey(row), row.nextAt]))
+  const kept = [...moved].filter(([key, { left }]) => left.includes(listed.get(key) ?? ''))
+  return kept.length === moved.size ? moved : new Map(kept)
+}
+
 export type Line = { readonly key: string; readonly row: TimerRow; readonly stopped: boolean }
 
 /**
