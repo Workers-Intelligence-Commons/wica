@@ -5,7 +5,12 @@
 // stories"). Pure.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
-import { isSeen, type SeenMark } from '@workers-intelligence-commons/wica-client/api'
+import {
+  isSeen,
+  SEEN_ALONE_MAX,
+  type SeenMark,
+  STAY_SILENT,
+} from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import type { ConversationView, Entry } from '../conversation/view.ts'
 
@@ -63,6 +68,8 @@ type Stretch = {
   readonly key: string
   readonly by: 'reply' | 'itself'
   readonly entries: Entry[]
+  /** Whether another Wicamarade's message in the channel began it. */
+  readonly amongThem: boolean
 }
 
 function stretchesOf(items: readonly Item[], view: ConversationView): readonly Stretch[] {
@@ -75,15 +82,19 @@ function stretchesOf(items: readonly Item[], view: ConversationView): readonly S
     entries.set(last, [...(entries.get(last) ?? []), entry])
   }
   const stretches: Stretch[] = [
-    { key: 'start', by: 'reply', entries: [...(entries.get('') ?? [])] },
+    { key: 'start', by: 'reply', entries: [...(entries.get('') ?? [])], amongThem: false },
   ]
   /** Whether its last turn ended, or waits for the person. */
   let ended = true
   const asked = new Set<string>()
   for (const item of items) {
-    const by = speaksAfter(item, ended || asked.size > 0)
+    // Started again after a failure or a stop, it goes on with what had woken it.
+    const by =
+      item.kind === 'resumed' ? stretches.at(-1)!.by : speaksAfter(item, ended || asked.size > 0)
     if (by !== null) {
-      stretches.push({ key: item.id, by, entries: [] })
+      const wake = wakeOf(item)
+      const amongThem = wake?.kind === 'agent' && wake.said !== undefined
+      stretches.push({ key: item.id, by, entries: [], amongThem })
       ended = false
     }
     stretches.at(-1)!.entries.push(...(entries.get(item.id) ?? []))
@@ -115,58 +126,74 @@ const notified = (entry: Entry): string | null =>
 
 const isReply = (entry: Entry) => entry.type === 'assistant' && !entry.streaming
 
+/** What it wrote to another Wicamarade of the channel and chose not to send, which nobody reads. */
+const isUnsaid = ({ amongThem, entries }: Stretch) =>
+  amongThem && entries.some((entry) => entry.type === 'tool' && entry.tool === STAY_SILENT)
+
+/** What of a stretch the Wicamarade chose to tell the person, in the order it did. */
+const chosenIn = ({ by, entries }: Stretch): readonly { key: string; text: string }[] =>
+  entries.flatMap((entry) => {
+    const text =
+      by === 'itself' && entry.type === 'assistant' && !entry.streaming
+        ? entry.text
+        : notified(entry)
+    return text === null || text.trim() === '' ? [] : [{ key: entry.key, text }]
+  })
+
 /** The places in the journal of what the Wicamarade said. */
 export type Said = {
   /** Its replies, which the count beside its room is of. */
   readonly replies: readonly number[]
-  /** Its replies and its notifications. */
+  /** What it chose to tell the person, which makes a story. */
+  readonly chosen: readonly number[]
+  /** All of it. */
   readonly all: readonly number[]
 }
 
 export function saidIn(items: readonly Item[], view: ConversationView): Said {
   const places = placesOf(items)
-  const at = (wanted: (entry: Entry) => boolean) =>
-    view.entries.flatMap((entry) => {
-      const place = places.get(entry.key)
-      return place !== undefined && wanted(entry) ? [place] : []
-    })
+  const at = (said: readonly { readonly key: string }[]) =>
+    said.flatMap(({ key }) => places.get(key) ?? [])
+  const stretches = stretchesOf(items, view)
   return {
-    replies: at(isReply),
-    all: at((entry) => isReply(entry) || notified(entry) !== null),
+    replies: at(stretches.flatMap((one) => (isUnsaid(one) ? [] : one.entries.filter(isReply)))),
+    chosen: at(stretches.flatMap(chosenIn)),
+    all: at(view.entries.filter((entry) => isReply(entry) || notified(entry) !== null)),
+  }
+}
+
+/**
+ * What a conversation that nothing counted yet starts with as seen: its replies, so that a first
+ * visit does not present a whole history as unread, and never what the Wicamarade chose to tell
+ * the person, which stays until they saw it (ADR 0072).
+ */
+export function seenAtFirst({ chosen, all }: Said): Pick<SeenMark, 'upTo' | 'alone'> {
+  const first = chosen[0] ?? Number.POSITIVE_INFINITY
+  const told = new Set(chosen)
+  return {
+    upTo: all.findLast((place) => place < first) ?? 0,
+    alone: all.filter((place) => place > first && !told.has(place)).slice(-SEEN_ALONE_MAX),
   }
 }
 
 /**
  * The news of a conversation, the oldest first: for each time something other than the person woke
- * the Wicamarade, what it ended on; and what it notified the person of, whatever woke it, once.
- * `seen`: what the person saw of its journal, `null` when nothing counted it yet, which starts as
- * seen.
+ * the Wicamarade, everything it said; and what it notified the person of, whatever woke it, once.
+ * `seen`: what the person saw of its journal, `null` when nothing counted it yet.
  */
 export function newsOf(
   items: readonly Item[],
   view: ConversationView,
   seen: SeenMark | null,
 ): readonly News[] {
-  if (seen === null) return []
   const places = placesOf(items)
   const stretches = stretchesOf(items, view)
-  return stretches.flatMap(({ key, by, entries }, i): News[] => {
+  return stretches.flatMap((stretch, i): News[] => {
     if (i === stretches.length - 1 && view.working) return []
-    const told: { readonly key: string; readonly text: string }[] = entries.flatMap((entry) => {
-      const text = notified(entry)
-      return text === null || text === '' ? [] : [{ key: entry.key, text }]
-    })
-    // What it says on the way to an answer or to a question is work, not news.
-    if (by === 'itself') {
-      const ends = entries.findLastIndex(
-        (entry) => !isReply(entry) && entry.type !== 'failure' && entry.type !== 'interrupted',
-      )
-      for (const entry of entries.slice(ends + 1))
-        if (entry.type === 'assistant') told.push({ key: entry.key, text: entry.text })
-    }
+    const told = chosenIn(stretch)
     const at = told.flatMap((one) => places.get(one.key) ?? [])
     if (at.every((place) => isSeen(seen, place))) return []
-    return [{ key, text: told.map(({ text }) => text).join('\n\n'), places: at }]
+    return [{ key: stretch.key, text: told.map(({ text }) => text).join('\n\n'), places: at }]
   })
 }
 

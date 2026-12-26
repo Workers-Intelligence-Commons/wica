@@ -1,6 +1,6 @@
 # 0072. What a person has seen is kept by account, and only grows
 
-Status: enforced, 2026-12-26. The conformance suite of its storage holds that a mark only grows, for one person alone, on every platform, and the browser tests hold that a second device follows and that another account of the same organization does not.
+Status: enforced, 2026-12-26. The conformance suite of its storage holds that a mark only grows, for one person alone, on every platform, and the browser tests hold that a second device follows, that another account of the same organization does not, and that a screen with nobody in front marks nothing.
 
 ## Context
 
@@ -26,6 +26,14 @@ What was seen stays seen. Two marks of the same journal, from any two devices an
 
 What a person has seen travels in the stream of their index, written in the same transaction as the data ([ADR 0011](0011-log-based-sync.md)).
 
+### A conversation begins with nothing seen
+
+What is said in a conversation before any device of the person showed it is unread, for example the words of an agent made during the night. Of a conversation that began before Wica kept marks, and that no device counted, the replies start as read. What an agent chose to tell the person there still counts as unseen until they see it.
+
+### Only a person in front of the screen sees
+
+A device counts what it shows as seen only when the person gave it a recent sign, such as a move of the pointer, a press or a key. What it showed meanwhile counts at their next sign, so that someone who reads without moving is not shown it again. A screen left open with nobody in front of it marks nothing.
+
 ### Marking as seen never holds the interface back
 
 The interface counts something as seen at once. It saves the mark afterwards, and tries again quietly when that fails, also after the page was closed.
@@ -38,6 +46,8 @@ A request that waits for the person stays until it is answered, seen or not.
 
 A story read anywhere is read everywhere.
 
-A conversation that no device of the account counted yet starts as read, so that a first visit does not present a whole history as new. A reply that came before that visit is then not shown as new either.
+After the change to these marks, the first visit to an older conversation that no device had counted does not present its replies as unread, but it does present what an agent told the person there by its own choice, once, even when that is old.
+
+What arrives just after the person left their screen may count as seen, for as long as their last sign is recent.
 
 Nothing can be marked as unread again without a new record, since a mark only grows.

@@ -2,6 +2,7 @@
 // each thing. Pure: the hall, the pile and the stories draw it.
 
 import type { AgentRow, ChannelRow, RequestView } from '@workers-intelligence-commons/wica-client'
+import { storyDraft } from '../conversation/kept.ts'
 import type { Request } from '../conversation/view.ts'
 import type { Route } from '../navigation.ts'
 import type { News } from './news.ts'
@@ -157,10 +158,22 @@ export const keyOf = (story: Story): string => {
 
 /**
  * Where the words begun for a story are kept until they are sent: each story its own, whatever else
- * the same Wicamarade or the same channel has to say.
+ * the same Wicamarade or the same channel has to say. Once it is gone, they go to its room
+ * (words-left.ts).
  */
 export const draftFor = (story: Story): string =>
-  `story:${keyOf(story)}${story.kind === 'result' ? `:${story.news.at(-1)?.key ?? ''}` : ''}`
+  storyDraft(
+    talkOf(story),
+    `${keyOf(story)}${story.kind === 'result' ? `:${story.news.at(-1)?.key ?? ''}` : ''}`,
+  )
+
+/** The conversation the person's words for a story go to: the channel it comes from, or the room. */
+export const talkOf = (story: Story): string =>
+  story.kind === 'held'
+    ? story.channel.id
+    : story.kind === 'program'
+      ? story.request.caller
+      : (seatOf(story)?.channel.id ?? story.agent.id)
 
 /** How many stories the pile holds, and how many of them wait for an answer. */
 export function pileWords(stories: readonly Story[]): {

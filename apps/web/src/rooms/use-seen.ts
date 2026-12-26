@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
+import { isHere, onSign } from '../ui/person-here.ts'
 import { READY_MS } from '../ui/replaced.ts'
 import { createSeen, type Seen } from './seen.ts'
 
@@ -72,21 +73,39 @@ export function useSeenOf(journal: string) {
  */
 const SEEN_MS = READY_MS - 100
 
-/** Calls `see` once `what` stayed in sight for that long, `active` meanwhile. */
+/**
+ * Calls `see` once `what` stayed in sight for that long, `active` meanwhile, with the person in
+ * front of the page. What came while they gave no sign counts at their next one: someone who read
+ * without moving has seen it, and a page nobody looks at counts nothing.
+ */
 export function useInSight(active: boolean, what: string | number, see: () => void) {
   const latest = useRef(see)
   latest.current = see
   useEffect(() => {
     if (!active) return
     let timer: ReturnType<typeof setTimeout> | undefined
+    /** It stayed long enough, and waits for a sign of the person. */
+    let stayed = false
+    const count = () => {
+      if (!stayed || !isHere()) return
+      stayed = false
+      latest.current()
+    }
     const look = () => {
       clearTimeout(timer)
-      if (!document.hidden) timer = setTimeout(() => latest.current(), SEEN_MS)
+      stayed = false
+      if (document.hidden) return
+      timer = setTimeout(() => {
+        stayed = true
+        count()
+      }, SEEN_MS)
     }
     look()
+    const forget = onSign(count)
     document.addEventListener('visibilitychange', look)
     return () => {
       clearTimeout(timer)
+      forget()
       document.removeEventListener('visibilitychange', look)
     }
   }, [active, what])

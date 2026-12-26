@@ -5,10 +5,11 @@
 // says "vault", a reply in Markdown a few letters at a time when it says "markdown", a reply of
 // long words, links, code and formulas when it says "wide".
 //
-// Four messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
+// Some messages start a turn of several steps, each with its thoughts and its tools (`TURNS`):
 // "receipts" searches, fails once, writes a page and answers; "careful" thinks, asks a question,
 // then waits for an approval; "dozens" takes sixty steps; "ponder" only thinks before it answers.
-// "frost" notifies the person, then answers. They start from a request to the Wicamarade's webhook
+// "frost" notifies the person, then answers; "gas" tells them something, uses a tool, then goes
+// on. They start from a request to the Wicamarade's webhook
 // address too, so that it speaks without the person having written.
 //
 // In a channel, it chooses not to answer another Wicamarade's message that says "nod".
@@ -212,6 +213,13 @@ const TURNS: Readonly<Record<string, readonly (readonly (AssistantPart | Uses)[]
       }),
     ],
     [say('I told you about the frost.')],
+  ],
+  gas: [
+    [
+      say('There is a gas leak: call the plumber at once.'),
+      use('mail__search_messages', { query: 'plumber' }),
+    ],
+    [say('Noted.')],
   ],
   ponder: [
     [

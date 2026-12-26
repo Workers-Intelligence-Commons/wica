@@ -6,6 +6,7 @@ import type { Item } from '@workers-intelligence-commons/wica-client'
 
 const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
+const formKey = (place: string) => `${PREFIX}form:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
 const pauseKey = (conversationId: string) => `${PREFIX}pause:${conversationId}`
 
@@ -54,15 +55,129 @@ export const flightOf = (place: string): Flight | undefined => flights.get(place
 export async function whileSent(place: string, text: string, done: Promise<void>): Promise<void> {
   const flight = { text, done }
   flights.set(place, flight)
-  try {
-    await done
-  } finally {
+  const release = holdPlace(place)
+  const landed = () => {
+    release()
     if (flights.get(place) === flight) flights.delete(place)
   }
+  try {
+    await done
+  } catch (failure) {
+    landed()
+    // A field of the page takes the words back itself; with none, they stand before those written since.
+    const since = draftOf(place)
+    if (!isHeld(place) && since.trim() !== text && !since.startsWith(`${text}\n\n`))
+      keepDraft(place, since === '' ? text : `${text}\n\n${since}`)
+    changed()
+    throw failure
+  }
+  landed()
+  // What the person began to write since, or what came there meanwhile, stays.
+  const now = draftOf(place)
+  if (now.trim() === text) keepDraft(place, '')
+  else if (now.startsWith(`${text}\n\n`)) keepDraft(place, now.slice(text.length + 2))
 }
 
 export const keepDraft = (place: string, text: string) =>
   write(draftKey(place), text.trim() === '' ? null : text)
+
+/** The keys of this browser that start with `prefix`, without it. */
+function placesUnder(prefix: string): readonly string[] {
+  try {
+    if (typeof localStorage === 'undefined') return []
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length))
+  } catch {
+    return []
+  }
+}
+
+/** The place of the words begun for the story `key`, which go to `room` once the story is gone. */
+export const storyDraft = (room: string, key: string) => `story:${encodeURIComponent(room)}:${key}`
+
+/** The words begun for stories, each with the room they are for. */
+export const storyDrafts = (): readonly { readonly place: string; readonly room: string }[] =>
+  placesUnder(draftKey('story:')).map((rest) => ({
+    place: `story:${rest}`,
+    room: decodeURIComponent(rest.slice(0, rest.indexOf(':'))),
+  }))
+
+const lockOf = (place: string) => `wica:words:${place}`
+/** `null` where the browser has none, such as on a page served without encryption. */
+const locks = () => (typeof navigator === 'undefined' ? null : (navigator.locks ?? null))
+
+/** Tells the other pages of this browser that this one holds the words of `place`, until released. */
+function holdPlace(place: string): () => void {
+  let release: (() => void) | undefined
+  const released = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  void locks()
+    ?.request(lockOf(place), { mode: 'shared' }, () => released)
+    .catch(() => undefined)
+  return () => release?.()
+}
+
+/** Runs `move` once no page of this browser holds the words of `place`. */
+export const onceFree = (place: string, move: () => void): Promise<void> => {
+  const all = locks()
+  if (all === null) return Promise.resolve(move())
+  return all.request(lockOf(place), () => move()).then(() => undefined)
+}
+
+/** The fields on the page, by the place of their draft. */
+const fields = new Map<string, Set<(words: string) => void>>()
+const waiting = new Set<() => void>()
+const changed = () => {
+  for (const listener of waiting) listener()
+}
+
+/** Calls `listener` when a field leaves the page or its message could not be sent. */
+export function onDraftLeft(listener: () => void): () => void {
+  waiting.add(listener)
+  return () => void waiting.delete(listener)
+}
+
+/** Says that a field for `place` is on the page; `add` puts words after those it holds. */
+export function fieldOn(place: string, add: (words: string) => void): () => void {
+  const here = fields.get(place) ?? new Set()
+  fields.set(place, here.add(add))
+  const release = holdPlace(place)
+  return () => {
+    here.delete(add)
+    release()
+    changed()
+  }
+}
+
+/** Whether the words of `place` are in a field of the page, or on their way to Wica. */
+export const isHeld = (place: string) => (fields.get(place)?.size ?? 0) > 0 || flights.has(place)
+
+/**
+ * Moves the words begun in `place` to the field of `room`, after those already there. It answers
+ * whether that field was on the page, where the person sees them come.
+ */
+export function moveDraft(place: string, room: string): boolean {
+  const words = draftOf(place)
+  if (words === '') return true
+  keepDraft(place, '')
+  const there = draftOf(room)
+  keepDraft(room, there === '' ? words : `${there}\n\n${words}`)
+  const open = [...(fields.get(room) ?? [])]
+  for (const add of open) add(words)
+  return open.length > 0
+}
+
+/** What the person began to fill in for a request, by the name of each part. */
+export const formOf = (place: string): Readonly<Record<string, unknown>> =>
+  readJson<Record<string, unknown>>(formKey(place), {})
+
+export const keepForm = (place: string, form: Readonly<Record<string, unknown>> | null) =>
+  write(formKey(place), form === null ? null : JSON.stringify(form))
+
+/** The requests with a form begun. */
+export const formPlaces = (): readonly string[] => placesUnder(formKey(''))
 
 /**
  * A message Wica took, the last item the conversation held when the person sent it, and the branch

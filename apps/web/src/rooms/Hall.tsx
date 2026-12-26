@@ -39,6 +39,7 @@ import { useStartConversation } from '../screens/ConversationScreen.tsx'
 import { NewAgent } from '../screens/NewAgent.tsx'
 import { inOrganization, useOrganizationPlace } from '../shell/organization.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
+import { movesByItself } from '../ui/keep-focus.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { CostMeter, useMonthCost } from './Cost.tsx'
 import { HouseCrab } from './HouseCrab.tsx'
@@ -482,7 +483,7 @@ function ResultSheet({ waiting }: { readonly waiting: Extract<Waiting, { kind: '
     <WebView style={classes('wica-result')}>
       <WebText style={classes('wica-tape')}>{tellsWords(waiting)}</WebText>
       <WebText style={classes('wica-result-text')}>
-        {excerpt(waiting.news.at(-1)?.text ?? '')}
+        {excerpt(waiting.news.map(({ text }) => text).join('\n\n'))}
       </WebText>
       <LinkButton look="primary" to={roomOf(waiting)} label="Read it" />
     </WebView>
@@ -584,11 +585,17 @@ function OtherProgram(props: { readonly request: RequestView; readonly onAnswere
   )
 }
 
+/** What the person does in the field of the quick question. */
+const ACTS = ['pointerdown', 'keydown', 'input'] as const
+
 /** When nothing waits: the composer of a quick question, which opens once it is sent. */
 function QuickQuestion(props: {
   readonly organizationId: string | null
   readonly calm: string
-  /** Called with whether the person is here now, even before a word: a dictation starts empty. */
+  /**
+   * Called with whether the person went into the field and still is there, even before a word: a
+   * dictation starts empty. A focus the page put there says nothing of them.
+   */
   readonly onAsking: (asking: boolean) => void
 }) {
   const { onAsking } = props
@@ -598,18 +605,41 @@ function QuickQuestion(props: {
     // Read once the focus is where it goes. Choosing the model stays in the sheet, and so does
     // leaving the window for a moment.
     let pressed = false
+    let entered = false
     const look = () =>
       setTimeout(() => {
         // A press elsewhere, such as on a door, ends on what it began on before the pile comes.
-        if (!pressed) onAsking(element.contains(document.activeElement))
+        if (pressed) return
+        const inside = element.contains(document.activeElement)
+        if (!inside) entered = false
+        onAsking(inside && entered)
       })
+    /** The window itself lost the focus, and gives it back to the field without the person. */
+    let away = false
+    const came = () => {
+      if (!movesByItself() && !away) entered = true
+      away = false
+      look()
+    }
+    const went = () => {
+      away = element.contains(document.activeElement)
+      look()
+    }
+    /** What the person does in a field that had the focus by itself makes it theirs. */
+    const acts = (event: Event) => {
+      if (event instanceof KeyboardEvent && (event.repeat || event.key === 'Tab')) return
+      if (entered) return
+      entered = true
+      look()
+    }
     const down = () => (pressed = true)
     const up = () => {
       pressed = false
       look()
     }
-    element.addEventListener('focusin', look)
-    element.addEventListener('focusout', look)
+    element.addEventListener('focusin', came)
+    for (const kind of ACTS) element.addEventListener(kind, acts)
+    element.addEventListener('focusout', went)
     window.addEventListener('pointerdown', down, true)
     window.addEventListener('pointerup', up, true)
     window.addEventListener('pointercancel', up, true)
@@ -617,8 +647,9 @@ function QuickQuestion(props: {
       window.removeEventListener('pointerdown', down, true)
       window.removeEventListener('pointerup', up, true)
       window.removeEventListener('pointercancel', up, true)
-      element.removeEventListener('focusin', look)
-      element.removeEventListener('focusout', look)
+      element.removeEventListener('focusin', came)
+      for (const kind of ACTS) element.removeEventListener(kind, acts)
+      element.removeEventListener('focusout', went)
       onAsking(false)
     }
   }, [onAsking])

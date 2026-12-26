@@ -285,7 +285,7 @@ function StorySheet(props: {
 }
 
 /** The conversation the person's words for a story go to, and what it runs with. */
-const talkOf = (story: Exclude<Story, { kind: 'program' }>) => {
+const roomTalkOf = (story: Exclude<Story, { kind: 'program' }>) => {
   const channel = story.kind === 'held' ? story.channel : seatOf(story)?.channel
   if (channel !== undefined)
     return { id: channel.id, organizationId: channel.organizationId, model: null, reasoning: null }
@@ -311,7 +311,7 @@ function Reply(props: {
   readonly onNext: () => void
 }) {
   const { story, over } = props
-  const talk = talkOf(story)
+  const talk = roomTalkOf(story)
   const models = useModels(talk.organizationId ?? undefined)
   const reads = useOnlyReadsFor(talk.organizationId)
   const name = nameOf(story)
@@ -334,7 +334,7 @@ function Field(props: {
   readonly shown: boolean
   readonly over: boolean
   readonly onNext: () => void
-  readonly talk: ReturnType<typeof talkOf>
+  readonly talk: ReturnType<typeof roomTalkOf>
   readonly models: Resource<ModelsView>
   readonly name: string
 }) {

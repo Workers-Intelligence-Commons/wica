@@ -384,7 +384,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
     newId: deps.newId,
     instructionsOf: generalNote,
     wake: (seat, wake) => wakeAgent(seat, wake),
+    nothingSeen: (seat) => nothingSeen(seat),
   })
+
+  /**
+   * Counts nothing as seen of a conversation that has just begun, so that whatever is said there
+   * before the person opens Wica is unread (ADR 0072). A failure is left alone: a conversation
+   * nothing counted still shows what an agent chose to tell the person.
+   */
+  const nothingSeen = async ({ id, owner }: Conversation) =>
+    void (await deps.seen.mark(owner, [{ journal: id, upTo: 0, alone: [] }]))
 
   /** The conversation, if it is the person's. */
   async function owned(
@@ -1061,6 +1070,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         ...newConversation(personId, named, 'agent', limits, madeBy, making),
         folder: folder ?? null,
       })
+      if (made.ok) await nothingSeen(made.value)
       if (!made.ok || context === undefined) return made
       // Given a context, it runs once as it is born, and writes its instructions from it; the words are its maker's, the person's own only when the person made it.
       const born = await wakeAgent(

@@ -4,7 +4,7 @@
 // streams, and reports what it sees.
 
 import type { AgentRow, RequestView } from '@workers-intelligence-commons/wica-client'
-import { seatId } from '@workers-intelligence-commons/wica-client'
+import { journalOf, seatId } from '@workers-intelligence-commons/wica-client'
 import { useAgents, useConversation, useResource } from '@workers-intelligence-commons/wica-react'
 import {
   createContext,
@@ -23,7 +23,7 @@ import { crabStateOf, type State } from './crab-state.ts'
 import { type Presence, presenceOf } from './presence.ts'
 import { useChannelsForMe, useReadOnlyOrganizations } from './reads.ts'
 import type { ConversationState } from '@workers-intelligence-commons/wica-react'
-import { type News, newsOf, placeOfCount, saidIn, seenWithoutGap } from './news.ts'
+import { type News, newsOf, placeOfCount, saidIn, seenAtFirst, seenWithoutGap } from './news.ts'
 import { countOfBefore, forgetCountOfBefore } from './seen.ts'
 import { SeenContext, useAccountSeen, useInSight, useSeen, useSeenOf } from './use-seen.ts'
 
@@ -71,10 +71,12 @@ type Rooms = {
 /** What the programs the person connected wait for, which no room shows. */
 export type ProgramRequests = {
   readonly waiting: readonly RequestView[]
+  /** Whether Wica said what they wait for. */
+  readonly known: boolean
   readonly reload: () => void
 }
 
-const NO_PROGRAM: ProgramRequests = { waiting: [], reload: () => {} }
+const NO_PROGRAM: ProgramRequests = { waiting: [], known: false, reload: () => {} }
 
 /** How often Wica is asked what the programs wait for: no stream tells it. */
 const PROGRAMS_MS = 15_000
@@ -150,8 +152,11 @@ function useNewsOf(
   current: boolean,
 ) {
   const account = useSeen()
+  /** Whether what this browser counted by itself, before the account did, is in the account. */
+  const [counted, setCounted] = useState(() => countOfBefore(conversationId) === null)
   // Nothing is new, and nothing is seen, before Wica said what the person has seen.
-  const ready = !isLoading && account !== null
+  const loaded = !isLoading && account !== null
+  const ready = loaded && counted
   const seen = useSeenOf(journal)
   const news = useMemo(() => newsOf(items, view, seen), [items, view, seen])
   const said = useMemo(() => saidIn(items, view), [items, view])
@@ -160,24 +165,27 @@ function useNewsOf(
   const last = said.all.at(-1) ?? 0
   const upTo = (place: number) => account?.mark({ journal, upTo: place, alone: [] })
   useEffect(() => {
-    if (!ready) return
-    // What this browser counted by itself before the account did (ADR 0072).
+    if (!loaded) return
     const before = countOfBefore(conversationId)
     if (before !== null) {
       upTo(placeOfCount(said, before))
       forgetCountOfBefore(conversationId)
+      setCounted(true)
     } else if (seen === null)
-      // A room nothing counted yet starts as seen.
-      upTo(last)
+      // A rewrite copies what the person had before them, so none of it is new.
+      if (journalOf(journal).rewrites > 0) upTo(last)
+      else account?.mark({ journal, ...seenAtFirst(said) })
     else {
       const further = seenWithoutGap(said.all, seen)
       if (further !== null) upTo(further)
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, conversationId, journal, said, seen])
+  }, [loaded, conversationId, journal, said, seen])
   // The person reads what is said in the room they are in, once it stayed in sight.
   useInSight(ready && current && missedOf(said.all) > 0, last, () => upTo(last))
-  return { ready, news, missed: missedOf(said.replies) }
+  // Until a rewritten journal is counted, just after it begins, nothing of it is told again.
+  const again = seen === null && journalOf(journal).rewrites > 0
+  return { ready: ready && !again, news, missed: missedOf(said.replies) }
 }
 
 function Watcher(props: {
@@ -246,18 +254,19 @@ function SeatWatcher(props: {
     [view.entries, props.reads],
   )
   const { journal } = conversation
-  const { ready, news: told } = useNewsOf(id, conversation, view, current)
+  const { ready, news: told, missed } = useNewsOf(id, conversation, view, current)
   const news = current ? [] : told
+  const unread = current ? 0 : missed
   const waits = requests.length > 0
   const doing = waits ? null : view.doing
-  const key = JSON.stringify([requests, doing, view.working, news, journal])
+  const key = JSON.stringify([requests, doing, view.working, unread, news, journal])
   useEffect(() => {
     if (!ready) return
     report(id, {
       presence: waits ? 'waiting' : view.working ? 'working' : 'idle',
       crab: waits ? 'waiting' : crabStateOf(view, false),
       doing,
-      unread: 0,
+      unread,
       requests,
       lastReply: null,
       news,
@@ -292,6 +301,7 @@ function useProgramsWaiting(): ProgramRequests {
   return useMemo(
     () => ({
       waiting: (all ?? []).filter(({ caller }) => caller.startsWith('program:')),
+      known: all !== undefined,
       reload: () => void reload(),
     }),
     [all, reload],
@@ -468,6 +478,13 @@ export function useWaitingCount(roomId: string | null = null): number {
   const { states, held, programs } = useContext(RoomsContext)
   return waitingElsewhere(states, roomId, held) + programs.waiting.length
 }
+
+/** How many replies the person has not read in a channel, whoever wrote them there. */
+export const unreadIn = (states: ReadonlyMap<string, RoomState>, channelId: string): number =>
+  [...states.values()].reduce(
+    (sum, state) => sum + (state.seat?.channel === channelId ? state.unread : 0),
+    0,
+  )
 
 /** The channels that wait for the person: a Wicamarade of one asks, or they all wait to go on. */
 export function useWaitingChannels(): ReadonlySet<string> {

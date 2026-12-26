@@ -24,6 +24,7 @@ import { View } from 'react-native'
 import { useBusy } from '../ui/busy.ts'
 import { MenuRow, MenuRows } from '../ui/Menu.tsx'
 import { useLayout } from '../ui/useLayout.ts'
+import { useForm } from './form.ts'
 import { reveal } from './in-sight.ts'
 import { OutLink } from '../Link.tsx'
 import { Choice, OptionButton, P, Stack } from '../ui/kit.tsx'
@@ -80,8 +81,8 @@ export function Approval(props: {
   const busy = useBusy()
   // Until Wica said which ways there are, nothing is pressed: a button never changes its sense.
   const waits = busy.any || props.unsure === true
-  const [refusing, setRefusing] = useState(false)
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useForm('reason', '')
+  const [refusing, setRefusing] = useState(reason !== '')
   // What the call would send decides the answer: each thing shows, and what is long unfolds.
   const [showing, setShowing] = useState(false)
   const notice = useNotice()
@@ -256,7 +257,7 @@ export function Approval(props: {
           <TextArea
             label={`Why, for the ${props.asker ?? 'Wicamarade'}`}
             value={reason}
-            onChange={(e) => setReason(e.target.value)}
+            onChange={(e) => setReason(() => e.target.value)}
           />
         </WebView>
       ) : null}
@@ -321,9 +322,9 @@ export function AskUser(props: {
   const { input } = props
   const busy = useBusy()
   const answer = (value: AskUserAnswer, key = '') => void busy.run(key, () => props.onAnswer(value))
-  const [text, setText] = useState('')
-  const [picked, setPicked] = useState<string[]>([])
-  const [values, setValues] = useState<Record<string, string | number | boolean>>({})
+  const [text, setText] = useForm('text', '')
+  const [picked, setPicked] = useForm<string[]>('picked', [])
+  const [values, setValues] = useForm<Record<string, string | number | boolean>>('values', {})
 
   switch (input.kind) {
     case 'confirm':
@@ -409,7 +410,7 @@ export function AskUser(props: {
           <TextInput
             label="Your answer"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => setText(() => e.target.value)}
             placeholder={input.placeholder}
           />
         </Sheet>
@@ -529,7 +530,7 @@ export function WaitSheet(props: {
 }) {
   const { wait, from, asker = 'Wicamarade', names = {} } = props
   const busy = useBusy()
-  const [values, setValues] = useState<Readonly<Record<string, string>>>({})
+  const [values, setValues] = useForm<Readonly<Record<string, string>>>('secrets', {}, true)
   const change = (name: string, value: string) => setValues((v) => ({ ...v, [name]: value }))
   const decide = (decision: CallDecision) => props.onAnswer({ decision })
   const refuse = (
@@ -700,7 +701,8 @@ export function ServerQuestionSheet(props: {
 }) {
   const { question } = props
   const busy = useBusy()
-  const [values, setValues] = useState<Record<string, Record<string, string | number | boolean>>>(
+  const [values, setValues] = useForm<Record<string, Record<string, string | number | boolean>>>(
+    'answers',
     {},
   )
   const requests = Object.entries(question.requests)

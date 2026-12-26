@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { HERE_MS } from '../../src/ui/person-here.ts'
 import { press, ready } from './ready.ts'
 
 setDefaultTimeout(60_000)
@@ -89,7 +90,7 @@ async function inHall(
     const ids: Record<string, string> = {}
     for (const name of names) ids[name] = (await post('/api/agents', { name })).id
     await page.goto(wica.url)
-    // A room nothing counted yet starts as seen, so what is said from now on is news.
+    // Once the account counts a room, what is said there from now on is unread.
     await counted(file, Object.values(ids))
     const tell = async (name: string, text: string) => {
       await post(`/api/conversations/${ids[name]}/messages`, { parts: [{ type: 'text', text }] })
@@ -901,6 +902,122 @@ describe('what the person begins in a story', () => {
     }))
 })
 
+/** The field of the room the person is in. */
+const words = (page: Page) => page.locator('.wica-room-body .wic-composer-field')
+
+describe('what the person began in a story that is gone', () => {
+  for (const width of [360, 1280])
+    test(`goes to the field of its room, after what is there, at ${width} pixels`, () =>
+      inHall(['Garden'], { width }, async ({ page, url, ids, speak }) => {
+        await page.goto(`${url}/a/${ids['Garden']}`)
+        await words(page).fill('Written before')
+        await page.goto(url)
+        await speak('Garden')
+        await press(button(page, 'Open it'))
+        await field(page, 'Garden').fill('Bring the tree')
+        // Read, the news is no story any more once the person closes.
+        await page.waitForTimeout(1200)
+        await page.keyboard.press('Escape')
+        await page.getByText('Your words for Garden are in the field of its room.').waitFor()
+        await page.goto(`${url}/a/${ids['Garden']}`)
+        await words(page).waitFor()
+        expect(await words(page).inputValue()).toBe('Written before\n\nBring the tree')
+      }))
+
+  test('goes there too when it could not be sent after closing, at 360 pixels', () =>
+    inHall(['Garden'], { width: 360 }, async ({ page, url, ids, speak }) => {
+      await speak('Garden')
+      await press(button(page, 'Open it'))
+      await page.route('**/messages', async (route) => {
+        if (route.request().method() === 'GET') return route.continue()
+        await Bun.sleep(2500)
+        await route.abort()
+      })
+      await field(page, 'Garden').fill('On Sunday')
+      await page.waitForTimeout(1200)
+      await press(button(page, 'Send'))
+      await page.keyboard.press('Escape')
+      await page.getByText('Your words for Garden are in the field of its room.').waitFor()
+      await page.unroute('**/messages')
+      await page.goto(`${url}/a/${ids['Garden']}`)
+      await words(page).waitFor()
+      expect(await words(page).inputValue()).toBe('On Sunday')
+    }))
+
+  test('stays when it is a form whose request still waits, though the stories closed', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, url, ids, tell }) => {
+      await tell('Garden', 'form')
+      await page.goto(`${url}/a/${ids['Garden']}`)
+      await press(button(page, 'Allow'))
+      await page.getByLabel('People').waitFor()
+      await page.goto(url)
+      await pile(page).waitFor()
+      await openFrom(page, 'Garden')
+      const people = page.getByRole('dialog').getByLabel('People')
+      await people.fill('4')
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await pile(page).waitFor()
+      await openFrom(page, 'Garden')
+      expect(await people.inputValue()).toBe('4')
+      await page.goto(url)
+      await pile(page).waitFor()
+      await openFrom(page, 'Garden')
+      expect(await people.inputValue()).toBe('4')
+    }))
+})
+
+test('the pile comes back after the last story, though the focus went into the quick question', () =>
+  inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, speak }) => {
+    await speak('Garden')
+    await press(button(page, 'Open it'))
+    await story(page, 'Garden').waitFor()
+    await page.waitForTimeout(1200)
+    await press(button(page, 'Finish'))
+    const ask = page.getByRole('textbox', { name: 'A quick question' })
+    await ask.waitFor()
+    // The page itself put the focus there.
+    await page.waitForFunction(() => document.activeElement?.closest('.wica-hall-ask') !== null)
+    await speak('Papers')
+    await pile(page).waitFor()
+  }))
+
+const look = (e: Element) => {
+  const { fontSize, fontWeight, color } = getComputedStyle(e)
+  return [fontSize, fontWeight, color]
+}
+
+test('a story shows everything a Wicamarade said in the turn it woke by itself for', () =>
+  inHall(['Garden'], { width: 1280 }, async ({ page, speak }) => {
+    await speak('Garden', 'gas')
+    await press(button(page, 'Open it'))
+    const sheet = page.getByRole('dialog').locator('.wica-result')
+    const leak = sheet.getByText('There is a gas leak: call the plumber at once.')
+    const noted = sheet.getByText('Noted.', { exact: true })
+    await leak.waitFor()
+    expect(await noted.evaluate(look)).toEqual(await leak.evaluate(look))
+  }))
+
+describe('what was said before any device was open', () => {
+  test('makes a story, and its reply counts beside the room', () =>
+    inHall([], { width: 1280 }, async ({ page, context, url }) => {
+      // No page of Wica is open while a Wicamarade is made and speaks.
+      await page.goto('about:blank')
+      const post = async (path: string, data: object) =>
+        (await (await context.request.post(new URL(path, url).href, { data })).json()) as {
+          id: string
+          url: string
+        }
+      const { id } = await post('/api/agents', { name: 'Night' })
+      const hook = await post(`/api/agents/${id}/webhook`, {})
+      await fetch(new URL(hook.url, url), { method: 'POST', body: 'frost' })
+      await Bun.sleep(1500)
+      await page.goto(url)
+      await press(button(page, 'Open it'))
+      await page.getByRole('dialog').getByText('Night tells you', { exact: true }).waitFor()
+    }))
+})
+
 test('a dictation that begins in an empty quick question keeps its field', () =>
   inHall(['Garden'], { width: 1280 }, async ({ page, speak }) => {
     const ask = page.getByRole('textbox', { name: 'A quick question' })
@@ -1014,5 +1131,56 @@ describe('what the person has seen, on two devices of one account', () => {
       expect(
         await page.evaluate((id) => localStorage.getItem(`wica:seen:${id}`), ids['Garden']!),
       ).toBe(null)
+    }))
+
+  test(
+    'is not seen in a room left open with nobody there, and is at the next sign of them',
+    () =>
+      inHall(['Garden'], { width: 1280 }, async ({ page, url, ids, another, speak }) => {
+        const phone = await another()
+        await page.goto(`${url}/a/${ids['Garden']}`)
+        await words(page).waitFor()
+        // Nobody has touched that page for a while.
+        await page.waitForTimeout(HERE_MS + 1000)
+        await speak('Garden')
+        await pile(phone).waitFor()
+        await phone.waitForTimeout(2500)
+        expect(await pile(phone).count()).toBe(1)
+        // They read it without moving, then move: it is seen, everywhere.
+        await page.mouse.move(300, 300)
+        await page.mouse.move(320, 320)
+        await pile(phone).waitFor({ state: 'detached' })
+      }),
+    120_000,
+  )
+
+  test('counts the unread replies of a channel beside it, for the account', () =>
+    inHall(['Gardener', 'Cook'], { width: 1280 }, async ({ page, url, ids, another }) => {
+      const post = (path: string, sent: object) =>
+        page.evaluate(
+          async ([to, what]) => {
+            const answer = await fetch(to, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: what,
+            })
+            return (await answer.json()) as { id: string }
+          },
+          [path, JSON.stringify(sent)] as const,
+        )
+      const agents = [ids['Gardener'], ids['Cook']]
+      const { id } = await post('/api/channels', { name: 'House', agents })
+      await post(`/api/conversations/${id}/messages`, {
+        parts: [{ type: 'text', text: 'Gardener, Cook, ponder' }],
+      })
+      const both = page.getByRole('link', { name: /^House.*2 unread/u })
+      await both.waitFor()
+      // Opened only now, another device counts the same.
+      const other = await another(1280)
+      await other.getByRole('link', { name: /^House.*2 unread/u }).waitFor()
+      expect(await pile(page).count()).toBe(0)
+      await page.goto(`${url}/c/${id}`)
+      await page.mouse.move(300, 300)
+      await other.getByRole('link', { name: /^House$/u }).waitFor()
     }))
 })

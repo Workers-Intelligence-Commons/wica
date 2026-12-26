@@ -12,7 +12,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { draftOf, flightOf, keepDraft, whileSent } from '../conversation/kept.ts'
+import { draftOf, flightOf, keepDraft, whileSent, fieldOn } from '../conversation/kept.ts'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -74,6 +74,16 @@ export const sentChoice = (choice: Choice) => ({
   ...(choice.reasoning === null ? {} : { reasoning: choice.reasoning }),
 })
 
+/** Writes `words` after what the field holds, as if typed, and leaves the cursor where it was. */
+function writeAfter(element: HTMLTextAreaElement, words: string) {
+  const { value, selectionStart, selectionEnd } = element
+  const whole = value.trim() === '' ? words : `${value}\n\n${words}`
+  // Past React, which holds the value of the field, so that it hears the change.
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, whole)
+  element.dispatchEvent(new Event('input', { bubbles: true }))
+  if (value.trim() !== '') element.setSelectionRange(selectionStart, selectionEnd)
+}
+
 export function MessageComposer(props: {
   readonly models: Resource<ModelsView>
   readonly choice: ChoiceState
@@ -117,7 +127,11 @@ export function MessageComposer(props: {
     if (element === null || draft === undefined) return
     const keep = () => keepDraft(draft, element.value)
     element.addEventListener('input', keep)
-    return () => element.removeEventListener('input', keep)
+    const gone = fieldOn(draft, (words) => writeAfter(element, words))
+    return () => {
+      element.removeEventListener('input', keep)
+      gone()
+    }
   }, [draft, begun])
   // Those words come back, before what was written since, when Wica did not take them.
   useEffect(() => {
@@ -171,8 +185,6 @@ export function MessageComposer(props: {
         onSend={async (text) => {
           const done = props.onSend(text)
           await (draft === undefined ? done : whileSent(draft, text, done))
-          // What the person began to write since, in another tab, stays.
-          if (draft !== undefined && draftOf(draft).trim() === text) keepDraft(draft, '')
         }}
         tools={<ModelChoice models={models} choice={props.choice} />}
       />

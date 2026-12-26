@@ -75,7 +75,7 @@ describe('an agent', () => {
       [WAKE_META]: { kind: 'person' },
     })
     const index = value(await fx.log.snapshot(indexStream('ada')))
-    expect(index.entries.map((e) => e.key)).toEqual([`agent:${agent.id}`])
+    expect(index.entries.map((e) => e.key)).toEqual([`agent:${agent.id}`, `seen:${agent.id}`])
     expect(value(await fx.store.queued(agent.id))).toEqual([])
     await fx.close()
   })

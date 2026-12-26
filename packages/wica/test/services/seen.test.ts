@@ -2,6 +2,7 @@
 // for their own conversations, and it goes with them when they are erased.
 
 import { afterEach, expect, test } from 'bun:test'
+import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { asPerson } from '../../src/authz/port.ts'
 import { Refusal } from '../../src/services/port.ts'
 import { sqliteSeenStore } from '../../src/seen/adapters/sqlite/store.ts'
@@ -16,10 +17,14 @@ afterEach(async () => {
 })
 
 const mark = (journal: string, upTo = 1) => ({ journal, upTo, alone: [] })
-const seenBy = async (person: string) => {
+const marksOf = async (person: string) => {
   const seen = await sqliteSeenStore(t.db, sqliteSyncLog).of(person)
-  return seen.ok ? seen.value : seen.failure
+  if (!seen.ok) throw new Error('The marks could not be read.')
+  return seen.value
 }
+/** The marks that say something was seen. */
+const seenBy = async (person: string) =>
+  (await marksOf(person)).filter(({ upTo, alone }) => upTo > 0 || alone.length > 0)
 const send = async (person: string, body: unknown) => {
   const answer = await t.wica.app.request('/api/seen', {
     method: 'POST',
@@ -40,6 +45,17 @@ test('the person marks their own conversations, and nobody else’s', async () =
   // A journal the conversation has not begun yet is none.
   expect(await send('ada', { marks: [mark(`${t.agent}~7`)] })).toBe(204)
   expect(await seenBy('ada')).toHaveLength(1)
+})
+
+test('a conversation begins with nothing seen, so what is said before any device opens is unread', async () => {
+  t = await whole()
+  expect(await marksOf('ada')).toContainEqual(mark(t.agent, 0))
+  const { id } = (await t.wica.services.byPerson(asPerson('ada'), 'create_channel', {
+    name: 'House',
+    agents: [t.agent, t.other],
+  })) as { id: string }
+  // The seat of a Wicamarade in a channel is a conversation too.
+  expect((await marksOf('ada')).map(({ journal }) => journal)).toContain(seatId(id, t.agent))
 })
 
 test('what is no mark is refused', async () => {

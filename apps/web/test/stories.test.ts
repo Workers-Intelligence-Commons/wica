@@ -5,10 +5,11 @@
 import { describe, expect, test } from 'bun:test'
 import type { AgentRow, ChannelRow, Item } from '@workers-intelligence-commons/wica-client'
 import { conversationView, type Request } from '../src/conversation/view.ts'
-import { newsOf, placeOfCount, saidIn, seenWithoutGap } from '../src/rooms/news.ts'
+import { newsOf, placeOfCount, saidIn, seenAtFirst, seenWithoutGap } from '../src/rooms/news.ts'
 import {
   addressed,
   crowdOf,
+  draftFor,
   keyOf,
   pileWords,
   roomOf,
@@ -18,7 +19,8 @@ import {
   waitingOf,
   withHeld,
 } from '../src/rooms/waiting.ts'
-import { roomStateOf } from '../src/rooms/watch.tsx'
+import { roomStateOf, unreadIn } from '../src/rooms/watch.tsx'
+import { isFormOver, leftFor } from '../src/rooms/words-left.ts'
 
 const at = '2026-12-05T10:00:00.000Z'
 let n = 0
@@ -137,12 +139,17 @@ describe('what it chooses to say makes one', () => {
     ])
   })
 
-  test('only with what it ends on, not with what it says on the way to it or to a question', () => {
-    const items = [clock(), reply('Let me look.'), call('a', 'search'), back('a')]
-    expect(texts([...items, reply('It freezes.'), reply('Bring it in.')])).toEqual([
-      'It freezes.\n\nBring it in.',
-    ])
-    expect(texts([clock(), reply('One thing first.'), asks('q')])).toEqual([])
+  test('with everything it said in that turn, before its tools and its question too', () => {
+    const items = [clock(), reply('There is a gas leak.'), call('a', 'write_note'), back('a')]
+    expect(texts([...items, reply('Noted.')])).toEqual(['There is a gas leak.\n\nNoted.'])
+    expect(texts([clock(), reply('The plumber wrote.'), asks('q')])).toEqual(['The plumber wrote.'])
+  })
+
+  test('when the person starts it again after a failure, as what had woken it did', () => {
+    const failed = item({ kind: 'model_failed', error: 'Refused.' })
+    const again = item({ kind: 'resumed', meta: { wake: { kind: 'person' } } })
+    expect(texts([clock(), failed, again, reply('It freezes.')])).toEqual(['It freezes.'])
+    expect(texts([said('Plan it'), failed, again, reply('Planned.')])).toEqual([])
   })
 
   test('once for each time it was woken, until the person saw it', () => {
@@ -160,8 +167,8 @@ describe('what it chooses to say makes one', () => {
     ])
     expect(news(items, 2)).toEqual([{ text: 'Then.', places: [6] }])
     expect(news(items, 6)).toEqual([])
-    // A room nothing counted yet starts as seen.
-    expect(news(items, null)).toEqual([])
+    // Said before any device counted the room, it was not seen either.
+    expect(news(items, null)).toEqual(news(items))
   })
 })
 
@@ -267,13 +274,29 @@ describe('what counts as seen', () => {
   const what = saidIn(all, conversationView(all, new Map()))
 
   test('goes as far as nothing said before was missed', () => {
-    expect(what).toEqual({ replies: [2, 4], all: [2, 4, 5] })
+    expect(what).toEqual({ replies: [2, 4], chosen: [5], all: [2, 4, 5] })
     expect(seenWithoutGap(what.all, seenUpTo(0))).toBeNull()
     // The last one was read in a story, the ones before were not.
     expect(seenWithoutGap(what.all, seenUpTo(0, [5]))).toBeNull()
     expect(seenWithoutGap(what.all, seenUpTo(0, [2, 5]))).toBe(2)
     expect(seenWithoutGap(what.all, seenUpTo(2, [4, 5]))).toBe(5)
     expect(seenWithoutGap(what.all, seenUpTo(5))).toBeNull()
+  })
+
+  test('starts, in a room nothing counted, with its replies and never with what it chose to say', () => {
+    const journal = [
+      said('One'),
+      reply('First.'),
+      clock(),
+      reply('It freezes.'),
+      said('Two'),
+      reply('Second.'),
+    ]
+    const first = seenAtFirst(saidIn(journal, conversationView(journal, new Map())))
+    expect(first).toEqual({ upTo: 2, alone: [6] })
+    expect(
+      newsOf(journal, conversationView(journal, new Map()), { journal: 'a', ...first }),
+    ).toMatchObject([{ text: 'It freezes.' }])
   })
 
   test('begins with what an earlier Wica counted in this browser', () => {
@@ -302,4 +325,61 @@ test('what a Wicamarade says by itself in a channel is a story of its own, that 
     { page: 'agent', agentId: 'a' },
     { page: 'conversation', conversationId: 'c' },
   ])
+})
+
+const others = () => woken({ kind: 'agent', agentId: 'b', said: 'm2' }, 'Nod.')
+
+describe('a channel', () => {
+  test('counts the replies of all its Wicamarades that were not read, and of no other', () => {
+    const view = conversationView([], new Map())
+    const seat = (where: string, who: string, unread: number) =>
+      [
+        `${where}:${who}`,
+        { ...roomStateOf(view, false, unread), seat: { channel: where, agent: who } },
+      ] as const
+    const states = new Map([
+      seat('c', 'a', 1),
+      seat('c', 'b', 2),
+      seat('d', 'a', 4),
+      ['a', roomStateOf(view, false, 8)] as const,
+    ])
+    expect(unreadIn(states, 'c')).toBe(3)
+  })
+
+  test('does not count what a Wicamarade wrote and chose not to send', () => {
+    const quiet = [others(), reply('Nothing to add.'), call('s', 'stay_silent'), back('s')]
+    const items = [...quiet, others(), reply('I agree.')]
+    expect(saidIn(items, conversationView(items, new Map())).replies).toEqual([6])
+  })
+})
+
+describe('what the person began in a story', () => {
+  const view = conversationView([], new Map())
+  const quiet = roomStateOf(view, false)
+  const place = draftFor(told('a'))
+  const waits = roomStateOf(view, false, 0, [{ key: 'k', text: 'Done.', places: [2] }])
+  const rooms = (state?: typeof quiet) => ({
+    agents: [agent('a')],
+    states: new Map(state === undefined ? [] : [['a', state] as const]),
+    channels: [],
+  })
+
+  test('goes to its room once the story is gone, and not before that is known', () => {
+    expect(leftFor(rooms(), { place, room: 'a' })).toBeNull()
+    expect(leftFor(rooms(waits), { place, room: 'a' })).toBeNull()
+    expect(leftFor(rooms(quiet), { place, room: 'a' })).toBe('A')
+  })
+
+  test('is forgotten with its request when it is a form', () => {
+    const request = { type: 'question', key: 'q', callId: 'q' } as Request
+    const programs = { waiting: [], known: false, reload: () => {} }
+    const asking = new Map([['a', { ...quiet, requests: [request] }]])
+    expect(isFormOver({ states: asking, programs }, 'agent:a q')).toBe(false)
+    expect(isFormOver({ states: new Map(), programs }, 'agent:a q')).toBe(false)
+    expect(isFormOver({ states: new Map([['a', quiet]]), programs }, 'agent:a q')).toBe(true)
+    expect(isFormOver({ states: asking, programs }, 'program:x p')).toBe(false)
+    expect(
+      isFormOver({ states: asking, programs: { ...programs, known: true } }, 'program:x p'),
+    ).toBe(true)
+  })
 })
