@@ -192,8 +192,14 @@ describe('the client against a single-person instance', () => {
     const daily = value(
       await client.setTimer(agent.id, { note: 'Read the news', inMinutes: 60, everyMinutes: 1440 }),
     )
-    // Moving one time of what repeats would move all the others.
-    expect(await client.postponeTimer(agent.id, daily.id, { at })).toMatchObject({
+    // One time of what repeats moves alone, as far as the one after it and no further.
+    const first = Date.parse(daily.nextAt)
+    const hours = (count: number) => new Date(first + count * 3_600_000).toISOString()
+    value(await client.postponeTimer(agent.id, daily.id, { at: hours(5) }))
+    value(await client.postponeTimer(agent.id, daily.id, { at: hours(24) }))
+    const [moved] = value(await client.timers(agent.id)).timers.filter((t) => t.id === daily.id)
+    expect(moved).toMatchObject({ nextAt: hours(24), movedFrom: hours(0), everyMs: 86_400_000 })
+    expect(await client.postponeTimer(agent.id, daily.id, { at: hours(25) })).toMatchObject({
       ok: false,
       failure: { _tag: 'InvalidTimer' },
     })

@@ -1029,11 +1029,10 @@ export function createAgents(deps: AgentsDeps): Agents & {
         }
         const fired = firing(timer, now)
         if (fired === null) continue
-        const last = new Date(timer.nextAt.getTime() + fired.missed * (timer.everyMs ?? 0))
         const value =
           timer.id === DEADLINE_TIMER
             ? deadlineWake(timer.nextAt)
-            : timerWake(timer, last, fired.missed)
+            : timerWake(timer, fired.last, fired.missed)
         const result = await store.fireTimer(timer, fired.next, value, now)
         if (!result.ok) return result
       }
@@ -1620,6 +1619,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
         note: request.note,
         nextAt: planned.nextAt,
         everyMs: planned.everyMs,
+        movedFrom: null,
       }
       const set = await store.setTimer(timer)
       return set.ok ? ok(timer) : set
@@ -1647,9 +1647,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if ('error' in to) return fail({ _tag: 'InvalidTimer', reason: to.error })
       const moved = await store.moveTimer(timer!, to)
       if (!moved.ok) return moved
-      return moved.value
-        ? ok({ ...timer!, nextAt: to })
-        : fail({ _tag: 'InvalidTimer', reason: GONE })
+      return moved.value ? ok({ ...timer!, ...to }) : fail({ _tag: 'InvalidTimer', reason: GONE })
     },
     async timers(personId, agentId) {
       const agent = await ownAgent(personId, agentId)

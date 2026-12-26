@@ -3,6 +3,7 @@
 // its window shows while it is open. Pure.
 
 import type { TimerRow } from '@workers-intelligence-commons/wica-client'
+import { regularAfter } from '@workers-intelligence-commons/wica-client/api'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -31,10 +32,14 @@ function dayWords(at: Date, now: Date): string {
 }
 
 /** A moment as a person says it, such as "tomorrow, 8:00". */
+export const momentWords = (at: Date, now: Date) =>
+  `${dayWords(at, now)}, ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+
+/** When something planned wakes: its moment, unless that has come. */
 export function whenWords(at: Date, now: Date): string {
   const late = now.getTime() - at.getTime()
   if (late >= 0 && late < MOMENTS) return 'now'
-  const said = `${dayWords(at, now)}, ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`
+  const said = momentWords(at, now)
   return late > 0 ? `waiting since ${said}` : said
 }
 
@@ -65,8 +70,24 @@ export function repeatWords(everyMs: number | null): string {
 
 export type Choice = { readonly label: string; readonly at: Date }
 
-/** The later moments offered: from when it was planned, or from now once that has passed. */
-export function laterChoices(at: Date, now: Date): readonly Choice[] {
+/** The time after the next one of what repeats, the latest the next one can move to; else `null`. */
+export const followingOf = (
+  row: Pick<TimerRow, 'nextAt' | 'everyMs' | 'movedFrom'>,
+  now: Date,
+): Date | null =>
+  row.everyMs === null
+    ? null
+    : new Date(regularAfter(Date.parse(row.movedFrom ?? row.nextAt), row.everyMs, now.getTime()))
+
+/**
+ * The later moments offered: from when it was planned, or from now once that has passed. What
+ * repeats is offered those before its `following` time, then that time itself.
+ */
+export function laterChoices(
+  at: Date,
+  now: Date,
+  following: Date | null = null,
+): readonly Choice[] {
   const from = at > now ? at : now
   // A day later is the same time the next day, also when the clocks change in between.
   const days = (count: number) => {
@@ -74,10 +95,15 @@ export function laterChoices(at: Date, now: Date): readonly Choice[] {
     later.setDate(later.getDate() + count)
     return later
   }
-  return [
+  const choices = [
     { label: 'One hour later', at: new Date(from.getTime() + HOUR) },
     { label: 'One day later', at: days(1) },
     { label: 'One week later', at: days(7) },
+  ]
+  if (following === null) return choices
+  return [
+    ...choices.filter((choice) => choice.at < following),
+    ...(at < following ? [{ label: 'With the next one', at: following }] : []),
   ]
 }
 

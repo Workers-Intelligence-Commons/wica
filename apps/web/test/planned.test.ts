@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import {
   caughtUp,
   fieldValue,
+  followingOf,
   laterChoices,
   linesOf,
   repeatWords,
@@ -61,6 +62,11 @@ test('how often it repeats is said in the largest unit that says it exactly', ()
 
 const moments = (planned: Date) => laterChoices(planned, now).map((choice) => choice.at)
 
+const said = (repeating: Parameters<typeof followingOf>[0]) =>
+  laterChoices(new Date(repeating.nextAt), now, followingOf(repeating, now)).map(
+    (choice) => `${choice.label}: ${whenWords(choice.at, now)}`,
+  )
+
 describe('the later moments offered', () => {
   test('count from when it was planned, or from now once that has passed', () => {
     expect(moments(new Date(2026, 11, 27, 8, 0))).toEqual([
@@ -69,6 +75,19 @@ describe('the later moments offered', () => {
       new Date(2027, 0, 3, 8, 0),
     ])
     expect(moments(new Date(2026, 11, 20, 8, 0))[0]).toEqual(new Date(2026, 11, 26, 15, 30))
+  })
+
+  test('of what repeats go no further than its next time, which is one of them', () => {
+    const at = new Date(2026, 11, 27, 8, 0)
+    const row = { nextAt: at.toISOString(), everyMs: 86_400_000 }
+    expect(said(row)).toEqual(['One hour later: tomorrow, 9:00', 'With the next one: Monday, 8:00'])
+    // Moved, it still counts from where it was; met with the next one, it goes no further.
+    const moved = { ...row, movedFrom: row.nextAt }
+    expect(said({ ...moved, nextAt: new Date(2026, 11, 28, 7, 30).toISOString() })).toEqual([
+      'With the next one: Monday, 8:00',
+    ])
+    expect(said({ ...moved, nextAt: new Date(2026, 11, 28, 8, 0).toISOString() })).toEqual([])
+    expect(said({ ...row, everyMs: 60_000 })).toEqual(['With the next one: tomorrow, 8:01'])
   })
 
   test('keep the time of day when the clocks change', () => {

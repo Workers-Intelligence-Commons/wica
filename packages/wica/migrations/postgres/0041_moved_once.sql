@@ -1,0 +1,1 @@
+ALTER TABLE "agent_timers" ADD COLUMN "moved_from" timestamp with time zone;

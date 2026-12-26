@@ -62,7 +62,7 @@ async function room(width: number, wakes: readonly Wake[], called = 'Garden') {
   for (const wake of wakes) ids.push(await plan(wake))
   await page.goto(`${wica.url}/a/${id}`)
   await page.getByRole('heading', { level: 1, name }).waitFor()
-  const timers = async (): Promise<{ id: string; nextAt: string }[]> =>
+  const timers = async (): Promise<{ id: string; nextAt: string; movedFrom: string | null }[]> =>
     (await api(page, 'GET', `/api/agents/${id}/timers`)).body.timers
   return { context, page, name, id: id as string, ids, plan, timers }
 }
@@ -142,15 +142,39 @@ describe('the calendar', () => {
 describe('the window', () => {
   for (const width of [360, 1280])
     test(`postpones, stops and puts back in clicks, at ${width} pixels`, async () => {
-      const { context, page, name, ids, timers } = await room(width, [MAIL, SEEDS])
+      const { context, page, ids, timers } = await room(width, [MAIL, SEEDS])
       const [mail, seeds] = ids
       const [planned] = await timers()
       const at = Date.parse(planned!.nextAt)
       await calendar(page).click()
-      // One time of what repeats cannot move alone, so nothing offers it.
-      await button(page, 'Stop: Water the seeds').waitFor()
-      expect(await button(page, 'Postpone: Water the seeds').count()).toBe(0)
-      await page.getByText(`To change its times, write to ${name}.`).waitFor()
+      // One time of what repeats moves alone, says so, and goes back.
+      const usual = (await timers()).find((t) => t.id === seeds)!.nextAt
+      const water = async () => (await timers()).find((t) => t.id === seeds)!
+      await button(page, 'Postpone: Water the seeds').click()
+      await page.getByText('Only this time moves.').waitFor()
+      expect(await page.getByRole('button', { name: /^One week later/u }).count()).toBe(0)
+      await page.getByRole('button', { name: /^One hour later/u }).click()
+      await line(page, 'Water the seeds').getByText('every day, moved this once from').waitFor()
+      expect(await water()).toMatchObject({
+        nextAt: new Date(Date.parse(usual) + 3_600_000).toISOString(),
+        movedFrom: usual,
+      })
+      await button(page, 'Postpone: Water the seeds').click()
+      await page.getByRole('button', { name: /^With the next one/u }).click()
+      await page.getByRole('group', { name: 'Postpone it to' }).waitFor({ state: 'detached' })
+      expect(await water()).toMatchObject({
+        nextAt: new Date(Date.parse(usual) + DAY * 60_000).toISOString(),
+        movedFrom: usual,
+      })
+      await button(page, 'Postpone: Water the seeds').click()
+      // Past the next time, its own date is refused in words, and nothing moves.
+      await page.getByRole('button', { name: /^Another date/u }).click()
+      await page.getByLabel('The day and the time').fill('2099-03-04T08:05')
+      await button(page, 'Move it there').click()
+      await page.getByText(/^✕?The next one comes .* Pick a moment before it\.$/u).waitFor()
+      await page.getByRole('button', { name: /^As it was before/u }).click()
+      await page.getByRole('group', { name: 'Postpone it to' }).waitFor({ state: 'detached' })
+      expect(await water()).toMatchObject({ nextAt: usual, movedFrom: null })
 
       await button(page, 'Postpone: Check the mail').click()
       await page.getByRole('button', { name: /^One hour later/u }).click()
@@ -174,7 +198,7 @@ describe('the window', () => {
       await button(page, 'Put back: Water the seeds').click()
       await button(page, 'Stop: Water the seeds').waitFor()
       expect((await timers()).map((t) => t.id)).toEqual([mail!, seeds!])
-      expect(await held(page)).toBe('Stop: Water the seeds')
+      expect(await held(page)).toBe('Postpone: Water the seeds')
       await context.close()
     })
 

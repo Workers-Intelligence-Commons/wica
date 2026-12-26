@@ -1,0 +1,1 @@
+ALTER TABLE `agent_timers` ADD `moved_from` integer;

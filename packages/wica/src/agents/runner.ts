@@ -587,6 +587,7 @@ export function createRunner(deps: RunnerDeps): Runner {
               note: 'deadline of a call that waits',
               nextAt: new Date(final.at),
               everyMs: null,
+              movedFrom: null,
             })
           }
           const permissions = state.calls.filter(

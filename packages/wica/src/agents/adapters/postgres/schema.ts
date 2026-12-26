@@ -108,6 +108,8 @@ export const agentTimers = pgTable(
     note: text('note').notNull(),
     nextAt: at('next_at').notNull(),
     everyMs: bigint('every_ms', { mode: 'number' }),
+    /** When it would have fired, had this one time not been moved; its period counts from there. */
+    movedFrom: at('moved_from'),
     /** When it was cancelled; it is kept a while so that it can be put back. */
     cancelledAt: at('cancelled_at'),
   },

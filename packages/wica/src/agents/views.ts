@@ -84,6 +84,7 @@ export const timerView = (timer: Timer): TimerView => ({
   note: timer.note,
   nextAt: timer.nextAt.toISOString(),
   everyMs: timer.everyMs,
+  movedFrom: timer.movedFrom?.toISOString() ?? null,
 })
 
 /** When a timer that changed fires, without its note, which may hold a secret Wica hides. */

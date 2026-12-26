@@ -318,6 +318,7 @@ export const toTimer = (row: {
   note: string
   nextAt: Date
   everyMs: number | null
+  movedFrom: Date | null
 }): Timer => ({
   agentId: row.agentId,
   id: row.id,
@@ -325,6 +326,7 @@ export const toTimer = (row: {
   note: row.note,
   nextAt: row.nextAt,
   everyMs: row.everyMs,
+  movedFrom: row.movedFrom,
 })
 
 /**
@@ -347,6 +349,7 @@ export function timerChange(
     note: timer.note,
     nextAt: timer.nextAt.toISOString(),
     everyMs: timer.everyMs,
+    ...(timer.movedFrom === null ? {} : { movedFrom: timer.movedFrom.toISOString() }),
   }
   return {
     stream: indexStream(owner),

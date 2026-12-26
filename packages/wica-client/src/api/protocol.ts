@@ -329,6 +329,8 @@ export type TimerView = {
   /** An ISO 8601 date. */
   readonly nextAt: string
   readonly everyMs: number | null
+  /** When it would have fired next, had this one time not been moved; `null` when it was not. */
+  readonly movedFrom: string | null
 }
 
 /** When a timer that was moved or put back fires. */
@@ -1217,7 +1219,7 @@ export type TimerBody = {
   readonly everyMinutes?: number
 }
 
-/** Moves a timer that fires once to `at`, an ISO 8601 date. */
+/** Moves the next time of a timer to `at`, an ISO 8601 date; the times after it keep their hours. */
 export type PostponeTimerBody = { readonly at: string }
 
 /** A new conversation without agent. */
@@ -1714,7 +1716,16 @@ export type IndexTimer = {
   readonly nextAt: string
   /** How long after `nextAt` it fires again, and so on; `null` for once. */
   readonly everyMs: number | null
+  /** When it would have fired next, had this one time not been moved; the times after count from it. */
+  readonly movedFrom?: string
 }
+
+/**
+ * The first time after `now` of a timer that repeats every `everyMs` and whose next time is `from`,
+ * without `from` itself: the latest that one can move to. All are in milliseconds.
+ */
+export const regularAfter = (from: number, everyMs: number, now: number): number =>
+  from + (Math.max(0, Math.floor((now - from) / everyMs)) + 1) * everyMs
 
 /** The key prefix of timers in an index stream. */
 export const INDEX_TIMER_PREFIX = 'timer:'

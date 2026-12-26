@@ -359,6 +359,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           note: str(input, 'note') ?? '',
           nextAt: planned.nextAt,
           everyMs: planned.everyMs,
+          movedFrom: null,
         })
         if (!set.ok) return failed('set the timer')
         return done(`Timer ${id} set for ${planned.nextAt.toISOString()}.`)
@@ -377,7 +378,11 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           timers.value
             .map((t) => {
               const every = t.everyMs === null ? '' : `, every ${t.everyMs / 60_000} minutes`
-              return `${t.id}: next at ${t.nextAt.toISOString()}${every}, set by the ${t.setBy}: ${t.note}`
+              const moved =
+                t.movedFrom === null
+                  ? ''
+                  : ` (this one time moved from ${t.movedFrom.toISOString()})`
+              return `${t.id}: next at ${t.nextAt.toISOString()}${moved}${every}, set by the ${t.setBy}: ${t.note}`
             })
             .join('\n'),
         )

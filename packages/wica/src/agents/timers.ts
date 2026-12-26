@@ -1,5 +1,6 @@
 // When timers fire. Pure: the time comes in with each call.
 
+import { regularAfter } from '@workers-intelligence-commons/wica-client/api'
 import type { Timer } from './port.ts'
 
 /** The shortest period of a repeating timer, so an agent cannot wake itself in a tight loop. */
@@ -9,19 +10,28 @@ export const MIN_PERIOD_MS = 60_000
 export const CANCELLED_KEPT_MS = 86_400_000
 
 /**
- * What a due timer does at `now`: it fires once, whatever the number of times it missed, and its
- * next firing is the first one after `now`, or none for a timer that fires once.
+ * What a due timer does at `now`: it fires once, for the `last` time that came, whatever the number
+ * it missed before, and its next firing is the first one after `now`, or none for a timer that fires
+ * once. A time that was moved leaves the others where they were.
  */
 export function firing(
   timer: Timer,
   now: Date,
-): { readonly missed: number; readonly next: Date | null } | null {
-  const due = timer.nextAt.getTime()
+): { readonly missed: number; readonly last: Date; readonly next: Date | null } | null {
+  const { everyMs, nextAt } = timer
+  const due = nextAt.getTime()
   const at = now.getTime()
   if (due > at) return null
-  if (timer.everyMs === null) return { missed: 0, next: null }
-  const missed = Math.floor((at - due) / timer.everyMs)
-  return { missed, next: new Date(due + (missed + 1) * timer.everyMs) }
+  if (everyMs === null) return { missed: 0, last: nextAt, next: null }
+  const from = (timer.movedFrom ?? nextAt).getTime()
+  /** How many times came by `moment` after the one that `from` names. */
+  const came = (moment: number) => Math.max(0, Math.floor((moment - from) / everyMs))
+  const missed = came(at) - came(due)
+  return {
+    missed,
+    last: missed === 0 ? nextAt : new Date(from + came(at) * everyMs),
+    next: new Date(regularAfter(from, everyMs, at)),
+  }
 }
 
 export type TimerRequest = {
@@ -56,18 +66,24 @@ export function plan(
   return { error: 'give a date, a delay or a period' }
 }
 
-/** When a timer asked at `now` to wait until `at` fires next, or why it cannot be moved. */
+/** Where a timer asked at `now` to wait until `at` moves, or why it cannot. */
 export function postponed(
   timer: Timer | undefined,
   at: string,
   now: Date,
-): Date | { readonly error: string } {
+): Pick<Timer, 'nextAt' | 'movedFrom'> | { readonly error: string } {
   if (timer === undefined) return { error: GONE }
-  if (timer.everyMs !== null)
-    return { error: 'this timer repeats, and moving one time would move all the others' }
   const to = new Date(at)
   if (Number.isNaN(to.getTime())) return { error: `"${at}" is not an ISO 8601 date` }
-  return to > now ? to : { error: 'this moment is already past' }
+  if (to <= now) return { error: 'this moment is already past' }
+  if (timer.everyMs === null) return { nextAt: to, movedFrom: null }
+  const from = timer.movedFrom ?? timer.nextAt
+  const following = new Date(regularAfter(from.getTime(), timer.everyMs, now.getTime()))
+  if (to > following)
+    return {
+      error: `only this time moves, and the one after it comes at ${following.toISOString()}: give a moment no later than that`,
+    }
+  return { nextAt: to, movedFrom: to.getTime() === from.getTime() ? null : from }
 }
 
 export const GONE = 'this timer already fired or was cancelled'

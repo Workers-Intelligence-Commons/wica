@@ -300,7 +300,10 @@ async function run(browser: Browser, url: string, launch: string) {
         await page.locator('.wica-planned').waitFor()
         await checkPlace(page, `a room with a calendar, ${scheme}`, width, width >= 768)
         await page.locator('.wica-planned').click()
-        await page.getByRole('button', { name: /^Postpone/u }).click()
+        await page
+          .getByRole('button', { name: /^Postpone/u })
+          .last()
+          .click()
         await page.getByRole('button', { name: /^Another date/u }).click()
         place = `what is planned, ${scheme} at ${width}px`
         await settled(page)

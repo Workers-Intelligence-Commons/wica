@@ -607,13 +607,13 @@ export function sqliteAgentStore(
     },
 
     async setTimer(timer) {
-      const { setBy, note, nextAt, everyMs } = timer
+      const { setBy, note, nextAt, everyMs, movedFrom } = timer
       return withTimers(timer.agentId, (tx, entry) => {
         tx.insert(agentTimers)
           .values(timer)
           .onConflictDoUpdate({
             target: [agentTimers.agentId, agentTimers.id],
-            set: { setBy, note, nextAt, everyMs, cancelledAt: null },
+            set: { setBy, note, nextAt, everyMs, movedFrom, cancelledAt: null },
           })
           .run()
         entry(timer, true)
@@ -655,11 +655,11 @@ export function sqliteAgentStore(
         return timer
       })
     },
-    async moveTimer(timer, to) {
+    async moveTimer(timer, { nextAt, movedFrom }) {
       return withTimers(timer.agentId, (tx, entry) => {
         const row = tx
           .update(agentTimers)
-          .set({ nextAt: to })
+          .set({ nextAt, movedFrom })
           .where(stillWaits(timer))
           .returning()
           .get()
@@ -720,7 +720,12 @@ export function sqliteAgentStore(
           const moved =
             next === null
               ? tx.delete(agentTimers).where(still).returning().all()
-              : tx.update(agentTimers).set({ nextAt: next }).where(still).returning().all()
+              : tx
+                  .update(agentTimers)
+                  .set({ nextAt: next, movedFrom: null })
+                  .where(still)
+                  .returning()
+                  .all()
           const [row] = moved
           if (row === undefined) return false
           const places = () =>

@@ -16,10 +16,12 @@ import {
   calendarPage,
   caughtUp,
   fieldValue,
+  followingOf,
   laterChoices,
   type Line,
   lineKey,
   linesOf,
+  momentWords,
   repeatWords,
   type Taken,
   wasWords,
@@ -202,7 +204,7 @@ function PlannedWindow(
     setBefore((all) =>
       all.has(lineKey(row)) ? all : new Map([...all, [lineKey(row), row.nextAt]]),
     )
-    setSaid(`Moved to ${whenWords(to, new Date())}`)
+    setSaid(`Moved to ${momentWords(to, new Date())}`)
     return null
   }
   return (
@@ -237,9 +239,6 @@ function PlannedWindow(
             ))}
           </WebView>
         )}
-        {reads === null && lines.some(({ row }) => row.everyMs !== null) ? (
-          <P>{`What repeats can be stopped here. To change its times, write to ${name}.`}</P>
-        ) : null}
         <WebText role="status" style={classes('wic-unseen')}>
           {said}
         </WebText>
@@ -321,8 +320,13 @@ function PlannedLine(props: {
     setNext(then)
   }
   const at = new Date(row.nextAt)
-  const once = row.everyMs === null
-  const how = [repeatWords(row.everyMs), ...(props.channel === null ? [] : [`in ${props.channel}`])]
+  const how = [
+    repeatWords(row.everyMs),
+    ...(row.movedFrom === undefined
+      ? []
+      : [`moved this once from ${momentWords(new Date(row.movedFrom), props.now)}`]),
+    ...(props.channel === null ? [] : [`in ${props.channel}`]),
+  ]
   return (
     <WebView
       ref={line as never}
@@ -352,9 +356,9 @@ function PlannedLine(props: {
                 busy={busy}
                 label="Put back"
                 aria-label={`Put back: ${row.note}`}
-                onClick={() => void run(props.onPutBack, once ? 'postpone' : 'stop')}
+                onClick={() => void run(props.onPutBack, 'postpone')}
               />
-            ) : once ? (
+            ) : (
               <Button
                 data-plan="postpone"
                 variant="quiet"
@@ -364,7 +368,7 @@ function PlannedLine(props: {
                 aria-expanded={choosing}
                 onClick={() => setChoosing(!choosing)}
               />
-            ) : null}
+            )}
           </WebView>
           <WebView style={classes('wica-plan-slot')}>
             {stopped ? null : (
@@ -380,11 +384,12 @@ function PlannedLine(props: {
           </WebView>
         </WebView>
       )}
-      {choosing && once && !stopped && !props.fixed ? (
+      {choosing && !stopped && !props.fixed ? (
         <Later
           at={at}
           now={props.now}
-          before={props.before}
+          following={() => followingOf(row, new Date())}
+          before={row.everyMs === null ? props.before : (row.movedFrom ?? null)}
           busy={busy}
           onChoose={(to) => void run(() => props.onPostpone(to), 'postpone')}
         />
@@ -398,12 +403,15 @@ function PlannedLine(props: {
 function Later(props: {
   readonly at: Date
   readonly now: Date
+  /** The time after it, of what repeats: only this one moves, and no later than that. */
+  readonly following: () => Date | null
   readonly before: string | null
   readonly busy: boolean
   readonly onChoose: (to: Date) => void
 }) {
   const { at, now } = props
-  const choices = laterChoices(at, now)
+  const following = props.following()
+  const choices = laterChoices(at, now, following)
   const back = props.before === null ? null : new Date(props.before)
   const [own, setOwn] = useState<string | null>(null)
   const [wrong, setWrong] = useState<string | null>(null)
@@ -411,10 +419,16 @@ function Later(props: {
     const to = new Date(own ?? '')
     if (Number.isNaN(to.getTime())) return setWrong('Pick a day and a time.')
     if (to <= new Date()) return setWrong('This moment has passed. Pick a later one.')
+    const last = props.following()
+    if (last !== null && to > last)
+      return setWrong(`The next one comes ${momentWords(last, now)}. Pick a moment before it.`)
     props.onChoose(to)
   }
   return (
     <WebView role="group" aria-label="Postpone it to" style={classes('wica-plan-later')}>
+      {following === null ? null : (
+        <P>Only this time moves. The next ones keep their usual time.</P>
+      )}
       <WebView style={classes('wica-plan-choices')}>
         {[
           ...choices,
@@ -437,7 +451,7 @@ function Later(props: {
           <Pressable
             role="button"
             disabled={props.busy}
-            onPress={() => setOwn(fieldValue(choices[1]!.at))}
+            onPress={() => setOwn(fieldValue((choices[1] ?? choices[0])?.at ?? at))}
             style={classes('wica-option wica-plan-choice wic-focus')}
           >
             <WebText style={classes('wica-option-label')}>Another date</WebText>
@@ -454,6 +468,7 @@ function Later(props: {
             autoFocus
             value={own}
             min={fieldValue(now)}
+            {...(following === null ? {} : { max: fieldValue(following) })}
             error={wrong}
             onChange={(e) => {
               setOwn(e.target.value)

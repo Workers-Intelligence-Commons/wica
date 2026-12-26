@@ -381,6 +381,55 @@ describe('an agent', () => {
     await fx.close()
   })
 
+  test('wakes once where one time of a daily timer was moved, then at its usual hours', async () => {
+    const fx = await agentsFixture({ script: () => reply('Done.') })
+    const agent = value(await fx.agents.create('ada', { name: 'Garden' }))
+    const HOUR = 3_600_000
+    const start = fx.clock.now.getTime()
+    const after = (hours: number) => new Date(start + hours * HOUR)
+    const { id } = value(
+      await fx.agents.setTimer('ada', agent.id, {
+        note: 'water the plants',
+        inMinutes: 24 * 60,
+        everyMinutes: 24 * 60,
+      }),
+    )
+    const woken = async () =>
+      (await fx.items(agent.id))
+        .filter((i) => i.kind === 'context')
+        .map((i) => (i.meta?.[WAKE_META] as { due: string } | undefined)?.due)
+    /** Goes on hour by hour until `hours` after the start. */
+    const until = async (hours: number) => {
+      while (fx.clock.now < after(hours)) {
+        fx.clock.advance(HOUR)
+        value(await fx.agents.tick())
+        await fx.settle()
+      }
+    }
+    // Moved twice, then stopped and put back: it stays where it was moved last.
+    value(await fx.agents.postponeTimer('ada', agent.id, id, after(27).toISOString()))
+    value(await fx.agents.postponeTimer('ada', agent.id, id, after(30).toISOString()))
+    await until(10)
+    value(await fx.agents.cancelTimer('ada', agent.id, id))
+    await until(26)
+    value(await fx.agents.restoreTimer('ada', agent.id, id))
+    await until(49)
+    // Moved as far as the time after it, the two are one.
+    value(await fx.agents.postponeTimer('ada', agent.id, id, after(96).toISOString()))
+    await until(121)
+    // Stopped past its moved moment, it wakes as soon as it is put back, then at its usual hour.
+    value(await fx.agents.postponeTimer('ada', agent.id, id, after(146).toISOString()))
+    await until(130)
+    value(await fx.agents.cancelTimer('ada', agent.id, id))
+    await until(148)
+    value(await fx.agents.restoreTimer('ada', agent.id, id))
+    await until(169)
+    expect(await woken()).toEqual(
+      [30, 48, 96, 120, 146, 168].map((hours) => after(hours).toISOString()),
+    )
+    await fx.close()
+  })
+
   test('compacts its conversation on request, keeping what it named and its pinned memory', async () => {
     const fx = await agentsFixture({
       script: (request, n) => {

@@ -1429,7 +1429,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       right: onAgent('agent.manage'),
       own: itself('agent'),
       description:
-        'Move a timer of an agent that fires once to another moment. A timer that repeats cannot be moved, because all its times would move.',
+        'Move the next time of a timer of an agent to another moment. Of a timer that repeats, only that time moves, no later than the one after it, and the others keep their hours.',
       input: object(
         {
           agent: AGENT,

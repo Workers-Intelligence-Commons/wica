@@ -536,14 +536,14 @@ export function postgresAgentStore(
     },
 
     async setTimer(timer) {
-      const { setBy, note, nextAt, everyMs } = timer
+      const { setBy, note, nextAt, everyMs, movedFrom } = timer
       return withTimers(timer.agentId, async (tx, entry) => {
         await tx
           .insert(agentTimers)
           .values(timer)
           .onConflictDoUpdate({
             target: [agentTimers.agentId, agentTimers.id],
-            set: { setBy, note, nextAt, everyMs, cancelledAt: null },
+            set: { setBy, note, nextAt, everyMs, movedFrom, cancelledAt: null },
           })
         await entry(timer, true)
       })
@@ -582,11 +582,11 @@ export function postgresAgentStore(
         return timer
       })
     },
-    async moveTimer(timer, to) {
+    async moveTimer(timer, { nextAt, movedFrom }) {
       return withTimers(timer.agentId, async (tx, entry) => {
         const [row] = await tx
           .update(agentTimers)
-          .set({ nextAt: to })
+          .set({ nextAt, movedFrom })
           .where(stillWaits(timer))
           .returning()
         if (row === undefined) return false
@@ -641,7 +641,11 @@ export function postgresAgentStore(
         const moved =
           next === null
             ? await tx.delete(agentTimers).where(still).returning()
-            : await tx.update(agentTimers).set({ nextAt: next }).where(still).returning()
+            : await tx
+                .update(agentTimers)
+                .set({ nextAt: next, movedFrom: null })
+                .where(still)
+                .returning()
         const [row] = moved
         if (row === undefined) return false
         // The conversation is locked before the index, as every other change locks them.

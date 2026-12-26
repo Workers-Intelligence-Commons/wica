@@ -285,6 +285,11 @@ export type Timer = {
   readonly note: string
   readonly nextAt: Date
   readonly everyMs: number | null
+  /**
+   * When the next time of a timer that repeats would have come, had this one not been moved to
+   * `nextAt`: the times after it still count from there. `null` when it was not moved.
+   */
+  readonly movedFrom: Date | null
 }
 
 /** Where a wake-up comes from. The journal item of the wake-up carries it in its `meta.wake`. */
@@ -610,9 +615,12 @@ export interface AgentStore {
   ): Promise<Result<Timer | null, StorageUnavailable>>
   /**
    * Moves `timer` to `to` if it still waits for `timer.nextAt`. `false` when it fired, moved or was
-   * cancelled first, and then nothing changes.
+   * cancelled first, and then nothing changes. Firing again ends a move: `movedFrom` is then `null`.
    */
-  moveTimer(timer: Timer, to: Date): Promise<Result<boolean, StorageUnavailable>>
+  moveTimer(
+    timer: Timer,
+    to: Pick<Timer, 'nextAt' | 'movedFrom'>,
+  ): Promise<Result<boolean, StorageUnavailable>>
   timersOf(agentId: string): Promise<Result<readonly Timer[], StorageUnavailable>>
   /**
    * Timers due at `now`, oldest due first, at most `limit`. The timers of a conversation in the
@@ -1193,9 +1201,10 @@ export interface Agents {
     timerId: string,
   ): Promise<Result<Timer, AgentFailure>>
   /**
-   * Moves a timer that fires once to `at`, an ISO 8601 date still to come. Fails with
-   * `InvalidTimer` when it no longer waits, and for one that repeats: its period counts from its next
-   * firing, so moving that one would move all the others.
+   * Moves the next time of a timer to `at`, an ISO 8601 date still to come. Of a timer that repeats,
+   * the times after it keep their hours, so it moves at most to the one that follows, and then the
+   * two are one. Moved again, it still counts from where it was first. Fails with `InvalidTimer`
+   * past that, and when the timer no longer waits.
    */
   postponeTimer(
     personId: string,

@@ -117,6 +117,7 @@ const timer = (overrides: Partial<Timer> = {}): Timer => ({
   note: 'check the mail',
   nextAt: at(30),
   everyMs: null,
+  movedFrom: null,
   ...overrides,
 })
 
@@ -182,7 +183,7 @@ export function agentStoreConformance(
         await store.setTimer(timer({ id: 't3' })),
         await store.fireTimer(waits, at(90), message('fired', 'f1'), at(30)),
         await store.fireTimer(waits, null, message('fired', 'f2'), at(30)),
-        await store.moveTimer(waits, at(60)),
+        await store.moveTimer(waits, { nextAt: at(60), movedFrom: at(30) }),
         await store.cancelTimer('a1', 't1', at(2), at(0)),
         await store.restoreTimer('a1', 't2', at(0)),
       ]
@@ -600,7 +601,9 @@ export function agentStoreConformance(
         expect(value(await store.fireTimer(repeating, at(70), message('fired'), at(20)))).toBe(
           false,
         )
-        expect(value(await store.moveTimer(repeating, at(50)))).toBe(false)
+        expect(value(await store.moveTimer(repeating, { nextAt: at(50), movedFrom: at(10) }))).toBe(
+          false,
+        )
         expect(value(await store.queued('a1'))).toEqual([])
         // Too late, it is gone; in time, it is back with its words, its setter and its moment.
         expect(value(await store.restoreTimer('a1', 't1', at(6)))).toBeNull()
@@ -619,10 +622,49 @@ export function agentStoreConformance(
         const { value: store, close } = await open()
         value(await store.createConversation(agent()))
         value(await store.setTimer(timer()))
-        expect(value(await store.moveTimer(timer(), at(90)))).toBe(true)
-        expect(value(await store.moveTimer(timer(), at(120)))).toBe(false)
+        expect(value(await store.moveTimer(timer(), { nextAt: at(90), movedFrom: null }))).toBe(
+          true,
+        )
+        expect(value(await store.moveTimer(timer(), { nextAt: at(120), movedFrom: null }))).toBe(
+          false,
+        )
         expect(value(await store.timersOf('a1'))).toEqual([timer({ nextAt: at(90) })])
         expect(value(await store.dueTimers(at(60), 10))).toEqual([])
+        await close()
+      })
+
+      test('keeps where a moved time was until it fires, also while it is cancelled', async () => {
+        const { value: store, log, close } = await open()
+        value(await store.createConversation(agent()))
+        const repeating = timer({ everyMs: 3_600_000 })
+        const once = { ...repeating, nextAt: at(50), movedFrom: at(30) }
+        const twice = { ...once, nextAt: at(70) }
+        const shown = async () =>
+          value(await log.snapshot(indexStream('ada'))).entries.find((e) => e.key === 'timer:a1/t1')
+            ?.value
+        value(await store.setTimer(repeating))
+        expect(await shown()).not.toHaveProperty('movedFrom')
+        expect(value(await store.moveTimer(repeating, once))).toBe(true)
+        expect(await shown()).toMatchObject({
+          nextAt: at(50).toISOString(),
+          movedFrom: at(30).toISOString(),
+        })
+        // It is due where it moved, and no longer where it was.
+        expect(value(await store.dueTimers(at(49), 10))).toEqual([])
+        expect(value(await store.nextTimerAt())).toEqual(at(50))
+        expect(value(await store.moveTimer(once, twice))).toBe(true)
+        value(await store.cancelTimer('a1', 't1', at(5), at(0)))
+        expect(value(await store.restoreTimer('a1', 't1', at(0)))).toEqual(twice)
+        expect(value(await store.dueTimers(at(70), 10))).toEqual([twice])
+        expect(value(await store.fireTimer(twice, at(90), message('fired', 'f1'), at(70)))).toBe(
+          true,
+        )
+        expect(value(await store.timersOf('a1'))).toEqual([{ ...repeating, nextAt: at(90) }])
+        expect(await shown()).not.toHaveProperty('movedFrom')
+        // Set again under the same name, nothing of the move stays.
+        value(await store.moveTimer({ ...repeating, nextAt: at(90) }, { ...once, nextAt: at(95) }))
+        value(await store.setTimer(repeating))
+        expect(value(await store.timersOf('a1'))).toEqual([repeating])
         await close()
       })
 
@@ -664,7 +706,7 @@ export function agentStoreConformance(
         })
         const again = timer({ nextAt: at(90), everyMs: null })
         value(await store.setTimer(again))
-        expect(await after(store.moveTimer(again, at(100)))).toEqual({
+        expect(await after(store.moveTimer(again, { nextAt: at(100), movedFrom: null }))).toEqual({
           'timer:a1/t1': { ...shown, nextAt: at(100).toISOString(), everyMs: null },
         })
         expect(
