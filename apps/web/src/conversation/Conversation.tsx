@@ -33,7 +33,8 @@ import {
   Status,
   Turn as TurnBox,
 } from '@workers-intelligence-commons/components'
-import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import type { SendBody } from '@workers-intelligence-commons/wica-client/api'
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
   type Choice,
@@ -45,6 +46,7 @@ import { describe } from '../failures.ts'
 import { readTheme } from '../shell/theme.ts'
 // Without its extension, so that Metro takes `Markdown.native.tsx` on iOS and Android.
 import { Markdown } from '../markdown/Markdown'
+import { plainText } from '../markdown/plain.ts'
 import { useNotice } from '../notices.tsx'
 import { useHasMessageField } from '../shell/message-field.ts'
 import { crabStateOf } from '../rooms/crab-state.ts'
@@ -56,6 +58,7 @@ import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
+import type { Led } from './led.ts'
 import { FailureSheet, providerOf } from './FailureSheet.tsx'
 import { failureWords } from './failure-words.ts'
 import { ReplyFooter } from './ReplyFooter.tsx'
@@ -91,6 +94,13 @@ const says = (turn: Turn) =>
   turn.running ||
   turn.steps.length + turn.requests.length + turn.answer.length + turn.ends.length > 0
 
+/** What was said just before a request, in the same turn, in plain words; `null` when nothing was. */
+function saidBefore(entries: readonly Entry[], request: Entry): string | null {
+  const before = entries.slice(0, entries.indexOf(request))
+  const said = before.findLast((e) => e.type === 'assistant' || e.type === 'person')
+  return said?.type === 'assistant' ? plainText(said.text) : null
+}
+
 /** What the person reads while the conversation is not current. */
 const STREAM_STATUS = {
   connecting: 'catching up',
@@ -125,13 +135,10 @@ export function Conversation(props: {
    */
   readonly onlyReads?: { readonly words: string; readonly organization: string }
   /**
-   * Set for setup, the conversation with the house crab: its turns stand under the house crab,
-   * which holds what it says on its card, and `instead`, when set, stands where the composer
-   * would, at the end of the conversation, such as the providers to connect before anyone can
-   * answer. `languages` stand under the crab's question about them: a click sends that one as the
-   * person's message.
+   * Set for a conversation that a crab of Wica leads, such as setup: its turns stand under that
+   * crab, and it may hold more than what is said.
    */
-  readonly house?: { readonly instead: ReactNode | null; readonly languages: readonly string[] }
+  readonly led?: Led
 }) {
   const id = props.conversation.id
   const client = useWicaClient()
@@ -163,6 +170,8 @@ export function Conversation(props: {
   const [editing, setEditing] = useState<string | null>(null)
   /** The reply being asked again, by its item. */
   const [again, setAgain] = useState<string | null>(null)
+  /** The offered answer being sent. */
+  const [saying, setSaying] = useState<string | null>(null)
   const paused = props.stopped === true
   const readsFor = props.onlyReads?.organization
   useHasMessageField(props.onlyReads === undefined)
@@ -229,18 +238,33 @@ export function Conversation(props: {
 
   // Only the entries that appear while the page is open arrive pasted.
   const initial = useRef<Set<string> | null>(null)
+  /** What the person changed in the request that waits, which a sentence takes along. */
+  const changed = useRef<SendBody['changed'] | null>(null)
+  const hears = useCallback((it: SendBody['changed'] | null) => {
+    changed.current = it
+  }, [])
   const box = useRef<unknown>(null)
   // A channel is read once its seats are too, so that nothing of it arrives after the rest.
   const loading = conversation.isLoading || props.seats?.loading === true
   // What stands under the conversation in setup, such as the providers, is taller than a screen: the
   // crab's last words lead, and what they ask for is under them.
-  const under = props.house?.instead != null
+  const under = props.led?.instead != null
   const end = useEndInSight(box, !loading, editing !== null || under)
   useEffect(() => {
     if (loading || !under) return
-    const drawn = (box.current as HTMLElement | null)?.querySelectorAll('.wica-house-turn')
+    const drawn = (box.current as HTMLElement | null)?.querySelectorAll('[data-turn]')
     reveal(drawn?.[drawn.length - 1] ?? null)
   }, [loading, under])
+  // In a talk of a few questions, each one comes into view as it is asked, wherever the person was:
+  // first the one Wica wrote, over the answers it offers, then each that the crab asks.
+  const asked = props.led ? view.entries.findLast(isRequest)?.key : undefined
+  const offers = props.led !== undefined && !under && view.entries.length === 1
+  useEffect(() => {
+    if (loading) return
+    const drawn = box.current as HTMLElement | null
+    if (asked !== undefined) reveal(drawn?.querySelector(`[data-entry="${asked}"]`))
+    else if (offers) reveal(drawn?.querySelector('[data-turn]'))
+  }, [asked, offers, loading])
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>
@@ -296,15 +320,15 @@ export function Conversation(props: {
     return call ? callDetails(call, models) : undefined
   }
 
-  /** Whether the crab's last words ask which language to speak, and nothing answered them yet. */
-  const asksLanguage =
-    props.house !== undefined &&
-    unread.length === 0 &&
-    conversation.items.at(-1)?.meta?.['house'] === 'language'
+  /** The answers that the crab's last words offer, while nothing answered them yet. */
+  const last = conversation.items.at(-1)
+  const answers =
+    unread.length > 0 || last === undefined ? null : (props.led?.answersTo(last) ?? null)
+  const wrote = unread.length > 0 || view.entries.some((e) => e.type === 'person')
   const say = async (text: string) => {
     const { model, reasoning } = sentChoice(choice)
     const after = conversation.items.at(-1)?.id ?? null
-    const taken = await send.run(text, reasoning, model)
+    const taken = await send.run(text, reasoning, model, changed.current ?? undefined)
     if (!taken.ok) return taken
     setSent((before) => [...before, { id: taken.value.id, text, after, branch: thread.journal }])
     end.toEnd()
@@ -410,32 +434,36 @@ export function Conversation(props: {
         dataSet={{ entry: entry.key, ...(isRequest(entry) ? { explain: 'request' } : {}) }}
         style={classes(midway ? 'wica-midway' : '')}
       >
-        <EntryView
-          entry={entry}
-          conversationId={of?.seat ?? id}
-          replier={of?.name ?? props.replier}
-          // In a channel, a reply says whose it is, since its crab alone does not.
-          says={of !== undefined}
-          provider={providerName}
-          senderName={senderName}
-          readsFor={readsFor}
-          // A step of the work arrives with its row.
-          entering={!midway && entering(entry)}
-          versions={of === undefined ? versionsUnder(entry) : null}
-          actions={
-            of !== undefined ? null : entry.type === 'assistant' ? (
-              <ReplyFooter actions={actionsOf(entry)} details={details(entry)} />
-            ) : entry.type === 'failure' ? (
-              <ReplyFooter
-                actions={actionsOf(entry)}
-                details={failureWords(entry.text).detail ?? undefined}
-                detailsLabel="What the provider said"
-              />
-            ) : (
-              actionsOf(entry)
-            )
-          }
-        />
+        {(isRequest(entry)
+          ? props.led?.sheet?.(entry, saidBefore(view.entries, entry), hears)
+          : null) ?? (
+          <EntryView
+            entry={entry}
+            conversationId={of?.seat ?? id}
+            replier={of?.name ?? props.replier}
+            // In a channel, a reply says whose it is, since its crab alone does not.
+            says={of !== undefined}
+            provider={providerName}
+            senderName={senderName}
+            readsFor={readsFor}
+            // A step of the work arrives with its row.
+            entering={!midway && entering(entry)}
+            versions={of === undefined ? versionsUnder(entry) : null}
+            actions={
+              of !== undefined ? null : entry.type === 'assistant' ? (
+                <ReplyFooter actions={actionsOf(entry)} details={details(entry)} />
+              ) : entry.type === 'failure' ? (
+                <ReplyFooter
+                  actions={actionsOf(entry)}
+                  details={failureWords(entry.text).detail ?? undefined}
+                  detailsLabel="What the provider said"
+                />
+              ) : (
+                actionsOf(entry)
+              )
+            }
+          />
+        )}
       </WebView>
     )
   }
@@ -456,7 +484,7 @@ export function Conversation(props: {
           <Help>
             The messages of this room are not on this device yet. They show as soon as Wica answers.
           </Help>
-        ) : props.house === undefined &&
+        ) : props.led === undefined &&
           view.entries.length === 0 &&
           unread.length === 0 &&
           thread.earlier.length === 0 ? (
@@ -516,11 +544,13 @@ export function Conversation(props: {
                 <WebView
                   dataSet={{ turn: turn.key }}
                   style={classes(
-                    `${now ? 'wica-now' : 'wica-past'}${props.house ? ' wica-house-turn' : ''}`,
+                    `${now ? 'wica-now' : 'wica-past'}${props.led ? ` ${props.led.look}` : ''}`,
                   )}
                 >
                   <TurnView
-                    house={props.house !== undefined}
+                    {...(props.led
+                      ? { figure: props.led.figure, folded: props.led.folds === true }
+                      : {})}
                     turn={turn}
                     folds={folds}
                     view={of?.view ?? view}
@@ -591,20 +621,24 @@ export function Conversation(props: {
             ) : null}
           </WebView>
         ))}
-        {asksLanguage ? (
-          <WebView role="group" aria-label="Languages" style={classes('wica-languages')}>
-            {props.house?.languages.map((language) => (
+        {answers === null ? null : (
+          <WebView role="group" aria-label={answers.label} style={classes('wica-answers')}>
+            {answers.choices.map((words) => (
               <Button
-                key={language}
-                label={language}
+                key={words}
+                label={words}
                 variant="ink"
-                busy={send.pending > 0}
-                onClick={() => void say(language)}
+                busy={saying === words}
+                disabled={saying !== null && saying !== words}
+                onClick={() => {
+                  setSaying(words)
+                  void say(words).finally(() => setSaying(null))
+                }}
               />
             ))}
           </WebView>
-        ) : null}
-        {props.house?.instead ?? null}
+        )}
+        {props.led?.instead ?? null}
       </MessageList>
       <RequestPointer
         box={box}
@@ -624,7 +658,10 @@ export function Conversation(props: {
             : {})}
         />
       ) : null}
-      {props.house?.instead ? null : props.onlyReads !== undefined ? (
+      {props.led?.before && !wrote && !under ? (
+        <WebView style={classes('wica-works-for')}>{props.led.before}</WebView>
+      ) : null}
+      {under ? null : props.onlyReads !== undefined ? (
         <WebView style={classes('wica-composer wica-composer-quiet')}>
           <WebText style={classes('wica-reads')}>{props.onlyReads.words}</WebText>
         </WebView>
@@ -644,8 +681,8 @@ export function Conversation(props: {
               (e) => e.type === 'approval' || (e.type === 'wait' && e.wait.for === 'agreement'),
             )
               ? { placeholder: 'Or answer in your own words' }
-              : asksLanguage
-                ? { placeholder: 'Or write another language' }
+              : answers !== null
+                ? { placeholder: answers.placeholder }
                 : props.placeholder === undefined
                   ? {}
                   : { placeholder: props.placeholder })}

@@ -1,7 +1,7 @@
-import { drawCrab, partClass, pointsAttr, type CrabOptions } from './crab.ts'
+import { crabClass, drawCrab, partClass, pointsAttr, type CrabOptions } from './crab.ts'
 
 export interface CrabProps extends CrabOptions {
-  // The agent's id. Ignored for the house crab.
+  // The agent's id. Ignored for the house crab and the blank one.
   seed?: string
 }
 
@@ -11,7 +11,7 @@ export function Crab({ seed = '', size = 32, label, ...options }: CrabProps) {
   const access = label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true }
   return (
     <svg
-      className="wica-crab"
+      className={crabClass(d)}
       xmlns="http://www.w3.org/2000/svg"
       viewBox={d.viewBox}
       width={d.width}

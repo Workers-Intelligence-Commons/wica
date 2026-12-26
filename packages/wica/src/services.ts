@@ -514,8 +514,8 @@ export function wicaServices(options: WicaOptions): Services {
           if (!kept.ok) return new Refusal('StorageUnavailable')
           return kept.value === null ? null : services.decide(principal, key, decision, origin)
         },
-        answerableInWords: (conversationId, callId) =>
-          services.answerableInWords({ caller: agentCaller(conversationId), callId }),
+        answerableInWords: (conversationId, callId, changes) =>
+          services.answerableInWords({ caller: agentCaller(conversationId), callId }, changes),
         async countMessage(personId, limit, request) {
           const day = now().toISOString().slice(0, 10)
           // The counts of earlier days are of no use any more. Forgetting them can fail and be done

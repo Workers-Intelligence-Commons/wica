@@ -1,0 +1,205 @@
+// The sheet on which the crab with no name says who it would be (ADR 0074): its name, which the
+// person may change, who it works for, its Connectors and its folder, which the crab chose and the
+// person may change too, and one button that makes it. Nothing exists before that button.
+
+import {
+  Button,
+  Question as Sheet,
+  Skeleton,
+  TextInput,
+} from '@workers-intelligence-commons/components'
+import type { SendBody } from '@workers-intelligence-commons/wica-client/api'
+import {
+  useAccount,
+  useAction,
+  useAgents,
+  useChannels,
+  useWicaClient,
+} from '@workers-intelligence-commons/wica-react'
+import { useEffect, useRef, useState } from 'react'
+import { reveal } from '../conversation/in-sight.ts'
+import { describe } from '../failures.ts'
+import { useNotice } from '../notices.tsx'
+import { usable } from '../rooms/gift.ts'
+import { ConnectorBoxes, useConnectorList } from '../screens/AgentConnectors.tsx'
+import { WorksFor } from '../screens/WorksFor.tsx'
+import { startsWorkFor } from '../settings/tree.ts'
+import { foldersOf } from '../shell/arranged.ts'
+import { useBusy } from '../ui/busy.ts'
+import { Choice, P, Paragraphs, Stack, Unread } from '../ui/kit.tsx'
+import { text } from '../ui/theme.ts'
+import { classes, WebText, WebView } from '../ui/web.ts'
+import { changesOf, placeWords, proposalOf } from './proposal.ts'
+
+/** What the crab reads when the person presses the button that refuses. */
+const NOT_THIS = 'They want something else, and did not say what.'
+
+export function ProposalSheet(props: {
+  readonly from: string
+  readonly conversationId: string
+  readonly callId: string
+  readonly input: unknown
+  /** What the crab said of itself as it asked, in the person's language. */
+  readonly said: string | null
+  readonly organizationId: string | null
+  /** Hears what the person changed so far, which goes with a sentence they write instead. */
+  readonly onChanged: (changed: SendBody['changed'] | null) => void
+  /** Moves the conversation, and so the Wicamarade to be, to who it works for. */
+  readonly onWorksFor: (organizationId: string | null) => Promise<unknown>
+}) {
+  const { organizationId } = props
+  const client = useWicaClient()
+  const decide = useAction(client.decide)
+  const notice = useNotice()
+  const account = useAccount()
+  const { agents } = useAgents()
+  const { channels } = useChannels()
+  const list = useConnectorList()
+  const busy = useBusy<'yes' | 'no' | 'works'>()
+  const [proposed] = useState(() => proposalOf(props.input))
+  const [wanted, setWanted] = useState(proposed)
+  const [open, setOpen] = useState(false)
+  // Once Wica took the answer, the sheet waits for the conversation to show it.
+  const [given, setGiven] = useState<'yes' | 'no' | null>(null)
+  // The details make the sheet taller: what they opened comes into view.
+  const body = useRef<unknown>(null)
+  useEffect(() => {
+    if (open) reveal((body.current as HTMLElement | null)?.closest('.wic-question'), false)
+  }, [open])
+  const { failure } = decide
+  useEffect(() => {
+    if (failure) notice({ text: describe(failure), warn: true })
+  }, [failure, notice])
+
+  const name = wanted.name.trim()
+  // No two of a person's have one name, whoever each works for.
+  const taken = agents.some((a) => a.name.trim().toLowerCase() === name.toLowerCase())
+  const changes = changesOf(proposed, name === '' ? { ...wanted, name: proposed.name } : wanted)
+  const { callId, onChanged } = props
+  const said = changes === null ? null : JSON.stringify(changes)
+  useEffect(() => {
+    onChanged(said === null ? null : { callId, changes: JSON.parse(said) })
+    return () => onChanged(null)
+  }, [callId, onChanged, said])
+  const organizations =
+    account.state === 'ready'
+      ? account.value.organizations.filter((o) => startsWorkFor(o.role))
+      : []
+  const connectors =
+    list.state === 'ready'
+      ? list.value.connectors.filter((c) => usable(c) || proposed.connectors.includes(c.id))
+      : []
+  const tools = connectors.filter((c) => wanted.connectors.includes(c.id)).map((c) => c.name)
+  const folders = [
+    ...new Set([
+      ...foldersOf([...agents, ...channels], organizationId),
+      ...[proposed.folder, wanted.folder].filter((folder) => folder !== ''),
+    ]),
+  ]
+  const answer = (key: 'yes' | 'no', decision: Parameters<typeof client.decide>[1]['decision']) =>
+    void busy.run(key, async () => {
+      const decided = await decide.run(props.conversationId, { callId: props.callId, decision })
+      if (decided.ok) setGiven(key)
+    })
+  const accept = () => {
+    if (busy.any || given !== null || name === '' || taken) return
+    answer('yes', { answer: 'allow', ...(changes === null ? {} : { changes }) })
+  }
+  const waits = busy.any || given !== null
+  const worksFor =
+    organizations.length === 0
+      ? null
+      : (organizations.find((o) => o.id === organizationId)?.name ?? 'you')
+  return (
+    <Sheet
+      from={props.from}
+      question={props.said ?? `Shall ${proposed.name} start working for you?`}
+      onSubmit={(event) => {
+        event.preventDefault()
+        accept()
+      }}
+      actions={
+        <>
+          <Button
+            type="submit"
+            variant="primary"
+            busy={busy.on('yes') || given === 'yes'}
+            disabled={(waits && !busy.on('yes') && given !== 'yes') || name === '' || taken}
+            label="Yes, make it"
+          />
+          <Button
+            busy={busy.on('no') || given === 'no'}
+            disabled={waits && !busy.on('no') && given !== 'no'}
+            onClick={() =>
+              answer('no', {
+                answer: 'deny',
+                reason:
+                  said === null ? NOT_THIS : `${NOT_THIS} On the sheet, they had changed ${said}.`,
+              })
+            }
+            label="Not quite"
+          />
+          <Button
+            variant="quiet"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            label={open ? 'Show less' : 'See its details'}
+          />
+        </>
+      }
+    >
+      <WebView ref={body as never} style={classes('wica-proposal')}>
+        <TextInput
+          label="Name"
+          value={wanted.name}
+          maxLength={200}
+          error={taken ? `You already have a Wicamarade named ${name}.` : undefined}
+          onChange={(e) => setWanted({ ...wanted, name: e.target.value })}
+        />
+        {list.state === 'loading' ? (
+          <Skeleton lines={1} label="Loading your tools" />
+        ) : connectors.length > 0 || worksFor !== null || wanted.folder !== '' ? (
+          <P>{placeWords(worksFor, tools, wanted.folder)}</P>
+        ) : null}
+        {open ? (
+          <>
+            {wanted.context === '' ? null : (
+              <Stack gap={0}>
+                <WebText style={text.cue}>What it knows from the start</WebText>
+                <Paragraphs text={wanted.context} />
+              </Stack>
+            )}
+            <WorksFor
+              value={organizationId}
+              onChange={(to) => void busy.run('works', () => props.onWorksFor(to))}
+              hint="A Wicamarade that works for an organization uses its models and counts against its limits."
+            />
+            {list.state === 'failed' ? (
+              <Unread onRetry={list.reload}>{describe(list.failure)}</Unread>
+            ) : (
+              <Stack gap={0}>
+                <WebText style={text.cue}>Tools it uses</WebText>
+                <ConnectorBoxes
+                  connectors={connectors}
+                  chosen={new Set(wanted.connectors)}
+                  onChange={(next) => setWanted({ ...wanted, connectors: [...next] })}
+                />
+              </Stack>
+            )}
+            {folders.length === 0 ? null : (
+              <Choice
+                label="Folder"
+                options={[
+                  { value: '', label: 'None' },
+                  ...folders.map((folder) => ({ value: folder, label: folder })),
+                ]}
+                value={wanted.folder}
+                onChange={(folder) => setWanted({ ...wanted, folder })}
+              />
+            )}
+          </>
+        ) : null}
+      </WebView>
+    </Sheet>
+  )
+}

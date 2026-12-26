@@ -1,5 +1,5 @@
 import { drawBody } from './body.ts'
-import { cut, move, place, rotatePoint, type Point, type Scrap } from './geometry.ts'
+import { cut, grow, move, place, rotatePoint, type Point, type Scrap } from './geometry.ts'
 import type { State } from './gestures.ts'
 import {
   BASE_PARTS,
@@ -26,6 +26,9 @@ export interface CrabOptions {
   state?: State
   // The house crab, Wica itself: fixed, the seed is ignored.
   house?: boolean
+  // A crab cut from white paper, with no hat, no colour and no decoration yet:
+  // a Wicamarade that does not exist. The seed is ignored.
+  blank?: boolean
   // The bare base crab, without parts: for documentation only.
   base?: boolean
   // Drawn on its own scrap of paper, for a ground cut from one of the
@@ -39,6 +42,8 @@ export interface CrabOptions {
 
 export interface CrabDrawing {
   viewBox: string
+  // Cut from white paper: the page keeps it light in the dark theme too.
+  blank: boolean
   width: number
   height: number
   scraps: Scrap[]
@@ -70,7 +75,11 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
   const raised = card || options.pose === 'hold'
   const small = size <= AVATAR_MAX && !raised
   const house = options.house ?? false
-  const parts: Parts = house ? HOUSE_PARTS : options.base ? BASE_PARTS : partsFor(seed)
+  const parts: Parts = house
+    ? HOUSE_PARTS
+    : options.base || options.blank
+      ? BASE_PARTS
+      : partsFor(seed)
   const palette = PALETTES[parts.palette]!
   const state = house || raised ? undefined : options.state
   const body = drawBody({
@@ -122,9 +131,12 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
       scraps.push({
         token: s.role === 'main' ? parts.hatInk : band,
         points: place(s.points, a.hat.x, a.hat.y, a.hat.w / 40, parts.hatTilt),
+        part: 'hat',
       })
     }
   }
+
+  if (options.blank) scraps = inPaper(scraps, small)
 
   if (house)
     scraps = scraps.map((s) => ({
@@ -184,13 +196,35 @@ export function drawCrab(seed: string, options: CrabOptions = {}): CrabDrawing {
     width: Math.round((size * f.w) / f.h),
     height: size,
     scraps,
+    blank: options.blank ?? false,
     ...(state ? { state } : {}),
     ...(card ? { card: { ...CARD } } : {}),
   }
 }
 
+// A crab's scraps as white paper: every coloured scrap turns to paper over a
+// scrap of line-strong a little larger, which keeps its outline readable on
+// any ground. Only its gaze and its mouth stay in ink, and it has no cheeks,
+// which are a colour.
+function inPaper(scraps: readonly Scrap[], small: boolean): Scrap[] {
+  const edge = small ? 2.4 : 1.4
+  return scraps
+    .filter((s) => s.token !== 'red-soft')
+    .flatMap((s): Scrap[] => {
+      if (s.part === 'pupil' || s.part === 'mouth') return [{ ...s, token: 'ink' }]
+      const paper: Scrap = { ...s, token: 'paper-raised' }
+      // The light in an eye is too small for an outline.
+      const xs = s.points.map(([x]) => x)
+      if (Math.max(...xs) - Math.min(...xs) < 5) return [paper]
+      return [{ ...paper, token: 'line-strong', points: grow(s.points, edge) }, paper]
+    })
+}
+
 // The class of a scrap with a part name, for the page's animations.
 export const partClass = (part: string) => `wica-crab-${part}`
+
+// The classes of a drawing, for the page's styles.
+export const crabClass = (d: CrabDrawing) => (d.blank ? 'wica-crab wica-crab-blank' : 'wica-crab')
 
 export function pointsAttr(points: readonly Point[]): string {
   return points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
@@ -216,7 +250,7 @@ export function crab(
         `<polygon${s.part ? ` class="${partClass(s.part)}"` : ''} fill="${resolve(s.token)}" points="${pointsAttr(s.points)}"/>`,
     )
     .join('')
-  return `<svg class="wica-crab" xmlns="http://www.w3.org/2000/svg" viewBox="${d.viewBox}" width="${d.width}" height="${d.height}"${access}${data}${state}>${body}</svg>`
+  return `<svg class="${crabClass(d)}" xmlns="http://www.w3.org/2000/svg" viewBox="${d.viewBox}" width="${d.width}" height="${d.height}"${access}${data}${state}>${body}</svg>`
 }
 
 function escapeAttr(text: string): string {

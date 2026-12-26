@@ -23,7 +23,7 @@ import {
   type Check,
   type Conversation,
   type Embeddings,
-  isHouse,
+  isAside,
   type StorageUnavailable,
   type Urgency,
 } from './port.ts'
@@ -516,7 +516,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
           20,
         )
         if (!found.ok) return failed('search the conversations')
-        const listed = found.value.filter((it) => !isHouse(it))
+        const listed = found.value.filter((it) => !isAside(it))
         if (listed.length === 0)
           return done('No conversation without agent has these words in its title.')
         return done(

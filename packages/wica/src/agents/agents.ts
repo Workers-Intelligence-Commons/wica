@@ -40,6 +40,8 @@ import {
   type UsedModel,
 } from './assemble.ts'
 import { HOUSE_TITLE, openHouse } from './house.ts'
+import type { LedDeps } from './led.ts'
+import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { createNotifier } from './notifier.ts'
@@ -59,7 +61,8 @@ import {
   type AgentStore,
   type Embeddings,
   type HandedConversation,
-  isHouse,
+  isAside,
+  isNewcomer,
   selfOf,
   titleWords,
   type NewAgent,
@@ -260,6 +263,19 @@ const givenId = async (personId: string, conversationId: string) =>
 /** The identifier of the house crab's conversation of the person, the same every time. */
 const houseId = async (personId: string) =>
   `house-${(await sha256(`${personId}\nhouse`)).slice(0, 32)}`
+
+/**
+ * The identifier of the conversation that makes the person's next agent (ADR 0074), the same for
+ * every page that asks for it after `last`, the latest one, which is over.
+ */
+const newcomerId = async (personId: string, last: Conversation | null) =>
+  `newcomer-${(await sha256(`${personId}\n${last === null ? '' : bornKey(last)}\nnewcomer`)).slice(0, 32)}`
+
+/** The identifier of the one agent such a conversation makes, however often it is asked for. */
+const bornId = async (conversation: Conversation) =>
+  `agent-${(await sha256(`${conversation.owner}\n${bornKey(conversation)}\nborn`)).slice(0, 32)}`
+/** Tells a conversation from an erased one that had the same identifier. */
+const bornKey = ({ id, createdAt }: Conversation) => `${id}\n${createdAt.toISOString()}`
 
 /** Whether `items` hold the message of the action `actionId`, as its wake-up marks it. */
 const sentBy = (items: readonly Item[], actionId: string) =>
@@ -1144,20 +1160,92 @@ export function createAgents(deps: AgentsDeps): Agents & {
     }
   }
 
+  /**
+   * The agent a conversation of ADR 0074 made, or `null`. One cut after it made the agent, and
+   * before it wrote that down or woke it, is finished here.
+   */
+  async function alreadyBorn(
+    maker: Conversation,
+    context?: string,
+  ): Promise<Result<Conversation | null, AgentFailure>> {
+    const found = await store.conversation(await bornId(maker))
+    if (!found.ok || found.value === null) return found
+    const agent = found.value
+    // As any agent just made, before its first words, which count as unread (ADR 0075).
+    if (maker.place?.kind === 'newcomer' && maker.place.made === null) await nothingSeen(agent)
+    if (context !== undefined) {
+      const items = await journalOf(agent.id)
+      if (!items.ok) return items
+      if (items.value.length === 0) {
+        const woken = await wakeAgent(agent, birthWake(agent.id, context, 'known'))
+        if (!woken.ok && woken.failure._tag !== 'InTrash') return woken
+      }
+    }
+    if (maker.place?.kind === 'newcomer' && maker.place.made === null) {
+      const written = await store.updateConversation(maker.id, {
+        place: { kind: 'newcomer', made: agent.id },
+      })
+      if (!written.ok) return written
+    }
+    return ok(agent)
+  }
+
+  /**
+   * Makes `agent`, once, from the conversation in which the person asked for it (ADR 0074). It is
+   * the person's own from then on: it spends from its own budget, as one made in a form does.
+   */
+  async function bornFrom(
+    maker: Conversation,
+    agent: Conversation,
+    context: string | undefined,
+  ): Promise<Result<Conversation, AgentFailure>> {
+    const created = await store.createConversation({
+      ...agent,
+      id: await bornId(maker),
+      madeBy: null,
+    })
+    // Whether this request or another one made it, it is the same one, and it is finished here.
+    const born = await alreadyBorn(maker, context)
+    if (!born.ok) return born
+    return born.value === null ? created : ok(born.value)
+  }
+
+  /** What every conversation led by a crab of Wica is opened with. */
+  const led = (key: string): LedDeps => ({
+    store,
+    journal: deps.journal,
+    open: (conversation, note) =>
+      writeContext(conversation, currentJournal(conversation), note, key, 'opening'),
+    talks: async (conversation) =>
+      deps.chosenModel === undefined ||
+      !('unavailable' in (await chosenFor(deps.chosenModel)(conversation))),
+    workFor: (conversation, organizationId) =>
+      store.updateConversation(conversation.id, { organizationId }),
+    now: deps.now,
+    newId: deps.newId,
+  })
+
   return {
     drain: runner.drain,
 
     async create(personId, request, maker) {
       const started = await limitsFor(personId, request.organizationId, maker)
       if (!started.ok) return started
+      if (started.value.maker !== null && isNewcomer(started.value.maker)) {
+        const born = await alreadyBorn(started.value.maker)
+        if (!born.ok) return born
+        if (born.value !== null) return ok(born.value)
+      }
       const free = await nameFree(personId, request.name, null)
       if (!free.ok) return free
       const { limits, madeBy, maker: making } = started.value
       const { context, folder, ...named } = { ...request, name: request.name.trim() }
-      const made = await store.createConversation({
+      const agent = {
         ...newConversation(personId, named, 'agent', limits, madeBy, making),
         folder: folder ?? null,
-      })
+      }
+      if (making !== null && isNewcomer(making)) return bornFrom(making, agent, context)
+      const made = await store.createConversation(agent)
       if (made.ok) await nothingSeen(made.value)
       if (!made.ok || context === undefined) return made
       // Given a context, it runs once as it is born, and writes its instructions from it; the words are its maker's, the person's own only when the person made it.
@@ -1349,35 +1437,54 @@ export function createAgents(deps: AgentsDeps): Agents & {
         if (placed.ok) placeable.push(organizationId)
         else if (placed.failure._tag !== 'NotAMember') return placed
       }
-      return openHouse(
-        {
-          store,
-          journal: deps.journal,
-          made: () => ({
-            ...newConversation(personId, { name: HOUSE_TITLE }, null, null),
-            id,
-            place: { kind: 'house' },
-          }),
-          open: (conversation, note) =>
-            writeContext(conversation, currentJournal(conversation), note, 'house', 'opening'),
-          organizationIds: placeable,
-          // The models module refuses the instance's model here: the payer pays for what it chose.
-          talks: async (conversation) =>
-            deps.chosenModel === undefined ||
-            !('unavailable' in (await chosenFor(deps.chosenModel)(conversation))),
-          workFor: (conversation, organizationId) =>
-            store.updateConversation(conversation.id, { organizationId }),
-          now: deps.now,
-          newId: deps.newId,
+      return openHouse({
+        ...led('house'),
+        made: {
+          ...newConversation(personId, { name: HOUSE_TITLE }, null, null),
+          id,
+          place: { kind: 'house' },
         },
-        id,
-      )
+        organizationIds: placeable,
+      })
     },
-    // The house crab's conversation is setup's, which the person finds nowhere else.
+    async openNewcomer(personId, { organizationId, chosen = false, language, of }) {
+      const placed = await mayPlace(personId, organizationId)
+      if (!placed.ok) return placed
+      const all = await store.agentsOf(personId, null)
+      if (!all.ok) return all
+      return openNewcomer({
+        ...led('newcomer'),
+        mine: all.value.filter((c) => isNewcomer(c) && c.deletedAt === null),
+        next: async (last) => ({
+          ...newConversation(personId, { name: NEWCOMER_TITLE }, null, null),
+          id: await newcomerId(personId, last),
+          place: { kind: 'newcomer', made: null },
+          // It asks the person on its page, in front of them, so nothing notifies them elsewhere.
+          hidden: true,
+        }),
+        async bornOf(conversation) {
+          if (conversation.place?.kind === 'newcomer' && conversation.place.made !== null)
+            return ok(conversation.place.made)
+          const born = await alreadyBorn(conversation)
+          return born.ok ? ok(born.value?.id ?? null) : born
+        },
+        async erase(conversation) {
+          const trashed = await putInTrash(conversation.id)
+          if (trashed.ok) return eraseTree(conversation)
+          // Another page that began the next one erased it first.
+          return trashed.failure._tag === 'UnknownConversation' ? ok(undefined) : trashed
+        },
+        language: newcomerLanguage(language),
+        of: of ?? null,
+        organizationId,
+        chosen,
+      })
+    },
+    // A conversation led by a crab of Wica has its own page, and the person finds it nowhere else.
     async searchConversations(personId, query, member) {
       const found = await store.searchConversations(personId, query, 50)
       if (!found.ok) return found
-      const alone = found.value.filter((c) => !isHouse(c))
+      const alone = found.value.filter((c) => !isAside(c))
       if (member === undefined) return ok(alone)
       const all = await store.agentsOf(personId, 'channel')
       if (!all.ok) return all

@@ -4,6 +4,7 @@
 // person or the organization: `/<owner>/<agent>` for a Wicamarade, and
 // `/<owner>/c/<conversation>` for a quick question. Wica serves its own routes under the first
 // segments `fixedFirstSegments` names, and sends the interface the pages it names: `/`,
+// `/new-wicamarade`,
 // `/sign-in`, `/sign-in/code`, `/sign-in/model`, `/pair`, `/oauth/consent` and `/reset-password`.
 
 import { fixedFirstSegments } from '@workers-intelligence-commons/wica-client/api'
@@ -126,6 +127,11 @@ export type Route =
       readonly ownerId?: string
     }
   /**
+   * The conversation in which the person makes a new Wicamarade (ADR 0074): the one named, or the
+   * one they left unfinished.
+   */
+  | { readonly page: 'new-wicamarade'; readonly conversationId: string | null }
+  /**
    * `menu`: the address named no section, so a narrow screen shows the list of sections, and a
    * wide one shows `place` beside it.
    */
@@ -158,6 +164,10 @@ export type Route =
    */
   | { readonly page: 'model-sign-in'; readonly state: string }
   | { readonly page: 'not-found' }
+
+/** Whether the page is a conversation in a room: it takes the whole screen of a phone. */
+export const isTalk = (route: Route) =>
+  route.page === 'agent' || route.page === 'conversation' || route.page === 'new-wicamarade'
 
 /** Whether `id` can be the owner an address starts with, rather than a fixed page of Wica. */
 export const isOwnerId = (id: string) => !(fixedFirstSegments as readonly string[]).includes(id)
@@ -223,6 +233,8 @@ export function routeOf(segments: readonly string[], params: RouteParams): Route
     }
     case 'new':
       return { page: 'conversation', conversationId: null }
+    case 'new-wicamarade':
+      return { page: 'new-wicamarade', conversationId: one('of') }
     case 'settings':
       return { page: 'settings', place: { group: 'you', section: 'profile' }, menu: true }
     case 'settings/[...place]': {
@@ -310,6 +322,10 @@ function pathAtRoot(route: Route): string {
         ? `/c/${segment(route.conversationId)}`
         : `/${segment(owner)}/c/${segment(route.conversationId)}`
     }
+    case 'new-wicamarade':
+      return route.conversationId === null
+        ? '/new-wicamarade'
+        : `/new-wicamarade?of=${segment(route.conversationId)}`
     case 'settings':
       if (route.menu) return '/settings'
       return `${settingsPath(route.place)}${route.agentId ? `?of=${segment(route.agentId)}` : ''}`

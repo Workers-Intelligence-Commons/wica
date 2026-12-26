@@ -29,7 +29,7 @@ import type {
   ProviderAccessView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { Effect, Stream } from 'effect'
-import { type Conversation, isHouse } from '../agents/port.ts'
+import { type Conversation, isHouse, isNewcomer } from '../agents/port.ts'
 import type { Principal } from '../auth/port.ts'
 import {
   type Action,
@@ -869,11 +869,17 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       })
     },
 
-    chosen(agent) {
+    async chosen(agent) {
       if (isHouse(agent)) return chooseOwn(agent)
       const payer = isGuest(agent.owner) ? null : payerOf(agent)
       const own = agent.model === null ? null : { model: agent.model, reasoning: agent.reasoning }
-      return choose(own, payer, () => usableModels(payer, asAgent(agent as Conversation)))
+      const found = await choose(own, payer, () =>
+        usableModels(payer, asAgent(agent as Conversation)),
+      )
+      // Words written in advance cannot learn what a person wants (ADR 0074).
+      return isNewcomer(agent) && found.ok && providerOf(found.value.model) === TEST_PROVIDER
+        ? fail({ _tag: 'NoRealModel' })
+        : found
     },
 
     instanceDefault: () => options.instanceDefault ?? null,

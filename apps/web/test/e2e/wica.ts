@@ -192,6 +192,8 @@ export async function startDemoWica(
      * so that a check starts from nothing.
      */
     readonly file?: string
+    /** Whether no model answers but the Test provider's, as on a Wica nobody connected one to. */
+    readonly mute?: boolean
     /** Milliseconds between two words of the demonstration model. */
     readonly delayMs?: number
     /** What the demonstration model says to some requests, before what it says to any. */
@@ -312,7 +314,9 @@ export async function startDemoWica(
     now: clock,
     // A model the person chose in the composer, such as one of the Test provider, answers;
     // otherwise the demonstration model, which also shows a server's form.
-    defaultModel: { id: 'demo', port: demoModel(options.delayMs, options.script) },
+    ...(options.mute === true
+      ? {}
+      : { defaultModel: { id: 'demo', port: demoModel(options.delayMs, options.script) } }),
     // No provider is reached: a key typed here goes nowhere.
     modelFetch: pretendOpenRouter(notion.fetch),
     quotas: { kind: 'none' },

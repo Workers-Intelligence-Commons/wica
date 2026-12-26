@@ -127,10 +127,10 @@ export function sentAgain(item: Item, options: Omit<SendOptions, 'from'>): Wake 
 export function permissionDecision(
   callId: string,
   decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
-  inWords?: true,
+  inWords?: { readonly changes?: Readonly<Record<string, unknown>> },
 ): Wake {
   return {
-    source: { kind: 'person', ...(inWords ? { sentence: true as const } : {}) },
+    source: { kind: 'person', ...(inWords ? { sentence: true as const, ...inWords } : {}) },
     input: { type: 'permission', callId, decision, decidedBy: 'person' },
   }
 }

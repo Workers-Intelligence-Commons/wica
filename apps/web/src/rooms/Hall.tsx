@@ -36,7 +36,6 @@ import { RoomList } from '../shell/RoomList.tsx'
 import { useLayout } from '../ui/useLayout.ts'
 import { ToastSlot } from '../notices.tsx'
 import { useStartConversation } from '../screens/ConversationScreen.tsx'
-import { NewAgent } from '../screens/NewAgent.tsx'
 import { inOrganization, useOrganizationPlace } from '../shell/organization.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { movesByItself } from '../ui/keep-focus.ts'
@@ -110,6 +109,9 @@ function ToolsButton(props: { readonly open: boolean; readonly onPress: () => vo
   )
 }
 
+/** Where a new Wicamarade is made. */
+const NEW_WICAMARADE: Route = { page: 'new-wicamarade', conversationId: null }
+
 export function Hall(props: {
   readonly route: Route
   readonly organizationId: string | null
@@ -126,7 +128,6 @@ export function Hall(props: {
   const channels = useChannelsForMe()
   const connection = useConnection()
   const cost = useMonthCost(props.organizationId)
-  const [creating, setCreating] = useState(false)
   const [everyOther, setEveryOther] = useState(false)
   /** The story the person opened first, `null` while none is open. */
   const [opened, setOpened] = useState<string | null>(null)
@@ -211,7 +212,7 @@ export function Hall(props: {
           <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
           <Button
             variant="primary"
-            onClick={() => setCreating(true)}
+            onClick={() => navigate(NEW_WICAMARADE)}
             label="Make your first Wicamarade"
           />
         </WebView>
@@ -271,7 +272,7 @@ export function Hall(props: {
             <Pressable
               role="button"
               {...explains('new-wicamarade')}
-              onPress={() => setCreating(true)}
+              onPress={() => navigate(NEW_WICAMARADE)}
               style={classes('wica-door wica-door-new wic-focus')}
             >
               <Icon name="plus" size={24} />
@@ -302,8 +303,8 @@ export function Hall(props: {
       )}
     </WebView>
   )
-  // One frame for the hall whole or piled: a window open over it, such as the one that makes a
-  // Wicamarade, stays when something begins to wait.
+  // One frame for the hall whole or piled: a window open over it, such as the one that
+  // opens everything a month cost, stays when something begins to wait.
   return (
     <WebView {...explains('hall')} ref={frame} style={classes('wica-hall-frame')}>
       {phone ? (
@@ -337,16 +338,6 @@ export function Hall(props: {
       {opened === null ? null : (
         <Stories stories={stories} agents={agents} from={opened} onClose={() => setOpened(null)} />
       )}
-      <NewAgent
-        key={props.organizationId ?? ''}
-        open={creating}
-        organizationId={props.organizationId}
-        onClose={() => setCreating(false)}
-        onCreated={(agentId) => {
-          setCreating(false)
-          navigate({ page: 'agent', agentId })
-        }}
-      />
     </WebView>
   )
 }

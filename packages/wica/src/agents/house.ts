@@ -7,15 +7,10 @@
 // the instance's model for it, which the models module holds when it chooses the conversation's
 // model.
 
-import type { Item, PromiseJournal } from '@workers-intelligence-commons/harness'
-import { fail, ok, type Result } from '../result.ts'
-import {
-  type AgentFailure,
-  type AgentStore,
-  type Conversation,
-  currentJournal,
-  type HouseOpened,
-} from './port.ts'
+import type { Item } from '@workers-intelligence-commons/harness'
+import { ok, type Result } from '../result.ts'
+import { type LedDeps, ledConversations } from './led.ts'
+import type { AgentFailure, Conversation, LedOpened } from './port.ts'
 
 /** The title of the house crab's conversation. */
 export const HOUSE_TITLE = 'Setting up Wica'
@@ -115,85 +110,26 @@ Make nothing before the person has accepted your proposal.`
 /** Which text of the crab an item is, as its meta names it. */
 type Said = 'welcome' | 'language'
 
-const said = (items: readonly Item[], text: Said) =>
-  items.some((item) => item.meta?.[HOUSE_META] === text)
-
-export type HouseDeps = {
-  readonly store: Pick<AgentStore, 'conversation' | 'createConversation'>
-  readonly journal: Pick<PromiseJournal, 'read' | 'append'>
+export type HouseDeps = LedDeps & {
   /** The house crab's conversation as it is made, under its identifier. */
-  readonly made: () => Conversation
-  /**
-   * Opens the conversation's journal with its instructions and tools and `note`, for the model
-   * alone; done again, it keeps what is there.
-   */
-  readonly open: (conversation: Conversation, note: string) => Promise<void>
+  readonly made: Conversation
   /**
    * The organizations that may pay for the conversation when the person does not, in the order they
    * are asked: only those where the person may make agents.
    */
   readonly organizationIds: readonly string[]
-  /** Whether a model that the conversation's payer pays for answers it now. */
-  readonly talks: (conversation: Conversation) => Promise<boolean>
-  /** Makes the conversation work and spend for `organizationId`, or for the person. */
-  readonly workFor: (
-    conversation: Conversation,
-    organizationId: string | null,
-  ) => Promise<Result<Conversation, AgentFailure>>
-  readonly now: () => Date
-  readonly newId: () => string
 }
 
 /**
- * Opens the house crab's conversation of `id`, making it the first time. While nobody pays for a
- * model, the crab's welcome asks the person for one; once a model answers, the person's own or else
- * an organization's, the crab asks which language they speak, and that model answers from there.
- * Done again, or by two pages at once, it keeps what is there.
+ * Opens the house crab's conversation, making it the first time. While nobody pays for a model, the
+ * crab's welcome asks the person for one; once a model answers, the person's own or else an
+ * organization's, the crab asks which language they speak, and that model answers from there.
  */
-export async function openHouse(
-  deps: HouseDeps,
-  id: string,
-): Promise<Result<HouseOpened, AgentFailure>> {
-  const read = async (journal: string): Promise<Result<readonly Item[], AgentFailure>> => {
-    const items = await deps.journal.read(journal).catch((cause: unknown) => cause)
-    return Array.isArray(items)
-      ? ok(items as readonly Item[])
-      : fail({ _tag: 'StorageUnavailable', cause: items })
-  }
-  /** Adds the crab's `text` after `items`, unless it is there. */
-  const say = async (
-    journal: string,
-    items: readonly Item[],
-    which: Said,
-    text: string,
-  ): Promise<Result<readonly Item[], AgentFailure>> => {
-    if (said(items, which)) return ok(items)
-    const item = {
-      id: deps.newId(),
-      at: deps.now().toISOString(),
-      kind: 'text',
-      text,
-      meta: { [HOUSE_META]: which },
-    } as Item
-    const failed = await deps.journal
-      .append(journal, items.at(-1)?.id ?? null, [item])
-      .then(() => null)
-      .catch((cause: unknown) => cause)
-    // Another page may have said it first: what counts is that it is there.
-    const after = await read(journal)
-    if (!after.ok || said(after.value, which)) return after
-    return fail({ _tag: 'StorageUnavailable', cause: failed })
-  }
-
-  let found = await deps.store.conversation(id)
-  if (!found.ok) return found
-  if (found.value === null) {
-    const made = await deps.store.createConversation(deps.made())
-    found = made.ok ? made : await deps.store.conversation(id)
-    if (!found.ok) return found
-    if (found.value === null) return fail({ _tag: 'UnknownConversation', conversationId: id })
-  }
-  let conversation = found.value
+export async function openHouse(deps: HouseDeps): Promise<Result<LedOpened, AgentFailure>> {
+  const led = ledConversations(deps)
+  const made = await led.made(deps.made)
+  if (!made.ok) return made
+  let conversation = made.value
   let payer: string | null | undefined
   for (const organizationId of [null, ...deps.organizationIds])
     if (await deps.talks({ ...conversation, organizationId })) {
@@ -207,22 +143,21 @@ export async function openHouse(
     if (!moved.ok) return moved
     conversation = moved.value
   }
-  const journal = currentJournal(conversation)
-  let items = await read(journal)
+  let items = await led.opened(conversation, OPENING)
   if (!items.ok) return items
-  if (items.value.length === 0) {
-    await deps.open(conversation, OPENING)
-    items = await read(journal)
-    if (!items.ok) return items
-    if (items.value.length === 0)
-      return fail({ _tag: 'StorageUnavailable', cause: 'the conversation was not opened' })
-  }
-  if (!talks) items = await say(journal, items.value, 'welcome', WELCOME)
+  const say = (which: Said, text: string, before: readonly Item[]) =>
+    led.say(
+      conversation,
+      before,
+      { text, meta: { [HOUSE_META]: which } },
+      (item) => item.meta?.[HOUSE_META] === which,
+    )
+  if (!talks) items = await say('welcome', WELCOME, items.value)
   // A conversation where a model spoke already has its language.
   else if (
     !items.value.some((item) => item.kind === 'text' && item.meta?.[HOUSE_META] === undefined)
   )
-    items = await say(journal, items.value, 'language', LANGUAGE)
+    items = await say('language', LANGUAGE, items.value)
   if (!items.ok) return items
   return ok({ conversation, talks })
 }

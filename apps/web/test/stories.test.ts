@@ -230,6 +230,14 @@ const program = {
   request: { caller: 'program:x', callId: 'p1', program: 'Agenda' },
 } as Story
 
+/** What a check of the Wicamarade `A` asks, set in that conversation. */
+const asked = (conversation: string) =>
+  ({
+    caller: `check:${conversation}:k`,
+    callId: 'c1',
+    check: { conversation, agent: 'A', note: 'the price' },
+  }) as Extract<Story, { kind: 'program' }>['request']
+
 describe('the stories', () => {
   test('put what a program asks and a held channel after the requests, and the news last', () => {
     const waiting = withHeld([ask('a', '1'), told('b')] as Parameters<typeof withHeld>[0], [
@@ -244,12 +252,6 @@ describe('the stories', () => {
   })
 
   test("show what a Wicamarade's check asks as that Wicamarade's, its seat in a channel too", () => {
-    const asked = (conversation: string) =>
-      ({
-        caller: `check:${conversation}:k`,
-        callId: 'c1',
-        check: { conversation, agent: 'A', note: 'the price' },
-      }) as Extract<Story, { kind: 'program' }>['request']
     const stories = storiesOf([], [asked('a'), asked('kitchen:a')], [agent('b'), agent('a')])
     expect(stories.map((story) => agentOf(story)?.id)).toEqual(['a', 'a'])
     expect(crowdOf(stories).map((crab) => crab.agent.id)).toEqual(['a'])

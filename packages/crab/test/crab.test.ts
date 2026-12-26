@@ -127,6 +127,26 @@ describe('crab', () => {
     expect(drawCrab('x', { size: 40 }).viewBox).not.toBe(drawCrab('x', { size: 41 }).viewBox)
   })
 
+  test('cuts the blank crab from paper alone, whatever the seed and what it does', () => {
+    for (const state of [undefined, ...STATES]) {
+      const options = { size: 88, blank: true, ...(state ? { state } : {}) }
+      const svg = crab('a', options)
+      expect(crab('b', options)).toBe(svg)
+      const fills = new Set([...svg.matchAll(/fill="var\(--([a-z-]+)\)"/g)].map((m) => m[1]))
+      for (const colour of ['red', 'red-soft', 'ochre', 'on-red', 'on-ochre'])
+        expect(fills).not.toContain(colour)
+    }
+  })
+
+  test('draws the blank crab where an agent crab stands, so that one takes the place of the other', () => {
+    for (const size of [32, 88]) {
+      const blank = drawCrab('', { size, blank: true, state: 'rest' })
+      const agent = drawCrab('agt_1', { size, state: 'rest' })
+      expect(blank.viewBox).toBe(agent.viewBox)
+      expect(blank.width).toBe(agent.width)
+    }
+  })
+
   test("gives the card's box in the card pose", () => {
     const svg = crab('', { house: true, pose: 'card', size: 300 })
     expect(svg).toContain(`data-card="${CARD.x} ${CARD.y} ${CARD.w} ${CARD.h}"`)

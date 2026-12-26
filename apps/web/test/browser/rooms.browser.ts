@@ -1186,6 +1186,7 @@ describe('a dialog that asks for words', () => {
     await page.keyboard.press('Escape')
     await page.getByRole('dialog', { name: 'Find a room' }).waitFor({ state: 'detached' })
     await page.getByRole('button', { name: 'New Wicamarade' }).first().click()
+    await page.getByRole('button', { name: 'Use a form instead' }).click()
     await page.waitForTimeout(200)
     await page.keyboard.type('Kitchen')
     expect(await page.getByRole('textbox', { name: 'Name' }).inputValue()).toBe('Kitchen')
