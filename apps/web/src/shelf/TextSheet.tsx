@@ -307,7 +307,8 @@ export function TextSheet(props: {
             {before.map(piece(0))}
             {writing === null ? null : (
               <WebView
-                key={before.length}
+                // The same field whatever comes above it: a new one would lose the keys typed meanwhile.
+                key="writing"
                 style={classes('wica-writing')}
                 onBlur={(blurred) => {
                   const event = blurred as unknown as FocusEvent

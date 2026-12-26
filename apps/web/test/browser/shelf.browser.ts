@@ -626,6 +626,31 @@ describe('one person in several windows', () => {
         await at.locator('.wica-piece', { hasText: words }).waitFor()
   })
 
+  test('no key is lost while paragraphs come and go above the one being written', async () => {
+    await enter(page)
+    await page.locator('.wica-piece', { hasText: 'See you' }).click()
+    await page.keyboard.press('End')
+    const said = ' and this is typed without a pause while the letter changes above'
+    const typing = page.keyboard.type(said, { delay: 60 })
+    for (const above of ['One.\n\nTwo.\n\n', '', 'Three.\n\n']) {
+      await Bun.sleep(700)
+      const was = await textOf(page, letter)
+      await api(page, 'PUT', `/api/shelf/${letter}/text`, {
+        was,
+        text: above + was.slice(was.indexOf('# A letter')),
+        action: crypto.randomUUID(),
+      })
+    }
+    await typing
+    const whole = `Three.\n\n${LETTER}${said}`
+    expect(
+      await settledOn(
+        () => textOf(page, letter),
+        (text) => text === whole,
+      ),
+    ).toBe(whole)
+  })
+
   test('a text erased while someone writes in it keeps their words within reach', async () => {
     await enter(page)
     await write(page, 'See you', ' soon')
