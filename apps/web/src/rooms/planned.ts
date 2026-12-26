@@ -129,15 +129,35 @@ export function watchWords(state: CheckRow['state'], paused: boolean): string {
 export const short = (text: string, most = 60) =>
   text.length > most ? `${text.slice(0, most - 3).trimEnd()}…` : text
 
-/** When a check last looked and what it answered; `undefined` until Wica said so. */
-export function lookWords(last: CheckView['last'] | undefined, now: Date): string {
+/**
+ * When a check last looked and what it answered; `undefined` until Wica said so. A failure is said
+ * without its text, which is about the script and is one press further.
+ */
+export function lookWords(
+  last: CheckView['last'] | undefined,
+  now: Date,
+  /** Whether it stopped, after which its Wicamarade is woken. */
+  stopped: boolean,
+  name: string,
+): string {
   if (last === undefined) return ''
   if (last === null) return 'It has not finished looking yet.'
   const when = `Last looked ${momentWords(new Date(last.at), now)}`
   const said = short((last.text ?? '').replaceAll(/\s+/gu, ' ').trim(), 200)
   if (last.answer === 'no') return `${when}: nothing new.`
-  return last.answer === 'yes' ? `${when}, and found: “${said}”` : `${when}, and it failed: ${said}`
+  if (last.answer === 'yes') return `${when}, and found: “${said}”`
+  return `${when}, and that failed. ${stopped ? `It has stopped, and ${name} was woken to repair it.` : 'It will look again.'}`
 }
+
+/** The wake-up the paper shows: none while a check waits for the person, which matters more. */
+export const onPaper = (rows: readonly PlannedRow[]): TimerRow | undefined =>
+  rows.some((row) => isCheck(row) && row.state === 'waiting')
+    ? undefined
+    : rows.find((row): row is TimerRow => !isCheck(row))
+
+/** Where a line belongs. Pausing a channel does not hold what is planned in it. */
+export const placeWords = (title: string, paused: boolean): string =>
+  paused ? `${title}, which is paused, though this goes on` : title
 
 /** What the calendar says when nothing has a date, because its Wicamarade only watches. */
 export function watchingWords(checks: readonly CheckRow[], paused: boolean): string {

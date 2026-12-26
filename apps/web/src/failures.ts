@@ -43,6 +43,8 @@ export function describe(failure: ClientFailure): string {
       return 'It is on a break. Resume it first.'
     case 'TimerMoved':
       return 'Its time has just changed.'
+    case 'TooManyChecks':
+      return 'This Wicamarade already watches for as many things as it can. Stop one of them, then try again.'
     case 'InvalidTimer':
     case 'InvalidLimit':
       return failure.reason ?? 'Wica refused this value.'

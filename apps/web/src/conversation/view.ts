@@ -228,7 +228,9 @@ function wakeText(item: Item, parts: readonly Part[]): string {
       // The first line names the check for the Wicamarade; the rest is what its script says.
       return source.answer === 'yes'
         ? `Woken by a check it had set. ${textOf(parts).split('\n').slice(1).join('\n')}`
-        : 'Woken because a check it had set stopped working.'
+        : source.answer === 'unknown'
+          ? 'Woken because a check it had set was stopped in the middle of something, to see how far that went.'
+          : 'Woken because a check it had set stopped working.'
     case 'webhook':
       return 'Woken by another service, through its address.'
     case 'mcp':

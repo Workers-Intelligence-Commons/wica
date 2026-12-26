@@ -9,10 +9,12 @@ import {
   followingOf,
   laterChoices,
   linesOf,
-  lookWords,
+  lookWords as looked,
   momentWords,
   type Moved,
   movedTo,
+  onPaper,
+  placeWords,
   repeatWords,
   type Taken,
   watchingWords,
@@ -26,6 +28,10 @@ const zone = process.env['TZ'] ?? 'UTC'
 afterEach(() => {
   process.env['TZ'] = zone
 })
+
+/** What a check of Léo that goes on says of its last look. */
+const lookWords = (last: Parameters<typeof looked>[0], when: Date) =>
+  looked(last, when, false, 'Léo')
 
 /** Saturday the 26th of December 2026, at 14:30. */
 const now = new Date(2026, 11, 26, 14, 30)
@@ -243,6 +249,18 @@ describe('what is watched for', () => {
     expect(watchingWords([stopped], false)).toBe('watch stopped')
   })
 
+  test('takes the paper from what has a date only while it waits for the person', () => {
+    const [soon, watches, waits] = [row('one', 1), check('a'), check('b', 'waiting')]
+    expect(onPaper([soon, watches])).toBe(soon)
+    expect(onPaper([soon, watches, waits])).toBeUndefined()
+    expect(onPaper([watches])).toBeUndefined()
+  })
+
+  test('says that it goes on in a channel that is paused', () => {
+    expect(placeWords('Town', false)).toBe('Town')
+    expect(placeWords('Town', true)).toBe('Town, which is paused, though this goes on')
+  })
+
   test('says when it last looked and what it answered, in one line', () => {
     expect(lookWords(null, now)).toBe('It has not finished looking yet.')
     expect(lookWords({ at: today, answer: 'no', text: null }, now)).toBe(
@@ -251,8 +269,17 @@ describe('what is watched for', () => {
     expect(lookWords({ at: today, answer: 'yes', text: 'New mail:\n  Léa' }, now)).toBe(
       'Last looked today, 14:05, and found: “New mail: Léa”',
     )
-    const long = lookWords({ at: today, answer: 'failed', text: 'x'.repeat(999) }, now)
-    expect(long).toStartWith('Last looked today, 14:05, and it failed: xxx')
+    const long = lookWords({ at: today, answer: 'yes', text: 'x'.repeat(999) }, now)
     expect(long.length).toBeLessThan(250)
+  })
+
+  test('says that it failed in plain words, and who repairs it once it stopped', () => {
+    const last = { at: today, answer: 'failed', text: "TypeError: 'x' of null (line 1)" } as const
+    expect(looked(last, now, false, 'Léo')).toBe(
+      'Last looked today, 14:05, and that failed. It will look again.',
+    )
+    expect(looked(last, now, true, 'Léo')).toBe(
+      'Last looked today, 14:05, and that failed. It has stopped, and Léo was woken to repair it.',
+    )
   })
 })

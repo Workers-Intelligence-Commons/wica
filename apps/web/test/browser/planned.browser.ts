@@ -20,6 +20,9 @@ const STEP_MS = 8_000
 let wica: Awaited<ReturnType<typeof startDemoWica>>
 let browser: Browser
 let home = ''
+/** How far the clock of the server is ahead, so that a check looks again without waiting for it. */
+let ahead = 0
+const MINUTES = 60_000
 
 const api = (page: Page, method: string, path: string, body?: unknown) =>
   page.evaluate(
@@ -93,7 +96,7 @@ const SEEDS: Wake = { note: 'Water the seeds', inMinutes: 4 * DAY, everyMinutes:
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'wica-planned-browser-'))
-  wica = await startDemoWica('single-person')
+  wica = await startDemoWica('single-person', 0, { now: () => new Date(Date.now() + ahead) })
   browser = await chromium.launch({
     executablePath: findChromium(),
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home },
@@ -429,8 +432,63 @@ describe('what is watched for with a script', () => {
     await context.close()
   })
 
-  test('says that it waits for the person, and leads to where they answer', async () => {
+  test('says in plain words that it failed and who repairs it, its exact text one press further', async () => {
     const { context, page, name, watch } = await room(360, [])
+    // Its first look works; each one after it ends with an error of the script.
+    const script = 'if (!remembered) return { wake: false, remember: 1 }\nreturn remembered.x.y'
+    await watch('Bread', script)
+    await calendar(page).click()
+    const bread = line(page, 'Bread')
+    await bread.getByText('nothing new').waitFor()
+    ahead += 6 * MINUTES
+    await wica.tick()
+    await page.reload()
+    await calendar(page).click()
+    await bread.getByText('and that failed. It will look again.').waitFor()
+    for (let i = 0; i < 2; i++) {
+      ahead += 6 * MINUTES
+      await wica.tick()
+      await Bun.sleep(300)
+    }
+    await bread.getByText(`It has stopped, and ${name} was woken to repair it.`).waitFor()
+    expect(await bread.textContent()).not.toContain('TypeError')
+    await button(page, 'What went wrong: Bread').click()
+    await bread.getByText('TypeError').waitFor()
+    await button(page, 'What went wrong: Bread').click()
+    await bread.getByText('TypeError').waitFor({ state: 'detached' })
+    ahead = 0
+    await context.close()
+  })
+
+  test('says that there are too many to put one back, and does it once one is stopped', async () => {
+    const { context, page, name, id, watch } = await room(1280, [])
+    await watch('Bread', QUIET)
+    await calendar(page).click()
+    await button(page, 'Stop: Bread').click()
+    await button(page, 'Put back: Bread').waitFor()
+    for (let i = 0; i < 10; i++) await watch(`Thing ${i}`, QUIET)
+    await button(page, 'Put back: Bread').click()
+    const full = `${name} already watches for as many things as it can. Stop one of them, then put this one back.`
+    await line(page, 'Bread').getByText(full).waitFor()
+    // Out of sight, it is offered again after each refusal.
+    await button(page, 'Close').click()
+    await button(page, 'Put it back').click()
+    await page.locator('.wica-toast').getByText(full).waitFor()
+    await calendar(page).click()
+    await button(page, 'Stop: Thing 4').click()
+    await button(page, 'Put back: Thing 4').waitFor()
+    await page.keyboard.press('Escape')
+    await button(page, 'Put it back').click()
+    await calendar(page).click()
+    await line(page, 'Bread').getByText('looks every 5 minutes').waitFor()
+    const { checks } = (await api(page, 'GET', `/api/agents/${id}/timers`)).body
+    expect(checks.map((one: { note: string }) => one.note)).toContain('Bread')
+    await context.close()
+  })
+
+  test('says that it waits for the person, and leads to where they answer', async () => {
+    // What has a date does not hide it.
+    const { context, page, name, watch } = await room(360, [MAIL])
     await watch('Bread', "await tools.write_note({ text: 'Bread' })\nreturn { wake: false }")
     await calendar(page).getByText('waits for you').waitFor()
     await calendar(page).click()

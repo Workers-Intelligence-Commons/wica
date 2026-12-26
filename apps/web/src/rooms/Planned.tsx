@@ -36,6 +36,8 @@ import {
   momentWords,
   type Moved,
   movedTo,
+  onPaper,
+  placeWords,
   type PlannedRow,
   repeatWords,
   short,
@@ -80,7 +82,7 @@ export function Planned(props: Of) {
   const [open, setOpen] = useState(false)
   const now = useClock()
   // A check that looks every few minutes mostly wakes nobody, so the paper never gives its next look.
-  const next = rows.find((row): row is TimerRow => !isCheck(row))
+  const next = onPaper(rows)
   const checks = rows.filter(isCheck)
   return (
     <>
@@ -101,7 +103,7 @@ export function Planned(props: Of) {
           placeOf={(id) => {
             const channel = channels.find((one) => one.id === id)
             const title = channel?.title || 'Untitled'
-            return channel?.stopped && !props.paused ? `${title}, which is paused` : title
+            return placeWords(title, channel?.stopped === true && !props.paused)
           }}
           onClose={() => setOpen(false)}
         />
@@ -126,7 +128,7 @@ function Calendar(props: {
     <Pressable
       role="button"
       aria-haspopup="dialog"
-      aria-label={`${at === null ? 'No date' : 'Next'}: ${words}. See what ${props.name} has planned`}
+      aria-label={`${at === null ? '' : 'Next: '}${words}. See what ${props.name} has planned`}
       onPress={props.onPress}
       {...explains('planned')}
       style={classes('wica-planned wic-focus')}
@@ -194,9 +196,10 @@ function PlannedWindow(
           client,
           notice,
           gone.map(({ row }) => row),
+          name,
         )
     }
-  }, [client, notice])
+  }, [client, notice, name])
 
   const looks = useLooks(rows, now)
   const take = (row: PlannedRow, state: Taken['state'] | null) =>
@@ -215,7 +218,7 @@ function PlannedWindow(
     take(row, stopped ? 'stopped' : null)
     if (stopped) setSaid(`Stopped: ${row.note}`)
     if (away.current) {
-      if (stopped) offer(client, notice, [row])
+      if (stopped) offer(client, notice, [row], name)
       else if (!done.ok) notice({ text: describe(done.failure), warn: true })
     }
     return done.ok ? null : describe(done.failure)
@@ -225,8 +228,8 @@ function PlannedWindow(
     const done = await client.restoreTimer(row.conversationId, row.id)
     if (!done.ok) {
       take(row, 'stopped')
-      if (away.current) notice({ text: notBack(done.failure), warn: true })
-      return notBack(done.failure)
+      if (away.current) refusedBack(client, notice, [{ row, failure: done.failure }], name)
+      return notBack(done.failure, name)
     }
     // One whose moment has passed wakes the Wicamarade at once, and may never show again.
     take(row, isCheck(row) || new Date(row.nextAt) > new Date() ? 'back' : null)
@@ -290,6 +293,7 @@ function PlannedWindow(
                 }
                 before={before.get(line.key) ?? null}
                 last={looks.get(line.key)}
+                name={name}
                 paused={props.paused}
                 fixed={reads !== null}
                 onStop={() => stop(line.row)}
@@ -307,22 +311,50 @@ function PlannedWindow(
   )
 }
 
-const notBack = (failure: ClientFailure) =>
-  failure._tag === 'InvalidTimer' ? 'It can no longer be put back.' : describe(failure)
+const notBack = (failure: ClientFailure, name: string) =>
+  failure._tag === 'InvalidTimer'
+    ? 'It can no longer be put back.'
+    : failure._tag === 'TooManyChecks'
+      ? `${name} already watches for as many things as it can. Stop one of them, then put this one back.`
+      : describe(failure)
+
+/** Says why some were not put back, and offers again those that only lack room. */
+function refusedBack(
+  client: ReturnType<typeof useWicaClient>,
+  notice: ReturnType<typeof useNotice>,
+  refused: readonly { readonly row: PlannedRow; readonly failure: ClientFailure }[],
+  name: string,
+) {
+  const full = refused.filter(({ failure }) => failure._tag === 'TooManyChecks')
+  const other = refused.find((one) => !full.includes(one))
+  if (other) notice({ text: notBack(other.failure, name), warn: true })
+  if (full[0])
+    offer(
+      client,
+      notice,
+      full.map(({ row }) => row),
+      name,
+      notBack(full[0].failure, name),
+    )
+}
 
 /** Offers to put back what was stopped, once its line is out of sight. */
 function offer(
   client: ReturnType<typeof useWicaClient>,
   notice: ReturnType<typeof useNotice>,
   gone: readonly PlannedRow[],
+  name: string,
+  said?: string,
 ) {
   const [first] = gone
   if (first === undefined) return
   notice({
     text:
-      gone.length === 1
+      said ??
+      (gone.length === 1
         ? `Stopped: “${short(first.note)}”`
-        : `${gone.length} planned things stopped`,
+        : `${gone.length} planned things stopped`),
+    ...(said === undefined ? {} : { warn: true }),
     stays: true,
     action: {
       label: gone.length === 1 ? 'Put it back' : 'Put them back',
@@ -330,8 +362,12 @@ function offer(
         const done = await Promise.all(
           gone.map((row) => client.restoreTimer(row.conversationId, row.id)),
         )
-        const failed = done.find((one) => !one.ok)
-        if (failed && !failed.ok) notice({ text: notBack(failed.failure), warn: true })
+        refusedBack(
+          client,
+          notice,
+          done.flatMap((one, i) => (one.ok ? [] : [{ row: gone[i]!, failure: one.failure }])),
+          name,
+        )
       },
     },
   })
@@ -376,6 +412,7 @@ function PlannedLine(props: {
   readonly before: string | null
   /** The last answer of a check, once it is read. */
   readonly last: CheckView['last'] | undefined
+  readonly name: string
   readonly paused: boolean
   /** Whether the person may only read it. */
   readonly fixed: boolean
@@ -458,9 +495,12 @@ function PlannedLine(props: {
         </WebText>
         {check === null || stopped ? null : (
           <WebText role="paragraph" style={classes('wica-plan-look')}>
-            {lookWords(props.last, props.now)}
+            {lookWords(props.last, props.now, check.state === 'stopped', props.name)}
           </WebText>
         )}
+        {check !== null && !stopped && props.last?.answer === 'failed' ? (
+          <Wrong note={row.note} text={props.last.text ?? ''} />
+        ) : null}
       </WebView>
       {props.fixed ? null : (
         // Stop keeps the right place and nothing takes it once pressed, so that a second click
@@ -520,6 +560,27 @@ function PlannedLine(props: {
         />
       ) : null}
       {failure === null ? null : <Failure>{failure}</Failure>}
+    </WebView>
+  )
+}
+
+/** The exact text of a failure, once the person asks for it: it is about the script. */
+function Wrong(props: { readonly note: string; readonly text: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <WebView style={classes('wica-plan-wrong')}>
+      <Button
+        variant="quiet"
+        label="What went wrong"
+        aria-label={`What went wrong: ${props.note}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      />
+      {open ? (
+        <WebText role="paragraph" style={classes('wica-plan-error')}>
+          {props.text}
+        </WebText>
+      ) : null}
     </WebView>
   )
 }

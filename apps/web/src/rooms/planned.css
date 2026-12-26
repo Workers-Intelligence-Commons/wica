@@ -212,6 +212,17 @@
   color: var(--ink-muted);
   overflow-wrap: anywhere;
 }
+#root .wica-plan-wrong {
+  align-items: flex-start;
+}
+#root .wica-plan-error {
+  font-family: var(--font-typewriter);
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 #root .wica-plan-stopped .wica-plan-note {
   color: var(--ink-muted);
   text-decoration: line-through;
