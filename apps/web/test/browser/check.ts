@@ -28,6 +28,7 @@ import { type Browser, chromium, type Page } from 'playwright-core'
 import { installRules, type Rules } from './rules.ts'
 import { installMeasures, type Measures } from '@workers-intelligence-commons/checks'
 import { startCheckServer } from './server.ts'
+import { press, ready } from './ready.ts'
 
 const WIDTHS = [360, 768, 1280, 1920] as const
 /** The height of the window at each width: a phone's, then a laptop's. */
@@ -346,9 +347,11 @@ async function run(browser: Browser, url: string, launch: string) {
         await page.emulateMedia({ colorScheme })
         await page.goto(url)
         await page.locator('.wica-pile').waitFor()
+        await ready(page)
         await checkPlace(page, `the pile, ${colorScheme}`, width)
-        await page.getByRole('button', { name: 'Open it' }).click()
+        await press(page.getByRole('button', { name: 'Open it' }))
         await page.locator('.wica-story').waitFor()
+        await ready(page)
         await checkPlace(page, `a story, ${colorScheme}`, width, false)
         // An answer that fails is told in the story, over nothing the person needs.
         await page.route('**/api/**', (route) =>

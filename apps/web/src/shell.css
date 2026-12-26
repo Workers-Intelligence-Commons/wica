@@ -3592,6 +3592,10 @@
   max-width: none;
   min-width: 0;
 }
+/* A story the person went on from, which keeps what they began in it. */
+#root .wica-stories .wica-away {
+  display: none;
+}
 #root .wica-stories-foot {
   display: flex;
   flex-direction: row;
@@ -3644,5 +3648,38 @@
   #root .wica-stories-foot > .wica-story-reply {
     order: -1;
     flex: 1 0 100%;
+  }
+}
+
+/* What has just come takes no press for a moment (ui/replaced.ts), and shows it. */
+[data-fresh]
+  :is(button, a[href], [role='button'], [role='link'], [type='checkbox']):not(.wica-pointing) {
+  opacity: 0.45;
+}
+[data-fresh] :is(button, a[href], [role='button'], [role='link'], [type='checkbox']) {
+  cursor: progress;
+}
+/* A window too low to hold a story and its field at once scrolls them together, under a small head,
+   so that the question is read whole. */
+@media (max-height: 600px) {
+  #root .wic-dialog-sheet:has(> * > .wica-stories) > .wic-dialog-head {
+    padding-block: var(--space-1) 0;
+  }
+  #root .wica-stories {
+    overflow-x: hidden;
+    overflow-y: auto;
+    gap: var(--space-2);
+  }
+  #root .wica-stories > .wica-story {
+    flex: none;
+    overflow: visible;
+    align-content: start;
+  }
+  #root .wica-story-crab {
+    width: 72px;
+  }
+  #root .wica-story-crab > svg {
+    width: 100%;
+    height: auto;
   }
 }

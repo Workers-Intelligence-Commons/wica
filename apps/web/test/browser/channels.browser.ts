@@ -14,6 +14,7 @@ import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 import { installRules } from './rules.ts'
 
 setDefaultTimeout(120_000)
@@ -350,7 +351,8 @@ describe('a Wicamarade of a channel that asks the person', () => {
       expect(await page.getByText('Thinking', { exact: true }).count()).toBe(0)
       // Its rows say it waits, and so does the count of Home, from another room.
       await page.goto(quiet.url)
-      await page.getByRole('button', { name: 'Later', exact: true }).click()
+      await press(page.getByRole('button', { name: 'Later', exact: true }))
+      await ready(page)
       const row = (name: string, line: string) =>
         page.getByRole('link', { name: new RegExp(`^${name}, ${line}`) })
       // Cook's row says where it asks, since its own room holds no request.
@@ -365,7 +367,8 @@ describe('a Wicamarade of a channel that asks the person', () => {
       await page.getByText('May it use the tool “Write note”?').waitFor()
       // It is answered in its story, which says where it is asked too.
       await page.goto(quiet.url)
-      await page.getByRole('button', { name: 'Open it' }).click()
+      await press(page.getByRole('button', { name: 'Open it' }))
+      await ready(page)
       await page.getByText(`${cook} asks you in ${title}`, { exact: true }).waitFor()
       await page
         .getByRole('button', { name: /^Allow/ })
@@ -389,7 +392,8 @@ describe('a Wicamarade of a channel that asks the person', () => {
       await page.locator('.wica-held').getByText('They wait', { exact: true }).waitFor()
       // From the hall, the channel waits as a Wicamarade's request does.
       await page.goto(quiet.url)
-      await page.getByRole('button', { name: 'Later', exact: true }).click()
+      await press(page.getByRole('button', { name: 'Later', exact: true }))
+      await ready(page)
       await page.getByText('They wait', { exact: true }).waitFor()
       expect(await page.getByText('Nothing waits for you.').count()).toBe(0)
       await page.locator('[aria-label^="Home: "]').first().waitFor()
@@ -399,8 +403,8 @@ describe('a Wicamarade of a channel that asks the person', () => {
         .waitFor()
       const before = await page.locator('.wic-message-assistant').count()
       await page.goto(quiet.url)
-      await page.getByRole('button', { name: /^Open/ }).click()
-      await page.getByRole('button', { name: 'Let them go on' }).click()
+      await press(page.getByRole('button', { name: /^Open/ }))
+      await press(page.getByRole('button', { name: 'Let them go on' }))
       await page.getByText('They go on.').waitFor()
       await page.goto(`${quiet.url}/c/${channel.id}`)
       await page.waitForFunction(

@@ -53,6 +53,7 @@ import { Caught } from './ui/Caught.tsx'
 import { Row, Standalone, Unread, WicaMark } from './ui/kit.tsx'
 import { ReadyMarkdown } from './markdown/Markdown'
 import { keepFocus } from './ui/keep-focus.ts'
+import { guardPresses } from './ui/replaced.ts'
 import { useLayout } from './ui/useLayout.ts'
 // Metro puts the stylesheets in the build, in this order, and serves them the same way while
 // developing; the imports have no value.
@@ -82,6 +83,7 @@ applyTheme()
 /** `page`: the page the address names, which Expo Router draws. */
 export function App(props: { readonly page: ReactNode }) {
   useEffect(() => (typeof document === 'undefined' ? undefined : keepFocus(document)), [])
+  useEffect(() => (typeof document === 'undefined' ? undefined : guardPresses(window)), [])
   const client = useMemo(
     () =>
       createWicaClient({

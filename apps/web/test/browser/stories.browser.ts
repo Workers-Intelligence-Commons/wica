@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 
 setDefaultTimeout(60_000)
 const STEP_MS = 15_000
@@ -109,6 +110,23 @@ const middleOf = async (page: Page, name: string) => {
   const box = (await crab(page, name).boundingBox())!
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
 }
+/** Puts the pointer on a crab, which may walk off before it gets there. */
+const pointAt = async (page: Page, name: string) => {
+  for (let i = 0; i < 40; i++) {
+    const at = await middleOf(page, name)
+    await page.mouse.move(at.x, at.y)
+    await page.waitForTimeout(60)
+    if ((await crab(page, name).getAttribute('data-mood')) === 'planted') return at
+  }
+  throw new Error(`${name} never stood still under the pointer.`)
+}
+/** Opens the story of a crab with the keyboard, under which it stands still. */
+const openFrom = async (page: Page, name: string) => {
+  await ready(page)
+  await crab(page, name).focus()
+  await page.keyboard.press('Enter')
+  await story(page, name).waitFor()
+}
 const frames = (page: Page) =>
   page.evaluate(() => (globalThis as unknown as { frames: number }).frames)
 /** Whether the page asks for frames during a moment. */
@@ -148,7 +166,7 @@ describe('the pile', () => {
         expect(await hall.locator('[data-crab]').count()).toBe(2)
         // All of it is on the screen, with nothing to scroll.
         expect(await buttonsAreFree(page)).toBe(true)
-        await button(page, 'Later').click()
+        await press(button(page, 'Later'))
         await pile(page).waitFor({ state: 'detached' })
         await hall.getByText('Which day suits you?').waitFor()
         await page.goto(page.url())
@@ -177,17 +195,15 @@ describe('the stories', () => {
         await tell('Garden', 'ask')
         await tell('Papers', 'ponder')
         await page.getByText('2 stories for you').waitFor()
-        await button(page, 'Open them').click()
+        await press(button(page, 'Open them'))
         await story(page, 'Garden').waitFor()
-        await button(page, /^Monday/u).click()
+        await press(button(page, /^Monday/u))
         await page.getByRole('dialog').getByText('Answered.').waitFor()
         await story(page, 'Papers').waitFor()
         await page.getByRole('dialog').getByText('Seventeen times three is fifty-one.').waitFor()
-        // A press meant for the story before does not take this one away.
-        await button(page, 'Finish').click()
-        await page.waitForTimeout(600)
+        await page.waitForTimeout(1100)
         // The reply to the answer came meanwhile, and makes no story of its own.
-        await button(page, 'Finish').click()
+        await press(button(page, 'Finish'))
         await page.getByRole('dialog').waitFor({ state: 'detached' })
         await page.waitForTimeout(1000)
         expect(await pile(page).count()).toBe(0)
@@ -203,15 +219,15 @@ describe('the stories', () => {
   test('take the words of the person as the answer, and a new question makes a new story', () =>
     inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
       await tell('Garden', 'careful')
-      await button(page, 'Open it').click()
+      await press(button(page, 'Open it'))
       await field(page, 'Garden').fill('Neither, on Sunday')
-      await button(page, 'Send').click()
+      await press(button(page, 'Send'))
       await page.getByRole('dialog').waitFor({ state: 'detached' })
       // It now asks for leave to write, which a sentence answers too (ADR 0063).
-      await button(page, 'Open it').click()
+      await press(button(page, 'Open it'))
       await page.getByText('May it use the tool').waitFor()
       await field(page, 'Garden').fill('yes')
-      await button(page, 'Send').click()
+      await press(button(page, 'Send'))
       await page.getByRole('dialog').waitFor({ state: 'detached' })
       await page.waitForTimeout(1000)
       expect(await pile(page).count()).toBe(0)
@@ -231,12 +247,13 @@ describe('the stories', () => {
       await tell('Garden', 'ponder')
       await tell('Papers', 'ponder')
       await page.getByText('2 stories for you').waitFor()
-      await button(page, 'Open them').click()
+      await press(button(page, 'Open them'))
       await field(page, 'Garden').fill('Thank you')
-      await button(page, 'Send').click()
+      await press(button(page, 'Send'))
       await story(page, 'Papers').waitFor()
-      await page.waitForTimeout(600)
-      await button(page, 'Finish').click()
+      // Read once it stayed in front of the person.
+      await page.waitForTimeout(1100)
+      await press(button(page, 'Finish'))
       await page.waitForTimeout(1000)
       expect(await pile(page).count()).toBe(0)
     }))
@@ -245,15 +262,16 @@ describe('the stories', () => {
     inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
       for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
       await page.getByText('3 stories for you').waitFor()
-      await button(page, 'Open them').click()
+      await ready(page)
+      await press(button(page, 'Open them'))
       // The message of the first story lands once the person already went to the second.
       await page.route('**/messages', async (route) => {
         await Bun.sleep(1200)
         await route.continue()
       })
       await field(page, 'Garden').fill('Thank you')
-      await button(page, 'Send').click()
-      await button(page, 'Next').click()
+      await press(button(page, 'Send'))
+      await press(button(page, 'Next'))
       await story(page, 'Papers').waitFor()
       await page.waitForTimeout(2200)
       expect(await story(page, 'Papers').isVisible()).toBe(true)
@@ -264,11 +282,11 @@ describe('the stories', () => {
       await tell('Garden', 'ask')
       await tell('Papers', 'ponder')
       await page.getByText('2 stories for you').waitFor()
-      await button(page, 'Open them').click()
+      await press(button(page, 'Open them'))
       await field(page, 'Garden').fill('On Sunday I')
       const other = await context.newPage()
       await other.goto(`${url}/a/${ids.Garden}`)
-      await button(other, /^Monday/u).click()
+      await press(button(other, /^Monday/u))
       await page.getByRole('dialog').getByText('Answered.').waitFor()
       await page.waitForTimeout(1500)
       expect(await field(page, 'Garden').inputValue()).toBe('On Sunday I')
@@ -279,17 +297,17 @@ describe('the stories', () => {
   test('say inside them that an answer failed, and keep the words', () =>
     inHall(['Garden'], { width: 360 }, async ({ page, tell }) => {
       await tell('Garden', 'ask')
-      await button(page, 'Open it').click()
+      await press(button(page, 'Open it'))
       await page.route('**/api/**', (route) =>
         route.request().method() === 'GET' ? route.continue() : route.abort(),
       )
-      await button(page, /^Monday/u).click()
+      await press(button(page, /^Monday/u))
       const told = page.getByRole('dialog').locator('.wica-toast')
       await told.waitFor()
       await told.getByRole('button').last().click()
       await told.waitFor({ state: 'detached' })
       await field(page, 'Garden').fill('On Sunday')
-      await button(page, 'Send').click()
+      await press(button(page, 'Send'))
       await told.waitFor()
       expect(await field(page, 'Garden').inputValue()).toBe('On Sunday')
       expect(await page.getByText('Which day suits you?').isVisible()).toBe(true)
@@ -302,11 +320,14 @@ describe('the stories', () => {
       await page.getByText('2 stories for you').waitFor()
       const named = (name: string) =>
         page.waitForFunction((n) => document.activeElement?.textContent === n, name)
+      await ready(page)
       await button(page, 'Open them').focus()
       await page.keyboard.press('Enter')
       await named('Garden')
+      await ready(page)
       await page.keyboard.press('ArrowRight')
       await named('Papers')
+      await ready(page)
       await page.keyboard.press('ArrowLeft')
       await named('Garden')
       // In the field, the arrows move in the words.
@@ -317,6 +338,7 @@ describe('the stories', () => {
       await page.keyboard.press('Escape')
       await page.getByRole('dialog').waitFor({ state: 'detached' })
       // A crab is reached and pressed like any button.
+      await ready(page)
       await crab(page, 'Garden').focus()
       await page.keyboard.press('Enter')
       await named('Garden')
@@ -331,8 +353,7 @@ describe('a crab around the pile', () => {
         await tell('Papers', 'ponder')
         await crab(page, 'Papers').waitFor()
         await page.waitForTimeout(1500)
-        const at = await middleOf(page, 'Papers')
-        await page.mouse.move(at.x, at.y)
+        const at = await pointAt(page, 'Papers')
         await page.mouse.down()
         await page.mouse.move(at.x + 9, at.y + 9, { steps: 4 })
         await page.mouse.move(at.x + 4, at.y - 8, { steps: 4 })
@@ -344,8 +365,8 @@ describe('a crab around the pile', () => {
     inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
       for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
       await page.getByText('3 stories for you').waitFor()
-      const at = await middleOf(page, 'Garden')
-      await page.mouse.move(at.x, at.y)
+      await ready(page)
+      await pointAt(page, 'Garden')
       await page.waitForTimeout(200)
       const still = await middleOf(page, 'Garden')
       await page.waitForTimeout(3000)
@@ -363,21 +384,46 @@ describe('a crab around the pile', () => {
     inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
       for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
       await page.getByText('3 stories for you').waitFor()
-      // Beside the pile, where they pass as they turn around it.
-      const paper = (await pile(page).boundingBox())!
-      const rest = { x: paper.x + paper.width / 2, y: paper.y - 30 }
-      await page.mouse.move(rest.x, rest.y)
-      const under = () =>
+      await ready(page)
+      const under = (at: { x: number; y: number }) =>
         page.evaluate(
           ({ x, y }) =>
             document.elementFromPoint(x, y)?.closest('[data-crab]')?.getAttribute('data-crab') ??
             null,
-          rest,
+          at,
         )
-      for (let i = 0; i < 300 && (await under()) === null; i++) await page.waitForTimeout(100)
-      expect(await under()).not.toBeNull()
+      // The pointer rests just ahead of one that walks, rather than where one may pass some day.
+      const found = await (async () => {
+        for (let i = 0; i < 60; i++) {
+          for (const name of ['Garden', 'Papers', 'Rest']) {
+            const before = await middleOf(page, name)
+            await page.waitForTimeout(150)
+            const now = await middleOf(page, name)
+            const went = Math.hypot(now.x - before.x, now.y - before.y)
+            if (went < 2) continue
+            const half = (await crab(page, name).boundingBox())!.width / 2
+            const ahead = {
+              x: now.x + ((now.x - before.x) / went) * (half + 14),
+              y: now.y + ((now.y - before.y) / went) * (half + 14),
+            }
+            await page.mouse.move(ahead.x, ahead.y)
+            if ((await under(ahead)) !== null) continue
+            for (let k = 0; k < 20; k++) {
+              const id = await under(ahead)
+              if (id !== null) {
+                // One that leaps goes on until it touches the floor, maybe past the pointer.
+                const mood = await page.locator(`[data-crab="${id}"]`).getAttribute('data-mood')
+                if (mood === 'flying') break
+                return ahead
+              }
+              await page.waitForTimeout(100)
+            }
+          }
+        }
+        throw new Error('No crab walked under the pointer.')
+      })()
       await page.waitForTimeout(200)
-      const there = page.locator(`[data-crab="${await under()}"]`)
+      const there = page.locator(`[data-crab="${await under(found)}"]`)
       const still = await there.boundingBox()
       await page.waitForTimeout(1500)
       expect(await there.boundingBox()).toEqual(still)
@@ -412,9 +458,9 @@ describe('a crab around the pile', () => {
     inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
       for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
       await page.getByText('3 stories for you').waitFor()
+      await ready(page)
       for (const name of ['Garden', 'Papers', 'Rest', 'Garden', 'Papers', 'Rest']) {
-        const at = await middleOf(page, name)
-        await page.mouse.move(at.x, at.y)
+        await pointAt(page, name)
         await page.mouse.down()
         const away = { x: 420, y: 250 }
         await page.mouse.move(away.x, away.y, { steps: 12 })
@@ -434,7 +480,7 @@ describe('a crab around the pile', () => {
         }
         expect(await page.getByRole('dialog').count()).toBe(0)
       }
-      await button(page, 'Later').click()
+      await press(button(page, 'Later'))
       await pile(page).waitFor({ state: 'detached' })
     }))
 
@@ -467,7 +513,7 @@ describe('a crab around the pile', () => {
       await tell('Garden', 'ponder')
       await crab(page, 'Garden').waitFor()
       expect(await plays(page)).toBe(true)
-      await button(page, 'Open it').click()
+      await press(button(page, 'Open it'))
       await story(page, 'Garden').waitFor()
       expect(await plays(page)).toBe(false)
     }))
@@ -499,3 +545,319 @@ describe('a crab around the pile', () => {
       expect(await hall.evaluate((e) => e.scrollTop)).toBe(0)
     }))
 })
+
+/** The middle of what is on the screen, to press there once something else is. */
+const centreOf = async (target: ReturnType<typeof button>) => {
+  const box = (await target.boundingBox())!
+  return [box.x + box.width / 2, box.y + box.height / 2] as const
+}
+/** Whether the question still waits after a moment. */
+const stillAsks = async (page: Page) => {
+  await page.waitForTimeout(1200)
+  expect(await page.getByRole('dialog').getByText('Which day suits you?').isVisible()).toBe(true)
+}
+
+// A person whose hand presses twice loses nothing and sends nothing: what they pressed was replaced
+// before the second press, which was never meant for what came.
+describe('a press meant for what was on the screen', () => {
+  for (const gap of [120, 250, 400])
+    test(`answers nothing in the story it opens, ${gap} ms later`, () =>
+      inHall(['Garden'], { width: 1440 }, async ({ page, tell }) => {
+        await tell('Garden', 'ask')
+        await press(button(page, 'Open it'))
+        const answer = await centreOf(button(page, /^Monday/u))
+        await page.keyboard.press('Escape')
+        await page.getByRole('dialog').waitFor({ state: 'detached' })
+        await press(button(page, 'Open it'))
+        await page.waitForTimeout(gap)
+        await page.mouse.click(...answer)
+        await stillAsks(page)
+        // Pressed on purpose, it answers.
+        await press(button(page, /^Monday/u))
+        await page.getByRole('dialog').waitFor({ state: 'detached' })
+      }))
+
+  test('allows nothing for good on a request that shows a secret', () =>
+    inHall(['Garden'], { width: 1440 }, async ({ page, tell }) => {
+      await tell('Garden', 'vault')
+      await press(button(page, 'Open it'))
+      const always = await centreOf(button(page, /^Always allow/u))
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await press(button(page, 'Open it'))
+      await page.waitForTimeout(250)
+      await page.mouse.click(...always)
+      await page.waitForTimeout(1200)
+      expect(await button(page, /^Always allow/u).isVisible()).toBe(true)
+    }))
+
+  test('answers nothing from a crab pressed twice with a finger', () =>
+    inHall(['Garden'], { width: 360 }, async ({ page, tell }) => {
+      await tell('Garden', 'ask')
+      await press(button(page, 'Open it'))
+      const answer = await centreOf(button(page, /^Monday/u))
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await page.waitForTimeout(1200)
+      const { x, y } = await middleOf(page, 'Garden')
+      await page.touchscreen.tap(x, y)
+      await story(page, 'Garden').waitFor()
+      await page.touchscreen.tap(...answer)
+      await stillAsks(page)
+    }))
+
+  test('opens nothing of the hall that comes back after "Later"', () =>
+    inHall(['Garden'], { width: 360 }, async ({ page, tell }) => {
+      await tell('Garden', 'ponder')
+      await press(button(page, 'Later'))
+      const make = button(page, 'New Wicamarade').first()
+      await make.waitFor()
+      await page.touchscreen.tap(...(await centreOf(make)))
+      await page.waitForTimeout(500)
+      expect(await page.getByRole('dialog').count()).toBe(0)
+      await press(make)
+      await page.getByRole('dialog').waitFor()
+    }))
+
+  for (const gap of [100, 600])
+    test(`does not answer the story that follows an answer, ${gap} ms after it came`, () =>
+      inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+        await tell('Garden', 'ask')
+        await tell('Papers', 'ask')
+        await page.getByText('2 stories for you').waitFor()
+        await press(button(page, 'Open them'))
+        const answer = await centreOf(button(page, /^Monday/u))
+        await press(button(page, /^Monday/u))
+        await story(page, 'Papers').waitFor()
+        await page.waitForTimeout(gap)
+        await page.mouse.click(...answer)
+        await stillAsks(page)
+        expect(await story(page, 'Papers').isVisible()).toBe(true)
+      }))
+
+  test('skips no story from "Next", with a double click or a key held down', () =>
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, url, tell }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+      await page.getByText('3 stories for you').waitFor()
+      await ready(page)
+      await press(button(page, 'Open them'))
+      const next = await centreOf(button(page, 'Next'))
+      await ready(page)
+      await page.mouse.click(...next)
+      await page.waitForTimeout(250)
+      await page.mouse.click(...next)
+      await page.waitForTimeout(700)
+      expect(await story(page, 'Papers').isVisible()).toBe(true)
+      await page.keyboard.press('ArrowLeft')
+      await ready(page)
+      await button(page, 'Next').focus()
+      await page.keyboard.press('ArrowLeft')
+      await story(page, 'Garden').waitFor()
+      await ready(page)
+      // The keys a held key repeats, for longer than anything stays new.
+      for (let i = 0; i < 60; i++) {
+        await page.keyboard.down('Enter')
+        await page.waitForTimeout(50)
+      }
+      await page.keyboard.up('Enter')
+      expect(await story(page, 'Papers').isVisible()).toBe(true)
+      // The one that never showed still waits.
+      await page.goto(url)
+      await page.getByText('1 story for you').waitFor()
+    }))
+
+  test('counts no news as read that did not stay in front of the person', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'ponder')
+      await tell('Papers', 'ponder')
+      await page.getByText('2 stories for you').waitFor()
+      await press(button(page, 'Open them'))
+      await story(page, 'Garden').waitFor()
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await page.waitForTimeout(1200)
+      await page.getByText('2 stories for you').waitFor()
+    }))
+
+  test('shows that what came is not ready, and leaves no button dead under repeated presses', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'ask')
+      await press(button(page, 'Open it'))
+      const answer = button(page, /^Monday/u)
+      await answer.waitFor()
+      const seen = () => answer.evaluate((e) => Number(getComputedStyle(e).opacity))
+      expect(await seen()).toBeLessThan(0.6)
+      const began = Date.now()
+      const where = await centreOf(answer)
+      while (Date.now() - began < 4000 && (await answer.isVisible())) {
+        await page.mouse.click(...where)
+        await page.waitForTimeout(300)
+      }
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+    }))
+})
+
+describe('what the person begins in a story', () => {
+  test('stays in that story, in a channel and in the room of one Wicamarade', () =>
+    inHall(['Gardener', 'Cook'], { width: 1280 }, async ({ page, ids, tell }) => {
+      const channel = await page.evaluate(
+        async (agents) => {
+          const answer = await fetch('/api/channels', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: 'House', agents }),
+          })
+          return (await answer.json()) as { id: string }
+        },
+        [ids.Gardener!, ids.Cook!],
+      )
+      await page.evaluate(async (id) => {
+        await fetch(`/api/conversations/${id}/messages`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ parts: [{ type: 'text', text: 'Gardener, Cook, ask' }] }),
+        })
+      }, channel.id)
+      await page.getByText('2 stories for you').waitFor()
+      await tell('Cook', 'ponder')
+      await page.getByText('3 stories for you').waitFor()
+      await ready(page)
+      await press(button(page, 'Open them'))
+      const name = async () =>
+        (await page.locator('.wica-story-name').filter({ visible: true }).textContent())!
+      const words = (who: string) => field(page, who).filter({ visible: true })
+      const first = await name()
+      await words(first).fill('Only for the first')
+      for (let i = 0; i < 2; i++) {
+        await press(button(page, 'Next'))
+        expect(await words(await name()).inputValue()).toBe('')
+      }
+      await press(button(page, 'Back'))
+      await press(button(page, 'Back'))
+      expect(await words(first).inputValue()).toBe('Only for the first')
+    }))
+
+  test('is not lost when it is a form half filled in', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, url, ids, tell }) => {
+      await tell('Garden', 'form')
+      await tell('Papers', 'ask')
+      // Once allowed, its tool asks for details.
+      await page.goto(`${url}/a/${ids['Garden']}`)
+      await press(button(page, 'Allow'))
+      await page.getByLabel('People').waitFor()
+      await page.goto(url)
+      await page.getByText('2 stories for you').waitFor()
+      await openFrom(page, 'Garden')
+      const people = page.getByRole('dialog').getByLabel('People')
+      await people.waitFor()
+      await people.fill('4')
+      const [away, back] = (await button(page, 'Next').count())
+        ? ['Next', 'Back']
+        : ['Back', 'Next']
+      await press(button(page, away!))
+      await story(page, 'Papers').waitFor()
+      await press(button(page, back!))
+      await story(page, 'Garden').waitFor()
+      expect(await people.inputValue()).toBe('4')
+    }))
+
+  test('is sent once on a slow network, whatever they do meanwhile', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'tool')
+      await tell('Papers', 'ponder')
+      await page.getByText('2 stories for you').waitFor()
+      let sent = 0
+      await page.route('**/messages', async (route) => {
+        if (route.request().method() === 'POST') sent++
+        await Bun.sleep(6000)
+        await route.continue()
+      })
+      await press(button(page, 'Open them'))
+      await field(page, 'Garden').fill('Yes, do')
+      await press(button(page, 'Send'))
+      await press(button(page, 'Next'))
+      await story(page, 'Papers').waitFor()
+      await press(button(page, 'Back'))
+      await story(page, 'Garden').waitFor()
+      await ready(page)
+      await field(page, 'Garden').press('Enter')
+      // Closed and opened again, the field is a new one: it does not offer the words again.
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await openFrom(page, 'Garden')
+      expect(await field(page, 'Garden').inputValue()).toBe('')
+      await field(page, 'Garden').press('Enter')
+      await page.waitForTimeout(4000)
+      expect(sent).toBe(1)
+    }))
+
+  test('comes back into a new field when it could not be sent', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'ask')
+      await tell('Papers', 'ask')
+      await page.getByText('2 stories for you').waitFor()
+      await page.route('**/api/**', async (route) => {
+        if (route.request().method() === 'GET') return route.continue()
+        await Bun.sleep(4000)
+        await route.abort()
+      })
+      await press(button(page, 'Open them'))
+      await field(page, 'Garden').fill('On Sunday')
+      await press(button(page, 'Send'))
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await openFrom(page, 'Garden')
+      expect(await field(page, 'Garden').inputValue()).toBe('')
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll('textarea')].find((e) => e.checkVisibility())?.value ===
+          'On Sunday',
+      )
+    }))
+})
+
+test('a dictation that begins in an empty quick question keeps its field', () =>
+  inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+    const ask = page.getByRole('textbox', { name: 'A quick question' })
+    await ask.click()
+    await tell('Garden', 'ponder')
+    await page.getByText('Something waits for you.').waitFor()
+    await page.keyboard.insertText('Remind me to call mum')
+    expect(await ask.inputValue()).toBe('Remind me to call mum')
+    await ask.fill('')
+    // A press on a door from there opens the door, and not nothing.
+    await page
+      .locator('.wica-doors')
+      .getByRole('link', { name: /^Garden/u })
+      .click()
+    await page.locator('.wica-room-body').waitFor()
+  }))
+
+for (const width of [360, 1280])
+  test(`a story is read whole in a window 400 px high, at ${width} pixels`, () =>
+    inHall(['Garden'], { width, height: 400 }, async ({ page, tell }) => {
+      await tell('Garden', 'ask')
+      await press(button(page, 'Open it'))
+      const question = page.getByRole('dialog').getByText('Which day suits you?')
+      await question.waitFor()
+      const seen = await question.evaluate((e) => {
+        const { top, bottom, left } = e.getBoundingClientRect()
+        const on = (y: number) => e.contains(document.elementFromPoint(left + 4, y))
+        return on(top + 3) && on(bottom - 3) && bottom < innerHeight
+      })
+      expect(seen).toBe(true)
+      // What scrolls under the question is most of the window.
+      const room = await page.locator('.wica-stories').evaluate((e) => {
+        const box = [...document.querySelectorAll('.wica-story, .wica-stories')].filter(
+          (one) => /auto|scroll/u.test(getComputedStyle(one).overflowY) && one.checkVisibility(),
+        )
+        return (
+          Math.max(...box.map((one) => one.clientHeight), 0) /
+          e.ownerDocument.defaultView!.innerHeight
+        )
+      })
+      expect(room).toBeGreaterThan(0.6)
+      await button(page, 'Finish').scrollIntoViewIfNeeded()
+      await press(button(page, 'Finish'))
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+    }))

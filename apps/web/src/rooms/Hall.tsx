@@ -62,6 +62,7 @@ import {
   withHeld,
 } from './waiting.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
+import { useReplaced } from '../ui/replaced.ts'
 import { type RoomState, useProgramRequests, useRoomStates } from './watch.tsx'
 import { explains } from '../explain/explanations.ts'
 
@@ -143,6 +144,11 @@ export function Hall(props: {
   const leads = focal === undefined || focal.kind === 'result' ? programsWaiting[0] : undefined
   const stories = storiesOf(waiting, programsWaiting)
   const piled = stories.length > 0 && !later
+  // What the hall leads with: a press meant for one is not for the next one, nor for the doors.
+  const frame = useRef<unknown>(null)
+  const led =
+    leads !== undefined ? keyOf({ kind: 'program', request: leads }) : focal && keyOf(focal)
+  useReplaced(piled ? 'pile' : `whole ${led ?? ''}`, () => frame.current as Element | null)
   const otherPrograms = programsWaiting.filter((request) => request !== leads)
   const first =
     leads !== undefined ? (
@@ -295,7 +301,7 @@ export function Hall(props: {
   // One frame for the hall whole or piled: a window open over it, such as the one that makes a
   // Wicamarade, stays when something begins to wait.
   return (
-    <WebView {...explains('hall')} style={classes('wica-hall-frame')}>
+    <WebView {...explains('hall')} ref={frame} style={classes('wica-hall-frame')}>
       {phone ? (
         <WebText role="heading" aria-level={1} style={classes('wica-hidden')}>
           Home
@@ -584,24 +590,36 @@ function OtherProgram(props: { readonly request: RequestView; readonly onAnswere
 function QuickQuestion(props: {
   readonly organizationId: string | null
   readonly calm: string
-  /** Called with whether the person writes here now: words in the field, and the focus on it. */
+  /** Called with whether the person is here now, even before a word: a dictation starts empty. */
   readonly onAsking: (asking: boolean) => void
 }) {
   const { onAsking } = props
   const sheet = useRef<unknown>(null)
   useEffect(() => {
     const element = sheet.current as HTMLElement
-    // Read once the field took what was typed: drawn again before that, it would lose the letter.
+    // Read once the focus is where it goes. Choosing the model stays in the sheet, and so does
+    // leaving the window for a moment.
+    let pressed = false
     const look = () =>
       setTimeout(() => {
-        // Choosing the model stays in the sheet, and so does leaving the window for a moment.
-        const here = element.contains(document.activeElement)
-        onAsking(here && (element.querySelector('textarea')?.value ?? '').trim() !== '')
+        // A press elsewhere, such as on a door, ends on what it began on before the pile comes.
+        if (!pressed) onAsking(element.contains(document.activeElement))
       })
-    element.addEventListener('input', look)
+    const down = () => (pressed = true)
+    const up = () => {
+      pressed = false
+      look()
+    }
+    element.addEventListener('focusin', look)
     element.addEventListener('focusout', look)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
     return () => {
-      element.removeEventListener('input', look)
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+      element.removeEventListener('focusin', look)
       element.removeEventListener('focusout', look)
       onAsking(false)
     }

@@ -125,6 +125,13 @@ export const keyOf = (story: Story): string => {
   }
 }
 
+/**
+ * Where the words begun for a story are kept until they are sent: each story its own, whatever else
+ * the same Wicamarade or the same channel has to say.
+ */
+export const draftFor = (story: Story): string =>
+  `story:${keyOf(story)}${story.kind === 'result' ? `:${story.news.at(-1)?.key ?? ''}` : ''}`
+
 /** How many stories the pile holds, and how many of them wait for an answer. */
 export function pileWords(stories: readonly Story[]): {
   readonly title: string

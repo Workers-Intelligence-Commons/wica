@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
+import { press, ready } from './ready.ts'
 
 // A browser takes longer than a function; a step that waits gives up well before the test does.
 setDefaultTimeout(30_000)
@@ -76,8 +77,12 @@ const middle = async (page: Page, selector: string) => {
 const toast = (page: Page) => page.locator('.wica-toast').first()
 
 /** Puts off the pile of stories, so that the hall is whole. */
-const later = (page: Page) =>
-  page.getByRole('button', { name: 'Later', exact: true }).click({ timeout: BUSY_MS })
+const later = async (page: Page) => {
+  const button = page.getByRole('button', { name: 'Later', exact: true })
+  await button.waitFor({ timeout: BUSY_MS })
+  await press(button)
+  await ready(page)
+}
 
 beforeAll(async () => {
   if (!existsSync(dist)) throw new Error('No web build: run `bun run build` in apps/web first.')
@@ -515,6 +520,7 @@ describe('the keyboard alone in the hall', () => {
       await page.keyboard.press('Enter')
       // The focus is on the button of the pile, which opens the first story on its name.
       await page.waitForFunction(() => document.activeElement?.closest('.wica-pile') != null)
+      await ready(page)
       await page.keyboard.press('Enter')
       await page.waitForFunction(() => document.activeElement?.matches('.wica-story-name'))
       await page.keyboard.press('Escape')

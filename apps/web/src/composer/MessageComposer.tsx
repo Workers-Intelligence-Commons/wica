@@ -12,7 +12,7 @@ import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { draftOf, keepDraft } from '../conversation/kept.ts'
+import { draftOf, flightOf, keepDraft, whileSent } from '../conversation/kept.ts'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -97,9 +97,16 @@ export function MessageComposer(props: {
   const models = props.models.state === 'ready' ? props.models.value : null
   const { draft, focus, onCancel } = props
   const zone = useRef<unknown>(null)
-  const [begun] = useState(
-    () => props.defaultValue ?? (draft === undefined ? undefined : draftOf(draft)),
-  )
+  /** What the field starts from, and which field this is: another one takes other words. */
+  const [begun, setBegun] = useState(() => ({
+    field: 0,
+    text:
+      props.defaultValue ??
+      // Words on their way from a field that left the page are not written again in this one.
+      (draft === undefined || flightOf(draft)?.text === draftOf(draft).trim()
+        ? undefined
+        : draftOf(draft)),
+  }))
   const field = () =>
     (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
       '.wic-composer-field',
@@ -111,6 +118,21 @@ export function MessageComposer(props: {
     const keep = () => keepDraft(draft, element.value)
     element.addEventListener('input', keep)
     return () => element.removeEventListener('input', keep)
+  }, [draft, begun])
+  // Those words come back, before what was written since, when Wica did not take them.
+  useEffect(() => {
+    const flight = draft === undefined ? undefined : flightOf(draft)
+    if (draft === undefined || flight === undefined) return
+    let here = true
+    flight.done.catch(() => {
+      if (!here) return
+      const text = [flight.text, field()?.value ?? ''].filter((it) => it.trim() !== '').join('\n\n')
+      keepDraft(draft, text)
+      setBegun((now) => ({ field: now.field + 1, text }))
+    })
+    return () => {
+      here = false
+    }
   }, [draft])
   useEffect(() => {
     if (focus === undefined || (focus === 'keyboard' && !matchMedia(KEYBOARD).matches)) return
@@ -140,13 +162,15 @@ export function MessageComposer(props: {
       <Composer
         label={props.label ?? 'Message'}
         placeholder={props.placeholder}
-        defaultValue={begun}
+        key={begun.field}
+        defaultValue={begun.text}
         sendLabel={props.sendLabel}
         running={props.running}
         onStop={props.onStop}
         onCancel={props.onCancel}
         onSend={async (text) => {
-          await props.onSend(text)
+          const done = props.onSend(text)
+          await (draft === undefined ? done : whileSent(draft, text, done))
           // What the person began to write since, in another tab, stays.
           if (draft !== undefined && draftOf(draft).trim() === text) keepDraft(draft, '')
         }}

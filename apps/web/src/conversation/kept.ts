@@ -43,6 +43,24 @@ export const NEW_DRAFT = 'new'
 /** The message begun in `place`, a conversation's id or `NEW_DRAFT`. */
 export const draftOf = (place: string): string => read(draftKey(place)) ?? ''
 
+/** A message of a place on its way to Wica, whose answer has not come yet. */
+export type Flight = { readonly text: string; readonly done: Promise<void> }
+const flights = new Map<string, Flight>()
+
+/** The message sent from `place` that is still on its way, wherever its field went meanwhile. */
+export const flightOf = (place: string): Flight | undefined => flights.get(place)
+
+/** Remembers that `text` is on its way from `place` until `done` settles. */
+export async function whileSent(place: string, text: string, done: Promise<void>): Promise<void> {
+  const flight = { text, done }
+  flights.set(place, flight)
+  try {
+    await done
+  } finally {
+    if (flights.get(place) === flight) flights.delete(place)
+  }
+}
+
 export const keepDraft = (place: string, text: string) =>
   write(draftKey(place), text.trim() === '' ? null : text)
 
