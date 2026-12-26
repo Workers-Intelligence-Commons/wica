@@ -45,7 +45,7 @@ import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
-import { checkNotice, stillWaits } from './notices.ts'
+import { checkNotice, heldNotice, stillWaits } from './notices.ts'
 import { createNotifier, type Later } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
@@ -430,6 +430,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     replied: (agent) => channels.replied(agent),
     model: assembled.model,
     notifier,
+    ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
     quotas: deps.quotas,
     streamOf: deps.streamOf,
     now: deps.now,
@@ -472,6 +473,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     instructionsOf: generalNote,
     wake: (seat, wake) => wakeAgent(seat, wake),
     nothingSeen: (seat) => nothingSeen(seat),
+    held: (channel, names, message) => notifier.notify(heldNotice(channel, names, message)),
+    freed: (channel) => notifier.settle(channel.owner),
   })
 
   /**

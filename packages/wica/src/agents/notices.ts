@@ -153,6 +153,27 @@ export function checkNotice(
 }
 
 /**
+ * That the agents of `channel`, named `names`, answered each other as many times as they may
+ * without the person (ADR 0057). `message`: the one that waits to go on.
+ */
+export function heldNotice(
+  channel: Conversation,
+  names: readonly string[],
+  message: string,
+): Notice {
+  const all =
+    names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+  return {
+    ...about(channel, [], []),
+    title: `${all} wait for you`,
+    text: 'They answered each other many times without you, and go on once you let them.',
+    path: `/${encodeURIComponent(channel.organizationId ?? channel.owner)}/c/${encodeURIComponent(channel.id)}`,
+    key: `${channel.id}:held:${message}`,
+    about: { kind: 'held' },
+  }
+}
+
+/**
  * Whether a notification still waits for the person: they did not see what it is about on any
  * device, nor answer it, and its agent still tells them things. What cannot be read counts as
  * waiting, so that a failure never silences a question.
@@ -174,6 +195,7 @@ export const stillWaits =
       const check = await deps.store.check(agentId, what.checkId)
       return !check.ok || (check.value?.run?.state === 'waiting' && check.value.run.asks.length > 0)
     }
+    if (what.kind === 'held') return agent.place?.kind === 'channel' && agent.place.held !== null
     if (what.journal !== currentJournal(agent)) return false
     const marks = await deps.seen.of(personId)
     const mark = marks.ok ? marks.value.find(({ journal }) => journal === what.journal) : undefined

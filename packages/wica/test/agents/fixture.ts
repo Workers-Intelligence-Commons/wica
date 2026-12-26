@@ -80,7 +80,8 @@ export async function agentsFixture(options: {
   const pending = new Set<Promise<unknown>>()
   /** What the notifications do in a moment, which the test lets come. */
   let later: (() => Promise<unknown>)[] = []
-  let wakes = 0
+  /** The wake-ups counted on each day of the clock. */
+  const wakes = new Map<string, number>()
   let ids = 0
   /** The agents as one process runs them over the shared storage, named `holder`. */
   const processOf = (holder: string) =>
@@ -99,11 +100,13 @@ export async function agentsFixture(options: {
       later: (_ms, work) => void later.push(work),
       ...(files ? { files } : {}),
       quotas: {
-        takeWake: async (path) => {
-          wakes++
-          return options.wakeLimit !== undefined && wakes > options.wakeLimit
-            ? fail({ _tag: 'WakeLimitReached', path, limit: options.wakeLimit })
-            : ok(wakes)
+        takeWake: async (path, at) => {
+          const day = at.toISOString().slice(0, 10)
+          const count = (wakes.get(day) ?? 0) + 1
+          if (options.wakeLimit !== undefined && count > options.wakeLimit)
+            return fail({ _tag: 'WakeLimitReached', path, limit: options.wakeLimit })
+          wakes.set(day, count)
+          return ok(count)
         },
         setCap: async () => ok(undefined),
         setWakeLimit: async () => ok(undefined),

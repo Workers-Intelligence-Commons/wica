@@ -10,7 +10,7 @@ import { calledTool, STAY_SILENT } from './protocol.ts'
 /** The tool an agent reaches the person with, wherever they are. */
 export const NOTIFY_TOOL = 'notify'
 
-type Wake = { readonly kind?: string; readonly said?: string }
+type Wake = { readonly kind?: string; readonly said?: string; readonly limit?: number }
 const wakeOf = (item: Item): Wake | undefined => item.meta?.['wake'] as Wake | undefined
 
 /**
@@ -44,6 +44,13 @@ function speaksAfter(item: Item, resting: boolean): Stretch['by'] | null {
   // What comes while it still works on something is part of that work; at rest, it wakes it.
   return resting ? 'itself' : null
 }
+
+/**
+ * What the person reads once the agent reached its daily limit of wake-ups, which counts in UTC.
+ * Wica says it, since the agent is not awake to.
+ */
+export const limitWords = (limit: number): string =>
+  `Its limit of ${limit} wake-up${limit === 1 ? '' : 's'} a day is reached. A timer that comes due now waits until midnight UTC, when the count starts again. Anything else that would wake it before then is lost. It still answers when you write.`
 
 /** Something the agent said, at its place in the journal, the first item at 1. */
 export type Told = {
@@ -94,17 +101,26 @@ export function stretchesOf(items: readonly Item[]): readonly Stretch[] {
   /** Whether its last turn ended, or waits for the person. */
   let ended = true
   const asked = new Set<string>()
+  /** The stretch that goes on. */
+  let now = stretches[0]!
   for (const [i, item] of items.entries()) {
+    const reached = wakeOf(item)
+    if (reached?.kind === 'limit') {
+      // Wica says it beside what goes on, which it changes nothing of.
+      const text = limitWords(reached.limit ?? 0)
+      const said = [{ key: item.id, place: i + 1, text, notified: false }]
+      stretches.push({ key: item.id, by: 'itself', said, amongThem: false, silent: false })
+      continue
+    }
     // Started again after a failure or a stop, it goes on with what had woken it.
-    const by =
-      item.kind === 'resumed' ? stretches.at(-1)!.by : speaksAfter(item, ended || asked.size > 0)
+    const by = item.kind === 'resumed' ? now.by : speaksAfter(item, ended || asked.size > 0)
     if (by !== null) {
       const wake = wakeOf(item)
       const amongThem = wake?.kind === 'agent' && wake.said !== undefined
-      stretches.push({ key: item.id, by, said: [], amongThem, silent: false })
+      now = { key: item.id, by, said: [], amongThem, silent: false }
+      stretches.push(now)
       ended = false
     }
-    const now = stretches.at(-1)!
     const place = i + 1
     if (item.kind === 'text' && item.text.trim() !== '')
       now.said.push({ key: item.id, place, text: item.text, notified: false })

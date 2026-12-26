@@ -163,6 +163,14 @@ export type ChannelsDeps = {
   readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
   /** Counts nothing as seen of a seat that has just been made (ADR 0075). */
   readonly nothingSeen: (seat: Conversation) => Promise<void>
+  /** Tells the person that the agents named `names` wait for them, since `message` (ADR 0077). */
+  readonly held: (
+    channel: Conversation,
+    names: readonly string[],
+    message: string,
+  ) => Promise<unknown>
+  /** Called once the person let the agents of a channel go on. */
+  readonly freed: (channel: Conversation) => void
 }
 
 /** Who writes a message in a channel: the person, or one of its agents. */
@@ -432,6 +440,7 @@ export function createChannels(deps: ChannelsDeps) {
         place: { ...place, replies: 0, held: null },
       })
       if (!changed.ok) return changed
+      if (place.held !== null) deps.freed(channel)
       await deliver(changed.value, item, author, to)
       return changed
     }
@@ -450,6 +459,11 @@ export function createChannels(deps: ChannelsDeps) {
       author,
       next.holds ? { wake: [], told: [...to.told, ...to.wake] } : to,
     )
+    // Another reply may come while they wait already, and tells nothing new.
+    if (next.holds && place.held === null) {
+      const members = (await membersOf(place)).flatMap(({ name }) => (name === '' ? [] : [name]))
+      await deps.held(changed.value, members, item.id)
+    }
     return changed
   }
 
@@ -518,6 +532,7 @@ export function createChannels(deps: ChannelsDeps) {
         place: { ...place, replies: 0, held: null },
       })
       if (!changed.ok || place.held === null) return changed
+      deps.freed(channel)
       const { held } = place
       const items = await read(currentJournal(channel))
       if (!items.ok) return items
@@ -598,6 +613,7 @@ export function createChannels(deps: ChannelsDeps) {
         place: { ...place, replies: 0, held: null, seatBranches: branches },
       })
       if (!changed.ok) return changed
+      if (place.held !== null) deps.freed(channel)
       const message: Item = {
         id: actionId === undefined ? deps.newId() : `message:${actionId}`,
         at: deps.now().toISOString(),

@@ -442,6 +442,26 @@ test("a notification that quiet hours hold sets the alarm of its person's object
   expect(alarms.at(-1)).toEqual(new Date('2026-03-02T10:00:00Z'))
 })
 
+test("a timer past the day's limit of wake-ups sets the alarm of its person's object to the next day", async () => {
+  const { object, clock, alarms, read, settle, ask, agent } =
+    await watcher('return { wake: false }')
+  await ask('DELETE', `/api/agents/${agent}/timers/${await checkOf(ask, agent)}`)
+  await ask('PUT', `/api/agents/${agent}/wake-limit`, { daily: 0 })
+  await ask('POST', `/api/agents/${agent}/timers`, { note: 'water the plants', inMinutes: 1 })
+  await settle()
+  clock.at = new Date('2026-03-02T09:01:00Z')
+  await object().alarm()
+  await settle()
+  expect(alarms.at(-1)).toEqual(new Date('2026-03-03T00:00:00Z'))
+  expect(read.join()).not.toContain('water the plants')
+  await ask('PUT', `/api/agents/${agent}/wake-limit`, { daily: 1 })
+  await settle()
+  clock.at = new Date('2026-03-03T00:00:00Z')
+  await object().alarm()
+  await settle()
+  expect(read.filter((it) => it.includes('water the plants'))).toHaveLength(1)
+})
+
 test("a check goes on from its person's object after a stop and a pause, and makes its calls once", async () => {
   const { clock, alarms, settle, ask, agent, object, read } =
     await watcher(`await tools.set_timer({ note: 'made once', in_minutes: 6000 })

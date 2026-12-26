@@ -425,7 +425,17 @@ export type WakeSource =
       readonly due: string
       /** How many earlier times it missed, which fire with this one. */
       readonly missed: number
+      /**
+       * What a timer that fires once was for: it left its agent's timers as it fired, and goes back
+       * there when the agent may not wake.
+       */
+      readonly once?: string
     }
+  /**
+   * The agent reached its daily limit of wake-ups, which Wica tells the person once a day (ADR
+   * 0077); the count starts again at `until`.
+   */
+  | { readonly kind: 'limit'; readonly limit: number; readonly until: string }
   /** A check of the agent that answered yes, or that stopped and needs repair (ADR 0076). */
   | {
       readonly kind: 'check'
@@ -504,8 +514,8 @@ export type QueuedWake = Wake & {
 export type Urgency = 'low' | 'normal' | 'high'
 
 /**
- * What a notification is about (ADR 0077): what an agent chose to say, what it waits for, or that it
- * stopped. `places` are those of its items in `journal`, which the person sees (ADR 0075).
+ * What a notification is about (ADR 0077): what an agent chose to say, what it waits for, that it
+ * stopped, or that those of a channel wait. `places` are those of its items in `journal`, which the person sees (ADR 0075).
  */
 export type NotificationAbout =
   | {
@@ -521,6 +531,8 @@ export type NotificationAbout =
     }
   /** A check of the agent that waits for the person (ADR 0076). */
   | { readonly kind: 'check'; readonly checkId: string }
+  /** A channel whose agents wait for the person to let them go on (ADR 0057). */
+  | { readonly kind: 'held' }
   /** The person asked for it, to try where their notifications arrive. */
   | { readonly kind: 'test' }
 

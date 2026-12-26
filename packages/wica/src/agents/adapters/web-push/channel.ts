@@ -144,6 +144,8 @@ function shownWords({ who, about }: NamedNotification): { title: string; text: s
     case 'permission':
     case 'check':
       return { title: `${who.name} asks for your permission`, text: 'Press to answer.' }
+    case 'held':
+      return { title: `Your Wicamarades wait in ${who.name}`, text: 'Press to let them go on.' }
     case 'stopped':
       return { title: `${who.name} stopped`, text: 'Press to see why.' }
     case 'test':

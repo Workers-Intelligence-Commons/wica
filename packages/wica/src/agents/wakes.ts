@@ -147,6 +147,7 @@ export function timerWake(timer: Timer, due: Date, missed: number): Wake {
       setBy: timer.setBy,
       due: due.toISOString(),
       missed,
+      ...(timer.everyMs === null ? { once: timer.note } : {}),
     },
     // A timer an agent or a program set carries its own words, never the person's.
     input: {
@@ -192,6 +193,21 @@ export function checkWake(
     key: `check:${id}:${runId}`,
   }
 }
+
+/** What the agent reads once it reached its daily limit of wake-ups, at its next model call. */
+export const limitWake = (limit: number, until: Date): Wake => ({
+  source: { kind: 'limit', limit, until: until.toISOString() },
+  input: {
+    type: 'context',
+    role: 'user',
+    trust: 'owner',
+    defer: true,
+    parts: text(
+      `You reached your limit of ${limit} wake-ups a day. Your timers that come due before ${until.toISOString()} fire then, once each, and nothing else wakes you until then except your person writing. When a timer fires late because of this, say so if the hour mattered.`,
+    ),
+  },
+  key: `limit:${until.toISOString()}`,
+})
 
 export const deadlineWake = (at: Date): Wake => ({
   source: { kind: 'deadline' },

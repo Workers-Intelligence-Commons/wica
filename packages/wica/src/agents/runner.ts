@@ -23,7 +23,11 @@ import {
   type ToolRunMeta,
 } from '@workers-intelligence-commons/wica-client/api'
 import { asleepAt } from '@workers-intelligence-commons/wica-client/api'
-import { reasoningChannel, replyChannel } from '@workers-intelligence-commons/wica-client/protocol'
+import {
+  journalId,
+  reasoningChannel,
+  replyChannel,
+} from '@workers-intelligence-commons/wica-client/protocol'
 import { Effect, Stream } from 'effect'
 import type { QuotaPath, Quotas } from '../quotas/port.ts'
 import { quotaPath } from '../quotas/port.ts'
@@ -43,10 +47,13 @@ import {
   type StorageUnavailable,
   type Stopper,
   type Wake,
+  type WakeSource,
 } from './port.ts'
 import { COMPACT } from './tools.ts'
-import { inputOf, withWakeSource } from './wakes.ts'
+import { inputOf, limitWake, WAKE_META, withWakeSource } from './wakes.ts'
 import { isBirthOver } from './wicamarade.ts'
+
+const DAY_MS = 86_400_000
 
 /** Text the model writes, pushed live to the conversation's readers and never stored. */
 export type LiveText = {
@@ -92,6 +99,8 @@ export type RunnerDeps = {
   /** The model that writes the summary of a compaction the agent asked for. */
   readonly model: (agent: Conversation) => Promise<ModelPort>
   readonly notifier: Notifier
+  /** Called once a timer moved, for a platform that sets an alarm for its moment. */
+  readonly scheduled?: () => void
   /** Counts wake-ups against each agent's daily limit; without it, there is no limit. */
   readonly quotas?: Pick<Quotas, 'takeWake'>
   readonly live?: LiveText
@@ -314,6 +323,8 @@ export function createRunner(deps: RunnerDeps): Runner {
   const draining = new Set<string>()
   /** The agents whose drain was asked for while this process drained them already. */
   const again = new Set<string>()
+  /** The agents told today that they reached their daily limit, each with its day. */
+  const limited = new Map<string, string>()
   /** The queued wake-ups already counted against their daily limit, by agent and position. */
   const charged = new Set<string>()
 
@@ -634,6 +645,64 @@ export function createRunner(deps: RunnerDeps): Runner {
   }
 
   /**
+   * Has a timer that fired past the agent's daily limit wait for `until`, when the count starts
+   * again: it fires then, once, whatever the number of times that came meanwhile. One cancelled
+   * since stays so. Answers whether the storage took it.
+   */
+  async function waitUntil(
+    agentId: string,
+    source: Extract<WakeSource, { kind: 'timer' }>,
+    until: Date,
+  ): Promise<boolean> {
+    const timers = await deps.store.timersOf(agentId)
+    if (!timers.ok) return false
+    const { timerId: id, setBy, once: note } = source
+    const timer = timers.value.find((it) => it.id === id)
+    // Its other times go on counting from where they are.
+    if (timer !== undefined && timer.everyMs !== null)
+      return (
+        await deps.store.moveTimer(timer, {
+          nextAt: until,
+          movedFrom: timer.movedFrom ?? timer.nextAt,
+        })
+      ).ok
+    if (timer !== undefined || note === undefined) return true
+    const again = { id, agentId, setBy, note, nextAt: until, everyMs: null, movedFrom: null }
+    return (await deps.store.setTimer(again)).ok
+  }
+
+  /**
+   * Tells the person, once a day, that the agent reached its daily limit (ADR 0077): it stands in
+   * the conversation, which makes a story, and it notifies. The agent reads it when it next works.
+   */
+  async function tellLimit(agent: Conversation, limit: number, until: Date) {
+    const day = until.toISOString()
+    if (limited.get(agent.id) === day) return
+    const began = deps.now()
+    const wake = limitWake(limit, until)
+    const isTold = ({ meta }: Item) => {
+      const source = meta?.[WAKE_META] as WakeSource | undefined
+      return source?.kind === 'limit' && source.until === day
+    }
+    // It may stand in a conversation of today that another one followed.
+    for (let n = agent.rewrites; n >= 0; n--) {
+      const items = await deps.journal.read(journalId(agent.id, n)).catch(() => null)
+      if (items === null) return
+      if (items.some(isTold)) return void limited.set(agent.id, day)
+      // A stop after a failure waits for the person at the end of the conversation, and is told
+      // already: the next wake-up of the day says this.
+      if (n === agent.branch && items.at(-1)?.kind === 'model_failed') return
+      const opened = items[0]
+      if (opened !== undefined && Date.parse(opened.at) < until.getTime() - DAY_MS) break
+    }
+    await step(agent, { ...wake.input, at: began.toISOString(), key: wake.key } as Input, wake)
+    const written = await deps.journal.read(agent.id).catch(() => [])
+    if (!written.some(isTold)) return
+    limited.set(agent.id, day)
+    await notify(agent, (items) => newsNotices(agent, items, began))
+  }
+
+  /**
    * Runs the queue while this process holds the claim. `blocked` when a wake-up stays queued
    * because the harness or the storage failed, so the queue waits for the next tick.
    */
@@ -667,7 +736,13 @@ export function createRunner(deps: RunnerDeps): Runner {
         const taken = await deps.quotas.takeWake(path.value, deps.now())
         if (!taken.ok) {
           if (taken.failure._tag !== 'WakeLimitReached') return 'blocked'
+          const until = new Date((Math.floor(deps.now().getTime() / DAY_MS) + 1) * DAY_MS)
+          const { source } = next
+          if (source.kind === 'timer' && !(await waitUntil(agentId, source, until)))
+            return 'blocked'
           await deps.store.dequeue(agentId, next.seq)
+          await tellLimit(agent, taken.failure.limit, until)
+          if (source.kind === 'timer') deps.scheduled?.()
           continue
         }
         charged.add(counted)

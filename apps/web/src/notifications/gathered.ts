@@ -6,7 +6,7 @@
 export type Sent = {
   readonly id: string
   readonly from: { readonly id: string; readonly name: string }
-  readonly kind: 'news' | 'stopped' | 'question' | 'permission' | 'check' | 'test'
+  readonly kind: 'news' | 'stopped' | 'question' | 'permission' | 'check' | 'held' | 'test'
   readonly title: string
   readonly text: string
   /** Where it is read, without the interface's base path. */

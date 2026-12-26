@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { stretchesOf } from '@workers-intelligence-commons/wica-client/told'
 import {
   type ItemOf,
   type ModelRequest,
@@ -466,13 +467,70 @@ describe('an agent', () => {
     await fx.close()
   })
 
-  test('drops a wake-up past its daily limit, and takes what the person sends', async () => {
+  test('keeps its timers past its daily limit, says so once, and wakes once for each the next day', async () => {
+    const fx = await agentsFixture({ script: () => reply('ok'), wakeLimit: 1 })
+    const agent = value(await fx.agents.create('ada', { name: 'Watcher' }))
+    const timer = async (note: string, plan: object) =>
+      value(await fx.agents.setTimer('ada', agent.id, { note, ...plan })).id
+    const once = await timer('water', { inMinutes: 5 })
+    const hourly = await timer('look', { inMinutes: 65, everyMinutes: 60 })
+    const gone = await timer('gone', { inMinutes: 70 })
+    const pass = async (minutes: number) => {
+      fx.clock.advance(minutes * 60_000)
+      const next = value(await fx.agents.tick())
+      await fx.elapse()
+      return next
+    }
+    // The one wake-up of the day goes to something else.
+    value(await fx.agents.mcpNotification(agent.id, 'mail', 'new mail', 'n1'))
+    await fx.elapse()
+    expect(fx.model.requests).toHaveLength(1)
+    fx.channel.sent.splice(0)
+    for (let hour = 0; hour < 5; hour++) await pass(60)
+    expect(fx.model.requests).toHaveLength(1)
+    // Said once, as a story and as a notification.
+    expect(fx.channel.sent.map(({ title }) => title)).toEqual(['Watcher tells you something'])
+    const told = stretchesOf(await fx.items(agent.id)).filter(({ said }) =>
+      said.some(({ text }) => text.includes('limit of 1 wake-up a day')),
+    )
+    expect(told.map(({ by }) => by)).toEqual(['itself'])
+
+    // All of them wait for the count to start again, where the person can still cancel them.
+    const midnight = new Date('2026-12-06T00:00:00.000Z')
+    const waiting = value(await fx.store.timersOf(agent.id))
+    expect(waiting.map(({ nextAt }) => nextAt)).toEqual([midnight, midnight, midnight])
+    expect(waiting.map(({ id }) => id).toSorted()).toEqual([once, hourly, gone].toSorted())
+    expect(await pass(0)).toEqual(midnight)
+    value(await fx.agents.cancelTimer('ada', agent.id, gone))
+
+    // The next day has one wake-up too: the first timer takes it, and the other waits again.
+    const before = fx.model.requests.length
+    fx.clock.now = midnight
+    await pass(0)
+    expect(fx.model.requests).toHaveLength(before + 1)
+    fx.clock.now = new Date('2026-12-07T00:00:00.000Z')
+    await pass(0)
+    expect(fx.model.requests).toHaveLength(before + 2)
+    const fired = (await fx.items(agent.id)).flatMap(({ meta }) => {
+      const wake = meta?.[WAKE_META] as { kind?: string; timerId?: string } | undefined
+      return wake?.kind === 'timer' ? [wake.timerId] : []
+    })
+    expect(fired.toSorted()).toEqual([once, hourly].toSorted())
+    // Its times count from where they were: five past the hour.
+    expect(value(await fx.store.timersOf(agent.id))).toMatchObject([
+      { id: hourly, nextAt: new Date('2026-12-07T00:05:00.000Z'), movedFrom: null },
+    ])
+    await fx.close()
+  })
+
+  test('drops a wake-up of a service past its daily limit, says so, and takes what the person sends', async () => {
     const fx = await agentsFixture({ script: () => reply('ok'), wakeLimit: 0 })
     const agent = value(await fx.agents.create('ada', { name: 'Watcher' }))
     value(await fx.agents.mcpNotification(agent.id, 'mail', 'new mail', 'n1'))
+    value(await fx.agents.mcpNotification(agent.id, 'mail', 'more mail', 'n2'))
     await fx.elapse()
     expect(fx.model.requests).toHaveLength(0)
-    expect(fx.channel.sent).toEqual([])
+    expect(fx.channel.sent.map(({ title }) => title)).toEqual(['Watcher tells you something'])
     value(await fx.agents.send('ada', agent.id, say('hi')))
     await fx.settle()
     expect(fx.model.requests).toHaveLength(1)

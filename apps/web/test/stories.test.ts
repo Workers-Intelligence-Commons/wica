@@ -127,6 +127,17 @@ describe('what it chooses to say makes one', () => {
       ])
     })
 
+  test('when its limit of wake-ups is reached, beside what it does and waits for', () => {
+    const limit = () => woken({ kind: 'limit', limit: 3, until: at })
+    const before = [said('Plan it'), asks('q')]
+    const [told, ...others] = texts([...before, limit(), answer('q'), reply('Noted.')])
+    expect(told).toContain('limit of 3 wake-ups a day')
+    expect(others).toEqual([])
+    const view = conversationView([...before, limit()], new Map())
+    expect(view.waiting).toBe(true)
+    expect(view.entries.at(-1)).toMatchObject({ type: 'wake', text: told })
+  })
+
   test('when nobody answered its question in time', () => {
     const late = back('q', 'No answer.', { meta: { wake: { kind: 'deadline' } } })
     expect(texts([said('Plan it'), asks('q'), late, reply('Monday, then.')])).toEqual([

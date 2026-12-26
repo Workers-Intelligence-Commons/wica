@@ -16,6 +16,7 @@ import {
   WAIT_QUESTION,
   type WaitQuestion,
 } from '@workers-intelligence-commons/wica-client/api'
+import { limitWords } from '@workers-intelligence-commons/wica-client/told'
 import { ASK_USER_TOOL, type AskUserInput } from '@workers-intelligence-commons/question-tools'
 import {
   ASK_ANOTHER,
@@ -219,7 +220,9 @@ const textOf = (parts: readonly Part[]) =>
 /** The words a wake-up shows, by its source as Wica recorded it on the item. */
 function wakeText(item: Item, parts: readonly Part[]): string {
   const source = (
-    item.meta as { wake?: { kind?: string; server?: string; answer?: string } } | undefined
+    item.meta as
+      | { wake?: { kind?: string; server?: string; answer?: string; limit?: number } }
+      | undefined
   )?.wake
   switch (source?.kind) {
     case 'timer':
@@ -238,6 +241,8 @@ function wakeText(item: Item, parts: readonly Part[]): string {
     case 'page':
       // The first line tells the Wicamarade where the words come from; the rest is the page's.
       return `The page sent: ${textOf(parts).split('\n').slice(1).join('\n')}`
+    case 'limit':
+      return limitWords(source.limit ?? 0)
     case 'background':
       return 'Woken by the end of a background call.'
     case 'birth':

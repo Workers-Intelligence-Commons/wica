@@ -14,11 +14,19 @@ Browsers receive notifications through the push service of their maker. That ser
 
 ### The same things make a story and a notification
 
-An agent notifies its person when it waits for their answer or their permission, when it stopped and waits for them, and when it chose to tell them something by itself. A reply to something the person did never notifies. One rule decides what an agent chose to say, and both Home and the notifications read it.
+An agent notifies its person when it waits for their answer or their permission, when it stopped and waits for them, and when it chose to tell them something by itself. Agents of a channel that reached the limit of what they say to each other without the person ([ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md)) notify too. A reply to something the person did never notifies. One rule decides what an agent chose to say, and both Home and the notifications read it.
+
+### Reaching the day's limit of wake-ups is said once
+
+An agent that reached its limit of wake-ups for the day cannot say so itself. Wica says it for the agent once a day, as a story and a notification. A timer that comes due after that is kept until the count starts again, and fires then once, whatever the number of times it missed. What a service, another agent or a script would have woken it with is lost, and the story says that too.
 
 ### What was seen or answered notifies nobody
 
 A notification waits a moment before it goes, and does not go when its person saw or answered what it is about meanwhile, on any device. The same holds at the end of quiet hours. When Wica cannot tell, it notifies.
+
+### Nobody waits for the notifications of another person
+
+The notifications of one person leave one after the other, since each names what still waits. An address that does not answer delays only those of its own person, never those of others nor the clock that wakes the agents. A person can ask for a test only a few seconds after the last one.
 
 ### A notification leaves once what it is about is seen
 

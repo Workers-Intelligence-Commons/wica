@@ -161,6 +161,33 @@ describe('what notifies', () => {
     await fx.close()
   })
 
+  test('Wicamarades held at the limit of replies do, once, and it leaves once they go on', async () => {
+    const fx = await agentsFixture({ script: () => reply('And you?') })
+    const [lead, helper] = [
+      value(await fx.agents.create('ada', { name: 'Lead' })),
+      value(await fx.agents.create('ada', { name: 'Helper' })),
+    ]
+    const talk = () => fx.agents.writeToAgent('ada', lead.id, helper.id, say('Seeds?'), 'known')
+    const { id } = value(await talk())
+    await fx.elapse()
+    value(await talk())
+    await fx.elapse()
+    expect(fx.channel.sent).toMatchObject([
+      { title: 'Lead and Helper wait for you', about: { kind: 'held' }, path: `/ada/c/${id}` },
+    ])
+    expect(value(await fx.agents.waitingNotifications('ada'))).toHaveLength(1)
+    value(await fx.agents.letGoOn('ada', id))
+    expect(value(await fx.agents.waitingNotifications('ada'))).toEqual([])
+    // They talk again until the limit, which is another thing to tell.
+    await fx.elapse()
+    expect(fx.channel.sent).toHaveLength(2)
+    // The words of the person let them go on too.
+    value(await fx.agents.send('ada', id, say('Stop there')))
+    expect(value(await fx.agents.waitingNotifications('ada'))).toEqual([])
+    await fx.settle()
+    await fx.close()
+  })
+
   test('one that quiet hours hold goes when they end, unless it was seen', async () => {
     const fx = await agentsFixture({ script: () => ask })
     const settings = value(await fx.agents.notificationSettings('ada'))
