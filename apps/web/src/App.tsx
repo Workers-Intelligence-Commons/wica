@@ -6,10 +6,8 @@
 import {
   createWicaClient,
   type GuestKeyView,
-  storageReplicaStore,
   type WicaClient,
 } from '@workers-intelligence-commons/wica-client'
-import { indexedDbStorage } from '@workers-intelligence-commons/wica-client/indexeddb'
 import {
   WicaProvider,
   useAccount,
@@ -25,15 +23,13 @@ import {
 import { Button, Skeleton } from '@workers-intelligence-commons/components'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { forgetSecrets } from './conversation/form.ts'
-import { forgetKept } from './conversation/kept.ts'
 import { describe } from './failures.ts'
 import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
 import { forgetGuestKey, guestKey, keysAtSignIn } from './guest.ts'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
 import { FollowNotifications } from './notifications/Follow.tsx'
-import { endHere } from './notifications/device.ts'
+import { followLeaving, leave, replicas } from './forget.ts'
 import { FrameContext } from './pages.tsx'
 import { useAddressBook } from './shell/addresses.ts'
 import { PageTitle, RoomTitle } from './shell/title.tsx'
@@ -77,13 +73,6 @@ import './rooms/planned.css'
 // oxlint-disable-next-line import/no-unassigned-import
 import './pages/page.css'
 
-/**
- * The device's copy of the streams, from which a reloaded page resumes and which stays readable
- * offline (ADR 0011); signing out forgets it.
- */
-const replicas =
-  typeof indexedDB === 'undefined' ? null : storageReplicaStore(indexedDbStorage('wica'))
-
 // The theme this browser kept applies before the first page is drawn, then the one Wica keeps.
 applyTheme()
 
@@ -92,6 +81,7 @@ export function App(props: { readonly page: ReactNode }) {
   useEffect(() => (typeof document === 'undefined' ? undefined : keepFocus(document)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : guardPresses(window)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : watchPerson(window)), [])
+  useEffect(() => (typeof document === 'undefined' ? undefined : followLeaving()), [])
   const client = useMemo(
     () =>
       createWicaClient({
@@ -226,18 +216,7 @@ function Session(props: { readonly page: ReactNode }) {
   }
 
   const { name } = session.session
-  const signOut = () =>
-    // Whoever uses this browser next receives nothing of this account, even if Wica is slow to say so.
-    void Promise.race([endHere(client), new Promise((done) => setTimeout(done, 3000))])
-      .catch(() => undefined)
-      .then(() => client.signOut())
-      .then(() => {
-        forgetKept()
-        forgetSecrets()
-        return replicas?.forgetAll()
-      })
-      .catch(() => undefined)
-      .then(() => location.assign(pathOf({ page: 'sign-in', error: null })))
+  const signOut = () => void leave(client)
   return (
     <Consents onSignOut={signOut}>
       <SetupFirst>

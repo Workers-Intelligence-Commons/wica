@@ -182,6 +182,7 @@ test('signing out forgets every replica the device kept, and a broken one is tak
   await storage.setItem(key!.replace('index:ada', 'broken'), '{not json')
   expect(await store.load('broken')).toBeNull()
   await store.forgetAll()
+  await store.save('index:ada', { position: 4, entries: [] })
   expect([...storage.held.keys()]).toEqual(['other'])
 })
 

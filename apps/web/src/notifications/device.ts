@@ -175,10 +175,20 @@ export async function endHere(client: WicaClient | null) {
   forget()
   if (endpoint !== null && client !== null)
     await client.removeNotificationDevice(endpoint).catch(() => undefined)
-  const registration = await registrationHere().catch(() => undefined)
+  await (await subscriptionHere().catch(() => null))?.unsubscribe().catch(() => undefined)
+  await closeShown(await registrationHere().catch(() => undefined))
+}
+
+async function closeShown(registration: ServiceWorkerRegistration | undefined) {
   const shown = (await registration?.getNotifications().catch(() => [])) ?? []
   for (const notification of shown) notification.close()
-  await (await subscriptionHere().catch(() => null))?.unsubscribe().catch(() => undefined)
+}
+
+/** Removes the service worker, with what a last message had it show meanwhile. */
+export async function removeWorker() {
+  const registration = await registrationHere()
+  await closeShown(registration)
+  await registration?.unregister()
 }
 
 /**

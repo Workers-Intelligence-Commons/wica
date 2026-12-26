@@ -341,14 +341,3 @@ export function slotsOf(thing: string): readonly string[] {
     return []
   }
 }
-
-/** Forgets everything kept here, for a browser the person signs out of. */
-export function forgetKept() {
-  try {
-    if (typeof localStorage === 'undefined') return
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
-    for (const key of keys) if (key?.startsWith(PREFIX)) localStorage.removeItem(key)
-  } catch {
-    // Nothing was kept.
-  }
-}

@@ -28,7 +28,10 @@ export interface KeyValueStorage {
 /** Where the copies made before Wica hid the secrets of calls were kept. */
 const RAW_PREFIX = 'wica:replica:'
 
-/** A replica store that can also forget every replica, as signing out of the device does. */
+/**
+ * A replica store that can also forget every replica, as signing out of the device does. It keeps
+ * none after that: a stream still open would write back what the person leaves.
+ */
 export type DeviceReplicaStore = ReplicaStore & { forgetAll(): Promise<void> }
 
 const isSnapshot = (value: unknown): value is ReplicaSnapshot =>
@@ -51,6 +54,7 @@ export function storageReplicaStore(
     for (const key of await storage.keys()) if (key.startsWith(under)) await storage.removeItem(key)
   }
   let cleaned: Promise<void> | undefined
+  let left = false
   return {
     async load(stream) {
       cleaned ??= forget(RAW_PREFIX)
@@ -65,10 +69,12 @@ export function storageReplicaStore(
       }
     },
     async save(stream, snapshot) {
+      if (left) return
       if (snapshot === null) await storage.removeItem(prefix + stream)
       else await storage.setItem(prefix + stream, JSON.stringify(snapshot))
     },
     async forgetAll() {
+      left = true
       await forget(RAW_PREFIX)
       await forget(prefix)
     },

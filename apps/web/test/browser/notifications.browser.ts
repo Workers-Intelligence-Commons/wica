@@ -247,6 +247,36 @@ const titled = (shown: () => Promise<readonly Shown[]>, titles: readonly string[
     (all) => JSON.stringify(all) === JSON.stringify(titles),
   )
 
+/** Everything the storages of the page hold, and what its notifications say, as one text. */
+async function everythingKept(): Promise<string> {
+  const all: string[] = []
+  for (const storage of [localStorage, sessionStorage])
+    for (const [key, value] of Object.entries(storage)) all.push(`${key}=${value}`)
+  for (const { name, version } of await indexedDB.databases()) {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name!, version)
+      request.addEventListener('success', () => resolve(request.result))
+      request.addEventListener('error', () => reject(request.error))
+    })
+    for (const store of db.objectStoreNames) {
+      const read = <A>(ask: (from: IDBObjectStore) => IDBRequest<A>) =>
+        new Promise<A>((resolve, reject) => {
+          const request = ask(db.transaction(store).objectStore(store))
+          request.addEventListener('success', () => resolve(request.result))
+          request.addEventListener('error', () => reject(request.error))
+        })
+      const keys = await read((from) => from.getAllKeys())
+      const values = await read((from) => from.getAll())
+      keys.forEach((key, i) => all.push(`${JSON.stringify(key)}=${JSON.stringify(values[i])}`))
+    }
+    db.close()
+  }
+  for (const name of await caches.keys()) all.push(`cache ${name}`)
+  for (const registration of await navigator.serviceWorker.getRegistrations())
+    for (const { title } of await registration.getNotifications()) all.push(`shown ${title}`)
+  return all.join('\n')
+}
+
 describe('notifications', () => {
   for (const width of [360, 1440] as const)
     test(`are turned on with a press, gather, open the room and leave once seen, at ${width} pixels`, async () =>
@@ -367,6 +397,47 @@ describe('notifications', () => {
       if (shots) await page.screenshot({ path: join(shots, 'turned-off-360.png') })
       await press(remove)
       await page.getByRole('button', { name: 'Notify me here' }).waitFor()
+    }))
+
+  test('leave nothing of the person in the browser once the account is deleted', async () =>
+    withWica(1440, async ({ page, context, url, deliver, shown, api }) => {
+      await page.goto(`${url}/settings/notifications`)
+      await press(page.getByRole('button', { name: 'Notify me here' }))
+      await page.getByRole('switch', { name: /Chrome on|Edge on|browser/u }).waitFor()
+      const { id } = await api('agents', { name: 'Zinnia' })
+
+      // Another tab of the same browser, with a message begun.
+      const other = await context.newPage()
+      await other.goto(`${url}/agent/${id}`)
+      const field = other.getByRole('textbox').last()
+      await field.fill('my zinnia draft')
+
+      await page.bringToFront()
+      await away(page, true)
+      await away(other, true)
+      await api(`conversations/${id}/messages`, { parts: [{ type: 'text', text: 'ask me' }] })
+      await deliver(1)
+      await titled(shown, ['Zinnia asks you something'])
+      await away(page, false)
+      const kept = () => page.evaluate(everythingKept)
+      const full = await until(kept, (all) => all.includes('my zinnia draft'))
+      expect(full).toContain('ask me')
+
+      await page.goto(`${url}/settings/data`)
+      await press(page.getByRole('button', { name: 'Delete my account' }))
+      const dialog = page.getByRole('dialog')
+      await press(dialog.getByRole('button', { name: 'Delete my account' }))
+      await page.waitForURL((at) => at.pathname.endsWith('/sign-in'))
+      // What a tab still open would write again has the time to be.
+      await page.waitForTimeout(2000)
+      const left = await kept()
+      expect(left).toBe('')
+      expect(await context.cookies()).toEqual([])
+      expect(
+        await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length),
+      ).toBe(0)
+      // The other tab shows nothing of the account either.
+      await other.waitForURL((at) => at.pathname.endsWith('/sign-in'))
     }))
 
   test('say what to do where the browser blocks them', async () =>
