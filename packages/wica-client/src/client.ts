@@ -104,6 +104,11 @@ import {
   type RequestView,
   type ToolAnswerBody,
   type VisibilityView,
+  type FileView,
+  type SavedTextView,
+  type TextVersionView,
+  type ThingContentView,
+  type ThingView,
   type NoteHeadView,
   type NoteView,
   type NotesView,
@@ -114,7 +119,7 @@ import { defaultTimers } from './sync/clock.ts'
 import { pollingConnect } from './sync/polling.ts'
 import { type Connection, connectionTo } from './sync/connection.ts'
 import type { Connect, FollowerOptions, ReplicaStore, Timers } from './sync/follower.ts'
-import { conversationStream, indexStream } from './sync/protocol.ts'
+import { conversationStream, indexStream, shelfStream } from './sync/protocol.ts'
 import { type SharedStream, sharedStream } from './sync/shared.ts'
 import { memoryReplicaStore } from './sync/stores.ts'
 import { webSocketConnect } from './sync/websocket.ts'
@@ -300,7 +305,9 @@ export function createWicaClient(options: WicaClientOptions) {
           method,
           ...(body === undefined
             ? {}
-            : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+            : body instanceof Blob
+              ? { headers: { 'content-type': body.type || 'application/octet-stream' }, body }
+              : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
         }),
       )
     } catch (cause) {
@@ -932,9 +939,9 @@ export function createWicaClient(options: WicaClientOptions) {
      * client sends it in `GUEST_HEADER` with each request, as a `fetch` that adds it does.
      */
     createGuest: () => call<GuestKeyView>('POST', apiPaths.guests(), {}),
-    /** Everything the account holds, as one JSON document. */
-    exportData: () => call<Record<string, unknown>>('GET', apiPaths.myExport()),
-    /** The address of the same document, for a browser to download as a file. */
+    /** Everything the account holds, as a ZIP file: `wica.json`, and the files it names. */
+    exportData: () => call('GET', apiPaths.myExport(), undefined, (r) => r.blob()),
+    /** The address of the same file, for a browser to download. */
     exportAddress: () => `${base}${apiPaths.myExport()}`,
     /** The person's API keys; only from a browser session. */
     apiKeys: () => call<{ keys: ApiKeyView[] }>('GET', apiPaths.apiKeys()),
@@ -949,6 +956,94 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Disconnects a program: it stops acting for the person at once. */
     disconnectProgram: (program: string) =>
       call('DELETE', apiPaths.program(program), undefined, none),
+
+    // The shelf of a room (ADR 0073)
+
+    /** Puts a new text on the shelf; the same `action` again gives the text it made. */
+    newText: (
+      room: string,
+      text: {
+        readonly name: string
+        readonly text: string
+        readonly folder?: string
+        readonly action?: string
+      },
+    ) => call<SavedTextView>('POST', apiPaths.shelf(room), text),
+    newFolder: (
+      room: string,
+      folder: { readonly name: string; readonly things?: readonly string[] },
+    ) => call<ThingView>('POST', apiPaths.shelfFolders(room), folder),
+    /** Puts things in a folder of their shelf, or out of any with `null`. */
+    moveThings: (room: string, things: readonly string[], folder: string | null) =>
+      call(
+        'PUT',
+        apiPaths.shelfFolders(room),
+        { things, ...(folder === null ? {} : { folder }) },
+        none,
+      ),
+    /** Keeps the page the call showed in the conversation. */
+    keepPage: (conversationId: string, callId: string) =>
+      call<ThingView>('POST', apiPaths.shelfPages(conversationId), { call: callId }),
+    /** Keeps a file of the conversation. */
+    keepFile: (conversationId: string, file: string) =>
+      call<{ things: ThingView[] }>('POST', apiPaths.shelfFiles(conversationId), { file }),
+    /** Says what the person has open of the shelf, so that a Wicamarade knows it. */
+    openOnShelf: (room: string, thing: string | null) =>
+      call('PUT', apiPaths.shelfOpen(room), thing === null ? {} : { thing }, none),
+    /** The things of the shelf whose name or whole text holds these words. */
+    findOnShelf: (room: string, words: string) =>
+      call<{ things: ThingView[] }>(
+        'GET',
+        `${apiPaths.shelf(room)}?search=${encodeURIComponent(words)}`,
+      ),
+    thing: (id: string) => call<ThingContentView>('GET', apiPaths.thing(id)),
+    renameThing: (id: string, name: string) => call('PATCH', apiPaths.thing(id), { name }, none),
+    /** Erases it for good, a folder with what it holds. */
+    eraseThing: (id: string) => call('DELETE', apiPaths.thing(id), undefined, none),
+    /**
+     * Saves a text the person wrote from `was`, with what others wrote meanwhile. `action` names
+     * the save, so that one sent twice counts once.
+     */
+    saveText: (
+      id: string,
+      save: { readonly was: string; readonly text: string; readonly action: string },
+    ) => call<SavedTextView>('PUT', apiPaths.thingText(id), save),
+    textVersions: (id: string) =>
+      call<{ versions: TextVersionView[] }>('GET', apiPaths.thingVersions(id)),
+    textVersion: (id: string, version: number) =>
+      call<ThingContentView>('GET', apiPaths.thingVersion(id, version)),
+    bringBackText: (id: string, version: number) =>
+      call<SavedTextView>('POST', apiPaths.thingVersion(id, version), {}),
+    takeOffShelf: (id: string) => call('PUT', apiPaths.thingOff(id), {}, none),
+    putBackOnShelf: (id: string) => call('DELETE', apiPaths.thingOff(id), undefined, none),
+    /** Sends the Wicamarade what a page kept on the shelf says. */
+    sendFromKeptPage: (id: string, message: { readonly text: string; readonly id: string }) =>
+      call('POST', apiPaths.thingMessages(id), message, none),
+    /** What is on the shelf of a room, kept current, what was taken off included. */
+    shelf: (room: string): Collection<ThingView, string> =>
+      collectionOf<ThingView>(
+        shelfStream(room),
+        '',
+        (_key, value) => value as ThingView,
+        (row) => row.id,
+      ),
+
+    // The files kept with conversations
+
+    files: (conversationId: string) =>
+      call<{ files: FileView[] }>('GET', apiPaths.files(conversationId)),
+    /** The bytes of a file, whose type is the one Wica lets a browser read it as. */
+    file: (fileId: string) => call('GET', apiPaths.file(fileId), undefined, (r) => r.blob()),
+    /** The address of a file, for a browser to download it. */
+    fileAddress: (fileId: string) => `${base}${apiPaths.file(fileId)}`,
+    /** Keeps a file with the conversation. */
+    addFile: (conversationId: string, name: string, file: Blob) =>
+      call<FileView>(
+        'POST',
+        `${apiPaths.files(conversationId)}?name=${encodeURIComponent(name)}`,
+        file,
+      ),
+    removeFile: (fileId: string) => call('DELETE', apiPaths.file(fileId), undefined, none),
 
     // Skills
     /** The skills the person may use or manage: theirs, their organizations' and the instance's. */

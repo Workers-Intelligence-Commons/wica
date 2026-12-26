@@ -7,6 +7,10 @@ import { conversationStream } from '@workers-intelligence-commons/wica-client/pr
 import { createAgents, type AgentsDeps } from './agents/agents.ts'
 import type { AgentStore } from './agents/port.ts'
 import { type KnownTo, shownLog } from './agents/shown.ts'
+import { filedJournal, namingOf, withFiles } from './agents/files.ts'
+import type { Files } from './files/port.ts'
+import type { ShelfStore } from './shelf/port.ts'
+import { createShelf } from './shelf/shelf.ts'
 import type { Principal } from './auth/port.ts'
 import type { Authorization } from './authz/port.ts'
 import { agentStreamRights } from './api/rights.ts'
@@ -23,6 +27,8 @@ export type AgentsStorage = {
   readonly log: SyncLog
   /** What each person has seen of their conversations (ADR 0075). */
   readonly seen: SeenStore
+  /** What is kept on the shelf of each conversation (ADR 0073). */
+  readonly shelf: ShelfStore
 }
 
 /** The platform's clock and timers, for a server that runs on real time. */
@@ -36,8 +42,10 @@ export const realTimers: Timers = {
 
 export type AgentsRuntimeOptions = Omit<
   AgentsDeps,
-  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log' | 'seen'
+  'store' | 'journal' | 'live' | 'streamOf' | 'authorization' | 'log' | 'files' | 'shelf' | 'seen'
 > & {
+  /** Where the files that calls return are kept (ADR 0072). */
+  readonly files: Files
   /** Decides who reads which stream, and which tools each agent receives. */
   readonly authorization: Authorization
   /** The values of the secrets each person may use, which their streams never show (ADR 0060). */
@@ -97,17 +105,26 @@ export function repeatForever(work: () => Promise<unknown>, everyMs: number): ()
 /** The agents, and the server of their streams, which a platform serves over its WebSocket. */
 export function agentsRuntime(options: AgentsRuntimeOptions) {
   const { storage, wake, timers, sync, ...deps } = options
-  const { store, journal, log, seen } = storage(
+  const { files } = deps
+  const { store, journal, log, seen, ...stored } = storage(
     async (stream) => void (await wake.notify(stream, { kind: 'changed' })),
   )
+  const shelf = createShelf({ store: stored.shelf, files, now: deps.now, newId: deps.newId })
   const agents = createAgents({
     ...deps,
+    model: (agent) => withFiles(deps.model(agent), agent.id, files),
     store,
-    journal,
+    journal: filedJournal(journal, {
+      files,
+      store,
+      unkept: (cause) =>
+        console.error('a file stayed in its conversation: the store did not take it', cause),
+    }),
     live: syncWriter(log, wake),
     streamOf: conversationStream,
     log,
     seen,
+    shelf,
   })
   const server: StreamServer = createSyncServer<Principal>({
     log: shownLog(log, { find: (id) => agents.find(id), knownTo: deps.knownTo }),
@@ -116,5 +133,12 @@ export function agentsRuntime(options: AgentsRuntimeOptions) {
     timers: timers ?? realTimers,
     ...(sync ? { options: sync } : {}),
   })
-  return { agents, log, server }
+  return {
+    agents,
+    log,
+    shelf,
+    server,
+    /** Settles the files that have waited for a day, from what the conversations hold. */
+    settleFiles: () => files.settle(namingOf(store, journal, shelf)),
+  }
 }

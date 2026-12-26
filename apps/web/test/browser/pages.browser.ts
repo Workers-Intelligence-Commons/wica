@@ -13,16 +13,16 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
+import { out } from '../../scripts/out.ts'
 import { CALENDAR_URL } from '../../../../packages/wica/test/connectors/apps-server.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 
 setDefaultTimeout(90_000)
 const STEP_MS = 15_000
-const dist = fileURLToPath(new URL('../../dist/index.html', import.meta.url))
+const dist = out('index.html')
 /** Where to keep a picture of each step, to look at them; none when absent. */
 const pictures = process.env['WICA_PICTURES']
 

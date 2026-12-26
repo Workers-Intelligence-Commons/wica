@@ -141,6 +141,7 @@ function WithAgent(props: { readonly info: ConversationView }) {
       crab={info.id}
       roomId={info.id}
       receiver={{ id: info.id, name }}
+      shelf={{ changes: reads === null }}
       under={tools ? <RoomTray receiver={{ id: info.id, name }} /> : null}
       views={backRoomViews({
         conversationId: info.id,
@@ -243,6 +244,7 @@ function WithoutAgent(props: { readonly info: ConversationView }) {
       title={title}
       crab={null}
       roomId={info.id}
+      {...(guest ? {} : { shelf: { changes: reads === null } })}
       views={
         guest
           ? []

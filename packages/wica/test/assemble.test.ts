@@ -13,6 +13,7 @@ import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { databases } from './storage.ts'
 import { toolsFromPromise } from '@workers-intelligence-commons/harness'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
+import { memoryFiles } from './fixtures/memory-files.ts'
 
 const MILLION = 1_000_000
 
@@ -36,6 +37,7 @@ async function assembled(
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
@@ -316,6 +318,7 @@ test('every source of tools asks the one authorization, and gives nothing it ref
   const assembledWica = assembleWica({
     ports: recording,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
@@ -375,6 +378,7 @@ test('a background call on an offline machine reaches it after Wica restarted, a
     const wica = assembleWica({
       ports,
       agentsStorage: sqliteAgentsStorage(db),
+      files: memoryFiles(),
       wake: inProcessWake(),
       upgradeWebSocket,
       auth: { mode: { kind: 'single-person', launchToken: 'launch' } },

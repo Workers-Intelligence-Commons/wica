@@ -23,7 +23,9 @@ export const EXPLANATIONS = {
   pile: 'What waits for you. Open it, or click a crab to begin with its story. Crabs can be thrown.',
   wall: 'The wall of this room: its name, the way back Home, and what you can do with it.',
   'back-room':
-    'The back room: what Wica told you, the notes, the machines, and the transcript of the conversation.',
+    'The back room: the shelf, what Wica told you, the notes, the machines, and the transcript.',
+  shelf:
+    'The shelf: texts, pages and files you keep in this room. Open one, or say what to change.',
   conversation: 'The conversation, newest at the bottom. Click a line to see how it was done.',
   composer: 'Write here, then send. The icon beside it picks the model that answers.',
   'settings-room': 'Settings, grouped by who they act for: you, your organizations, this Wica.',
@@ -32,8 +34,7 @@ export const EXPLANATIONS = {
   find: 'Find a word in this conversation.',
   'room-menu':
     'What you do less often here, such as renaming this room or putting it in the trash.',
-  'back-room-button':
-    'What Wica told you, the notes, the machines, and the transcript of the conversation.',
+  'back-room-button': 'The shelf, what Wica told you, the notes, the machines, and the transcript.',
   back: 'The way back to Home, with all your rooms. Its number is what waits for you elsewhere.',
   model:
     'The model that answers and how long it thinks. In a Wicamarade’s room, what you pick stays its own.',
@@ -62,6 +63,7 @@ const REGIONS: ReadonlySet<string> = new Set<ExplanationKey>([
   'pile',
   'wall',
   'back-room',
+  'shelf',
   'conversation',
   'settings-room',
   'trash-room',

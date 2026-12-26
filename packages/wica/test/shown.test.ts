@@ -7,11 +7,13 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { type ToolSpec, toolsFromPromise } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
+import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
 import { createWicaClient, HIDDEN, type Item } from '@workers-intelligence-commons/wica-client'
 import { asPerson } from '../src/authz/port.ts'
 import type { Secrets } from '../src/secrets/port.ts'
 import { whole } from './fixtures/whole-wica.ts'
 import { type RunningWica, startSinglePersonWica } from './fixtures/wica.ts'
+import { accountIn } from './fixtures/unzip.ts'
 
 /** A Connector's token Wica stores for the person. */
 const STORED = 'door-token-5c1d9e7a1f'
@@ -180,8 +182,11 @@ const items = async (journal: string): Promise<Item[]> => {
     : []
 }
 
-/** The bytes of a file in its address, one character each. */
-const decoded = (uri: string | undefined) => atob(uri?.split(',')[1] ?? '')
+/** The bytes of a kept file as the browser downloads them, one character each. */
+async function downloaded(uri: string): Promise<string> {
+  const answer = await fetch(`${wica.url}/api/files/${fileOfUri(uri)}`, { headers: { cookie } })
+  return String.fromCharCode(...new Uint8Array(await answer.arrayBuffer()))
+}
 
 test('the browser reads a call without the secrets Wica stores and the fields its tool declares, and the person who judges it sees it whole', async () => {
   const listener = client.conversationStream(id).listen(() => {})
@@ -215,9 +220,8 @@ test('the browser reads a call without the secrets Wica stores and the fields it
     { uri: string },
   ]
   expect(said.text).toBe(`opened with ${HIDDEN}\nthen ${HIDDEN}\nalso ${LOOKALIKE} ${BOB} ${ORG}`)
-  expect(decoded(file.uri)).toBe(`API_URL=https://example.org\nKEY=${HIDDEN}\n`)
-  expect(file.uri.startsWith('data:application/octet-stream;base64,')).toBe(true)
-  expect(decoded(image.uri)).toBe(
+  expect(await downloaded(file.uri)).toBe(`API_URL=https://example.org\nKEY=${HIDDEN}\n`)
+  expect(await downloaded(image.uri)).toBe(
     `${String.fromCharCode(...PICTURE)}${HIDDEN}${String.fromCharCode(0xff)}`,
   )
 
@@ -256,7 +260,7 @@ test('a program with a key reads the conversation and the account export without
   const { token } = (await made.json()) as { token: string }
   for (const headers of [{ authorization: `Bearer ${token}` }, { cookie }]) {
     const exported = await fetch(`${wica.url}/api/me/export`, { headers })
-    const file = await exported.text()
+    const file = JSON.stringify(await accountIn(exported))
     expect([exported.status, file.includes('door__open')]).toEqual([200, true])
     hidesOnlyWhatWicaKnows(file)
     const read = await fetch(`${wica.url}/api/conversations/${id}/messages?limit=200`, { headers })

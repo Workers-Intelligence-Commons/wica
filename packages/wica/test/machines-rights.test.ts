@@ -15,6 +15,7 @@ import { inProcessWake } from '../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../src/platform/sqlite.ts'
 import { sqliteSyncLog } from '../src/sync/adapters/sqlite/log.ts'
 import { databases } from './storage.ts'
+import { memoryFiles } from './fixtures/memory-files.ts'
 
 const at = new Date('2026-12-05T10:00:00.000Z')
 const closing: (() => Promise<void>)[] = []
@@ -74,6 +75,7 @@ async function queuedByBob() {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },
@@ -192,6 +194,7 @@ test('nobody is asked about a command on the computer of Wica while its terminal
       const wica = assembleWica({
         ports,
         agentsStorage: sqliteAgentsStorage(db),
+        files: memoryFiles(),
         wake: inProcessWake(),
         upgradeWebSocket,
         auth: { mode: { kind: 'sign-in', methods: [] } },

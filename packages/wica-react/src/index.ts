@@ -23,6 +23,8 @@ export {
   useJournalItems,
   useSend,
   useThread,
+  useShelf,
+  type ShelfState,
 } from './hooks.ts'
 export { useConnection } from './connection.ts'
 export { type SessionState, useSession } from './session.ts'

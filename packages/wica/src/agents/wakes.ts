@@ -180,16 +180,21 @@ export const mcpWake = (server: string, body: string, notificationId: string): W
 
 /**
  * A message of a page the agent showed (ADR 0059). Wica did not write the page, so its words are
- * not the person's, even though the person acted in it to send them.
+ * not the person's, even though the person acted in it to send them. `kept` is the name of a page
+ * kept on a shelf (ADR 0073).
  */
-export const pageWake = (callId: string, body: string, key: string): Wake => ({
+export const pageWake = (callId: string, body: string, key: string, kept?: string): Wake => ({
   source: { kind: 'page', callId },
   input: {
     type: 'context',
     role: 'user',
     trust: 'untrusted',
     parts: text(
-      `The page you showed with the call ${callId} sends this, as the person acted in it:\n${body}`,
+      `${
+        kept === undefined
+          ? `The page you showed with the call ${callId}`
+          : `The page ${quoted(kept)} of yours, kept on the shelf,`
+      } sends this, as the person acted in it:\n${body}`,
     ),
   },
   key: `page:${callId}:${key}`,

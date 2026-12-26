@@ -10,6 +10,7 @@
 // Everything a page asks goes through the handlers below, then Wica's server and its rules; what
 // needs the person is asked here, outside the frame, where the page cannot draw.
 
+import { useStill } from '../ui/still.ts'
 import { Button, Question } from '@workers-intelligence-commons/components'
 import {
   type McpAppFailure,
@@ -19,12 +20,15 @@ import {
   PostMessageTransport,
 } from '@workers-intelligence-commons/harness/mcp/page'
 import type { PageAddresses, PageAnswer } from '@workers-intelligence-commons/wica-client/api'
+import type { WicaClient } from '@workers-intelligence-commons/wica-client'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { holdStill, reveal } from '../conversation/in-sight.ts'
 import { Approval, type CallDecision } from '../conversation/Question.tsx'
 import { describe } from '../failures.ts'
 import { basePath } from '../navigation.ts'
+import { useShelfPlace } from '../shelf/place.ts'
+import { KeepPage } from '../shelf/KeepPage.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
 import { Help } from '../ui/kit.tsx'
 import { classes, WebText, WebView } from '../ui/web.ts'
@@ -38,6 +42,8 @@ import { framedDocument, pagePolicy } from './policy.ts'
 const FIRST_HEIGHT = 360
 const LOWEST = 80
 const HIGHEST = 640
+/** The most a kept page takes: it stands alone where it is open, which scrolls. */
+const HIGHEST_KEPT = 4000
 
 /** What the frame forbids the page, besides what having no identity already forbids. */
 const DENIED = [
@@ -250,8 +256,16 @@ export function PageFrame(props: {
    * end of a frame taller than their screen.
    */
   readonly newest?: boolean
+  /** Whether the reply that shows it goes on, which may still move the page. */
+  readonly running?: boolean
+  /** For a page kept on the shelf: how what it says is sent, and the frame is as tall as it asks. */
+  readonly kept?: (message: {
+    readonly text: string
+    readonly id: string
+  }) => ReturnType<WicaClient['sendFromPage']>
 }) {
-  const { conversationId, page, maker } = props
+  const { conversationId, page, maker, kept } = props
+  const shelf = useShelfPlace()
   const client = useWicaClient()
   const loaded = usePage(conversationId, page, maker)
   const closes = useClosesEveryWay()
@@ -311,10 +325,10 @@ export function PageFrame(props: {
           .join('\n')
           .trim()
         if (text === '') return { refused: 'The page sent no words.' }
-        const sent = await client.sendFromPage(conversationId, page.callId, {
-          text,
-          id: crypto.randomUUID(),
-        })
+        const message = { text, id: crypto.randomUUID() }
+        const sent = await (kept === undefined
+          ? client.sendFromPage(conversationId, page.callId, message)
+          : kept(message))
         return sent.ok ? undefined : { refused: describe(sent.failure) }
       },
       async openLink(url) {
@@ -325,7 +339,13 @@ export function PageFrame(props: {
         return undefined
       },
       sizeChanged({ height: asked }) {
-        if (asked !== undefined) setHeight(Math.min(HIGHEST, Math.max(LOWEST, Math.ceil(asked))))
+        if (asked !== undefined)
+          setHeight(
+            Math.min(
+              kept === undefined ? HIGHEST : HIGHEST_KEPT,
+              Math.max(LOWEST, Math.ceil(asked)),
+            ),
+          )
       },
       requestTeardown() {
         setClosed(true)
@@ -413,6 +433,9 @@ export function PageFrame(props: {
     reveal(sheet.current)
   }, [ready, props.newest])
 
+  // Its buttons show once it is where it stays, so that none leaves from under a press.
+  const placed = useStill(sheet, !ready)
+
   // While the person can act in the page, what changes above it does not move it under their hand.
   useEffect(
     () => (ready && !closed && holder.current !== null ? holdStill(holder.current) : undefined),
@@ -420,9 +443,13 @@ export function PageFrame(props: {
   )
 
   // New data from the Wicamarade reaches the page as a new result.
+  // The same ones, read again, would have it draw itself anew and lose what the person ticked in it.
+  const written = data === null ? null : JSON.stringify(data)
   useEffect(() => {
-    if (data !== null) shown.current?.showResult({ content: [], structuredContent: data } as never)
-  }, [data])
+    if (written === null) return
+    const structuredContent = JSON.parse(written)
+    shown.current?.showResult({ content: [], structuredContent } as never)
+  }, [written])
 
   if (closed)
     return (
@@ -432,12 +459,22 @@ export function PageFrame(props: {
       </WebView>
     )
   return (
-    <WebView ref={sheet as never} style={classes('wica-page')}>
+    <WebView ref={sheet as never} style={classes(`wica-page${placed ? '' : ' wica-page-moving'}`)}>
       <WebView style={classes('wica-page-edge')}>
         <WebText style={classes('wica-page-by')}>
           {page.kind === 'agent' ? `Page made by ${by}` : `Page from ${by}`}
         </WebText>
-        <IconButton icon="x" label="Close the page" tip="left" onPress={() => setClosed(true)} />
+        {kept === undefined && page.kind === 'agent' && shelf !== null ? (
+          <KeepPage
+            conversationId={conversationId}
+            callId={page.callId}
+            place={shelf}
+            waits={!placed || props.running === true}
+          />
+        ) : null}
+        {kept === undefined ? (
+          <IconButton icon="x" label="Close the page" tip="left" onPress={() => setClosed(true)} />
+        ) : null}
       </WebView>
       {asking?.kind === 'call' ? (
         <Approval

@@ -15,6 +15,35 @@ const b64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().enco
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/=+ \n"\'{}é€'
 
 describe('a value Wica knows', () => {
+  test('is hidden in bytes that pass in pieces as in the whole of them', async () => {
+    for (let round = 0; round < 300; round++) {
+      const secret = random(KNOWN_MIN + Math.floor(Math.random() * 30), ALPHABET)
+      const known = Known.of([secret, random(KNOWN_MIN, ALPHABET)])
+      const filler = () => random(Math.floor(Math.random() * 50), ALPHABET)
+      // Once as it is, once as another form writes it, and once cut short at the end.
+      const text = `${filler()}${secret}${filler()}${b64(`a${secret}b`)}${secret}${secret}${filler()}${secret.slice(0, -1)}`
+      const whole = new TextEncoder().encode(text)
+      const pieces: Uint8Array<ArrayBuffer>[] = []
+      for (let at = 0; at < whole.length;) {
+        const step = 1 + Math.floor(Math.random() * 12)
+        pieces.push(whole.slice(at, at + step))
+        at += step
+      }
+      const hiding = known.stream()
+      if (hiding === null) throw new Error('nothing to hide')
+      const cut = new ReadableStream<Uint8Array<ArrayBuffer>>({
+        start(controller) {
+          for (const piece of pieces) controller.enqueue(piece)
+          controller.close()
+        },
+      })
+      const passed = new Response(cut.pipeThrough(hiding))
+      const shown = new TextDecoder().decode(await passed.arrayBuffer())
+      expect(shown).toBe(new TextDecoder().decode(known.bytes(whole)))
+      expect(shown).not.toContain(secret)
+    }
+  })
+
   test('never stays in a text that holds it, wherever it sits, and the rest stays as written', () => {
     for (let round = 0; round < 500; round++) {
       const secret = random(KNOWN_MIN + Math.floor(Math.random() * 40), ALPHABET)

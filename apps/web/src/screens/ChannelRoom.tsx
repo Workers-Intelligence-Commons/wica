@@ -59,6 +59,7 @@ export function ChannelRoom(props: { readonly info: ConversationView }) {
       crab={null}
       icon="users"
       roomId={info.id}
+      shelf={{ changes: reads === null }}
       about={
         <>
           {`With ${namesIn(inIt, agents) || 'nobody yet'}.`}

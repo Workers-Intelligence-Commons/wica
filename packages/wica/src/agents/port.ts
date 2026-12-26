@@ -1180,13 +1180,15 @@ export interface Agents {
   ): Promise<Result<void, AgentFailure>>
   /**
    * A message of a page the agent showed with the call `callId`, sent as the person acted in it
-   * (ADR 0059); `key` names it, so a message sent again reaches the agent once.
+   * (ADR 0059); `key` names it, so a message sent again reaches the agent once. `kept` is the name
+   * the page has on the shelf, for one kept there (ADR 0073).
    */
   pageMessage(
     agentId: string,
     callId: string,
     text: string,
     key: string,
+    kept?: string,
   ): Promise<Result<void, AgentFailure>>
   /** The end of a background call the agent made, such as one on a machine. */
   backgroundOutcome(

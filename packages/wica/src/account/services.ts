@@ -24,10 +24,12 @@ import {
   type ServiceCall,
 } from '../services/port.ts'
 import { FRESH_SIGN_IN_MINUTES } from './erasure.ts'
+import type { Bytes } from '../files/port.ts'
 import type { AccountOptions } from './port.ts'
+import { type ZipEntry, zipped } from './zip.ts'
 
-/** What the export gives back: the file, and the name it is kept under. */
-export type ExportedFile = { readonly name: string; readonly file: object }
+/** What the export gives back: a ZIP file, written as it is read, and the name it is kept under. */
+export type ExportedFile = { readonly name: string; readonly body: Bytes }
 
 const unavailable = () => new Refusal('StorageUnavailable')
 
@@ -110,6 +112,39 @@ export function accountServices(options: AccountOptions): readonly Service[] {
     if (!found.ok && found.failure._tag === 'NotOfficialInstance')
       return { ok: true, value: [] } as const
     return found
+  }
+
+  /** What is on the shelves of `rooms`, those taken off included; `null` when it could not be read. */
+  const shelvesOf = async (rooms: readonly string[]) => {
+    const heads = await options.shelf.of(rooms)
+    if (!heads.ok) return null
+    const things = []
+    for (const { id } of heads.value) {
+      const found = await options.shelf.thing(id)
+      // Erased since the list was read.
+      if (!found.ok && found.failure._tag === 'UnknownThing') continue
+      if (!found.ok) return null
+      const { body, data, room, revision: _revision, openedAt: _openedAt, ...thing } = found.value
+      const versions = []
+      if (thing.kind === 'text') {
+        const listed = await options.shelf.versions(id)
+        if (!listed.ok) return null
+        for (const { version } of listed.value) {
+          const one = await options.shelf.version(id, version)
+          if (one.ok) versions.push(one.value)
+          else if (one.failure._tag !== 'UnknownVersion') return null
+        }
+      }
+      things.push({
+        ...thing,
+        conversationId: room,
+        ...(thing.kind === 'text' ? { text: body ?? '', versions } : {}),
+        ...(thing.kind === 'page'
+          ? { html: body ?? '', data: data === null ? null : (JSON.parse(data) as unknown) }
+          : {}),
+      })
+    }
+    return things
   }
 
   /** Only a sign-in of the last minutes deletes the account, so an open session found cannot. */
@@ -266,7 +301,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       },
     },
     {
-      // Everything the account holds, as one file, the trash included: never a secret's value, a
+      // Everything the account holds, as one ZIP file, the trash included: never a secret's value, a
       // password, a token, a key or a hash of one. An agent gets its address to give the person,
       // since a conversation cannot hold them all.
       name: 'export_my_data',
@@ -320,6 +355,13 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           !accepted.ok
         )
           return unavailable()
+        const rooms = everything.value.map(({ id }) => id)
+        const [files, shown, shelf] = await Promise.all([
+          options.files.of(rooms),
+          options.shownFiles(person),
+          shelvesOf(rooms),
+        ])
+        if (!files.ok || !shown.ok || shelf === null) return unavailable()
         const conversations = []
         for (const agent of everything.value) {
           const journals = []
@@ -351,6 +393,7 @@ export function accountServices(options: AccountOptions): readonly Service[] {
             contributedAt: mark.contributedAt.toISOString(),
           })),
           conversations,
+          shelf,
           notificationSettings,
           permissionRules: rules.value,
           skills: skills.value.map((skill) => ({
@@ -389,7 +432,33 @@ export function accountServices(options: AccountOptions): readonly Service[] {
             updatedAt: secret.updatedAt.toISOString(),
           })),
         }
-        return { name: `wica-${at.toISOString().slice(0, 10)}.json`, file } satisfies ExportedFile
+        /** The files, then what describes the account, which says of each file whether it is here. */
+        const entries = async function* (): AsyncGenerator<ZipEntry> {
+          const described = []
+          for (const stored of files.value) {
+            const opened = await options.files.open(stored)
+            // A download that breaks off says that something is missing, which a gap would not.
+            if (!opened.ok) throw new Error('a file could not be read', { cause: opened.failure })
+            const path = `files/${stored.id}-${stored.name.replaceAll(/[<>:"|?*]/gu, '_')}`
+            if (opened.value !== null) yield { name: path, body: shown.value(stored, opened.value) }
+            described.push({
+              id: stored.id,
+              conversationId: stored.conversationId,
+              origin: stored.origin,
+              name: stored.name,
+              mediaType: stored.mediaType,
+              createdAt: stored.createdAt.toISOString(),
+              // Removed since the export began, or lost by the store.
+              path: opened.value === null ? null : path,
+            })
+          }
+          const text = JSON.stringify({ ...file, files: described }, null, 2)
+          yield { name: 'wica.json', body: new Blob([text]).stream() }
+        }
+        return {
+          name: `wica-${at.toISOString().slice(0, 10)}.zip`,
+          body: zipped(entries()),
+        } satisfies ExportedFile
       },
     },
   ]

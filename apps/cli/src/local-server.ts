@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -28,6 +29,7 @@ import type {
   ModelWays,
 } from '@workers-intelligence-commons/wica/platform/settings'
 import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
+import { folderObjects } from '@workers-intelligence-commons/wica/platform/files'
 import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
 import {
   emailChannel,
@@ -177,8 +179,13 @@ export async function masterKeyPlace(
   }
 }
 
+/** The largest file a local Wica keeps. */
+const FILE_MAX_BYTES = 1_000_000_000
+
 export type LocalServerOptions = {
   readonly db: SqliteSyncDatabase
+  /** The folder of the files (ADR 0072), made when the first one is kept. */
+  readonly files: string
   /** The secret of this launch, which the browser exchanges for a session. */
   readonly launchToken: string
   /** The instance's own model, which the instance's access reaches; absent, it has none. */
@@ -222,6 +229,8 @@ export type LocalServer = {
   readonly app: Hono
   /** Fires the agents' timers and runs their waiting queues. */
   readonly agents: { tick(): Promise<{ ok: true; value: Date | null } | { ok: false }> }
+  /** Settles the files and finishes what stopped half-way; the process calls it on a timer. */
+  readonly tidyFiles: () => Promise<unknown>
 }
 
 export function localServer(options: LocalServerOptions): LocalServer {
@@ -232,6 +241,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(options.db),
+    files: { objects: folderObjects({ folder: options.files, fs }), maxBytes: FILE_MAX_BYTES },
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
@@ -265,11 +275,20 @@ export function localServer(options: LocalServerOptions): LocalServer {
   })
   const app = new Hono().route('/', wica.app)
   if (options.web !== undefined) app.route('/', webBuild(options.web))
-  return { app, agents: wica.agents }
+  return { app, agents: wica.agents, tidyFiles: wica.tidyFiles }
 }
 
 /** Serves `app` on the loopback address only, on `port`, or on a free one for `0`. */
 export function serveLoopback(app: Hono, port: number) {
-  const server = Bun.serve({ hostname: '127.0.0.1', port, fetch: app.fetch, websocket })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port,
+    fetch: app.fetch,
+    websocket,
+    maxRequestBodySize: FILE_MAX_BYTES,
+    // A download may be paused for as long as its reader wants: a program of this computer that ends
+    // closes its connection, so none stays open for nothing.
+    idleTimeout: 0,
+  })
   return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) }
 }

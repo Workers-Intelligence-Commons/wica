@@ -16,6 +16,7 @@ import type { SecretRef } from '../../src/secrets/port.ts'
 import { databases } from '../storage.ts'
 import type { ModelWays } from '../../src/models/providers.ts'
 import { json, recordingOpenAi } from './fake-net.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 /** OpenAI's token endpoint, which rotates the tokens at each refresh and records each one. */
 function tokenEndpoint(faux: ReturnType<typeof recordingOpenAi>) {
@@ -51,6 +52,7 @@ async function assembled(options: { namedCalls?: boolean; ways?: ModelWays } = {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },

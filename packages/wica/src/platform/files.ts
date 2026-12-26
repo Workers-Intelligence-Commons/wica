@@ -1,0 +1,6 @@
+export { checkObjects } from '../files/files.ts'
+export { type FileSystem, folderObjects } from '../files/adapters/folder/store.ts'
+export { r2Objects, type R2Binding } from '../files/adapters/r2/store.ts'
+export { type S3Options, s3Objects } from '../files/adapters/s3/store.ts'
+export type { ObjectStore } from '../files/port.ts'
+export type { FilesOptions } from './assemble.ts'

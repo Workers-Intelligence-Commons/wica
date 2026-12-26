@@ -1,3 +1,4 @@
+import { postgresFileStore } from '../files/adapters/postgres/store.ts'
 import { postgresNoteStore } from '../notes/adapters/postgres/store.ts'
 import { postgresAuthStores } from '../auth/adapters/postgres/store.ts'
 import { postgresConsentStore } from '../consent/adapters/postgres/store.ts'
@@ -18,6 +19,7 @@ import { postgresAgentStore as agentStoreOf } from '../agents/adapters/postgres/
 import { postgresJournal as journalOf } from '../agents/adapters/postgres/journal.ts'
 import { postgresSyncLog as logOf } from '../sync/adapters/postgres/log.ts'
 import { postgresSeenStore } from '../seen/adapters/postgres/store.ts'
+import { postgresShelfStore as shelfOf } from '../shelf/adapters/postgres/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on Postgres, for Compose and any Postgres host. */
@@ -42,6 +44,7 @@ export function postgresPorts(
     models: postgresModelAccessStore(db),
     skills: postgresSkillStore(db),
     notes: postgresNoteStore(db),
+    files: postgresFileStore(db),
   }
 }
 
@@ -53,8 +56,8 @@ export { postgresAgentStore } from '../agents/adapters/postgres/store.ts'
 export { postgresJournal } from '../agents/adapters/postgres/journal.ts'
 
 /**
- * The agents' storage on one Postgres database: their records, their conversations' journals and the
- * streams' log, waking a stream's readers when the storage changes it.
+ * The agents' storage on one Postgres database: their records, their conversations' journals and
+ * shelves, and the streams' log, waking a stream's readers when the storage changes it.
  */
 export function postgresAgentsStorage(
   db: PostgresDatabase,
@@ -64,5 +67,6 @@ export function postgresAgentsStorage(
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
     seen: postgresSeenStore(db, logOf, changed),
+    shelf: shelfOf(db, logOf, changed),
   })
 }

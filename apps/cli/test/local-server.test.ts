@@ -1,6 +1,7 @@
 // The local server as the browser and this machine reach it: the launch token, the web build behind
 // Wica, and the machine that pairs with Wica and connects.
 
+import { connect } from 'node:net'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -340,3 +341,33 @@ describe("the secrets' master key", () => {
     expect(opened.ok && [...opened.value]).toEqual([...dataKey])
   })
 })
+
+test('a download that its reader pauses goes on where it was', async () => {
+  // Bun cuts a silent connection after 10 seconds unless it is told otherwise; here, after 1.
+  const serve = Bun.serve
+  Bun.serve = ((options: Parameters<typeof serve>[0]) =>
+    serve({ idleTimeout: 1, ...options } as never)) as typeof serve
+  const local = await startLocalServer().finally(() => (Bun.serve = serve))
+  const client = local.client()
+  const agent = await client.createAgent({ name: 'Archivist' })
+  if (!agent.ok) throw new Error('no agent')
+  const size = 60_000_000
+  const file = await client.addFile(agent.value.id, 'a.bin', new Blob([new Uint8Array(size)]))
+  if (!file.ok) throw new Error('no file')
+  const received = await new Promise<number>((resolve) => {
+    let bytes = 0
+    const socket = connect(Number(new URL(local.url).port), '127.0.0.1')
+    socket.once('data', () => {
+      socket.pause()
+      setTimeout(() => socket.resume(), 6000)
+    })
+    socket.on('data', (data) => (bytes += data.length))
+    socket.on('error', () => undefined)
+    socket.on('close', () => resolve(bytes))
+    socket.write(
+      `GET /api/files/${file.value.id} HTTP/1.1\r\nhost: 127.0.0.1\r\ncookie: ${local.cookie}\r\nconnection: close\r\n\r\n`,
+    )
+  })
+  expect(received).toBeGreaterThanOrEqual(size)
+  await local.stop()
+}, 20_000)

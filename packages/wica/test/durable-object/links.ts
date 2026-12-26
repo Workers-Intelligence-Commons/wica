@@ -9,11 +9,11 @@ import {
   encodeForwardMessage,
   ForwardResponder,
 } from '@workers-intelligence-commons/wica-machine/protocol'
-import { Miniflare } from 'miniflare'
+import type { Miniflare } from 'miniflare'
 import { durableObjectLinks } from '../../src/machines/adapters/durable-object/links.ts'
 import type { FakeMachine, LinksWorld } from '../../src/machines/conformance.ts'
 import { fail } from '../../src/result.ts'
-import { stopWithRun } from '../miniflare.ts'
+import { startMiniflare } from '../miniflare.ts'
 import { type Control, CONTROL, FORWARD, framed, unframed } from './relay.ts'
 
 const folder = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -34,28 +34,26 @@ async function start(): Promise<Namespace> {
   if (!built.success) throw new AggregateError(built.logs, 'the Durable Object did not build')
   const [output] = built.outputs
   if (!output) throw new Error('the Durable Object built to nothing')
-  const miniflare = stopWithRun(
-    new Miniflare({
-      workers: [
-        {
-          config: {
-            name: 'machines',
-            compatibilityDate: '2026-01-01',
-            // As Wica deploys: a request's signal fires when its caller goes (ADR 0043).
-            compatibilityFlags: ['nodejs_compat', 'enable_request_signal'],
-            manifest: {
-              mainModule: 'machines.js',
-              modules: { 'machines.js': { type: 'esm', contents: await output.text() } },
-            },
-            exports: { MachineObject: { type: 'durable-object', storage: 'sqlite' } },
-            env: {
-              MACHINES: { type: 'durable-object', worker: 'machines', exportName: 'MachineObject' },
-            },
+  const miniflare = startMiniflare({
+    workers: [
+      {
+        config: {
+          name: 'machines',
+          compatibilityDate: '2026-01-01',
+          // As Wica deploys: a request's signal fires when its caller goes (ADR 0043).
+          compatibilityFlags: ['nodejs_compat', 'enable_request_signal'],
+          manifest: {
+            mainModule: 'machines.js',
+            modules: { 'machines.js': { type: 'esm', contents: await output.text() } },
+          },
+          exports: { MachineObject: { type: 'durable-object', storage: 'sqlite' } },
+          env: {
+            MACHINES: { type: 'durable-object', worker: 'machines', exportName: 'MachineObject' },
           },
         },
-      ],
-    }),
-  )
+      },
+    ],
+  })
   return miniflare.getDurableObjectNamespace('MACHINES')
 }
 

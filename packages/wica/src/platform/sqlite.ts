@@ -1,3 +1,4 @@
+import { sqliteFileStore } from '../files/adapters/sqlite/store.ts'
 import { sqliteNoteStore } from '../notes/adapters/sqlite/store.ts'
 import { sqliteAuthStores } from '../auth/adapters/sqlite/store.ts'
 import { sqliteConsentStore } from '../consent/adapters/sqlite/store.ts'
@@ -18,6 +19,7 @@ import { sqliteAgentStore as agentStoreOf } from '../agents/adapters/sqlite/stor
 import { sqliteJournal as journalOf } from '../agents/adapters/sqlite/journal.ts'
 import { sqliteSyncLog as logOf } from '../sync/adapters/sqlite/log.ts'
 import { sqliteSeenStore } from '../seen/adapters/sqlite/store.ts'
+import { sqliteShelfStore as shelfOf } from '../shelf/adapters/sqlite/store.ts'
 import type { AgentsStorage } from '../runtime.ts'
 
 /** The adapters of every storage port on SQLite, for D1, Durable Objects and the local server. */
@@ -39,6 +41,7 @@ export function sqlitePorts(db: SqliteDatabase, settings: AuthorizationSettings 
     models: sqliteModelAccessStore(db),
     skills: sqliteSkillStore(db),
     notes: sqliteNoteStore(db),
+    files: sqliteFileStore(db),
   }
 }
 
@@ -48,8 +51,8 @@ export { sqliteAgentStore } from '../agents/adapters/sqlite/store.ts'
 export { sqliteJournal } from '../agents/adapters/sqlite/journal.ts'
 
 /**
- * The agents' storage on one Sqlite database: their records, their conversations' journals and the
- * streams' log, waking a stream's readers when the storage changes it.
+ * The agents' storage on one Sqlite database: their records, their conversations' journals and
+ * shelves, and the streams' log, waking a stream's readers when the storage changes it.
  */
 export function sqliteAgentsStorage(
   db: SqliteSyncDatabase,
@@ -59,5 +62,6 @@ export function sqliteAgentsStorage(
     journal: journalOf(db, logOf, changed),
     log: logOf(db),
     seen: sqliteSeenStore(db, logOf, changed),
+    shelf: shelfOf(db, logOf, changed),
   })
 }

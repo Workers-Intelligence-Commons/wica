@@ -4,8 +4,7 @@ node_modules
 # The design system's fonts, which the development server serves.
 apps/web/public/fonts
 dist
-dist-space
-dist-elsewhere
+dist-*
 packaging/binaries
 packaging/cloudflare/pages
 .astro

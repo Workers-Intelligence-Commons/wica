@@ -13,6 +13,7 @@ import { closestSkills, skillProblem } from '../../src/skills/skills.ts'
 import type { Skill } from '../../src/skills/port.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { databases } from '../storage.ts'
+import { memoryFiles } from '../fixtures/memory-files.ts'
 
 const now = () => new Date()
 
@@ -25,6 +26,7 @@ async function setUp(script: Script) {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: { mode: { kind: 'sign-in', methods: [] } },

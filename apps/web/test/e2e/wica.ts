@@ -36,14 +36,16 @@ import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { upgradeWebSocket, websocket } from 'hono/bun'
 import { appsServers } from '../../../../packages/wica/test/connectors/apps-server.ts'
 import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/fake-server.ts'
-import { demoModel, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
+import { out } from '../../scripts/out.ts'
+import { demoModel, type DemoScript, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
+import { memoryFiles } from '../../../../packages/wica/test/fixtures/memory-files.ts'
 
 const LAUNCH_TOKEN = 'launch-token-for-the-browser'
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 const migrations = fileURLToPath(
   new URL('../../../../packages/wica/migrations/sqlite', import.meta.url),
 )
-const dist = fileURLToPath(new URL('../../dist', import.meta.url))
+const dist = out()
 
 const now = () => new Date()
 const notReady = () => new Response(null, { status: 503 })
@@ -190,6 +192,8 @@ export async function startDemoWica(
     readonly file?: string
     /** Milliseconds between two words of the demonstration model. */
     readonly delayMs?: number
+    /** What the demonstration model says to some requests, before what it says to any. */
+    readonly script?: DemoScript
     /**
      * The settings of the server that hold the clients of the services that need one (ADR 0064),
      * such as `WICA_CONNECTOR_GOOGLE_CLIENT_ID`. Absent, this server holds none, and those
@@ -294,6 +298,7 @@ export async function startDemoWica(
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(db),
+    files: memoryFiles(),
     wake: inProcessWake(),
     upgradeWebSocket,
     auth: {
@@ -305,7 +310,7 @@ export async function startDemoWica(
     now: clock,
     // A model the person chose in the composer, such as one of the Test provider, answers;
     // otherwise the demonstration model, which also shows a server's form.
-    defaultModel: { id: 'demo', port: demoModel(options.delayMs) },
+    defaultModel: { id: 'demo', port: demoModel(options.delayMs, options.script) },
     // No provider is reached: a key typed here goes nowhere.
     modelFetch: pretendOpenRouter(notion.fetch),
     quotas: { kind: 'none' },
@@ -343,6 +348,8 @@ export async function startDemoWica(
     launch: `${origin}/auth/launch?token=${LAUNCH_TOKEN}`,
     /** The tool calls that reached the pretend calendar and mail server, by server. */
     appsCalls: apps.calls,
+    /** Does what is due, such as a timer, as the server's clock does on its own. */
+    tick: () => wica.agents.tick(),
     stop: async () => {
       await pages?.stop(true)
       await server.stop(true)

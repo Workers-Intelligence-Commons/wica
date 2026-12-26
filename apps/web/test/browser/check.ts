@@ -27,6 +27,7 @@ import { delimiter, join } from 'node:path'
 import { type Browser, chromium, type Page } from 'playwright-core'
 import { installRules, type Rules } from './rules.ts'
 import { installMeasures, type Measures } from '@workers-intelligence-commons/checks'
+import { out } from '../../scripts/out.ts'
 import { startCheckServer } from './server.ts'
 import { press, ready } from './ready.ts'
 
@@ -35,7 +36,7 @@ const WIDTHS = [360, 768, 1280, 1920] as const
 const heightAt = (width: number) => (width < 768 ? 740 : 900)
 
 const web = join(import.meta.dir, '../..')
-const dist = join(web, 'dist')
+const dist = out()
 
 /** The names Chromium and Google Chrome install under. */
 const BROWSERS = [

@@ -8,6 +8,7 @@ import { sqliteJournal } from '../../src/agents/adapters/sqlite/journal.ts'
 import { sqliteAgentStore } from '../../src/agents/adapters/sqlite/store.ts'
 import { sqliteSeenStore } from '../../src/seen/adapters/sqlite/store.ts'
 import { sqliteSyncLog } from '../../src/sync/adapters/sqlite/log.ts'
+import { sqliteShelfStore } from '../../src/shelf/adapters/sqlite/store.ts'
 import type { SqliteSyncDatabase } from '../../src/storage.ts'
 import type { SyncLog } from '../../src/sync/port.ts'
 import { type Answer, type Call, decode, encode } from './codec.ts'
@@ -66,7 +67,9 @@ export class StorageObject {
             ? sqliteJournal(db, sqliteSyncLog, wake)
             : target === 'seen'
               ? sqliteSeenStore(db, sqliteSyncLog, wake)
-              : (sqliteSyncLog(db) satisfies SyncLog)) as unknown as Record<
+              : target === 'shelf'
+                ? sqliteShelfStore(db, sqliteSyncLog, wake)
+                : (sqliteSyncLog(db) satisfies SyncLog)) as unknown as Record<
           string,
           (...a: unknown[]) => Promise<unknown>
         >

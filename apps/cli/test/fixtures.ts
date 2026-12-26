@@ -47,6 +47,7 @@ export async function startLocalServer(
   const launchToken = 'launch-token-of-the-test'
   const wica = localServer({
     db: database.db,
+    files: join(home, 'files'),
     launchToken,
     model: { id: 'scripted', port: model },
     suites: webSuites,

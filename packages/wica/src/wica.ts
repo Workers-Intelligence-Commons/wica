@@ -12,9 +12,17 @@ import { authentication, identityRoutes } from './auth/routes.ts'
 import { healthRoutes } from './health/routes.ts'
 import { skillRoutes } from './skills/routes.ts'
 import { accountRoutes } from './account/routes.ts'
+import { reachOf } from './agents/reach.ts'
+import { fileRoutes } from './files/routes.ts'
 
 import { connectorRoutes } from './connectors/routes.ts'
-import { callerOfProgram, conversationOfCaller, shownOf, wicaServices } from './services.ts'
+import {
+  callerOfProgram,
+  conversationOfCaller,
+  knownOf,
+  shownOf,
+  wicaServices,
+} from './services.ts'
 import { serviceEntry } from './services/port.ts'
 import { modelRoutes } from './models/routes.ts'
 import { CHATGPT_CALLBACK_PATH } from './models/sign-ins/chatgpt.ts'
@@ -23,7 +31,7 @@ import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
 import type { MachineCalls, MachineLinks, MachineStore } from './machines/port.ts'
 import { machinesRoutes } from './machines/routes.ts'
 import type { WicaOptions } from './options.ts'
-import { type AuthorizedEnv, authenticated } from './authz/port.ts'
+import { type AuthorizedEnv, authenticated, rightsOf } from './authz/port.ts'
 
 export type { ConnectorsOptions, MachinesOptions, WicaOptions, WicaPorts } from './options.ts'
 
@@ -134,6 +142,16 @@ export function createWica(options: WicaOptions): Hono {
     requests.post('/', entry.serve('answer_request'))
     app.route('/api/requests', requests)
     app.route('/api/skills', skillRoutes({ authenticator, entry }))
+    app.route(
+      '/api',
+      fileRoutes({
+        authenticator,
+        files: agents.files,
+        onShelf: agents.shelf.filesOf,
+        reach: reachOf(agents.agents, rightsOf(authorization, ports.orgs)),
+        knownTo: knownOf(options),
+      }),
+    )
     app.route(
       '/api',
       apiRoutes({

@@ -5,11 +5,16 @@ import {
   dailyWakesSetting,
   defaultChoiceSetting,
   defaultModelSetting,
+  fileMaxSetting,
+  type FilesPlace,
+  filesSetting,
 } from '@workers-intelligence-commons/wica/platform/settings'
 
 export type NodeConfig = {
   readonly databaseUrl: string
   readonly port: number
+  /** Where the files are kept, and the largest one kept, in bytes (ADR 0072). */
+  readonly files: { readonly place: FilesPlace; readonly maxBytes: number }
   /** Wica's public address, as people reach it through the reverse proxy. */
   readonly publicUrl: string
   /** Better Auth's signing secret; absent, Wica's own accounts are off. */
@@ -56,6 +61,7 @@ export function readConfig(env: Record<string, string | undefined>): NodeConfig 
   return {
     databaseUrl: required('DATABASE_URL'),
     port: number('PORT', 3000),
+    files: { place: filesSetting(env), maxBytes: fileMaxSetting(env) },
     publicUrl: required('WICA_URL'),
     accountsSecret: env.WICA_ACCOUNTS_SECRET || null,
     model: defaultModelSetting(env),

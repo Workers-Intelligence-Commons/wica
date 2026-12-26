@@ -92,11 +92,17 @@ export class Known {
 
   readonly #text: RegExp | null
   readonly #bytes: RegExp | null
+  /** The bytes of the longest form. */
+  readonly #longest: number
 
   private constructor(forms: readonly string[]) {
     this.#text = patternOf(forms)
     // The same forms as the bytes of UTF-8 that write them.
-    this.#bytes = patternOf(forms.map((form) => binary(encoder.encode(form))))
+    const written = forms
+      .map((form) => binary(encoder.encode(form)))
+      .toSorted((a, b) => b.length - a.length)
+    this.#bytes = patternOf(written)
+    this.#longest = written[0]?.length ?? 0
   }
 
   /** `text` with the mark wherever it holds a known value. */
@@ -110,6 +116,41 @@ export class Known {
     const read = binary(bytes)
     const shown = read.replace(this.#bytes, binary(encoder.encode(HIDDEN)))
     return shown === read ? bytes : unbinary(shown)
+  }
+
+  /**
+   * Hides in bytes that pass what `bytes` hides in the whole of them, holding back only as many as
+   * a known value may still begin in; `null` when nothing is known, so they may pass as they are.
+   */
+  stream(): TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>> | null {
+    if (this.#bytes === null) return null
+    const pattern = new RegExp(this.#bytes)
+    const mark = binary(encoder.encode(HIDDEN))
+    let held = ''
+    /** What may leave of `text`: every match that starts before `end` is whole there. */
+    const pass = (text: string, end: number): string => {
+      let shown = ''
+      let from = 0
+      pattern.lastIndex = 0
+      for (let found = pattern.exec(text); found && found.index < end; found = pattern.exec(text)) {
+        shown += text.slice(from, found.index) + mark
+        from = found.index + found[0].length
+      }
+      const kept = Math.max(from, end)
+      held = text.slice(kept)
+      return shown + text.slice(from, kept)
+    }
+    return new TransformStream({
+      transform: (chunk, controller) => {
+        const text = held + binary(chunk)
+        const shown = pass(text, Math.max(0, text.length - this.#longest + 1))
+        if (shown !== '') controller.enqueue(unbinary(shown))
+      },
+      flush: (controller) => {
+        const shown = pass(held, held.length)
+        if (shown !== '') controller.enqueue(unbinary(shown))
+      },
+    })
   }
 
   /** `value`, as JSON holds it, with the mark wherever a text or the name of a field holds a known value. */

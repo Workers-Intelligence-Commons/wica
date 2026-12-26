@@ -1,6 +1,7 @@
 // What this browser keeps of a conversation because Wica's journal does not hold it: the message
 // the person began and did not send, the messages they sent that the Wicamarade has not read yet,
-// and what the crab of a paused Wicamarade does during its break. Signing out forgets it all.
+// what the crab of a paused Wicamarade does during its break, and what the person typed in a text of
+// the shelf that Wica did not take yet. Signing out forgets it all.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
 
@@ -8,6 +9,7 @@ const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
 const formKey = (place: string) => `${PREFIX}form:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
+const textKey = (thing: string, slot: string) => `${PREFIX}thing:${thing}:${slot}`
 const pauseKey = (conversationId: string) => `${PREFIX}pause:${conversationId}`
 
 const read = (key: string): string | null => {
@@ -245,6 +247,29 @@ export const pauseOf = (conversationId: string): string | null => read(pauseKey(
 /** Keeps what the crab does during this break, or forgets it with `null` once the break ends. */
 export const keepPause = (conversationId: string, activity: string | null) =>
   write(pauseKey(conversationId), activity)
+
+/**
+ * What the person typed in a text of the shelf and Wica did not take yet (ADR 0073), by `slot`: each
+ * tab keeps its own, so that two of them writing in one text keep both.
+ */
+export const keptText = <T>(thing: string, slot: string): T | null =>
+  readJson<T | null>(textKey(thing, slot), null)
+
+export const keepText = (thing: string, slot: string, draft: object | null) =>
+  write(textKey(thing, slot), draft === null ? null : JSON.stringify(draft))
+
+/** The slots that keep something of a text. */
+export function slotsOf(thing: string): readonly string[] {
+  const prefix = textKey(thing, '')
+  try {
+    if (typeof localStorage === 'undefined') return []
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => key.slice(prefix.length))
+  } catch {
+    return []
+  }
+}
 
 /** Forgets everything kept here, for a browser the person signs out of. */
 export function forgetKept() {

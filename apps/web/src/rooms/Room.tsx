@@ -18,6 +18,8 @@ import { useLayout } from '../ui/useLayout.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { type ExplanationKey, explains } from '../explain/explanations.ts'
 import { inkOf, LiveCrab } from './Avatar.tsx'
+import { ShelfContext } from '../shelf/place.ts'
+import { SHELF_VIEW, useShelfOf } from '../shelf/room.ts'
 import { SoughtWords } from '../conversation/sought.ts'
 import { FindBar, useFindShortcut } from './Find.tsx'
 import { giftPlace, type Receiver } from './Tools.tsx'
@@ -70,6 +72,8 @@ export function Room(props: {
   readonly find?: boolean
   /** Where the way back leads when it is not the hall, such as the list of Settings. */
   readonly back?: { readonly to: Route; readonly label: string; readonly word: string }
+  /** The shelf of the room (ADR 0073), and whether the person may change it; a guest has none. */
+  readonly shelf?: { readonly changes: boolean }
   readonly children: ReactNode
 }) {
   const layout = useLayout()
@@ -102,6 +106,11 @@ export function Room(props: {
     if (id !== null) keepView(id)
     setOpen(id)
   }
+  const place = useShelfOf(props.shelf === undefined ? undefined : props.roomId, {
+    changes: props.shelf?.changes === true,
+    shown: open === SHELF_VIEW,
+    onShow: () => choose(SHELF_VIEW),
+  })
   // On a phone the open view covers the screen: Escape closes it, and the focus goes back to the
   // button that opened it.
   useEffect(() => {
@@ -118,122 +127,131 @@ export function Room(props: {
   const view = props.views.find((v) => v.id === open) ?? null
   const ink = props.crab === null ? 'ink' : inkOf(props.crab)
   return (
-    <WebView
-      ref={room as never}
-      style={classes(`wica-room wica-room-${layout}${view ? ' wica-room-docked' : ''}`)}
-    >
-      <WebView style={classes('wica-room-main wica-opening')}>
-        <WebView
-          role="banner"
-          style={classes(`wica-wall wica-wall-${ink}${finding ? ' wica-wall-finding' : ''}`)}
-          dataSet={{
-            explain: 'wall',
-            ...(props.receiver ? giftPlace(props.receiver).dataSet : {}),
-          }}
-        >
-          <WebView style={classes('wica-back')} {...explains('back')}>
-            {props.back ? (
-              <IconLink
-                icon="arrow-left"
-                size={16}
-                word={props.back.word}
-                label={props.back.label}
-                tip="down"
-                to={props.back.to}
-              />
-            ) : (
-              <IconLink
-                icon="arrow-left"
-                size={phone ? 24 : 16}
-                {...(phone ? {} : { word: 'Home' })}
-                label={
-                  elsewhere === 0
-                    ? 'Back to Home'
-                    : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
-                }
-                tip="down"
-                to={{ page: 'home' }}
-              />
-            )}
-            {/* Only a conversation's room hides the top bar on a phone, whose Home counts too. */}
-            {phone && elsewhere > 0 && !props.back && props.roomId !== undefined ? (
-              <WebText style={classes('wica-count')} aria-hidden>
-                {elsewhere}
-              </WebText>
-            ) : null}
-          </WebView>
+    <ShelfContext value={place}>
+      <WebView
+        ref={room as never}
+        style={classes(`wica-room wica-room-${layout}${view ? ' wica-room-docked' : ''}`)}
+      >
+        <WebView style={classes('wica-room-main wica-opening')}>
           <WebView
-            style={classes(
-              props.crab === null ? 'wica-wall-crab wica-wall-icon' : 'wica-wall-crab',
-            )}
-          >
-            {props.crab === null ? (
-              <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
-            ) : (
-              <LiveCrab id={props.crab} size={phone ? 48 : 88} />
-            )}
-          </WebView>
-          <WebView
-            style={classes('wica-wall-text')}
-            // The widths of the name's widest word and of the whole name, which the stylesheet sizes
-            // the lettering by: a name shrinks under 56px only when that word would not fit, or, on
-            // a narrow screen, down to 36px to keep to one line (design system README).
-            ref={(box: unknown) => {
-              const style = (box as HTMLElement | null)?.style
-              style?.setProperty(
-                '--wic-word',
-                String((widestWord(props.title) as Record<string, string>)['--wic-word']),
-              )
-              style?.setProperty('--wic-line', cutWidth(props.title).toFixed(3))
+            role="banner"
+            style={classes(`wica-wall wica-wall-${ink}${finding ? ' wica-wall-finding' : ''}`)}
+            dataSet={{
+              explain: 'wall',
+              ...(props.receiver ? giftPlace(props.receiver).dataSet : {}),
             }}
           >
-            <WebText role="heading" aria-level={1} style={classes('wica-wall-name')}>
-              {props.title}
-            </WebText>
-            {props.about ? (
-              <WebText style={classes('wica-wall-about')}>{props.about}</WebText>
-            ) : null}
-          </WebView>
-          <WebView style={classes('wica-wall-right')}>
-            <WebView style={classes('wica-wall-slot')}>
-              <ToastSlot />
-            </WebView>
-            <WebView style={classes('wica-wall-actions')}>
-              {searchable ? (
-                <IconButton
-                  find
-                  explain="find"
-                  icon="magnifying-glass"
-                  label="Find in this conversation (Ctrl+F)"
+            <WebView style={classes('wica-back')} {...explains('back')}>
+              {props.back ? (
+                <IconLink
+                  icon="arrow-left"
+                  size={16}
+                  word={props.back.word}
+                  label={props.back.label}
                   tip="down"
-                  expanded={finding}
-                  onPress={() => (finding ? stopFinding() : startFinding())}
+                  to={props.back.to}
                 />
-              ) : null}
-              {props.actions}
-              {/* From a tablet up, the dock's tabs stay on the edge and open it themselves. */}
-              {props.views.length === 0 || !phone ? null : (
-                <IconButton
-                  backRoom
-                  explain="back-room-button"
-                  icon="sidebar-simple"
-                  label={view ? 'Close the back room' : 'Open the back room'}
+              ) : (
+                <IconLink
+                  icon="arrow-left"
+                  size={phone ? 24 : 16}
+                  {...(phone ? {} : { word: 'Home' })}
+                  label={
+                    elsewhere === 0
+                      ? 'Back to Home'
+                      : `Back to Home: ${elsewhere === 1 ? 'one thing waits' : `${elsewhere} things wait`} for you`
+                  }
                   tip="down"
-                  expanded={view !== null}
-                  onPress={() => choose(view ? null : openingView(props.views, lastView()))}
+                  to={{ page: 'home' }}
                 />
               )}
+              {/* Only a conversation's room hides the top bar on a phone, whose Home counts too. */}
+              {phone && elsewhere > 0 && !props.back && props.roomId !== undefined ? (
+                <WebText style={classes('wica-count')} aria-hidden>
+                  {elsewhere}
+                </WebText>
+              ) : null}
             </WebView>
+            <WebView
+              style={classes(
+                props.crab === null ? 'wica-wall-crab wica-wall-icon' : 'wica-wall-crab',
+              )}
+            >
+              {props.crab === null ? (
+                <Icon name={props.icon ?? 'chat-circle-dots'} size={24} />
+              ) : (
+                <LiveCrab id={props.crab} size={phone ? 48 : 88} />
+              )}
+            </WebView>
+            <WebView
+              style={classes('wica-wall-text')}
+              // The widths of the name's widest word and of the whole name, which the stylesheet sizes
+              // the lettering by: a name shrinks under 56px only when that word would not fit, or, on
+              // a narrow screen, down to 36px to keep to one line (design system README).
+              ref={(box: unknown) => {
+                const style = (box as HTMLElement | null)?.style
+                style?.setProperty(
+                  '--wic-word',
+                  String((widestWord(props.title) as Record<string, string>)['--wic-word']),
+                )
+                style?.setProperty('--wic-line', cutWidth(props.title).toFixed(3))
+              }}
+            >
+              <WebText role="heading" aria-level={1} style={classes('wica-wall-name')}>
+                {props.title}
+              </WebText>
+              {props.about ? (
+                <WebText style={classes('wica-wall-about')}>{props.about}</WebText>
+              ) : null}
+            </WebView>
+            <WebView style={classes('wica-wall-right')}>
+              <WebView style={classes('wica-wall-slot')}>
+                <ToastSlot />
+              </WebView>
+              <WebView style={classes('wica-wall-actions')}>
+                {searchable ? (
+                  <IconButton
+                    find
+                    explain="find"
+                    icon="magnifying-glass"
+                    label="Find in this conversation (Ctrl+F)"
+                    tip="down"
+                    expanded={finding}
+                    onPress={() => (finding ? stopFinding() : startFinding())}
+                  />
+                ) : null}
+                {props.actions}
+                {/* From a tablet up, the dock's tabs stay on the edge and open it themselves. */}
+                {props.views.length === 0 || !phone ? null : (
+                  <IconButton
+                    backRoom
+                    explain="back-room-button"
+                    icon="sidebar-simple"
+                    label={view ? 'Close the back room' : 'Open the back room'}
+                    tip="down"
+                    expanded={view !== null}
+                    onPress={() => choose(view ? null : openingView(props.views, lastView()))}
+                  />
+                )}
+              </WebView>
+            </WebView>
+            {finding ? <FindBar scope={scope} onSeek={setSought} onClose={stopFinding} /> : null}
           </WebView>
-          {finding ? <FindBar scope={scope} onSeek={setSought} onClose={stopFinding} /> : null}
+          {props.under}
+          <WebView {...explains(props.explain ?? 'conversation')} style={classes('wica-room-body')}>
+            <SoughtWords value={sought}>{props.children}</SoughtWords>
+          </WebView>
         </WebView>
-        {props.under}
-        <WebView {...explains(props.explain ?? 'conversation')} style={classes('wica-room-body')}>
-          <SoughtWords value={sought}>{props.children}</SoughtWords>
-        </WebView>
+        {props.views.length === 0 ? null : (
+          <Dock
+            views={props.views}
+            open={view}
+            onChoose={choose}
+            kept={place?.things.length ?? 0}
+          />
+        )}
       </WebView>
-      {props.views.length === 0 ? null : <Dock views={props.views} open={view} onChoose={choose} />}
-    </WebView>
+    </ShelfContext>
   )
 }
 
@@ -264,6 +282,8 @@ function Dock(props: {
   readonly views: readonly DockView[]
   readonly open: DockView | null
   readonly onChoose: (id: string | null) => void
+  /** How many things are on the shelf, which its tab says once there are some. */
+  readonly kept: number
 }) {
   const { open } = props
   return (
@@ -315,6 +335,7 @@ function Dock(props: {
             icon={v.icon}
             label={v.label}
             word={v.word}
+            {...(v.id === SHELF_VIEW && props.kept > 0 ? { count: props.kept } : {})}
             tip="left"
             selected={v.id === open?.id}
             // Clicking the open tab closes it.

@@ -15,6 +15,7 @@ import {
   type ModelCallMeta,
   type Part,
 } from '@workers-intelligence-commons/wica-client'
+import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
 
 type Of<K extends Item['kind']> = Extract<Item, { kind: K }>
 type Usage = NonNullable<Of<'text'>['usage']>
@@ -43,7 +44,9 @@ const json = (value: unknown) => fenced(JSON.stringify(value, null, 2) ?? 'undef
 const fileLine = (file: Extract<Part, { type: 'file' }>) => {
   const where = file.uri.startsWith('data:')
     ? `kept in the conversation, ${count.format(file.uri.length)} characters not written here`
-    : file.uri
+    : fileOfUri(file.uri) !== null
+      ? "kept with the conversation's files"
+      : file.uri
   return `File: ${file.mediaType}, ${where} (SHA-256 ${file.sha256})`
 }
 

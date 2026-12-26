@@ -38,6 +38,16 @@ const noteSearch = ({ ignore_case, ...rest }: Input): Input => ({
   ...rest,
   ...(ignore_case === undefined ? {} : { ignore_case: ignore_case === 'true' }),
 })
+/** A search of a shelf, and the versions of its texts, which an address gives as text. */
+const shelfSearch = ({ taken_off, ...rest }: Input): Input => ({
+  ...rest,
+  ...(taken_off === undefined ? {} : { taken_off: taken_off === 'true' }),
+})
+const versionsOf = ({ since, version, ...rest }: Input): Input => ({
+  ...rest,
+  ...(since === undefined ? {} : { since: Number(since) }),
+  ...(version === undefined ? {} : { version: Number(version) }),
+})
 /** The rules of one level, whatever the body says of it. */
 const personRules = (input: Input): Input => ({ ...input, level: 'person' })
 const agentRules = ({ agent, ...input }: Input): Input => ({ ...input, level: 'agent', id: agent })
@@ -91,6 +101,26 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.put('/notes/note', serve('save_note'))
   app.patch('/notes/note', serve('edit_note'))
   app.post('/notes/move', serve('move_note'))
+  // The shelf of each room (ADR 0073), then each thing on one by its id.
+  app.get('/conversations/:conversation/shelf', serve('list_shelf', 200, shelfSearch))
+  app.post('/conversations/:conversation/shelf', serve('write_on_shelf', 201))
+  app.post('/conversations/:conversation/shelf/folders', serve('make_shelf_folder', 201))
+  app.put('/conversations/:conversation/shelf/folders', serve('move_on_shelf'))
+  app.post('/conversations/:conversation/shelf/pages', serve('keep_page_on_shelf', 201))
+  app.post('/conversations/:conversation/shelf/files', serve('keep_file_on_shelf', 201))
+  app.put('/conversations/:conversation/shelf/open', serve('open_on_shelf'))
+  app.get('/shelf/:thing', serve('read_from_shelf', 200, versionsOf))
+  app.put('/shelf/:thing', serve('change_kept_page'))
+  app.patch('/shelf/:thing', serve('rename_on_shelf'))
+  app.delete('/shelf/:thing', serve('erase_from_shelf'))
+  app.put('/shelf/:thing/text', serve('write_on_shelf'))
+  app.patch('/shelf/:thing/text', serve('edit_on_shelf'))
+  app.get('/shelf/:thing/versions', serve('list_text_versions'))
+  app.get('/shelf/:thing/versions/:version', serve('read_from_shelf', 200, versionsOf))
+  app.post('/shelf/:thing/versions/:version', serve('bring_back_text', 200, versionsOf))
+  app.put('/shelf/:thing/off', serve('take_off_shelf'))
+  app.delete('/shelf/:thing/off', serve('put_back_on_shelf'))
+  app.post('/shelf/:thing/messages', serve('send_from_kept_page'))
   app.get('/conversations/:conversation/messages', serve('read_messages', 200, pageOf))
   app.get('/conversations/:conversation/answer', serve('read_answer', 200, pageOf))
   app.post('/conversations/:conversation/messages', serve('send_to_conversation'))

@@ -132,6 +132,12 @@ export async function filled(): Promise<Whole> {
     models: null,
   })
   if (given instanceof Refusal) throw new Error(given.reason ?? given.error)
+  const text = await t.wica.services.byPerson(asPerson('ada'), 'write_on_shelf', {
+    conversation: t.agent,
+    name: 'Letter',
+    text: 'Dear all',
+  })
+  if (text instanceof Refusal) throw new Error(text.reason ?? text.error)
   return t
 }
 
@@ -141,7 +147,10 @@ export function inputOf(
   service: { readonly name: string; readonly input: Readonly<Record<string, unknown>> },
   place: string,
 ): Record<string, unknown> {
+  const [thing] = JSON.parse(t.read(['shelf_things'])['shelf_things'] ?? '[]') as { id: string }[]
   const known: Record<string, unknown> = {
+    thing: thing?.id,
+    things: thing && [thing.id],
     agent: t.other,
     conversation: t.other,
     skill: `skill-${place}`,

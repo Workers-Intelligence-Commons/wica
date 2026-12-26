@@ -449,6 +449,73 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
   save_note: { done: 'Wrote a note', doing: 'Writing a note', icon: 'notebook' },
   edit_note: { done: 'Changed a note', doing: 'Changing a note', icon: 'notebook' },
   move_note: { done: 'Moved a note', doing: 'Moving a note', icon: 'notebook' },
+  list_shelf: { done: 'Looked at the shelf', doing: 'Looking at the shelf', icon: 'scroll' },
+  read_from_shelf: {
+    done: 'Read something on the shelf',
+    doing: 'Reading something on the shelf',
+    icon: 'scroll',
+  },
+  write_on_shelf: {
+    done: 'Wrote a text on the shelf',
+    doing: 'Writing a text on the shelf',
+    icon: 'scroll',
+  },
+  edit_on_shelf: {
+    done: 'Changed a text on the shelf',
+    doing: 'Changing a text on the shelf',
+    icon: 'scroll',
+  },
+  list_text_versions: {
+    done: 'Looked at the versions of a text',
+    doing: 'Looking at the versions of a text',
+    icon: 'clock-counter-clockwise',
+  },
+  bring_back_text: {
+    done: 'Brought back an earlier version of a text',
+    doing: 'Bringing back an earlier version of a text',
+    icon: 'clock-counter-clockwise',
+  },
+  make_shelf_folder: {
+    done: 'Made a folder on the shelf',
+    doing: 'Making a folder on the shelf',
+    icon: 'scroll',
+  },
+  move_on_shelf: { done: 'Tidied the shelf', doing: 'Tidying the shelf', icon: 'scroll' },
+  rename_on_shelf: {
+    done: 'Renamed something on the shelf',
+    doing: 'Renaming something on the shelf',
+    icon: 'scroll',
+  },
+  keep_page_on_shelf: {
+    done: 'Kept a page on the shelf',
+    doing: 'Keeping a page on the shelf',
+    icon: 'scroll',
+  },
+  change_kept_page: {
+    done: 'Changed a page on the shelf',
+    doing: 'Changing a page on the shelf',
+    icon: 'scroll',
+  },
+  keep_file_on_shelf: {
+    done: 'Kept a file on the shelf',
+    doing: 'Keeping a file on the shelf',
+    icon: 'scroll',
+  },
+  take_off_shelf: {
+    done: 'Took something off the shelf',
+    doing: 'Taking something off the shelf',
+    icon: 'scroll',
+  },
+  put_back_on_shelf: {
+    done: 'Put something back on the shelf',
+    doing: 'Putting something back on the shelf',
+    icon: 'scroll',
+  },
+  erase_from_shelf: {
+    done: 'Erased something of the shelf for good',
+    doing: 'Erasing something of the shelf for good',
+    icon: 'trash',
+  },
   renew_agent_webhook: {
     done: 'Made a new address to wake a Wicamarade',
     doing: 'Making a new address to wake a Wicamarade',
