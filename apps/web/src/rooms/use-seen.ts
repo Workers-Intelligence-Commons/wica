@@ -72,8 +72,8 @@ export function useSeenOf(journal: string) {
  */
 const SEEN_MS = READY_MS - 100
 
-/** Calls `see` once this stayed in sight for that long, `active` meanwhile. */
-export function useInSight(active: boolean, see: () => void) {
+/** Calls `see` once `what` stayed in sight for that long, `active` meanwhile. */
+export function useInSight(active: boolean, what: string | number, see: () => void) {
   const latest = useRef(see)
   latest.current = see
   useEffect(() => {
@@ -89,5 +89,5 @@ export function useInSight(active: boolean, see: () => void) {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', look)
     }
-  }, [active])
+  }, [active, what])
 }

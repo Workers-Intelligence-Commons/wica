@@ -13,12 +13,8 @@ import { HeldSheet } from '../screens/Held.tsx'
 import { asksWords, type Story } from './waiting.ts'
 import { useProgramRequests } from './watch.tsx'
 
-export function WaitingSheet(props: {
-  readonly waiting: Exclude<Story, { kind: 'result' }>
-  /** Called once Wica took the answer to a request. */
-  readonly onAnswered?: () => void
-}) {
-  const { waiting, onAnswered } = props
+export function WaitingSheet(props: { readonly waiting: Exclude<Story, { kind: 'result' }> }) {
+  const { waiting } = props
   const programs = useProgramRequests()
   switch (waiting.kind) {
     case 'held':
@@ -26,22 +22,13 @@ export function WaitingSheet(props: {
     case 'failure':
       return <StoppedAgent agent={waiting.agent} failure={waiting.failure} />
     case 'program':
-      return (
-        <ProgramSheet
-          request={waiting.request}
-          onAnswered={() => {
-            programs.reload()
-            onAnswered?.()
-          }}
-        />
-      )
+      return <ProgramSheet request={waiting.request} onAnswered={programs.reload} />
     case 'request':
       return (
         <RequestSheet
           conversationId={waiting.seat?.conversationId ?? waiting.agent.id}
           from={asksWords(waiting)}
           request={waiting.request}
-          {...(onAnswered === undefined ? {} : { onAnswered })}
         />
       )
   }

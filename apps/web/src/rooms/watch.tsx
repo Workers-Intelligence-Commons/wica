@@ -22,9 +22,9 @@ import { conversationView, isRequest, type Request } from '../conversation/view.
 import { crabStateOf, type State } from './crab-state.ts'
 import { type Presence, presenceOf } from './presence.ts'
 import { useChannelsForMe, useReadOnlyOrganizations } from './reads.ts'
-import { type News, newsOf, placeOfCount, repliesIn, seenWithoutGap } from './news.ts'
+import type { ConversationState } from '@workers-intelligence-commons/wica-react'
+import { type News, newsOf, placeOfCount, saidIn, seenWithoutGap } from './news.ts'
 import { countOfBefore, forgetCountOfBefore } from './seen.ts'
-import { useAnswered } from './unread.ts'
 import { SeenContext, useAccountSeen, useInSight, useSeen, useSeenOf } from './use-seen.ts'
 
 export type RoomState = {
@@ -40,7 +40,7 @@ export type RoomState = {
   readonly requests: readonly Request[]
   /** The newest reply, for the hall to show when it was not read. */
   readonly lastReply: { readonly key: string; readonly text: string } | null
-  /** What the person did not read of the answers it gave, each a story of the hall. */
+  /** What it chose to say to the person and they did not read, each room's a story of the hall. */
   readonly news: readonly News[]
   /** The journal `news` is of; left out, the first of the conversation. */
   readonly journal?: string
@@ -139,6 +139,47 @@ export function forReader(state: RoomState): RoomState {
   }
 }
 
+/**
+ * What the person has not seen of one conversation, and what of it is news. It also counts as seen
+ * what they read in it while it is `current`.
+ */
+function useNewsOf(
+  conversationId: string,
+  { items, journal, isLoading }: ConversationState,
+  view: ReturnType<typeof conversationView>,
+  current: boolean,
+) {
+  const account = useSeen()
+  // Nothing is new, and nothing is seen, before Wica said what the person has seen.
+  const ready = !isLoading && account !== null
+  const seen = useSeenOf(journal)
+  const news = useMemo(() => newsOf(items, view, seen), [items, view, seen])
+  const said = useMemo(() => saidIn(items, view), [items, view])
+  const missedOf = (places: readonly number[]) =>
+    seen === null ? 0 : places.filter((place) => !isSeen(seen, place)).length
+  const last = said.all.at(-1) ?? 0
+  const upTo = (place: number) => account?.mark({ journal, upTo: place, alone: [] })
+  useEffect(() => {
+    if (!ready) return
+    // What this browser counted by itself before the account did (ADR 0072).
+    const before = countOfBefore(conversationId)
+    if (before !== null) {
+      upTo(placeOfCount(said, before))
+      forgetCountOfBefore(conversationId)
+    } else if (seen === null)
+      // A room nothing counted yet starts as seen.
+      upTo(last)
+    else {
+      const further = seenWithoutGap(said.all, seen)
+      if (further !== null) upTo(further)
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, conversationId, journal, said, seen])
+  // The person reads what is said in the room they are in, once it stayed in sight.
+  useInSight(ready && current && missedOf(said.all) > 0, last, () => upTo(last))
+  return { ready, news, missed: missedOf(said.replies) }
+}
+
 function Watcher(props: {
   readonly agent: AgentRow
   readonly current: boolean
@@ -153,39 +194,9 @@ function Watcher(props: {
     [conversation.items, conversation.live],
   )
   const { journal } = conversation
-  const account = useSeen()
-  // Nothing is new, and nothing is seen, before Wica said what the person has seen.
-  const ready = !conversation.isLoading && account !== null
-  const seen = useSeenOf(journal)
-  const answered = useAnswered(agent.id)
-  const news = useMemo(
-    () => newsOf(conversation.items, view, seen, answered),
-    [conversation.items, view, seen, answered],
-  )
-  const replies = useMemo(() => repliesIn(conversation.items, view), [conversation.items, view])
-  const missed = seen === null ? 0 : replies.filter((place) => !isSeen(seen, place)).length
+  const { ready, news, missed } = useNewsOf(agent.id, conversation, view, current)
   const whole = roomStateOf(view, agent.stopped, missed, news)
   const state = props.reads ? forReader(whole) : whole
-  const last = replies.at(-1) ?? 0
-  const upTo = (place: number) => account?.mark({ journal, upTo: place, alone: [] })
-  useEffect(() => {
-    if (!ready) return
-    // What this browser counted by itself before the account did (ADR 0072).
-    const before = countOfBefore(agent.id)
-    if (before !== null) {
-      upTo(placeOfCount(replies, before))
-      forgetCountOfBefore(agent.id)
-    } else if (seen === null)
-      // A room nothing counted yet starts as seen.
-      upTo(last)
-    else {
-      const further = seenWithoutGap(replies, seen)
-      if (further !== null) upTo(further)
-    }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, agent.id, journal, replies, seen])
-  // The person reads the replies of the room they are in, once they stayed in sight.
-  useInSight(ready && current && missed > 0, () => upTo(last))
   const unread = current ? 0 : state.unread
   const key = JSON.stringify([
     state.presence,
@@ -210,17 +221,19 @@ function Watcher(props: {
 }
 
 /**
- * Follows one seat of a channel: what the Wicamarade asks there, which no room of it shows, and
- * what it does there, which its row and its door say as they do for its own room.
+ * Follows one seat of a channel: what the Wicamarade asks there and says by itself, which no room of
+ * it shows, and what it does there, which its row and its door say as they do for its own room.
  */
 function SeatWatcher(props: {
   readonly channel: string
   readonly agent: string
+  /** Whether the person is in the channel. */
+  readonly current: boolean
   /** Whether the person only reads the channel. */
   readonly reads: boolean
   readonly report: Rooms['report']
 }) {
-  const { channel, agent, report } = props
+  const { channel, agent, current, report } = props
   const id = seatId(channel, agent)
   const conversation = useConversation(id)
   const view = useMemo(
@@ -232,10 +245,12 @@ function SeatWatcher(props: {
     () => (props.reads ? [] : view.entries.filter(isRequest)),
     [view.entries, props.reads],
   )
-  const ready = !conversation.isLoading
+  const { journal } = conversation
+  const { ready, news: told } = useNewsOf(id, conversation, view, current)
+  const news = current ? [] : told
   const waits = requests.length > 0
   const doing = waits ? null : view.doing
-  const key = JSON.stringify([requests, doing, view.working])
+  const key = JSON.stringify([requests, doing, view.working, news, journal])
   useEffect(() => {
     if (!ready) return
     report(id, {
@@ -245,7 +260,8 @@ function SeatWatcher(props: {
       unread: 0,
       requests,
       lastReply: null,
-      news: [],
+      news,
+      journal,
       failure: null,
       tools: [],
       seat: { channel, agent },
@@ -355,6 +371,7 @@ export function RoomsProvider(props: {
               key={seatId(channel.id, agent)}
               channel={channel.id}
               agent={agent}
+              current={channel.id === props.currentRoom}
               reads={reads(channel.organizationId)}
               report={report}
             />

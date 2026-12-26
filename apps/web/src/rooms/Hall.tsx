@@ -45,7 +45,6 @@ import { HouseCrab } from './HouseCrab.tsx'
 import { inkOf, LiveCrab } from './Avatar.tsx'
 import { PRESENCE_WORDS } from './presence.ts'
 import { useChannelsForMe } from './reads.ts'
-import type { News } from './news.ts'
 import { giftPlace, HallTray } from './Tools.tsx'
 import { usable } from './gift.ts'
 import { Pile } from './Pile.tsx'
@@ -56,7 +55,10 @@ import {
   asksWords,
   keyOf,
   roomOf,
+  seatOf,
   storiesOf,
+  tellsWords,
+  type Waiting,
   type Waits,
   waitingOf,
   withHeld,
@@ -445,9 +447,9 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
         to={roomOf(waiting)}
         classNames={`wica-door wica-door-big wica-door-${inkOf(agent.id)} wic-focus`}
         label={
-          waiting.kind === 'request' && waiting.seat !== undefined
-            ? `Go into ${waiting.seat.channel.title}`
-            : `Go into the room of ${agent.name}`
+          seatOf(waiting) === undefined
+            ? `Go into the room of ${agent.name}`
+            : `Go into ${seatOf(waiting)!.channel.title}`
         }
       >
         <WebText style={classes('wica-door-plate')} aria-hidden>
@@ -465,7 +467,7 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
         {...(waiting.kind === 'request' ? explains('request') : {})}
       >
         {waiting.kind === 'result' ? (
-          <ResultSheet agent={agent} news={waiting.news} />
+          <ResultSheet waiting={waiting} />
         ) : (
           <WaitingSheet waiting={waiting} />
         )}
@@ -474,19 +476,15 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
   )
 }
 
-/** A reply the person did not read, with the way into its room. */
-function ResultSheet(props: { readonly agent: AgentRow; readonly news: readonly News[] }) {
+/** What a Wicamarade says by itself and the person did not read, with the way to where it says it. */
+function ResultSheet({ waiting }: { readonly waiting: Extract<Waiting, { kind: 'result' }> }) {
   return (
     <WebView style={classes('wica-result')}>
-      <WebText style={classes('wica-tape')}>
-        {props.news.length === 1
-          ? `${props.agent.name} answered`
-          : `${props.agent.name} answered ${props.news.length} times`}
-      </WebText>
+      <WebText style={classes('wica-tape')}>{tellsWords(waiting)}</WebText>
       <WebText style={classes('wica-result-text')}>
-        {excerpt(props.news.at(-1)?.text ?? '')}
+        {excerpt(waiting.news.at(-1)?.text ?? '')}
       </WebText>
-      <LinkButton look="primary" to={{ page: 'agent', agentId: props.agent.id }} label="Read it" />
+      <LinkButton look="primary" to={roomOf(waiting)} label="Read it" />
     </WebView>
   )
 }

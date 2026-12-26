@@ -7,6 +7,9 @@ import type { Route } from '../navigation.ts'
 import type { News } from './news.ts'
 import type { RoomState } from './watch.tsx'
 
+/** Set when a Wicamarade asks or speaks in its seat of a channel, not in its own room. */
+export type Seat = { readonly conversationId: string; readonly channel: ChannelRow }
+
 /** Something that waits for the person, in the order the hall shows it. */
 export type Waiting =
   /** A Wicamarade stopped on a failure, such as a key its provider refused, until it resumes. */
@@ -15,8 +18,7 @@ export type Waiting =
       readonly kind: 'request'
       readonly agent: AgentRow
       readonly request: Request
-      /** Set when the Wicamarade asks in its seat of a channel, not in its own room. */
-      readonly seat?: { readonly conversationId: string; readonly channel: ChannelRow }
+      readonly seat?: Seat
     }
   | {
       readonly kind: 'result'
@@ -24,6 +26,7 @@ export type Waiting =
       /** The journal the news is of, where it counts as seen. */
       readonly journal: string
       readonly news: readonly News[]
+      readonly seat?: Seat
     }
 
 /** The Wicamarades of a channel answered each other as often as Wica lets them without the person. */
@@ -44,17 +47,27 @@ export const asksWords = (waiting: Extract<Waiting, { kind: 'request' }>) =>
     ? `${waiting.agent.name} asks you`
     : `${waiting.agent.name} asks you in ${waiting.seat.channel.title || 'Untitled'}`
 
+/** Who tells the person something by itself, and where when that is a channel. */
+export const tellsWords = (waiting: Extract<Waiting, { kind: 'result' }>) =>
+  waiting.seat === undefined
+    ? `${waiting.agent.name} tells you`
+    : `${waiting.agent.name} tells you in ${waiting.seat.channel.title || 'Untitled'}`
+
+/** The seat of a channel a story comes from; `undefined` for one from a room or a program. */
+export const seatOf = (story: Story): Seat | undefined =>
+  story.kind === 'request' || story.kind === 'result' ? story.seat : undefined
+
 /** The Wicamarade a thing that waits is about; `undefined` for a channel as a whole or a program. */
 export const agentOf = (waiting: Story): AgentRow | undefined =>
   waiting.kind === 'held' || waiting.kind === 'program' ? undefined : waiting.agent
 
 /** Where the person goes to answer what waits: the room of its Wicamarade, or its channel. */
-export const roomOf = (waiting: Waits): Route =>
-  waiting.kind === 'held'
-    ? { page: 'conversation', conversationId: waiting.channel.id }
-    : waiting.kind === 'request' && waiting.seat !== undefined
-      ? { page: 'conversation', conversationId: waiting.seat.channel.id }
-      : { page: 'agent', agentId: waiting.agent.id }
+export const roomOf = (waiting: Waits): Route => {
+  const channel = waiting.kind === 'held' ? waiting.channel : seatOf(waiting)?.channel
+  return channel !== undefined
+    ? { page: 'conversation', conversationId: channel.id }
+    : { page: 'agent', agentId: agentOf(waiting)!.id }
+}
 
 /**
  * What waits for the person: every Wicamarade stopped on a failure first, since nothing goes on
@@ -83,6 +96,14 @@ export function waitingOf(
     if (agent === undefined || channel === undefined) continue
     for (const request of state.requests)
       requests.push({ kind: 'request', agent, request, seat: { conversationId, channel } })
+    if (state.news.length > 0)
+      results.push({
+        kind: 'result',
+        agent,
+        journal: state.journal ?? conversationId,
+        news: state.news,
+        seat: { conversationId, channel },
+      })
   }
   return [...failures, ...requests, ...results]
 }
@@ -127,6 +148,8 @@ export const keyOf = (story: Story): string => {
       return `program:${story.request.caller}:${story.request.callId}`
     case 'request':
       return `request:${story.seat?.conversationId ?? story.agent.id}:${story.request.key}`
+    case 'result':
+      return `result:${story.seat?.conversationId ?? story.agent.id}`
     default:
       return `${story.kind}:${story.agent.id}`
   }

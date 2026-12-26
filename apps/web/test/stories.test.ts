@@ -5,12 +5,13 @@
 import { describe, expect, test } from 'bun:test'
 import type { AgentRow, ChannelRow, Item } from '@workers-intelligence-commons/wica-client'
 import { conversationView, type Request } from '../src/conversation/view.ts'
-import { newsOf, placeOfCount, repliesIn, seenWithoutGap } from '../src/rooms/news.ts'
+import { newsOf, placeOfCount, saidIn, seenWithoutGap } from '../src/rooms/news.ts'
 import {
   addressed,
   crowdOf,
   keyOf,
   pileWords,
+  roomOf,
   storiesOf,
   type Story,
   storyFrom,
@@ -22,68 +23,181 @@ import { roomStateOf } from '../src/rooms/watch.tsx'
 const at = '2026-12-05T10:00:00.000Z'
 let n = 0
 const item = (body: Record<string, unknown>): Item => ({ id: `i${++n}`, at, ...body }) as Item
-const said = (text: string, actionId = `m${n}`) =>
-  item({ kind: 'message', parts: [{ type: 'text', text }], meta: { wake: { actionId } } })
+const parts = (text: string) => [{ type: 'text', text }]
+/** What the person wrote, as Wica records it. */
+const said = (text: string, more: object = {}) =>
+  item({ kind: 'message', parts: parts(text), meta: { wake: { kind: 'person', ...more } } })
+/** What something else than the person woke it with. */
+const woken = (wake: object, text = 'It is time.') =>
+  item({ kind: 'context', role: 'user', trust: 'known', parts: parts(text), meta: { wake } })
+const clock = () => woken({ kind: 'timer', timerId: 't', setBy: 'agent', due: at, missed: 0 })
 const reply = (text: string) => item({ kind: 'text', text })
+const call = (callId: string, tool: string, input: object = {}) =>
+  item({ kind: 'tool_call', callId, tool, input, mode: 'awaited' })
+const back = (callId: string, text = 'Done.', more: object = {}) =>
+  item({ kind: 'tool_result', callId, output: parts(text), ...more })
 const asks = (callId: string) =>
-  item({
-    kind: 'tool_call',
-    callId,
-    tool: 'ask_user',
-    input: { kind: 'choice', question: 'Which day?', options: [{ label: 'Monday' }] },
-    mode: 'awaited',
+  call(callId, 'ask_user', {
+    kind: 'choice',
+    question: 'Which day?',
+    options: [{ label: 'Monday' }],
   })
 const answer = (callId: string) =>
-  item({ kind: 'tool_result', callId, output: [{ type: 'text', text: 'Monday' }] })
+  back(callId, 'Monday', { meta: { wake: { kind: 'person', actionId: 'a' } } })
+const notify = (callId: string) =>
+  call(callId, 'notify', { title: 'Frost', text: 'Bring the tree in.', urgency: 'normal' })
 
 const seenUpTo = (upTo: number, alone: readonly number[] = []) => ({ journal: 'a', upTo, alone })
 /** `seen`: how many items of the journal were seen, `null` when nothing counted it. */
-const news = (items: readonly Item[], seen: number | null, answered: readonly string[] = []) =>
-  newsOf(
-    items,
-    conversationView(items, new Map()),
-    seen === null ? null : seenUpTo(seen),
-    answered,
-  ).map(({ text, places }) => ({ text, places }))
+const news = (items: readonly Item[], seen: number | null = 0) =>
+  newsOf(items, conversationView(items, new Map()), seen === null ? null : seenUpTo(seen)).map(
+    ({ text, places }) => ({ text, places }),
+  )
+const texts = (items: readonly Item[]) => news(items).map(({ text }) => text)
 
-describe('the news of a room', () => {
-  test('is each answer the person did not read, up to the reply it ends on', () => {
-    const items = [said('One'), reply('First.'), said('Two'), reply('Second.'), reply('And more.')]
-    expect(news(items, 0)).toEqual([
-      { text: 'First.', places: [2] },
-      { text: 'Second.\n\nAnd more.', places: [4, 5] },
+describe('a reply to something the person did makes no story', () => {
+  const done: Record<string, readonly Item[]> = {
+    'a message, wherever they wrote it': [said('Plan it'), reply('Planned.')],
+    'a message in a channel': [said('Plan it', { said: 'm1' }), reply('Planned.')],
+    'a message from their editor': [said('Plan it', { editor: true }), reply('Planned.')],
+    'a message from before Wica recorded what woke it': [
+      item({ kind: 'message', parts: parts('Plan it') }),
+      reply('Planned.'),
+    ],
+    'an answer to a question': [said('Plan it'), asks('q'), answer('q'), reply('Noted.')],
+    'an answer to a question it asked by itself': [
+      clock(),
+      asks('q'),
+      answer('q'),
+      reply('Noted.'),
+    ],
+    'an act in a page it showed': [
+      said('Show me'),
+      reply('Here.'),
+      woken({ kind: 'page', callId: 'p' }, 'Ticked: bread'),
+      reply('Bread it is.'),
+    ],
+    'making it': [woken({ kind: 'birth' }, 'You keep the garden.'), reply('I keep it.')],
+    'a long work with several tools': [
+      said('Sort them'),
+      call('a', 'search'),
+      back('a'),
+      reply('Still at it.'),
+      call('b', 'search'),
+      back('b'),
+      reply('All sorted.'),
+    ],
+    'a message a timer came just after': [said('Plan it'), clock(), reply('Planned.')],
+    'the end of a compaction it asked for meanwhile': [
+      said('Tidy up'),
+      call('c', 'compact_conversation'),
+      back('c'),
+      reply('I do.'),
+      woken({ kind: 'wica' }, 'Compacted.'),
+      reply('Tidied.'),
+    ],
+    'what another Wicamarade says in the channel': [
+      said('Talk', { said: 'm1' }),
+      reply('Hello.'),
+      woken({ kind: 'agent', agentId: 'b', said: 'm2' }, 'Hello to you.'),
+      reply('Nice day.'),
+    ],
+  }
+  for (const [what, items] of Object.entries(done))
+    test(what, () => expect(texts(items)).toEqual([]))
+})
+
+describe('what it chooses to say makes one', () => {
+  const sources: Record<string, object> = {
+    'a timer': { kind: 'timer', timerId: 't', setBy: 'agent', due: at, missed: 0 },
+    'a request to its address': { kind: 'webhook' },
+    'the news of a service': { kind: 'mcp', server: 'mail' },
+    'the end of work it had left running': { kind: 'background', callId: 'w' },
+    'another Wicamarade': { kind: 'agent', agentId: 'b' },
+    'a program of the person': { kind: 'program', name: 'Script' },
+  }
+  for (const [what, wake] of Object.entries(sources))
+    test(`when ${what} woke it`, () => {
+      const before = [said('Watch the frost'), reply('I will.')]
+      expect(texts([...before, woken(wake), reply('It freezes tonight.')])).toEqual([
+        'It freezes tonight.',
+      ])
+    })
+
+  test('when nobody answered its question in time', () => {
+    const late = back('q', 'No answer.', { meta: { wake: { kind: 'deadline' } } })
+    expect(texts([said('Plan it'), asks('q'), late, reply('Monday, then.')])).toEqual([
+      'Monday, then.',
     ])
-    expect(news(items, 2)).toEqual([{ text: 'Second.\n\nAnd more.', places: [4, 5] }])
-    expect(news(items, 5)).toEqual([])
+  })
+
+  test('when something wakes it while its question to the person still waits', () => {
+    expect(texts([said('Plan it'), asks('q'), clock(), reply('It freezes tonight.')])).toEqual([
+      'It freezes tonight.',
+    ])
+  })
+
+  test('only with what it ends on, not with what it says on the way to it or to a question', () => {
+    const items = [clock(), reply('Let me look.'), call('a', 'search'), back('a')]
+    expect(texts([...items, reply('It freezes.'), reply('Bring it in.')])).toEqual([
+      'It freezes.\n\nBring it in.',
+    ])
+    expect(texts([clock(), reply('One thing first.'), asks('q')])).toEqual([])
+  })
+
+  test('once for each time it was woken, until the person saw it', () => {
+    const items = [
+      clock(),
+      reply('First.'),
+      said('Thanks'),
+      reply('Welcome.'),
+      clock(),
+      reply('Then.'),
+    ]
+    expect(news(items)).toEqual([
+      { text: 'First.', places: [2] },
+      { text: 'Then.', places: [6] },
+    ])
+    expect(news(items, 2)).toEqual([{ text: 'Then.', places: [6] }])
+    expect(news(items, 6)).toEqual([])
     // A room nothing counted yet starts as seen.
     expect(news(items, null)).toEqual([])
   })
+})
 
-  test('is not what it says before a question, which is a story of its own', () => {
-    expect(news([said('Plan it'), reply('One thing first.'), asks('q1')], 0)).toEqual([])
+describe('a notification makes a story', () => {
+  const told = '**Frost**\n\nBring the tree in.'
+
+  test('even in a turn the person started, and its reply there makes none', () => {
+    const items = [said('Watch it'), notify('n'), back('n', 'Sent.'), reply('I told you.')]
+    expect(news(items)).toEqual([{ text: told, places: [2] }])
+    expect(news(items, 2)).toEqual([])
   })
 
-  test('is not the reply to what the person answered in a story, but what comes after is', () => {
-    const asked = [said('Plan it'), asks('q1')]
-    const noted = [...asked, answer('q1'), reply('Noted.')]
-    expect(news(noted, 0, ['q1'])).toEqual([])
-    // Answered in its room, the same reply is news to a person who left before it came.
-    expect(news(noted, 0)).toEqual([{ text: 'Noted.', places: [4] }])
-    const sent = [...noted, said('Thanks', 'sent'), reply('You are welcome.')]
-    expect(news(sent, 3, ['q1', 'sent'])).toEqual([])
-    const later = [...sent, said('A clock wakes it', 'clock'), reply('It will freeze tonight.')]
-    expect(news(later, 6, ['q1', 'sent'])).toEqual([
-      { text: 'It will freeze tonight.', places: [8] },
-    ])
+  test('and only one with what it says by itself', () => {
+    const items = [clock(), notify('n'), back('n', 'Sent.'), reply('It freezes tonight.')]
+    expect(news(items)).toEqual([{ text: `${told}\n\nIt freezes tonight.`, places: [2, 4] }])
   })
 
-  test('leaves a new question from it to wait as a story', () => {
-    const items = [said('Plan it'), asks('q1'), answer('q1'), reply('Noted.'), asks('q2')]
+  test('not when the call was refused', () => {
+    const refused = [
+      said('Watch it'),
+      notify('n'),
+      item({ kind: 'permission', callId: 'n', answer: 'deny', decidedBy: 'rules' }),
+      back('n', 'Refused.', { isError: true }),
+      reply('I could not.'),
+    ]
+    expect(texts(refused)).toEqual([])
+  })
+})
+
+test('a question makes a story in every case, whoever started the turn', () => {
+  for (const first of [said('Plan it'), clock()]) {
+    const items = [first, asks('q2')]
     const view = conversationView(items, new Map())
-    expect(newsOf(items, view, seenUpTo(0), ['q1'])).toEqual([])
-    const [story] = waitingOf([agent('a')], new Map([['a', roomStateOf(view, false, 0)]]))
+    const [story] = waitingOf([agent('a')], new Map([['a', roomStateOf(view, false)]]))
     expect(story).toMatchObject({ kind: 'request', request: { callId: 'q2' } })
-  })
+  }
 })
 
 const agent = (id: string) => ({ id, name: id.toUpperCase() }) as AgentRow
@@ -148,22 +262,44 @@ describe('the stories', () => {
 })
 
 describe('what counts as seen', () => {
-  const items = [said('One'), reply('First.'), said('Two'), reply('Second.'), reply('More.')]
-  const view = conversationView(items, new Map())
+  const items = [said('One'), reply('First.'), said('Two'), reply('Second.'), notify('n')]
+  const all = [...items, back('n', 'Sent.')]
+  const what = saidIn(all, conversationView(all, new Map()))
 
   test('goes as far as nothing said before was missed', () => {
-    const replies = repliesIn(items, view)
-    expect(replies).toEqual([2, 4, 5])
-    expect(seenWithoutGap(replies, seenUpTo(0))).toBeNull()
+    expect(what).toEqual({ replies: [2, 4], all: [2, 4, 5] })
+    expect(seenWithoutGap(what.all, seenUpTo(0))).toBeNull()
     // The last one was read in a story, the ones before were not.
-    expect(seenWithoutGap(replies, seenUpTo(0, [5]))).toBeNull()
-    expect(seenWithoutGap(replies, seenUpTo(0, [2, 5]))).toBe(2)
-    expect(seenWithoutGap(replies, seenUpTo(2, [4, 5]))).toBe(5)
-    expect(seenWithoutGap(replies, seenUpTo(5))).toBeNull()
+    expect(seenWithoutGap(what.all, seenUpTo(0, [5]))).toBeNull()
+    expect(seenWithoutGap(what.all, seenUpTo(0, [2, 5]))).toBe(2)
+    expect(seenWithoutGap(what.all, seenUpTo(2, [4, 5]))).toBe(5)
+    expect(seenWithoutGap(what.all, seenUpTo(5))).toBeNull()
   })
 
   test('begins with what an earlier Wica counted in this browser', () => {
-    const replies = repliesIn(items, view)
-    expect([0, 1, 3, 9].map((count) => placeOfCount(replies, count))).toEqual([0, 2, 5, 5])
+    // Who had read every reply had read what came with them.
+    expect([0, 1, 2, 9].map((count) => placeOfCount(what, count))).toEqual([0, 2, 5, 5])
   })
+})
+
+test('what a Wicamarade says by itself in a channel is a story of its own, that leads there', () => {
+  const items = [clock(), reply('It freezes.')]
+  const view = conversationView(items, new Map())
+  const state = (journal: string) => ({
+    ...roomStateOf(view, false, 0, newsOf(items, view, seenUpTo(0))),
+    journal,
+  })
+  const stories = waitingOf(
+    [agent('a')],
+    new Map([
+      ['a', state('a')],
+      ['c:a', { ...state('c:a'), seat: { channel: 'c', agent: 'a' } }],
+    ]),
+    [channel('c')],
+  )
+  expect(stories.map(keyOf)).toEqual(['result:a', 'result:c:a'])
+  expect(stories.map((story) => roomOf(story))).toEqual([
+    { page: 'agent', agentId: 'a' },
+    { page: 'conversation', conversationId: 'c' },
+  ])
 })

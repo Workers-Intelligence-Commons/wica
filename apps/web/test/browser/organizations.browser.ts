@@ -487,16 +487,16 @@ const withStory = async (person: Person, width: number) => {
   const counted = db.query('select 1 from seen_marks where journal = ?')
   for (let i = 0; counted.get(made.body.id) === null && i < 80; i++) await Bun.sleep(100)
   db.close()
-  await api(page, 'POST', `/api/conversations/${made.body.id}/messages`, {
-    parts: [{ type: 'text', text: 'ponder' }],
-  })
+  // It speaks by itself, woken by a program that knows its address.
+  const hook = await api(page, 'POST', `/api/agents/${made.body.id}/webhook`, {})
+  await fetch(new URL(hook.body.url, wica.url), { method: 'POST', body: 'ponder' })
   await page.getByText(/^\d+ stor(y|ies) for you$/u).waitFor()
   return { context, page }
 }
 
 test('what one person of the organization has seen changes nothing for another one', async () => {
   const mine = await withStory('admin', 1280)
-  const theirs = await withStory('lowered', 360)
+  const theirs = await withStory('owner', 360)
   await press(mine.page.getByRole('button', { name: /^Open/ }))
   await mine.page.waitForTimeout(1500)
   await mine.page.keyboard.press('Escape')

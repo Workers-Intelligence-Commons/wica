@@ -25,9 +25,18 @@ import { replaced, useReplaced } from '../ui/replaced.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { inkOf, LiveCrab } from './Avatar.tsx'
 import { onlyReadsWords, useOnlyReadsFor } from './reads.ts'
-import { markAnswered } from './unread.ts'
 import { useInSight, useSeen } from './use-seen.ts'
-import { addressed, agentOf, draftFor, keyOf, roomOf, type Story, storyFrom } from './waiting.ts'
+import {
+  addressed,
+  agentOf,
+  draftFor,
+  keyOf,
+  roomOf,
+  seatOf,
+  type Story,
+  storyFrom,
+  tellsWords,
+} from './waiting.ts'
 import { WaitingSheet } from './WaitingSheet.tsx'
 
 /** How long an answered story says so before the next one comes. */
@@ -223,7 +232,7 @@ function StorySheet(props: {
   const name = nameOf(story)
   const seen = useSeen()
   // News is read once it stayed in front of the person; a question stays until it is answered.
-  useInSight(shown && story.kind === 'result', () => {
+  useInSight(shown && story.kind === 'result', keyOf(story), () => {
     if (story.kind === 'result') seen?.mark(markOf(story))
   })
   return (
@@ -248,7 +257,7 @@ function StorySheet(props: {
             look="quiet"
             to={roomOf(story)}
             label={
-              story.kind === 'held' || (story.kind === 'request' && story.seat !== undefined)
+              story.kind === 'held' || seatOf(story) !== undefined
                 ? 'Go into the channel'
                 : 'Go into its room'
             }
@@ -262,19 +271,13 @@ function StorySheet(props: {
           </WebText>
         ) : story.kind === 'result' ? (
           <WebView style={classes('wica-result')}>
-            <WebText style={classes('wica-tape')}>{`${name} answered`}</WebText>
+            <WebText style={classes('wica-tape')}>{tellsWords(story)}</WebText>
             {story.news.map((news) => (
               <Markdown key={news.key} text={news.text} />
             ))}
           </WebView>
         ) : (
-          <WaitingSheet
-            waiting={story}
-            onAnswered={() => {
-              if (story.kind === 'request' && story.seat === undefined)
-                markAnswered(story.agent.id, story.request.callId)
-            }}
-          />
+          <WaitingSheet waiting={story} />
         )}
       </WebView>
     </WebView>
@@ -283,11 +286,10 @@ function StorySheet(props: {
 
 /** The conversation the person's words for a story go to, and what it runs with. */
 const talkOf = (story: Exclude<Story, { kind: 'program' }>) => {
-  if (story.kind === 'held' || (story.kind === 'request' && story.seat !== undefined)) {
-    const channel = story.kind === 'held' ? story.channel : story.seat!.channel
+  const channel = story.kind === 'held' ? story.channel : seatOf(story)?.channel
+  if (channel !== undefined)
     return { id: channel.id, organizationId: channel.organizationId, model: null, reasoning: null }
-  }
-  const { agent } = story
+  const agent = agentOf(story)!
   return {
     id: agent.id,
     organizationId: agent.organizationId,
@@ -399,7 +401,6 @@ function Field(props: {
           const answer = { callId, answer: { kind: 'text', text } } as const
           const given = await client.answer(story.seat?.conversationId ?? talk.id, answer)
           if (!given.ok) throw refused(given.failure)
-          if (own) markAnswered(talk.id, callId)
           return
         }
         const taken = await client.send(talk.id, {
@@ -407,7 +408,6 @@ function Field(props: {
           ...sentChoice(choice),
         })
         if (!taken.ok) throw refused(taken.failure)
-        if (own) markAnswered(talk.id, taken.value.id)
         if (story.kind === 'result') seen?.mark(markOf(story))
         // A request says itself whether the sentence answered it: then it waits no more.
         if (story.kind === 'request' && !over) setSaid(true)

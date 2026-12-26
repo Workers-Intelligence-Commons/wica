@@ -39,6 +39,8 @@ type Hall = {
   readonly ids: Readonly<Record<string, string>>
   /** Sends a message to a Wicamarade, away from its room. */
   readonly tell: (name: string, text: string) => Promise<void>
+  /** Has a Wicamarade speak by itself: something other than the person wakes it. */
+  readonly speak: (name: string, text?: string) => Promise<void>
   /** Opens another browser of the same account, such as the person's phone. */
   readonly another: (width?: number) => Promise<Page>
 }
@@ -80,7 +82,7 @@ async function inHall(
             headers: { 'content-type': 'application/json' },
             body: what,
           })
-          return (await answer.json()) as { id: string }
+          return (await answer.json()) as { id: string; url: string }
         },
         [path, JSON.stringify(sent)] as const,
       )
@@ -91,6 +93,11 @@ async function inHall(
     await counted(file, Object.values(ids))
     const tell = async (name: string, text: string) => {
       await post(`/api/conversations/${ids[name]}/messages`, { parts: [{ type: 'text', text }] })
+    }
+    const speak = async (name: string, text = 'ponder') => {
+      const { url } = await post(`/api/agents/${ids[name]}/webhook`, {})
+      const woken = await fetch(new URL(url, wica.url), { method: 'POST', body: text })
+      expect(woken.ok).toBe(true)
     }
     const another = async (wide = 360) => {
       const other = await browser.newContext({
@@ -104,7 +111,7 @@ async function inHall(
       await its.goto(wica.url)
       return its
     }
-    await body({ page, context, url: wica.url, ids, tell, another })
+    await body({ page, context, url: wica.url, ids, tell, speak, another })
   } finally {
     await Promise.all(others.map((other) => other.close()))
     await context.close()
@@ -183,10 +190,10 @@ const buttonsAreFree = (page: Page) =>
 describe('the pile', () => {
   for (const width of [360, 768, 1280, 1920])
     test(`says how much waits and nothing of what it says, at ${width} pixels`, () =>
-      inHall(['Garden', 'Papers', 'Rest'], { width }, async ({ page, tell }) => {
+      inHall(['Garden', 'Papers', 'Rest'], { width }, async ({ page, tell, speak }) => {
         expect(await pile(page).count()).toBe(0)
         await tell('Garden', 'ask')
-        await tell('Papers', 'ponder')
+        await speak('Papers')
         await page.getByText('2 stories for you').waitFor()
         await page.getByText('1 needs your answer').waitFor()
         const hall = page.locator('.wica-hall')
@@ -203,13 +210,51 @@ describe('the pile', () => {
       }))
 })
 
+/** Waits for the row of a Wicamarade to count one unread reply. */
+const badge = (page: Page, name: string) =>
+  page
+    .getByRole('link', { name: new RegExp(`^${name}.*1 unread`, 'u') })
+    .first()
+    .waitFor()
+
+describe('what makes a story', () => {
+  test('is what a Wicamarade chooses to say, and never its reply to the person', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell, speak }) => {
+      // The person's message, as sent from another device: its reply counts beside the room alone.
+      await tell('Garden', 'ponder')
+      await badge(page, 'Garden')
+      await page.waitForTimeout(500)
+      expect(await pile(page).count()).toBe(0)
+      await speak('Papers')
+      await page.getByText('1 story for you').waitFor()
+      await press(button(page, 'Open it'))
+      await page.getByRole('dialog').getByText('Papers tells you', { exact: true }).waitFor()
+    }))
+
+  test('is what it notifies the person of, once, even while it answers them', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'frost')
+      await page.getByText('1 story for you').waitFor()
+      await press(button(page, 'Open it'))
+      const dialog = page.getByRole('dialog')
+      await dialog.getByText('Bring the lemon tree in before eight.').waitFor()
+      expect(await dialog.getByText('I told you about the frost.').count()).toBe(0)
+      await press(button(page, 'Finish'))
+      await dialog.waitFor({ state: 'detached' })
+      await page.waitForTimeout(1000)
+      expect(await pile(page).count()).toBe(0)
+      // The reply that came with it is still unread beside the room.
+      await badge(page, 'Garden')
+    }))
+})
+
 test('a quick question being written keeps its field, and the pile comes once it is left', () =>
-  inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+  inHall(['Garden'], { width: 1280 }, async ({ page, speak }) => {
     const ask = page.getByRole('textbox', { name: 'A quick question' })
     await ask.click()
     await page.waitForTimeout(500)
     await page.keyboard.type('Remind me to')
-    await tell('Garden', 'ponder')
+    await speak('Garden')
     await page.getByText('Something waits for you.').waitFor()
     await page.keyboard.type(' call mum')
     expect(await ask.inputValue()).toBe('Remind me to call mum')
@@ -220,9 +265,9 @@ test('a quick question being written keeps its field, and the pile comes once it
 describe('the stories', () => {
   for (const width of [360, 1280])
     test(`are answered one after the other, and leave the hall empty, at ${width} pixels`, () =>
-      inHall(['Garden', 'Papers'], { width }, async ({ page, tell }) => {
+      inHall(['Garden', 'Papers'], { width }, async ({ page, tell, speak }) => {
         await tell('Garden', 'ask')
-        await tell('Papers', 'ponder')
+        await speak('Papers')
         await page.getByText('2 stories for you').waitFor()
         await press(button(page, 'Open them'))
         await story(page, 'Garden').waitFor()
@@ -272,9 +317,9 @@ describe('the stories', () => {
     }))
 
   test('answer news with a message, and go on', () =>
-    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
-      await tell('Garden', 'ponder')
-      await tell('Papers', 'ponder')
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, speak }) => {
+      await speak('Garden')
+      await speak('Papers')
       await page.getByText('2 stories for you').waitFor()
       await press(button(page, 'Open them'))
       await field(page, 'Garden').fill('Thank you')
@@ -288,8 +333,8 @@ describe('the stories', () => {
     }))
 
   test('wait for the person who goes on by hand, or who still writes', () =>
-    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
-      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, speak }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await speak(name)
       await page.getByText('3 stories for you').waitFor()
       await ready(page)
       await press(button(page, 'Open them'))
@@ -307,21 +352,25 @@ describe('the stories', () => {
     }))
 
   test('keep the words the person writes when the question is answered elsewhere', () =>
-    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, context, url, ids, tell }) => {
-      await tell('Garden', 'ask')
-      await tell('Papers', 'ponder')
-      await page.getByText('2 stories for you').waitFor()
-      await press(button(page, 'Open them'))
-      await field(page, 'Garden').fill('On Sunday I')
-      const other = await context.newPage()
-      await other.goto(`${url}/a/${ids.Garden}`)
-      await press(button(other, /^Monday/u))
-      await page.getByRole('dialog').getByText('Answered.').waitFor()
-      await page.waitForTimeout(1500)
-      expect(await field(page, 'Garden').inputValue()).toBe('On Sunday I')
-      await field(page, 'Garden').fill('')
-      await story(page, 'Papers').waitFor()
-    }))
+    inHall(
+      ['Garden', 'Papers'],
+      { width: 1280 },
+      async ({ page, context, url, ids, tell, speak }) => {
+        await tell('Garden', 'ask')
+        await speak('Papers')
+        await page.getByText('2 stories for you').waitFor()
+        await press(button(page, 'Open them'))
+        await field(page, 'Garden').fill('On Sunday I')
+        const other = await context.newPage()
+        await other.goto(`${url}/a/${ids.Garden}`)
+        await press(button(other, /^Monday/u))
+        await page.getByRole('dialog').getByText('Answered.').waitFor()
+        await page.waitForTimeout(1500)
+        expect(await field(page, 'Garden').inputValue()).toBe('On Sunday I')
+        await field(page, 'Garden').fill('')
+        await story(page, 'Papers').waitFor()
+      },
+    ))
 
   test('say inside them that an answer failed, and keep the words', () =>
     inHall(['Garden'], { width: 360 }, async ({ page, tell }) => {
@@ -343,9 +392,9 @@ describe('the stories', () => {
     }))
 
   test('are followed with the keyboard alone', () =>
-    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell, speak }) => {
       await tell('Garden', 'ask')
-      await tell('Papers', 'ponder')
+      await speak('Papers')
       await page.getByText('2 stories for you').waitFor()
       const named = (name: string) =>
         page.waitForFunction((n) => document.activeElement?.textContent === n, name)
@@ -377,9 +426,9 @@ describe('the stories', () => {
 describe('a crab around the pile', () => {
   for (const width of [360, 1280])
     test(`opens its story with a click, even one whose hand slips, at ${width} pixels`, () =>
-      inHall(['Garden', 'Papers'], { width }, async ({ page, tell }) => {
+      inHall(['Garden', 'Papers'], { width }, async ({ page, tell, speak }) => {
         await tell('Garden', 'ask')
-        await tell('Papers', 'ponder')
+        await speak('Papers')
         await crab(page, 'Papers').waitFor()
         await page.waitForTimeout(1500)
         const at = await pointAt(page, 'Papers')
@@ -391,8 +440,8 @@ describe('a crab around the pile', () => {
       }))
 
   test('stands still under the pointer and under the focus', () =>
-    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
-      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, speak }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await speak(name)
       await page.getByText('3 stories for you').waitFor()
       await ready(page)
       await pointAt(page, 'Garden')
@@ -410,8 +459,8 @@ describe('a crab around the pile', () => {
     }))
 
   test('stands still once it walks under a pointer at rest', () =>
-    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
-      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, speak }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await speak(name)
       await page.getByText('3 stories for you').waitFor()
       await ready(page)
       const under = (at: { x: number; y: number }) =>
@@ -451,7 +500,14 @@ describe('a crab around the pile', () => {
         }
         throw new Error('No crab walked under the pointer.')
       })()
-      await page.waitForTimeout(200)
+      // The browser says a little later that the pointer is on it, later still on a busy computer.
+      await page.waitForFunction(
+        ({ x, y }) =>
+          document.elementFromPoint(x, y)?.closest('[data-crab]')?.getAttribute('data-mood') ===
+          'planted',
+        found,
+        { timeout: 2000 },
+      )
       const there = page.locator(`[data-crab="${await under(found)}"]`)
       const still = await there.boundingBox()
       await page.waitForTimeout(1500)
@@ -460,8 +516,8 @@ describe('a crab around the pile', () => {
     }))
 
   test('takes a finger that slips as a click, and one that throws as a throw', () =>
-    inHall(['Garden'], { width: 360 }, async ({ page, context, tell }) => {
-      await tell('Garden', 'ponder')
+    inHall(['Garden'], { width: 360 }, async ({ page, context, speak }) => {
+      await speak('Garden')
       await crab(page, 'Garden').waitFor()
       await page.waitForTimeout(1500)
       const cdp = await context.newCDPSession(page)
@@ -484,8 +540,8 @@ describe('a crab around the pile', () => {
     }))
 
   test('is carried and thrown, opens nothing then, and never takes the click of a button', () =>
-    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
-      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, speak }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await speak(name)
       await page.getByText('3 stories for you').waitFor()
       await ready(page)
       for (const name of ['Garden', 'Papers', 'Rest', 'Garden', 'Papers', 'Rest']) {
@@ -514,9 +570,9 @@ describe('a crab around the pile', () => {
     }))
 
   test('moves by itself in nothing for a person who asked for less motion', () =>
-    inHall(['Garden', 'Papers'], { width: 1280, calm: true }, async ({ page, tell }) => {
-      await tell('Garden', 'ponder')
-      await tell('Papers', 'ponder')
+    inHall(['Garden', 'Papers'], { width: 1280, calm: true }, async ({ page, speak }) => {
+      await speak('Garden')
+      await speak('Papers')
       await page.getByText('2 stories for you').waitFor()
       await page.waitForTimeout(300)
       const places = async () => [await middleOf(page, 'Garden'), await middleOf(page, 'Papers')]
@@ -538,8 +594,8 @@ describe('a crab around the pile', () => {
     }))
 
   test('costs nothing while nobody sees it', () =>
-    inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
-      await tell('Garden', 'ponder')
+    inHall(['Garden'], { width: 1280 }, async ({ page, speak }) => {
+      await speak('Garden')
       await crab(page, 'Garden').waitFor()
       expect(await plays(page)).toBe(true)
       await press(button(page, 'Open it'))
@@ -548,8 +604,8 @@ describe('a crab around the pile', () => {
     }))
 
   test('leaves the page of a phone to scroll, from anywhere but a crab', () =>
-    inHall(['Garden'], { width: 360, height: 420 }, async ({ page, context, tell }) => {
-      await tell('Garden', 'ponder')
+    inHall(['Garden'], { width: 360, height: 420 }, async ({ page, context, speak }) => {
+      await speak('Garden')
       await crab(page, 'Garden').waitFor()
       const hall = page.locator('.wica-hall')
       const cdp = await context.newCDPSession(page)
@@ -636,8 +692,8 @@ describe('a press meant for what was on the screen', () => {
     }))
 
   test('opens nothing of the hall that comes back after "Later"', () =>
-    inHall(['Garden'], { width: 360 }, async ({ page, tell }) => {
-      await tell('Garden', 'ponder')
+    inHall(['Garden'], { width: 360 }, async ({ page, speak }) => {
+      await speak('Garden')
       await press(button(page, 'Later'))
       const make = button(page, 'New Wicamarade').first()
       await make.waitFor()
@@ -665,8 +721,8 @@ describe('a press meant for what was on the screen', () => {
       }))
 
   test('skips no story from "Next", with a double click or a key held down', () =>
-    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, url, tell }) => {
-      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, url, speak }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await speak(name)
       await page.getByText('3 stories for you').waitFor()
       await ready(page)
       await press(button(page, 'Open them'))
@@ -696,9 +752,9 @@ describe('a press meant for what was on the screen', () => {
     }))
 
   test('counts no news as read that did not stay in front of the person', () =>
-    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
-      await tell('Garden', 'ponder')
-      await tell('Papers', 'ponder')
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, speak }) => {
+      await speak('Garden')
+      await speak('Papers')
       await page.getByText('2 stories for you').waitFor()
       await press(button(page, 'Open them'))
       await story(page, 'Garden').waitFor()
@@ -728,7 +784,7 @@ describe('a press meant for what was on the screen', () => {
 
 describe('what the person begins in a story', () => {
   test('stays in that story, in a channel and in the room of one Wicamarade', () =>
-    inHall(['Gardener', 'Cook'], { width: 1280 }, async ({ page, ids, tell }) => {
+    inHall(['Gardener', 'Cook'], { width: 1280 }, async ({ page, ids, speak }) => {
       const channel = await page.evaluate(
         async (agents) => {
           const answer = await fetch('/api/channels', {
@@ -748,7 +804,7 @@ describe('what the person begins in a story', () => {
         })
       }, channel.id)
       await page.getByText('2 stories for you').waitFor()
-      await tell('Cook', 'ponder')
+      await speak('Cook')
       await page.getByText('3 stories for you').waitFor()
       await ready(page)
       await press(button(page, 'Open them'))
@@ -791,9 +847,9 @@ describe('what the person begins in a story', () => {
     }))
 
   test('is sent once on a slow network, whatever they do meanwhile', () =>
-    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell, speak }) => {
       await tell('Garden', 'tool')
-      await tell('Papers', 'ponder')
+      await speak('Papers')
       await page.getByText('2 stories for you').waitFor()
       let sent = 0
       await page.route('**/messages', async (route) => {
@@ -846,10 +902,10 @@ describe('what the person begins in a story', () => {
 })
 
 test('a dictation that begins in an empty quick question keeps its field', () =>
-  inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+  inHall(['Garden'], { width: 1280 }, async ({ page, speak }) => {
     const ask = page.getByRole('textbox', { name: 'A quick question' })
     await ask.click()
-    await tell('Garden', 'ponder')
+    await speak('Garden')
     await page.getByText('Something waits for you.').waitFor()
     await page.keyboard.insertText('Remind me to call mum')
     expect(await ask.inputValue()).toBe('Remind me to call mum')
@@ -898,28 +954,32 @@ const unread = async (page: Page, name: string) =>
 
 describe('what the person has seen, on two devices of one account', () => {
   test('is seen on the other one without a reload, and a request stays until it is answered', () =>
-    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell, another }) => {
-      const phone = await another()
-      await tell('Garden', 'ask')
-      await tell('Papers', 'ponder')
-      for (const one of [page, phone]) await one.getByText('2 stories for you').waitFor()
-      await press(button(page, 'Open them'))
-      await story(page, 'Garden').waitFor()
-      await press(button(page, 'Next'))
-      await story(page, 'Papers').waitFor()
-      // Seen, the news leaves the pile of the phone; the question, seen too, still waits there.
-      await phone.getByText('1 story for you').waitFor()
-      await phone.getByText('1 needs your answer').waitFor()
-      await press(button(page, 'Back'))
-      await press(button(page, /^Monday/u))
-      await phone.getByText('1 needs your answer').waitFor({ state: 'detached' })
-    }))
+    inHall(
+      ['Garden', 'Papers', 'Rest'],
+      { width: 1280 },
+      async ({ page, tell, another, speak }) => {
+        const phone = await another()
+        await tell('Garden', 'ask')
+        await speak('Papers')
+        for (const one of [page, phone]) await one.getByText('2 stories for you').waitFor()
+        await press(button(page, 'Open them'))
+        await story(page, 'Garden').waitFor()
+        await press(button(page, 'Next'))
+        await story(page, 'Papers').waitFor()
+        // Seen, the news leaves the pile of the phone; the question, seen too, still waits there.
+        await phone.getByText('1 story for you').waitFor()
+        await phone.getByText('1 needs your answer').waitFor()
+        await press(button(page, 'Back'))
+        await press(button(page, /^Monday/u))
+        await pile(phone).waitFor({ state: 'detached' })
+      },
+    ))
 
   test('comes back from the one that was offline, and never becomes unseen', () =>
-    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell, another }) => {
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, another, speak }) => {
       const phone = await another()
-      await tell('Garden', 'ponder')
-      await tell('Papers', 'ponder')
+      await speak('Garden')
+      await speak('Papers')
       for (const one of [page, phone]) await one.getByText('2 stories for you').waitFor()
       const lost = phone.context()
       await lost.setOffline(true)
@@ -943,8 +1003,8 @@ describe('what the person has seen, on two devices of one account', () => {
     }))
 
   test('keeps at the first opening what this browser had counted by itself', () =>
-    inHall(['Garden'], { width: 1280 }, async ({ page, url, ids, tell }) => {
-      await tell('Garden', 'ponder')
+    inHall(['Garden'], { width: 1280 }, async ({ page, url, ids, speak }) => {
+      await speak('Garden')
       await pile(page).waitFor()
       // As the browser was before the account kept it: one reply read, counted here alone.
       await page.evaluate((id) => localStorage.setItem(`wica:seen:${id}`, '1'), ids['Garden']!)
