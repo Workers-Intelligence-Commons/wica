@@ -2,6 +2,7 @@
 // page of the conversation, a step that wrote a text, a message.
 
 import type { ShelfState } from '@workers-intelligence-commons/wica-react'
+import type { PassageRef } from '@workers-intelligence-commons/wica-client/passage'
 import { createContext, useContext } from 'react'
 
 export type ShelfPlace = ShelfState & {
@@ -12,10 +13,17 @@ export type ShelfPlace = ShelfState & {
   readonly open: string | null
   /** Opens a thing beside the conversation, or goes back to the whole shelf with `null`. */
   readonly show: (thing: string | null) => void
+  /** Opens a text at a passage that a message comments on, and marks it there. */
+  readonly point: (passage: PassageRef) => void
+  /** The passage the person pressed last, again each time they press; `null` once they go on. */
+  readonly pointed: Pointed | null
+  readonly unpoint: () => void
   /** The folders open on the shelf, which stay so while a thing of theirs is read. */
   readonly unfolded: ReadonlySet<string>
   readonly unfold: (folders: ReadonlySet<string>) => void
 }
+
+export type Pointed = { readonly passage: PassageRef }
 
 /** `null` in a room without a shelf, as a guest's. */
 export const ShelfContext = createContext<ShelfPlace | null>(null)

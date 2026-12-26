@@ -1811,12 +1811,23 @@
   line-height: 22px;
   overflow-wrap: anywhere;
 }
+/* It stays at the bottom of the shelf that scrolls, over the whole width of its view. */
 #root .wica-picking {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
-  width: 100%;
+  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  border-top: 2px solid var(--ink);
+  background: var(--paper-raised);
+}
+/* A thing reached with the keyboard stops above it. */
+#root .wica-shelf-picking .wica-thing-object {
+  scroll-margin-bottom: 260px;
 }
 #root .wica-picking-words {
   margin: 0;
@@ -1962,6 +1973,35 @@
   padding: 7px var(--space-4);
   border-left: 4px solid transparent;
 }
+/* The button that comments on a paragraph has its own place beside it, whether it shows or not. */
+#root .wica-piece-row {
+  position: relative;
+}
+#root .wica-piece-row > .wica-piece-open,
+#root .wica-writing {
+  padding-right: 48px;
+}
+#root .wica-writing {
+  position: relative;
+}
+#root .wica-piece-comment {
+  position: absolute;
+  top: 0;
+  right: 2px;
+}
+@media (hover: hover) {
+  #root .wica-piece-row > .wica-piece-comment {
+    opacity: 0;
+  }
+  #root .wica-piece-row:hover > .wica-piece-comment,
+  #root .wica-piece-row:focus-within > .wica-piece-comment {
+    opacity: 1;
+  }
+}
+::highlight(wica-passage) {
+  background-color: var(--ochre);
+  color: var(--on-ochre);
+}
 #root .wica-piece-open {
   min-height: 44px;
   cursor: text;
@@ -1976,6 +2016,9 @@
 }
 #root .wica-writing {
   border-left-color: var(--ink);
+}
+#root .wica-writing.wica-piece-changed {
+  border-left-color: var(--ochre);
 }
 #root .wica-writing-field > textarea {
   display: block;
@@ -2572,6 +2615,113 @@
 }
 #root .wica-composer-quiet .wic-composer .wic-btn-primary:not(:disabled)::before {
   background: var(--ink);
+}
+
+/* ---------- The passages a message comments on (ADR 0073): small pieces of paper with the name of
+   the text and its first words, over the field and in the messages. */
+#root .wica-passage-place {
+  max-width: 100%;
+  min-width: 0;
+}
+#root .wica-passage {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  background: var(--ochre);
+  color: var(--on-ochre);
+  clip-path: polygon(0 2px, 100% 0, 99.2% 100%, 0.8% calc(100% - 2px));
+}
+#root .wica-passage .wic-ib {
+  color: inherit;
+}
+#root .wica-passage-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-1) var(--space-3);
+  color: inherit;
+  cursor: pointer;
+}
+#root .wica-passage-name {
+  font-family: var(--font-gothic);
+  font-weight: 800;
+  font-size: 14px;
+  line-height: 18px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+#root .wica-passage-words {
+  font-family: var(--font-serif);
+  font-size: 15px;
+  line-height: 20px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+#root .wica-passage-gone {
+  padding: var(--space-2) 0;
+}
+#root .wica-passage-note,
+#root .wica-passage-whole {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--ink);
+}
+#root .wica-passage-whole {
+  display: block;
+  flex: 1 1 100%;
+  max-height: 168px;
+  overflow-y: auto;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--line-strong);
+  overflow-wrap: anywhere;
+}
+#root .wica-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+#root .wica-said-about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* They stand in the box of the field, whose own top edge goes. */
+#root .wica-passages-written {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3) 0;
+  background: var(--paper-raised);
+  border: 1px solid var(--line-strong);
+  border-bottom: 0;
+}
+/* However many there are, the one the field is about stays in sight. */
+#root .wica-passages-before {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: 20dvh;
+  overflow-y: auto;
+}
+#root .wica-commenting .wic-composer {
+  padding-top: 0;
+}
+#root .wica-commenting .wic-composer-box {
+  border-top: 0;
+}
+#root .wica-passage-field > textarea {
+  width: 100%;
+  min-height: 44px;
+  field-sizing: content;
+  resize: none;
 }
 
 /* ---------- The hall. Its head stays in place, as a room's wall does, so that a toast is seen

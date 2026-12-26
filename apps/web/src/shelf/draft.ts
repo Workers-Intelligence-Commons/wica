@@ -8,7 +8,12 @@
 
 import type { ClientFailure } from '@workers-intelligence-commons/wica-client'
 import type { SavedTextView, ThingWriter } from '@workers-intelligence-commons/wica-client/api'
-import { mergeTexts } from '@workers-intelligence-commons/wica-client/merge'
+import {
+  holdsBoth,
+  mergeTexts,
+  newSentences,
+  sentencesOf,
+} from '@workers-intelligence-commons/wica-client/merge'
 import { brought, closed, followed, joined, type Open, written } from './piece.ts'
 
 type Answer<A> = Promise<
@@ -46,6 +51,10 @@ export type DraftState = {
   readonly others: { readonly before: string; readonly by: ThingWriter } | null
   /** Both changed the same words, whose two versions are in the text. */
   readonly twice: boolean
+  /** What the person just undid or did again: the text before it, until they do something else. */
+  readonly back: { readonly before: string } | null
+  /** The last change could not be undone, or done again, since others changed the same words. */
+  readonly stuck: 'undo' | 'redo' | null
   /** Where each place of the text before this change is now; `null` when the person typed it. */
   readonly moved: { readonly from: string; readonly to: string } | null
 }
@@ -71,7 +80,7 @@ function typedIn(was: string, now: string): Edit['typed'] {
 }
 
 /** The one place where two texts differ, and how much is in it on each side. */
-function differs(was: string, now: string) {
+export function differs(was: string, now: string) {
   let at = 0
   while (at < was.length && at < now.length && was[at] === now[at]) at++
   let same = 0
@@ -90,6 +99,8 @@ function openBefore(open: Open | null, was: string, now: string): Open | null {
 
 /** How long after the last key a text is saved. */
 export const TYPING_MS = 800
+/** How much of a sentence that undo brings back says it is another version of one others wrote there. */
+const VERSION = 0.5
 /** How many changes can be undone. */
 const UNDOS = 200
 const RETRY_MS = [2000, 5000, 15_000, 30_000] as const
@@ -122,8 +133,12 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
     refused: null,
     others: null,
     twice: false,
+    back: null,
+    stuck: null,
     moved: null,
   }
+  /** Whether two versions of the same words were ever in the text, one of which undo may bring back. */
+  let doubled = false
 
   const undoing: Edit[] = []
   let redoing: Edit[] = []
@@ -153,12 +168,14 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
     const theirs = now.text !== mine
     const before = state.others?.before ?? state.text
     base = now.text
+    doubled ||= twice || merged.twice
     show({
       text: merged.text,
       open: merged.text === state.text ? state.open : merged.open,
       version: now.version,
       twice: state.twice || twice || merged.twice,
       others: theirs ? { before, by: now.by } : state.others,
+      back: state.back && { before: mergeTexts(state.text, state.back.before, merged.text).text },
       moved: merged.text === state.text ? null : { from: state.text, to: merged.text },
     })
   }
@@ -212,14 +229,15 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
   }
 
   /** The person changed the text, and the piece they write in with it. */
-  function put(text: string, open: Open | null) {
-    if (text === state.text) return void (open === state.open || show({ open, moved: null }))
+  function put(text: string, open: Open | null, undone: Partial<DraftState> = {}) {
+    const done = { back: null, stuck: null, moved: null, ...undone }
+    if (text === state.text) return void (open === state.open || show({ open, ...done }))
     // What others wrote stays told apart from what the person writes after it.
     const others =
       state.others === null
         ? null
         : { ...state.others, before: mergeTexts(state.text, state.others.before, text).text }
-    show({ text, open, others, moved: null, ...(busy ? {} : { saving: 'typing' }) })
+    show({ text, open, others, ...done, ...(busy ? {} : { saving: 'typing' }) })
     if (!busy && !reading) wait(() => void send(), TYPING_MS)
   }
   function edit(text: string, open: Open | null) {
@@ -248,20 +266,42 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
     }
     put(text, open)
   }
+  /** Whether undoing `last` puts a version of some words beside another one. */
+  function bringsVersion(last: Edit, text: string): boolean {
+    const others = doubled ? sentencesOf(state.text) : newSentences(last.now, state.text)
+    return holdsBoth(text, newSentences(state.text, text), others, VERSION)
+  }
   /** Takes back the last change of `from`, keeping what others wrote since. */
-  function back(from: Edit[], to: Edit[]): boolean {
+  function back(from: Edit[], to: Edit[], which: 'undo' | 'redo'): boolean {
     for (let last = from.pop(); last !== undefined; last = from.pop()) {
+      // A piece opened and left empty changed nothing.
+      if (last.was === last.now) continue
       const merged = mergeTexts(last.now, last.was, state.text)
-      // Others changed the same words since: there is nothing left to take back.
-      if (merged.twice || merged.text === state.text) continue
+      // The person sees what could not be undone before anything older is.
+      if (merged.clash || merged.text === state.text) {
+        show({ stuck: which, back: null, moved: null })
+        return false
+      }
+      const twice = merged.twice || bringsVersion(last, merged.text)
+      doubled ||= twice
       const caret = last.open?.caret ?? [0, 0]
       const open =
         last.open === null || merged.text === last.was
           ? last.open
           : followed(last.was, merged.text, last.open, caret)
-      to.push({ was: state.text, now: merged.text, open: state.open, typed: null })
+      // Doing it again goes on where the change is, and not where the person was when they undid it.
+      const again = open && followed(merged.text, state.text, open, open.caret ?? [0, 0])
+      to.push({
+        was: state.text,
+        now: merged.text,
+        open: openBefore(again, state.text, merged.text),
+        typed: null,
+      })
       const end = open === null ? 0 : open.end - open.start
-      put(merged.text, open === null ? null : { ...open, caret: open.caret ?? [end, end] })
+      put(merged.text, open === null ? null : { ...open, caret: open.caret ?? [end, end] }, {
+        back: { before: state.text },
+        twice: state.twice || twice,
+      })
       return true
     }
     return false
@@ -313,8 +353,8 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
       return done !== null
     },
     shut,
-    undo: () => back(undoing, redoing),
-    redo: () => back(redoing, undoing),
+    undo: () => back(undoing, redoing, 'undo'),
+    redo: () => back(redoing, undoing, 'redo'),
     /** Saves now, such as when the person leaves the text. */
     flush: () => void send(),
     /** The shelf says the text is at `version`. */
@@ -333,7 +373,7 @@ export function createDraft(ports: DraftPorts, start: ServerText, kept: KeptDraf
       next()
     },
     /** The person saw what others changed. */
-    seen: () => show({ others: null, twice: false, moved: null }),
+    seen: () => show({ others: null, twice: false, back: null, stuck: null, moved: null }),
     /** Tries again what was refused or waits. */
     retry() {
       tries = 0

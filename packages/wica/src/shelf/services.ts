@@ -11,6 +11,7 @@ import type {
   ThingView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { changesBetween } from '@workers-intelligence-commons/wica-client/merge'
+import { readPlace } from '@workers-intelligence-commons/wica-client/passage'
 import { seatId } from '@workers-intelligence-commons/wica-client/protocol'
 import { type Conversation, journalsOf } from '../agents/port.ts'
 import { isGuest, type Action } from '../authz/port.ts'
@@ -472,19 +473,23 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
       kind: 'change',
       ...reaching(ofThing(talk)),
       description:
-        'Change one passage of a text on the shelf and leave the rest as it is, such as to shorten a paragraph or correct a line. Read the text first and copy the passage exactly. The person sees the change as you make it, so say in one sentence what you changed and do not repeat the text.',
+        'Change one passage of a text on the shelf and leave the rest as it is, such as to shorten a paragraph or correct a line. Read the text first and copy the passage exactly. The person sees the change as you make it, so say in one sentence what you changed and do not repeat the text. When the person comments on a passage, their message holds its exact words between passage marks, then the comment: give the `thing` and the `place` of those marks with your change, so that it is made there even when the text says the same words elsewhere. Change a passage only when its comment asks for it, and answer a question with words.',
       input: object(
         {
           thing: THING,
           old: text('The exact passage to replace, with enough around it to be there only once.'),
           new: text('What takes its place; empty to remove it.'),
           every: flag('Replace it everywhere it is in the text.'),
+          place: text(
+            'The place of the passage the person commented on, as their message gives it.',
+          ),
         },
         ['thing', 'old', 'new'],
       ),
       async run(call, input) {
         if (typeof input.old !== 'string' || typeof input.new !== 'string')
           return new Refusal('InvalidRequest')
+        const place = typeof input.place === 'string' ? readPlace(input.place) : null
         const found = await thingOf(call, input.thing, talk)
         if (found instanceof Refusal) return found
         const done = await shelf.edit(found.thing.id, {
@@ -492,6 +497,7 @@ export function shelfServices(options: ShelfServicesOptions): readonly Service[]
           old: input.old,
           new: input.new,
           every: input.every === true,
+          ...(place === null ? {} : { place }),
         })
         return done.ok ? saved(call, done.value.thing, false, false) : refusalOf(done.failure)
       },

@@ -15,7 +15,9 @@ import { Crab, type State } from '@workers-intelligence-commons/wica-crab'
 import type { ReactNode } from 'react'
 import { LinkButton } from '../Link.tsx'
 import { Markdown } from '../markdown/Markdown'
-import { Empty, Help, Ledger, P, Paragraphs } from '../ui/kit.tsx'
+import { plainMessage } from '@workers-intelligence-commons/wica-client/passage'
+import { Spoken } from '../composer/Passages.tsx'
+import { Empty, Help, Ledger, P } from '../ui/kit.tsx'
 import { timeOf } from '../rooms/backroom.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { GIVE_TASK } from './another.ts'
@@ -292,11 +294,11 @@ function StepRow(props: {
           {...fold}
           icon={<Icon name="question" size={20} />}
           title={step.question === '' ? 'Asked you a question' : `Asked you: ${step.question}`}
-          note={beginning(step.text)}
+          note={beginning(plainMessage(step.text))}
         >
           <WebView style={classes('wica-answered')}>
             <WebText style={classes('wica-answered-by')}>You answered</WebText>
-            <Paragraphs text={step.text} />
+            <Spoken text={step.text} />
           </WebView>
         </Step>
       )

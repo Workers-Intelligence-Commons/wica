@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from '
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
@@ -1272,5 +1273,137 @@ describe('what the person has seen, on two devices of one account', () => {
       await page.goto(`${url}/c/${id}`)
       await page.mouse.move(300, 300)
       await other.getByRole('link', { name: /^House$/u }).waitFor()
+    }))
+})
+
+/** The passages the message of a room comments on. */
+const papers = (page: Page) => page.locator('.wica-passages-written .wica-passage-open')
+
+/** In the room at `address`, comments on the first of the two paragraphs of a text of its shelf. */
+async function commentIn(page: Page, address: string, said: string) {
+  const id = address.slice(address.lastIndexOf('/') + 1)
+  await page.evaluate(async (room) => {
+    await fetch(`/api/conversations/${room}/shelf`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Letter', text: 'Come on Saturday.\n\nBring a chair.' }),
+    })
+  }, id)
+  await page.goto(address)
+  await words(page).waitFor()
+  const tab = page.getByRole('tab', { name: /shelf/iu })
+  if (!(await tab.isVisible())) await page.locator('[data-back-room]').click()
+  await tab.waitFor()
+  if (!(await page.locator('.wica-shelf').isVisible())) await tab.click()
+  await page.locator('[data-thing]', { hasText: 'Letter' }).click()
+  await page.locator('.wica-piece-row').first().hover()
+  await page.getByRole('button', { name: 'Comment on “Come on Saturday.”' }).click()
+  await page.keyboard.type(said)
+  await holds(page, said)
+  expect(await papers(page).count()).toBe(1)
+}
+
+/** Presses Enter in the field of the room: what each stretch of what is sent is about, and says. */
+async function sentFrom(page: Page) {
+  const sent = page.waitForRequest((it) => it.method() === 'POST' && it.url().includes('/api/'))
+  await words(page).press('Enter')
+  const body = (await sent).postDataJSON() as {
+    readonly parts?: readonly { readonly text: string }[]
+    readonly answer?: { readonly text: string }
+  }
+  const text = body.answer?.text ?? body.parts?.[0]?.text ?? ''
+  return stretchesOf(text).map((it) => [it.about?.words ?? null, it.text])
+}
+
+describe('a passage commented on in the message of a room', () => {
+  for (const width of [360, 1280])
+    test(`stays apart from the words of a closed story, at ${width} pixels`, () =>
+      inHall(['Garden'], { width }, async ({ page, url, ids, speak }) => {
+        const address = `${url}/a/${ids['Garden']}`
+        await commentIn(page, address, 'Shorter')
+        await page.goto(url)
+        await speak('Garden')
+        await press(button(page, 'Open it'))
+        await field(page, 'Garden').fill('Bring the tree')
+        await page.waitForTimeout(1200)
+        await page.keyboard.press('Escape')
+        await page.getByText('Your words for Garden are in the field of its room.').waitFor()
+        await page.goto(address)
+        await papers(page).waitFor()
+        await holds(page, 'Shorter')
+        expect(await page.locator('.wica-passages-before textarea').inputValue()).toBe(
+          'Bring the tree',
+        )
+        expect(await sentFrom(page)).toEqual([
+          [null, 'Bring the tree'],
+          ['Come on Saturday.', 'Shorter'],
+        ])
+        await page.locator('.wic-message-user .wica-passage').waitFor()
+        await holds(page, '')
+        expect(await papers(page).count()).toBe(0)
+      }))
+
+  test('answers the question of a story that waits, which then leaves the hall', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, url, ids, tell }) => {
+      await tell('Garden', 'ask')
+      await pile(page).waitFor()
+      await commentIn(page, `${url}/a/${ids['Garden']}`, 'On this day')
+      await page.locator('.wic-question').waitFor()
+      expect(await sentFrom(page)).toEqual([['Come on Saturday.', 'On this day']])
+      await page.locator('.wic-question').waitFor({ state: 'detached' })
+      await holds(page, '')
+      expect(await papers(page).count()).toBe(0)
+      // Beside the question, what it was answered shows as the person reads it, without its marks.
+      await page.getByText('“Come on Saturday.” (Letter) On this day').waitFor()
+      await page.goto(url)
+      await page.locator('.wica-hall').waitFor()
+      await page.waitForTimeout(1000)
+      expect(await pile(page).count()).toBe(0)
+    }))
+
+  for (const late of [false, true])
+    test(`shows in another tab, and leaves both once sent${late ? ', though one slept' : ''}`, () =>
+      inHall(['Garden'], { width: 1280 }, async ({ page, context, url, ids }) => {
+        const address = `${url}/a/${ids['Garden']}`
+        const behind = await roomBehind(context, address, late)
+        await words(behind).fill('Hello')
+        await commentIn(page, address, 'Shorter')
+        // A tab that slept takes in what the others changed as soon as the person types there.
+        await words(behind).press('End')
+        await behind.keyboard.type(' please')
+        await papers(behind).waitFor()
+        await holds(page, 'Shorter please')
+        expect(await sentFrom(page)).toEqual([
+          [null, 'Hello'],
+          ['Come on Saturday.', 'Shorter please'],
+        ])
+        await page.locator('.wic-message-user .wica-passage').waitFor()
+        await holds(page, '')
+        if (late) {
+          await words(behind).press('End')
+          await behind.keyboard.type(' again')
+          await holds(behind, ' again')
+        } else await holds(behind, '')
+        expect(await papers(behind).count()).toBe(0)
+      }))
+
+  test('comes back with its words into a new field when it could not be sent', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, url, ids }) => {
+      await commentIn(page, `${url}/a/${ids['Garden']}`, 'Shorter')
+      await page.route('**/messages', async (route) => {
+        if (route.request().method() === 'GET') return route.continue()
+        await Bun.sleep(4000)
+        await route.abort()
+      })
+      await words(page).press('Enter')
+      await page.getByRole('link', { name: 'Home' }).last().click()
+      await page.locator('.wica-hall').waitFor()
+      await page.locator(`a[href*="${ids['Garden']}"]`).first().click()
+      await words(page).waitFor()
+      // What is on its way is not offered again.
+      expect(await words(page).inputValue()).toBe('')
+      expect(await papers(page).count()).toBe(0)
+      await papers(page).waitFor()
+      await holds(page, 'Shorter')
     }))
 })

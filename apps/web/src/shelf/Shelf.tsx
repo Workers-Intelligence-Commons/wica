@@ -4,7 +4,7 @@
 // picking them.
 
 import { explains } from '../explain/explanations.ts'
-import { Button, Skeleton, TextInput } from '@workers-intelligence-commons/components'
+import { Button, Select, Skeleton, TextInput } from '@workers-intelligence-commons/components'
 import type { ThingView } from '@workers-intelligence-commons/wica-client/api'
 import { useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Paper } from '@workers-intelligence-commons/wica-crab'
@@ -168,7 +168,11 @@ function Things(props: { readonly place: ShelfPlace }) {
     />
   )
   return (
-    <WebView {...explains('shelf')} ref={shelf} style={classes('wica-shelf')}>
+    <WebView
+      {...explains('shelf')}
+      ref={shelf}
+      style={classes(`wica-shelf${picked === null ? '' : ' wica-shelf-picking'}`)}
+    >
       <WebView style={classes('wica-shelf-tools')}>
         {offers.current ? (
           <TextInput
@@ -180,7 +184,7 @@ function Things(props: { readonly place: ShelfPlace }) {
             onChange={(event) => setSought(event.target.value)}
           />
         ) : null}
-        {!changes ? null : picked === null ? (
+        {!changes ? null : (
           <>
             <Button
               variant="quiet"
@@ -189,27 +193,15 @@ function Things(props: { readonly place: ShelfPlace }) {
               onClick={() => void write()}
             />
             {things.some(({ kind }) => kind !== 'folder') ? (
+              // It stays while the person picks, so that nothing under it moves.
               <Button
                 variant="quiet"
                 label="Put in a folder"
-                onClick={() => setPicked(new Set())}
+                aria-pressed={picked !== null}
+                onClick={() => setPicked(picked === null ? new Set() : null)}
               />
             ) : null}
           </>
-        ) : (
-          <Picking
-            count={picked.size}
-            folders={folders}
-            onMove={async (folder) => {
-              await move([...picked], folder)
-              setPicked(null)
-            }}
-            onGather={async (name) => {
-              await gather(name, [...picked])
-              setPicked(null)
-            }}
-            onCancel={() => setPicked(null)}
-          />
         )}
       </WebView>
       {found !== null ? (
@@ -242,6 +234,21 @@ function Things(props: { readonly place: ShelfPlace }) {
         </WebView>
       )}
       {taken.length > 0 && !looking ? <TakenOff place={props.place} /> : null}
+      {picked === null || !changes ? null : (
+        <Picking
+          count={picked.size}
+          folders={folders}
+          onMove={async (folder) => {
+            await move([...picked], folder)
+            setPicked(null)
+          }}
+          onGather={async (name) => {
+            await gather(name, [...picked])
+            setPicked(null)
+          }}
+          onCancel={() => setPicked(null)}
+        />
+      )}
     </WebView>
   )
 }
@@ -335,6 +342,9 @@ function OpenFolder(props: {
   )
 }
 
+/** Above so many folders, they are a list that opens, so that what acts on the things stays small. */
+const FEW = 3
+
 /** What the person does with the things they picked. */
 function Picking(props: {
   readonly count: number
@@ -345,6 +355,7 @@ function Picking(props: {
 }) {
   const { count, folders } = props
   const [naming, setNaming] = useState(false)
+  const [chosen, setChosen] = useState('')
   return (
     <WebView style={classes('wica-picking')} role="group" aria-label="Put in a folder">
       <WebText style={classes('wica-picking-words')} role="status">
@@ -365,14 +376,35 @@ function Picking(props: {
       ) : (
         <WebView style={classes('wica-picking-where')}>
           <Button variant="ink" label="A new folder" onClick={() => setNaming(true)} />
-          {folders.map((folder) => (
-            <Button
-              key={folder.id}
-              variant="quiet"
-              label={folder.name}
-              onClick={() => void props.onMove(folder.id)}
-            />
-          ))}
+          {folders.length > FEW ? (
+            <>
+              <Select
+                label="A folder of the shelf"
+                className="wica-bare-field"
+                value={chosen}
+                onChange={(event) => setChosen(event.target.value)}
+                options={[
+                  { value: '', label: 'Choose a folder' },
+                  ...folders.map(({ id, name }) => ({ value: id, label: name })),
+                ]}
+              />
+              <Button
+                variant="quiet"
+                label="Put them there"
+                disabled={chosen === ''}
+                onClick={() => void props.onMove(chosen)}
+              />
+            </>
+          ) : (
+            folders.map((folder) => (
+              <Button
+                key={folder.id}
+                variant="quiet"
+                label={folder.name}
+                onClick={() => void props.onMove(folder.id)}
+              />
+            ))
+          )}
           {folders.length > 0 ? (
             <Button
               variant="quiet"

@@ -16,6 +16,7 @@ import {
   type Part,
 } from '@workers-intelligence-commons/wica-client'
 import { fileOfUri } from '@workers-intelligence-commons/wica-client/api'
+import { quotedMessage } from '@workers-intelligence-commons/wica-client/passage'
 
 type Of<K extends Item['kind']> = Extract<Item, { kind: K }>
 type Usage = NonNullable<Of<'text'>['usage']>
@@ -52,7 +53,7 @@ const fileLine = (file: Extract<Part, { type: 'file' }>) => {
 
 /** The parts of a message, whose texts are written by a person or a model and read as Markdown. */
 const prose = (parts: readonly Part[]) =>
-  parts.map((part) => (part.type === 'text' ? part.text : fileLine(part)))
+  parts.map((part) => (part.type === 'text' ? quotedMessage(part.text) : fileLine(part)))
 
 /** The parts a tool gave back, whose texts are kept as they came. */
 const output = (parts: readonly Part[]) =>

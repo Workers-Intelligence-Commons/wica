@@ -6,6 +6,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Item, ModelRequest } from '@workers-intelligence-commons/harness'
 import { callTool, reply } from '@workers-intelligence-commons/testing'
 import { namedIn, recipients, REPLY_LIMIT, seatId } from '../../src/agents/channels.ts'
+import { messageOf, passageIn } from '@workers-intelligence-commons/wica-client/passage'
 import { STAY_SILENT } from '@workers-intelligence-commons/wica-client/api'
 import type { Conversation } from '../../src/agents/port.ts'
 import { agentsFixture } from './fixture.ts'
@@ -125,6 +126,22 @@ describe('a channel (ADR 0057)', () => {
       'Gardener wrote in the channel: Gardener on: What do we plant?',
     )
     expect(cooks.some((i) => i.kind === 'reasoning' || i.kind === 'tool_call')).toBe(false)
+    await fx.close()
+  })
+
+  test('gives the host a comment on a passage that names another agent (ADR 0073)', async () => {
+    const { fx, names, channel } = await meeting()
+    const about = passageIn(
+      'Cook brings the soup.',
+      { start: 0, end: 21 },
+      { thing: 't', name: 'Who brings what', version: 1 },
+    )
+    const message = messageOf([{ about, text: 'Is it enough?' }])
+    value(await fx.agents.send('ada', channel.id, say(message)))
+    await fx.settle()
+    const answers = said(await fx.items(channel.id), names).filter((it) => !it.startsWith('person'))
+    // The agent reads the passage and the comment as the person sent them.
+    expect(answers).toEqual([`Gardener: Gardener on: ${message}`])
     await fx.close()
   })
 

@@ -5,9 +5,18 @@
 // forgets it all.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
+import {
+  afterSending,
+  type Comments,
+  NO_COMMENTS,
+  putBack,
+  withWords,
+  type Written,
+} from '../composer/comments.ts'
 
 const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
+const commentsKey = (place: string) => `${PREFIX}comments:${place}`
 const formKey = (place: string) => `${PREFIX}form:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
 const editsKey = (conversationId: string) => `${PREFIX}edits:${conversationId}`
@@ -22,14 +31,19 @@ const read = (key: string): string | null => {
   }
 }
 
-/** Keeps `value`, or forgets the key with `null`; a browser that refuses to keep keeps nothing. */
-const write = (key: string, value: string | null) => {
+/**
+ * Keeps `value`, or forgets the key with `null`; a browser that refuses to keep keeps nothing, and
+ * `false` says so.
+ */
+const write = (key: string, value: string | null): boolean => {
   try {
-    if (typeof localStorage === 'undefined') return
+    if (typeof localStorage === 'undefined') return false
     if (value === null) localStorage.removeItem(key)
     else localStorage.setItem(key, value)
+    return true
   } catch {
     // The page goes on without it.
+    return false
   }
 }
 
@@ -49,15 +63,15 @@ export const NEW_DRAFT = 'new'
 export const draftOf = (place: string): string => read(draftKey(place)) ?? ''
 
 /** A message of a place on its way to Wica, whose answer has not come yet. */
-export type Flight = { readonly text: string; readonly done: Promise<void> }
+export type Flight = { readonly sent: Written; readonly done: Promise<void> }
 const flights = new Map<string, Flight>()
 
 /** The message sent from `place` that is still on its way, wherever its field went meanwhile. */
 export const flightOf = (place: string): Flight | undefined => flights.get(place)
 
-/** Remembers that `text` is on its way from `place` until `done` settles. */
-export async function whileSent(place: string, text: string, done: Promise<void>): Promise<void> {
-  const flight = { text, done }
+/** Remembers that `sent` is on its way from `place` until `done` settles. */
+export async function whileSent(place: string, sent: Written, done: Promise<void>): Promise<void> {
+  const flight = { sent, done }
   flights.set(place, flight)
   const release = holdPlace(place)
   const landed = () => {
@@ -69,21 +83,63 @@ export async function whileSent(place: string, text: string, done: Promise<void>
   } catch (failure) {
     landed()
     // A field of the page takes the words back itself; with none, they stand before those written since.
-    const since = draftOf(place)
-    if (!isHeld(place) && since.trim() !== text && !since.startsWith(`${text}\n\n`))
-      keepDraft(place, since === '' ? text : `${text}\n\n${since}`)
+    if (!isHeld(place)) keepWritten(place, putBack(sent, writtenIn(place)))
     changed()
     throw failure
   }
   landed()
   // What the person began to write since, or what came there meanwhile, stays.
-  const now = draftOf(place)
-  if (now.trim() === text) keepDraft(place, '')
-  else if (now.startsWith(`${text}\n\n`)) keepDraft(place, now.slice(text.length + 2))
+  keepWritten(place, afterSending(sent, writtenIn(place)))
 }
 
 export const keepDraft = (place: string, text: string) =>
   write(draftKey(place), text.trim() === '' ? null : text)
+
+/** The passages the message begun in `place` comments on (ADR 0073). */
+export const commentsOf = (place: string): Comments =>
+  unkept.get(place) ?? readJson(commentsKey(place), NO_COMMENTS)
+
+/** The passages that the browser refused to keep, which the page holds until it closes. */
+const unkept = new Map<string, Comments>()
+
+/** Those who show the passages of a place, which another tab or the end of a send may change. */
+const commenting = new Map<string, Set<(comments: Comments) => void>>()
+
+export function keepComments(place: string, { before, about }: Comments) {
+  const comments = { before, about }
+  const isKept = write(
+    commentsKey(place),
+    before.length === 0 && about === null ? null : JSON.stringify(comments),
+  )
+  if (isKept) unkept.delete(place)
+  else unkept.set(place, comments)
+  for (const listener of commenting.get(place) ?? []) listener(comments)
+}
+
+/** Calls `listener` when the passages of `place` change, on this page or in another tab. */
+export function onComments(place: string, listener: (comments: Comments) => void): () => void {
+  const here = commenting.get(place) ?? new Set()
+  commenting.set(place, here.add(listener))
+  const heard = (event: StorageEvent) => {
+    if (event.key === commentsKey(place) || event.key === null) listener(commentsOf(place))
+  }
+  window.addEventListener('storage', heard)
+  return () => {
+    here.delete(listener)
+    window.removeEventListener('storage', heard)
+  }
+}
+
+/** The whole message begun in `place`: its passages, and the words of its field. */
+export const writtenIn = (place: string): Written => ({
+  comments: commentsOf(place),
+  field: draftOf(place),
+})
+
+export function keepWritten(place: string, { comments, field }: Written) {
+  keepComments(place, comments)
+  keepDraft(place, field)
+}
 
 /** The keys of this browser that start with `prefix`, without it. */
 function placesUnder(prefix: string): readonly string[] {
@@ -168,15 +224,14 @@ export function onDraftElsewhere(place: string, listener: () => void): () => voi
 export const isHeld = (place: string) => (fields.get(place)?.size ?? 0) > 0 || flights.has(place)
 
 /**
- * Moves the words begun in `place` to the field of `room`, after those already there. It answers
+ * Moves the words begun in `place` to the message begun in `room` (`withWords`). It answers
  * whether that field was on the page, where the person sees them come.
  */
 export function moveDraft(place: string, room: string): boolean {
   const words = draftOf(place)
   if (words === '') return true
   keepDraft(place, '')
-  const there = draftOf(room)
-  keepDraft(room, there === '' ? words : `${there}\n\n${words}`)
+  keepWritten(room, withWords(writtenIn(room), words))
   const open = [...(fields.get(room) ?? [])]
   for (const meet of open) meet()
   return open.length > 0

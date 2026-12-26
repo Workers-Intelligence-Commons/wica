@@ -11,8 +11,27 @@ import { Composer, TextInput } from '@workers-intelligence-commons/components'
 import { Icon } from '@workers-intelligence-commons/icons'
 import { Pressable } from 'react-native'
 import { Choice, Empty } from '../ui/kit.tsx'
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { draftOf, flightOf, keepDraft, whileSent } from '../conversation/kept.ts'
+import {
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import { stretchesOf } from '@workers-intelligence-commons/wica-client/passage'
+import {
+  commentsOf,
+  draftOf,
+  flightOf,
+  keepComments,
+  keepWritten,
+  onComments,
+  whileSent,
+  writtenIn,
+} from '../conversation/kept.ts'
+import { writeInto } from '../ui/write-into.ts'
 import { type SharedDraft, shareDraft } from './shared-draft.ts'
 import { Popover } from '@workers-intelligence-commons/components'
 import { useLayout } from '../ui/useLayout.ts'
@@ -29,6 +48,19 @@ import {
   modelOptions,
   UNAVAILABLE,
 } from './choice.ts'
+import {
+  commentedOn,
+  type Comments,
+  isOnItsWay,
+  messageWith,
+  NO_COMMENTS,
+  putBack,
+  takesComments,
+  withoutPassage,
+  withText,
+  type Written,
+} from './comments.ts'
+import { PassagesWritten } from './Passages.tsx'
 import { ProviderLogo } from './ProviderLogo.tsx'
 import { explains } from '../explain/explanations.ts'
 
@@ -99,22 +131,94 @@ export function MessageComposer(props: {
   const { draft, focus, onCancel } = props
   const zone = useRef<unknown>(null)
   /** What the field starts from, and which field this is: another one takes other words. */
-  const [begun, setBegun] = useState(() => ({
-    field: 0,
-    text:
-      props.defaultValue ??
-      // Words on their way from a field that left the page are not written again in this one.
-      (draft === undefined || flightOf(draft)?.text === draftOf(draft).trim()
-        ? undefined
-        : draftOf(draft)),
-    /** What was kept then. */
-    kept: draft === undefined ? '' : draftOf(draft),
-  }))
-  const field = () =>
-    (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
-      '.wic-composer-field',
-    ) ?? null
+  const [begun, setBegun] = useState(() => {
+    if (props.defaultValue !== undefined) {
+      // An edit starts from the whole message: its last words are the field's.
+      const stretches = stretchesOf(props.defaultValue)
+      const last = stretches.at(-1)!
+      const comments = { before: stretches.slice(0, -1), about: last.about }
+      return { field: 0, text: last.text, comments, kept: '', sent: false }
+    }
+    if (draft === undefined)
+      return { field: 0, text: undefined, comments: NO_COMMENTS, kept: '', sent: false }
+    const kept = writtenIn(draft)
+    const flight = flightOf(draft)
+    // What is on its way from a field that left the page is not written again in this one.
+    const sent = flight !== undefined && isOnItsWay(flight.sent, kept)
+    return {
+      field: 0,
+      text: sent ? undefined : kept.field,
+      comments: sent ? NO_COMMENTS : kept.comments,
+      /** What was kept then. */
+      kept: kept.field,
+      sent,
+    }
+  })
+  const [comments, setComments] = useState<Comments>(begun.comments)
+  const latest = useRef(comments)
+  const field = useCallback(
+    () =>
+      (zone.current as HTMLElement | null)?.querySelector<HTMLTextAreaElement>(
+        '.wic-composer-field',
+      ) ?? null,
+    [],
+  )
   const shared = useRef<SharedDraft | null>(null)
+  const show = useCallback((next: Comments) => {
+    latest.current = next
+    setComments(next)
+  }, [])
+  const comment = useCallback(
+    (next: Comments) => {
+      show(next)
+      if (draft !== undefined) keepComments(draft, next)
+    },
+    [draft, show],
+  )
+  useEffect(() => {
+    if (draft === undefined) return
+    if (begun.sent) keepComments(draft, latest.current)
+    const heard = onComments(draft, show)
+    // A tab the browser put to sleep heard nothing of what the others changed.
+    const element = zone.current as HTMLElement | null
+    const read = () => {
+      const kept = commentsOf(draft)
+      if (JSON.stringify(kept) !== JSON.stringify(latest.current)) show(kept)
+    }
+    window.addEventListener('focus', read)
+    element?.addEventListener('focusin', read)
+    // Drawn before React hears of the letter typed, the field would lose it.
+    const typed = () => void setTimeout(read)
+    element?.addEventListener('input', typed)
+    return () => {
+      heard()
+      window.removeEventListener('focus', read)
+      element?.removeEventListener('focusin', read)
+      element?.removeEventListener('input', typed)
+    }
+  }, [draft, begun, show])
+  /** Changes the passages and the words of the field together, and goes on in the field. */
+  const rewrite = useCallback(
+    (change: (now: Written) => Written) => {
+      const element = field()
+      if (element === null) return
+      if (draft !== undefined) show(commentsOf(draft))
+      shared.current?.meet()
+      const next = change({ comments: latest.current, field: element.value })
+      comment(next.comments)
+      element.focus({ preventScroll: true })
+      writeInto(element, next.field, next.field.length, next.field.length)
+      shared.current?.meet()
+    },
+    [comment, draft, field, show],
+  )
+  useEffect(
+    () =>
+      draft === undefined
+        ? undefined
+        : takesComments(draft, (ref) => rewrite((now) => commentedOn(now, ref))),
+    [draft, rewrite],
+  )
   // The design system's composer holds its own text, so what is typed is kept from its field.
   useEffect(() => {
     const element = field()
@@ -125,8 +229,8 @@ export function MessageComposer(props: {
       its.stop()
       shared.current = null
     }
-  }, [draft, begun])
-  // Those words come back, before what was written since, when Wica did not take them.
+  }, [draft, begun, field])
+  // What was sent comes back, before what was written since, when Wica did not take it.
   useEffect(() => {
     const flight = draft === undefined ? undefined : flightOf(draft)
     if (draft === undefined || flight === undefined) return
@@ -134,14 +238,23 @@ export function MessageComposer(props: {
     flight.done.catch(() => {
       if (!here) return
       shared.current?.meet()
-      const text = [flight.text, field()?.value ?? ''].filter((it) => it.trim() !== '').join('\n\n')
-      keepDraft(draft, text)
-      setBegun((now) => ({ field: now.field + 1, text, kept: draftOf(draft) }))
+      const next = putBack(flight.sent, {
+        comments: latest.current,
+        field: field()?.value ?? '',
+      })
+      keepWritten(draft, next)
+      setBegun((now) => ({
+        ...now,
+        field: now.field + 1,
+        text: next.field,
+        kept: draftOf(draft),
+        sent: false,
+      }))
     })
     return () => {
       here = false
     }
-  }, [draft])
+  }, [draft, field])
   useEffect(() => {
     if (focus === undefined || (focus === 'keyboard' && !matchMedia(KEYBOARD).matches)) return
     // After the page that closes a dialog gave the focus back to the dialog's button.
@@ -153,7 +266,7 @@ export function MessageComposer(props: {
       element.setSelectionRange(element.value.length, element.value.length)
     })
     return () => cancelAnimationFrame(frame)
-  }, [focus])
+  }, [focus, field])
   const cancel = useRef(onCancel)
   cancel.current = onCancel
   // Escape leaves an edit, unless it closes the list of models first.
@@ -166,7 +279,19 @@ export function MessageComposer(props: {
     return () => element?.removeEventListener('keydown', escape)
   }, [])
   return (
-    <WebView ref={zone as never} {...explains('composer')} style={classes('wica-explain-zone')}>
+    <WebView
+      ref={zone as never}
+      {...explains('composer')}
+      style={classes(
+        `wica-explain-zone${comments.before.length > 0 || comments.about ? ' wica-commenting' : ''}`,
+      )}
+    >
+      <PassagesWritten
+        comments={comments}
+        onText={(index, text) => comment(withText(latest.current, index, text))}
+        onRemove={(index) => rewrite((now) => withoutPassage(now, index))}
+        onDone={() => field()?.focus()}
+      />
       <Composer
         label={props.label ?? 'Message'}
         placeholder={props.placeholder}
@@ -177,8 +302,9 @@ export function MessageComposer(props: {
         onStop={props.onStop}
         onCancel={props.onCancel}
         onSend={async (text) => {
-          const done = props.onSend(text)
-          await (draft === undefined ? done : whileSent(draft, text, done))
+          const sent = { comments: latest.current, field: text }
+          const done = props.onSend(messageWith(sent))
+          await (draft === undefined ? done : whileSent(draft, sent, done))
           // The field then drops what was sent by itself, which no input says.
           setTimeout(() => shared.current?.meet())
         }}

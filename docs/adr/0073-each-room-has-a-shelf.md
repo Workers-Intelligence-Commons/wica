@@ -40,11 +40,21 @@ The person sees that a text was changed, by whom and where, until they say they 
 
 ### The person writes in the text as they read it, one piece at a time
 
-A text is shown set, and the piece being written shows its Markdown. What another changes moves neither the cursor nor the piece under the person's pointer, because someone who takes time between aiming and pressing would press something else. The piece being written covers whole paragraphs, or an empty place between two, so that what another adds to it shows in it, and the person never erases words they have not seen. The person undoes what they did, whatever others wrote since. This needs no editor from elsewhere: the text stays the plain Markdown the Wicamarade reads.
+A text is shown set, and the piece being written shows its Markdown. What another changes moves neither the cursor nor the piece under the person's pointer, because someone who takes time between aiming and pressing would press something else. The piece being written covers whole paragraphs, or an empty place between two, so that what another adds to it shows in it, and the person never erases words they have not seen. The person undoes what they did, whatever others wrote since: the place that changes comes into view and is marked, and a change that others wrote over is said to be past undoing, before anything older is undone. Whenever two versions of the same words stand in the text, the person is told so, whatever brought them there. This needs no editor from elsewhere: the text stays the plain Markdown the Wicamarade reads.
 
 ### Wica says which thing is open
 
 What the person has open beside the conversation is told to the Wicamarade when it looks at the shelf, so that "shorten the second paragraph" needs no name. The Wicamarade reads the shelf when it needs to, and nothing of it is added to each message.
+
+### A comment on a passage is part of the message that makes it
+
+A person speaks of a passage by pointing at it: one press on a paragraph puts it in the message they are writing, or only the words they chose in it. The press changes nothing in the text. What is done with the passage is up to what the person writes about it.
+
+The message holds the passage in its own words: the name of the text, the exact words, the paragraph they are in, and the place and version they were at, each followed by its comment. A message has no other part for it, so that the journal, another device, a copy of the conversation and the Wicamarade all hold the same thing. A person never sees how this is written: they see a piece of paper with the name of the text and its first words.
+
+The message quotes the words commented on and nothing around them, because someone may read a conversation without being allowed to read what is on the shelf.
+
+When the text says the same words at several places, the place tells the one that was commented on, followed from version to version. A change there is made at that place or refused, never made at another by a guess. The same following leads a person from the message to what the passage became; when it is gone, or the text is, Wica says so and shows the words as they were.
 
 ### The conversation says who may see and change what is on its shelf
 

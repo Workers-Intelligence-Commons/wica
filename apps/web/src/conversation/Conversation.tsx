@@ -53,7 +53,8 @@ import { crabStateOf } from '../rooms/crab-state.ts'
 import { LiveCrab } from '../rooms/Avatar.tsx'
 import { HouseCrab } from '../rooms/HouseCrab.tsx'
 import { IconButton } from '../ui/IconButton.tsx'
-import { Empty, Help, P, Paragraphs } from '../ui/kit.tsx'
+import { Spoken } from '../composer/Passages.tsx'
+import { Empty, Help, P } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
@@ -640,7 +641,7 @@ export function Conversation(props: {
         {unread.map((message) => (
           <WebView key={message.id} style={classes('wica-now')}>
             <Message from="user" labelHidden entering>
-              <Paragraphs text={message.text} />
+              <Spoken text={message.text} />
             </Message>
             {paused || view.working || view.waiting ? (
               <WebText role="status" style={classes('wica-not-read')}>
@@ -822,7 +823,7 @@ export function EntryView(props: {
         <>
           <Message from="user" labelHidden entering={entering} actions={actions}>
             <Parts parts={entry.files} />
-            <Paragraphs text={entry.text} />
+            <Spoken text={entry.text} />
           </Message>
           {props.versions}
         </>
