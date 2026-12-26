@@ -2776,10 +2776,17 @@
   padding: 0 var(--space-2);
   color: var(--ink);
   text-decoration: none;
+  /* Long words wrap, so that the button after them stays in sight. */
+  flex-shrink: 1;
+  min-width: 0;
 }
 #root .wica-other-link > * {
   font: inherit;
   color: inherit;
+}
+#root .wica-other-link > :last-child {
+  flex-shrink: 1;
+  min-width: 0;
 }
 #root .wica-other-link:hover {
   text-decoration: underline;

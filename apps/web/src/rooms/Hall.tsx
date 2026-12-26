@@ -53,6 +53,7 @@ import { Stories } from './Stories.tsx'
 import {
   agentOf,
   alsoWaiting,
+  checkerOf,
   asksWords,
   keyOf,
   roomOf,
@@ -190,6 +191,7 @@ export function Hall(props: {
           <OtherProgram
             key={`${request.caller}:${request.callId}`}
             request={request}
+            agent={checkerOf(request, all)}
             onAnswered={programs.reload}
           />
         ))}
@@ -554,14 +556,23 @@ function OnlyReads(props: { readonly organizationName: string }) {
   )
 }
 
-/** A program's request, folded to one line like those of the Wicamarades. */
-function OtherProgram(props: { readonly request: RequestView; readonly onAnswered: () => void }) {
+/** The request of a program or of a check, folded to one line like those of the Wicamarades. */
+function OtherProgram(props: {
+  readonly request: RequestView
+  /** The Wicamarade that set the check. */
+  readonly agent: AgentRow | undefined
+  readonly onAnswered: () => void
+}) {
   const [open, setOpen] = useState(false)
   return (
     <WebView style={classes('wica-other')}>
       <WebView style={classes('wica-other-line')}>
         <WebView style={classes('wica-other-link')}>
-          <Icon name="plug" size={24} />
+          {props.agent === undefined ? (
+            <Icon name="plug" size={24} />
+          ) : (
+            <LiveCrab id={props.agent.id} size={28} />
+          )}
           <WebText>{programAsks(props.request)}</WebText>
         </WebView>
         <IconButton

@@ -134,6 +134,16 @@ export const withHeld = (waiting: readonly Waiting[], channels: readonly Channel
     channels.filter((c) => c.held).map((channel) => ({ kind: 'held' as const, channel })),
   )
 
+/** The Wicamarade whose check asks `request`; `undefined` for a program's. */
+export const checkerOf = (
+  request: RequestView,
+  agents: readonly AgentRow[],
+): AgentRow | undefined => {
+  const from = request.check?.conversation
+  // A check set in a channel names the seat there, whose identifier ends with the Wicamarade's.
+  return agents.find(({ id }) => from === id || from?.endsWith(`:${id}`))
+}
+
 /** The stories: what waits, and what programs and the checks of the Wicamarades ask. */
 export const storiesOf = (
   waiting: readonly Waits[],
@@ -143,9 +153,7 @@ export const storiesOf = (
   beforeNews(
     waiting,
     programs.map((request) => {
-      const from = request.check?.conversation
-      // A check set in a channel names the seat there, whose identifier ends with the Wicamarade's.
-      const agent = agents.find(({ id }) => from === id || from?.endsWith(`:${id}`))
+      const agent = checkerOf(request, agents)
       return { kind: 'program' as const, request, ...(agent ? { agent } : {}) }
     }),
   )
