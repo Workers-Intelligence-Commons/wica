@@ -13,7 +13,7 @@ import { drizzle as drizzleSqlite } from 'drizzle-orm/bun-sqlite'
 import { drizzle as drizzleD1 } from 'drizzle-orm/d1'
 import { drizzle as drizzlePglite } from 'drizzle-orm/pglite'
 import { upgradeWebSocket } from 'hono/bun'
-import { Miniflare } from 'miniflare'
+import { startMiniflare } from '../miniflare.ts'
 import { hashToken, PREFIX } from '../../src/auth/tokens.ts'
 import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
@@ -218,7 +218,7 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
     return assembled(postgresPorts(db), postgresAgentsStorage(db))
   },
   async Cloudflare() {
-    const miniflare = new Miniflare({
+    const miniflare = startMiniflare({
       workers: [
         {
           config: {

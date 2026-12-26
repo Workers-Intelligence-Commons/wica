@@ -6,7 +6,7 @@ import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { Miniflare } from 'miniflare'
+import type { Miniflare } from 'miniflare'
 import { zipped } from '../../src/account/zip.ts'
 import { folderObjects } from '../../src/files/adapters/folder/store.ts'
 import { s3Objects, type S3Options } from '../../src/files/adapters/s3/store.ts'
@@ -16,31 +16,13 @@ import {
   type OpenObjects,
 } from '../../src/files/conformance.ts'
 import { checkObjects } from '../../src/files/files.ts'
-import { stopWithRun } from '../miniflare.ts'
-import { databases } from '../storage.ts'
 import { hosted } from './host.ts'
+import { startMiniflare } from '../miniflare.ts'
+import { databases } from '../storage.ts'
+import { onNode } from './on-node.ts'
 import { s3Server } from './s3-server.ts'
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url))
-
-/** The store `asked` describes, run by Node. */
-async function onNode(asked: { folder: string } | S3Options) {
-  const child = Bun.spawn(['node', here('./node-host.ts'), JSON.stringify(asked)], {
-    stdin: 'pipe',
-    stdout: 'pipe',
-    stderr: 'inherit',
-  })
-  const { value } = await child.stdout.getReader().read()
-  const port = Number(new TextDecoder().decode(value))
-  if (!(port > 0)) throw new Error('the host on Node did not start')
-  return {
-    objects: hosted((path, init) => fetch(`http://127.0.0.1:${port}${path}`, init)),
-    close: async () => {
-      child.kill()
-      await child.exited
-    },
-  }
-}
 
 const inFolder =
   (open: (folder: string) => Promise<Awaited<ReturnType<OpenObjects>>>): OpenObjects =>
@@ -77,23 +59,21 @@ async function startWorker() {
   const built = await Bun.build({ entrypoints: [here('./worker-host.ts')], target: 'browser' })
   const [output] = built.outputs
   if (!output) throw new AggregateError(built.logs, 'the Worker did not build')
-  return stopWithRun(
-    new Miniflare({
-      workers: [
-        {
-          config: {
-            name: 'files',
-            compatibilityDate: '2026-01-01',
-            manifest: {
-              mainModule: 'files.js',
-              modules: { 'files.js': { type: 'esm', contents: await output.text() } },
-            },
-            env: { FILES: { type: 'r2', name: 'files' } },
+  return startMiniflare({
+    workers: [
+      {
+        config: {
+          name: 'files',
+          compatibilityDate: '2026-01-01',
+          manifest: {
+            mainModule: 'files.js',
+            modules: { 'files.js': { type: 'esm', contents: await output.text() } },
           },
+          env: { FILES: { type: 'r2', name: 'files' } },
         },
-      ],
-    }),
-  )
+      },
+    ],
+  })
 }
 
 objectStoreConformance({
