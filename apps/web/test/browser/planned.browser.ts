@@ -325,18 +325,17 @@ describe('the window', () => {
   test('gives back what was stopped when the person leaves the room by the browser’s way back', async () => {
     const { context, page, id, ids, timers } = await room(360, [MAIL])
     await page.goto(wica.url)
-    // Home begins with the pile of stories, when something waits in it.
-    const door = page.locator(`a[href$="/${id}"]`).first()
-    const later = button(page, 'Later')
-    await door.or(later).first().waitFor()
-    if (await later.isVisible()) await pressOnceReady(later)
+    // Woken while Home is open, it has a story, so that Home always holds the pile here.
+    const { url } = (await api(page, 'POST', `/api/agents/${id}/webhook`, {})).body
+    expect((await fetch(new URL(url, wica.url), { method: 'POST', body: 'ponder' })).ok).toBe(true)
+    await pressOnceReady(button(page, 'Later'))
     await ready(page)
-    await door.click()
+    await page.locator(`a[href$="/${id}"]`).filter({ visible: true }).first().click()
     await calendar(page).click()
     await button(page, 'Stop: Check the mail').click()
     await button(page, 'Put back: Check the mail').waitFor()
     await page.goBack()
-    await button(page, 'Put it back').click()
+    await pressOnceReady(button(page, 'Put it back'))
     await page.locator('.wica-toast').waitFor({ state: 'detached' })
     expect((await timers()).map((t) => t.id)).toEqual(ids)
     await context.close()
