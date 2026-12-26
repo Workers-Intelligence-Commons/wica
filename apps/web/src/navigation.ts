@@ -376,5 +376,11 @@ export function navigate(route: Route, options: { readonly replace?: boolean } =
 /** The page shown, as the root layout read it from Expo Router. */
 export const RouteContext = createContext<Route>({ page: 'home' })
 
+/**
+ * The path of the page shown, without the base path. The browser's own address follows it a moment
+ * later, so `location` still names the page before while a page is first drawn.
+ */
+export const PathContext = createContext('/')
+
 /** The page the browser shows now, kept current as the person moves through the history. */
 export const useRoute = (): Route => useContext(RouteContext)

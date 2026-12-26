@@ -1391,6 +1391,8 @@ describe('the hall with two Wicamarades that wait', () => {
             // Coming back is another visit, which begins with the pile.
             await later(page)
             await page.locator('.wica-other-link, .wica-focal-door').first().waitFor()
+            // Home keeps its own address: the room's never takes its place in the history.
+            expect(new URL(page.url()).pathname).toBe('/')
           }
           await context.close()
         }),
