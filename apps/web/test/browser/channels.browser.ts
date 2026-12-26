@@ -350,6 +350,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
       expect(await page.getByText('Thinking', { exact: true }).count()).toBe(0)
       // Its rows say it waits, and so does the count of Home, from another room.
       await page.goto(quiet.url)
+      await page.getByRole('button', { name: 'Later', exact: true }).click()
       const row = (name: string, line: string) =>
         page.getByRole('link', { name: new RegExp(`^${name}, ${line}`) })
       // Cook's row says where it asks, since its own room holds no request.
@@ -362,7 +363,10 @@ describe('a Wicamarade of a channel that asks the person', () => {
       await row(cook, `Asks you in ${title}`).first().click()
       await page.waitForURL(`**/c/${channel.id}`)
       await page.getByText('May it use the tool “Write note”?').waitFor()
+      // It is answered in its story, which says where it is asked too.
       await page.goto(quiet.url)
+      await page.getByRole('button', { name: 'Open it' }).click()
+      await page.getByText(`${cook} asks you in ${title}`, { exact: true }).waitFor()
       await page
         .getByRole('button', { name: /^Allow/ })
         .first()
@@ -385,6 +389,7 @@ describe('a Wicamarade of a channel that asks the person', () => {
       await page.locator('.wica-held').getByText('They wait', { exact: true }).waitFor()
       // From the hall, the channel waits as a Wicamarade's request does.
       await page.goto(quiet.url)
+      await page.getByRole('button', { name: 'Later', exact: true }).click()
       await page.getByText('They wait', { exact: true }).waitFor()
       expect(await page.getByText('Nothing waits for you.').count()).toBe(0)
       await page.locator('[aria-label^="Home: "]').first().waitFor()
@@ -393,7 +398,10 @@ describe('a Wicamarade of a channel that asks the person', () => {
         .first()
         .waitFor()
       const before = await page.locator('.wic-message-assistant').count()
-      await page.getByRole('button', { name: 'Let them go on' }).first().click()
+      await page.goto(quiet.url)
+      await page.getByRole('button', { name: /^Open/ }).click()
+      await page.getByRole('button', { name: 'Let them go on' }).click()
+      await page.getByText('They go on.').waitFor()
       await page.goto(`${quiet.url}/c/${channel.id}`)
       await page.waitForFunction(
         (count) => document.querySelectorAll('.wic-message-assistant').length > count,
@@ -445,23 +453,33 @@ describe('a Wicamarade of a channel that asks the person', () => {
 })
 
 describe("the person's list", () => {
+  // Its own Wica: on a phone the list is in the hall, which shows only what waits while the other
+  // tests leave something waiting.
+  let empty: Awaited<ReturnType<typeof startDemoWica>>
+  beforeAll(async () => {
+    empty = await startDemoWica('single-person', 0, { delayMs: 1 })
+  })
+  afterAll(async () => {
+    await empty?.stop()
+  })
+
   for (const { width, dark } of SIZES)
     test(`keeps a room among the favorites, or hides it and counts it, at ${width} px${dark ? ', dark' : ''}`, async () => {
-      const { context, page, names, ids, phone } = await twoWicamarades(width, dark)
+      const { context, page, names, ids, phone } = await twoWicamarades(width, dark, empty)
       const [gardener] = names
-      await page.goto(`${wica.url}/a/${ids[0]}`)
+      await page.goto(`${empty.url}/a/${ids[0]}`)
       const menu = page.getByRole('button', { name: `Actions for ${gardener}` })
       await menu.click()
       await page.getByRole('button', { name: 'Keep it in your favorites' }).click()
       /** The person's list: the sidebar, or the hall of a phone. */
       const list = async () => {
-        if (phone) await page.goto(wica.url)
+        if (phone) await page.goto(empty.url)
         return page.getByRole('navigation', { name: /^Rooms of / })
       }
       const favorites = (await list()).getByRole('list', { name: 'Favorites' })
       await favorites.getByRole('link', { name: own(gardener) }).waitFor()
       expect(await problems(page)).toEqual([])
-      if (phone) await page.goto(`${wica.url}/a/${ids[0]}`)
+      if (phone) await page.goto(`${empty.url}/a/${ids[0]}`)
       await menu.click()
       await page.getByRole('button', { name: 'Hide it from your list' }).click()
       const side = await list()
@@ -480,20 +498,20 @@ describe("the person's list", () => {
 
   for (const { width, dark } of SIZES.slice(0, 2))
     test(`offers the folders that exist, so that a second room goes in without typing its name, at ${width} px${dark ? ', dark' : ''}`, async () => {
-      const { context, page, names, ids, phone } = await twoWicamarades(width, dark)
+      const { context, page, names, ids, phone } = await twoWicamarades(width, dark, empty)
       const folder = `Kitchen ${names[0]}`
       // The first room makes the folder.
-      await page.goto(`${wica.url}/a/${ids[0]}`)
+      await page.goto(`${empty.url}/a/${ids[0]}`)
       await page.getByRole('button', { name: `Actions for ${names[0]}` }).click()
       await page.getByRole('button', { name: 'Put it in a new folder' }).click()
       await page.getByRole('textbox', { name: 'Folder' }).fill(folder)
       await page.getByRole('button', { name: 'Save' }).click()
       // The second one finds it among the rows of its menu.
-      await page.goto(`${wica.url}/a/${ids[1]}`)
+      await page.goto(`${empty.url}/a/${ids[1]}`)
       await page.getByRole('button', { name: `Actions for ${names[1]}` }).click()
       expect(await page.getByRole('textbox', { name: 'Folder' }).count()).toBe(0)
       await page.getByRole('button', { name: `Put it in ${folder}` }).click()
-      if (phone) await page.goto(wica.url)
+      if (phone) await page.goto(empty.url)
       const inFolder = page
         .getByRole('navigation', { name: /^Rooms of / })
         .getByRole('list', { name: folder })

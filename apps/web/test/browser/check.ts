@@ -1,9 +1,9 @@
 // The browser checks of the interface, which `bun run ready` runs: the rules of the wica-interface
 // skill that only a drawn page can show. It builds the web export, starts the local server from
 // code with its files in a temporary folder, opens the interface in Chromium at 360, 768, 1280 and
-// 1920 pixels, and checks setup, the hall, a room with its dock closed and open, a room while a
-// reply in Markdown streams, every page of Settings, and the page a model provider sends the
-// browser back to:
+// 1920 pixels, and checks setup, the hall, the pile of stories and a story, a room with its dock
+// closed and open, a room while a reply in Markdown streams, every page of Settings, and the page a
+// model provider sends the browser back to:
 //
 // - scrolling is vertical only, and nothing in a reply reaches past its edges;
 // - every element a person can click is at least 44 by 44 pixels, and can be scrolled to;
@@ -331,6 +331,42 @@ async function run(browser: Browser, url: string, launch: string) {
     })
     await page.emulateMedia({ colorScheme: 'light' })
   }
+
+  // A question that waits puts the pile in the hall, until it is answered in its story.
+  await step('a question in the hall', async () => {
+    await page.goto(new URL(paperwork, url).href)
+    await page.locator('.wic-composer-field').fill('ask')
+    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByText('Which day suits you?').waitFor()
+  })
+  for (const width of WIDTHS)
+    for (const colorScheme of ['light', 'dark'] as const)
+      await step(`the stories, ${colorScheme}, at ${width}px`, async () => {
+        await page.setViewportSize({ width, height: heightAt(width) })
+        await page.emulateMedia({ colorScheme })
+        await page.goto(url)
+        await page.locator('.wica-pile').waitFor()
+        await checkPlace(page, `the pile, ${colorScheme}`, width)
+        await page.getByRole('button', { name: 'Open it' }).click()
+        await page.locator('.wica-story').waitFor()
+        await checkPlace(page, `a story, ${colorScheme}`, width, false)
+        // An answer that fails is told in the story, over nothing the person needs.
+        await page.route('**/api/**', (route) =>
+          route.request().method() === 'GET' ? route.continue() : route.abort(),
+        )
+        await page.getByRole('button', { name: /^Monday/u }).click()
+        await page.locator('.wica-stories .wica-toast').waitFor()
+        place = `a story with a toast, ${colorScheme}, at ${width}px`
+        await settled(page)
+        await shoot(page, `toast-story-${width}-${colorScheme}`)
+        await checkToast(page)
+        await page.unroute('**/api/**')
+      })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await step('the answer in a story', async () => {
+    await page.getByRole('button', { name: /^Monday/u }).click()
+    await page.locator('.wica-stories').waitFor({ state: 'detached' })
+  })
 
   // A toast with an Undo stays until the person acts, so one toast is checked at every width, in
   // the hall where it shows first, then in a room the person moves to.

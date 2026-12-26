@@ -1,0 +1,501 @@
+// The pile of stories in a real browser: what the hall shows while something waits, the stories
+// answered one after the other, and the crabs around the pile, which the person catches and throws
+// without ever losing a click meant for a button (the wica-interface skill, "What waits is a pile of
+// stories"). Each test has its own Wica, so that nothing another one left waits in its hall.
+//
+//   bun test test/browser/stories.browser.ts   # in apps/web, after `bun run build`
+
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
+import { startDemoWica } from '../e2e/wica.ts'
+import { findChromium } from './check.ts'
+
+setDefaultTimeout(60_000)
+const STEP_MS = 15_000
+
+let browser: Browser
+let home = ''
+beforeAll(async () => {
+  home = await mkdtemp(join(tmpdir(), 'wica-stories-browser-'))
+  browser = await chromium.launch({
+    executablePath: findChromium(),
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home },
+  })
+})
+afterAll(async () => {
+  await browser?.close()
+  if (home !== '') await rm(home, { recursive: true, force: true })
+})
+
+type Hall = {
+  readonly page: Page
+  readonly context: BrowserContext
+  readonly url: string
+  readonly ids: Readonly<Record<string, string>>
+  /** Sends a message to a Wicamarade, away from its room. */
+  readonly tell: (name: string, text: string) => Promise<void>
+}
+
+/** Runs `body` in the hall of a new Wica that holds these Wicamarades, whose rooms are counted. */
+async function inHall(
+  names: readonly string[],
+  size: { readonly width: number; readonly height?: number; readonly calm?: boolean },
+  body: (hall: Hall) => Promise<void>,
+) {
+  const { width, height = width < 768 ? 740 : 860 } = size
+  const wica = await startDemoWica('single-person', 0, { delayMs: 1 })
+  const context = await browser.newContext({
+    viewport: { width, height },
+    ...(size.calm ? { reducedMotion: 'reduce' } : {}),
+    ...(width < 768 ? { hasTouch: true, isMobile: true } : {}),
+  })
+  try {
+    context.setDefaultTimeout(STEP_MS)
+    // How many frames the page asks for, to see that nothing runs when nobody sees it.
+    await context.addInitScript(() => {
+      const ask = requestAnimationFrame
+      Object.assign(globalThis, { frames: 0 })
+      globalThis.requestAnimationFrame = (run) => {
+        ;(globalThis as unknown as { frames: number }).frames++
+        return ask(run)
+      }
+    })
+    const page = await context.newPage()
+    await page.goto(wica.launch)
+    await page.waitForURL((url) => !url.pathname.startsWith('/auth'))
+    const post = (path: string, sent: object) =>
+      page.evaluate(
+        async ([to, what]) => {
+          const answer = await fetch(to, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: what,
+          })
+          return (await answer.json()) as { id: string }
+        },
+        [path, JSON.stringify(sent)] as const,
+      )
+    const ids: Record<string, string> = {}
+    for (const name of names) ids[name] = (await post('/api/agents', { name })).id
+    await page.goto(wica.url)
+    // A room no browser counted starts read, so what is said from now on is news.
+    await page.waitForFunction(
+      (all) => all.every((id) => localStorage.getItem(`wica:seen:${id}`) !== null),
+      Object.values(ids),
+    )
+    const tell = async (name: string, text: string) => {
+      await post(`/api/conversations/${ids[name]}/messages`, { parts: [{ type: 'text', text }] })
+    }
+    await body({ page, context, url: wica.url, ids, tell })
+  } finally {
+    await context.close()
+    await wica.stop()
+  }
+}
+
+const button = (page: Page, name: string | RegExp) =>
+  page.getByRole('button', { name, ...(typeof name === 'string' ? { exact: true } : {}) })
+const crab = (page: Page, name: string) => button(page, `See what ${name} has for you`)
+const story = (page: Page, name: string) =>
+  page.getByRole('dialog').getByRole('heading', { level: 3, name, exact: true })
+const pile = (page: Page) => page.locator('.wica-pile')
+const field = (page: Page, name: string) =>
+  page.getByRole('textbox', { name: `Answer ${name} in your words` })
+
+const middleOf = async (page: Page, name: string) => {
+  const box = (await crab(page, name).boundingBox())!
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+}
+const frames = (page: Page) =>
+  page.evaluate(() => (globalThis as unknown as { frames: number }).frames)
+/** Whether the page asks for frames during a moment. */
+const plays = async (page: Page) => {
+  await page.waitForTimeout(300)
+  const before = await frames(page)
+  await page.waitForTimeout(500)
+  return (await frames(page)) - before > 3
+}
+/** Whether each button of the pile takes a click at its middle and at its corners. */
+const buttonsAreFree = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.wica-pile button')].every((one) => {
+      const { left, right, top, bottom } = one.getBoundingClientRect()
+      return [
+        [(left + right) / 2, (top + bottom) / 2],
+        [left + 6, top + 8],
+        [right - 6, top + 8],
+        [left + 6, bottom - 8],
+        [right - 6, bottom - 8],
+      ].every(([x, y]) => one.contains(document.elementFromPoint(x!, y!)))
+    }),
+  )
+
+describe('the pile', () => {
+  for (const width of [360, 768, 1280, 1920])
+    test(`says how much waits and nothing of what it says, at ${width} pixels`, () =>
+      inHall(['Garden', 'Papers', 'Rest'], { width }, async ({ page, tell }) => {
+        expect(await pile(page).count()).toBe(0)
+        await tell('Garden', 'ask')
+        await tell('Papers', 'ponder')
+        await page.getByText('2 stories for you').waitFor()
+        await page.getByText('1 needs your answer').waitFor()
+        const hall = page.locator('.wica-hall')
+        expect(await hall.textContent()).not.toMatch(/Which day|fifty-one/u)
+        // Only those that have something to say are around it.
+        expect(await hall.locator('[data-crab]').count()).toBe(2)
+        // All of it is on the screen, with nothing to scroll.
+        expect(await buttonsAreFree(page)).toBe(true)
+        await button(page, 'Later').click()
+        await pile(page).waitFor({ state: 'detached' })
+        await hall.getByText('Which day suits you?').waitFor()
+        await page.goto(page.url())
+        await pile(page).waitFor()
+      }))
+})
+
+test('a quick question being written keeps its field, and the pile comes once it is left', () =>
+  inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+    const ask = page.getByRole('textbox', { name: 'A quick question' })
+    await ask.click()
+    await page.waitForTimeout(500)
+    await page.keyboard.type('Remind me to')
+    await tell('Garden', 'ponder')
+    await page.getByText('Something waits for you.').waitFor()
+    await page.keyboard.type(' call mum')
+    expect(await ask.inputValue()).toBe('Remind me to call mum')
+    await ask.blur()
+    await pile(page).waitFor()
+  }))
+
+describe('the stories', () => {
+  for (const width of [360, 1280])
+    test(`are answered one after the other, and leave the hall empty, at ${width} pixels`, () =>
+      inHall(['Garden', 'Papers'], { width }, async ({ page, tell }) => {
+        await tell('Garden', 'ask')
+        await tell('Papers', 'ponder')
+        await page.getByText('2 stories for you').waitFor()
+        await button(page, 'Open them').click()
+        await story(page, 'Garden').waitFor()
+        await button(page, /^Monday/u).click()
+        await page.getByRole('dialog').getByText('Answered.').waitFor()
+        await story(page, 'Papers').waitFor()
+        await page.getByRole('dialog').getByText('Seventeen times three is fifty-one.').waitFor()
+        // A press meant for the story before does not take this one away.
+        await button(page, 'Finish').click()
+        await page.waitForTimeout(600)
+        // The reply to the answer came meanwhile, and makes no story of its own.
+        await button(page, 'Finish').click()
+        await page.getByRole('dialog').waitFor({ state: 'detached' })
+        await page.waitForTimeout(1000)
+        expect(await pile(page).count()).toBe(0)
+        await page.goto(page.url())
+        await page
+          .getByRole('link', { name: /^Garden/u })
+          .first()
+          .waitFor()
+        await page.waitForTimeout(1000)
+        expect(await pile(page).count()).toBe(0)
+      }))
+
+  test('take the words of the person as the answer, and a new question makes a new story', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'careful')
+      await button(page, 'Open it').click()
+      await field(page, 'Garden').fill('Neither, on Sunday')
+      await button(page, 'Send').click()
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      // It now asks for leave to write, which a sentence answers too (ADR 0063).
+      await button(page, 'Open it').click()
+      await page.getByText('May it use the tool').waitFor()
+      await field(page, 'Garden').fill('yes')
+      await button(page, 'Send').click()
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      await page.waitForTimeout(1000)
+      expect(await pile(page).count()).toBe(0)
+      await page.goto(`${page.url()}`)
+      await page
+        .getByRole('link', { name: /^Garden/u })
+        .first()
+        .click()
+      // The sentence went to it, and it reads the person's words as the answer to its question.
+      await page.getByText('You said: yes').waitFor()
+      await page.locator('button.wic-work-line').first().click()
+      await page.getByText('Neither, on Sunday').first().waitFor()
+    }))
+
+  test('answer news with a message, and go on', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'ponder')
+      await tell('Papers', 'ponder')
+      await page.getByText('2 stories for you').waitFor()
+      await button(page, 'Open them').click()
+      await field(page, 'Garden').fill('Thank you')
+      await button(page, 'Send').click()
+      await story(page, 'Papers').waitFor()
+      await page.waitForTimeout(600)
+      await button(page, 'Finish').click()
+      await page.waitForTimeout(1000)
+      expect(await pile(page).count()).toBe(0)
+    }))
+
+  test('wait for the person who goes on by hand, or who still writes', () =>
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+      await page.getByText('3 stories for you').waitFor()
+      await button(page, 'Open them').click()
+      // The message of the first story lands once the person already went to the second.
+      await page.route('**/messages', async (route) => {
+        await Bun.sleep(1200)
+        await route.continue()
+      })
+      await field(page, 'Garden').fill('Thank you')
+      await button(page, 'Send').click()
+      await button(page, 'Next').click()
+      await story(page, 'Papers').waitFor()
+      await page.waitForTimeout(2200)
+      expect(await story(page, 'Papers').isVisible()).toBe(true)
+    }))
+
+  test('keep the words the person writes when the question is answered elsewhere', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, context, url, ids, tell }) => {
+      await tell('Garden', 'ask')
+      await tell('Papers', 'ponder')
+      await page.getByText('2 stories for you').waitFor()
+      await button(page, 'Open them').click()
+      await field(page, 'Garden').fill('On Sunday I')
+      const other = await context.newPage()
+      await other.goto(`${url}/a/${ids.Garden}`)
+      await button(other, /^Monday/u).click()
+      await page.getByRole('dialog').getByText('Answered.').waitFor()
+      await page.waitForTimeout(1500)
+      expect(await field(page, 'Garden').inputValue()).toBe('On Sunday I')
+      await field(page, 'Garden').fill('')
+      await story(page, 'Papers').waitFor()
+    }))
+
+  test('say inside them that an answer failed, and keep the words', () =>
+    inHall(['Garden'], { width: 360 }, async ({ page, tell }) => {
+      await tell('Garden', 'ask')
+      await button(page, 'Open it').click()
+      await page.route('**/api/**', (route) =>
+        route.request().method() === 'GET' ? route.continue() : route.abort(),
+      )
+      await button(page, /^Monday/u).click()
+      const told = page.getByRole('dialog').locator('.wica-toast')
+      await told.waitFor()
+      await told.getByRole('button').last().click()
+      await told.waitFor({ state: 'detached' })
+      await field(page, 'Garden').fill('On Sunday')
+      await button(page, 'Send').click()
+      await told.waitFor()
+      expect(await field(page, 'Garden').inputValue()).toBe('On Sunday')
+      expect(await page.getByText('Which day suits you?').isVisible()).toBe(true)
+    }))
+
+  test('are followed with the keyboard alone', () =>
+    inHall(['Garden', 'Papers'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'ask')
+      await tell('Papers', 'ponder')
+      await page.getByText('2 stories for you').waitFor()
+      const named = (name: string) =>
+        page.waitForFunction((n) => document.activeElement?.textContent === n, name)
+      await button(page, 'Open them').focus()
+      await page.keyboard.press('Enter')
+      await named('Garden')
+      await page.keyboard.press('ArrowRight')
+      await named('Papers')
+      await page.keyboard.press('ArrowLeft')
+      await named('Garden')
+      // In the field, the arrows move in the words.
+      await field(page, 'Garden').focus()
+      await page.keyboard.type('On')
+      await page.keyboard.press('ArrowRight')
+      expect(await story(page, 'Garden').isVisible()).toBe(true)
+      await page.keyboard.press('Escape')
+      await page.getByRole('dialog').waitFor({ state: 'detached' })
+      // A crab is reached and pressed like any button.
+      await crab(page, 'Garden').focus()
+      await page.keyboard.press('Enter')
+      await named('Garden')
+    }))
+})
+
+describe('a crab around the pile', () => {
+  for (const width of [360, 1280])
+    test(`opens its story with a click, even one whose hand slips, at ${width} pixels`, () =>
+      inHall(['Garden', 'Papers'], { width }, async ({ page, tell }) => {
+        await tell('Garden', 'ask')
+        await tell('Papers', 'ponder')
+        await crab(page, 'Papers').waitFor()
+        await page.waitForTimeout(1500)
+        const at = await middleOf(page, 'Papers')
+        await page.mouse.move(at.x, at.y)
+        await page.mouse.down()
+        await page.mouse.move(at.x + 9, at.y + 9, { steps: 4 })
+        await page.mouse.move(at.x + 4, at.y - 8, { steps: 4 })
+        await page.mouse.up()
+        await story(page, 'Papers').waitFor()
+      }))
+
+  test('stands still under the pointer and under the focus', () =>
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+      await page.getByText('3 stories for you').waitFor()
+      const at = await middleOf(page, 'Garden')
+      await page.mouse.move(at.x, at.y)
+      await page.waitForTimeout(200)
+      const still = await middleOf(page, 'Garden')
+      await page.waitForTimeout(3000)
+      expect(await middleOf(page, 'Garden')).toEqual(still)
+      await page.mouse.move(400, 300)
+      await page.keyboard.press('Tab')
+      await crab(page, 'Papers').focus()
+      await page.waitForTimeout(200)
+      const focused = await middleOf(page, 'Papers')
+      await page.waitForTimeout(3000)
+      expect(await middleOf(page, 'Papers')).toEqual(focused)
+    }))
+
+  test('stands still once it walks under a pointer at rest', () =>
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+      await page.getByText('3 stories for you').waitFor()
+      // Beside the pile, where they pass as they turn around it.
+      const paper = (await pile(page).boundingBox())!
+      const rest = { x: paper.x + paper.width / 2, y: paper.y - 30 }
+      await page.mouse.move(rest.x, rest.y)
+      const under = () =>
+        page.evaluate(
+          ({ x, y }) =>
+            document.elementFromPoint(x, y)?.closest('[data-crab]')?.getAttribute('data-crab') ??
+            null,
+          rest,
+        )
+      for (let i = 0; i < 300 && (await under()) === null; i++) await page.waitForTimeout(100)
+      expect(await under()).not.toBeNull()
+      await page.waitForTimeout(200)
+      const there = page.locator(`[data-crab="${await under()}"]`)
+      const still = await there.boundingBox()
+      await page.waitForTimeout(1500)
+      expect(await there.boundingBox()).toEqual(still)
+      expect(await there.getAttribute('data-mood')).toBe('planted')
+    }))
+
+  test('takes a finger that slips as a click, and one that throws as a throw', () =>
+    inHall(['Garden'], { width: 360 }, async ({ page, context, tell }) => {
+      await tell('Garden', 'ponder')
+      await crab(page, 'Garden').waitFor()
+      await page.waitForTimeout(1500)
+      const cdp = await context.newCDPSession(page)
+      const finger = async (by: number) => {
+        const { x, y } = await middleOf(page, 'Garden')
+        const side = x < 180 ? 1 : -1
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        for (let i = 1; i <= 6; i++)
+          await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x: x + (side * by * i) / 6, y }],
+          })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      }
+      await finger(120)
+      await page.waitForTimeout(2500)
+      expect(await page.getByRole('dialog').count()).toBe(0)
+      await finger(12)
+      await story(page, 'Garden').waitFor()
+    }))
+
+  test('is carried and thrown, opens nothing then, and never takes the click of a button', () =>
+    inHall(['Garden', 'Papers', 'Rest'], { width: 1280 }, async ({ page, tell }) => {
+      for (const name of ['Garden', 'Papers', 'Rest']) await tell(name, 'ponder')
+      await page.getByText('3 stories for you').waitFor()
+      for (const name of ['Garden', 'Papers', 'Rest', 'Garden', 'Papers', 'Rest']) {
+        const at = await middleOf(page, name)
+        await page.mouse.move(at.x, at.y)
+        await page.mouse.down()
+        const away = { x: 420, y: 250 }
+        await page.mouse.move(away.x, away.y, { steps: 12 })
+        expect(await crab(page, name).getAttribute('data-mood')).toBe('carried')
+        // Thrown at "Later", with the speed of the hand.
+        const later = (await button(page, 'Later').boundingBox())!
+        const to = { x: later.x + later.width / 2, y: later.y + later.height / 2 }
+        for (let i = 1; i <= 6; i++)
+          await page.mouse.move(
+            away.x + ((to.x - away.x) * i) / 8,
+            away.y + ((to.y - away.y) * i) / 8,
+          )
+        await page.mouse.up()
+        for (let i = 0; i < 12; i++) {
+          expect(await buttonsAreFree(page)).toBe(true)
+          await page.waitForTimeout(40)
+        }
+        expect(await page.getByRole('dialog').count()).toBe(0)
+      }
+      await button(page, 'Later').click()
+      await pile(page).waitFor({ state: 'detached' })
+    }))
+
+  test('moves by itself in nothing for a person who asked for less motion', () =>
+    inHall(['Garden', 'Papers'], { width: 1280, calm: true }, async ({ page, tell }) => {
+      await tell('Garden', 'ponder')
+      await tell('Papers', 'ponder')
+      await page.getByText('2 stories for you').waitFor()
+      await page.waitForTimeout(300)
+      const places = async () => [await middleOf(page, 'Garden'), await middleOf(page, 'Papers')]
+      const before = await places()
+      expect(await plays(page)).toBe(false)
+      expect(await places()).toEqual(before)
+      // They still move it where they want, and it stays there.
+      const [at] = before
+      await page.mouse.move(at!.x, at!.y)
+      await page.mouse.down()
+      await page.mouse.move(420, 260, { steps: 10 })
+      await page.waitForTimeout(600)
+      await page.mouse.up()
+      const put = await middleOf(page, 'Garden')
+      expect(Math.hypot(put.x - 420, put.y - 260)).toBeLessThan(4)
+      await page.waitForTimeout(500)
+      expect(await middleOf(page, 'Garden')).toEqual(put)
+      expect(await plays(page)).toBe(false)
+    }))
+
+  test('costs nothing while nobody sees it', () =>
+    inHall(['Garden'], { width: 1280 }, async ({ page, tell }) => {
+      await tell('Garden', 'ponder')
+      await crab(page, 'Garden').waitFor()
+      expect(await plays(page)).toBe(true)
+      await button(page, 'Open it').click()
+      await story(page, 'Garden').waitFor()
+      expect(await plays(page)).toBe(false)
+    }))
+
+  test('leaves the page of a phone to scroll, from anywhere but a crab', () =>
+    inHall(['Garden'], { width: 360, height: 420 }, async ({ page, context, tell }) => {
+      await tell('Garden', 'ponder')
+      await crab(page, 'Garden').waitFor()
+      const hall = page.locator('.wica-hall')
+      const cdp = await context.newCDPSession(page)
+      const swipe = async (x: number, from: number, to: number) => {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x, y: from }],
+        })
+        for (let i = 1; i <= 8; i++)
+          await cdp.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x, y: from + ((to - from) * i) / 8 }],
+          })
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        await page.waitForTimeout(400)
+      }
+      await swipe(180, 330, 180)
+      expect(await hall.evaluate((e) => e.scrollTop)).toBeGreaterThan(40)
+      await hall.evaluate((e) => (e.scrollTop = 0))
+      const at = await middleOf(page, 'Garden')
+      await swipe(at.x, at.y, at.y + (at.y < 210 ? 90 : -90))
+      expect(await hall.evaluate((e) => e.scrollTop)).toBe(0)
+    }))
+})

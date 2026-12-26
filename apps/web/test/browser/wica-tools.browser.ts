@@ -187,6 +187,7 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect(asked.status).toBe(202)
     const { waiting } = (await asked.json()) as { waiting: { call: string } }
     await page.goto(wica.interface)
+    await page.getByRole('button', { name: 'Open it' }).click()
     await page.getByText('My agenda asks you').waitFor()
     await picture('7-program')
     await pressed(page, 'Allow')

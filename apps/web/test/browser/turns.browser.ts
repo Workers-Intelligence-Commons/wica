@@ -276,7 +276,8 @@ describe('a request that holds a secret', () => {
     expect(await page.content()).not.toContain(VAULT_SECRET)
     // The same request in the hall, where it is answered too.
     await page.goto(wica.url)
-    const inHall = page.locator('.wic-question', { hasText: 'May it use the tool' })
+    await page.getByRole('button', { name: /^Open/ }).click()
+    const inHall = page.locator('.wica-stories .wic-question', { hasText: 'May it use the tool' })
     await inHall.waitFor()
     expect(await page.content()).not.toContain(VAULT_SECRET)
     await inHall.getByRole('button', { name: 'Show what Wica hides' }).click()

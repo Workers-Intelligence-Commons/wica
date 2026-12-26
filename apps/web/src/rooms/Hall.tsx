@@ -1,7 +1,9 @@
 // The hall, Home (the wica-interface skill, "Wica is rooms you move through"): where the person
-// arrives. Its one focal point is what waits for them, first a request of a Wicamarade, answered
-// right here, then the newest reply they did not read, and when nothing waits, the composer of a
-// quick question. Under it, one door per Wicamarade of the organization, each in its crab's ink,
+// arrives. While something waits for them, the hall holds only the pile of stories (Pile.tsx), which
+// opens them over the whole screen (Stories.tsx), until the person puts it off for this visit. Then
+// its one focal point is what waits, first a request of a Wicamarade, answered right here, then the
+// newest reply they did not read, and when nothing waits, the composer of a quick question. Under
+// it, one door per Wicamarade of the organization, each in its crab's ink,
 // and a door for a new one; then the quick questions; and the month's cost, small. The tray of the
 // person's tools opens beside the doors: a tool dropped on a door goes to its Wicamarade. On a
 // phone the hall is the list of rooms, like a messaging app's list of conversations, under what
@@ -9,36 +11,30 @@
 
 import type {
   AgentRow,
-  ChannelRow,
   ConnectorView,
   RequestView,
 } from '@workers-intelligence-commons/wica-client'
 import { Icon } from '@workers-intelligence-commons/icons'
 import {
-  useAction,
   useAgents,
   useConnection,
   useConversations,
   useModels,
   useResource,
-  useWicaClient,
 } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
 import { Pressable } from 'react-native'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MessageComposer, useChoice } from '../composer/MessageComposer.tsx'
 import { NEW_DRAFT } from '../conversation/kept.ts'
-import { FailureSheet } from '../conversation/FailureSheet.tsx'
 import { failureWords } from '../conversation/failure-words.ts'
-import { programAsks, ProgramSheet, RequestSheet } from '../conversation/RequestSheet.tsx'
-import { HeldSheet } from '../screens/Held.tsx'
+import { programAsks, ProgramSheet } from '../conversation/RequestSheet.tsx'
 import { Link, LinkButton } from '../Link.tsx'
 import { plainText } from '../markdown/plain.ts'
 import { navigate, pathOf, type Route } from '../navigation.ts'
 import { RoomList } from '../shell/RoomList.tsx'
 import { useLayout } from '../ui/useLayout.ts'
-import { ToastSlot, useNotice } from '../notices.tsx'
-import { describe } from '../failures.ts'
+import { ToastSlot } from '../notices.tsx'
 import { useStartConversation } from '../screens/ConversationScreen.tsx'
 import { NewAgent } from '../screens/NewAgent.tsx'
 import { inOrganization, useOrganizationPlace } from '../shell/organization.tsx'
@@ -49,9 +45,23 @@ import { HouseCrab } from './HouseCrab.tsx'
 import { inkOf, LiveCrab } from './Avatar.tsx'
 import { PRESENCE_WORDS } from './presence.ts'
 import { useChannelsForMe } from './reads.ts'
+import type { News } from './news.ts'
 import { giftPlace, HallTray } from './Tools.tsx'
 import { usable } from './gift.ts'
-import type { Request } from '../conversation/view.ts'
+import { Pile } from './Pile.tsx'
+import { Stories } from './Stories.tsx'
+import {
+  agentOf,
+  alsoWaiting,
+  asksWords,
+  keyOf,
+  roomOf,
+  storiesOf,
+  type Waits,
+  waitingOf,
+  withHeld,
+} from './waiting.ts'
+import { WaitingSheet } from './WaitingSheet.tsx'
 import { type RoomState, useProgramRequests, useRoomStates } from './watch.tsx'
 import { explains } from '../explain/explanations.ts'
 
@@ -66,98 +76,6 @@ const OTHERS_SHOWN = 4
 
 /** How much of an unread reply the hall shows. */
 const EXCERPT = 280
-
-/** Something that waits for the person, in the order the hall shows it. */
-export type Waiting =
-  /** A Wicamarade stopped on a failure, such as a key its provider refused, until it resumes. */
-  | { readonly kind: 'failure'; readonly agent: AgentRow; readonly failure: string }
-  | {
-      readonly kind: 'request'
-      readonly agent: AgentRow
-      readonly request: Request
-      /** Set when the Wicamarade asks in its seat of a channel, not in its own room. */
-      readonly seat?: { readonly conversationId: string; readonly channel: ChannelRow }
-    }
-  | {
-      readonly kind: 'result'
-      readonly agent: AgentRow
-      readonly unread: number
-      readonly text: string
-    }
-
-/** The Wicamarades of a channel answered each other as often as Wica lets them without the person. */
-export type Held = { readonly kind: 'held'; readonly channel: ChannelRow }
-
-/** What waits, those that wait as a whole channel too. */
-export type Waits = Waiting | Held
-
-/**
- * Who asks, as the sheet and the line of the hall say it: where it asks too when that is a channel,
- * since its own room holds no request.
- */
-export const asksWords = (waiting: Extract<Waiting, { kind: 'request' }>) =>
-  waiting.seat === undefined
-    ? `${waiting.agent.name} asks you`
-    : `${waiting.agent.name} asks you in ${waiting.seat.channel.title || 'Untitled'}`
-
-/** The Wicamarade a thing that waits is about; `undefined` for a channel that waits as a whole. */
-export const agentOf = (waiting: Waits): AgentRow | undefined =>
-  waiting.kind === 'held' ? undefined : waiting.agent
-
-/** Where the person goes to answer what waits: the room of its Wicamarade, or its channel. */
-export const roomOf = (waiting: Waits): Route =>
-  waiting.kind === 'held'
-    ? { page: 'conversation', conversationId: waiting.channel.id }
-    : waiting.kind === 'request' && waiting.seat !== undefined
-      ? { page: 'conversation', conversationId: waiting.seat.channel.id }
-      : { page: 'agent', agentId: waiting.agent.id }
-
-/**
- * What waits for the person: every Wicamarade stopped on a failure first, since nothing goes on
- * there until they act, then every request, those asked in a channel too, then every room with
- * replies unread.
- */
-export function waitingOf(
-  agents: readonly AgentRow[],
-  states: ReadonlyMap<string, RoomState>,
-  channels: readonly ChannelRow[] = [],
-): Waiting[] {
-  const failures: Waiting[] = []
-  const requests: Waiting[] = []
-  const results: Waiting[] = []
-  for (const agent of agents) {
-    const state = states.get(agent.id)
-    if (state === undefined) continue
-    if (state.failure !== null) failures.push({ kind: 'failure', agent, failure: state.failure })
-    for (const request of state.requests) requests.push({ kind: 'request', agent, request })
-    if (state.unread > 0 && state.lastReply)
-      results.push({ kind: 'result', agent, unread: state.unread, text: state.lastReply.text })
-  }
-  for (const [conversationId, state] of states) {
-    const agent = agents.find((a) => a.id === state.seat?.agent)
-    const channel = channels.find((c) => c.id === state.seat?.channel)
-    if (agent === undefined || channel === undefined) continue
-    for (const request of state.requests)
-      requests.push({ kind: 'request', agent, request, seat: { conversationId, channel } })
-  }
-  return [...failures, ...requests, ...results]
-}
-
-/**
- * What waits, with every channel whose Wicamarades wait to go on placed after the requests and
- * before the replies not read yet.
- */
-export function withHeld(waiting: readonly Waiting[], channels: readonly ChannelRow[]): Waits[] {
-  const held: Held[] = channels.filter((c) => c.held).map((channel) => ({ kind: 'held', channel }))
-  const results = waiting.findIndex((w) => w.kind === 'result')
-  return results === -1
-    ? [...waiting, ...held]
-    : [...waiting.slice(0, results), ...held, ...waiting.slice(results)]
-}
-
-/** What the hall lists under its focal point as waiting too: requests and failures, not replies. */
-export const alsoWaiting = <W extends Waits>(rest: readonly W[]): W[] =>
-  rest.filter((w) => w.kind !== 'result')
 
 /** The doors of the row: every Wicamarade but the one the hall already shows above with its big door. */
 export const doorsOf = (agents: readonly AgentRow[], above: readonly Waits[]) =>
@@ -205,17 +123,27 @@ export function Hall(props: {
   const cost = useMonthCost(props.organizationId)
   const [creating, setCreating] = useState(false)
   const [everyOther, setEveryOther] = useState(false)
+  /** The story the person opened first, `null` while none is open. */
+  const [opened, setOpened] = useState<string | null>(null)
+  /** The person put off what waits: the hall is whole again until they come back to it. */
+  const [later, setLater] = useState(false)
+  /** The person writes a quick question: what begins to wait does not take its field away. */
+  const [asking, setAsking] = useState(false)
   const all = agents
   // What waits comes from every organization: it needs the person wherever it is.
-  const waiting = withHeld(waitingOf(all, states, channels), channels)
+  const waits = withHeld(waitingOf(all, states, channels), channels)
+  const programs = useProgramRequests()
+  const waiting = asking ? [] : waits
+  const programsWaiting = asking ? [] : programs.waiting
   const [focal, ...rest] = waiting
   // A reply not read yet leads the hall when nothing else does, but it does not wait for the
   // person: its door counts it.
   const others = alsoWaiting(rest)
   // A program the person connected has no door: its request leads when no Wicamarade's does.
-  const programs = useProgramRequests()
-  const leads = focal === undefined || focal.kind === 'result' ? programs.waiting[0] : undefined
-  const otherPrograms = programs.waiting.filter((request) => request !== leads)
+  const leads = focal === undefined || focal.kind === 'result' ? programsWaiting[0] : undefined
+  const stories = storiesOf(waiting, programsWaiting)
+  const piled = stories.length > 0 && !later
+  const otherPrograms = programsWaiting.filter((request) => request !== leads)
   const first =
     leads !== undefined ? (
       <WebView style={classes('wica-focal')}>
@@ -245,16 +173,7 @@ export function Hall(props: {
       <WebView style={classes('wica-hall-others')}>
         <WebText style={classes('wica-side-label')}>Also waiting for you</WebText>
         {(everyOther ? others : others.slice(0, OTHERS_SHOWN)).map((w) => (
-          <OtherWaiting
-            key={
-              w.kind === 'request'
-                ? `${w.seat?.conversationId ?? ''}${w.request.key}`
-                : w.kind === 'held'
-                  ? `held:${w.channel.id}`
-                  : `${w.kind}:${w.agent.id}`
-            }
-            waiting={w}
-          />
+          <OtherWaiting key={keyOf(w)} waiting={w} />
         ))}
         {otherPrograms.map((request) => (
           <OtherProgram
@@ -270,135 +189,154 @@ export function Hall(props: {
         ) : null}
       </WebView>
     )
-  const making = (
-    <NewAgent
-      key={props.organizationId ?? ''}
-      open={creating}
-      organizationId={props.organizationId}
-      onClose={() => setCreating(false)}
-      onCreated={(agentId) => {
-        setCreating(false)
-        navigate({ page: 'agent', agentId })
-      }}
-    />
+  // The stories hold the slot of the toasts while they cover the hall: what fails there is told there.
+  const slot = opened === null ? <ToastSlot /> : null
+  const whole = phone ? (
+    <WebView style={classes('wica-hall wica-hall-phone')}>
+      {first}
+      {othersWaiting}
+      {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
+      {here.length === 0 && !isLoading && mayStart ? (
+        <WebView style={classes('wica-hall-first')}>
+          <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
+          <Button
+            variant="primary"
+            onClick={() => setCreating(true)}
+            label="Make your first Wicamarade"
+          />
+        </WebView>
+      ) : null}
+      <RoomList
+        route={props.route}
+        organizationId={props.organizationId}
+        organizationName={props.organizationName}
+        mayStart={mayStart}
+        look="hall"
+        tools={toolsButton}
+        under={tray}
+      />
+    </WebView>
+  ) : (
+    <WebView style={classes('wica-hall')}>
+      {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
+      {first ??
+        (mayStart ? (
+          <QuickQuestion
+            organizationId={props.organizationId}
+            calm={
+              asking && waits.length + programs.waiting.length > 0
+                ? 'Something waits for you. It shows once you leave this field.'
+                : calmWords(!isLoading && all.every((a) => states.has(a.id)), connection)
+            }
+            onAsking={setAsking}
+          />
+        ) : null)}
+      {othersWaiting}
+      <WebView style={classes('wica-hall-doors-head')}>
+        <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
+          Your Wicamarades
+        </WebText>
+        {toolsButton}
+      </WebView>
+      {tray}
+      <WebView role="list" style={classes('wica-doors')}>
+        {/* An empty hall: the house crab stands where the doors would be. */}
+        {here.length === 0 && !isLoading ? (
+          <WebView role="listitem" style={classes('wica-hall-empty')}>
+            <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
+          </WebView>
+        ) : null}
+        {/* A hall too narrow for the waiting door beside its request shows that door here. */}
+        {shownAbove !== undefined &&
+        agentOf(shownAbove) !== undefined &&
+        here.some((a) => a.id === agentOf(shownAbove)?.id) ? (
+          <Door agent={agentOf(shownAbove)!} state={states.get(agentOf(shownAbove)!.id)} twin />
+        ) : null}
+        {/* Every other Wicamarade keeps its door, those that wait too: their line only adds the request. */}
+        {doorsOf(here, shownAbove === undefined ? [] : [shownAbove]).map((agent) => (
+          <Door key={agent.id} agent={agent} state={states.get(agent.id)} />
+        ))}
+        {mayStart ? (
+          <WebView role="listitem">
+            <Pressable
+              role="button"
+              {...explains('new-wicamarade')}
+              onPress={() => setCreating(true)}
+              style={classes('wica-door wica-door-new wic-focus')}
+            >
+              <Icon name="plus" size={24} />
+              <WebText style={classes('wica-door-doing')}>New Wicamarade</WebText>
+            </Pressable>
+          </WebView>
+        ) : null}
+      </WebView>
+      {questions.length === 0 ? null : (
+        <>
+          <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
+            Quick questions
+          </WebText>
+          <WebView role="list" style={classes('wica-hall-questions')}>
+            {questions.map((c) => (
+              <WebView key={c.id} role="listitem">
+                <Link
+                  to={{ page: 'conversation', conversationId: c.id }}
+                  classNames="wica-row wic-focus"
+                >
+                  <Icon name="chat-circle-dots" size={20} />
+                  <WebText style={classes('wica-row-title')}>{c.title || 'Untitled'}</WebText>
+                </Link>
+              </WebView>
+            ))}
+          </WebView>
+        </>
+      )}
+    </WebView>
   )
-  if (phone)
-    return (
-      <WebView {...explains('hall')} style={classes('wica-hall-frame')}>
+  // One frame for the hall whole or piled: a window open over it, such as the one that makes a
+  // Wicamarade, stays when something begins to wait.
+  return (
+    <WebView {...explains('hall')} style={classes('wica-hall-frame')}>
+      {phone ? (
         <WebText role="heading" aria-level={1} style={classes('wica-hidden')}>
           Home
         </WebText>
-        <WebView style={classes('wica-hall-slot')}>
-          <ToastSlot />
+      ) : null}
+      {phone ? (
+        <WebView style={classes('wica-hall-slot')}>{slot}</WebView>
+      ) : (
+        <WebView style={classes('wica-hall-head')}>
+          <WebText role="heading" aria-level={1} style={classes('wica-hall-title')}>
+            Home
+          </WebText>
+          <WebView style={classes('wica-hall-slot')}>{slot}</WebView>
+          {cost === null ? null : <CostMeter cost={cost} look="hall" side="below-end" />}
         </WebView>
-        <WebView style={classes('wica-hall wica-hall-phone')}>
-          {first}
-          {othersWaiting}
-          {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
-          {here.length === 0 && !isLoading && mayStart ? (
-            <WebView style={classes('wica-hall-first')}>
-              <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
-              <Button
-                variant="primary"
-                onClick={() => setCreating(true)}
-                label="Make your first Wicamarade"
-              />
-            </WebView>
-          ) : null}
-          <RoomList
-            route={props.route}
-            organizationId={props.organizationId}
-            organizationName={props.organizationName}
-            mayStart={mayStart}
-            look="hall"
-            tools={toolsButton}
-            under={tray}
+      )}
+      {piled ? (
+        <WebView style={classes('wica-hall wica-hall-piled')}>
+          <Pile
+            stories={stories}
+            covered={opened !== null}
+            onOpen={setOpened}
+            onLater={() => setLater(true)}
           />
         </WebView>
-        {making}
-      </WebView>
-    )
-  return (
-    <WebView {...explains('hall')} style={classes('wica-hall-frame')}>
-      <WebView style={classes('wica-hall-head')}>
-        <WebText role="heading" aria-level={1} style={classes('wica-hall-title')}>
-          Home
-        </WebText>
-        <WebView style={classes('wica-hall-slot')}>
-          <ToastSlot />
-        </WebView>
-        {cost === null ? null : <CostMeter cost={cost} look="hall" side="below-end" />}
-      </WebView>
-      <WebView style={classes('wica-hall')}>
-        {mayStart ? null : <OnlyReads organizationName={props.organizationName} />}
-        {first ??
-          (mayStart ? (
-            <QuickQuestion
-              organizationId={props.organizationId}
-              calm={calmWords(!isLoading && all.every((a) => states.has(a.id)), connection)}
-            />
-          ) : null)}
-        {othersWaiting}
-        <WebView style={classes('wica-hall-doors-head')}>
-          <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
-            Your Wicamarades
-          </WebText>
-          {toolsButton}
-        </WebView>
-        {tray}
-        <WebView role="list" style={classes('wica-doors')}>
-          {/* An empty hall: the house crab stands where the doors would be. */}
-          {here.length === 0 && !isLoading ? (
-            <WebView role="listitem" style={classes('wica-hall-empty')}>
-              <HouseCrab look="wica-hall-crab">{EMPTY_HALL}</HouseCrab>
-            </WebView>
-          ) : null}
-          {/* A hall too narrow for the waiting door beside its request shows that door here. */}
-          {shownAbove !== undefined &&
-          agentOf(shownAbove) !== undefined &&
-          here.some((a) => a.id === agentOf(shownAbove)?.id) ? (
-            <Door agent={agentOf(shownAbove)!} state={states.get(agentOf(shownAbove)!.id)} twin />
-          ) : null}
-          {/* Every other Wicamarade keeps its door, those that wait too: their line only adds the request. */}
-          {doorsOf(here, shownAbove === undefined ? [] : [shownAbove]).map((agent) => (
-            <Door key={agent.id} agent={agent} state={states.get(agent.id)} />
-          ))}
-          {mayStart ? (
-            <WebView role="listitem">
-              <Pressable
-                role="button"
-                {...explains('new-wicamarade')}
-                onPress={() => setCreating(true)}
-                style={classes('wica-door wica-door-new wic-focus')}
-              >
-                <Icon name="plus" size={24} />
-                <WebText style={classes('wica-door-doing')}>New Wicamarade</WebText>
-              </Pressable>
-            </WebView>
-          ) : null}
-        </WebView>
-        {questions.length === 0 ? null : (
-          <>
-            <WebText role="heading" aria-level={2} style={classes('wica-side-label')}>
-              Quick questions
-            </WebText>
-            <WebView role="list" style={classes('wica-hall-questions')}>
-              {questions.map((c) => (
-                <WebView key={c.id} role="listitem">
-                  <Link
-                    to={{ page: 'conversation', conversationId: c.id }}
-                    classNames="wica-row wic-focus"
-                  >
-                    <Icon name="chat-circle-dots" size={20} />
-                    <WebText style={classes('wica-row-title')}>{c.title || 'Untitled'}</WebText>
-                  </Link>
-                </WebView>
-              ))}
-            </WebView>
-          </>
-        )}
-      </WebView>
-      {making}
+      ) : (
+        whole
+      )}
+      {opened === null ? null : (
+        <Stories stories={stories} agents={agents} from={opened} onClose={() => setOpened(null)} />
+      )}
+      <NewAgent
+        key={props.organizationId ?? ''}
+        open={creating}
+        organizationId={props.organizationId}
+        onClose={() => setCreating(false)}
+        onCreated={(agentId) => {
+          setCreating(false)
+          navigate({ page: 'agent', agentId })
+        }}
+      />
     </WebView>
   )
 }
@@ -484,7 +422,7 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
     return (
       <WebView style={classes('wica-focal-door')}>
         <WebView style={classes('wica-focal')}>
-          <HeldSheet id={waiting.channel.id} members={waiting.channel.members} />
+          <WaitingSheet waiting={waiting} />
           <LinkButton
             look="quiet"
             to={roomOf(waiting)}
@@ -520,64 +458,28 @@ function FocalWaiting(props: { readonly waiting: Waits; readonly state: RoomStat
         style={classes('wica-focal')}
         {...(waiting.kind === 'request' ? explains('request') : {})}
       >
-        {waiting.kind === 'request' ? (
-          <RequestSheet
-            conversationId={waiting.seat?.conversationId ?? agent.id}
-            from={asksWords(waiting)}
-            request={waiting.request}
-          />
-        ) : waiting.kind === 'failure' ? (
-          <StoppedAgent agent={agent} failure={waiting.failure} />
+        {waiting.kind === 'result' ? (
+          <ResultSheet agent={agent} news={waiting.news} />
         ) : (
-          <ResultSheet agent={agent} text={waiting.text} unread={waiting.unread} />
+          <WaitingSheet waiting={waiting} />
         )}
       </WebView>
     </WebView>
   )
 }
 
-/**
- * A Wicamarade stopped on a failure: what happened in daily words, and the one action that fixes
- * it, such as fixing a refused key in Settings, which resuming alone cannot.
- */
-function StoppedAgent(props: { readonly agent: AgentRow; readonly failure: string }) {
-  const client = useWicaClient()
-  const resume = useAction(client.resume)
-  const notice = useNotice()
-  const models = useModels(props.agent.organizationId ?? undefined)
-  useEffect(() => {
-    if (resume.failure) notice({ text: describe(resume.failure), warn: true })
-  }, [resume.failure, notice])
-  const { agent } = props
-  return (
-    <FailureSheet
-      who={agent.name}
-      failure={props.failure}
-      models={models.state === 'ready' ? models.value : null}
-      model={agent.model}
-      organizationId={agent.organizationId}
-      busy={resume.pending > 0}
-      onResume={() => void resume.run(agent.id)}
-    >
-      <LinkButton look="quiet" to={{ page: 'agent', agentId: agent.id }} label="Go into its room" />
-    </FailureSheet>
-  )
-}
-
 /** A reply the person did not read, with the way into its room. */
-function ResultSheet(props: {
-  readonly agent: AgentRow
-  readonly text: string
-  readonly unread: number
-}) {
+function ResultSheet(props: { readonly agent: AgentRow; readonly news: readonly News[] }) {
   return (
     <WebView style={classes('wica-result')}>
       <WebText style={classes('wica-tape')}>
-        {props.unread === 1
+        {props.news.length === 1
           ? `${props.agent.name} answered`
-          : `${props.agent.name} answered ${props.unread} times`}
+          : `${props.agent.name} answered ${props.news.length} times`}
       </WebText>
-      <WebText style={classes('wica-result-text')}>{excerpt(props.text)}</WebText>
+      <WebText style={classes('wica-result-text')}>
+        {excerpt(props.news.at(-1)?.text ?? '')}
+      </WebText>
       <LinkButton look="primary" to={{ page: 'agent', agentId: props.agent.id }} label="Read it" />
     </WebView>
   )
@@ -606,7 +508,7 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
             onPress={() => setOpen(!open)}
           />
         </WebView>
-        {open ? <HeldSheet id={waiting.channel.id} members={waiting.channel.members} /> : null}
+        {open ? <WaitingSheet waiting={waiting} /> : null}
       </WebView>
     )
   const way = waiting.kind === 'failure' ? 'Start it again' : 'Answer here'
@@ -634,16 +536,7 @@ function OtherWaiting(props: { readonly waiting: Waits }) {
           />
         )}
       </WebView>
-      {open && waiting.kind === 'request' ? (
-        <RequestSheet
-          conversationId={waiting.seat?.conversationId ?? waiting.agent.id}
-          from={asksWords(waiting)}
-          request={waiting.request}
-        />
-      ) : null}
-      {open && waiting.kind === 'failure' ? (
-        <StoppedAgent agent={waiting.agent} failure={waiting.failure} />
-      ) : null}
+      {open && waiting.kind !== 'result' ? <WaitingSheet waiting={waiting} /> : null}
     </WebView>
   )
 }
@@ -688,13 +581,37 @@ function OtherProgram(props: { readonly request: RequestView; readonly onAnswere
 }
 
 /** When nothing waits: the composer of a quick question, which opens once it is sent. */
-function QuickQuestion(props: { readonly organizationId: string | null; readonly calm: string }) {
+function QuickQuestion(props: {
+  readonly organizationId: string | null
+  readonly calm: string
+  /** Called with whether the person writes here now: words in the field, and the focus on it. */
+  readonly onAsking: (asking: boolean) => void
+}) {
+  const { onAsking } = props
+  const sheet = useRef<unknown>(null)
+  useEffect(() => {
+    const element = sheet.current as HTMLElement
+    // Read once the field took what was typed: drawn again before that, it would lose the letter.
+    const look = () =>
+      setTimeout(() => {
+        // Choosing the model stays in the sheet, and so does leaving the window for a moment.
+        const here = element.contains(document.activeElement)
+        onAsking(here && (element.querySelector('textarea')?.value ?? '').trim() !== '')
+      })
+    element.addEventListener('input', look)
+    element.addEventListener('focusout', look)
+    return () => {
+      element.removeEventListener('input', look)
+      element.removeEventListener('focusout', look)
+      onAsking(false)
+    }
+  }, [onAsking])
   const models = useModels(props.organizationId ?? undefined)
   const value = models.state === 'ready' ? models.value : null
   const choice = useChoice(value, { model: null, reasoning: null })
   const start = useStartConversation(props.organizationId)
   return (
-    <WebView style={classes('wica-focal wica-hall-ask')}>
+    <WebView ref={sheet} style={classes('wica-focal wica-hall-ask')}>
       <WebText style={classes('wica-hall-calm')}>{props.calm}</WebText>
       <MessageComposer
         label="A quick question"

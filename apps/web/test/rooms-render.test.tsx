@@ -15,8 +15,9 @@ const { Room, openingView } = await import('../src/rooms/Room.tsx')
 const { backRoomViews } = await import('../src/rooms/BackRoom.tsx')
 const { Toast } = await import('../src/notices.tsx')
 const { buttonWords } = await import('../src/composer/choice.ts')
-const { waitingOf, withHeld, roomOf, doorsOf, alsoWaiting, doorWords, offersTools, asksWords } =
-  await import('../src/rooms/Hall.tsx')
+const { doorsOf, doorWords, offersTools } = await import('../src/rooms/Hall.tsx')
+const { alsoWaiting, asksWords, roomOf, waitingOf, withHeld } =
+  await import('../src/rooms/waiting.ts')
 const { EntryView } = await import('../src/conversation/Conversation.tsx')
 const { HouseCrab } = await import('../src/rooms/HouseCrab.tsx')
 const { withRooms } = await import('../src/screens/Shell.tsx')
@@ -279,6 +280,7 @@ const state = (requests: number, unread: number) => ({
     input: { kind: 'confirm' as const, question: 'Now?' },
   })),
   lastReply: { key: 'r', text: 'Done.' },
+  news: Array.from({ length: unread }, (_, i) => ({ key: `t${i}`, text: 'Done.', upTo: i + 1 })),
   failure: null as string | null,
   tools: [],
   crab: 'rest' as const,
@@ -388,7 +390,7 @@ describe('the house crab', () => {
 describe('the hall', () => {
   test('shows a Wicamarade that waits only once, above the doors', () => {
     const agents = [named('a'), named('b')]
-    const focal = { kind: 'result', agent: agents[1]!, unread: 1, text: 'Done.' } as const
+    const focal = { kind: 'result', agent: agents[1]!, news: [] } as const
     const other = { kind: 'failure', agent: agents[0]!, failure: 'Refused.' } as const
     expect(doorsOf(agents, [focal]).map((a) => a.id)).toEqual(['a'])
     expect(doorsOf(agents, [focal, other])).toEqual([])
