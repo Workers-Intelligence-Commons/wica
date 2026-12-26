@@ -18,12 +18,6 @@ import {
   ldaptsDirectory,
   samlSignIn,
 } from '@workers-intelligence-commons/wica/platform/directory'
-import {
-  checkObjects,
-  folderObjects,
-  type ObjectStore,
-  s3Objects,
-} from '@workers-intelligence-commons/wica/platform/files'
 import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
 import {
   postgresAccountsDatabase,
@@ -65,6 +59,7 @@ import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/n
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import type { NodeConfig } from './config.ts'
+import { openObjects } from './objects.ts'
 
 /** `LISTEN/NOTIFY` over postgres.js, which listens on a connection of its own. */
 export function postgresJsNotifications(sql: Sql): PostgresNotifications {
@@ -118,21 +113,6 @@ function directorySignIns(settings: Settings, publicUrl: string): SignInMethod[]
       }),
     )
   return methods
-}
-
-/** The store of the files, once it has answered: a store that does not stops the start (ADR 0072). */
-async function openObjects(place: NodeConfig['files']['place']): Promise<ObjectStore> {
-  const objects =
-    place.kind === 's3' ? s3Objects(place) : folderObjects({ folder: place.folder, fs })
-  const checked = await checkObjects(objects)
-  if (checked.ok) return objects
-  const { cause } = checked.failure
-  const why = cause instanceof Error ? cause.message : String(cause)
-  const what =
-    place.kind === 's3'
-      ? `the bucket ${place.bucket} of WICA_S3_BUCKET`
-      : `the folder ${place.folder} of WICA_FILES_FOLDER`
-  throw new Error(`Wica cannot keep files in ${what}: ${why}`, { cause })
 }
 
 /** Wica over a Postgres database and its notifications, already migrated. */

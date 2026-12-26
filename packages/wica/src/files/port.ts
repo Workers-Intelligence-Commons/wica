@@ -114,7 +114,7 @@ export interface Files {
   open(file: StoredFile): Promise<Result<Bytes | null, StorageUnavailable>>
   /** Removes a file; one that fails half-way goes on when it is asked again, or by `clear`. */
   remove(file: StoredFile): Promise<Result<void, StorageUnavailable>>
-  /** Removes every file of the conversations. */
+  /** Removes every file of the conversations, up to the first failure: asked again, it goes on. */
   forget(conversationIds: readonly string[]): Promise<Result<void, StorageUnavailable>>
   /** Copies a file into another conversation, the same copy however many times it is asked. */
   copy(

@@ -116,9 +116,11 @@ export function filedJournal(
       const owner = found.ok ? found.value?.owner : undefined
       if (owner === undefined) return journal.append(id, expectedLast, items)
       const added: StoredFile[] = []
+      // A store that did not take one file may be silent: the turn does not wait for it again.
+      let down = false
       const keep = async (part: Part): Promise<Part> => {
         const bytes = part.type === 'file' ? bytesIn(part) : null
-        if (part.type !== 'file' || bytes === null) return part
+        if (down || part.type !== 'file' || bytes === null) return part
         const kept = await files.add(
           {
             person: owner,
@@ -135,6 +137,7 @@ export function filedJournal(
           return { ...part, uri: fileUri(kept.value.id) }
         }
         if (kept.failure._tag !== 'TooLarge') {
+          down = true
           unkept(kept.failure)
           return part
         }
