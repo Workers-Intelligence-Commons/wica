@@ -6,6 +6,8 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_TIMER_PREFIX,
+  type IndexTimer,
 } from '@workers-intelligence-commons/wica-client/api'
 import { indexStream, journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
@@ -14,6 +16,7 @@ import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
   type Branch,
   currentJournal,
+  DEADLINE_TIMER,
   journalsOf,
   type Conversation,
   type ConversationChange,
@@ -315,7 +318,56 @@ export const toTimer = (row: {
   note: string
   nextAt: Date
   everyMs: number | null
-}): Timer => ({ ...row, setBy: row.setBy as Timer['setBy'] })
+}): Timer => ({
+  agentId: row.agentId,
+  id: row.id,
+  setBy: row.setBy as Timer['setBy'],
+  note: row.note,
+  nextAt: row.nextAt,
+  everyMs: row.everyMs,
+})
+
+/**
+ * The change a timer leads to in the index stream of its conversation's person (ADR 0011): its
+ * `timer:` entry while it is `planned`, none once it fired for the last time or was cancelled. The
+ * deadline of a call is Wica's own, and nothing the agent planned, so it has no entry.
+ */
+export function timerChange(
+  timer: Timer,
+  { owner, place }: { readonly owner: string; readonly place: string | null },
+  planned: boolean,
+): { stream: string; change: ChangeInput } | null {
+  if (timer.id === DEADLINE_TIMER) return null
+  const seat = place === null ? null : (JSON.parse(place) as Place)
+  const value: IndexTimer = {
+    id: timer.id,
+    agentId: seat?.kind === 'seat' ? seat.agent : timer.agentId,
+    conversationId: timer.agentId,
+    ...(seat?.kind === 'seat' ? { channelId: seat.channel } : {}),
+    note: timer.note,
+    nextAt: timer.nextAt.toISOString(),
+    everyMs: timer.everyMs,
+  }
+  return {
+    stream: indexStream(owner),
+    change: {
+      key: `${INDEX_TIMER_PREFIX}${timer.agentId}/${timer.id}`,
+      value: planned ? value : null,
+    },
+  }
+}
+
+/** The changes that take the entries of `timers` out of the index, as their conversations go. */
+export const timersErased = (
+  timers: readonly (Parameters<typeof toTimer>[0] & { readonly cancelledAt: Date | null })[],
+  erased: readonly Conversation[],
+) =>
+  timers.flatMap((row) => {
+    const of = erased.find(({ id }) => id === row.agentId)
+    if (of === undefined || row.cancelledAt !== null) return []
+    const entry = timerChange(toTimer(row), { owner: of.owner, place: null }, false)
+    return entry === null ? [] : [entry]
+  })
 
 export const NO_SETTINGS: NotificationSettings = { targets: [], quietHours: null }
 

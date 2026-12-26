@@ -4,6 +4,7 @@ import { journalConformance, runSuite } from '@workers-intelligence-commons/test
 import { indexStream } from '@workers-intelligence-commons/wica-client/protocol'
 import { EVERY_GRANT } from '../authz/port.ts'
 import type { ConformanceDatabases, PostgresDatabase, SqliteSyncDatabase } from '../storage.ts'
+import { fail } from '../result.ts'
 import type { SyncLog, SyncLogOn } from '../sync/port.ts'
 import { emailChannel } from './adapters/email/channel.ts'
 import { ntfyChannel } from './adapters/ntfy/channel.ts'
@@ -143,6 +144,55 @@ export function agentStoreConformance(
       return { value: store, log: logs.sqlite(db), close }
     },
   }
+  /** The adapters again, on a log that refuses every change once `broken` is set. */
+  const failing = { broken: false }
+  const refusing =
+    <D>(logOn: SyncLogOn<D>): SyncLogOn<D> =>
+    (db) => {
+      const log = logOn(db)
+      return {
+        ...log,
+        append: async (stream, changes) =>
+          failing.broken
+            ? fail({ _tag: 'StorageUnavailable' as const, cause: 'the log refuses' })
+            : log.append(stream, changes),
+      }
+    }
+  const onRefusingLog = {
+    postgres: async () => {
+      const { db, close } = await databases.postgres()
+      return { value: postgresAgentStore(db, refusing(logs.postgres)), close }
+    },
+    sqlite: async () => {
+      const { db, close } = await databases.sqlite()
+      return { value: sqliteAgentStore(db, refusing(logs.sqlite)), close }
+    },
+  }
+  for (const [name, open] of Object.entries(onRefusingLog))
+    test(`agent store on ${name}: a timer whose entry the index refuses stays as it was, and wakes nobody`, async () => {
+      const { value: store, close } = await open()
+      const waits = timer({ everyMs: 3_600_000 })
+      const cancelled = timer({ id: 't2' })
+      value(await store.createConversation(agent()))
+      value(await store.setTimer(waits))
+      value(await store.setTimer(cancelled))
+      value(await store.cancelTimer('a1', 't2', at(1), at(0)))
+      failing.broken = true
+      const changes = [
+        await store.setTimer(timer({ id: 't3' })),
+        await store.fireTimer(waits, at(90), message('fired', 'f1'), at(30)),
+        await store.fireTimer(waits, null, message('fired', 'f2'), at(30)),
+        await store.moveTimer(waits, at(60)),
+        await store.cancelTimer('a1', 't1', at(2), at(0)),
+        await store.restoreTimer('a1', 't2', at(0)),
+      ]
+      failing.broken = false
+      expect(changes.map(({ ok: done }) => done)).toEqual(changes.map(() => false))
+      expect(value(await store.timersOf('a1'))).toEqual([waits])
+      expect(value(await store.queued('a1'))).toEqual([])
+      expect(value(await store.restoreTimer('a1', 't2', at(0)))).toEqual(cancelled)
+      await close()
+    })
   for (const [name, open] of Object.entries(remote))
     adapters[name] = async (changed) => {
       const { store, log, close } = await open(changed)
@@ -532,8 +582,107 @@ export function agentStoreConformance(
           ['t2', at(70)],
         ])
         expect(value(await store.queued('a1')).map((w) => w.key ?? null)).toEqual(['f1', null])
-        expect(value(await store.cancelTimer('a1', 't2'))).toBe(true)
-        expect(value(await store.cancelTimer('a1', 't2'))).toBe(false)
+        expect(value(await store.cancelTimer('a1', 't2', at(40), at(0)))).toBe(true)
+        expect(value(await store.cancelTimer('a1', 't2', at(41), at(0)))).toBe(false)
+        await close()
+      })
+
+      test('leaves a cancelled timer out of everything, and puts it back as it was for a while', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        const repeating = timer({ setBy: 'person', nextAt: at(10), everyMs: 3_600_000 })
+        value(await store.setTimer(repeating))
+        value(await store.setTimer(timer({ id: 't2' })))
+        value(await store.cancelTimer('a1', 't1', at(5), at(0)))
+        expect(value(await store.timersOf('a1')).map((t) => t.id)).toEqual(['t2'])
+        expect(value(await store.dueTimers(at(20), 10))).toEqual([])
+        expect(value(await store.nextTimerAt())).toEqual(at(30))
+        expect(value(await store.fireTimer(repeating, at(70), message('fired'), at(20)))).toBe(
+          false,
+        )
+        expect(value(await store.moveTimer(repeating, at(50)))).toBe(false)
+        expect(value(await store.queued('a1'))).toEqual([])
+        // Too late, it is gone; in time, it is back with its words, its setter and its moment.
+        expect(value(await store.restoreTimer('a1', 't1', at(6)))).toBeNull()
+        expect(value(await store.restoreTimer('a1', 't1', at(5)))).toEqual(repeating)
+        expect(value(await store.restoreTimer('a1', 't1', at(5)))).toBeNull()
+        expect(value(await store.dueTimers(at(20), 10))).toEqual([repeating])
+        // Those cancelled long ago are forgotten when another one is.
+        value(await store.cancelTimer('a1', 't1', at(6), at(0)))
+        value(await store.cancelTimer('a1', 't2', at(60), at(7)))
+        expect(value(await store.restoreTimer('a1', 't1', at(0)))).toBeNull()
+        expect(value(await store.restoreTimer('a1', 't2', at(7)))?.id).toBe('t2')
+        await close()
+      })
+
+      test('moves a timer only while it waits for the moment its reader saw', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.setTimer(timer()))
+        expect(value(await store.moveTimer(timer(), at(90)))).toBe(true)
+        expect(value(await store.moveTimer(timer(), at(120)))).toBe(false)
+        expect(value(await store.timersOf('a1'))).toEqual([timer({ nextAt: at(90) })])
+        expect(value(await store.dueTimers(at(60), 10))).toEqual([])
+        await close()
+      })
+
+      test("keeps the timers that wait in the person's index, and wakes its readers", async () => {
+        const woken: string[] = []
+        const { value: store, log, close } = await open(async (stream) => void woken.push(stream))
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(aChannel()))
+        value(await store.createConversation(seat))
+        const planned = async () =>
+          Object.fromEntries(
+            value(await log.snapshot(indexStream('ada')))
+              .entries.filter(({ key }) => key.startsWith('timer:'))
+              .map((e) => [e.key, e.value]),
+          )
+        /** What `change` leaves in the index, once it told its readers. */
+        const after = async (change: Promise<{ ok: boolean }>) => {
+          woken.length = 0
+          expect((await change).ok).toBe(true)
+          expect(woken).toContain(indexStream('ada'))
+          return planned()
+        }
+        const shown = {
+          id: 't1',
+          agentId: 'a1',
+          conversationId: 'a1',
+          note: 'check the mail',
+          nextAt: at(30).toISOString(),
+          everyMs: 3_600_000,
+        }
+        const repeating = timer({ everyMs: 3_600_000 })
+        expect(await after(store.setTimer(repeating))).toEqual({ 'timer:a1/t1': shown })
+        expect(
+          await after(store.fireTimer(repeating, at(90), message('fired', 'f1'), at(30))),
+        ).toEqual({ 'timer:a1/t1': { ...shown, nextAt: at(90).toISOString() } })
+        expect(await after(store.cancelTimer('a1', 't1', at(31), at(0)))).toEqual({})
+        expect(await after(store.restoreTimer('a1', 't1', at(0)))).toEqual({
+          'timer:a1/t1': { ...shown, nextAt: at(90).toISOString() },
+        })
+        const again = timer({ nextAt: at(90), everyMs: null })
+        value(await store.setTimer(again))
+        expect(await after(store.moveTimer(again, at(100)))).toEqual({
+          'timer:a1/t1': { ...shown, nextAt: at(100).toISOString(), everyMs: null },
+        })
+        expect(
+          await after(store.fireTimer({ ...again, nextAt: at(100) }, null, message('x'), at(100))),
+        ).toEqual({})
+        // What an agent planned in a channel is its own too, and says where it wakes.
+        expect(await after(store.setTimer(timer({ agentId: 'ch1:a1' })))).toEqual({
+          'timer:ch1:a1/t1': {
+            ...shown,
+            conversationId: 'ch1:a1',
+            channelId: 'ch1',
+            everyMs: null,
+          },
+        })
+        // The deadline of a call is not something the agent planned.
+        value(await store.setTimer(timer({ id: 'deadline' })))
+        expect(Object.keys(await planned())).toEqual(['timer:ch1:a1/t1'])
+        expect(await after(store.erase(['ch1:a1', 'a1']))).toEqual({})
         await close()
       })
 

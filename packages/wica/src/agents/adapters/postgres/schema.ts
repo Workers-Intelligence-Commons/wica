@@ -108,6 +108,8 @@ export const agentTimers = pgTable(
     note: text('note').notNull(),
     nextAt: at('next_at').notNull(),
     everyMs: bigint('every_ms', { mode: 'number' }),
+    /** When it was cancelled; it is kept a while so that it can be put back. */
+    cancelledAt: at('cancelled_at'),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_timers_next').on(t.nextAt)],
 )

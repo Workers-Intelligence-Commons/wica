@@ -3,9 +3,11 @@ import {
   asc,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   notExists,
   or,
@@ -15,7 +17,7 @@ import { fail, ok, type Result } from '../../../result.ts'
 import { titleWords } from '../../port.ts'
 import type { SqliteSyncDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/port.ts'
-import type { AgentStore, Conversation, StorageUnavailable, Wake } from '../../port.ts'
+import type { AgentStore, Conversation, StorageUnavailable, Timer, Wake } from '../../port.ts'
 import {
   changedColumns,
   conversationColumns,
@@ -29,6 +31,8 @@ import {
   toQueuedWake,
   toRules,
   toSettings,
+  timerChange,
+  timersErased,
   toTimer,
   stopByColumn,
   stopperOf,
@@ -79,6 +83,18 @@ const rowColumns = {
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
+
+/** A timer that was not cancelled. */
+const planned = isNull(agentTimers.cancelledAt)
+
+/** `timer` as long as it waits for the moment it names. */
+const stillWaits = (timer: Timer) =>
+  and(
+    eq(agentTimers.agentId, timer.agentId),
+    eq(agentTimers.id, timer.id),
+    eq(agentTimers.nextAt, timer.nextAt),
+    planned,
+  )
 
 /** A timer whose conversation is not in the trash, where its timers wait. */
 const notTrashed = (tx: Tx) =>
@@ -177,6 +193,40 @@ export function sqliteAgentStore(
 
   const settingsRow = (personId: string) =>
     db.select().from(agentPersonSettings).where(eq(agentPersonSettings.personId, personId)).get()
+
+  /**
+   * Runs `work` on the timers of an agent in one transaction. `entry` writes a timer's entry in the
+   * index of the agent's person, or takes it out. When the entry failed, the timers are put back as
+   * they were, and `undo` takes back what else `work` changed.
+   */
+  const withTimers = <A>(
+    agentId: string,
+    work: (tx: Tx, entry: (timer: Timer, waits: boolean) => void) => A,
+    undo: (tx: Tx) => void = () => {},
+  ): Promise<Result<A, StorageUnavailable>> => {
+    const ofAgent = eq(agentTimers.agentId, agentId)
+    let before: (typeof agentTimers.$inferSelect)[] = []
+    return withIndex(
+      (tx, index) => {
+        before = tx.select().from(agentTimers).where(ofAgent).all()
+        const conversation = tx
+          .select({ owner: conversations.owner, place: conversations.place })
+          .from(conversations)
+          .where(eq(conversations.id, agentId))
+          .get()
+        return work(tx, (timer, waits) => {
+          const entry = conversation && timerChange(timer, conversation, waits)
+          if (entry) index(entry.stream, entry.change)
+        })
+      },
+      () =>
+        db.transaction((tx) => {
+          tx.delete(agentTimers).where(ofAgent).run()
+          if (before.length > 0) tx.insert(agentTimers).values(before).run()
+          undo(tx)
+        }),
+    )
+  }
 
   return {
     async createConversation(conversation) {
@@ -377,7 +427,11 @@ export function sqliteAgentStore(
             .all()
             .map(toConversation)
           tx.delete(agentQueue).where(inArray(agentQueue.agentId, list)).run()
-          tx.delete(agentTimers).where(inArray(agentTimers.agentId, list)).run()
+          const timers = tx
+            .delete(agentTimers)
+            .where(inArray(agentTimers.agentId, list))
+            .returning()
+            .all()
           tx.delete(agentHeldNotifications)
             .where(inArray(agentHeldNotifications.agentId, list))
             .run()
@@ -388,6 +442,7 @@ export function sqliteAgentStore(
           for (const conversation of erased)
             for (const entry of indexChanges(conversation))
               index(entry.stream, { key: entry.change.key, value: null })
+          for (const { stream, change } of timersErased(timers, erased)) index(stream, change)
         },
         () => {},
       )
@@ -552,38 +607,73 @@ export function sqliteAgentStore(
     },
 
     async setTimer(timer) {
-      try {
-        const { setBy, note, nextAt, everyMs } = timer
-        db.insert(agentTimers)
+      const { setBy, note, nextAt, everyMs } = timer
+      return withTimers(timer.agentId, (tx, entry) => {
+        tx.insert(agentTimers)
           .values(timer)
           .onConflictDoUpdate({
             target: [agentTimers.agentId, agentTimers.id],
-            set: { setBy, note, nextAt, everyMs },
+            set: { setBy, note, nextAt, everyMs, cancelledAt: null },
           })
           .run()
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+        entry(timer, true)
+      })
     },
-    async cancelTimer(agentId, timerId) {
-      try {
-        const rows = db
-          .delete(agentTimers)
-          .where(and(eq(agentTimers.agentId, agentId), eq(agentTimers.id, timerId)))
-          .returning({ id: agentTimers.id })
-          .all()
-        return ok(rows.length > 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+    async cancelTimer(agentId, timerId, at, keptSince) {
+      return withTimers(agentId, (tx, entry) => {
+        tx.delete(agentTimers)
+          .where(and(eq(agentTimers.agentId, agentId), lt(agentTimers.cancelledAt, keptSince)))
+          .run()
+        const row = tx
+          .update(agentTimers)
+          .set({ cancelledAt: at })
+          .where(and(eq(agentTimers.agentId, agentId), eq(agentTimers.id, timerId), planned))
+          .returning()
+          .get()
+        if (row === undefined) return false
+        entry(toTimer(row), false)
+        return true
+      })
+    },
+    async restoreTimer(agentId, timerId, since) {
+      return withTimers(agentId, (tx, entry) => {
+        const row = tx
+          .update(agentTimers)
+          .set({ cancelledAt: null })
+          .where(
+            and(
+              eq(agentTimers.agentId, agentId),
+              eq(agentTimers.id, timerId),
+              gte(agentTimers.cancelledAt, since),
+            ),
+          )
+          .returning()
+          .get()
+        if (row === undefined) return null
+        const timer = toTimer(row)
+        entry(timer, true)
+        return timer
+      })
+    },
+    async moveTimer(timer, to) {
+      return withTimers(timer.agentId, (tx, entry) => {
+        const row = tx
+          .update(agentTimers)
+          .set({ nextAt: to })
+          .where(stillWaits(timer))
+          .returning()
+          .get()
+        if (row === undefined) return false
+        entry(toTimer(row), true)
+        return true
+      })
     },
     async timersOf(agentId) {
       try {
         const rows = db
           .select()
           .from(agentTimers)
-          .where(eq(agentTimers.agentId, agentId))
+          .where(and(eq(agentTimers.agentId, agentId), planned))
           .orderBy(asc(agentTimers.nextAt), asc(agentTimers.id))
           .all()
         return ok(rows.map(toTimer))
@@ -596,7 +686,7 @@ export function sqliteAgentStore(
         const rows = db
           .select()
           .from(agentTimers)
-          .where(and(lte(agentTimers.nextAt, now), notTrashed(db), notWaiting(waiting)))
+          .where(and(lte(agentTimers.nextAt, now), planned, notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt), asc(agentTimers.agentId), asc(agentTimers.id))
           .limit(limit)
           .all()
@@ -610,7 +700,7 @@ export function sqliteAgentStore(
         const row = db
           .select({ nextAt: agentTimers.nextAt })
           .from(agentTimers)
-          .where(and(notTrashed(db), notWaiting(waiting)))
+          .where(and(planned, notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt))
           .limit(1)
           .get()
@@ -620,30 +710,34 @@ export function sqliteAgentStore(
       }
     },
     async fireTimer(timer, next, wake, at) {
-      try {
-        const fired = db.transaction((tx) => {
-          const still = and(
-            eq(agentTimers.agentId, timer.agentId),
-            eq(agentTimers.id, timer.id),
-            eq(agentTimers.nextAt, timer.nextAt),
-          )
+      const queued = eq(agentQueue.agentId, timer.agentId)
+      /** The place in the queue this firing took; `null` when its wake-up was there already. */
+      let took: number | null = null
+      return withTimers(
+        timer.agentId,
+        (tx, entry) => {
+          const still = stillWaits(timer)
           const moved =
             next === null
-              ? tx.delete(agentTimers).where(still).returning({ id: agentTimers.id }).all()
-              : tx
-                  .update(agentTimers)
-                  .set({ nextAt: next })
-                  .where(still)
-                  .returning({ id: agentTimers.id })
-                  .all()
-          if (moved.length === 0) return false
-          enqueueIn(tx, timer.agentId, wake, at)
+              ? tx.delete(agentTimers).where(still).returning().all()
+              : tx.update(agentTimers).set({ nextAt: next }).where(still).returning().all()
+          const [row] = moved
+          if (row === undefined) return false
+          const places = () =>
+            tx.select({ seq: agentQueue.seq }).from(agentQueue).where(queued).all()
+          const before = new Set(places().map(({ seq }) => seq))
+          const { seq } = enqueueIn(tx, timer.agentId, wake, at)
+          if (!before.has(seq)) took = seq
+          entry(toTimer(row), next !== null)
           return true
-        })
-        return ok(fired)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+        },
+        (tx) => {
+          if (took !== null)
+            tx.delete(agentQueue)
+              .where(and(queued, eq(agentQueue.seq, took)))
+              .run()
+        },
+      )
     },
 
     async notificationSettings(personId) {

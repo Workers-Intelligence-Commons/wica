@@ -20,7 +20,7 @@ import { searchItems } from '../../src/agents/history.ts'
 import { createNotifier } from '../../src/agents/notifier.ts'
 import type { AgentStore, HeldNotification, NotificationSettings } from '../../src/agents/port.ts'
 import { quietUntil, route } from '../../src/agents/routing.ts'
-import { firing, plan } from '../../src/agents/timers.ts'
+import { firing, plan, postponed } from '../../src/agents/timers.ts'
 import { inputOf, messageWake, WAKE_META, withWakeSource } from '../../src/agents/wakes.ts'
 import { ok } from '../../src/result.ts'
 import { p256, subscription } from './keys.ts'
@@ -36,6 +36,20 @@ describe('timers', () => {
     expect(
       firing({ ...timer, nextAt: at('2026-12-05T11:00:00Z') }, at('2026-12-05T10:00:00Z')),
     ).toBeNull()
+  })
+
+  test('a timer moves to a moment to come, unless moving one time would move the others', () => {
+    const now = at('2026-12-05T10:00:00Z')
+    const waits = { ...timer, nextAt: at('2026-12-05T11:00:00Z') }
+    // Sooner than it was is as good, as long as it is to come.
+    expect(postponed(waits, '2026-12-05T10:30:00Z', now)).toEqual(at('2026-12-05T10:30:00Z'))
+    for (const [moved, to] of [
+      [{ ...waits, everyMs: 3_600_000 }, '2026-12-05T12:00:00Z'],
+      [waits, '2026-12-05T10:00:00Z'],
+      [waits, 'tomorrow'],
+      [undefined, '2026-12-05T12:00:00Z'],
+    ] as const)
+      expect(postponed(moved, to, now)).toHaveProperty('error')
   })
 
   test('a repeating timer missed many times fires once, and next after now', () => {

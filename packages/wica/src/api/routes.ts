@@ -62,6 +62,8 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.get('/agents/:agent/timers', serve('list_agent_timers'))
   app.post('/agents/:agent/timers', serve('set_agent_timer', 201))
   app.delete('/agents/:agent/timers/:timer', serve('cancel_agent_timer'))
+  app.patch('/agents/:agent/timers/:timer', serve('postpone_agent_timer'))
+  app.post('/agents/:agent/timers/:timer/restore', serve('restore_agent_timer'))
   app.post('/agents/:agent/webhook', serve('renew_agent_webhook', 201))
   app.put('/agents/:agent/budget', serve('set_agent_budget'))
   app.put('/agents/:agent/wake-limit', serve('set_agent_wake_limit'))

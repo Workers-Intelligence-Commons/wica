@@ -3,9 +3,11 @@ import {
   asc,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
+  lt,
   lte,
   notExists,
   notInArray,
@@ -16,7 +18,7 @@ import { fail, ok, type Result } from '../../../result.ts'
 import { titleWords } from '../../port.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn } from '../../../sync/port.ts'
-import type { AgentStore, StorageUnavailable, Wake } from '../../port.ts'
+import type { AgentStore, StorageUnavailable, Timer, Wake } from '../../port.ts'
 import {
   changedColumns,
   encodeWake,
@@ -29,6 +31,8 @@ import {
   toQueuedWake,
   toRules,
   toSettings,
+  timerChange,
+  timersErased,
   toTimer,
   stopByColumn,
   stopperOf,
@@ -79,6 +83,18 @@ const rowColumns = {
   createdAt: conversations.createdAt,
   deletedAt: conversations.deletedAt,
 }
+
+/** A timer that was not cancelled. */
+const planned = isNull(agentTimers.cancelledAt)
+
+/** `timer` as long as it waits for the moment it names. */
+const stillWaits = (timer: Timer) =>
+  and(
+    eq(agentTimers.agentId, timer.agentId),
+    eq(agentTimers.id, timer.id),
+    eq(agentTimers.nextAt, timer.nextAt),
+    planned,
+  )
 
 /** A timer of an agent that is not waiting for another reason. */
 const notWaiting = (waiting: readonly string[] | undefined) =>
@@ -165,6 +181,25 @@ export function postgresAgentStore(
       .where(eq(agentPersonSettings.personId, personId))
     return row
   }
+
+  /**
+   * Runs `work` on the timers of an agent in one transaction. `entry` writes a timer's entry in the
+   * index of the agent's person, or takes it out.
+   */
+  const withTimers = <A>(
+    agentId: string,
+    work: (tx: Tx, entry: (timer: Timer, waits: boolean) => Promise<void>) => Promise<A>,
+  ): Promise<Result<A, StorageUnavailable>> =>
+    withIndex(async (tx, index) => {
+      const [conversation] = await tx
+        .select({ owner: conversations.owner, place: conversations.place })
+        .from(conversations)
+        .where(eq(conversations.id, agentId))
+      return work(tx, async (timer, waits) => {
+        const entry = conversation && timerChange(timer, conversation, waits)
+        if (entry) await index(entry.stream, entry.change)
+      })
+    })
 
   return {
     async createConversation(conversation) {
@@ -325,7 +360,10 @@ export function postgresAgentStore(
             .returning(rowColumns)
         ).map(toConversation)
         await tx.delete(agentQueue).where(inArray(agentQueue.agentId, list))
-        await tx.delete(agentTimers).where(inArray(agentTimers.agentId, list))
+        const timers = await tx
+          .delete(agentTimers)
+          .where(inArray(agentTimers.agentId, list))
+          .returning()
         await tx.delete(agentHeldNotifications).where(inArray(agentHeldNotifications.agentId, list))
         await tx.delete(agentEmbeddings).where(inArray(agentEmbeddings.conversationId, list))
         await tx
@@ -334,6 +372,7 @@ export function postgresAgentStore(
         for (const conversation of erased)
           for (const entry of indexChanges(conversation))
             await index(entry.stream, { key: entry.change.key, value: null })
+        for (const { stream, change } of timersErased(timers, erased)) await index(stream, change)
       })
     },
     async forgetPerson(personId) {
@@ -497,38 +536,70 @@ export function postgresAgentStore(
     },
 
     async setTimer(timer) {
-      try {
-        const { setBy, note, nextAt, everyMs } = timer
-        await db
+      const { setBy, note, nextAt, everyMs } = timer
+      return withTimers(timer.agentId, async (tx, entry) => {
+        await tx
           .insert(agentTimers)
           .values(timer)
           .onConflictDoUpdate({
             target: [agentTimers.agentId, agentTimers.id],
-            set: { setBy, note, nextAt, everyMs },
+            set: { setBy, note, nextAt, everyMs, cancelledAt: null },
           })
-
-        return ok(undefined)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+        await entry(timer, true)
+      })
     },
-    async cancelTimer(agentId, timerId) {
-      try {
-        const rows = await db
+    async cancelTimer(agentId, timerId, at, keptSince) {
+      return withTimers(agentId, async (tx, entry) => {
+        await tx
           .delete(agentTimers)
-          .where(and(eq(agentTimers.agentId, agentId), eq(agentTimers.id, timerId)))
-          .returning({ id: agentTimers.id })
-        return ok(rows.length > 0)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+          .where(and(eq(agentTimers.agentId, agentId), lt(agentTimers.cancelledAt, keptSince)))
+        const [row] = await tx
+          .update(agentTimers)
+          .set({ cancelledAt: at })
+          .where(and(eq(agentTimers.agentId, agentId), eq(agentTimers.id, timerId), planned))
+          .returning()
+        if (row === undefined) return false
+        await entry(toTimer(row), false)
+        return true
+      })
+    },
+    async restoreTimer(agentId, timerId, since) {
+      return withTimers(agentId, async (tx, entry) => {
+        const [row] = await tx
+          .update(agentTimers)
+          .set({ cancelledAt: null })
+          .where(
+            and(
+              eq(agentTimers.agentId, agentId),
+              eq(agentTimers.id, timerId),
+              gte(agentTimers.cancelledAt, since),
+            ),
+          )
+          .returning()
+        if (row === undefined) return null
+        const timer = toTimer(row)
+        await entry(timer, true)
+        return timer
+      })
+    },
+    async moveTimer(timer, to) {
+      return withTimers(timer.agentId, async (tx, entry) => {
+        const [row] = await tx
+          .update(agentTimers)
+          .set({ nextAt: to })
+          .where(stillWaits(timer))
+          .returning()
+        if (row === undefined) return false
+        await entry(toTimer(row), true)
+        return true
+      })
     },
     async timersOf(agentId) {
       try {
         const rows = await db
           .select()
           .from(agentTimers)
-          .where(eq(agentTimers.agentId, agentId))
+          .where(and(eq(agentTimers.agentId, agentId), planned))
           .orderBy(asc(agentTimers.nextAt), asc(agentTimers.id))
 
         return ok(rows.map(toTimer))
@@ -541,7 +612,7 @@ export function postgresAgentStore(
         const rows = await db
           .select()
           .from(agentTimers)
-          .where(and(lte(agentTimers.nextAt, now), notTrashed(db), notWaiting(waiting)))
+          .where(and(lte(agentTimers.nextAt, now), planned, notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt), asc(agentTimers.agentId), asc(agentTimers.id))
           .limit(limit)
 
@@ -555,7 +626,7 @@ export function postgresAgentStore(
         const [row] = await db
           .select({ nextAt: agentTimers.nextAt })
           .from(agentTimers)
-          .where(and(notTrashed(db), notWaiting(waiting)))
+          .where(and(planned, notTrashed(db), notWaiting(waiting)))
           .orderBy(asc(agentTimers.nextAt))
           .limit(1)
 
@@ -565,29 +636,19 @@ export function postgresAgentStore(
       }
     },
     async fireTimer(timer, next, wake, at) {
-      try {
-        const fired = await db.transaction(async (tx) => {
-          const still = and(
-            eq(agentTimers.agentId, timer.agentId),
-            eq(agentTimers.id, timer.id),
-            eq(agentTimers.nextAt, timer.nextAt),
-          )
-          const moved =
-            next === null
-              ? await tx.delete(agentTimers).where(still).returning({ id: agentTimers.id })
-              : await tx
-                  .update(agentTimers)
-                  .set({ nextAt: next })
-                  .where(still)
-                  .returning({ id: agentTimers.id })
-          if (moved.length === 0) return false
-          await enqueueIn(tx, timer.agentId, wake, at)
-          return true
-        })
-        return ok(fired)
-      } catch (cause) {
-        return unavailable(cause)
-      }
+      return withTimers(timer.agentId, async (tx, entry) => {
+        const still = stillWaits(timer)
+        const moved =
+          next === null
+            ? await tx.delete(agentTimers).where(still).returning()
+            : await tx.update(agentTimers).set({ nextAt: next }).where(still).returning()
+        const [row] = moved
+        if (row === undefined) return false
+        // The conversation is locked before the index, as every other change locks them.
+        await enqueueIn(tx, timer.agentId, wake, at)
+        await entry(toTimer(row), next !== null)
+        return true
+      })
     },
 
     async notificationSettings(personId) {

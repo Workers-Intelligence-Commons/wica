@@ -29,7 +29,7 @@ import { itemText, searchable, searchItems } from './history.ts'
 import { readableBy } from './reach.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
-import { plan } from './timers.ts'
+import { CANCELLED_KEPT_MS, plan } from './timers.ts'
 
 export const SEARCH_HISTORY = 'search_history'
 export const READ_HISTORY = 'read_history'
@@ -383,7 +383,12 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
         )
       }
       case CANCEL_TIMER: {
-        const cancelled = await deps.store.cancelTimer(agent.id, str(input, 'id') ?? '')
+        const cancelled = await deps.store.cancelTimer(
+          agent.id,
+          str(input, 'id') ?? '',
+          new Date(request.at),
+          new Date(Date.parse(request.at) - CANCELLED_KEPT_MS),
+        )
         if (!cancelled.ok) return failed('cancel the timer')
         return cancelled.value
           ? done('Timer cancelled.')

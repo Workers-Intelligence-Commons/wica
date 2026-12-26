@@ -133,6 +133,8 @@ const LIMITS: Readonly<
   write_to_agent: 'a message gives no permission (ADR 0057)',
   set_agent_timer: 'wakes it and limits nothing',
   cancel_agent_timer: 'wakes it no more and limits nothing',
+  restore_agent_timer: 'wakes it as before and limits nothing',
+  postpone_agent_timer: 'wakes it later and limits nothing',
   renew_agent_webhook: 'an address to wake it limits nothing',
   ...Object.fromEntries(
     ['add_rule', 'set_rules', 'remove_rule'].map((name) => [

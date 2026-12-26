@@ -90,7 +90,7 @@ test('a member who becomes a viewer reads what they made for the organization, a
   await t.wica.services.byPerson(bob, 'set_rules', {
     rules: [
       { tool: 'send_to_conversation', answer: 'allow' },
-      { tool: 'set_agent_timer', answer: 'allow' },
+      { tool: ['*_agent_timer'], answer: 'allow' },
       { tool: 'change_agent', answer: 'allow' },
     ],
   })
@@ -107,6 +107,13 @@ test('a member who becomes a viewer reads what they made for the organization, a
     await t.wica.services.byPerson(bob, 'set_agent_timer', { agent, note: 'later', inMinutes: 90 })
   }
   const [hourly, later] = (await timers(made.id)).toSorted((a, b) => a.note.localeCompare(b.note))
+  // One they cancelled while they still could.
+  const gone = (await t.wica.services.byPerson(bob, 'set_agent_timer', {
+    agent: made.id,
+    note: 'gone',
+    inMinutes: 60,
+  })) as { id: string }
+  await t.wica.services.byPerson(bob, 'cancel_agent_timer', { agent: made.id, timer: gone.id })
   const ownIds = (await timers(own.id)).map((it) => it.id).toSorted()
 
   // As a member, every way in writes.
@@ -133,6 +140,9 @@ test('a member who becomes a viewer reads what they made for the organization, a
     ['PATCH', `/agents/${made.id}`, { name: 'Renamed' }],
     ['POST', `/conversations/${made.id}/messages`, { text: 'Hello again' }],
     ['POST', `/agents/${made.id}/timers`, { note: 'new', inMinutes: 5 }],
+    ['PATCH', `/agents/${made.id}/timers/${later?.id}`, { at: '2126-01-01T00:00:00Z' }],
+    ['DELETE', `/agents/${made.id}/timers/${later?.id}`, {}],
+    ['POST', `/agents/${made.id}/timers/${gone?.id}/restore`, {}],
     // Its notes replace its memory (ADR 0058).
     ['PUT', '/notes/note', { path: `agent/${made.id}/general.md`, text: 'remember' }],
     ['DELETE', `/conversations/${made.id}`, {}],
@@ -144,6 +154,9 @@ test('a member who becomes a viewer reads what they made for the organization, a
   for (const [name, input] of [
     ['send_to_conversation', { conversation: made.id, text: 'From an agent' }],
     ['set_agent_timer', { agent: made.id, note: 'new', inMinutes: 5 }],
+    ['cancel_agent_timer', { agent: made.id, timer: later?.id }],
+    ['postpone_agent_timer', { agent: made.id, timer: later?.id, at: '2126-01-01T00:00:00Z' }],
+    ['restore_agent_timer', { agent: made.id, timer: gone?.id }],
     ['change_agent', { agent: made.id, name: 'Renamed' }],
   ] as const)
     expect([name, await way.agent(name, input)]).toMatchObject([name, { type: 'refused' }])

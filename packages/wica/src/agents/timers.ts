@@ -5,6 +5,9 @@ import type { Timer } from './port.ts'
 /** The shortest period of a repeating timer, so an agent cannot wake itself in a tight loop. */
 export const MIN_PERIOD_MS = 60_000
 
+/** How long a cancelled timer can be put back. */
+export const CANCELLED_KEPT_MS = 86_400_000
+
 /**
  * What a due timer does at `now`: it fires once, whatever the number of times it missed, and its
  * next firing is the first one after `now`, or none for a timer that fires once.
@@ -52,3 +55,19 @@ export function plan(
   if (everyMs !== null) return { nextAt: new Date(now.getTime() + everyMs), everyMs }
   return { error: 'give a date, a delay or a period' }
 }
+
+/** When a timer asked at `now` to wait until `at` fires next, or why it cannot be moved. */
+export function postponed(
+  timer: Timer | undefined,
+  at: string,
+  now: Date,
+): Date | { readonly error: string } {
+  if (timer === undefined) return { error: GONE }
+  if (timer.everyMs !== null)
+    return { error: 'this timer repeats, and moving one time would move all the others' }
+  const to = new Date(at)
+  if (Number.isNaN(to.getTime())) return { error: `"${at}" is not an ISO 8601 date` }
+  return to > now ? to : { error: 'this moment is already past' }
+}
+
+export const GONE = 'this timer already fired or was cancelled'

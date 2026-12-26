@@ -93,6 +93,7 @@ import {
   conversationView,
   itemView,
   notificationSettingsView,
+  timerMoment,
   timerView,
 } from './views.ts'
 
@@ -1408,6 +1409,42 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         given(agents.cancelTimer(agent.owner, agent.id, idOf(input.timer)), (cancelled) => ({
           cancelled,
         })),
+      ),
+    },
+    {
+      name: 'restore_agent_timer',
+      kind: 'change',
+      right: onAgent('agent.manage'),
+      own: itself('agent'),
+      description:
+        'Put back a timer of an agent cancelled less than a day ago, as it was. One whose time passed meanwhile fires at once.',
+      input: object({ agent: AGENT, timer: text('The id it had.') }, ['timer']),
+      run: withAgent('agent.manage', (agent, _call, input) =>
+        given(agents.restoreTimer(agent.owner, agent.id, idOf(input.timer)), timerMoment),
+      ),
+    },
+    {
+      name: 'postpone_agent_timer',
+      kind: 'change',
+      right: onAgent('agent.manage'),
+      own: itself('agent'),
+      description:
+        'Move a timer of an agent that fires once to another moment. A timer that repeats cannot be moved, because all its times would move.',
+      input: object(
+        {
+          agent: AGENT,
+          timer: text('Its id, from list_agent_timers.'),
+          at: text('When it fires instead, an ISO 8601 date with its time zone.'),
+        },
+        ['timer', 'at'],
+      ),
+      run: withAgent('agent.manage', async (agent, _call, input) =>
+        typeof input.at === 'string'
+          ? given(
+              agents.postponeTimer(agent.owner, agent.id, idOf(input.timer), input.at),
+              timerMoment,
+            )
+          : invalid(),
       ),
     },
     {

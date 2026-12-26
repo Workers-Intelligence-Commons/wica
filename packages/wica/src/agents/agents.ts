@@ -43,6 +43,7 @@ import {
   TRASH_DAYS,
   conversationResource,
   currentJournal,
+  DEADLINE_TIMER,
   journalsOf,
   type Conversation,
   type ConversationChange,
@@ -73,9 +74,9 @@ import { READ_HISTORY, SEARCH_HISTORY } from './tools.ts'
 import { type KnownTo, sightOver } from './shown.ts'
 import { Known } from '../secrets/port.ts'
 import { type Limits, rulesOfProgram, withinMaker } from './starting.ts'
-import { budgetPath, createRunner, DEADLINE_TIMER, type LiveText } from './runner.ts'
+import { budgetPath, createRunner, type LiveText } from './runner.ts'
 import { pendingCall } from '../services/port.ts'
-import { firing, plan } from './timers.ts'
+import { CANCELLED_KEPT_MS, firing, GONE, plan, postponed } from './timers.ts'
 import {
   backgroundOutcomeWake,
   birthWake,
@@ -207,6 +208,9 @@ const TRASH_MS = TRASH_DAYS * DAY_MS
 const WAITING_AGAIN_MS = 60_000
 /** Conversations one tick erases from the trash at most; the next tick goes on. */
 const PURGE_BATCH = 50
+
+/** Timers cancelled since then can be put back at `now`. */
+const cancelledSince = (now: Date) => new Date(now.getTime() - CANCELLED_KEPT_MS)
 
 /** The earlier of two dates, either of which may be absent. */
 const earlier = (a: Date | null, b: Date | null) =>
@@ -1623,12 +1627,35 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async cancelTimer(personId, agentId, timerId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      return store.cancelTimer(agentId, timerId)
+      const now = deps.now()
+      return store.cancelTimer(agentId, timerId, now, cancelledSince(now))
+    },
+    async restoreTimer(personId, agentId, timerId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      const restored = await store.restoreTimer(agentId, timerId, cancelledSince(deps.now()))
+      if (!restored.ok) return restored
+      return restored.value === null
+        ? fail({ _tag: 'InvalidTimer', reason: 'this timer can no longer be put back' })
+        : ok(restored.value)
+    },
+    async postponeTimer(personId, agentId, timerId, at) {
+      const waiting = await this.timers(personId, agentId)
+      if (!waiting.ok) return waiting
+      const timer = waiting.value.find(({ id }) => id === timerId)
+      const to = postponed(timer, at, deps.now())
+      if ('error' in to) return fail({ _tag: 'InvalidTimer', reason: to.error })
+      const moved = await store.moveTimer(timer!, to)
+      if (!moved.ok) return moved
+      return moved.value
+        ? ok({ ...timer!, nextAt: to })
+        : fail({ _tag: 'InvalidTimer', reason: GONE })
     },
     async timers(personId, agentId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      return store.timersOf(agentId)
+      const timers = await store.timersOf(agentId)
+      return timers.ok ? ok(timers.value.filter(({ id }) => id !== DEADLINE_TIMER)) : timers
     },
 
     async newWebhook(personId, agentId) {

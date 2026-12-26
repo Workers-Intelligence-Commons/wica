@@ -16,16 +16,22 @@ import {
   SEARCH_TOOL,
 } from '@workers-intelligence-commons/harness'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
-import { type ConversationEntry, REWRITE_META } from '@workers-intelligence-commons/wica-client/api'
+import {
+  type ConversationEntry,
+  INDEX_TIMER_PREFIX,
+  type IndexTimer,
+  REWRITE_META,
+} from '@workers-intelligence-commons/wica-client/api'
 import {
   conversationStream,
+  indexStream,
   type Json,
   journalOf,
 } from '@workers-intelligence-commons/wica-client/protocol'
 import { asPerson, type Authorization } from '../authz/port.ts'
 import { ownerOf, type OrgStore, type Owner } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
-import { declaredHidden, Known, secretResource, type Secrets } from '../secrets/port.ts'
+import { declaredHidden, HIDDEN, Known, secretResource, type Secrets } from '../secrets/port.ts'
 import type { SyncLog, SyncStorageFailure } from '../sync/port.ts'
 import { type Agents, type Conversation, currentJournal } from './port.ts'
 
@@ -206,6 +212,10 @@ function showsCall(item: Item): boolean {
 }
 
 const CONVERSATION = conversationStream('')
+const INDEX = indexStream('')
+
+/** Whether the entry `key` of an index is a timer, whose note may repeat what a call received. */
+const isTimer = (key: string) => key.startsWith(INDEX_TIMER_PREFIX)
 
 const itemOf = (value: Json): Item => (value as unknown as ConversationEntry).item
 const withItem = (value: Json, item: Item): Json =>
@@ -250,7 +260,9 @@ export function sightOf(deps: {
 
 /**
  * What readers outside Wica may read of `log`. The streams of conversations lose what Wica hides
- * in their calls; a stream whose secrets Wica cannot read fails rather than show them.
+ * in their calls, and a person's index what it hides in the notes of their timers. A conversation
+ * whose secrets Wica cannot read fails rather than show them; an index then hides these notes whole,
+ * because everything else the person has is found through it.
  */
 export function shownLog(
   log: SyncLog,
@@ -271,9 +283,30 @@ export function shownLog(
     const read = items ? ok(items) : await itemsIn(log, stream)
     return read.ok ? sight(found.value, read.value) : read
   }
+  /** Shows the timers of the index `stream` without the secrets of its person in their notes. */
+  async function timersIn(stream: string): Promise<(value: Json) => Json> {
+    const known = await deps.knownTo(stream.slice(INDEX.length))
+    return (value) => {
+      const timer = value as unknown as IndexTimer
+      return { ...timer, note: known.ok ? known.value.text(timer.note) : HIDDEN }
+    }
+  }
   return {
     async read(stream, after, limit) {
       const found = await log.read(stream, after, limit)
+      if (found.ok && found.value.kind === 'changes' && stream.startsWith(INDEX)) {
+        const { changes } = found.value
+        if (!changes.some(({ op, key }) => op === 'put' && isTimer(key))) return found
+        const shown = await timersIn(stream)
+        return ok({
+          ...found.value,
+          changes: changes.map((change) =>
+            change.op === 'put' && isTimer(change.key)
+              ? { ...change, value: shown(change.value) }
+              : change,
+          ),
+        })
+      }
       if (!found.ok || found.value.kind === 'reload' || !stream.startsWith(CONVERSATION))
         return found
       const shows = found.value.changes.flatMap((change) =>
@@ -296,6 +329,17 @@ export function shownLog(
     },
     async snapshot(stream) {
       const found = await log.snapshot(stream)
+      if (found.ok && stream.startsWith(INDEX)) {
+        const { entries } = found.value
+        if (!entries.some(({ key }) => isTimer(key))) return found
+        const shown = await timersIn(stream)
+        return ok({
+          ...found.value,
+          entries: entries.map((entry) =>
+            isTimer(entry.key) ? { ...entry, value: shown(entry.value) } : entry,
+          ),
+        })
+      }
       if (!found.ok || !stream.startsWith(CONVERSATION)) return found
       const items = found.value.entries
         .map(({ value }) => value as unknown as ConversationEntry)

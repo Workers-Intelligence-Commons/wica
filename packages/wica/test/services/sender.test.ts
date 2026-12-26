@@ -109,13 +109,19 @@ test("a timer a program or another agent sets does not wake an agent with the pe
   expect(await t.wica.services.call(other, 'set_agent_timer', timer)).toMatchObject({
     type: 'done',
   })
-  const { timers } = await does<{ timers: { setBy: string }[] }>('list_agent_timers', {
+  const { timers } = await does<{ timers: { id: string; setBy: string }[] }>('list_agent_timers', {
     agent: t.agent,
   })
   expect(timers.map(({ setBy }) => setBy).toSorted()).toEqual(['agent', 'program'])
+  // Nor when the person stops one and puts it back, or moves it: the words stay who wrote them.
+  const [first, second] = timers.map(({ id }) => ({ agent: t.agent, timer: id }))
+  await does('cancel_agent_timer', first!)
+  await does('restore_agent_timer', first!)
+  await does('postpone_agent_timer', { ...second!, at: new Date(+t.now() + 60_000).toISOString() })
   t.later(6)
   await t.wica.agents.tick()
   await t.settle()
+  expect(asked.filter(({ view }) => view.at(-1)?.kind === 'context')).toHaveLength(2)
   expect(await theme()).not.toBe('dark')
   // One the person sets does.
   await does('set_agent_timer', timer)

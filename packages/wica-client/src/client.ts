@@ -54,6 +54,7 @@ import {
   INDEX_CHANNEL_PREFIX,
   INDEX_CONVERSATION_PREFIX,
   INDEX_SEAT_PREFIX,
+  INDEX_TIMER_PREFIX,
   type AgentResourcesView,
   type GuestKeyView,
   type IndexAgent,
@@ -62,6 +63,7 @@ import {
   type OwnSpendingView,
   type IndexConversation,
   type IndexSeat,
+  type IndexTimer,
   type IdentityView,
   type LocalServerView,
   type MachineEndpointView,
@@ -96,7 +98,9 @@ import {
   type SkillPatchBody,
   type SkillView,
   type StreamRead,
+  type PostponeTimerBody,
   type TimerBody,
+  type TimerMoment,
   type TimerView,
   type RequestAnswerBody,
   type RequestView,
@@ -162,6 +166,9 @@ export type ChannelRow = IndexChannel
 
 /** A row of the seats collection: where an agent's journal of a channel is now. */
 export type SeatRow = IndexSeat
+
+/** A row of the planned collection: a timer that waits. */
+export type TimerRow = IndexTimer
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
 export type ItemRow = ConversationEntry & { readonly id: string }
@@ -690,6 +697,12 @@ export function createWicaClient(options: WicaClientOptions) {
       call<TimerView>('POST', apiPaths.timers(agentId), body),
     cancelTimer: (agentId: string, timerId: string) =>
       call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
+    /** Puts back a timer cancelled less than a day ago; `InvalidTimer` when there is none. */
+    restoreTimer: (agentId: string, timerId: string) =>
+      call<TimerMoment>('POST', apiPaths.restoreTimer(agentId, timerId), {}),
+    /** Moves a timer that fires once; `InvalidTimer` when it repeats or no longer waits. */
+    postponeTimer: (agentId: string, timerId: string, body: PostponeTimerBody) =>
+      call<TimerMoment>('PATCH', apiPaths.timer(agentId, timerId), body),
     /** The notes and folders of a folder of notes (ADR 0058); the roots without one. */
     notes: (folder = '') =>
       call<NotesView>('GET', `${apiPaths.notes()}?folder=${encodeURIComponent(folder)}`),
@@ -1075,6 +1088,15 @@ export function createWicaClient(options: WicaClientOptions) {
         INDEX_SEAT_PREFIX,
         (_key, value) => value as SeatRow,
         (row) => row.id,
+      ),
+
+    /** The timers that wait, of every agent of the person, kept current. */
+    planned: (personId: string): Collection<TimerRow, string> =>
+      collectionOf<TimerRow>(
+        indexStream(personId),
+        INDEX_TIMER_PREFIX,
+        (_key, value) => value as TimerRow,
+        (row) => `${row.conversationId}/${row.id}`,
       ),
 
     /**

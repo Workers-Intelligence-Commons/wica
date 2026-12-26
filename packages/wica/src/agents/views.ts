@@ -2,6 +2,7 @@ import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,
   ConversationView,
+  TimerMoment,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
@@ -83,6 +84,12 @@ export const timerView = (timer: Timer): TimerView => ({
   note: timer.note,
   nextAt: timer.nextAt.toISOString(),
   everyMs: timer.everyMs,
+})
+
+/** When a timer that changed fires, without its note, which may hold a secret Wica hides. */
+export const timerMoment = (timer: Timer): TimerMoment => ({
+  id: timer.id,
+  nextAt: timer.nextAt.toISOString(),
 })
 
 /**

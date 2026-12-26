@@ -573,3 +573,117 @@ describe('the migration that makes every agent of the same kind', () => {
     client.close()
   })
 })
+
+// A timer that waits is in its person's index, so that their clients see what is planned change. One
+// set before gets its entry, as a change those clients read.
+
+const beforePlanned = (at: string, next: string, no: string) => [
+  `INSERT INTO conversations (id, owner, agent, place, title, instructions, tool_mode, stopped, created_at, memory, queue_seq, stop_requested) VALUES
+     ('a1', 'ada', 'agent', NULL, 'Garden', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+     ('ch1:a1', 'ada', 'seat', '{"kind":"seat","channel":"ch1","agent":"a1"}', 'Meeting', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+     ('b1', 'bob', 'agent', NULL, 'Seeds', '', 'fixed', ${no}, ${at}, '', 0, ${no}),
+     ('e1', 'eve', 'agent', NULL, 'Quiet', '', 'fixed', ${no}, ${at}, '', 0, ${no})`,
+  `INSERT INTO sync_streams (stream, head, floor) VALUES ('index:ada', 4, 0), ('index:eve', 2, 0)`,
+  `INSERT INTO agent_timers (agent_id, id, set_by, note, next_at, every_ms) VALUES
+     ('a1', 't1', 'agent', 'say "hello"', ${next}, 3600000),
+     ('a1', 'deadline', 'agent', 'a call', ${next}, NULL),
+     ('ch1:a1', 't1', 'agent', 'meet', ${next}, NULL),
+     ('b1', 't1', 'person', 'sow', ${next}, NULL),
+     ('e1', 'deadline', 'agent', 'a call', ${next}, NULL)`,
+]
+
+const plannedReads = {
+  streams: 'SELECT stream, head FROM sync_streams ORDER BY stream',
+  changes: 'SELECT stream, position, key, value FROM sync_changes ORDER BY stream, position',
+  entries: 'SELECT stream, position, key, value FROM sync_entries ORDER BY stream, position',
+}
+
+function expectPlanned(read: Record<string, unknown[]>) {
+  expect(read['streams']).toEqual([
+    { stream: 'index:ada', head: 6 },
+    { stream: 'index:bob', head: 1 },
+    { stream: 'index:eve', head: 2 },
+  ])
+  const nextAt = '2026-01-01T00:05:00.000Z'
+  for (const rows of [read['changes'], read['entries']])
+    expect(
+      (rows as { value: string }[]).map((row): object => ({
+        ...row,
+        value: JSON.parse(row.value),
+      })),
+    ).toEqual([
+      {
+        stream: 'index:ada',
+        position: 5,
+        key: 'timer:a1/t1',
+        value: {
+          id: 't1',
+          agentId: 'a1',
+          conversationId: 'a1',
+          note: 'say "hello"',
+          nextAt,
+          everyMs: 3_600_000,
+        },
+      },
+      {
+        stream: 'index:ada',
+        position: 6,
+        key: 'timer:ch1:a1/t1',
+        value: {
+          id: 't1',
+          agentId: 'a1',
+          conversationId: 'ch1:a1',
+          channelId: 'ch1',
+          note: 'meet',
+          nextAt,
+          everyMs: null,
+        },
+      },
+      {
+        stream: 'index:bob',
+        position: 1,
+        key: 'timer:b1/t1',
+        value: {
+          id: 't1',
+          agentId: 'b1',
+          conversationId: 'b1',
+          note: 'sow',
+          nextAt,
+          everyMs: null,
+        },
+      },
+    ])
+}
+
+describe('the migration that lists the timers that wait', () => {
+  test('on Postgres', async () => {
+    const client = new PGlite()
+    const upTo = statementsUpTo('postgres', 39)
+    for (const statement of [
+      ...upTo,
+      ...beforePlanned(pgTime(0), pgTime(5), 'false'),
+      ...statementsUpTo('postgres', 40).slice(upTo.length),
+    ])
+      await client.exec(statement)
+    const read: Record<string, unknown[]> = {}
+    for (const [name, sql] of Object.entries(plannedReads))
+      read[name] = (await client.query(sql)).rows
+    expectPlanned(read)
+    await client.close()
+  })
+
+  test('on SQLite', () => {
+    const client = new Database(':memory:')
+    const upTo = statementsUpTo('sqlite', 39)
+    for (const statement of [
+      ...upTo,
+      ...beforePlanned(sqliteTime(0), sqliteTime(5), '0'),
+      ...statementsUpTo('sqlite', 40).slice(upTo.length),
+    ])
+      client.run(statement)
+    const read: Record<string, unknown[]> = {}
+    for (const [name, sql] of Object.entries(plannedReads)) read[name] = client.query(sql).all()
+    expectPlanned(read)
+    client.close()
+  })
+})

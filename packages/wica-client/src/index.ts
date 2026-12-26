@@ -6,6 +6,7 @@ export const packageName = '@workers-intelligence-commons/wica-client'
 
 export {
   type AgentRow,
+  type TimerRow,
   type ChannelRow,
   type ConversationRow,
   type ClientFailure,

@@ -266,6 +266,9 @@ export type ConversationChange = Partial<
   >
 >
 
+/** The identifier of the timer that sends a turn's deadline back as a timeout. */
+export const DEADLINE_TIMER = 'deadline'
+
 /** Who set a timer: an agent, a program the person connected, or the person. */
 export type TimerSetter = 'agent' | 'program' | 'person'
 
@@ -483,7 +486,9 @@ export const titleWords = (query: string): string[] =>
  * settings. On failure nothing has changed. Creating or changing a conversation writes its entry
  * into its person's index stream in the same transaction: `agent:<id>` for an agent,
  * `channel:<id>` for a channel, `conversation:<id>` for a conversation without agent, and
- * `seat:<id>` for a seat, which says only where its journal is now.
+ * `seat:<id>` for a seat, which says only where its journal is now. A timer that waits has its own,
+ * `timer:<agentId>/<id>`, which follows it in the same way: it changes when the timer is set, moved,
+ * put back or fires again, and goes when it is cancelled, fires for the last time or is erased.
  */
 export interface AgentStore {
   createConversation(conversation: Conversation): Promise<Result<Conversation, StorageUnavailable>>
@@ -581,10 +586,33 @@ export interface AgentStore {
   /** Who asked for a stop since the last call, or `null`, and clears the request. */
   takeStop(agentId: string): Promise<Result<Stopper | null, StorageUnavailable>>
 
-  /** Adds or replaces the timer with this identifier. */
+  /** Adds or replaces the timer with this identifier, a cancelled one included. */
   setTimer(timer: Timer): Promise<Result<void, StorageUnavailable>>
-  /** Removes the agent's timer; `false` when it had none with this identifier. */
-  cancelTimer(agentId: string, timerId: string): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Cancels the agent's timer at `at`; `false` when none with this identifier waits. It no longer
+   * fires and is in no list, and `restoreTimer` can put it back. The agent's timers cancelled
+   * before `keptSince` are forgotten.
+   */
+  cancelTimer(
+    agentId: string,
+    timerId: string,
+    at: Date,
+    keptSince: Date,
+  ): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Puts back, as it was, the timer cancelled at `since` or later, and returns it; `null` when there
+   * is none. One whose time passed meanwhile is due at once.
+   */
+  restoreTimer(
+    agentId: string,
+    timerId: string,
+    since: Date,
+  ): Promise<Result<Timer | null, StorageUnavailable>>
+  /**
+   * Moves `timer` to `to` if it still waits for `timer.nextAt`. `false` when it fired, moved or was
+   * cancelled first, and then nothing changes.
+   */
+  moveTimer(timer: Timer, to: Date): Promise<Result<boolean, StorageUnavailable>>
   timersOf(agentId: string): Promise<Result<readonly Timer[], StorageUnavailable>>
   /**
    * Timers due at `now`, oldest due first, at most `limit`. The timers of a conversation in the
@@ -1155,6 +1183,27 @@ export interface Agents {
     agentId: string,
     timerId: string,
   ): Promise<Result<boolean, AgentFailure>>
+  /**
+   * Puts back a timer cancelled less than a day ago, with the words and the trust of whoever set
+   * it; fails with `InvalidTimer` when there is none.
+   */
+  restoreTimer(
+    personId: string,
+    agentId: string,
+    timerId: string,
+  ): Promise<Result<Timer, AgentFailure>>
+  /**
+   * Moves a timer that fires once to `at`, an ISO 8601 date still to come. Fails with
+   * `InvalidTimer` when it no longer waits, and for one that repeats: its period counts from its next
+   * firing, so moving that one would move all the others.
+   */
+  postponeTimer(
+    personId: string,
+    agentId: string,
+    timerId: string,
+    at: string,
+  ): Promise<Result<Timer, AgentFailure>>
+  /** The timers that wait, without the deadline of a call, which is Wica's own. */
   timers(personId: string, agentId: string): Promise<Result<readonly Timer[], AgentFailure>>
 
   /** Gives the agent a webhook address, or a new one, and returns its secret part. */

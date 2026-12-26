@@ -33,6 +33,7 @@ import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
 import {
   currentJournal,
+  DEADLINE_TIMER,
   type Conversation,
   type AgentStore,
   type QueuedWake,
@@ -45,9 +46,6 @@ import {
 import { COMPACT } from './tools.ts'
 import { inputOf, withWakeSource } from './wakes.ts'
 import { isBirthOver } from './wicamarade.ts'
-
-/** The identifier of the timer that sends a turn's deadline back as a timeout. */
-export const DEADLINE_TIMER = 'deadline'
 
 /** Text the model writes, pushed live to the conversation's readers and never stored. */
 export type LiveText = {

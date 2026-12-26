@@ -99,6 +99,8 @@ export const agentTimers = sqliteTable(
     note: text('note').notNull(),
     nextAt: at('next_at').notNull(),
     everyMs: integer('every_ms'),
+    /** When it was cancelled; it is kept a while so that it can be put back. */
+    cancelledAt: at('cancelled_at'),
   },
   (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_timers_next').on(t.nextAt)],
 )

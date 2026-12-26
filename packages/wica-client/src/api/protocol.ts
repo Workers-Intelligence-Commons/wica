@@ -331,6 +331,9 @@ export type TimerView = {
   readonly everyMs: number | null
 }
 
+/** When a timer that was moved or put back fires. */
+export type TimerMoment = Pick<TimerView, 'id' | 'nextAt'>
+
 export type Urgency = 'low' | 'normal' | 'high'
 
 /** Where notifications go, and which pass when. */
@@ -1214,6 +1217,9 @@ export type TimerBody = {
   readonly everyMinutes?: number
 }
 
+/** Moves a timer that fires once to `at`, an ISO 8601 date. */
+export type PostponeTimerBody = { readonly at: string }
+
 /** A new conversation without agent. */
 /** A new conversation without agent; with no title, it takes one from its first message. */
 /** A new conversation: its title, and the organization it spends for, when not the person. */
@@ -1691,6 +1697,29 @@ export type IndexSeat = {
 export const INDEX_SEAT_PREFIX = 'seat:'
 
 /**
+ * The value of the entry of a timer that waits, keyed `timer:<conversationId>/<id>`, in its person's
+ * index stream. It goes once the timer fired for the last time or was cancelled.
+ */
+export type IndexTimer = {
+  readonly id: string
+  /** The agent it wakes. */
+  readonly agentId: string
+  /** The conversation it wakes it in, which its service calls name: the agent's own, or its seat. */
+  readonly conversationId: string
+  /** The channel of that seat (ADR 0057). */
+  readonly channelId?: string
+  /** What it is for, without the secrets Wica knows. */
+  readonly note: string
+  /** An ISO 8601 date. */
+  readonly nextAt: string
+  /** How long after `nextAt` it fires again, and so on; `null` for once. */
+  readonly everyMs: number | null
+}
+
+/** The key prefix of timers in an index stream. */
+export const INDEX_TIMER_PREFIX = 'timer:'
+
+/**
  * The key of the item metadata that marks a message of a channel (ADR 0057), the person's or an
  * agent's, as Wica wrote it there for everyone in the channel.
  */
@@ -1853,6 +1882,8 @@ export const apiPaths = {
   timers: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/timers`,
   timer: (agentId: string, timerId: string) =>
     `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}`,
+  restoreTimer: (agentId: string, timerId: string) =>
+    `${API_PREFIX}/agents/${segment(agentId)}/timers/${segment(timerId)}/restore`,
   notes: () => `${API_PREFIX}/notes`,
   note: () => `${API_PREFIX}/notes/note`,
   webhook: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/webhook`,
