@@ -15,7 +15,7 @@
 //
 // It also uses Wica itself (ADR 0056): "connect notion" connects the pretend Notion, "dark theme"
 // and "light theme" change the theme, "make a key" proposes an API key for an hour, and
-// `use <tool> {"its": "input"}` calls any of Wica's tools.
+// `use <tool> {"its": "input"}` calls any of Wica's tools, or one of its own such as `set_check`.
 
 import {
   type AssistantPart,
@@ -358,11 +358,16 @@ function respond(request: ModelRequest): AssistantPart[] {
       { type: 'tool_call', callId, tool: 'stay_silent', input: {} },
     ]
   const wica = wicaCall(words)
-  if (wica)
+  if (wica) {
+    // A tool of its own is called as it is, and one of Wica's through the tool that calls them.
+    const own = request.tools.some((spec) => spec.name === wica.tool)
     return [
       { type: 'text', text: 'I will do it.' },
-      { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
+      own
+        ? { type: 'tool_call', callId, ...wica }
+        : { type: 'tool_call', callId, tool: 'use_wica_tool', input: wica },
     ]
+  }
   if (/\bask\b/iu.test(words))
     return [
       { type: 'text', text: 'I need to know one thing first.' },

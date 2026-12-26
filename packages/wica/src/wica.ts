@@ -14,7 +14,13 @@ import { skillRoutes } from './skills/routes.ts'
 import { accountRoutes } from './account/routes.ts'
 
 import { connectorRoutes } from './connectors/routes.ts'
-import { callerOfProgram, conversationOfCaller, shownOf, wicaServices } from './services.ts'
+import {
+  callerOfProgram,
+  checkOfCaller,
+  conversationOfCaller,
+  shownOf,
+  wicaServices,
+} from './services.ts'
 import { serviceEntry } from './services/port.ts'
 import { modelRoutes } from './models/routes.ts'
 import { CHATGPT_CALLBACK_PATH } from './models/sign-ins/chatgpt.ts'
@@ -105,9 +111,12 @@ export function createWica(options: WicaOptions): Hono {
           if (!waiting.ok) return null
           let page: string | null = null
           for (const call of waiting.value) {
+            if (call.wait?.for !== 'sign-in' || call.wait.account !== account) continue
+            const check = checkOfCaller(call.caller)
+            if (check !== null)
+              await agents.agents.checkAnswered(person, check.agentId, check.checkId)
             const conversation = conversationOfCaller(call.caller)
-            if (call.wait?.for !== 'sign-in' || call.wait.account !== account || !conversation)
-              continue
+            if (!conversation) continue
             const woken = await agents.agents.answerTool(person, conversation, call.callId, {})
             if (woken.ok) page ??= await roomOf(conversation)
           }

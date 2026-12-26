@@ -44,6 +44,7 @@ import m0038 from '@workers-intelligence-commons/wica/migrations/sqlite/0038_eve
 import m0039 from '@workers-intelligence-commons/wica/migrations/sqlite/0039_default_models.sql'
 import m0040 from '@workers-intelligence-commons/wica/migrations/sqlite/0040_planned_timers.sql'
 import m0041 from '@workers-intelligence-commons/wica/migrations/sqlite/0041_moved_once.sql'
+import m0042 from '@workers-intelligence-commons/wica/migrations/sqlite/0042_agent_checks.sql'
 
 export const migrations = {
   journal,
@@ -90,5 +91,6 @@ export const migrations = {
     m0039,
     m0040,
     m0041,
+    m0042,
   },
 }

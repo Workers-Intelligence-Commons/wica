@@ -57,6 +57,30 @@ export const agentCaller = (conversationId: string): string => `${AGENT}${conver
 export const conversationOfCaller = (caller: string): string | null =>
   caller.startsWith(AGENT) ? caller.slice(AGENT.length) : null
 
+const CHECK = 'check:'
+
+/** Who calls, for the calls of the script of an agent's check (ADR 0072). */
+export const checkCaller = (agentId: string, checkId: string): string =>
+  `${CHECK}${agentId}:${checkId}`
+/** The agent and the check of `caller`, or `null` when no check calls. */
+export function checkOfCaller(caller: string): { agentId: string; checkId: string } | null {
+  if (!caller.startsWith(CHECK)) return null
+  // The identifier of a conversation may hold a colon, and that of a check holds none.
+  const end = caller.lastIndexOf(':')
+  return { agentId: caller.slice(CHECK.length, end), checkId: caller.slice(end + 1) }
+}
+
+/** The script of a check as it calls a service: its agent, whose rights and rules are its own. */
+export const callerOfCheck = (
+  agent: Conversation,
+  checkId: string,
+  callId: string,
+  trust: 'known' | 'untrusted',
+): Caller => ({
+  ...callerOfAgent(agent, callId, async () => trust),
+  caller: checkCaller(agent.id, checkId),
+})
+
 /** A conversation's agent as it calls a service, with the trust of what woke it. */
 export const callerOfAgent = (
   agent: Conversation,
@@ -203,6 +227,11 @@ export function wicaServices(options: WicaOptions): Services {
 
   /** Wakes the agent whose call the person answered; a program asks again by itself. */
   const wake = async (person: string, { caller, callId }: CallKey) => {
+    const check = checkOfCaller(caller)
+    if (check !== null) {
+      await agents?.agents.checkAnswered(person, check.agentId, check.checkId)
+      return
+    }
     const conversation = conversationOfCaller(caller)
     if (conversation !== null) await agents?.agents.answerTool(person, conversation, callId, {})
   }
@@ -239,6 +268,15 @@ export function wicaServices(options: WicaOptions): Services {
       const found = await agents?.agents.find(conversation)
       return found?.ok && found.value?.owner === person
         ? callerOfAgent(found.value, callId, async () => 'known')
+        : null
+    }
+    const check = checkOfCaller(caller)
+    if (check !== null) {
+      const found = await agents?.agents.find(check.agentId)
+      const kept = await agents?.agents.checks(person, check.agentId)
+      const own = kept?.ok ? kept.value.find(({ id }) => id === check.checkId) : undefined
+      return found?.ok && found.value?.owner === person && own
+        ? callerOfCheck(found.value, own.id, callId, own.trust)
         : null
     }
     const program = caller.slice(programCaller(person, '').length)
@@ -468,9 +506,22 @@ export function wicaServices(options: WicaOptions): Services {
         services: () => services,
         wake,
         programOf: async ({ caller, person }) =>
-          conversationOfCaller(caller) === null
+          conversationOfCaller(caller) === null && checkOfCaller(caller) === null
             ? programName(person, caller.slice(programCaller(person, '').length))
             : null,
+        async checkOf({ caller, person }) {
+          const named = checkOfCaller(caller)
+          if (named === null) return null
+          const [agent, kept] = await Promise.all([
+            agents.agents.find(named.agentId),
+            agents.agents.checks(person, named.agentId),
+          ])
+          if (!agent.ok || !kept.ok) return new Refusal('StorageUnavailable')
+          const check = kept.value.find(({ id }) => id === named.checkId)
+          return agent.value === null || check === undefined
+            ? null
+            : { conversation: named.agentId, agent: agent.value.title, note: check.note }
+        },
         knownTo: known,
       }),
     )

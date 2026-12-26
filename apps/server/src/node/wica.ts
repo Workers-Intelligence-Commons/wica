@@ -59,6 +59,7 @@ import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/n
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import type { NodeConfig } from './config.ts'
+import { nodeScripts } from './scripts.ts'
 
 /** `LISTEN/NOTIFY` over postgres.js, which listens on a connection of its own. */
 export function postgresJsNotifications(sql: Sql): PostgresNotifications {
@@ -201,6 +202,7 @@ export async function nodeWica(
     channels: channelsSetting(settings, now, email, outward),
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
+    scripts: nodeScripts(),
     consents: createConsents(ports.consent, instance),
     interfaceAddress: interfaceAddressSetting(settings),
     ownAddress: () => config.publicUrl,

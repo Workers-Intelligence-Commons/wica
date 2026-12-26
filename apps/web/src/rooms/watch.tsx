@@ -60,7 +60,7 @@ type Rooms = {
   readonly programs: ProgramRequests
 }
 
-/** What the programs the person connected wait for, which no room shows. */
+/** What programs and the checks of Wicamarades (ADR 0072) wait for, which no room shows. */
 export type ProgramRequests = {
   readonly waiting: readonly RequestView[]
   readonly reload: () => void
@@ -218,7 +218,7 @@ function SeatWatcher(props: {
   return null
 }
 
-/** What the programs wait for, read again while the page is in sight and as it comes back. */
+/** What programs and checks wait for, read again while the page is in sight and as it comes back. */
 function useProgramsWaiting(): ProgramRequests {
   const requests = useResource((client) => client.requests())
   const { reload } = requests
@@ -236,7 +236,9 @@ function useProgramsWaiting(): ProgramRequests {
   const all = requests.state === 'ready' ? requests.value.requests : undefined
   return useMemo(
     () => ({
-      waiting: (all ?? []).filter(({ caller }) => caller.startsWith('program:')),
+      waiting: (all ?? []).filter(
+        ({ caller }) => caller.startsWith('program:') || caller.startsWith('check:'),
+      ),
       reload: () => void reload(),
     }),
     [all, reload],

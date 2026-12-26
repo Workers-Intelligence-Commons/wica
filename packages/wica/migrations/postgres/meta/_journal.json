@@ -295,6 +295,13 @@
       "when": 1798288465469,
       "tag": "0041_moved_once",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798294568991,
+      "tag": "0042_agent_checks",
+      "breakpoints": true
     }
   ]
 }

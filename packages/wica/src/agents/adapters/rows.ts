@@ -15,6 +15,10 @@ import type { Grants } from '../../authz/port.ts'
 import type { ChangeInput, Json } from '../../sync/port.ts'
 import {
   type Branch,
+  type Check,
+  type CheckAnswer,
+  type CheckChange,
+  type CheckRun,
   currentJournal,
   DEADLINE_TIMER,
   journalsOf,
@@ -371,6 +375,39 @@ export const timersErased = (
     const entry = timerChange(toTimer(row), { owner: of.owner, place: null }, false)
     return entry === null ? [] : [entry]
   })
+
+type CheckRow = Omit<Check, 'trust' | 'last' | 'run'> & {
+  readonly trust: string
+  readonly last: string | null
+  readonly run: string | null
+}
+
+/** The JSON of a value with its date `at` as text. */
+const dated = (text: string | null) => {
+  if (text === null) return null
+  const value = JSON.parse(text) as { at: string }
+  return { ...value, at: new Date(value.at) }
+}
+
+export const toCheck = (row: CheckRow): Check => ({
+  ...row,
+  trust: row.trust === 'untrusted' ? 'untrusted' : 'known',
+  last: dated(row.last) as CheckAnswer | null,
+  run: dated(row.run) as CheckRun | null,
+})
+
+/** The columns a change of a check sets, its version aside. */
+export const checkColumns = ({ last, run, ...change }: CheckChange) => ({
+  ...change,
+  ...(last === undefined ? {} : { last: last && JSON.stringify(last) }),
+  ...(run === undefined ? {} : { run: run && JSON.stringify(run) }),
+})
+
+export const checkRow = ({ last, run, ...check }: Check): CheckRow => ({
+  ...check,
+  last: last && JSON.stringify(last),
+  run: run && JSON.stringify(run),
+})
 
 export const NO_SETTINGS: NotificationSettings = { targets: [], quietHours: null }
 

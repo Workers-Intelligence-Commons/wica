@@ -5,8 +5,11 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { processScripts } from '@workers-intelligence-commons/wica/platform/scripts'
+import { startScriptProcess } from '@workers-intelligence-commons/wica-script-process'
 import { build, hostSystem } from '../scripts/build.ts'
 import { VERSION } from '../src/config.ts'
+import { SCRIPT_PROCESS } from '../src/scripts.ts'
 
 /** The one place the version is set: the repository's package.json. */
 const version = (
@@ -27,6 +30,13 @@ test("the compiled wica of this computer's system starts and prints its version"
     const help = run(['help'])
     expect(help.exitCode).toBe(0)
     expect(help.stdout.toString()).toStartWith('Usage: wica [command] [options]')
+    // It is its own program for the scripts of agents (ADR 0072), whose engine it carries.
+    const scripts = processScripts({ start: () => startScriptProcess([program, SCRIPT_PROCESS]) })
+    const ended = await scripts.run(
+      { source: 'return (await tools.x({})) + 1', at: 0, remembered: 'null', exchanges: [] },
+      async () => [{ ok: true, value: '2' }],
+    )
+    expect(ended).toEqual({ type: 'returned', value: '3' })
   } finally {
     await rm(outdir, { recursive: true, force: true })
   }

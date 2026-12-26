@@ -36,6 +36,7 @@ import {
 } from './assemble.ts'
 import { HOUSE_TITLE, openHouse } from './house.ts'
 import { readableBy } from './reach.ts'
+import { type CheckOptions, type Checks, createChecks } from './checks.ts'
 import { createNotifier } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
@@ -59,6 +60,7 @@ import {
   type NewAgent,
   type NotificationChannel,
   type Rewrite,
+  type Stopper,
   type Wake,
 } from './port.ts'
 import {
@@ -129,6 +131,11 @@ export type AgentsDeps = {
   readonly generalNote?: (agentId: string) => Promise<string>
   /** The services of Wica as each agent's tools (ADR 0056); absent, agents reach none. */
   readonly services?: AgentServices
+  /**
+   * The scripts that wake agents (ADR 0072), whose functions are the agents' `services` and tools;
+   * absent, agents have none.
+   */
+  readonly checks?: CheckOptions
   readonly channels: readonly NotificationChannel[]
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
@@ -347,6 +354,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     toolSources: deps.toolSources,
     ...(deps.skills ? { skills: deps.skills } : {}),
     ...(deps.services ? { services: deps.services } : {}),
+    ...(deps.checks && deps.services ? { checks: () => checks as Checks } : {}),
     wicaRules: deps.wicaRules ?? [],
     ...(deps.rules ? { rules: deps.rules } : {}),
     authorization: deps.authorization,
@@ -370,6 +378,28 @@ export function createAgents(deps: AgentsDeps): Agents & {
     ...(deps.maxSteps === undefined ? {} : { maxSteps: deps.maxSteps }),
     ...(deps.stopWatchMs === undefined ? {} : { stopWatchMs: deps.stopWatchMs }),
   })
+
+  const { services } = deps
+  /** The scripts that wake agents; `null` when this Wica runs none. */
+  const checks: Checks | null =
+    deps.checks && services
+      ? createChecks({
+          ...deps.checks,
+          store,
+          callsOf: async (agent, check) =>
+            services.scripted(agent, check, await assembled.toolsInCheck(agent, journal, check)),
+          mayWake: (agentId) => mayWake(agentId),
+          drain: (agentId) => background(runner.drain(agentId)),
+          async notify(agent, title, text) {
+            if (agent.hidden) return
+            const note = { personId: agent.owner, agentId: agent.id, title, text }
+            await notifier.notify({ ...note, urgency: 'normal' })
+          },
+          background,
+          now: deps.now,
+          newId: deps.newId,
+        })
+      : null
 
   const channels = createChannels({
     store,
@@ -831,6 +861,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
         const erased = await deps.log.erase(deps.streamOf(id))
         if (!erased.ok) return fail({ _tag: 'StorageUnavailable', cause: erased.failure.cause })
       }
+    if (checks)
+      for (const conversation of tree.value) {
+        const kept = await store.checksOf(conversation.id)
+        if (!kept.ok) return kept
+        for (const { id } of kept.value) {
+          const cancelled = await checks.cancel(conversation, id)
+          if (!cancelled.ok) return cancelled
+        }
+      }
     if (deps.services)
       for (const { id } of tree.value) {
         const forgotten = await deps.services.forget(id)
@@ -945,12 +984,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok(undefined)
   }
 
+  /** Stops the turn of the conversation and the runs of its checks. */
+  function stopWork(conversation: Conversation, by: Stopper) {
+    background(runner.stop(conversation.id, by))
+    if (checks) background(checks.stop(conversation))
+  }
+
   /** Puts the conversation in the trash, and stops its work and that of its seats. */
   async function putInTrash(id: string): Promise<Result<Conversation, AgentFailure>> {
     const trashed = await store.trash(id, deps.now())
     if (!trashed.ok) return trashed
     const tree = await withSeats(trashed.value)
-    if (tree.ok) for (const c of tree.value) background(runner.stop(c.id, { kind: 'person' }))
+    if (tree.ok) for (const c of tree.value) stopWork(c, { kind: 'person' })
     return trashed
   }
 
@@ -1123,7 +1168,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!agent.ok) return agent
       const changed = await store.updateConversation(agentId, { stopped })
       if (changed.ok) {
-        if (stopped) background(runner.stop(agentId, by))
+        if (stopped) stopWork(agent.value, by)
         else background(runner.drain(agentId))
       }
       return changed
@@ -1596,9 +1641,12 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async interrupt(personId, agentId, by = { kind: 'person' }) {
       const agent = await owned(personId, agentId)
       if (!agent.ok) return agent
-      for (const member of channelPlace(agent.value)?.members ?? [])
-        background(runner.stop(seatId(agentId, member), by))
-      background(runner.stop(agentId, by))
+      for (const member of channelPlace(agent.value)?.members ?? []) {
+        const seat = await store.conversation(seatId(agentId, member))
+        if (!seat.ok) return seat
+        if (seat.value) stopWork(seat.value, by)
+      }
+      stopWork(agent.value, by)
       return ok(undefined)
     },
     async resume(personId, agentId) {
@@ -1656,6 +1704,22 @@ export function createAgents(deps: AgentsDeps): Agents & {
       if (!agent.ok) return agent
       const timers = await store.timersOf(agentId)
       return timers.ok ? ok(timers.value.filter(({ id }) => id !== DEADLINE_TIMER)) : timers
+    },
+
+    async checks(personId, agentId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      return store.checksOf(agentId)
+    },
+    async cancelCheck(personId, agentId, checkId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      return checks ? checks.cancel(agent.value, checkId) : ok(false)
+    },
+    async checkAnswered(personId, agentId, checkId) {
+      const agent = await ownAgent(personId, agentId)
+      if (!agent.ok) return agent
+      return checks ? checks.answered(agentId, checkId) : ok(undefined)
     },
 
     async newWebhook(personId, agentId) {
@@ -1831,6 +1895,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async tick() {
       const fired = await fireTimers()
       if (!fired.ok) return fired
+      const looked = checks ? await checks.runDue() : ok<ReadonlySet<string>>(new Set())
+      if (!looked.ok) return looked
       const waiting = fired.value
       const released = await notifier.releaseHeld()
       if (!released.ok) return released
@@ -1842,8 +1908,13 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const timerDue = await store.nextTimerAt([...waiting])
       if (!timerDue.ok) return timerDue
       // The timers that wait have no moment of their own, so they are looked at again.
-      const again = waiting.size === 0 ? null : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
-      return ok(earlier(earlier(timerDue.value, trashDue.value), again))
+      const checkDue = checks ? await store.nextCheckAt([...looked.value]) : ok(null)
+      if (!checkDue.ok) return checkDue
+      const again =
+        waiting.size + looked.value.size === 0
+          ? null
+          : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
+      return ok(earlier(earlier(earlier(timerDue.value, checkDue.value), trashDue.value), again))
     },
   }
 }

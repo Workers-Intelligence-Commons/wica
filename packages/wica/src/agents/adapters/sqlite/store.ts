@@ -20,12 +20,15 @@ import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/p
 import type { AgentStore, Conversation, StorageUnavailable, Timer, Wake } from '../../port.ts'
 import {
   changedColumns,
+  checkColumns,
+  checkRow,
   conversationColumns,
   encodeWake,
   indexChanges,
   journalHeads,
   likePattern,
   newConversationRow,
+  toCheck,
   toConversation,
   toHeld,
   toQueuedWake,
@@ -38,6 +41,7 @@ import {
   stopperOf,
 } from '../rows.ts'
 import {
+  agentChecks,
   agentEmbeddings,
   agentHeldNotifications,
   agentJournals,
@@ -113,6 +117,26 @@ const notWaiting = (waiting: readonly string[] | undefined) =>
   waiting === undefined || waiting.length === 0
     ? undefined
     : sql`${agentTimers.agentId} NOT IN (SELECT value FROM json_each(${JSON.stringify(waiting)}))`
+
+/** A check of an agent that is not waiting for another reason, whose names go as one JSON. */
+const checkNotWaiting = (waiting: readonly string[] | undefined) =>
+  waiting === undefined || waiting.length === 0
+    ? undefined
+    : sql`${agentChecks.agentId} NOT IN (SELECT value FROM json_each(${JSON.stringify(waiting)}))`
+
+/** A check whose conversation is neither in the trash nor stopped, where its checks wait. */
+const checkAwake = (tx: Tx) =>
+  notExists(
+    tx
+      .select({ id: conversations.id })
+      .from(conversations)
+      .where(
+        and(
+          eq(conversations.id, agentChecks.agentId),
+          or(isNotNull(conversations.deletedAt), eq(conversations.stopped, true)),
+        ),
+      ),
+  )
 
 const conversationRow = (tx: Tx, id: string) =>
   tx.select(rowColumns).from(conversations).where(eq(conversations.id, id)).get()
@@ -432,6 +456,7 @@ export function sqliteAgentStore(
             .where(inArray(agentTimers.agentId, list))
             .returning()
             .all()
+          tx.delete(agentChecks).where(inArray(agentChecks.agentId, list)).run()
           tx.delete(agentHeldNotifications)
             .where(inArray(agentHeldNotifications.agentId, list))
             .run()
@@ -743,6 +768,117 @@ export function sqliteAgentStore(
               .run()
         },
       )
+    },
+
+    async addCheck(check, most) {
+      try {
+        const added = db.transaction((tx) => {
+          const kept = tx
+            .select({ id: agentChecks.id })
+            .from(agentChecks)
+            .where(eq(agentChecks.agentId, check.agentId))
+            .all()
+          if (kept.length >= most) return []
+          return tx
+            .insert(agentChecks)
+            .values(checkRow(check))
+            .onConflictDoNothing()
+            .returning({ id: agentChecks.id })
+            .all()
+        })
+        return ok(added.length > 0)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async check(agentId, checkId) {
+      try {
+        const row = db
+          .select()
+          .from(agentChecks)
+          .where(and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId)))
+          .get()
+        return ok(row ? toCheck(row) : null)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async checksOf(agentId) {
+      try {
+        const rows = db
+          .select()
+          .from(agentChecks)
+          .where(eq(agentChecks.agentId, agentId))
+          .orderBy(asc(agentChecks.createdAt), asc(agentChecks.id))
+          .all()
+        return ok(rows.map(toCheck))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async cancelCheck(agentId, checkId) {
+      try {
+        const rows = db
+          .delete(agentChecks)
+          .where(and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId)))
+          .returning({ id: agentChecks.id })
+          .all()
+        return ok(rows.length > 0)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async dueChecks(now, limit, waiting) {
+      try {
+        const rows = db
+          .select()
+          .from(agentChecks)
+          .where(and(lte(agentChecks.nextAt, now), checkAwake(db), checkNotWaiting(waiting)))
+          .orderBy(asc(agentChecks.nextAt), asc(agentChecks.agentId), asc(agentChecks.id))
+          .limit(limit)
+          .all()
+        return ok(rows.map(toCheck))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async nextCheckAt(waiting) {
+      try {
+        const row = db
+          .select({ nextAt: agentChecks.nextAt })
+          .from(agentChecks)
+          .where(and(isNotNull(agentChecks.nextAt), checkAwake(db), checkNotWaiting(waiting)))
+          .orderBy(asc(agentChecks.nextAt))
+          .limit(1)
+          .get()
+        return ok(row?.nextAt ?? null)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async moveCheck(check, change, wake) {
+      try {
+        const moved = db.transaction((tx) => {
+          const row = tx
+            .update(agentChecks)
+            .set({ ...checkColumns(change), version: check.version + 1 })
+            .where(
+              and(
+                eq(agentChecks.agentId, check.agentId),
+                eq(agentChecks.id, check.id),
+                eq(agentChecks.version, check.version),
+              ),
+            )
+            .returning()
+            .get()
+          if (row === undefined) return null
+          if (wake !== undefined) enqueueIn(tx, check.agentId, wake.wake, wake.at)
+          return toCheck(row)
+        })
+        return ok(moved)
+      } catch (cause) {
+        return unavailable(cause)
+      }
     },
 
     async notificationSettings(personId) {

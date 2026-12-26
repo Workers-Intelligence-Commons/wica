@@ -195,6 +195,27 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect((await api(page, 'GET', '/api/me')).body.theme).toBe('light')
   })
 
+  test('a check waits in the hall by the name of its Wicamarade, then wakes it in its room', async () => {
+    const script = `await tools.write_note({ text: 'The bakery has bread' })
+return { wake: true, prompt: 'The bakery has bread again.' }`
+    const check = { note: 'fresh bread at the bakery', script, every_minutes: 30 }
+    await page.goto(`${wica.interface}/a/${room}`)
+    await say(page, `use set_check ${JSON.stringify(check)}`)
+    await page.getByText('waits for the person', { exact: false }).first().waitFor()
+    await page.goto(`${wica.interface}/`)
+    const asks = 'Vie perso asks you, to check: fresh bread at the bakery'
+    await page.getByText(asks, { exact: true }).waitFor()
+    await picture('8-check')
+    await pressed(page, 'Allow')
+    await page.getByText(asks, { exact: true }).waitFor({ state: 'hidden' })
+    await page.goto(`${wica.interface}/a/${room}`)
+    await page
+      .getByText('Woken by a check it had set. The bakery has bread again.', { exact: false })
+      .first()
+      .waitFor()
+    await picture('8-woken')
+  })
+
   test('connecting a program asks once what it may do without asking, with nothing chosen ahead', async () => {
     const redirect = `${wica.url}/program-came-back`
     const verifier = 'v'.repeat(43)

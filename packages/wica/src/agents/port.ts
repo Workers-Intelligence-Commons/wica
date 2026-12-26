@@ -297,6 +297,64 @@ export type Timer = {
   readonly movedFrom: Date | null
 }
 
+/** What a check answered the last time it ran. */
+export type CheckAnswer = {
+  readonly at: Date
+  readonly answer: 'no' | 'yes' | 'failed'
+  /** The prompt of a yes, or why it failed. */
+  readonly text: string | null
+}
+
+/** A run of a check under way, which goes on after a restart of Wica or once the person answered. */
+export type CheckRun = {
+  readonly id: string
+  /** When it started, which its script reads as the time throughout. */
+  readonly at: Date
+  /** `waiting` for the person's answer to a call. */
+  readonly state: 'running' | 'waiting'
+  /** How many times it was taken up after it was cut short, such as by a restart. */
+  readonly tries: number
+  /** The calls it made with their replies, sealed; `null` before the first. */
+  readonly sealed: string | null
+  /** The calls that wait for the person, by their identifiers. */
+  readonly asks: readonly string[]
+  /** The person answered while the run was not yet waiting: it goes on at once. */
+  readonly answered: boolean
+}
+
+/**
+ * A check of an agent (ADR 0072): a script Wica runs every `everyMs`, without a model, which says
+ * whether to wake the agent and with what words.
+ */
+export type Check = {
+  readonly id: string
+  readonly agentId: string
+  /** What it watches for, as the agent wrote it. */
+  readonly note: string
+  readonly script: string
+  readonly everyMs: number
+  /**
+   * When Wica looks at it next: its next run or, while it runs, when the run counts as cut short.
+   * `null` while it waits for the person, and once it stopped after its failures.
+   */
+  readonly nextAt: Date | null
+  /** The trust of the turn that wrote it, never the person's own. */
+  readonly trust: 'known' | 'untrusted'
+  /** What its last run kept for the next, as JSON; `null` when none did. */
+  readonly remembered: string | null
+  /** The runs that failed in a row. */
+  readonly failures: number
+  readonly last: CheckAnswer | null
+  readonly run: CheckRun | null
+  /** Grows by one at each change, so that two processes never both make one. */
+  readonly version: number
+  readonly createdAt: Date
+}
+
+export type CheckChange = Partial<
+  Pick<Check, 'nextAt' | 'remembered' | 'failures' | 'last' | 'run'>
+>
+
 /** Where a wake-up comes from. The journal item of the wake-up carries it in its `meta.wake`. */
 export type { Stopper }
 
@@ -329,6 +387,8 @@ export type WakeSource =
       /** How many earlier times it missed, which fire with this one. */
       readonly missed: number
     }
+  /** A check of the agent that answered yes, or that stopped and needs repair (ADR 0072). */
+  | { readonly kind: 'check'; readonly checkId: string; readonly answer: 'yes' | 'failed' }
   /** The deadline of a call that waits, from the harness's final state. */
   | { readonly kind: 'deadline' }
   | { readonly kind: 'webhook' }
@@ -653,6 +713,34 @@ export interface AgentStore {
     wake: Wake,
     at: Date,
   ): Promise<Result<boolean, StorageUnavailable>>
+
+  /** Keeps a new check, unless its agent has `most` of them already; `false` when it was not kept. */
+  addCheck(check: Check, most: number): Promise<Result<boolean, StorageUnavailable>>
+  check(agentId: string, checkId: string): Promise<Result<Check | null, StorageUnavailable>>
+  /** The checks of the agent, the oldest first. */
+  checksOf(agentId: string): Promise<Result<readonly Check[], StorageUnavailable>>
+  /** Removes the agent's check; `false` when it had none with this identifier. */
+  cancelCheck(agentId: string, checkId: string): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * The checks to look at at `now`, oldest first, at most `limit`. Those of a conversation in the
+   * trash or stopped are left out, and so are those of the agents in `waiting`, as for timers.
+   */
+  dueChecks(
+    now: Date,
+    limit: number,
+    waiting?: readonly string[],
+  ): Promise<Result<readonly Check[], StorageUnavailable>>
+  /** When the next check is to be looked at, `null` for none, with the same ones left out. */
+  nextCheckAt(waiting?: readonly string[]): Promise<Result<Date | null, StorageUnavailable>>
+  /**
+   * Changes `check` as one step while it is still at `check.version`, and queues `wake`. Returns it
+   * as it is after, or `null` when it changed or was removed meanwhile, and then nothing changes.
+   */
+  moveCheck(
+    check: Check,
+    change: CheckChange,
+    wake?: { readonly wake: Wake; readonly at: Date },
+  ): Promise<Result<Check | null, StorageUnavailable>>
 
   notificationSettings(personId: string): Promise<Result<NotificationSettings, StorageUnavailable>>
   setNotificationSettings(
@@ -1223,6 +1311,20 @@ export interface Agents {
   ): Promise<Result<Timer, AgentFailure>>
   /** The timers that wait, without the deadline of a call, which is Wica's own. */
   timers(personId: string, agentId: string): Promise<Result<readonly Timer[], AgentFailure>>
+  /** The checks of the agent (ADR 0072), which it writes itself. */
+  checks(personId: string, agentId: string): Promise<Result<readonly Check[], AgentFailure>>
+  /** Ends a check, its run under way and what it asked the person; `false` when there is none. */
+  cancelCheck(
+    personId: string,
+    agentId: string,
+    checkId: string,
+  ): Promise<Result<boolean, AgentFailure>>
+  /** Goes on with the run of a check, one of whose calls the person answered. */
+  checkAnswered(
+    personId: string,
+    agentId: string,
+    checkId: string,
+  ): Promise<Result<void, AgentFailure>>
 
   /** Gives the agent a webhook address, or a new one, and returns its secret part. */
   newWebhook(personId: string, agentId: string): Promise<Result<string, AgentFailure>>

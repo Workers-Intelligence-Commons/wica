@@ -3,7 +3,16 @@
 
 import type { Input, Item, Meta, Part, Trust } from '@workers-intelligence-commons/harness'
 import { quoted } from '../services/port.ts'
-import type { QueuedWake, Sender, SendOptions, Timer, Wake, WakeSource } from './port.ts'
+import type {
+  Check,
+  CheckAnswer,
+  QueuedWake,
+  Sender,
+  SendOptions,
+  Timer,
+  Wake,
+  WakeSource,
+} from './port.ts'
 
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
@@ -146,6 +155,31 @@ export function timerWake(timer: Timer, due: Date, missed: number): Wake {
       parts: text(`Timer ${timer.id} fired: ${timer.note}.${late}`),
     },
     key: `timer:${timer.id}:${due.toISOString()}`,
+  }
+}
+
+/** A check that answered yes, or that stopped after its failures and needs its agent (ADR 0072). */
+export function checkWake(
+  check: Check,
+  runId: string,
+  last: CheckAnswer,
+  trust: 'known' | 'untrusted',
+): Wake {
+  const { id, note, script } = check
+  const answer = last.answer === 'yes' ? 'yes' : 'failed'
+  return {
+    source: { kind: 'check', checkId: id, answer },
+    input: {
+      type: 'context',
+      role: 'user',
+      trust,
+      parts: text(
+        answer === 'yes'
+          ? `Your check ${id} (${note}) answered yes:\n${last.text ?? ''}`
+          : `Your check ${id} (${note}) stopped, so nothing watches this for you now. Its last run ended with:\n${last.text ?? ''}\n\nIf it is still needed and the script can be repaired, call set_check with the repaired script and "replaces": "${id}". Otherwise remove it with cancel_timer. Its script is:\n${script}`,
+      ),
+    },
+    key: `check:${id}:${runId}`,
   }
 }
 

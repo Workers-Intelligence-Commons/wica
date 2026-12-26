@@ -16,6 +16,7 @@ import {
   createConsents,
   type Instance,
   type SignInMethod,
+  tickForever,
 } from '@workers-intelligence-commons/wica'
 import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
 import {
@@ -36,6 +37,7 @@ import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { upgradeWebSocket, websocket } from 'hono/bun'
 import { appsServers } from '../../../../packages/wica/test/connectors/apps-server.ts'
 import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/fake-server.ts'
+import { scriptsHere } from '../../../../packages/wica/test/scripts/engine.ts'
 import { demoModel, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
 
 const LAUNCH_TOKEN = 'launch-token-for-the-browser'
@@ -325,9 +327,12 @@ export async function startDemoWica(
       },
     },
     secrets,
+    scripts: scriptsHere(),
     consents: createConsents(ports.consent, instance),
     ...(web.base === '' ? {} : { interfaceAddress: `${interfaceOrigin}${web.base}` }),
   })
+  // Timers and checks come due here as on every server.
+  const stopTicking = tickForever(wica.agents, { now: clock })
 
   handle = async (request, bun) => {
     if (new URL(request.url).pathname === NOTION_PAGE) return notion.page(request)
@@ -347,6 +352,7 @@ export async function startDemoWica(
     tick: () => wica.agents.tick(),
     stop: async () => {
       await pages?.stop(true)
+      stopTicking()
       await server.stop(true)
       await wica.close()
       client.close()

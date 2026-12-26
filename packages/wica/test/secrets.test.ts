@@ -438,3 +438,32 @@ describe('the exclusive OAuth refresh', () => {
     await close()
   })
 })
+
+test('a sealed text opens for its context alone, unchanged, and says nothing of what it holds', async () => {
+  const { secrets, close } = await sqliteSecrets()
+  const sealed = async (context: string, text: string) => {
+    const done = await secrets.seal(context, text)
+    if (!done.ok) throw new Error('not sealed')
+    return done.value
+  }
+  const text = 'the mail of Léa 🌾'
+  const kept = await sealed('run 1', text)
+  expect(kept).not.toContain('mail')
+  expect(await secrets.open('run 1', kept)).toEqual({ ok: true, value: text })
+  const other = JSON.parse(await sealed('run 1', 'something else')) as Record<string, unknown>
+  const own = JSON.parse(kept) as Record<string, unknown>
+  const broken = [
+    await secrets.open('run 2', kept),
+    ...(await Promise.all(
+      ['nonce', 'ciphertext', 'dataKey'].map((field) =>
+        secrets.open('run 1', JSON.stringify({ ...own, [field]: other[field] })),
+      ),
+    )),
+    await secrets.open('run 1', text),
+    await secrets.open('run 1', '{"dataKey":{}}'),
+  ]
+  expect(broken.map((it) => (it.ok ? it.value : it.failure._tag))).toEqual(
+    broken.map(() => 'SealBroken'),
+  )
+  await close()
+})

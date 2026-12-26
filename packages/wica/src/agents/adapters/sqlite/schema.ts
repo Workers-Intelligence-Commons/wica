@@ -107,6 +107,30 @@ export const agentTimers = sqliteTable(
   (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_timers_next').on(t.nextAt)],
 )
 
+/** The checks of the agents (ADR 0072). */
+export const agentChecks = sqliteTable(
+  'agent_checks',
+  {
+    agentId: text('agent_id').notNull(),
+    id: text('id').notNull(),
+    note: text('note').notNull(),
+    script: text('script').notNull(),
+    everyMs: integer('every_ms').notNull(),
+    nextAt: at('next_at'),
+    trust: text('trust').notNull(),
+    /** What a run kept for the next, as JSON text. */
+    remembered: text('remembered'),
+    failures: integer('failures').notNull(),
+    /** Its last answer, as JSON text. */
+    last: text('last'),
+    /** Its run under way, as JSON text, whose calls are sealed. */
+    run: text('run'),
+    version: integer('version').notNull(),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.agentId, t.id] }), index('agent_checks_next').on(t.nextAt)],
+)
+
 /** Each person's notification settings and permission rules, as JSON text. */
 export const agentPersonSettings = sqliteTable('agent_person_settings', {
   personId: text('person_id').primaryKey(),

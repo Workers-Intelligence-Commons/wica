@@ -10,6 +10,8 @@ import {
   HAND_OVER_PATH,
   personAgents,
 } from '../src/platform/cloudflare.ts'
+import { environmentMasterKey } from '../src/platform/secrets.ts'
+import { scriptsHere } from './scripts/engine.ts'
 import { databases } from './storage.ts'
 
 const mode = { kind: 'single-person', launchToken: 'launch', name: 'Ada' } as const
@@ -246,4 +248,96 @@ test("a failed tick sets the person's alarm again a minute later", async () => {
   await objectDb.close()
   await object.alarm()
   expect(alarms).toEqual([new Date('2026-03-02T09:01:00Z')])
+})
+
+test("a check runs from the alarm of its person's object, which its answer sets again (ADR 0072)", async () => {
+  const wicaDb = await databases.sqlite()
+  const objectDb = await databases.sqlite()
+  closing.push(wicaDb.close, objectDb.close)
+  let at = new Date('2026-03-02T09:00:00Z')
+  const alarms: (Date | null)[] = []
+  let pending: Promise<unknown>[] = []
+  const settle = async () => {
+    while (pending.length > 0) {
+      const now = pending
+      pending = []
+      await Promise.all(now)
+    }
+  }
+  const script = `if (!remembered) return { wake: false, remember: true }
+return { wake: true, prompt: 'The time came.' }`
+  const read: string[] = []
+  /** What held as each script began, for a platform that may end everything while it computes. */
+  const begun: { alarm: Date | null; onDisk: boolean }[] = []
+  let onDisk = false
+  /** The object as Cloudflare makes it again over the same storage after it slept. */
+  const object = () =>
+    personAgents({
+      wicaDb: wicaDb.db,
+      agentsDb: objectDb.db,
+      personId: 'local',
+      auth: mode,
+      model: {
+        id: 'scripted',
+        port: scriptedModel((request) => {
+          const last = request.view.at(-1)
+          const said = JSON.stringify(last)
+          read.push(said)
+          return said.includes('watch it')
+            ? [
+                {
+                  type: 'tool_call',
+                  callId: 'c1',
+                  tool: 'set_check',
+                  input: { note: 'the time', script, every_minutes: 10 },
+                },
+              ]
+            : [{ type: 'text', text: 'Noted.' }]
+        }),
+      },
+      dailyWakes: 10,
+      prices: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
+      masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+      scripts: {
+        run: (...it) => {
+          begun.push({ alarm: alarms.at(-1) ?? null, onDisk })
+          return scriptsHere().run(...it)
+        },
+      },
+      written: async () => void (onDisk = true),
+      now: () => at,
+      background: (work) => void pending.push(work),
+      setAlarm: async (next) => void alarms.push(next),
+    })
+  const first = object()
+  const front = cloudflareFront({
+    db: wicaDb.db,
+    auth: { mode },
+    now: () => at,
+    forward: (_, request) => first.fetch(request),
+  })
+  const launched = await front.request(`/auth/launch?token=${mode.launchToken}`)
+  const headers = {
+    cookie: launched.headers.getSetCookie()[0]?.split(';')[0] ?? '',
+    'content-type': 'application/json',
+  }
+  const post = async (path: string, body: unknown) =>
+    front.request(path, { method: 'POST', headers, body: JSON.stringify(body) })
+  const made = (await (await post('/api/agents', { name: 'Watcher' })).json()) as { id: string }
+  await post(`/api/conversations/${made.id}/messages`, {
+    parts: [{ type: 'text', text: 'watch it' }],
+  })
+  await settle()
+  expect(alarms.at(-1)).toEqual(new Date('2026-03-02T09:10:00Z'))
+  at = new Date('2026-03-02T09:10:00Z')
+  onDisk = false
+  await object().alarm()
+  await settle()
+  expect(read.filter((it) => it.includes('The time came.'))).toHaveLength(1)
+  expect(alarms.at(-1)).toEqual(new Date('2026-03-02T09:20:00Z'))
+  // The run would be taken up again, five minutes later, had it been cut short.
+  expect(begun).toEqual([
+    { alarm: new Date('2026-03-02T09:05:00Z'), onDisk: true },
+    { alarm: new Date('2026-03-02T09:15:00Z'), onDisk: true },
+  ])
 })

@@ -340,6 +340,29 @@ export type TimerView = {
 /** When a timer that was moved or put back fires. */
 export type TimerMoment = Pick<TimerView, 'id' | 'nextAt'>
 
+/** A check of an agent (ADR 0072): a script that runs repeatedly and says whether to wake it. */
+export type CheckView = {
+  readonly id: string
+  /** What it watches for, in the agent's words. */
+  readonly note: string
+  readonly script: string
+  readonly everyMs: number
+  /**
+   * `scheduled` until its next run, `running`, `waiting` for the person's answer to one of its
+   * calls, or `stopped` after its failures, until its agent repairs it.
+   */
+  readonly state: 'scheduled' | 'running' | 'waiting' | 'stopped'
+  /** When it runs next, an ISO 8601 date; `null` unless it is scheduled. */
+  readonly nextAt: string | null
+  /** Its last answer; `null` before the first. */
+  readonly last: {
+    readonly at: string
+    readonly answer: 'no' | 'yes' | 'failed'
+    /** The prompt of a yes, or why it failed. */
+    readonly text: string | null
+  } | null
+}
+
 export type Urgency = 'low' | 'normal' | 'high'
 
 /** Where notifications go, and which pass when. */
@@ -1445,10 +1468,15 @@ export type SecretField = {
 
 /** A call of one of Wica's services that waits for the person. */
 export type RequestView = {
-  /** Who calls: `agent:<conversation>` or `program:<person>:<program>`. */
+  /**
+   * Who calls: `agent:<conversation>`, `program:<person>:<program>`, or
+   * `check:<conversation>:<check>` for the script of an agent's check.
+   */
   readonly caller: string
   /** The name a program was connected under; absent for an agent, or for a program now gone. */
   readonly program?: string
+  /** The check whose script calls, with its agent (ADR 0072). */
+  readonly check?: { readonly conversation: string; readonly agent: string; readonly note: string }
   readonly callId: string
   /** The service it calls, and what it sends. */
   readonly service: string

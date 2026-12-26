@@ -15,6 +15,7 @@ import {
   type PermissionsPort,
   PermissionsFailed,
   type PromiseJournal,
+  replay,
   type ReasoningLevel,
   ToolFailed,
   type ToolRun,
@@ -43,6 +44,7 @@ import { withDefaultReasoning, withSenderReasoning } from './reasoning.ts'
 import type { Notifier } from './notifier.ts'
 import {
   type AgentStore,
+  type Check,
   type Conversation,
   conversationResource,
   type Embeddings,
@@ -50,6 +52,7 @@ import {
   selfOf,
 } from './port.ts'
 import { HOUSE_INSTRUCTIONS } from './house.ts'
+import type { CheckCalls, Checks } from './checks.ts'
 import { agentTools } from './tools.ts'
 import { wicamaradeInstructions } from './wicamarade.ts'
 
@@ -80,6 +83,8 @@ export type AssembleDeps = {
   readonly skills?: (agent: Conversation) => Promise<AgentSkills>
   /** The services of Wica as the agent's tools, and who answers for them (ADR 0056). */
   readonly services?: AgentServices
+  /** The checks of the agents (ADR 0072), built after their tools; absent, agents set none. */
+  readonly checks?: () => Checks
   /** The general note of an agent (ADR 0058), which every compaction keeps. */
   readonly generalNote: (agentId: string) => Promise<string>
   /** Rules of Wica, the widest level of the cascade. */
@@ -129,6 +134,8 @@ export type AgentServices = {
     conversationId: string,
     callIds?: readonly string[],
   ) => Promise<Result<void, { readonly _tag: string }>>
+  /** `tools` and the services as the functions of a check's script (ADR 0072). */
+  readonly scripted: (agent: Conversation, check: Check, tools: ToolsPort) => CheckCalls
 }
 
 const REFUSED: ToolRun = {
@@ -299,6 +306,12 @@ export function assemble(deps: AssembleDeps): {
     birth?: boolean,
   ) => Promise<Harness>
   readonly model: (agent: Conversation) => Promise<ModelPort>
+  /** The tools of the agent, its skills' included, as the script of `check` uses them. */
+  readonly toolsInCheck: (
+    agent: Conversation,
+    journal: PromiseJournal,
+    check: Check,
+  ) => Promise<ToolsPort>
 } {
   /** The model the agent uses now, with the thinking level that goes with it (ADR 0065). */
   const used = async (agent: Conversation, listener?: CallListener): Promise<ModelPort> => {
@@ -324,32 +337,60 @@ export function assemble(deps: AssembleDeps): {
   const model = async (agent: Conversation, listener?: CallListener) =>
     withPinnedMemory(await used(agent, listener), () => deps.generalNote(selfOf(agent)))
 
+  /** Every tool of the agent besides those of its skills; in a script, those of `check`. */
+  const toolsOf = (
+    agent: Conversation,
+    journal: PromiseJournal,
+    name: string | null,
+    check?: Check,
+  ): ToolsPort => {
+    const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
+    const checks = agent.agent === null ? undefined : deps.checks?.()
+    const trust = async (): Promise<Check['trust']> =>
+      check?.trust ??
+      (replay(await readJournal(agent.id)).trust === 'untrusted' ? 'untrusted' : 'known')
+    const own = toolsFromPromise(
+      agentTools(agent, {
+        store: deps.store,
+        readJournal,
+        ...(deps.journals ? { readJournalAt: (id: string) => deps.journals!.read(id) } : {}),
+        notifier: deps.notifier,
+        ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
+        ...(checks
+          ? {
+              checks: {
+                ...checks.forAgent(agent, trust, check !== undefined),
+                cancel: (id: string) => checks.cancel(agent, id),
+              },
+            }
+          : {}),
+      }),
+    )
+    const gate = (action: Action, resource: Resource, port: ToolsPort) =>
+      toolsFor(deps.authorization, agent, action, resource, port)
+    const itself = conversationResource(agent)
+    const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
+    if (deps.services)
+      ownTools.push(gate('agent.tools', itself, deps.services.tools(agent, journal)))
+    // Without the name, the tools fail to list, so the conversation opens later rather than now
+    // for an agent without one.
+    if (name === null) ownTools.push(unnamed)
+    return combineTools(...ownTools, ...deps.toolSources(agent))
+  }
+
   return {
     model,
+    async toolsInCheck(agent, journal, check) {
+      const skills = await deps.skills?.(agent)
+      const tools = toolsOf(agent, journal, agent.title, check)
+      return skills ? combineTools(tools, skills.tools) : tools
+    },
     async harness(agent, journal, listener, birth = false) {
       // A birth only writes the agent's instructions, whose skill its own instructions hold.
       const skills = deps.skills && !birth ? await deps.skills(agent) : undefined
       const readJournal = (id: string): Promise<readonly Item[]> => journal.read(id)
-      const own = toolsFromPromise(
-        agentTools(agent, {
-          store: deps.store,
-          readJournal,
-          ...(deps.journals ? { readJournalAt: (id: string) => deps.journals!.read(id) } : {}),
-          notifier: deps.notifier,
-          ...(deps.embeddings ? { embeddings: deps.embeddings } : {}),
-        }),
-      )
-      const gate = (action: Action, resource: Resource, port: ToolsPort) =>
-        toolsFor(deps.authorization, agent, action, resource, port)
-      const itself = conversationResource(agent)
-      const ownTools = [gate('agent.tools', itself, own), gate('agent.tools', itself, askUserTools)]
-      if (deps.services)
-        ownTools.push(gate('agent.tools', itself, deps.services.tools(agent, journal)))
       const name = await nameOf(agent)
-      // Without the name, the tools fail to list, so the conversation opens later rather than now
-      // for an agent without one.
-      if (name === null) ownTools.push(unnamed)
-      const tools = combineTools(...ownTools, ...deps.toolSources(agent))
+      const tools = toolsOf(agent, journal, name)
       const checked = (port: ToolsPort) =>
         deps.services ? deps.services.checked(agent, journal, port) : port
       const instructions = [
