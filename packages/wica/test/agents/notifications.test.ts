@@ -72,6 +72,18 @@ async function withBrowsers(script: Parameters<typeof agentsFixture>[0]['script'
   }
 }
 
+/** The titles that reach the person of an agent made with a context, which `script` answers. */
+const bornTitles = async (script: Parameters<typeof agentsFixture>[0]['script']) => {
+  const fx = await agentsFixture({ script })
+  const context = 'The papers of a bakery.'
+  value(await fx.agents.create('ada', { name: 'Fournil', context }))
+  await fx.elapse()
+  value(await fx.agents.tick())
+  const titles = fx.channel.sent.map(({ title }) => title)
+  await fx.close()
+  return titles
+}
+
 describe('what notifies', () => {
   test('a reply never does, and what an agent says after a timer woke it does, once', async () => {
     const fx = await agentsFixture({ script: () => reply('The plants are dry.') })
@@ -112,6 +124,21 @@ describe('what notifies', () => {
     expect(fx.channel.sent.map(({ title, text }) => [title, text])).toEqual([
       ['Rain', 'Take an umbrella.'],
     ])
+    await fx.close()
+  })
+
+  test('the first words of a new agent never do, and what it asks at its birth does, once', async () => {
+    expect(await bornTitles(() => reply('Hello, I am new here.'))).toEqual([])
+    expect(await bornTitles(() => ask)).toEqual(['Fournil asks you'])
+  })
+
+  test('nothing does in the conversation that makes a new agent, which the person is in', async () => {
+    const fx = await agentsFixture({ script: () => ask })
+    const { conversation } = value(await fx.agents.openNewcomer('ada', { organizationId: null }))
+    value(await fx.agents.send('ada', conversation.id, say('My bakery')))
+    await fx.elapse()
+    expect((await fx.items(conversation.id)).some(({ kind }) => kind === 'tool_call')).toBe(true)
+    expect(fx.channel.sent).toEqual([])
     await fx.close()
   })
 
