@@ -286,6 +286,9 @@ export function serveLoopback(app: Hono, port: number) {
     fetch: app.fetch,
     websocket,
     maxRequestBodySize: FILE_MAX_BYTES,
+    // A download may be paused for as long as its reader wants: a program of this computer that ends
+    // closes its connection, so none stays open for nothing.
+    idleTimeout: 0,
   })
   return { url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) }
 }

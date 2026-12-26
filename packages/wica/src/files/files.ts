@@ -117,13 +117,13 @@ export function createFiles(deps: {
       if (found.value && isWhole(found.value)) return ok(found.value)
     }
     // It failed, or was removed as it arrived. The record stays for `clear`, since the store may
-    // still finish what it began.
+    // still finish what it began. A store that failed is asked nothing more, as it may be silent.
     const left = await records.move(
       file.id,
       { from: ['arriving', 'leaving'] },
       { state: 'leaving', name: '' },
     )
-    if (left.ok && left.value) await objects.remove(file.id)
+    if (put.ok && left.ok && left.value) await objects.remove(file.id)
     if (wrong) return fail({ _tag: 'WrongSize' })
     return put.ok ? fail({ _tag: 'StorageUnavailable', cause: 'the file was removed' }) : put
   }
@@ -190,7 +190,13 @@ export function createFiles(deps: {
     remove,
     async forget(conversationIds) {
       const found = await records.of(conversationIds)
-      return found.ok ? all(found.value.filter(mine), remove) : found
+      if (!found.ok) return found
+      // It stops at the first failure: a silent store would hold the erasure once for each file.
+      for (const file of found.value.filter(mine)) {
+        const removed = await remove(file)
+        if (!removed.ok) return removed
+      }
+      return ok(undefined)
     },
     async copy(file, to) {
       const copy = arriving({ ...file, ...to }, await copyId(file.id, to.conversationId))
