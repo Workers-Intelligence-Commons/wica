@@ -63,7 +63,7 @@ const conversationOf = (
  */
 const exportedTarget = (target: ChannelTarget) => {
   if (target.channel === 'web-push') {
-    const { keys: _keys, ...rest } = target
+    const { keys: _keys, takenBack: _takenBack, ...rest } = target
     return rest
   }
   if (target.channel !== 'email' || target.confirmation === undefined) return target

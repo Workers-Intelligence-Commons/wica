@@ -181,7 +181,7 @@ export type AssembleWicaOptions = {
    * either, agents set no check.
    */
   readonly scripts?: Scripts
-  /** Told that a check has a new time to run at, on a platform that sets an alarm. */
+  /** Told that a check or a notification waits for a moment, on a platform that sets an alarm. */
   readonly scheduled?: () => void
   /** Awaited before a script runs, on a platform that may end everything while one computes. */
   readonly begins?: () => Promise<unknown>
@@ -552,6 +552,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         }
       : {}),
     channels: options.channels ?? [],
+    ...(options.scheduled ? { scheduled: options.scheduled } : {}),
     quotas,
     authorization,
     rules: ports.rules,

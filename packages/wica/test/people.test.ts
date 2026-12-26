@@ -317,6 +317,12 @@ test("a failed tick sets the person's alarm again a minute later", async () => {
   expect(alarms).toEqual([new Date('2026-03-02T09:01:00Z')])
 })
 
+/** The check the agent of `watcher` set. */
+async function checkOf(ask: (method: string, path: string) => Promise<unknown>, agent: string) {
+  const planned = (await ask('GET', `/api/agents/${agent}/timers`)) as { checks: { id: string }[] }
+  return planned.checks[0]?.id
+}
+
 /** The object of a person whose agent just set a check with `script`, every ten minutes. */
 async function watcher(script: string) {
   const wicaDb = await databases.sqlite()
@@ -418,6 +424,22 @@ return { wake: true, prompt: 'The time came.' }`)
     { alarm: new Date('2026-03-02T09:05:00Z'), onDisk: true },
     { alarm: new Date('2026-03-02T09:15:00Z'), onDisk: true },
   ])
+})
+
+test("a notification that quiet hours hold sets the alarm of its person's object (ADR 0077)", async () => {
+  const { object, clock, alarms, settle, ask, agent } = await watcher('return { wake: false }')
+  await ask('PUT', '/api/settings/notifications', {
+    targets: [],
+    quietHours: { from: 9 * 60, to: 10 * 60, timeZone: 'UTC', passes: 'high' },
+  })
+  await ask('DELETE', `/api/agents/${agent}/timers/${await checkOf(ask, agent)}`)
+  await ask('POST', `/api/agents/${agent}/timers`, { note: 'water the plants', inMinutes: 1 })
+  await settle()
+  clock.at = new Date('2026-03-02T09:01:00Z')
+  // The timer fires in the alarm, and what the agent then says by itself waits.
+  await object().alarm()
+  await settle()
+  expect(alarms.at(-1)).toEqual(new Date('2026-03-02T10:00:00Z'))
 })
 
 test("a check goes on from its person's object after a stop and a pause, and makes its calls once", async () => {

@@ -492,13 +492,48 @@ export type QueuedWake = Wake & {
 /** How urgent a notification is; the person's settings decide which levels pass on each channel. */
 export type Urgency = 'low' | 'normal' | 'high'
 
+/**
+ * What a notification is about (ADR 0077): what an agent chose to say, what it waits for, or that it
+ * stopped. `places` are those of its items in `journal`, which the person sees (ADR 0075).
+ */
+export type NotificationAbout =
+  | {
+      readonly kind: 'news' | 'stopped'
+      readonly journal: string
+      readonly places: readonly number[]
+    }
+  | {
+      readonly kind: 'question' | 'permission'
+      readonly journal: string
+      readonly places: readonly number[]
+      readonly callIds: readonly string[]
+    }
+  /** A check of the agent that waits for the person (ADR 0076). */
+  | { readonly kind: 'check'; readonly checkId: string }
+  /** The person asked for it, to try where their notifications arrive. */
+  | { readonly kind: 'test' }
+
 export type Notification = {
   readonly personId: string
+  /** The conversation it comes from. */
   readonly agentId: string
+  /** What a channel only the person reads says: who needs them, then what for. */
   readonly title: string
   readonly text: string
   readonly urgency: Urgency
+  readonly about: NotificationAbout
+  /** Who needs the person, for a channel that shows on a screen others may see. */
+  readonly who: {
+    /** The agent, whose notifications gather. */
+    readonly id: string
+    readonly name: string
+  }
+  /** Where it is read, as an address of the interface without its base path (ADR 0041). */
+  readonly path: string
 }
+
+/** A notification as a channel carries it, under an identifier that never changes. */
+export type NamedNotification = Notification & { readonly id: string }
 
 /** A destination of notifications the person set: one channel, its address and what passes. */
 export type ChannelTarget =
@@ -508,6 +543,16 @@ export type ChannelTarget =
       /** The subscription's keys, as the browser's `PushSubscription.toJSON()` gives them. */
       readonly keys: { readonly p256dh: string; readonly auth: string }
       readonly minimum: Urgency
+      /** What the person recognizes the device by, such as `Firefox on Android`. */
+      readonly name: string
+      /** Whether the person turned it off, which keeps it in the list to turn on again. */
+      readonly off: boolean
+      readonly addedAt: string
+      /**
+       * How often Wica took notifications back from it since `since`, which browsers count
+       * (ADR 0077).
+       */
+      readonly takenBack?: { readonly since: string; readonly times: number }
     }
   | {
       readonly channel: 'email'
@@ -536,9 +581,28 @@ export type TargetConfirmation =
     }
   | { readonly state: 'confirmed'; readonly at: string }
 
-/** A target the notifications may go to: one that waits for no confirmation. */
+/**
+ * Settings as a person gives them. A browser is one of those known, by its endpoint, since only that
+ * browser adds itself (`addNotificationDevice`), and one left out stays.
+ */
+export type GivenNotificationSettings = Pick<NotificationSettings, 'quietHours'> & {
+  readonly targets: readonly (
+    | Exclude<ChannelTarget, PushTarget>
+    | Pick<PushTarget, 'channel' | 'endpoint' | 'minimum'>
+  )[]
+}
+
+/** Targets a person may set: enough for their devices and addresses, few enough to send to. */
+export const MAX_TARGETS = 10
+
+/** A browser that receives notifications, one device of the person. */
+export type PushTarget = Extract<ChannelTarget, { channel: 'web-push' }>
+
+/** A target the notifications may go to: one that waits for no confirmation and is not off. */
 export const usable = (target: ChannelTarget): boolean =>
-  !('confirmation' in target) || target.confirmation?.state !== 'pending'
+  target.channel === 'web-push'
+    ? !target.off
+    : target.channel !== 'email' || target.confirmation?.state !== 'pending'
 
 /**
  * Hours, in the person's time zone, during which notifications below `passes` wait for the end of
@@ -571,8 +635,14 @@ export type SentConfirmation = {
   readonly sentAt: string
 }
 
-/** A notification held until the end of quiet hours. */
-export type HeldNotification = Notification & { readonly id: string; readonly until: Date }
+/**
+ * A notification Wica keeps: until it goes, at `until`, then, once sent, for as long as it may
+ * show somewhere and the person has not seen what it is about.
+ */
+export type KeptNotification = NamedNotification & {
+  readonly until: Date
+  readonly sentAt: Date | null
+}
 
 export type ClaimTaken = { readonly _tag: 'ClaimTaken'; readonly holder: string }
 
@@ -807,10 +877,22 @@ export interface AgentStore {
     personId: string,
     settings: NotificationSettings,
   ): Promise<Result<void, StorageUnavailable>>
-  holdNotification(notification: HeldNotification): Promise<Result<void, StorageUnavailable>>
-  /** Held notifications whose wait ends at `now` or before, oldest first. */
-  dueNotifications(now: Date): Promise<Result<readonly HeldNotification[], StorageUnavailable>>
-  releaseNotification(id: string): Promise<Result<void, StorageUnavailable>>
+  /** Keeps a notification to send at its `until`. One kept already under its `id` stays as it is. */
+  holdNotification(notification: KeptNotification): Promise<Result<void, StorageUnavailable>>
+  /** The notifications not sent yet whose wait ends at `now` or before, oldest first. */
+  dueNotifications(now: Date): Promise<Result<readonly KeptNotification[], StorageUnavailable>>
+  /** When the first notification not sent yet goes; `null` when none waits. */
+  nextNotificationAt(): Promise<Result<Date | null, StorageUnavailable>>
+  /** Moves the moment a notification not sent yet goes at. */
+  postponeNotification(id: string, until: Date): Promise<Result<void, StorageUnavailable>>
+  /** Takes a notification to send it: `false` when another process took or removed it. */
+  takeNotification(id: string, at: Date): Promise<Result<boolean, StorageUnavailable>>
+  /** The notifications of the person that were sent and not removed since, oldest first. */
+  sentNotifications(
+    personId: string,
+  ): Promise<Result<readonly KeptNotification[], StorageUnavailable>>
+  /** Forgets a notification: `false` when it was gone already. */
+  releaseNotification(id: string): Promise<Result<boolean, StorageUnavailable>>
 
   /** The person's own permission rules, applied after Wica's. */
   permissionRules(personId: string): Promise<Result<readonly PermissionRule[], StorageUnavailable>>
@@ -841,7 +923,22 @@ export type ChannelFailure =
 /** One way of carrying notifications to a person, such as Web Push, email or ntfy. */
 export interface NotificationChannel<T extends ChannelTarget = ChannelTarget> {
   readonly channel: T['channel']
-  send(target: T, notification: Notification): Promise<Result<void, ChannelFailure>>
+  /**
+   * `waiting`: the identifiers of everything the person has not seen or answered yet, this one
+   * included. A channel that can take notifications back removes the others from the target.
+   */
+  send(
+    target: T,
+    notification: NamedNotification,
+    waiting: readonly string[],
+  ): Promise<Result<void, ChannelFailure>>
+  /**
+   * For a channel that can take notifications back: removes from the target every one that is not
+   * in `waiting`, and says whether the target takes it. A channel without it leaves them.
+   */
+  takeBack?(target: T, waiting: readonly string[]): Promise<Result<boolean, ChannelFailure>>
+  /** For a channel whose targets subscribe with a key of Wica's: the public part of that key. */
+  publicKey?(): Promise<Result<string, ChannelFailure>>
   /**
    * For a channel that reaches people other than the one who names the target, such as email:
    * sends the target the `link` that proves it is the person's. A channel without it uses a
@@ -891,6 +988,8 @@ export type AgentFailure =
   | { readonly _tag: 'NotInTrash'; readonly conversationId: string }
   /** Another agent of the same person has this name, case and surrounding spaces ignored. */
   | { readonly _tag: 'NameTaken'; readonly name: string }
+  /** None of the person's browsers has this address. */
+  | { readonly _tag: 'UnknownDevice' }
   /** Wica has no such thing, such as a notification channel it does not send on. */
   | { readonly _tag: 'NotOffered'; readonly reason: string }
   /** The conversation has no such branch in its open conversation (ADR 0061). */
@@ -947,6 +1046,9 @@ export type Arrangement = {
   readonly favorite?: boolean
   readonly hidden?: boolean
 }
+
+/** A place a test was sent to, and whether it took it. */
+export type TestedTarget = { readonly target: ChannelTarget; readonly taken: boolean }
 
 /** What a person asks of a new agent, or of the agent they give a conversation. */
 export type NewAgent = {
@@ -1470,6 +1572,28 @@ export interface Agents {
   notificationSettings(personId: string): Promise<Result<NotificationSettings, AgentFailure>>
   /** The channels this server sends notifications on. */
   notificationChannels(): readonly ChannelTarget['channel'][]
+  /** The public key a browser subscribes with; fails with `NotOffered` where Wica has none. */
+  notificationKey(): Promise<Result<string, AgentFailure>>
+  /**
+   * Turns the notifications of a browser on, in place of `replaces`, the address the same browser
+   * had before; fails with `NotOffered` where Wica sends none to browsers.
+   */
+  addNotificationDevice(
+    personId: string,
+    device: Pick<PushTarget, 'endpoint' | 'keys' | 'name'> & { readonly replaces?: string },
+  ): Promise<Result<void, AgentFailure>>
+  /** Turns a browser of the person off or on again; an unknown one fails with `UnknownDevice`. */
+  turnNotificationDevice(
+    personId: string,
+    endpoint: string,
+    on: boolean,
+  ): Promise<Result<void, AgentFailure>>
+  /** Removes a browser of the person; one already gone is no failure. */
+  removeNotificationDevice(personId: string, endpoint: string): Promise<Result<void, AgentFailure>>
+  /** Sends the person a notification everywhere they receive them, whatever the hour. */
+  testNotifications(personId: string): Promise<Result<readonly TestedTarget[], AgentFailure>>
+  /** The identifiers of the notifications sent to the person that still wait for them. */
+  waitingNotifications(personId: string): Promise<Result<readonly string[], AgentFailure>>
   /**
    * Keeps `settings`; fails with `NotOffered` when a target is on a channel Wica lacks. A new
    * target on a channel that confirms waits for the link `confirmLink` makes of a fresh secret,
@@ -1477,7 +1601,7 @@ export interface Agents {
    */
   setNotificationSettings(
     personId: string,
-    settings: NotificationSettings,
+    settings: GivenNotificationSettings,
     confirmLink: (token: string) => string,
   ): Promise<Result<void, AgentFailure>>
   /**

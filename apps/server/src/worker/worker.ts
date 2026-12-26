@@ -25,7 +25,6 @@ import {
   personAgents,
 } from '@workers-intelligence-commons/wica/platform/cloudflare'
 import {
-  channelsSetting,
   dailyWakesSetting,
   defaultChoiceSetting,
   defaultModelSetting,
@@ -257,7 +256,7 @@ export class PersonObject {
       connectorClients: connectorClientsSetting(settings),
       dailyWakes: dailyWakesSetting(settings),
       prices: pricesSetting(settings),
-      channels: channelsSetting(settings, now, emailOf(env)),
+      email: emailOf(env),
       scripts,
       ...(masterKey ? { masterKey } : {}),
       ...(embeddings ? { embeddings } : {}),

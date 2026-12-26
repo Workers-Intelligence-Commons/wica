@@ -221,6 +221,18 @@ const markOf = ({ news, journal }: Extract<Story, { kind: 'result' }>): SeenMark
   alone: news.flatMap(({ places }) => places),
 })
 
+/**
+ * What a story shows, as seen: a question or a stop still waits, and only its notification leaves
+ * the person's devices (ADR 0077). `null` for what is in no journal.
+ */
+function shownIn(story: Story): SeenMark | null {
+  if (story.kind === 'result') return markOf(story)
+  if (story.kind !== 'request' && story.kind !== 'failure') return null
+  return story.at === undefined
+    ? null
+    : { journal: story.at.journal, upTo: 0, alone: [story.at.place] }
+}
+
 /** Who a story is from and what it says, or that it no longer waits. Put away, it keeps its form. */
 function StorySheet(props: {
   readonly story: Story
@@ -232,8 +244,9 @@ function StorySheet(props: {
   const name = nameOf(story)
   const seen = useSeen()
   // News is read once it stayed in front of the person; a question stays until it is answered.
-  useInSight(shown && story.kind === 'result', keyOf(story), () => {
-    if (story.kind === 'result') seen?.mark(markOf(story))
+  const mark = shownIn(story)
+  useInSight(shown && mark !== null, keyOf(story), () => {
+    if (mark !== null) seen?.mark(mark)
   })
   return (
     <WebView style={classes(shown ? 'wica-story' : 'wica-story wica-away')}>

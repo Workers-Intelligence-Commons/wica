@@ -244,6 +244,7 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'remove_model_server',
       'remove_sign_in_method',
       'withdraw_invitation',
+      'remove_notification_device',
     ],
     'rewriting a conversation': ['rewrite_conversation'],
     'accepting a legal text': ['accept_text', 'set_contributor', 'contribute_conversation'],

@@ -280,6 +280,13 @@ export function createSecrets(options: SecretsOptions): Secrets {
       return put.ok ? ok(info(put.value)) : put
     },
 
+    async writeFirst(ref, material) {
+      const sealed = await sealMaterial(ref, material)
+      if (!sealed.ok) return sealed
+      const put = await store.putFirst(ref, sealed.value, now())
+      return put.ok ? ok(undefined) : put
+    },
+
     remove: (ref) => store.remove(ref),
 
     async list(owner) {

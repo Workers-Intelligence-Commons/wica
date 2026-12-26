@@ -17,18 +17,11 @@ import {
   withPinnedMemory,
 } from '../../src/agents/compaction.ts'
 import { searchItems } from '../../src/agents/history.ts'
-import { createNotifier } from '../../src/agents/notifier.ts'
-import type {
-  AgentStore,
-  HeldNotification,
-  NotificationSettings,
-  Timer,
-} from '../../src/agents/port.ts'
+import type { NotificationSettings, Timer } from '../../src/agents/port.ts'
 import { quietUntil, route } from '../../src/agents/routing.ts'
 import { firing, plan, postponed } from '../../src/agents/timers.ts'
 import { inputOf, messageWake, WAKE_META, withWakeSource } from '../../src/agents/wakes.ts'
-import { ok } from '../../src/result.ts'
-import { p256, subscription } from './keys.ts'
+import { decrypted, p256, subscription } from './keys.ts'
 
 const at = (iso: string) => new Date(iso)
 const item = (id: string, body: Record<string, unknown>): Item =>
@@ -239,52 +232,7 @@ describe('notification routing', () => {
     })
     expect(route(silent, 'high', at('2026-12-05T11:00:00Z')).kind).toBe('send')
   })
-
-  test('the notifier holds a notification, then sends it once the quiet hours end', async () => {
-    const held: HeldNotification[] = []
-    const sent: string[] = []
-    let now = at('2026-12-05T22:30:00Z')
-    const store = {
-      notificationSettings: async () => ok(settings),
-      holdNotification: async (n: HeldNotification) => ok(void held.push(n)),
-      dueNotifications: async (t: Date) => ok(held.filter((n) => n.until <= t)),
-      releaseNotification: async (id: string) =>
-        ok(
-          void held.splice(
-            held.findIndex((n) => n.id === id),
-            1,
-          ),
-        ),
-    } as unknown as AgentStore
-    const notifier = createNotifier({
-      store,
-      channels: [{ channel: 'email', send: async (_t, n) => ok(void sent.push(n.text)) }],
-      now: () => now,
-      newId: () => 'n1',
-    })
-    const notification = {
-      personId: 'ada',
-      agentId: 'a',
-      title: 't',
-      text: 'later',
-      urgency: 'normal' as const,
-    }
-    expect(value(await notifier.notify(notification))).toEqual({
-      kind: 'held',
-      until: at('2026-12-06T06:00:00Z'),
-    })
-    expect(value(await notifier.releaseHeld())).toBe(0)
-    now = at('2026-12-06T06:00:00Z')
-    expect(value(await notifier.releaseHeld())).toBe(1)
-    expect(sent).toEqual(['later'])
-    expect(held).toEqual([])
-  })
 })
-
-const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
-  if (!result.ok) throw new Error(JSON.stringify(result.failure))
-  return result.value
-}
 
 describe('history search', () => {
   const items = [
@@ -403,55 +351,11 @@ describe('compaction', () => {
   })
 })
 
-const derive = async (
-  s: Uint8Array<ArrayBuffer>,
-  ikm: Uint8Array<ArrayBuffer>,
-  info: Uint8Array<ArrayBuffer>,
-  n: number,
-) =>
-  new Uint8Array(
-    await crypto.subtle.deriveBits(
-      { name: 'HKDF', hash: 'SHA-256', salt: s, info },
-      await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']),
-      n * 8,
-    ),
-  )
-
-const text = (v: string) => new TextEncoder().encode(v)
-
 describe('Web Push', () => {
   test('encrypts a payload the subscription decrypts (RFC 8291)', async () => {
     const browser = await subscription()
     const body = await encryptPayload(new TextEncoder().encode('{"title":"hi"}'), browser)
-    const salt = body.slice(0, 16)
-    const keyLength = body[20] ?? 0
-    const sender = body.slice(21, 21 + keyLength)
-    const cipher = body.slice(21 + keyLength)
-    const senderKey = await crypto.subtle.importKey(
-      'raw',
-      sender,
-      { name: 'ECDH', namedCurve: 'P-256' },
-      false,
-      [],
-    )
-    const shared = new Uint8Array(
-      await crypto.subtle.deriveBits(
-        { name: 'ECDH', public: senderKey },
-        browser.keys.pair.privateKey,
-        256,
-      ),
-    )
-    const receiver = fromBase64Url(browser.p256dh)
-    const info = new Uint8Array([...text('WebPush: info\0'), ...receiver, ...sender])
-    const ikm = await derive(fromBase64Url(browser.auth), shared, info, 32)
-    const cek = await derive(salt, ikm, text('Content-Encoding: aes128gcm\0'), 16)
-    const nonce = await derive(salt, ikm, text('Content-Encoding: nonce\0'), 12)
-    const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt'])
-    const plain = new Uint8Array(
-      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, cipher),
-    )
-    expect(new TextDecoder().decode(plain.slice(0, -1))).toBe('{"title":"hi"}')
-    expect(plain.at(-1)).toBe(2)
+    expect(await decrypted(body, browser)).toBe('{"title":"hi"}')
   })
 
   test('signs the push request with the VAPID key for the push service', async () => {

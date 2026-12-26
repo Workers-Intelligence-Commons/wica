@@ -31,8 +31,8 @@ import {
   createSecrets,
   rewrapDataKeysAtStart,
 } from '@workers-intelligence-commons/wica/platform/secrets'
+import { notificationChannels } from '@workers-intelligence-commons/wica/platform/notifications'
 import {
-  channelsSetting,
   embeddingsSetting,
   instanceSetting,
   linkedBillingSetting,
@@ -204,7 +204,7 @@ export async function nodeWica(
       },
     },
     connectors: { fetch: outward, clients: connectorClientsSetting(settings) },
-    channels: channelsSetting(settings, now, email, outward),
+    channels: notificationChannels({ now, email, secrets, address: config.publicUrl, outward }),
     ...(embeddings ? { embeddings } : {}),
     ...(secrets ? { secrets } : {}),
     scripts: nodeScripts(),

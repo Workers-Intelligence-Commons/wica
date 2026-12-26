@@ -1,13 +1,10 @@
 // The settings a hosted instance reads from its deployment (environment variables on Compose, vars and
 // secrets on Cloudflare), turned into the adapters they turn on. A company adds its directory or
-// a notification channel by setting them, without changing the code (ADR 0014, 0015, 0016).
+// its email server by setting them, without changing the code (ADR 0014, 0015, 0016).
 // Every function throws on a malformed setting, naming it, so a misconfigured server does not start.
 
-import type { Embeddings, NotificationChannel } from '../agents/port.ts'
+import type { Embeddings } from '../agents/port.ts'
 import { openAiEmbeddings } from '../agents/adapters/openai-embeddings/embeddings.ts'
-import { emailChannel } from '../agents/adapters/email/channel.ts'
-import { ntfyChannel } from '../agents/adapters/ntfy/channel.ts'
-import { webPushChannel } from '../agents/adapters/web-push/channel.ts'
 import {
   appleSignIn,
   githubSignIn,
@@ -25,7 +22,6 @@ import type {
   CloudflareEmailOptions,
   SendEmailBinding,
 } from '../email/adapters/cloudflare/sender.ts'
-import type { EmailSender } from '../email/port.ts'
 import type { TokenPrices } from '../quotas/model.ts'
 import { DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
@@ -292,29 +288,6 @@ export function instanceSetting(settings: Settings): Instance {
   if (!Array.isArray(texts) || !texts.every(isText) || !isText(contribution))
     throw new Error('WICA_OFFICIAL_INSTANCE must hold texts and a contribution text')
   return { kind: 'official', texts, contribution }
-}
-
-/**
- * The channels that carry notifications: ntfy, which needs nothing of Wica, Web Push once its
- * VAPID keys are set, and email once the platform has an email sender (ADR 0021). ntfy and Web Push
- * post to addresses people give, so they go through `outward`, which a platform on a private
- * network limits to public addresses.
- */
-export function channelsSetting(
-  settings: Settings,
-  now: () => Date,
-  email: EmailSender | null,
-  outward: typeof fetch = fetch,
-): NotificationChannel[] {
-  const channels: NotificationChannel[] = [ntfyChannel({ fetch: outward })]
-  if (email) channels.push(emailChannel({ sender: email }))
-  const vapid = group(settings, {
-    publicKey: 'WICA_VAPID_PUBLIC_KEY',
-    privateKey: 'WICA_VAPID_PRIVATE_KEY',
-    subject: 'WICA_VAPID_SUBJECT',
-  })
-  if (vapid) channels.push(webPushChannel({ vapid, now, fetch: outward }))
-  return channels
 }
 
 /**

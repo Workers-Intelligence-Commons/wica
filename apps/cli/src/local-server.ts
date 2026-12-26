@@ -31,10 +31,7 @@ import type {
 import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
 import { folderObjects } from '@workers-intelligence-commons/wica/platform/files'
 import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
-import {
-  emailChannel,
-  ntfyChannel,
-} from '@workers-intelligence-commons/wica/platform/notifications'
+import { notificationChannels } from '@workers-intelligence-commons/wica/platform/notifications'
 import { createSecrets, rawMasterKey } from '@workers-intelligence-commons/wica/platform/secrets'
 import { withEndpointLinks } from '@workers-intelligence-commons/wica/platform/links'
 import { inProcessLinks, inProcessWake } from '@workers-intelligence-commons/wica/platform/process'
@@ -239,6 +236,9 @@ export function localServer(options: LocalServerOptions): LocalServer {
   const wake = inProcessWake()
   const ports = sqlitePorts(options.db)
   const sockets = inProcessLinks()
+  const secrets = options.masterKey
+    ? createSecrets({ store: ports.secrets, masterKey: options.masterKey, now })
+    : null
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(options.db),
@@ -256,10 +256,8 @@ export function localServer(options: LocalServerOptions): LocalServer {
     ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
     // A single-person instance has no quota (ADR 0003).
     quotas: { kind: 'none' },
-    channels: [ntfyChannel(), ...(options.email ? [emailChannel({ sender: options.email })] : [])],
-    ...(options.masterKey
-      ? { secrets: createSecrets({ store: ports.secrets, masterKey: options.masterKey, now }) }
-      : {}),
+    channels: notificationChannels({ now, email: options.email ?? null, secrets }),
+    ...(secrets ? { secrets } : {}),
     scripts: localScripts(),
     // The machines this server pairs are the tools of its agents.
     machines: {

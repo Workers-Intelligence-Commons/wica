@@ -170,6 +170,14 @@ export interface Secrets {
     ref: SecretRef,
     material: SecretMaterial,
   ): Promise<Result<SecretInfo, StorageUnavailable | MasterKeyUnavailable>>
+  /**
+   * Encrypts and stores `material` unless a secret has that name already, which stays as it is:
+   * for a secret Wica makes by itself, which two processes may make at once.
+   */
+  writeFirst(
+    ref: SecretRef,
+    material: SecretMaterial,
+  ): Promise<Result<void, StorageUnavailable | MasterKeyUnavailable>>
   /** Deletes the secret. `false` when there was none. */
   remove(ref: SecretRef): Promise<Result<boolean, StorageUnavailable>>
   /** The secrets of `owner`, without their values, ordered by name. */
@@ -262,6 +270,12 @@ export interface SecretStore {
     sealed: SealedSecret,
     at: Date,
   ): Promise<Result<StoredSecret, StorageUnavailable>>
+  /** Inserts the secret at version 1; `false`, with nothing changed, when it exists already. */
+  putFirst(
+    ref: SecretRef,
+    sealed: SealedSecret,
+    at: Date,
+  ): Promise<Result<boolean, StorageUnavailable>>
   get(ref: SecretRef): Promise<Result<StoredSecret | null, StorageUnavailable>>
   /** The secrets of `owner`, ordered by name. */
   list(owner: Owner): Promise<Result<readonly StoredSecret[], StorageUnavailable>>

@@ -29,6 +29,7 @@ import type { QuotaPath, Quotas } from '../quotas/port.ts'
 import { quotaPath } from '../quotas/port.ts'
 import type { CallListener } from './assemble.ts'
 import { REQUESTED_SUMMARY_PROMPT, requestedRange, summaryRequest } from './compaction.ts'
+import { askNotice, newsNotices, type Notice, stoppedNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { ok, type Result } from '../result.ts'
 import {
@@ -318,18 +319,20 @@ export function createRunner(deps: RunnerDeps): Runner {
 
   const lease = () => new Date(deps.now().getTime() + leaseMs)
 
-  async function notify(agent: Conversation, title: string, text: string) {
-    // What the person hid goes on working, and tells them nothing (ADR 0057).
-    if (agent.hidden) return
-    // A notification that cannot be sent must not stop the agent's queue.
-    await deps.notifier.notify({
-      personId: agent.owner,
-      agentId: agent.id,
-      title,
-      text,
-      urgency: 'normal',
-    })
+  /**
+   * Notifies the person of what `of` finds in the journal (ADR 0077). A notification that cannot be
+   * sent, or a journal that cannot be read for it, must not stop the agent's queue.
+   */
+  async function notify(
+    agent: Conversation,
+    of: (items: readonly Item[]) => readonly (Notice | null)[],
+  ) {
+    const items = await deps.journal.read(agent.id).catch(() => null)
+    if (items === null) return
+    for (const notice of of(items)) if (notice !== null) await deps.notifier.notify(notice)
   }
+  const stopped = (agent: Conversation, does: string, text: string) =>
+    notify(agent, (items) => [stoppedNotice(agent, items, { does, text })])
 
   /**
    * One call to `send`. When the agent is stopped, here or by a stop another process stored, the
@@ -493,7 +496,8 @@ export function createRunner(deps: RunnerDeps): Runner {
    */
   async function turn(taken: Conversation, wake: QueuedWake): Promise<boolean> {
     let agent = await withChosenModel(taken, wake)
-    let input = inputOf(wake, deps.now())
+    const began = deps.now()
+    let input = inputOf(wake, began)
     let current: Wake | undefined = wake
     let pending: number | undefined = wake.seq
     let conflicts = 0
@@ -508,9 +512,9 @@ export function createRunner(deps: RunnerDeps): Runner {
           if (pending !== undefined) await deps.store.dequeue(agent.id, pending)
           return true
         }
-        await notify(
+        await stopped(
           agent,
-          `${agent.title} could not go on`,
+          'could not go on',
           `Wica could not run the agent: ${result.failure._tag}.`,
         )
         return false
@@ -534,13 +538,13 @@ export function createRunner(deps: RunnerDeps): Runner {
       switch (final.type) {
         case 'call_back': {
           if (last?.kind === 'model_failed') {
-            await notify(agent, `${agent.title} stopped`, `A model call failed: ${last.error}`)
+            await stopped(agent, 'stopped', `A model call failed: ${last.error}`)
             return true
           }
           if (++steps >= maxSteps) {
-            await notify(
+            await stopped(
               agent,
-              `${agent.title} paused`,
+              'paused',
               `The agent made ${steps} model calls for one input and waits to be resumed.`,
             )
             return true
@@ -602,27 +606,28 @@ export function createRunner(deps: RunnerDeps): Runner {
               (reachedTool(c, toolMode).tool === ASK_USER_TOOL || c.asking !== undefined),
           )
           if (questions.length > 0) {
-            await notify(agent, `${agent.title} asks you`, 'The agent waits for your answer.')
+            const callIds = questions.map(({ callId }) => callId)
+            const said = { does: 'asks you', text: 'It waits for your answer.' }
+            await notify(agent, (items) => [askNotice(agent, items, 'question', callIds, said)])
           }
           if (permissions.length > 0) {
             const tools = permissions.map((c) => reachedTool(c, toolMode).tool).join(', ')
-            await notify(
-              agent,
-              `${agent.title} waits for you`,
-              `The agent asks permission to call ${tools}.`,
-            )
+            const callIds = permissions.map(({ callId }) => callId)
+            const said = { does: 'waits for you', text: `It asks permission to use ${tools}.` }
+            await notify(agent, (items) => [askNotice(agent, items, 'permission', callIds, said)])
           }
           return true
         }
         case 'context_exceeded':
-          await notify(
+          await stopped(
             agent,
-            `${agent.title} is stuck`,
+            'is stuck',
             'The last step no longer fits the model; stop it or give it a larger model.',
           )
           return true
         case 'done':
           await deps.replied?.(agent)
+          await notify(agent, (items) => newsNotices(agent, items, began))
           return true
       }
     }
@@ -663,11 +668,6 @@ export function createRunner(deps: RunnerDeps): Runner {
         if (!taken.ok) {
           if (taken.failure._tag !== 'WakeLimitReached') return 'blocked'
           await deps.store.dequeue(agentId, next.seq)
-          await notify(
-            agent,
-            `${agent.title} reached its wake-ups`,
-            `The agent reached its daily limit of ${taken.failure.limit} wake-ups; this one was dropped.`,
-          )
           continue
         }
         charged.add(counted)
@@ -687,7 +687,10 @@ export function createRunner(deps: RunnerDeps): Runner {
           agent = begun.value
         }
       }
-      if (!(await turn(agent, next))) return 'blocked'
+      const handled = await turn(agent, next)
+      // What it asked was answered, or it goes on after it had stopped.
+      deps.notifier.settle(agent.owner)
+      if (!handled) return 'blocked'
       charged.delete(counted)
     }
   }

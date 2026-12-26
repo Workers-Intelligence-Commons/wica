@@ -761,6 +761,30 @@ export function createWicaClient(options: WicaClientOptions) {
       ),
     setNotificationSettings: (settings: NotificationSettings) =>
       call('PUT', apiPaths.notifications(), settings, none),
+    /** The key a browser subscribes to the notifications with (ADR 0077). */
+    notificationKey: () => call<{ key: string }>('GET', apiPaths.notificationKey()),
+    /** Turns the notifications of this browser on, in place of the address it had before. */
+    addNotificationDevice: (device: {
+      readonly endpoint: string
+      readonly keys: { readonly p256dh: string; readonly auth: string }
+      readonly name: string
+      readonly replaces?: string
+    }) => call('POST', apiPaths.notificationDevices(), device, none),
+    turnNotificationDevice: (endpoint: string, on: boolean) =>
+      call('PUT', apiPaths.notificationDevices(), { endpoint, on }, none),
+    removeNotificationDevice: (endpoint: string) =>
+      call('DELETE', apiPaths.notificationDevices(), { endpoint }, none),
+    /** Sends a notification everywhere the person receives them, and says which places took it. */
+    testNotifications: () =>
+      call<{
+        tested: {
+          readonly channel: NotificationSettings['targets'][number]['channel']
+          readonly place: string
+          readonly taken: boolean
+        }[]
+      }>('POST', apiPaths.notificationsTest(), {}),
+    /** The notifications sent to the person that still wait for them, by their identifiers. */
+    waitingNotifications: () => call<{ waiting: string[] }>('GET', apiPaths.notificationsWaiting()),
     /** Puts a rule of the person before their others. */
     addPermissionRule: (rule: ToolRule) => call('POST', apiPaths.permissionRules(), { rule }, none),
     /** Removes the rule of the person that is this one, such as one just added. */

@@ -44,7 +44,8 @@ import type { LedDeps } from './led.ts'
 import { NEWCOMER_TITLE, newcomerLanguage, openNewcomer } from './newcomer.ts'
 import { readableBy } from './reach.ts'
 import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
-import { createNotifier } from './notifier.ts'
+import { checkNotice, stillWaits } from './notices.ts'
+import { createNotifier, type Later } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
   type Maker,
@@ -67,6 +68,9 @@ import {
   titleWords,
   type NewAgent,
   type NotificationChannel,
+  type NotificationSettings,
+  MAX_TARGETS,
+  type PushTarget,
   type Rewrite,
   type Stopper,
   type Wake,
@@ -115,6 +119,14 @@ const callsIn = (items: readonly Item[]): string[] =>
 /** A list of resources without repeats; `null` stays every resource of the kind. */
 const unique = (list: readonly string[] | null) => (list === null ? null : [...new Set(list)])
 
+/** The browsers of the person that receive notifications, or that they turned off. */
+const devicesIn = ({ targets }: NotificationSettings): readonly PushTarget[] =>
+  targets.filter((target) => target.channel === 'web-push')
+const NO_DEVICES = fail({
+  _tag: 'NotOffered',
+  reason: 'This server sends no notification to browsers.',
+} as const)
+
 export type AgentsDeps = {
   readonly store: AgentStore
   /**
@@ -158,6 +170,12 @@ export type AgentsDeps = {
    */
   readonly checks?: CheckOptions
   readonly channels: readonly NotificationChannel[]
+  /** How long a notification waits for the person to see what it is about (ADR 0077). */
+  readonly notifyAfterMs?: number
+  /** Called when a notification waits, for a platform that sets an alarm for its moment. */
+  readonly scheduled?: () => void
+  /** Runs work in a moment; absent, `background` waits for it. */
+  readonly later?: Later
   readonly quotas: Pick<Quotas, 'takeWake' | 'setCap' | 'setWakeLimit'>
   /**
    * Decides whether a person may create an agent that spends for an organization, and which tools
@@ -357,8 +375,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
   const notifier = createNotifier({
     store,
     channels: deps.channels,
+    waits: stillWaits({ store, seen: deps.seen, read: (id) => deps.journal.read(id) }),
     now: deps.now,
     newId: deps.newId,
+    later:
+      deps.later ??
+      ((ms, work) => background(new Promise((done) => setTimeout(done, ms)).then(work))),
+    ...(deps.scheduled ? { scheduled: deps.scheduled } : {}),
+    ...(deps.notifyAfterMs === undefined ? {} : { graceMs: deps.notifyAfterMs }),
   })
 
   /** The general note of the agent, its pinned memory without the notes module. */
@@ -425,10 +449,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
             services.scripted(agent, check, await assembled.toolsInCheck(agent, journal, check)),
           mayWake: (agentId) => mayWake(agentId),
           drain: (agentId) => background(runner.drain(agentId)),
-          async notify(agent, title, text) {
-            if (agent.hidden) return
-            const note = { personId: agent.owner, agentId: agent.id, title, text }
-            await notifier.notify({ ...note, urgency: 'normal' })
+          async notify(agent, { checkId, calls, text }) {
+            const notice = checkNotice(agent, checkId, calls, { does: 'waits for you', text })
+            if (notice !== null) await notifier.notify(notice)
           },
           background,
           now: deps.now,
@@ -1731,7 +1754,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
         if (found.ok && rewrites <= found.value.rewrites) kept.push(mark)
         else if (!found.ok && found.failure._tag === 'StorageUnavailable') return found
       }
-      return deps.seen.mark(personId, kept)
+      const marked = await deps.seen.mark(personId, kept)
+      if (marked.ok && kept.length > 0) notifier.settle(personId)
+      return marked
     },
 
     async send(personId, agentId, parts, options) {
@@ -2032,7 +2057,15 @@ export function createAgents(deps: AgentsDeps): Agents & {
         (s) => Date.parse(s.sentAt) > dayAgo,
       )
       const targets: ChannelTarget[] = []
+      const devices = new Map(devicesIn(before.value).map((device) => [device.endpoint, device]))
       for (const target of settings.targets) {
+        if (target.channel === 'web-push') {
+          // A browser subscribes by itself (`addNotificationDevice`): the settings only choose
+          // among those known, and what is important enough for each.
+          const device = devices.get(target.endpoint)
+          if (device !== undefined) targets.push({ ...device, minimum: target.minimum })
+          continue
+        }
         const confirming = deps.channels.find((c) => c.channel === target.channel)?.confirm
         if (target.channel !== 'email' || confirming === undefined) {
           targets.push(target)
@@ -2069,12 +2102,79 @@ export function createAgents(deps: AgentsDeps): Agents & {
         sent.push({ address: target.address, tokenHash, sentAt })
         targets.push({ ...given, confirmation: { state: 'pending', tokenHash, sentAt } })
       }
+      // One left out stays: `removeNotificationDevice` alone removes it, which nobody else undoes.
+      const named = new Set(settings.targets.flatMap((t) => ('endpoint' in t ? [t.endpoint] : [])))
+      targets.push(...[...devices.values()].filter(({ endpoint }) => !named.has(endpoint)))
       return store.setNotificationSettings(personId, {
         targets,
         quietHours: settings.quietHours,
         confirmationsSent: sent,
       })
     },
+    async notificationKey() {
+      const channel = deps.channels.find((c) => c.publicKey !== undefined)
+      if (channel?.publicKey === undefined) return NO_DEVICES
+      const key = await channel.publicKey()
+      if (key.ok) return key
+      console.error('no key for the notifications of browsers', key.failure)
+      return fail({ _tag: 'NotOffered', reason: 'Wica could not make its key for notifications.' })
+    },
+    async addNotificationDevice(personId, { replaces, ...device }) {
+      if (!deps.channels.some((c) => c.channel === 'web-push')) return NO_DEVICES
+      const settings = await store.notificationSettings(personId)
+      if (!settings.ok) return settings
+      const { targets } = settings.value
+      const before = devicesIn(settings.value).find(
+        ({ endpoint }) => endpoint === device.endpoint || endpoint === replaces,
+      )
+      const added: PushTarget = {
+        channel: 'web-push',
+        minimum: before?.minimum ?? 'low',
+        addedAt: before?.addedAt ?? deps.now().toISOString(),
+        ...device,
+        off: false,
+      }
+      const others = targets.filter(
+        (it) =>
+          it.channel !== 'web-push' ||
+          (it.endpoint !== device.endpoint && it.endpoint !== before?.endpoint),
+      )
+      if (others.length >= MAX_TARGETS)
+        return fail({
+          _tag: 'NotOffered',
+          reason: `Notifications arrive in at most ${MAX_TARGETS} places: remove one first.`,
+        })
+      // The browser keeps its place in the list when its address changes.
+      const at = before === undefined ? others.length : targets.indexOf(before)
+      return store.setNotificationSettings(personId, {
+        ...settings.value,
+        targets: others.toSpliced(at, 0, added),
+      })
+    },
+    async turnNotificationDevice(personId, endpoint, on) {
+      const settings = await store.notificationSettings(personId)
+      if (!settings.ok) return settings
+      if (!devicesIn(settings.value).some((it) => it.endpoint === endpoint))
+        return fail({ _tag: 'UnknownDevice' })
+      return store.setNotificationSettings(personId, {
+        ...settings.value,
+        targets: settings.value.targets.map((it) =>
+          it.channel === 'web-push' && it.endpoint === endpoint ? { ...it, off: !on } : it,
+        ),
+      })
+    },
+    async removeNotificationDevice(personId, endpoint) {
+      const settings = await store.notificationSettings(personId)
+      if (!settings.ok) return settings
+      return store.setNotificationSettings(personId, {
+        ...settings.value,
+        targets: settings.value.targets.filter(
+          (it) => it.channel !== 'web-push' || it.endpoint !== endpoint,
+        ),
+      })
+    },
+    testNotifications: (personId) => notifier.test(personId),
+    waitingNotifications: (personId) => notifier.waiting(personId),
     async confirmTarget(personId, token) {
       const [owner, secret] = splitToken(token)
       if (owner !== personId || secret === '') return fail({ _tag: 'UnknownConfirmation' })
@@ -2104,8 +2204,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const looked = checks ? await checks.runDue() : ok<ReadonlySet<string>>(new Set())
       if (!looked.ok) return looked
       const waiting = fired.value
-      const released = await notifier.releaseHeld()
-      if (!released.ok) return released
+      const sent = await notifier.sendDue()
+      if (!sent.ok) return sent
       const queued = await store.agentsWithQueue()
       if (!queued.ok) return queued
       for (const agentId of queued.value) background(runner.drain(agentId))
@@ -2118,16 +2218,14 @@ export function createAgents(deps: AgentsDeps): Agents & {
       // The timers that wait have no moment of their own, so they are looked at again.
       const checkDue = checks ? await store.nextCheckAt([...looked.value]) : ok(null)
       if (!checkDue.ok) return checkDue
+      const notificationDue = await notifier.nextAt()
+      if (!notificationDue.ok) return notificationDue
       const again =
         waiting.size + looked.value.size === 0
           ? null
           : new Date(deps.now().getTime() + WAITING_AGAIN_MS)
-      return ok(
-        earlier(
-          earlier(earlier(timerDue.value, checkDue.value), earlier(trashDue.value, shelfDue.value)),
-          again,
-        ),
-      )
+      const due = [timerDue, checkDue, trashDue, shelfDue, notificationDue]
+      return ok(due.reduce<Date | null>((first, it) => earlier(first, it.value), again))
     },
   }
 }

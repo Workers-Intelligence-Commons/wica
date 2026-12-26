@@ -51,6 +51,7 @@ export const API_PREFIX = '/api'
  * - `NameTaken` (409): the owner already has a Connector or a skill of this name, or an
  *   account of this label;
  * - `UnknownSkill` (404): no such skill, or not one the person may see;
+ * - `UnknownDevice` (404): none of the person's browsers has this address for notifications;
  * - `UnknownConfirmation` (404): no notification target of the person waits for this link;
  * - `SignInFailed` (502): the Connector's authorization server refused the sign-in, or answered
  *   what Wica cannot follow;
@@ -123,6 +124,7 @@ export type ApiErrorTag =
   | 'NameTaken'
   | 'UnknownSkill'
   | 'UnknownConfirmation'
+  | 'UnknownDevice'
   | 'UnknownMachine'
   | 'UnknownPairing'
   | 'PairingClosed'
@@ -185,6 +187,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NameTaken: 409,
   UnknownSkill: 404,
   UnknownConfirmation: 404,
+  UnknownDevice: 404,
   UnknownMachine: 404,
   UnknownPairing: 404,
   PairingClosed: 410,
@@ -379,15 +382,22 @@ export type CheckView = {
 
 export type Urgency = 'low' | 'normal' | 'high'
 
+/** A browser that receives notifications, one device of the person. */
+export type NotificationDevice = {
+  readonly channel: 'web-push'
+  /** The address of its subscription, which names it. */
+  readonly endpoint: string
+  readonly minimum: Urgency
+  /** What the person recognizes it by, such as `Firefox on Android`. */
+  readonly name: string
+  readonly off: boolean
+  readonly addedAt: string
+}
+
 /** Where notifications go, and which pass when. */
 export type NotificationSettings = {
   readonly targets: readonly (
-    | {
-        readonly channel: 'web-push'
-        readonly endpoint: string
-        readonly keys: { readonly p256dh: string; readonly auth: string }
-        readonly minimum: Urgency
-      }
+    | NotificationDevice
     | {
         readonly channel: 'email'
         readonly address: string
@@ -2153,6 +2163,10 @@ export const apiPaths = {
   budget: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/budget`,
   wakeLimit: (agentId: string) => `${API_PREFIX}/agents/${segment(agentId)}/wake-limit`,
   notifications: () => `${API_PREFIX}/settings/notifications`,
+  notificationKey: () => `${API_PREFIX}/settings/notifications/key`,
+  notificationsWaiting: () => `${API_PREFIX}/settings/notifications/waiting`,
+  notificationsTest: () => `${API_PREFIX}/settings/notifications/test`,
+  notificationDevices: () => `${API_PREFIX}/settings/notifications/devices`,
   notificationChannels: () => `${API_PREFIX}/settings/notification-channels`,
   permissions: () => `${API_PREFIX}/settings/permissions`,
   permissionRules: () => `${API_PREFIX}/settings/permissions/rules`,

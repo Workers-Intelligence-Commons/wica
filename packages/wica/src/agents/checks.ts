@@ -202,7 +202,10 @@ export type ChecksDeps = CheckOptions & {
   /** Runs the queue of an agent a check just woke. */
   readonly drain: (agentId: string) => void
   /** Tells the agent's person something, unless they hid the agent. */
-  readonly notify: (agent: Conversation, title: string, text: string) => Promise<void>
+  readonly notify: (
+    agent: Conversation,
+    waits: { readonly checkId: string; readonly calls: readonly string[]; readonly text: string },
+  ) => Promise<void>
   readonly background: (work: Promise<unknown>) => void
   readonly now: () => Date
   readonly newId: () => string
@@ -594,11 +597,11 @@ export function createChecks(deps: ChecksDeps) {
     if (stoppedAs?.type === 'answered') return end(stoppedAs.verdict)
     if (stoppedAs?.type === 'waiting') {
       if (held || asks.some((it) => !run.asks.includes(it)))
-        await deps.notify(
-          agent,
-          `${agent.title} waits for you`,
-          `Its check “${claimed.note}” needs your agreement: ${stoppedAs.services.join(', ')}.`,
-        )
+        await deps.notify(agent, {
+          checkId: claimed.id,
+          calls: asks,
+          text: `Its check “${claimed.note}” needs your agreement: ${stoppedAs.services.join(', ')}.`,
+        })
       return stoppedAs
     }
     if (stoppedAs !== null || ended.type === 'paused') {

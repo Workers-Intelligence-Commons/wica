@@ -153,6 +153,12 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.get('/settings/notifications', serve('read_notification_settings'))
   app.put('/settings/notifications', serve('set_notification_settings'))
   app.get('/settings/notification-channels', serve('list_notification_channels'))
+  app.get('/settings/notifications/key', serve('read_notification_key'))
+  app.get('/settings/notifications/waiting', serve('list_waiting_notifications'))
+  app.post('/settings/notifications/test', serve('test_notifications'))
+  app.post('/settings/notifications/devices', serve('add_notification_device'))
+  app.put('/settings/notifications/devices', serve('turn_notification_device'))
+  app.delete('/settings/notifications/devices', serve('remove_notification_device'))
   // Opened from the email, in the person's signed-in browser: back to the settings after.
   app.get(
     '/settings/notifications/confirm',

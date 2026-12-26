@@ -11,15 +11,30 @@ import type { RoomState } from './watch.tsx'
 /** Set when a Wicamarade asks or speaks in its seat of a channel, not in its own room. */
 export type Seat = { readonly conversationId: string; readonly channel: ChannelRow }
 
+/** Where something is in a journal, by which it counts as seen (ADR 0075). */
+export type Place = { readonly journal: string; readonly place: number }
+const placeIn = (state: RoomState, key: string): { readonly at?: Place } => {
+  const place = state.places?.[key]
+  return state.journal === undefined || place === undefined
+    ? {}
+    : { at: { journal: state.journal, place } }
+}
+
 /** Something that waits for the person, in the order the hall shows it. */
 export type Waiting =
   /** A Wicamarade stopped on a failure, such as a key its provider refused, until it resumes. */
-  | { readonly kind: 'failure'; readonly agent: AgentRow; readonly failure: string }
+  | {
+      readonly kind: 'failure'
+      readonly agent: AgentRow
+      readonly failure: string
+      readonly at?: Place
+    }
   | {
       readonly kind: 'request'
       readonly agent: AgentRow
       readonly request: Request
       readonly seat?: Seat
+      readonly at?: Place
     }
   | {
       readonly kind: 'result'
@@ -91,8 +106,15 @@ export function waitingOf(
   for (const agent of agents) {
     const state = states.get(agent.id)
     if (state === undefined) continue
-    if (state.failure !== null) failures.push({ kind: 'failure', agent, failure: state.failure })
-    for (const request of state.requests) requests.push({ kind: 'request', agent, request })
+    if (state.failure !== null)
+      failures.push({
+        kind: 'failure',
+        agent,
+        failure: state.failure,
+        ...placeIn(state, 'failure'),
+      })
+    for (const request of state.requests)
+      requests.push({ kind: 'request', agent, request, ...placeIn(state, request.key) })
     if (state.news.length > 0)
       results.push({ kind: 'result', agent, journal: state.journal ?? agent.id, news: state.news })
   }
@@ -101,7 +123,13 @@ export function waitingOf(
     const channel = channels.find((c) => c.id === state.seat?.channel)
     if (agent === undefined || channel === undefined) continue
     for (const request of state.requests)
-      requests.push({ kind: 'request', agent, request, seat: { conversationId, channel } })
+      requests.push({
+        kind: 'request',
+        agent,
+        request,
+        seat: { conversationId, channel },
+        ...placeIn(state, request.key),
+      })
     if (state.news.length > 0)
       results.push({
         kind: 'result',

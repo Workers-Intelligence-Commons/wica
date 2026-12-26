@@ -120,6 +120,10 @@ export const notificationSettingsView = ({
 }: NotificationSettings) => ({
   ...settings,
   targets: settings.targets.map((target) => {
+    if (target.channel === 'web-push') {
+      const { keys: _keys, takenBack: _takenBack, ...device } = target
+      return device
+    }
     if (target.channel !== 'email' || target.confirmation === undefined) return target
     const { confirmation, ...rest } = target
     return { ...rest, confirmed: confirmation.state === 'confirmed' }

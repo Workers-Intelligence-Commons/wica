@@ -11,7 +11,6 @@ import type {
   DecisionBody,
   EditBody,
   NewAgentBody,
-  NotificationSettings,
   Part,
   ToolRule,
   ReasoningLevel,
@@ -24,6 +23,7 @@ import type {
 import { REASONING_LEVELS } from '@workers-intelligence-commons/harness'
 import { isOneAddress } from '../email/port.ts'
 import { parseCap } from '../quotas/port.ts'
+import { type GivenNotificationSettings, MAX_TARGETS } from './port.ts'
 
 type Record_ = Record<string, unknown>
 
@@ -338,12 +338,7 @@ const isTarget = (value: unknown): boolean => {
   if (!isRecord(value) || !isUrgency(value.minimum)) return false
   switch (value.channel) {
     case 'web-push':
-      return (
-        isWebAddress(value.endpoint) &&
-        isRecord(value.keys) &&
-        typeof value.keys.p256dh === 'string' &&
-        typeof value.keys.auth === 'string'
-      )
+      return isWebAddress(value.endpoint)
     case 'email':
       return typeof value.address === 'string' && isOneAddress(value.address)
     case 'ntfy':
@@ -356,10 +351,7 @@ const isTarget = (value: unknown): boolean => {
 const minute = (value: unknown) =>
   Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < 24 * 60
 
-/** Targets a person may set: enough for their devices and addresses, few enough to send to. */
-const MAX_TARGETS = 10
-
-export function readNotificationSettings(body: unknown): NotificationSettings | null {
+export function readNotificationSettings(body: unknown): GivenNotificationSettings | null {
   if (
     !isRecord(body) ||
     !Array.isArray(body.targets) ||
@@ -380,8 +372,28 @@ export function readNotificationSettings(body: unknown): NotificationSettings | 
   )
     return null
   return {
-    targets: body.targets as NotificationSettings['targets'],
-    quietHours: quiet as NotificationSettings['quietHours'],
+    targets: body.targets as GivenNotificationSettings['targets'],
+    quietHours: quiet as GivenNotificationSettings['quietHours'],
+  }
+}
+
+const isKey = (value: unknown): value is string =>
+  typeof value === 'string' && /^[\w-]{16,120}$/u.test(value)
+
+/** A browser that asks for the notifications: its subscription, and what the person calls it. */
+export function readNotificationDevice(body: unknown) {
+  if (!isRecord(body) || !isRecord(body.keys)) return null
+  const { endpoint, name, replaces } = body
+  const { p256dh, auth } = body.keys
+  if (typeof endpoint !== 'string' || endpoint.length > 2000 || !isWebAddress(endpoint)) return null
+  if (typeof name !== 'string' || name.trim() === '' || name.length > 80) return null
+  if (!isKey(p256dh) || !isKey(auth)) return null
+  if (replaces !== undefined && typeof replaces !== 'string') return null
+  return {
+    endpoint,
+    keys: { p256dh, auth },
+    name: name.trim(),
+    ...(replaces === undefined ? {} : { replaces }),
   }
 }
 

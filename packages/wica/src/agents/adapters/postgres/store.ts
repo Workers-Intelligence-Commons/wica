@@ -34,7 +34,8 @@ import {
   newConversationRow,
   toCheck,
   toConversation,
-  toHeld,
+  keptRow,
+  toKept,
   toQueuedWake,
   toRules,
   toSettings,
@@ -901,7 +902,7 @@ export function postgresAgentStore(
     },
     async holdNotification(notification) {
       try {
-        await db.insert(agentHeldNotifications).values(notification).onConflictDoNothing()
+        await db.insert(agentHeldNotifications).values(keptRow(notification)).onConflictDoNothing()
         return ok(undefined)
       } catch (cause) {
         return unavailable(cause)
@@ -912,18 +913,73 @@ export function postgresAgentStore(
         const rows = await db
           .select()
           .from(agentHeldNotifications)
-          .where(lte(agentHeldNotifications.until, now))
+          .where(and(isNull(agentHeldNotifications.sentAt), lte(agentHeldNotifications.until, now)))
           .orderBy(asc(agentHeldNotifications.until), asc(agentHeldNotifications.id))
-
-        return ok(rows.map(toHeld))
+        return ok(rows.map(toKept))
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async nextNotificationAt() {
+      try {
+        const rows = await db
+          .select({ until: agentHeldNotifications.until })
+          .from(agentHeldNotifications)
+          .where(isNull(agentHeldNotifications.sentAt))
+          .orderBy(asc(agentHeldNotifications.until))
+          .limit(1)
+        return ok(rows[0]?.until ?? null)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async postponeNotification(id, until) {
+      try {
+        await db
+          .update(agentHeldNotifications)
+          .set({ until })
+          .where(and(eq(agentHeldNotifications.id, id), isNull(agentHeldNotifications.sentAt)))
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async takeNotification(id, at) {
+      try {
+        const rows = await db
+          .update(agentHeldNotifications)
+          .set({ sentAt: at })
+          .where(and(eq(agentHeldNotifications.id, id), isNull(agentHeldNotifications.sentAt)))
+          .returning({ id: agentHeldNotifications.id })
+        return ok(rows.length > 0)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async sentNotifications(personId) {
+      try {
+        const rows = await db
+          .select()
+          .from(agentHeldNotifications)
+          .where(
+            and(
+              eq(agentHeldNotifications.personId, personId),
+              isNotNull(agentHeldNotifications.sentAt),
+            ),
+          )
+          .orderBy(asc(agentHeldNotifications.sentAt), asc(agentHeldNotifications.id))
+        return ok(rows.map(toKept))
       } catch (cause) {
         return unavailable(cause)
       }
     },
     async releaseNotification(id) {
       try {
-        await db.delete(agentHeldNotifications).where(eq(agentHeldNotifications.id, id))
-        return ok(undefined)
+        const rows = await db
+          .delete(agentHeldNotifications)
+          .where(eq(agentHeldNotifications.id, id))
+          .returning({ id: agentHeldNotifications.id })
+        return ok(rows.length > 0)
       } catch (cause) {
         return unavailable(cause)
       }

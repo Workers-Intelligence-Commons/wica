@@ -124,6 +124,8 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     model: () => (typeof script === 'function' ? scriptedModel(script) : script),
     toolSources: () => (extras.tools ? [extras.tools] : []),
     // An email channel that sends nothing, so that the person can choose email.
+    // A notification goes at once, so that a test need not wait for the moment it is given.
+    notifyAfterMs: 0,
     channels: [
       extras.outbox
         ? emailChannel({

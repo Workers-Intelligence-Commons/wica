@@ -140,6 +140,7 @@ export const agentPersonSettings = sqliteTable('agent_person_settings', {
   rules: text('rules'),
 })
 
+/** The notifications that wait to go, and those sent that may still show somewhere (ADR 0077). */
 export const agentHeldNotifications = sqliteTable(
   'agent_held_notifications',
   {
@@ -149,9 +150,18 @@ export const agentHeldNotifications = sqliteTable(
     title: text('title').notNull(),
     text: text('text').notNull(),
     urgency: text('urgency').notNull(),
+    /** What it is about, who needs the person and where it is read, as JSON text. */
+    about: text('about').notNull(),
+    who: text('who').notNull(),
+    path: text('path').notNull(),
     until: at('until').notNull(),
+    /** When it was sent; `null` while it waits. */
+    sentAt: at('sent_at'),
   },
-  (t) => [index('agent_held_notifications_until').on(t.until)],
+  (t) => [
+    index('agent_held_notifications_until').on(t.until),
+    index('agent_held_notifications_person').on(t.personId),
+  ],
 )
 
 export const agentEmbeddings = sqliteTable(

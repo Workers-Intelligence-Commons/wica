@@ -561,6 +561,21 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Changing your notifications',
     icon: 'bell',
   },
+  turn_notification_device: {
+    done: 'Changed which devices notify you',
+    doing: 'Changing which devices notify you',
+    icon: 'bell',
+  },
+  remove_notification_device: {
+    done: 'Removed a device from your notifications',
+    doing: 'Removing a device from your notifications',
+    icon: 'bell',
+  },
+  test_notifications: {
+    done: 'Sent you a test notification',
+    doing: 'Sending you a test notification',
+    icon: 'bell',
+  },
   list_requests: {
     done: 'Looked at what waits for you',
     doing: 'Looking at what waits for you',

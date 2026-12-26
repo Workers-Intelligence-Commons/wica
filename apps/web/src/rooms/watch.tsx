@@ -28,7 +28,15 @@ import { crabStateOf, type State } from './crab-state.ts'
 import { type Presence, presenceOf } from './presence.ts'
 import { useChannelsForMe, useReadOnlyOrganizations } from './reads.ts'
 import type { ConversationState } from '@workers-intelligence-commons/wica-react'
-import { type News, newsOf, placeOfCount, saidIn, seenAtFirst, seenWithoutGap } from './news.ts'
+import {
+  type News,
+  newsOf,
+  placeOfCount,
+  placesOfWaits,
+  saidIn,
+  seenAtFirst,
+  seenWithoutGap,
+} from './news.ts'
 import { countOfBefore, forgetCountOfBefore } from './seen.ts'
 import { SeenContext, useAccountSeen, useInSight, useSeen, useSeenOf } from './use-seen.ts'
 
@@ -51,6 +59,8 @@ export type RoomState = {
   readonly journal?: string
   /** The failure the Wicamarade stopped on until the person resumes it, as the model wrote it. */
   readonly failure: string | null
+  /** The places in the journal of what waits: each request by its key, and `failure`. */
+  readonly places?: Readonly<Record<string, number>>
   /** The names of the tools it called or asks to call, which a rule of the approvals can name. */
   readonly tools: readonly string[]
   /**
@@ -164,7 +174,7 @@ function useNewsOf(
   const ready = loaded && counted
   const seen = useSeenOf(journal)
   const news = useMemo(() => newsOf(items, view, seen), [items, view, seen])
-  const said = useMemo(() => saidIn(items, view), [items, view])
+  const said = useMemo(() => saidIn(items), [items])
   const missedOf = (places: readonly number[]) =>
     seen === null ? 0 : places.filter((place) => !isSeen(seen, place)).length
   const last = said.all.at(-1) ?? 0
@@ -188,6 +198,9 @@ function useNewsOf(
   }, [loaded, conversationId, journal, said, seen])
   // The person reads what is said in the room they are in, once it stayed in sight.
   useInSight(ready && current && missedOf(said.all) > 0, last, () => upTo(last))
+  // A question or a stop in front of them is seen too, and still waits: only its notification leaves.
+  const end = items.length
+  useInSight(ready && current && missedOf([end]) > 0, end, () => upTo(end))
   // Until a rewritten journal is counted, just after it begins, nothing of it is told again.
   const again = seen === null && journalOf(journal).rewrites > 0
   return { ready: ready && !again, news, missed: missedOf(said.replies) }
@@ -225,7 +238,8 @@ function Watcher(props: {
   ])
   useEffect(() => {
     if (!ready) return
-    report(agent.id, { ...state, journal, unread, news: current ? [] : state.news })
+    const places = placesOfWaits(conversation.items, state)
+    report(agent.id, { ...state, journal, places, unread, news: current ? [] : state.news })
     // `key` holds every value of the state.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [key, ready, report, agent.id])
@@ -273,6 +287,7 @@ function SeatWatcher(props: {
       doing,
       unread,
       requests,
+      places: placesOfWaits(conversation.items, { requests }),
       lastReply: null,
       news,
       journal,

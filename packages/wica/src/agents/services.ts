@@ -71,6 +71,7 @@ import {
   readGrants,
   readNewAgent,
   readNewConversation,
+  readNotificationDevice,
   readNotificationSettings,
   readPatch,
   readRestore,
@@ -1685,7 +1686,7 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
         {
           targets: list(
             { type: 'object' },
-            'Every place, each with the least urgency (`minimum`: low, normal or high) it takes: {"channel":"email","address"}, {"channel":"ntfy","server","topic"}, or a browser as it was read.',
+            'Every place, each with the least urgency (`minimum`: low, normal or high) it takes: {"channel":"email","address"}, {"channel":"ntfy","server","topic"}, or a browser as it was read. A browser left out stays; only the person adds one, from that browser.',
           ),
           quietHours: {
             type: ['object', 'null'],
@@ -1706,6 +1707,91 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
           `${origin}/api/settings/notifications/confirm?token=${encodeURIComponent(token)}`
         return given(agents.setNotificationSettings(person, settings, link))
       },
+    },
+    // A browser subscribes with a key of Wica's, once its person let it: only the interface does it.
+    {
+      name: 'read_notification_key',
+      kind: 'answer',
+      right: 'settings.manage',
+      description: 'Read the public key a browser subscribes to the notifications with.',
+      input: NOTHING,
+      run: () => given(agents.notificationKey(), (key) => ({ key })),
+    },
+    {
+      name: 'add_notification_device',
+      kind: 'answer',
+      right: 'settings.manage',
+      description: 'Turn the notifications of this browser on.',
+      input: object(
+        {
+          endpoint: text('The address of its subscription.'),
+          keys: { type: 'object', description: 'The keys of its subscription: p256dh and auth.' },
+          name: text('What the person recognizes it by, such as Firefox on Android.'),
+          replaces: text('The address it had before, when it changed.'),
+        },
+        ['endpoint', 'keys', 'name'],
+      ),
+      async run({ person }, input) {
+        const device = readNotificationDevice(input)
+        return device === null ? invalid() : given(agents.addNotificationDevice(person, device))
+      },
+    },
+    {
+      name: 'list_waiting_notifications',
+      kind: 'answer',
+      right: 'settings.manage',
+      description: 'List the notifications sent to the person that still wait for them.',
+      input: NOTHING,
+      run: ({ person }) => given(agents.waitingNotifications(person), (waiting) => ({ waiting })),
+    },
+    {
+      name: 'turn_notification_device',
+      kind: 'change',
+      right: 'settings.manage',
+      description:
+        "Turn the notifications of one of the person's browsers off, or on again; its endpoint is in read_notification_settings.",
+      input: object(
+        {
+          endpoint: text('The browser, by its endpoint.'),
+          on: { type: 'boolean', description: 'Whether it receives notifications.' },
+        },
+        ['endpoint', 'on'],
+      ),
+      run: async ({ person }, input) =>
+        typeof input.on === 'boolean'
+          ? given(agents.turnNotificationDevice(person, idOf(input.endpoint), input.on))
+          : invalid(),
+    },
+    {
+      name: 'remove_notification_device',
+      kind: 'always',
+      right: 'settings.manage',
+      description:
+        "Remove one of the person's browsers from their notifications, by its endpoint in read_notification_settings; only that browser can add itself back.",
+      input: object({ endpoint: text('The browser, by its endpoint.') }, ['endpoint']),
+      run: ({ person }, input) =>
+        given(agents.removeNotificationDevice(person, idOf(input.endpoint))),
+    },
+    {
+      name: 'test_notifications',
+      kind: 'change',
+      right: 'settings.manage',
+      description:
+        'Send the person a test notification everywhere they receive them, and tell which places took it.',
+      input: NOTHING,
+      run: ({ person }) =>
+        given(agents.testNotifications(person), (tested) => ({
+          tested: tested.map(({ target, taken }) => ({
+            channel: target.channel,
+            place:
+              target.channel === 'web-push'
+                ? target.endpoint
+                : target.channel === 'email'
+                  ? target.address
+                  : `${target.server}/${target.topic}`,
+            taken,
+          })),
+        })),
     },
     {
       // The link sent to an address proves that the person reads it, so only opening it counts.

@@ -286,7 +286,7 @@ describe('the stories', () => {
 describe('what counts as seen', () => {
   const items = [said('One'), reply('First.'), said('Two'), reply('Second.'), notify('n')]
   const all = [...items, back('n', 'Sent.')]
-  const what = saidIn(all, conversationView(all, new Map()))
+  const what = saidIn(all)
 
   test('goes as far as nothing said before was missed', () => {
     expect(what).toEqual({ replies: [2, 4], chosen: [5], all: [2, 4, 5] })
@@ -307,7 +307,7 @@ describe('what counts as seen', () => {
       said('Two'),
       reply('Second.'),
     ]
-    const first = seenAtFirst(saidIn(journal, conversationView(journal, new Map())))
+    const first = seenAtFirst(saidIn(journal))
     expect(first).toEqual({ upTo: 2, alone: [6] })
     expect(
       newsOf(journal, conversationView(journal, new Map()), { journal: 'a', ...first }),
@@ -364,7 +364,7 @@ describe('a channel', () => {
   test('does not count what a Wicamarade wrote and chose not to send', () => {
     const quiet = [others(), reply('Nothing to add.'), call('s', 'stay_silent'), back('s')]
     const items = [...quiet, others(), reply('I agree.')]
-    expect(saidIn(items, conversationView(items, new Map())).replies).toEqual([6])
+    expect(saidIn(items).replies).toEqual([6])
   })
 })
 

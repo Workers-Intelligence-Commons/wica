@@ -49,6 +49,21 @@ export function secretStoreConformance(databases: ConformanceDatabases): void {
         await close()
       })
 
+      test('keeps the first of two secrets that Wica makes at once under one name', async () => {
+        const { subject: store, close } = await open()
+        const made = await Promise.all(
+          [1, 2, 3].map((n) => store.putFirst(alice, sealed(n), at(n))),
+        )
+        expect(made.filter((it) => it.ok && it.value)).toHaveLength(1)
+        const first = made.findIndex((it) => it.ok && it.value) + 1
+        const kept = { ref: alice, ...sealed(first), version: 1 }
+        const dates = { createdAt: at(first), updatedAt: at(first) }
+        expect(await store.get(alice)).toEqual({ ok: true, value: { ...kept, ...dates } })
+        expect(await store.putFirst(alice, sealed(9), at(9))).toEqual({ ok: true, value: false })
+        expect(await store.get(alice)).toEqual({ ok: true, value: { ...kept, ...dates } })
+        await close()
+      })
+
       test('lists the secrets of one owner only, by name', async () => {
         const { subject: store, close } = await open()
         const refs: SecretRef[] = [

@@ -30,6 +30,7 @@ import {
 import type { Result } from '../result.ts'
 import { itemText, searchable, searchItems } from './history.ts'
 import { readableBy } from './reach.ts'
+import { toldNotice } from './notices.ts'
 import type { Notifier } from './notifier.ts'
 import { turnStart } from './silence.ts'
 import type { Shelf } from '../shelf/port.ts'
@@ -406,23 +407,21 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       }
       case NOTIFY: {
         const urgency = (str(input, 'urgency') ?? 'normal') as Urgency
-        const sent = await deps.notifier.notify({
-          personId: agent.owner,
-          agentId: agent.id,
+        const items = await deps.readJournal(agent.id)
+        const words = {
           title: str(input, 'title') ?? agent.title,
           text: str(input, 'text') ?? '',
           urgency,
-        })
+        }
+        const sent = await deps.notifier.notify(toldNotice(agent, items, request.callId, words))
         if (!sent.ok) return failed('notify the person')
         const delivery = sent.value
-        if (delivery.kind === 'held') {
+        if (delivery.kind === 'held')
           return done(`Quiet hours: the notification waits until ${delivery.until.toISOString()}.`)
-        }
         return done(
-          delivery.sent > 0
+          delivery.places > 0
             ? 'The person was notified.'
             : 'No channel of the person took the notification.',
-          delivery.sent === 0 && delivery.failures.length > 0,
         )
       }
       case SET_TIMER: {

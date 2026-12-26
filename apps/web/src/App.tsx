@@ -32,6 +32,8 @@ import { serverAddress, withCookies } from './server.ts'
 import { ExplainProvider } from './explain/Explain.tsx'
 import { forgetGuestKey, guestKey, keysAtSignIn } from './guest.ts'
 import { navigate, pathOf, type Route, useRoute } from './navigation.ts'
+import { FollowNotifications } from './notifications/Follow.tsx'
+import { endHere } from './notifications/device.ts'
 import { FrameContext } from './pages.tsx'
 import { useAddressBook } from './shell/addresses.ts'
 import { PageTitle, RoomTitle } from './shell/title.tsx'
@@ -225,8 +227,10 @@ function Session(props: { readonly page: ReactNode }) {
 
   const { name } = session.session
   const signOut = () =>
-    void client
-      .signOut()
+    // Whoever uses this browser next receives nothing of this account, even if Wica is slow to say so.
+    void Promise.race([endHere(client), new Promise((done) => setTimeout(done, 3000))])
+      .catch(() => undefined)
+      .then(() => client.signOut())
       .then(() => {
         forgetKept()
         forgetSecrets()
@@ -241,6 +245,7 @@ function Session(props: { readonly page: ReactNode }) {
           <RoomsProvider currentRoom={roomOf(route)}>
             <WordsLeft />
             <FollowTheme client={client} />
+            <FollowNotifications person={session.session.personId} />
             <TakeGuestConversations client={client} />
             <ExplainProvider>
               <OnceProvider>

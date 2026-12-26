@@ -4,7 +4,6 @@ import { describe, expect, test } from 'bun:test'
 import { openAiEmbeddings } from '../src/agents/adapters/openai-embeddings/embeddings.ts'
 import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
 import {
-  channelsSetting,
   connectorClientsSetting,
   dailyWakesSetting,
   defaultChoiceSetting,
@@ -22,8 +21,6 @@ import {
   scimSetting,
   smtpSetting,
 } from '../src/platform/settings.ts'
-
-const now = () => new Date()
 
 describe('the clients registered with the vendors of Connectors (ADR 0064)', () => {
   test('hold one pair per vendor, all set or none, and ignore empty values', () => {
@@ -187,14 +184,7 @@ describe('the settings of a hosted instance', () => {
     )
   })
 
-  test('add Web Push to ntfy once its keys are set, and read prices and the master key', () => {
-    expect(channelsSetting({}, now, null).map((c) => c.channel)).toEqual(['ntfy'])
-    const vapid = {
-      WICA_VAPID_PUBLIC_KEY: 'p',
-      WICA_VAPID_PRIVATE_KEY: 'k',
-      WICA_VAPID_SUBJECT: 'mailto:ops@example.org',
-    }
-    expect(channelsSetting(vapid, now, null).map((c) => c.channel)).toEqual(['ntfy', 'web-push'])
+  test('read prices and the master key', () => {
     expect(pricesSetting({ WICA_PRICE_OUTPUT: '4' })).toEqual({
       input: 1,
       output: 4,
@@ -212,28 +202,7 @@ describe('the settings of a hosted instance', () => {
   })
 })
 
-test('ntfy and Web Push post through the fetch the platform limits', async () => {
-  const posted: string[] = []
-  const outward = (async (url: string | URL | Request) => {
-    posted.push(String(url))
-    return new Response(null, { status: 201 })
-  }) as typeof fetch
-  const [ntfy] = channelsSetting({}, now, null, outward)
-  const sent = await ntfy!.send(
-    { channel: 'ntfy', server: 'http://10.0.0.1', topic: 'alerts', minimum: 'low' },
-    { personId: 'ada', agentId: 'a1', title: 'Hi', text: 'Hello', urgency: 'normal' },
-  )
-  expect(sent.ok).toBe(true)
-  expect(posted).toEqual(['http://10.0.0.1/alerts'])
-})
-
 describe('email (ADR 0021)', () => {
-  const sender = { send: async () => ({ ok: true as const, value: undefined }) }
-
-  test('adds the email channel once the platform has a sender', () => {
-    expect(channelsSetting({}, now, sender).map((c) => c.channel)).toEqual(['ntfy', 'email'])
-  })
-
   test('reads the SMTP server, encrypted with STARTTLS unless the operator says otherwise', () => {
     expect(smtpSetting({ WICA_EMAIL_FROM: 'wica@example.org' })).toBeNull()
     expect(

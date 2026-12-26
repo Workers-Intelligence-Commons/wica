@@ -90,6 +90,8 @@ export function describe(failure: ClientFailure): string {
       return failure.reason ?? 'This file is larger than this Wica keeps.'
     case 'UnknownSkill':
       return 'This skill does not exist, or you may not see it.'
+    case 'UnknownDevice':
+      return 'This device does not receive notifications any more. Reload the page.'
     case 'UnknownConfirmation':
       return 'This confirmation link is used up or was replaced. Add the address again.'
     case 'UnknownMachine':

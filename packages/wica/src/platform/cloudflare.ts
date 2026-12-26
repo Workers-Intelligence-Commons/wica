@@ -21,13 +21,8 @@ import { machineSocketRoutes } from '../machines/routes.ts'
 import { withEndpointLinks } from './links.ts'
 import type { AuthMode } from '../auth/routes.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
-import type {
-  Agents,
-  Conversation,
-  Embeddings,
-  HandedConversation,
-  NotificationChannel,
-} from '../agents/port.ts'
+import type { Agents, Conversation, Embeddings, HandedConversation } from '../agents/port.ts'
+import type { EmailSender } from '../email/port.ts'
 import type { GuestsApart } from '../account/port.ts'
 import { createConsents } from '../consent/consents.ts'
 import type { Instance } from '../consent/port.ts'
@@ -35,6 +30,7 @@ import { createWica, type WicaOptions } from '../wica.ts'
 import { personToken } from '../people.ts'
 import type { TokenPrices } from '../quotas/model.ts'
 import { createSecrets } from '../secrets/secrets.ts'
+import { notificationChannels } from './notifications.ts'
 import { rewrapDataKeysAtStart } from './secrets.ts'
 import type { MasterKey } from '../secrets/port.ts'
 import { assembleWica, type FilesOptions } from './assemble.ts'
@@ -142,7 +138,8 @@ export type PersonAgentsOptions = {
   readonly dailyWakes: number
   /** What tokens cost, in the unit the caps count. */
   readonly prices: TokenPrices
-  readonly channels?: readonly NotificationChannel[]
+  /** Sends the notifications by email; absent or `null`, they go to no email address. */
+  readonly email?: EmailSender | null
   /** Lets agents search their history by meaning. */
   readonly embeddings?: Embeddings
   /** Runs the scripts agents write to be woken (ADR 0076); absent, agents set no check. */
@@ -275,11 +272,16 @@ export function personAgents(options: PersonAgentsOptions): {
     ...(options.modelWays ? { modelWays: options.modelWays } : {}),
     ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
     quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
-    ...(options.channels ? { channels: options.channels } : {}),
+    channels: notificationChannels({
+      now,
+      email: options.email ?? null,
+      secrets,
+      address: options.publicAddress,
+    }),
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),
     ...(secrets ? { secrets } : {}),
     ...(options.scripts ? { scripts: options.scripts } : {}),
-    // A check that ran or was set moves the alarm.
+    // A check that ran or was set moves the alarm, and so does a notification that waits.
     scheduled: () => options.background(tick()),
     // Cloudflare ends the object when a script computes for too long, so the alarm that takes the
     // run up again, and the run itself, are on disk before it starts: else it would start over

@@ -1,15 +1,26 @@
 import { and, asc, eq, isNull, lte, ne, or, sql } from 'drizzle-orm'
 import type { PostgresDatabase } from '../../../storage.ts'
-import type { SecretStore } from '../../port.ts'
+import type { SealedSecret, SecretRef, SecretStore } from '../../port.ts'
 import { attempt, ownerId, secretId, toStored } from '../rows.ts'
 import { secrets } from './schema.ts'
 
-const sealedColumns = (sealed: Parameters<SecretStore['put']>[1]) => ({
+const sealedColumns = (sealed: SealedSecret) => ({
   kind: sealed.kind,
   nonce: sealed.nonce,
   ciphertext: sealed.ciphertext,
   wrappedKey: sealed.dataKey.wrapped,
   masterKeyId: sealed.dataKey.masterKeyId,
+})
+
+const firstRow = (ref: SecretRef, sealed: SealedSecret, at: Date) => ({
+  id: secretId(ref),
+  ownerKind: ref.owner.kind,
+  ownerId: ownerId(ref.owner),
+  name: ref.name,
+  ...sealedColumns(sealed),
+  version: 1,
+  createdAt: at,
+  updatedAt: at,
 })
 
 export function postgresSecretStore(db: PostgresDatabase): SecretStore {
@@ -18,16 +29,7 @@ export function postgresSecretStore(db: PostgresDatabase): SecretStore {
       attempt(async () => {
         const [row] = await db
           .insert(secrets)
-          .values({
-            id: secretId(ref),
-            ownerKind: ref.owner.kind,
-            ownerId: ownerId(ref.owner),
-            name: ref.name,
-            ...sealedColumns(sealed),
-            version: 1,
-            createdAt: at,
-            updatedAt: at,
-          })
+          .values(firstRow(ref, sealed, at))
           .onConflictDoUpdate({
             target: secrets.id,
             set: {
@@ -41,6 +43,15 @@ export function postgresSecretStore(db: PostgresDatabase): SecretStore {
           .returning()
         if (row === undefined) throw new Error('the upsert returned no row')
         return toStored(row)
+      }),
+    putFirst: (ref, sealed, at) =>
+      attempt(async () => {
+        const rows = await db
+          .insert(secrets)
+          .values(firstRow(ref, sealed, at))
+          .onConflictDoNothing()
+          .returning({ id: secrets.id })
+        return rows.length > 0
       }),
     get: (ref) =>
       attempt(async () => {

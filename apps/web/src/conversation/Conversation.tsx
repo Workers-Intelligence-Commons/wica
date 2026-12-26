@@ -57,6 +57,7 @@ import { Empty, Help, P, Paragraphs } from '../ui/kit.tsx'
 import { space } from '../ui/theme.ts'
 import { classes, WebText, WebView } from '../ui/web.ts'
 import { programOf, senderLabel } from './another.ts'
+import { arrived, useArrival } from '../notifications/arrival.ts'
 import { Awaiting, StopButton } from './Awaiting.tsx'
 import type { Led } from './led.ts'
 import { FailureSheet, providerOf } from './FailureSheet.tsx'
@@ -265,6 +266,14 @@ export function Conversation(props: {
     if (asked !== undefined) reveal(drawn?.querySelector(`[data-entry="${asked}"]`))
     else if (offers) reveal(drawn?.querySelector('[data-turn]'))
   }, [asked, offers, loading])
+  // A notification leads to what it is about, once; what is not drawn by itself is at the end.
+  const arrival = useArrival()
+  useEffect(() => {
+    if (loading || arrival === null) return
+    const drawn = box.current as HTMLElement | null
+    reveal(drawn?.querySelector(`[data-entry="${CSS.escape(arrival)}"]`))
+    arrived()
+  }, [arrival, loading])
   const running = useMemo(
     () =>
       turns.flatMap((turn): Pinnable[] =>

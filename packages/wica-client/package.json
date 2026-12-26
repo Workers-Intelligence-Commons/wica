@@ -11,6 +11,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./api": "./src/api/protocol.ts",
+    "./told": "./src/api/told.ts",
     "./protocol": "./src/sync/protocol.ts",
     "./merge": "./src/text/merge.ts",
     "./indexeddb": "./src/sync/indexeddb.ts"

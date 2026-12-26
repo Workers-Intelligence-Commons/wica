@@ -26,7 +26,7 @@ import {
   journalsOf,
   type Conversation,
   type ConversationChange,
-  type HeldNotification,
+  type KeptNotification,
   type NotificationSettings,
   type Place,
   type QueuedWake,
@@ -479,15 +479,32 @@ export const toSettings = (text: string | null | undefined): NotificationSetting
 export const toRules = (text: string | null | undefined): PermissionRule[] =>
   text ? (JSON.parse(text) as PermissionRule[]) : []
 
-export const toHeld = (row: {
+type NotificationRow = {
   id: string
   personId: string
   agentId: string
   title: string
   text: string
   urgency: string
+  about: string
+  who: string
+  path: string
   until: Date
-}): HeldNotification => ({ ...row, urgency: row.urgency as Urgency })
+  sentAt: Date | null
+}
+
+export const toKept = (row: NotificationRow): KeptNotification => ({
+  ...row,
+  urgency: row.urgency as Urgency,
+  about: JSON.parse(row.about) as KeptNotification['about'],
+  who: JSON.parse(row.who) as KeptNotification['who'],
+})
+
+export const keptRow = (kept: KeptNotification): NotificationRow => ({
+  ...kept,
+  about: JSON.stringify(kept.about),
+  who: JSON.stringify(kept.who),
+})
 
 /** A word as a `LIKE` pattern, with the pattern's own characters escaped by `\`. */
 export const likePattern = (word: string): string => `%${word.replace(/[\\%_]/gu, '\\$&')}%`

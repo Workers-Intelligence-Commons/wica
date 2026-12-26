@@ -1,4 +1,4 @@
-// Where Wica tells the person that an agent needs them or has news (ADR 0007), which
+// Where Wica tells the person that an agent needs them or has news (ADR 0007, 0077), which
 // notifications pass to each place, and the quiet hours that hold the rest back.
 
 import type { NotificationSettings, Urgency } from '@workers-intelligence-commons/wica-client'
@@ -22,6 +22,7 @@ import {
 } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
+import { Devices } from './Devices.tsx'
 import { Confirm, Description, Loaded, Panel, useChanges, useConfirm } from './frame.tsx'
 
 type Target = NotificationSettings['targets'][number]
@@ -39,7 +40,7 @@ const placeText = (target: Target) =>
     ? `Email to ${target.address}`
     : target.channel === 'ntfy'
       ? `ntfy topic ${target.topic} on ${target.server}`
-      : 'This browser'
+      : target.name
 
 /** What Wica said when the person opened the link sent to an address, from the page's address. */
 function confirmation(search: string): string | null {
@@ -85,7 +86,7 @@ export function Notifications() {
   )
 }
 
-/** The channels a place can be added on here; a browser's place needs its own permission. */
+/** The channels a place can be added on here; a browser adds itself (Devices.tsx). */
 const ADDABLE: readonly Channel[] = ['email', 'ntfy']
 
 export function Editor(props: {
@@ -97,21 +98,30 @@ export function Editor(props: {
   const { current } = props
   const save = (next: NotificationSettings) => client.setNotificationSettings(next)
   const remove = useConfirm(
-    (index: number) => save({ ...current, targets: current.targets.filter((_, i) => i !== index) }),
+    (gone: Target) => save({ ...current, targets: current.targets.filter((it) => it !== gone) }),
     props.reload,
   )
   const addable = ADDABLE.filter((channel) => props.offered.includes(channel))
   // A Wica that sends no notification has nothing to set here, so it says that once.
   if (props.offered.length === 0 && current.targets.length === 0)
     return <P>This Wica sends no notification.</P>
+  const elsewhere = current.targets.filter(({ channel }) => channel !== 'web-push')
   return (
     <>
-      {current.targets.length === 0 ? (
-        <Empty>Wica sends you no notification yet.</Empty>
+      {props.offered.includes('web-push') ? (
+        <Devices current={current} reload={props.reload} />
+      ) : null}
+      {props.offered.includes('web-push') && (elsewhere.length > 0 || addable.length > 0) ? (
+        <Heading level={3}>Other places</Heading>
+      ) : null}
+      {elsewhere.length === 0 ? (
+        props.offered.includes('web-push') ? null : (
+          <Empty>Wica sends you no notification yet.</Empty>
+        )
       ) : (
         <Rows>
-          {current.targets.map((target, i) => (
-            <RowItem key={i}>
+          {elsewhere.map((target) => (
+            <RowItem key={placeText(target)}>
               <View style={styles.place}>
                 <WebText style={text.cue}>{placeText(target)}</WebText>
                 <Aside>{PASSES[target.minimum]}</Aside>
@@ -120,7 +130,12 @@ export function Editor(props: {
                 ) : null}
               </View>
               <Spacer />
-              <Button variant="quiet" onClick={() => remove.ask(i)} label="Remove" />
+              <Button
+                variant="quiet"
+                onClick={() => remove.ask(target)}
+                label="Remove"
+                aria-label={`Remove: ${placeText(target)}`}
+              />
             </RowItem>
           ))}
         </Rows>
@@ -128,14 +143,62 @@ export function Editor(props: {
       <Confirm
         {...remove.props}
         title="Remove a place"
-        question={`Remove ${remove.asked === null ? '' : placeText(current.targets[remove.asked] as Target)}? Wica stops sending notifications there.`}
+        question={`Remove ${remove.asked === null ? '' : placeText(remove.asked)}? Wica stops sending notifications there.`}
       />
       {props.offered.length === 0 ? (
         <P>This Wica sends no notification.</P>
       ) : addable.length > 0 ? (
         <AddPlace current={current} channels={addable} reload={props.reload} />
       ) : null}
+      <Test current={current} reload={props.reload} />
       <QuietHours current={current} reload={props.reload} />
+    </>
+  )
+}
+
+/** Sends the person one notification everywhere, and says which places took it. */
+function Test(props: {
+  readonly current: NotificationSettings
+  readonly reload: () => Promise<void>
+}) {
+  const client = useWicaClient()
+  const [said, setSaid] = useState<string | null>(null)
+  const changes = useChanges(props.reload)
+  const { targets } = props.current
+  const receives = targets.some((it) =>
+    it.channel === 'web-push' ? !it.off : it.channel === 'ntfy' || it.confirmed !== false,
+  )
+  if (!receives) return null
+  const send = async () => {
+    setSaid(null)
+    const done = await changes.run(() => client.testNotifications())
+    if (done === null) return
+    const named = ({ channel, place }: (typeof done.tested)[number]) => {
+      const target = targets.find((it) =>
+        it.channel === 'web-push'
+          ? it.endpoint === place
+          : it.channel === channel && (it.channel !== 'email' || it.address === place),
+      )
+      return target === undefined ? place : placeText(target)
+    }
+    const names = (taken: boolean) => done.tested.filter((it) => it.taken === taken).map(named)
+    const [sent, missed] = [names(true), names(false)]
+    setSaid(
+      [
+        ...(sent.length > 0 ? [`Sent to: ${sent.join(', ')}. It shows in a moment.`] : []),
+        ...(missed.length > 0
+          ? [`Not received by: ${missed.join(', ')}. Turn it on again there, or try again later.`]
+          : []),
+      ].join(' '),
+    )
+  }
+  return (
+    <>
+      <Row>
+        <Button busy={changes.busy} onClick={() => void send()} label="Send me a test" />
+      </Row>
+      <WebView role="status">{said === null ? null : <P>{said}</P>}</WebView>
+      <Failure>{changes.failure}</Failure>
     </>
   )
 }

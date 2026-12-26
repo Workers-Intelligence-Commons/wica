@@ -13,6 +13,7 @@ import {
   type Notification,
   type NotificationChannel,
 } from '../../src/agents/port.ts'
+import { GRACE_MS } from '../../src/agents/notifier.ts'
 import type { LiveText } from '../../src/agents/runner.ts'
 import type { Files } from '../../src/files/port.ts'
 import { fail, ok } from '../../src/result.ts'
@@ -56,6 +57,8 @@ export async function agentsFixture(options: {
   readonly authorization?: Authorization
   /** How long the model takes before each event of its responses, on the clock. */
   readonly modelMs?: number
+  /** Where the notifications go, in place of the recording channel. */
+  readonly channels?: readonly NotificationChannel[]
   /** Receives the text that streams while the model writes. */
   readonly live?: LiveText
   /** Wraps the store the agents use, for instance to make one operation fail. */
@@ -75,6 +78,8 @@ export async function agentsFixture(options: {
   }
   const files = options.files?.(db, () => clock.now)
   const pending = new Set<Promise<unknown>>()
+  /** What the notifications do in a moment, which the test lets come. */
+  let later: (() => Promise<unknown>)[] = []
   let wakes = 0
   let ids = 0
   /** The agents as one process runs them over the shared storage, named `holder`. */
@@ -90,7 +95,8 @@ export async function agentsFixture(options: {
           ),
       }),
       toolSources: options.toolSources ?? (() => []),
-      channels: [channel],
+      channels: options.channels ?? [channel],
+      later: (_ms, work) => void later.push(work),
       ...(files ? { files } : {}),
       quotas: {
         takeWake: async (path) => {
@@ -136,7 +142,22 @@ export async function agentsFixture(options: {
     targets: [{ channel: 'email', address: 'ada@example.org', minimum: 'low' }],
     quietHours: null,
   })
+  /** Waits until no background work is left. */
+  const settle = async () => {
+    while (pending.size > 0) await Promise.all(pending)
+  }
   return {
+    /** Lets the moment pass that notifications wait before they go or leave. */
+    async elapse() {
+      await settle()
+      clock.advance(GRACE_MS)
+      // What asks for a moment more gets it too.
+      while (later.length > 0) {
+        const due = later
+        later = []
+        for (const work of due) await work()
+      }
+    },
     agents,
     /** Another process over the same storage, which holds no claim and runs nothing here. */
     another: () => processOf('other'),
@@ -148,10 +169,7 @@ export async function agentsFixture(options: {
     clock,
     db,
     log: sqliteSyncLog(db),
-    /** Waits until no background work is left. */
-    async settle() {
-      while (pending.size > 0) await Promise.all(pending)
-    },
+    settle,
     /** The conversation's current journal (ADR 0033), or the journal of that identifier. */
     async items(id: string): Promise<readonly Item[]> {
       const found = await store.conversation(id)

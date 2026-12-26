@@ -1,16 +1,27 @@
 import { importJWK, SignJWT } from 'jose'
 import { fail, ok } from '../../../result.ts'
-import type { ChannelTarget, NotificationChannel, Urgency } from '../../port.ts'
+import type { Result } from '../../../result.ts'
+import type {
+  ChannelFailure,
+  NamedNotification,
+  NotificationChannel,
+  PushTarget,
+  Urgency,
+} from '../../port.ts'
 
-type PushTarget = Extract<ChannelTarget, { channel: 'web-push' }>
+/** Wica's key pair (RFC 8292), as base64url: the raw public point and the private scalar. */
+export type KeyPair = { readonly publicKey: string; readonly privateKey: string }
 
-/** Wica's VAPID key pair (RFC 8292), as base64url: the raw public point and the private scalar. */
-export type VapidKeys = {
-  readonly publicKey: string
-  readonly privateKey: string
+/** Wica cannot read or make its key pair now; nothing changed. */
+export type KeysUnavailable = { readonly _tag: 'KeysUnavailable'; readonly cause: unknown }
+
+export type VapidKeys = KeyPair & {
   /** A `mailto:` or `https:` address the push services may contact. */
   readonly subject: string
 }
+
+/** How long a push service has to answer, since the next message waits for it. */
+const ANSWER_MS = 10_000
 
 const URGENCY: Record<Urgency, string> = { low: 'low', normal: 'normal', high: 'high' }
 
@@ -117,52 +128,108 @@ export async function vapidAuthorization(
   return `vapid t=${jwt}, k=${vapid.publicKey}`
 }
 
+/** The identifiers one message carries at most: a push service takes about 4000 bytes. */
+const MAX_WAITING = 100
+
 /**
- * Notifications through Web Push: the notification, as JSON, encrypted for the browser's
- * subscription and sent to its push service with Wica's VAPID signature.
+ * What the browser shows (ADR 0077): who needs the person and why, never what was said, since the
+ * screen may be locked, or shared.
+ */
+function shownWords({ who, about }: NamedNotification): { title: string; text: string } {
+  switch (about.kind) {
+    case 'news':
+      return { title: `${who.name} tells you something`, text: 'Press to read it.' }
+    case 'question':
+      return { title: `${who.name} asks you something`, text: 'Press to answer.' }
+    case 'permission':
+    case 'check':
+      return { title: `${who.name} asks for your permission`, text: 'Press to answer.' }
+    case 'stopped':
+      return { title: `${who.name} stopped`, text: 'Press to see why.' }
+    case 'test':
+      return { title: 'Notifications work here', text: 'You asked Wica for this test.' }
+  }
+}
+
+/** Whether the browser takes a message that shows nothing: Safari ends a subscription over it. */
+const takesSilence = (endpoint: string) =>
+  !/(^|\.)push\.apple\.com$/u.test(new URL(endpoint).hostname)
+
+const unavailable = (cause: unknown): Result<never, ChannelFailure> =>
+  fail({ _tag: 'ChannelUnavailable', channel: 'web-push', cause })
+
+/**
+ * Notifications through Web Push: each message, as JSON, encrypted for the browser's subscription
+ * and sent to its push service with Wica's signature. The interface's service worker reads it.
  */
 export function webPushChannel(options: {
-  readonly vapid: VapidKeys
+  readonly keys: () => Promise<Result<KeyPair, KeysUnavailable>>
+  /** A `mailto:` or `https:` address the push services may contact. */
+  readonly subject: string
   readonly now: () => Date
   readonly fetch?: typeof fetch
   /** How long the push service keeps a notification for a browser that is offline. */
   readonly ttlSeconds?: number
 }): NotificationChannel<PushTarget> {
-  const send = options.fetch ?? fetch
+  const post = options.fetch ?? fetch
+
+  async function push(
+    target: PushTarget,
+    message: object,
+    headers: Readonly<Record<string, string>>,
+  ): Promise<Result<void, ChannelFailure>> {
+    try {
+      const keys = await options.keys()
+      if (!keys.ok) return unavailable(keys.failure)
+      const vapid = { ...keys.value, subject: options.subject }
+      const response = await post(target.endpoint, {
+        method: 'POST',
+        signal: AbortSignal.timeout(ANSWER_MS),
+        body: await encryptPayload(utf8(JSON.stringify(message)), target.keys),
+        headers: {
+          Authorization: await vapidAuthorization(target.endpoint, vapid, options.now()),
+          'Content-Encoding': 'aes128gcm',
+          'Content-Type': 'application/octet-stream',
+          TTL: String(options.ttlSeconds ?? 86_400),
+          ...headers,
+        },
+      })
+      if (response.ok) return ok(undefined)
+      if (response.status === 404 || response.status === 410)
+        return fail({ _tag: 'TargetGone', channel: 'web-push' })
+      return unavailable(response.status)
+    } catch (cause) {
+      return unavailable(cause)
+    }
+  }
+
   return {
     channel: 'web-push',
-    async send(target, notification) {
-      try {
-        const body = await encryptPayload(
-          utf8(
-            JSON.stringify({
-              title: notification.title,
-              text: notification.text,
-              agentId: notification.agentId,
-              urgency: notification.urgency,
-            }),
-          ),
-          target.keys,
-        )
-        const response = await send(target.endpoint, {
-          method: 'POST',
-          body,
-          headers: {
-            Authorization: await vapidAuthorization(target.endpoint, options.vapid, options.now()),
-            'Content-Encoding': 'aes128gcm',
-            'Content-Type': 'application/octet-stream',
-            TTL: String(options.ttlSeconds ?? 86_400),
-            Urgency: URGENCY[notification.urgency],
+    send: (target, notification, waiting) =>
+      push(
+        target,
+        {
+          notification: {
+            id: notification.id,
+            from: { id: notification.who.id, name: notification.who.name },
+            kind: notification.about.kind,
+            path: notification.path,
+            ...shownWords(notification),
           },
-        })
-        if (response.ok) return ok(undefined)
-        if (response.status === 404 || response.status === 410) {
-          return fail({ _tag: 'TargetGone', channel: 'web-push' })
-        }
-        return fail({ _tag: 'ChannelUnavailable', channel: 'web-push', cause: response.status })
-      } catch (cause) {
-        return fail({ _tag: 'ChannelUnavailable', channel: 'web-push', cause })
-      }
+          waiting: waiting.slice(-MAX_WAITING),
+        },
+        { Urgency: URGENCY[notification.urgency] },
+      ),
+    async takeBack(target, waiting) {
+      if (!takesSilence(target.endpoint)) return ok(false)
+      // A browser that was offline needs only the last word on what still waits.
+      const headers = { Urgency: 'low', Topic: 'waiting' }
+      const pushed = await push(target, { waiting: waiting.slice(-MAX_WAITING) }, headers)
+      return pushed.ok ? ok(true) : pushed
+    },
+    async publicKey() {
+      const keys = await options.keys()
+      return keys.ok ? ok(keys.value.publicKey) : unavailable(keys.failure)
     },
   }
 }

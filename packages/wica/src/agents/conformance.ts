@@ -991,22 +991,44 @@ export function agentStoreConformance(
         await close()
       })
 
-      test('holds notifications until their time', async () => {
+      test('holds notifications until their time, and keeps those sent until they are released', async () => {
         const { value: store, close } = await open()
-        const held = {
-          id: 'n1',
-          personId: 'ada',
-          agentId: 'a1',
-          title: 'Done',
-          text: 'The form is sent.',
-          urgency: 'normal' as const,
-          until: at(30),
-        }
+        const held = { ...notification, id: 'n1', until: at(30), sentAt: null }
+        const other = { ...held, id: 'n2', personId: 'bob', until: at(50) }
+        expect(value(await store.nextNotificationAt())).toBeNull()
         value(await store.holdNotification(held))
+        value(await store.holdNotification(other))
+        // The same thing told again, such as at each try of a turn that fails, notifies once.
+        value(await store.holdNotification({ ...held, title: 'Again', until: at(10) }))
+        expect(value(await store.nextNotificationAt())).toEqual(at(30))
         expect(value(await store.dueNotifications(at(29)))).toEqual([])
         expect(value(await store.dueNotifications(at(30)))).toEqual([held])
-        value(await store.releaseNotification('n1'))
-        expect(value(await store.dueNotifications(at(40)))).toEqual([])
+        value(await store.postponeNotification('n1', at(40)))
+        expect(value(await store.dueNotifications(at(39)))).toEqual([])
+        expect(value(await store.sentNotifications('ada'))).toEqual([])
+        expect(value(await store.takeNotification('n1', at(41)))).toBe(true)
+        expect(value(await store.dueNotifications(at(45)))).toEqual([])
+        expect(value(await store.nextNotificationAt())).toEqual(at(50))
+        const sent = { ...held, until: at(40), sentAt: at(41) }
+        value(await store.holdNotification(held))
+        expect(value(await store.sentNotifications('ada'))).toEqual([sent])
+        expect(value(await store.sentNotifications('bob'))).toEqual([])
+        expect(value(await store.releaseNotification('n1'))).toBe(true)
+        expect(value(await store.releaseNotification('n1'))).toBe(false)
+        expect(value(await store.sentNotifications('ada'))).toEqual([])
+        expect(value(await store.takeNotification('n1', at(60)))).toBe(false)
+        await close()
+      })
+
+      test('lets one process alone send a notification, however many try at once', async () => {
+        const { value: store, close } = await open()
+        value(
+          await store.holdNotification({ ...notification, id: 'n1', until: at(1), sentAt: null }),
+        )
+        const taken = await Promise.all(
+          Array.from({ length: 5 }, () => store.takeNotification('n1', at(2))),
+        )
+        expect(taken.map(value).filter(Boolean)).toHaveLength(1)
         await close()
       })
 
@@ -1107,13 +1129,10 @@ export function agentStoreConformance(
         value(await store.putEmbeddings('a1', new Map([['i1', [1]]])))
         value(
           await store.holdNotification({
+            ...notification,
             id: 'n1',
-            personId: 'ada',
-            agentId: 'a1',
-            title: 'Done',
-            text: 'Sent.',
-            urgency: 'normal',
             until: at(30),
+            sentAt: null,
           }),
         )
         value(await store.setPermissionRules('ada', [{ tool: 'x', answer: 'allow' }]))
@@ -1223,7 +1242,11 @@ const notification: Notification = {
   title: 'Taxes',
   text: 'The form is ready.',
   urgency: 'high',
+  about: { kind: 'question', journal: 'a1', places: [3], callIds: ['c1'] },
+  who: { id: 'a1', name: 'Taxes' },
+  path: '/ada/a1?at=i3',
 }
+const named = { ...notification, id: 'n1' }
 
 type ChannelCase = {
   readonly target: ChannelTarget
@@ -1246,10 +1269,14 @@ export function notificationChannelConformance(vapid: {
         endpoint: 'https://push.example.org/send/abc',
         keys: vapid.receiver,
         minimum: 'low',
+        name: 'Firefox on Android',
+        off: false,
+        addedAt: at(0).toISOString(),
       },
       make: async (status) =>
         webPushChannel({
-          vapid: { ...vapid, subject: 'mailto:wica@example.org' },
+          keys: async () => ({ ok: true, value: vapid }),
+          subject: 'mailto:wica@example.org',
           now: () => at(0),
           fetch: status === 0 ? failingFetch : fakeFetch(status).fetch,
         }),
@@ -1280,12 +1307,25 @@ export function notificationChannelConformance(vapid: {
       test('names its channel and sends a notification its transport accepts', async () => {
         const channel = await c.make(201)
         expect(channel.channel).toBe(c.target.channel)
-        expect(await channel.send(c.target, notification)).toEqual({ ok: true, value: undefined })
+        expect(await channel.send(c.target, named, ['n1'])).toEqual({
+          ok: true,
+          value: undefined,
+        })
+      })
+
+      test('takes back nothing where it cannot, and fails as a notification does where it can', async () => {
+        const waiting = ['n1']
+        const back = async (status: number) => (await c.make(status)).takeBack?.(c.target, waiting)
+        const taken = await back(201)
+        if (taken === undefined) return
+        expect(taken).toEqual({ ok: true, value: true })
+        expect(await back(500)).toMatchObject({ failure: { _tag: 'ChannelUnavailable' } })
+        expect(await back(410)).toMatchObject({ failure: { _tag: 'TargetGone' } })
       })
 
       test('fails with ChannelUnavailable when its transport fails', async () => {
         for (const status of [0, 500]) {
-          const result = await (await c.make(status)).send(c.target, notification)
+          const result = await (await c.make(status)).send(c.target, named, ['n1'])
           expect(result.ok ? undefined : result.failure._tag).toBe('ChannelUnavailable')
         }
       })
@@ -1293,7 +1333,7 @@ export function notificationChannelConformance(vapid: {
       if (c.tellsGone) {
         test('fails with TargetGone when the address no longer exists', async () => {
           for (const status of [404, 410]) {
-            const result = await (await c.make(status)).send(c.target, notification)
+            const result = await (await c.make(status)).send(c.target, named, ['n1'])
             expect(result).toEqual({
               ok: false,
               failure: { _tag: 'TargetGone', channel: c.target.channel },

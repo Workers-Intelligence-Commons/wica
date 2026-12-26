@@ -24,6 +24,7 @@ import {
   environmentMasterKey,
 } from '@workers-intelligence-commons/wica/platform/secrets'
 import { inProcessLinks, inProcessWake } from '@workers-intelligence-commons/wica/platform/process'
+import { notificationChannels } from '@workers-intelligence-commons/wica/platform/notifications'
 import { connectorClientsSetting } from '@workers-intelligence-commons/wica/platform/settings'
 import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
 import {
@@ -50,6 +51,8 @@ const migrations = fileURLToPath(
 const dist = out()
 
 const now = () => new Date()
+/** A network without anything on it. */
+const nowhere = (async () => new Response(null, { status: 503 })) as unknown as typeof fetch
 const notReady = () => new Response(null, { status: 503 })
 
 export type DemoMode = 'single-person' | 'accounts' | 'official'
@@ -206,6 +209,11 @@ export async function startDemoWica(
     readonly connectorSettings?: Readonly<Record<string, string>>
     /** Wica's clock, the computer's when absent, such as one a test moves on. */
     readonly now?: () => Date
+    /**
+     * What carries the notifications to the browsers and to ntfy. Absent, nothing does, so that
+     * nothing leaves the computer: every place then says that it did not take them.
+     */
+    readonly push?: typeof fetch
   } = {},
 ) {
   const clock = options.now ?? now
@@ -336,6 +344,7 @@ export async function startDemoWica(
       },
     },
     secrets,
+    channels: notificationChannels({ now: clock, secrets, outward: options.push ?? nowhere }),
     scripts: scriptsHere(),
     consents: createConsents(ports.consent, instance),
     ...(web.base === '' ? {} : { interfaceAddress: `${interfaceOrigin}${web.base}` }),
@@ -371,6 +380,12 @@ export async function startDemoWica(
 
 if (import.meta.main) {
   const mode = (process.argv[2] ?? 'single-person') as DemoMode
-  const wica = await startDemoWica(mode, Number(process.env.PORT ?? 0))
+  // `WICA_DEMO_PUSH=outside` lets the notifications go to the push service of the browser's maker.
+  const outside = process.env.WICA_DEMO_PUSH === 'outside'
+  const wica = await startDemoWica(
+    mode,
+    Number(process.env.PORT ?? 0),
+    outside ? { push: fetch } : {},
+  )
   console.log(mode === 'accounts' ? `Open ${wica.url}` : `Open ${wica.launch}`)
 }
