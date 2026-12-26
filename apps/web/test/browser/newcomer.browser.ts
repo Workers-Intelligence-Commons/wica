@@ -5,14 +5,23 @@
 //
 //   bun run browser            # in apps/web: builds dist/, runs check.ts, then these files
 
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from 'bun:test'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
-import { PROPOSED, QUESTION } from '../e2e/newcomer-model.ts'
+import { AGAIN, ANSWER, PROPOSED, QUESTION } from '../e2e/newcomer-model.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { installRules } from './rules.ts'
@@ -152,6 +161,38 @@ describe.each([360, 1440])('at %ipx', (width) => {
     expect(await wicamarades(page)).toEqual([])
   })
 
+  test('a question, then asking to see the sheet again, makes nothing', async () => {
+    const write = async (text: string) => {
+      await page.locator('.wic-composer-field').fill(text)
+      await page.getByRole('button', { name: 'Send' }).click()
+    }
+    const name = page.getByRole('textbox', { name: 'Name', exact: true })
+    await write('Ça coûte combien ?')
+    await page.getByText(ANSWER).waitFor()
+    await accept(page).waitFor()
+    await write('Oui, remontre-la, je veux changer ton nom')
+    await page.getByText(AGAIN).waitFor()
+    await accept(page).waitFor()
+    expect(await name.inputValue()).toBe('Brioche')
+    expect(await wicamarades(page)).toEqual([])
+  })
+
+  test('a name written on the sheet stays after Home and after a reload', async () => {
+    const name = page.getByRole('textbox', { name: 'Name', exact: true })
+    await name.fill('Miche')
+    await page.getByRole('link', { name: /Back to Home/u }).click()
+    await room(page, 'Home').waitFor()
+    await page
+      .getByRole('button', { name: /New Wicamarade|Make your first/u })
+      .first()
+      .click()
+    await name.waitFor()
+    expect(await name.inputValue()).toBe('Miche')
+    await page.reload()
+    await name.waitFor()
+    expect(await name.inputValue()).toBe('Miche')
+  })
+
   test('accepted twice at once under the name the person wrote, it is born once, in place', async () => {
     const other = await context.newPage()
     await other.goto(page.url())
@@ -200,21 +241,28 @@ describe.each([360, 1440])('at %ipx', (width) => {
 test('by the keyboard alone, and without movement for a person who asked for none', async () => {
   const wica = await startDemoWica('single-person', 0, { delayMs: 5 })
   const { context, page } = await arrive(wica, 1280, 'reduce')
-  const press = async (name: string) => {
+  const press = async (name: string, tabs: number) => {
     const button = page.getByRole('button', { name })
     await button.waitFor()
-    // Reached by Tab from wherever the focus is.
-    for (let i = 0; i < 60; i++) {
+    // What was just asked holds the focus once it is drawn.
+    await page.waitForTimeout(300)
+    for (let i = 0; i < tabs; i++) {
       if (await button.evaluate((element) => element === document.activeElement)) break
       await page.keyboard.press('Tab')
     }
+    expect(await button.evaluate((element) => element === document.activeElement)).toBe(true)
     await page.keyboard.press('Enter')
   }
   try {
-    await page.goto(`${wica.url}/new-wicamarade`)
-    await press('Réfléchir avec moi')
-    await press('Un peu tout')
-    await press('Yes, make it')
+    await page
+      .getByRole('button', { name: /New Wicamarade|Make your first/u })
+      .first()
+      .focus()
+    await page.keyboard.press('Enter')
+    await press('Réfléchir avec moi', 5)
+    await press('Un peu tout', 4)
+    // Its name, then the button.
+    await press('Yes, make it', 2)
     await page.locator('.wica-born').waitFor()
     const moving = await page.evaluate(() =>
       document
@@ -312,6 +360,128 @@ test('what the person changes on the sheet holds, whether they press the button 
     await context.close()
     await wica.stop()
   }
+})
+
+const done = async (change: Promise<{ readonly ok: boolean }>) => {
+  if (!(await change).ok) throw new Error('the scene could not be set')
+}
+/** An organization the person is in and another one owns, so that their role in it can change. */
+function coop(wica: Wica) {
+  const role = (as: 'member' | 'viewer') =>
+    done(wica.orgs.setMember('coop', { personId: 'local', role: as }))
+  return { role, leave: () => done(wica.orgs.removeMember('coop', 'local')) }
+}
+
+describe.each([360, 1440])('for an organization, at %ipx', (width) => {
+  let wica: Wica
+  let context: BrowserContext
+  let page: Page
+
+  beforeEach(async () => {
+    wica = await startDemoWica('single-person', 0, { delayMs: 5 })
+    ;({ context, page } = await arrive(wica, width, 'reduce'))
+    await post(page, '/api/admin/organizations', { id: 'coop', name: 'Coop' })
+    const { role } = coop(wica)
+    await done(wica.orgs.setMember('coop', { personId: 'someone', role: 'owner' }))
+    await role('member')
+    // An administrator of Wica may act for every organization, whatever their role in it.
+    await done(wica.orgs.setInstanceAdmin('someone', true))
+    await done(wica.orgs.setInstanceAdmin('local', false))
+    await page.goto(`${wica.url}/new-wicamarade`)
+  })
+  afterEach(async () => {
+    await context?.close()
+    await wica?.stop()
+  })
+  const propose = async (first: string | null) => {
+    if (first !== null) await page.getByRole('radio', { name: first }).click()
+    await page.getByRole('button', { name: 'M’aider dans mes papiers' }).click()
+    await page.getByRole('button', { name: 'Un peu tout' }).click()
+    await accept(page).waitFor()
+  }
+  const payers = () =>
+    page.evaluate(async () => {
+      const { agents } = (await (await fetch('/api/agents')).json()) as {
+        agents: readonly { organizationId: string | null }[]
+      }
+      return agents.map(({ organizationId }) => organizationId)
+    })
+
+  test('the sheet follows who pays, and a yes to what it no longer says makes nothing', async () => {
+    await propose(null)
+    await page.getByText('It works for you').waitFor()
+    const other = await context.newPage()
+    await other.goto(page.url())
+    await accept(other).waitFor()
+    // The yes leaves this page before the choice made in the other, and arrives after it.
+    const held = Promise.withResolvers<void>()
+    const left = Promise.withResolvers<void>()
+    await page.route('**/api/**', async (route) => {
+      if (route.request().postData()?.includes('"allow"')) {
+        left.resolve()
+        await held.promise
+      }
+      await route.continue()
+    })
+    await accept(page).click()
+    await left.promise
+    await other.getByRole('button', { name: 'See its details' }).click()
+    await other.getByRole('radio', { name: 'Coop' }).click()
+    await other.getByText('It works for Coop').waitFor()
+    // It shows here too, without a reload.
+    await page.getByText('It works for Coop').waitFor()
+    held.resolve()
+    await page.getByText('What this shows has changed').first().waitFor()
+    expect(await payers()).toEqual([])
+    await page.unroute('**/api/**')
+    await accept(page).click()
+    await room(page, PROPOSED[0]).waitFor()
+    expect(await payers()).toEqual(['coop'])
+  })
+
+  test.each(['viewer', 'gone'] as const)(
+    'once %s there, the person makes theirs all the same, and reads why',
+    async (how) => {
+      await propose('Coop')
+      await page.getByText('It works for Coop').waitFor()
+      const { role, leave } = coop(wica)
+      await (how === 'viewer' ? role('viewer') : leave())
+      // Refused where they are, the page comes back to them by itself.
+      await accept(page).click()
+      await page.getByText('You can no longer make a Wicamarade for Coop').waitFor()
+      expect(await payers()).toEqual([])
+      // The reason stands in place of a bare refusal, and the button stays in sight over it.
+      expect(await page.locator('.wica-toast').count()).toBe(0)
+      await page.waitForTimeout(300)
+      const [button, note] = await Promise.all([
+        accept(page).boundingBox(),
+        page.locator('.wica-led-note').boundingBox(),
+      ])
+      expect(button!.y + button!.height).toBeLessThanOrEqual(note!.y)
+      await page.getByRole('button', { name: 'Use a form instead' }).click()
+      const form = page.getByRole('dialog')
+      await form.getByRole('textbox', { name: 'Name' }).fill('Levain')
+      await form.getByRole('button', { name: 'Make the Wicamarade' }).click()
+      await room(page, 'Levain').waitFor()
+      await page.goto(`${wica.url}/new-wicamarade`)
+      await accept(page).click()
+      await room(page, PROPOSED[0]).waitFor()
+      expect(await payers()).toEqual([null, null])
+    },
+  )
+
+  test('come back after they lost their role, the conversation is theirs and says so', async () => {
+    await propose('Coop')
+    await coop(wica).role('viewer')
+    await page.goto(`${wica.url}/new-wicamarade`)
+    await page.getByText('You can no longer make a Wicamarade for Coop').waitFor()
+    await page.waitForTimeout(400)
+    for (const measure of ['sideways', 'targets'] as const)
+      expect(await page.evaluate((name) => globalThis.wicMeasures[name](), measure)).toEqual([])
+    await accept(page).click()
+    await room(page, PROPOSED[0]).waitFor()
+    expect(await payers()).toEqual([null])
+  })
 })
 
 test('where no model can answer, the page says so and the form makes one', async () => {

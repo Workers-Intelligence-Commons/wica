@@ -442,6 +442,17 @@ export function agentStoreConformance(
         await close()
       })
 
+      test('makes a conversation with its first wake-up, or not at all', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent(), message('born', 'birth')))
+        expect(value(await store.queued('a1')).map((w) => w.input)).toEqual([message('born').input])
+        expect(value(await store.agentsWithQueue())).toEqual(['a1'])
+        // One already there keeps what it has, and gains no second wake-up.
+        expect((await store.createConversation(agent(), message('again', 'other'))).ok).toBe(false)
+        expect(value(await store.queued('a1'))).toHaveLength(1)
+        await close()
+      })
+
       test('queues wake-ups in order, once per key, and removes them', async () => {
         const { value: store, close } = await open()
         value(await store.createConversation(agent()))

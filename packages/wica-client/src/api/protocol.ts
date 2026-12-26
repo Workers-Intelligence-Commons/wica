@@ -80,6 +80,8 @@ export const API_PREFIX = '/api'
  *   invited (ADR 0036);
  * - `InvalidSetupToken` (403): the setup token is not the one this Wica issued, or it was used
  *   already (ADR 0040);
+ * - `Changed` (409): what the person was shown as they answered is not so any more; nothing was done
+ *   (ADR 0074);
  * - `UnknownRequest` (404): nothing of this name waits for the person, or it was answered already
  *   (ADR 0056);
  * - `StorageUnavailable` (503): Wica could not reach its storage; trying later may succeed.
@@ -94,6 +96,7 @@ export type ApiErrorTag =
   | 'UnknownMessage'
   | 'UnknownNote'
   | 'NoteChanged'
+  | 'Changed'
   | 'UnknownBranch'
   | 'Working'
   | 'AgentStopped'
@@ -143,6 +146,7 @@ export type ApiErrorTag =
 export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownNote: 404,
   NoteChanged: 409,
+  Changed: 409,
   InvalidRequest: 400,
   Unauthenticated: 401,
   Forbidden: 403,
@@ -777,6 +781,11 @@ export type LedConversationView = {
   readonly talks: boolean
   /** The agent it made, once it is over (ADR 0074). */
   readonly made?: string
+  /**
+   * The organization the person asked for or was making it for, and may not any more: it now works
+   * for the person, until they choose or may again. `name` is `null` when it is gone.
+   */
+  readonly returned?: { readonly organizationId: string; readonly name: string | null }
 }
 
 /**
@@ -1194,6 +1203,15 @@ export type PermissionRulesView = { readonly rules: readonly ToolRule[] }
  */
 export type RestoreBody = { readonly name?: string }
 
+/**
+ * What the sheet of a call showed the person as they answered it (ADR 0074): its input, and who it
+ * is for, an organization or, for `null`, the person.
+ */
+export type ShownCall = {
+  readonly input: unknown
+  readonly organizationId: string | null
+}
+
 export type SendBody = {
   readonly parts: readonly Part[]
   readonly reasoning?: ReasoningLevel
@@ -1209,12 +1227,13 @@ export type SendBody = {
    */
   readonly id?: string
   /**
-   * What the person had changed in the call that waits, on its sheet, as they wrote this in place
-   * of its button (ADR 0074): their sentence is about the call so changed.
+   * The call that waits in the page as the person wrote this in place of its button (ADR 0074):
+   * their sentence is about the sheet as it showed then, with what they had changed on it.
    */
-  readonly changed?: {
+  readonly answers?: {
     readonly callId: string
-    readonly changes: Readonly<Record<string, unknown>>
+    readonly shown: ShownCall
+    readonly changes?: Readonly<Record<string, unknown>>
   }
 }
 
@@ -1229,6 +1248,11 @@ export type DecisionBody = {
          * agent (ADR 0074); refused for a field the call does not let them change.
          */
         readonly changes?: Readonly<Record<string, unknown>>
+        /**
+         * What the sheet showed, which the making of a new agent needs (ADR 0074): the answer is
+         * refused with `Changed` when it is not so any more.
+         */
+        readonly shown?: ShownCall
       }
     | { readonly answer: 'deny'; readonly reason: string }
 }

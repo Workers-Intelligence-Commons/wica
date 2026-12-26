@@ -27,6 +27,7 @@ import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
 import { LOAD_SKILL_TOOL } from '@workers-intelligence-commons/harness/skills'
 import { Effect, Result } from 'effect'
 import {
+  type Agreement,
   type Caller,
   type CallWay,
   Ran,
@@ -424,7 +425,7 @@ export async function servicePermission(
   caller: Caller,
   request: PermissionRequest,
   /** A sentence of the person gave a call like this one a pass (ADR 0056). */
-  passed = false,
+  passed: boolean | Agreement = false,
 ): Promise<PermissionAnswer> {
   if (request.tool === FIND_TOOLS) return { answer: 'allow', decidedBy: 'wica' }
   const kind = kindOfTool(request)

@@ -10,6 +10,7 @@ import type { Placement } from '../orgs/port.ts'
 import type { Result } from '../result.ts'
 import { Known } from '../secrets/port.ts'
 import {
+  type Agreement,
   type Answered,
   type Caller,
   type CallKey,
@@ -182,6 +183,15 @@ const amended = (service: Service, given: Input, state: unknown): Input =>
   service.amends !== undefined && isRecord(state) && isRecord(state.changes)
     ? { ...given, ...state.changes }
     : given
+
+/** What a call keeps of how the person agreed to it, for a service that lets them change it. */
+const stateOf = (
+  service: Service | undefined,
+  { changes, agreed }: { readonly changes?: Input; readonly agreed?: Agreement },
+) =>
+  service?.amends === undefined || (changes === undefined && agreed === undefined)
+    ? {}
+    : { state: { ...(changes ? { changes } : {}), ...(agreed ? { agreed } : {}) } }
 
 /** Whether the person may change `input` so: only the fields the service names, as it takes them. */
 const mayAmend = (service: Service | undefined, input: unknown, changes: Input): boolean =>
@@ -694,13 +704,16 @@ export function createServices({
       // The person's sentence about a call like this one is their agreement, for this call alone;
       // what the person must answer themselves still waits for them.
       if (
-        passed &&
+        passed !== false &&
         joint === null &&
         lastingAllows(service, given) &&
         service.agrees === undefined &&
         service.atOnce !== true
       ) {
-        const kept = await calls.open(opened(caller, service, given, fields, 'allowed'))
+        const kept = await calls.open({
+          ...opened(caller, service, given, fields, 'allowed'),
+          ...(passed === true ? {} : stateOf(service, { agreed: passed })),
+        })
         if (!kept.ok) return deny(unavailable())
         if (!sameCall(kept.value, service, given))
           return deny(new Refusal('InvalidRequest', 'This identifier already names another call.'))
@@ -815,7 +828,7 @@ export function createServices({
               status: 'allowed',
               wait: null,
               joint: decision.joint === true,
-              ...(decision.changes === undefined ? {} : { state: { changes: decision.changes } }),
+              ...stateOf(all.get(record.service), decision),
             }
           : { status: 'denied', wait: null, state: null, reason: decision.reason },
         now(),

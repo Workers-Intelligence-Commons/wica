@@ -3,7 +3,7 @@
 
 import type { Input, Item, Meta, Part, Trust } from '@workers-intelligence-commons/harness'
 import { quoted } from '../services/port.ts'
-import type { QueuedWake, Sender, SendOptions, Timer, Wake, WakeSource } from './port.ts'
+import type { QueuedWake, Saw, Sender, SendOptions, Timer, Wake, WakeSource } from './port.ts'
 
 const text = (value: string): Part[] => [{ type: 'text', text: value }]
 
@@ -118,7 +118,7 @@ export function sentAgain(item: Item, options: Omit<SendOptions, 'from'>): Wake 
 export function permissionDecision(
   callId: string,
   decision: { answer: 'allow' } | { answer: 'deny'; reason: string },
-  inWords?: { readonly changes?: Readonly<Record<string, unknown>> },
+  inWords?: { readonly saw?: Saw },
 ): Wake {
   return {
     source: { kind: 'person', ...(inWords ? { sentence: true as const, ...inWords } : {}) },

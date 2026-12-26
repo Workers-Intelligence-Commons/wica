@@ -167,9 +167,10 @@ export function postgresAgentStore(
   }
 
   return {
-    async createConversation(conversation) {
+    async createConversation(conversation, first) {
       return withIndex(async (tx, index) => {
         await tx.insert(conversations).values(newConversationRow(conversation))
+        if (first) await enqueueIn(tx, conversation.id, first, conversation.createdAt)
         for (const entry of indexChanges(conversation)) await index(entry.stream, entry.change)
         return conversation
       })

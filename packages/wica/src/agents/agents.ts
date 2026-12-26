@@ -1055,51 +1055,21 @@ export function createAgents(deps: AgentsDeps): Agents & {
   }
 
   /**
-   * The agent a conversation of ADR 0074 made, or `null`. One cut after it made the agent, and
-   * before it wrote that down or woke it, is finished here.
+   * The agent a conversation of ADR 0074 made, or `null`. It was stored with its birth, so one cut
+   * before it wrote that down is finished here.
    */
   async function alreadyBorn(
     maker: Conversation,
-    context?: string,
   ): Promise<Result<Conversation | null, AgentFailure>> {
     const found = await store.conversation(await bornId(maker))
     if (!found.ok || found.value === null) return found
-    const agent = found.value
-    if (context !== undefined) {
-      const items = await journalOf(agent.id)
-      if (!items.ok) return items
-      if (items.value.length === 0) {
-        const woken = await wakeAgent(agent, birthWake(agent.id, context, 'known'))
-        if (!woken.ok && woken.failure._tag !== 'InTrash') return woken
-      }
-    }
     if (maker.place?.kind === 'newcomer' && maker.place.made === null) {
-      const written = await store.updateConversation(maker.id, {
-        place: { kind: 'newcomer', made: agent.id },
-      })
+      const place = { kind: 'newcomer', made: found.value.id } as const
+      const written = await store.updateConversation(maker.id, { place })
       if (!written.ok) return written
+      background(runner.drain(found.value.id))
     }
-    return ok(agent)
-  }
-
-  /**
-   * Makes `agent`, once, from the conversation in which the person asked for it (ADR 0074). It is
-   * the person's own from then on: it spends from its own budget, as one made in a form does.
-   */
-  async function bornFrom(
-    maker: Conversation,
-    agent: Conversation,
-    context: string | undefined,
-  ): Promise<Result<Conversation, AgentFailure>> {
-    const created = await store.createConversation({
-      ...agent,
-      id: await bornId(maker),
-      madeBy: null,
-    })
-    // Whether this request or another one made it, it is the same one, and it is finished here.
-    const born = await alreadyBorn(maker, context)
-    if (!born.ok) return born
-    return born.value === null ? created : ok(born.value)
+    return found
   }
 
   /** What every conversation led by a crab of Wica is opened with. */
@@ -1136,21 +1106,24 @@ export function createAgents(deps: AgentsDeps): Agents & {
         ...newConversation(personId, named, 'agent', limits, madeBy, making),
         folder: folder ?? null,
       }
-      if (making !== null && isNewcomer(making)) return bornFrom(making, agent, context)
-      const made = await store.createConversation(agent)
-      if (!made.ok || context === undefined) return made
-      // Given a context, it runs once as it is born, and writes its instructions from it; the words are its maker's, the person's own only when the person made it.
-      const born = await wakeAgent(
-        made.value,
-        birthWake(made.value.id, context, maker === undefined ? 'owner' : 'known'),
-      )
-      if (born.ok) return made
-      // Nothing half made: an agent that could not be born is not kept.
-      const erased = await store.erase([made.value.id])
-      return fail({
-        _tag: 'StorageUnavailable',
-        cause: erased.ok ? born.failure : { left: made.value.id },
-      })
+      // The conversation in which the person asked for it makes one, once (ADR 0074). It is their
+      // own from then on: it spends from its own budget, as one made in a form does.
+      const asking = making !== null && isNewcomer(making) ? making : null
+      const made = asking === null ? agent : { ...agent, id: await bornId(asking), madeBy: null }
+      // Given a context, it runs once as it is born, and writes its instructions from it; the words
+      // are its maker's, the person's own only when the person made it. It is stored with that run,
+      // so none is there without what it was told.
+      const birth =
+        context === undefined
+          ? undefined
+          : birthWake(made.id, context, maker === undefined ? 'owner' : 'known')
+      const created = await store.createConversation(made, birth)
+      if (created.ok && birth) background(runner.drain(made.id))
+      if (asking === null) return created
+      // Whether this request or another one made it, it is the same one.
+      const born = await alreadyBorn(asking)
+      if (!born.ok) return born
+      return born.value === null ? created : ok(born.value)
     },
     async list(personId) {
       const agents = await store.agentsOf(personId, 'agent')
@@ -1328,12 +1301,20 @@ export function createAgents(deps: AgentsDeps): Agents & {
       })
     },
     async openNewcomer(personId, { organizationId, chosen = false, language, of }) {
-      const placed = await mayPlace(personId, organizationId)
-      if (!placed.ok) return placed
       const all = await store.agentsOf(personId, null)
       if (!all.ok) return all
       return openNewcomer({
         ...led('newcomer'),
+        mayWorkFor: async (id) => {
+          const placed = await mayPlace(personId, id)
+          if (placed.ok) return ok(true)
+          return placed.failure._tag === 'NotAMember' ? ok(false) : placed
+        },
+        move: (conversation, to, left) =>
+          store.updateConversation(conversation.id, {
+            organizationId: to,
+            place: { kind: 'newcomer', made: null, ...(left === null ? {} : { left }) },
+          }),
         mine: all.value.filter((c) => isNewcomer(c) && c.deletedAt === null),
         next: async (last) => ({
           ...newConversation(personId, { name: NEWCOMER_TITLE }, null, null),

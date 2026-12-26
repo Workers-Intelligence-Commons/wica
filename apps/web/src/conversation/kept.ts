@@ -1,12 +1,13 @@
 // What this browser keeps of a conversation because Wica's journal does not hold it: the message
 // the person began and did not send, the messages they sent that the Wicamarade has not read yet,
-// and what the crab of a paused Wicamarade does during its break. Signing out forgets it all.
+// what they changed on a sheet that still waits, and what the crab of a paused Wicamarade does during its break. Signing out forgets it all.
 
 import type { Item } from '@workers-intelligence-commons/wica-client'
 
 const PREFIX = 'wica:kept:'
 const draftKey = (place: string) => `${PREFIX}draft:${place}`
 const sentKey = (conversationId: string) => `${PREFIX}sent:${conversationId}`
+const editsKey = (conversationId: string) => `${PREFIX}edits:${conversationId}`
 const pauseKey = (conversationId: string) => `${PREFIX}pause:${conversationId}`
 
 const read = (key: string): string | null => {
@@ -103,6 +104,20 @@ export const pauseOf = (conversationId: string): string | null => read(pauseKey(
 /** Keeps what the crab does during this break, or forgets it with `null` once the break ends. */
 export const keepPause = (conversationId: string, activity: string | null) =>
   write(pauseKey(conversationId), activity)
+
+/**
+ * What the person changed on the sheet of the call `callId` and did not answer yet, `null` for
+ * nothing: a sheet waits as the draft of a message does.
+ */
+export function editsOf(conversationId: string, callId: string): Edits | null {
+  const kept = readJson<{ callId?: string; changes?: Edits } | null>(editsKey(conversationId), null)
+  return kept?.callId === callId ? (kept.changes ?? null) : null
+}
+
+type Edits = Readonly<Record<string, unknown>>
+
+export const keepEdits = (conversationId: string, callId: string, changes: Edits | null) =>
+  write(editsKey(conversationId), changes === null ? null : JSON.stringify({ callId, changes }))
 
 /** Forgets everything kept here, for a browser the person signs out of. */
 export function forgetKept() {

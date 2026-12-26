@@ -345,6 +345,8 @@ export async function startDemoWica(
     /** The interface's home page, on the origin that serves it. */
     interface: `${interfaceOrigin}${web.base}`,
     launch: `${origin}/auth/launch?token=${LAUNCH_TOKEN}`,
+    /** The organizations, to set a scene no page of this one person can. */
+    orgs: ports.orgs,
     /** The tool calls that reached the pretend calendar and mail server, by server. */
     appsCalls: apps.calls,
     stop: async () => {
@@ -358,6 +360,12 @@ export async function startDemoWica(
 
 if (import.meta.main) {
   const mode = (process.argv[2] ?? 'single-person') as DemoMode
-  const wica = await startDemoWica(mode, Number(process.env.PORT ?? 0))
+  // `WEB_FOLDER` names a build kept apart, which the next `bun run build` does not change.
+  const folder = process.env.WEB_FOLDER
+  const wica = await startDemoWica(
+    mode,
+    Number(process.env.PORT ?? 0),
+    folder ? { web: { folder, base: '' } } : {},
+  )
   console.log(mode === 'accounts' ? `Open ${wica.url}` : `Open ${wica.launch}`)
 }

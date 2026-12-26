@@ -152,7 +152,8 @@ export type Service = {
   readonly asks?: (call: ServiceCall) => Promise<boolean>
   /**
    * Fields of its input the person may change as they agree to a call that waits for them: the call
-   * then runs with what they gave (ADR 0074).
+   * then runs with what they gave, and reads in its state, under `agreed`, who it was for as they
+   * agreed (ADR 0074).
    */
   readonly amends?: {
     readonly fields: readonly string[]
@@ -356,6 +357,9 @@ export type CallOutcome =
   | { readonly type: 'waiting'; readonly wait: Wait }
   | { readonly type: 'ran'; readonly tool: ToolRun }
 
+/** Who the person saw that a call is for as they agreed to it: an organization, or themselves. */
+export type Agreement = { readonly organizationId: string | null }
+
 /** The person's answer to a call that waits for their agreement. */
 export type Decision =
   | {
@@ -365,6 +369,8 @@ export type Decision =
       readonly joint?: true
       /** What the person changed in the fields the service lets them change. */
       readonly changes?: Readonly<Record<string, unknown>>
+      /** Who the call was for as the person agreed: it acts for them alone (ADR 0074). */
+      readonly agreed?: Agreement
     }
   | { readonly answer: 'deny'; readonly reason: string }
 
@@ -387,8 +393,11 @@ export interface Services {
     caller: Caller,
     service: string | Service,
     input: unknown,
-    /** The person answered a request like this one with a sentence: this call goes once (ADR 0056). */
-    passed?: boolean,
+    /**
+     * The person answered a request like this one with a sentence: this call goes once (ADR 0056),
+     * for whom it was when they agreed, where it matters (ADR 0074).
+     */
+    passed?: boolean | Agreement,
   ): Promise<PermissionAnswer>
   /**
    * Whether the call kept under `key` may be answered by a sentence of the person instead of a

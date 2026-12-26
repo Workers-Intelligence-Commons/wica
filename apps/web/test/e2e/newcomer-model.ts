@@ -1,10 +1,12 @@
 // What the demonstration model says as the crab with no name, and as the Wicamarade it becomes (ADR
-// 0074): a whole conversation written in advance, in French, up to the birth. It follows what the
-// person does, never what their words mean:
+// 0074): a whole conversation written in advance, in French, up to the birth. It knows
+// only a few turns of phrase:
 //
 // - at their first message it asks one question with buttons, then it says who it would be;
 // - refused with the button, it asks what does not suit, then proposes again under another name;
-// - told in words, it proposes again, under the name that follows "plutôt" when there is one.
+// - told in words, it does as a real model would: it answers a question and shows its sheet again,
+//   shows it again when asked, takes the name that follows "plutôt", and says that the person agreed
+//   only for a sentence that agrees and does nothing else.
 
 import type { AssistantPart, ModelRequest } from '@workers-intelligence-commons/harness'
 
@@ -18,6 +20,13 @@ const CONTEXT =
 const FOLDER = 'Maison'
 
 export const QUESTION = 'Quels papiers vous pèsent le plus ?'
+
+/** What it answers any question about itself with. */
+export const ANSWER =
+  'Rien n’est créé tant que vous ne m’avez pas acceptée, et ce que j’utilise compte pour qui je travaille, comme la fiche le dit.'
+
+/** What it says as it shows its sheet again. */
+export const AGAIN = 'Voici ma fiche. Vous pouvez y changer mon nom.'
 
 const say = (text: string): AssistantPart => ({ type: 'text', text })
 
@@ -81,19 +90,25 @@ export function newcomerStep(request: ModelRequest): AssistantPart[] | null {
         options: [{ label: 'Le nom' }, { label: 'Ce dont je m’occuperais' }],
       }),
     ]
-  // "Oui" agrees: the same call again, with what the person had changed on the sheet.
   const before = did('create_agent').at(-1)
-  if (before !== undefined && /^\s*(?:oui|d’accord|d'accord)/iu.test(wordsOf(last))) {
+  const words = last?.kind === 'message' ? wordsOf(last) : ''
+  const asked = /plutôt\s+(\p{Lu}[\p{L}-]+)/u.exec(words)?.[1]
+  if (before !== undefined && words !== '' && asked === undefined) {
+    // What the person had changed on the sheet stays in every call.
     const answered = JSON.stringify(
       view.findLast((item) => item.kind === 'tool_result' && item.callId === before.callId) ?? '',
     ).replaceAll('\\"', '"')
-    const changed = /fields of its input: (\{.*?\})\. The same/u.exec(answered)?.[1]
-    return [
-      use('create_agent', {
-        ...(before.input as object),
-        ...(changed === undefined ? {} : (JSON.parse(changed) as object)),
-      }),
-    ]
+    const changed = /changed on the sheet: (\{.*?\})\. Put that/u.exec(answered)?.[1]
+    const { agreed: _, ...proposed } = before.input as Readonly<Record<string, unknown>>
+    const same = { ...proposed, ...(changed === undefined ? {} : (JSON.parse(changed) as object)) }
+    if (
+      /^\s*(?:oui|d’accord|d'accord|parfait)(?:[\s,.!]+(?:vas-y|merci|c’est bien))*[\s.!]*$/iu.test(
+        words,
+      )
+    )
+      return [use('create_agent', { ...same, agreed: true })]
+    if (words.includes('?')) return [say(ANSWER), use('create_agent', same)]
+    if (/autre nom/iu.test(words) === false) return [say(AGAIN), use('create_agent', same)]
   }
   // It goes with the others of the house, when the person keeps some there.
   const folder = view.some(
@@ -101,7 +116,6 @@ export function newcomerStep(request: ModelRequest): AssistantPart[] | null {
   )
     ? { folder: FOLDER }
     : {}
-  const asked = /plutôt\s+(\p{Lu}[\p{L}-]+)/u.exec(wordsOf(last))?.[1]
   const name = asked ?? PROPOSED[proposals % PROPOSED.length]!
   return [
     say(
