@@ -13,6 +13,7 @@ import { inProcessLinks } from '../../src/machines/adapters/in-process/links.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
+import { postgresAgentsStorage, postgresPorts } from '../../src/platform/postgres.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { callerOfAgent } from '../../src/services.ts'
 import type { Scripts } from '../../src/scripts/port.ts'
@@ -22,6 +23,17 @@ import { databases } from '../storage.ts'
 const now = () => new Date()
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)))
 const text = (id: string) => ({ id, version: '1', title: id, body: id })
+
+const storages = {
+  sqlite: async () => {
+    const { db, close } = await databases.sqlite()
+    return { db, close, stored: sqlitePorts(db), agentsStorage: sqliteAgentsStorage(db) }
+  },
+  postgres: async () => {
+    const { db, close } = await databases.postgres()
+    return { db, close, stored: postgresPorts(db), agentsStorage: postgresAgentsStorage(db) }
+  },
+}
 
 /**
  * Ada administers this Wica and owns Acme, where Bob is a member, and has two agents. `later` moves
@@ -37,10 +49,11 @@ export async function whole(
     readonly tools?: ToolsPort
     /** Runs the scripts of checks in place of the engine of this process. */
     readonly scripts?: Scripts
+    /** Where it keeps everything; the tables are then read as text on SQLite alone. */
+    readonly on?: 'sqlite' | 'postgres'
   } = {},
 ) {
-  const { db, close } = await databases.sqlite()
-  const stored = sqlitePorts(db)
+  const { db, close, stored, agentsStorage } = await storages[options.on ?? 'sqlite']()
   let refusing = false
   const asked: string[] = []
   const questions: { action: Action; resource: Resource }[] = []
@@ -74,7 +87,7 @@ export async function whole(
     assembleWica({
       scripts,
       ports,
-      agentsStorage: sqliteAgentsStorage(db),
+      agentsStorage,
       wake: inProcessWake(),
       upgradeWebSocket,
       auth: { mode: { kind: 'sign-in', methods: [] } },
@@ -126,10 +139,13 @@ export async function whole(
   }
   const [agent, other] = [await made('Vie perso'), await made('Papers')]
   const client = (db as unknown as { $client: Database }).$client
-  const tables = client
-    .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
-    .all()
-    .map(({ name }) => name)
+  const tables =
+    options.on === 'postgres'
+      ? []
+      : client
+          .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .all()
+          .map(({ name }) => name)
   return {
     wica,
     started,
@@ -137,7 +153,8 @@ export async function whole(
     ports,
     /** Wica's secrets, under a test master key. */
     secrets,
-    db,
+    /** Its database, which tests of SQLite read themselves. */
+    db: db as Awaited<ReturnType<typeof databases.sqlite>>['db'],
     agent,
     other,
     /** What the tables hold now, as text. */

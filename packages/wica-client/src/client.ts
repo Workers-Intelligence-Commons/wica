@@ -703,7 +703,10 @@ export function createWicaClient(options: WicaClientOptions) {
       call<TimerView>('POST', apiPaths.timers(agentId), body),
     cancelTimer: (agentId: string, timerId: string) =>
       call<{ cancelled: boolean }>('DELETE', apiPaths.timer(agentId, timerId)),
-    /** Puts back a timer or a check cancelled less than a day ago; `InvalidTimer` when there is none. */
+    /**
+     * Puts back a timer or a check cancelled less than a day ago; `InvalidTimer` when there is none,
+     * `TooManyChecks` while the agent has as many checks as it may.
+     */
     restoreTimer: (agentId: string, timerId: string) =>
       call<RestoredMoment>('POST', apiPaths.restoreTimer(agentId, timerId), {}),
     /**

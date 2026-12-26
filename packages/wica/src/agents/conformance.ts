@@ -18,6 +18,7 @@ import type {
   AgentStore,
   Check,
   CheckChange,
+  CheckRun,
   Conversation,
   ChannelTarget,
   Embeddings,
@@ -123,6 +124,19 @@ const timer = (overrides: Partial<Timer> = {}): Timer => ({
   ...overrides,
 })
 
+/** A run that waits for the person, after a call it made. */
+const waitingRun: CheckRun = {
+  id: 'r1',
+  at: at(10),
+  state: 'waiting',
+  tries: 0,
+  stops: 0,
+  sealed: 'sealed',
+  asks: ['r1:0'],
+  answered: false,
+  unknown: [],
+}
+
 const check = (overrides: Partial<Check> = {}): Check => ({
   id: 'k1',
   agentId: 'a1',
@@ -216,16 +230,15 @@ export function agentStoreConformance(
   for (const [name, open] of Object.entries(onRefusingLog))
     test(`agent store on ${name}: a check whose entry the index refuses stays as it was, and wakes nobody`, async () => {
       const { value: store, close } = await open()
-      const keep = { at: at(20), since: at(0) }
       value(await store.createConversation(agent()))
       value(await store.addCheck(check(), 10))
       value(await store.addCheck(check({ id: 'k2' }), 10))
-      value(await store.cancelCheck('a1', 'k2', keep))
+      value(await store.cancelCheck('a1', 'k2', at(12)))
       failing.broken = true
       const changes = [
         await store.addCheck(check({ id: 'k3' }), 10),
         await store.moveCheck(check(), { nextAt: null }, { wake: message('woken'), at: at(12) }),
-        await store.cancelCheck('a1', 'k1', keep),
+        await store.cancelCheck('a1', 'k1', at(12)),
         await store.cancelCheck('a1', 'k1', null),
         await store.restoreCheck('a1', 'k2', at(0), 10),
       ]
@@ -233,7 +246,7 @@ export function agentStoreConformance(
       expect(changes.map(({ ok: done }) => done)).toEqual(changes.map(() => false))
       expect(value(await store.checksOf('a1'))).toEqual([check()])
       expect(value(await store.queued('a1'))).toEqual([])
-      expect(value(await store.restoreCheck('a1', 'k2', at(0), 10))?.id).toBe('k2')
+      expect(value(await store.restoreCheck('a1', 'k2', at(0), 10))).toMatchObject({ id: 'k2' })
       await close()
     })
   for (const [name, open] of Object.entries(remote))
@@ -784,15 +797,7 @@ export function agentStoreConformance(
         expect(value(await store.checksOf('a1'))).toEqual([check()])
         expect(value(await store.check('a2', 'k1'))?.trust).toBe('untrusted')
         expect(value(await store.check('a1', 'nothing'))).toBeNull()
-        const run = {
-          id: 'r1',
-          at: at(10),
-          state: 'waiting',
-          tries: 1,
-          sealed: 'sealed',
-          asks: ['r1:0'],
-          answered: false,
-        } as const
+        const run = { ...waitingRun, tries: 1, unknown: ['send'] }
         const waiting = value(await store.moveCheck(check(), { nextAt: null, run }))
         expect(waiting).toEqual(check({ nextAt: null, run, version: 2 }))
         const last = { at: at(12), answer: 'yes', text: 'New mail' } as const
@@ -812,25 +817,15 @@ export function agentStoreConformance(
         await close()
       })
 
-      test('puts a check back for a while after it was ended, to start again with what it remembered', async () => {
+      test('puts a check back for a while after it was ended, with the calls its run had made', async () => {
         const { value: store, close } = await open()
         value(await store.createConversation(agent()))
-        const run = {
-          id: 'r1',
-          at: at(10),
-          state: 'waiting',
-          tries: 0,
-          sealed: 'sealed',
-          asks: ['r1:0'],
-          answered: false,
-        } as const
-        const waits = check({ nextAt: null, run, remembered: '[1]' })
+        const waits = check({ nextAt: null, run: waitingRun, remembered: '[1]' })
         value(await store.addCheck(waits, 2))
         value(await store.addCheck(check({ id: 'k2', nextAt: null }), 2))
-        const keep = { at: at(20), since: at(0) }
         for (const id of ['k1', 'k2']) {
-          expect(value(await store.cancelCheck('a1', id, keep))).toBe(true)
-          expect(value(await store.cancelCheck('a1', id, keep))).toBe(false)
+          expect(value(await store.cancelCheck('a1', id, at(20)))).toBe(true)
+          expect(value(await store.cancelCheck('a1', id, at(21)))).toBe(false)
         }
         // Meanwhile it is nowhere, runs no more, and leaves its place to another.
         expect(value(await store.check('a1', 'k1'))).toBeNull()
@@ -839,25 +834,55 @@ export function agentStoreConformance(
         expect(value(await store.nextCheckAt())).toBeNull()
         expect(value(await store.moveCheck(waits, { failures: 1 }))).toBeNull()
         value(await store.addCheck(check({ id: 'k3', nextAt: at(99) }), 1))
-        expect(value(await store.restoreCheck('a1', 'k1', at(20), 1))).toBeNull()
-        expect(value(await store.restoreCheck('a1', 'k1', at(21), 9))).toBeNull()
-        const back = check({ nextAt: at(20), run: null, remembered: '[1]', version: 2 })
+        expect(value(await store.restoreCheck('a1', 'k1', at(21), 1))).toBeNull()
+        // Its agent has enough others: it waits, and is put back once there is room.
+        expect(value(await store.restoreCheck('a1', 'k1', at(20), 1))).toBe('full')
+        expect(value(await store.checksOf('a1')).map(({ id }) => id)).toEqual(['k3'])
+        // It goes on from the calls it made, and is due at once.
+        const run = { ...waitingRun, state: 'held', stops: 1 } as const
+        const back = check({ nextAt: at(20), run, remembered: '[1]', version: 2 })
         expect(value(await store.restoreCheck('a1', 'k1', at(20), 9))).toEqual(back)
         expect(value(await store.restoreCheck('a1', 'k1', at(20), 9))).toBeNull()
         expect(value(await store.dueChecks(at(20), 10))).toEqual([back])
-        // The run it had goes on for nobody who still held it.
+        // Whoever ran it before the stop changes nothing more.
         expect(value(await store.moveCheck(waits, { failures: 1 }))).toBeNull()
+        // Each stop counts, so that a run put back twice is not taken for the one of before.
+        value(await store.cancelCheck('a1', 'k1', at(22)))
+        expect(value(await store.restoreCheck('a1', 'k1', at(20), 9))).toEqual({
+          ...back,
+          nextAt: at(22),
+          run: { ...run, stops: 2 },
+          version: 3,
+        })
         // One that had stopped by itself is put back as it was.
         expect(value(await store.restoreCheck('a1', 'k2', at(0), 9))).toMatchObject({
           nextAt: null,
           run: null,
         })
-        // Those ended long before go for good, and so does one ended with nothing kept.
-        value(await store.cancelCheck('a1', 'k1', keep))
-        value(await store.cancelCheck('a1', 'k2', { at: at(60), since: at(30) }))
-        expect(value(await store.restoreCheck('a1', 'k1', at(0), 9))).toBeNull()
+        await close()
+      })
+
+      test('names the ended checks it still keeps, and erases those ended long before', async () => {
+        const { value: store, close } = await open()
+        for (const id of ['a1', 'a2'])
+          value(await store.createConversation(agent({ id, title: id })))
+        for (const id of ['k1', 'k2', 'k3', 'k4']) value(await store.addCheck(check({ id }), 9))
+        value(await store.addCheck(check({ agentId: 'a2' }), 9))
+        value(await store.cancelCheck('a1', 'k1', at(20)))
+        value(await store.cancelCheck('a1', 'k2', at(40)))
         value(await store.cancelCheck('a1', 'k3', null))
+        value(await store.cancelCheck('a2', 'k1', at(20)))
+        const ended = async (of: Parameters<typeof store.endedChecks>[0]) =>
+          value(await store.endedChecks(of))
+            .map(({ agentId, id }) => `${agentId}/${id}`)
+            .toSorted()
+        expect(await ended({ agentId: 'a1' })).toEqual(['a1/k1', 'a1/k2'])
+        expect(await ended({ before: at(40) })).toEqual(['a1/k1', 'a2/k1'])
+        value(await store.eraseEndedChecks(at(40)))
+        expect(await ended({ before: at(90) })).toEqual(['a1/k2'])
+        expect(value(await store.restoreCheck('a1', 'k1', at(0), 9))).toBeNull()
         expect(value(await store.restoreCheck('a1', 'k3', at(0), 9))).toBeNull()
+        expect(value(await store.checksOf('a1')).map(({ id }) => id)).toEqual(['k4'])
         await close()
       })
 
@@ -884,15 +909,7 @@ export function agentStoreConformance(
         value(await store.addCheck(check(), 10))
         expect(await listed()).toEqual({ 'check:a1/k1': entry })
         const { head } = await index()
-        const run = {
-          id: 'r1',
-          at: at(10),
-          state: 'running',
-          tries: 0,
-          sealed: null,
-          asks: [],
-          answered: false,
-        } as const
+        const run = { ...waitingRun, state: 'running', sealed: null, asks: [] } as const
         let now = check()
         const move = async (change: CheckChange) => {
           now = value(await store.moveCheck(now, change)) as Check
@@ -908,7 +925,7 @@ export function agentStoreConformance(
         expect(await listed()).toEqual({ 'check:a1/k1': { ...entry, state: 'waiting' } })
         await move({ nextAt: null, run: null, failures: 3 })
         expect(await listed()).toEqual({ 'check:a1/k1': { ...entry, state: 'stopped' } })
-        value(await store.cancelCheck('a1', 'k1', { at: at(30), since: at(0) }))
+        value(await store.cancelCheck('a1', 'k1', at(30)))
         expect(await listed()).toEqual({})
         value(await store.restoreCheck('a1', 'k1', at(0), 10))
         expect(await listed()).toEqual({ 'check:a1/k1': { ...entry, state: 'stopped' } })

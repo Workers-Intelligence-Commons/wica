@@ -281,6 +281,10 @@ export type CallPatch = Partial<
   Pick<CallRecord, 'status' | 'wait' | 'state' | 'joint' | 'reason' | 'result'>
 >
 
+/** What the same call reads again when it began and never ended. */
+export const CUT_SHORT =
+  'This call was cut short, so it may have acted or not. Look before calling again.'
+
 export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
 
 /** Keeps the calls of agents and programs, with the person's answers and the first results. */
@@ -306,6 +310,11 @@ export interface CallStore {
   forgetPerson(person: string): Promise<Result<void, StorageUnavailable>>
   /** Erases every call of one caller, such as an erased conversation. */
   forgetCaller(caller: string): Promise<Result<void, StorageUnavailable>>
+  /**
+   * Erases the calls of one caller that wait for the person, in one step: one the person agrees to
+   * at the same moment either stays or never acts.
+   */
+  withdraw(caller: string): Promise<Result<void, StorageUnavailable>>
   /**
    * Erases the calls of one caller with these identifiers, which then name new calls: a
    * conversation that was rewritten may number its calls the same way again.

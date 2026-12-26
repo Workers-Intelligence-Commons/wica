@@ -493,15 +493,18 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           ? ports.calls.forgetCaller(agentCaller(conversationId))
           : ports.calls.forgetCalls(agentCaller(conversationId), callIds),
       scripted: (agent, check, tools) => {
-        const caller = checkCaller(agent.id, check.id)
+        return scriptedCalls({
+          services: servicesOf,
+          tools,
+          conversationId: agent.id,
+          callerOf: (callId) => callerOfCheck(agent, check.id, callId, check.trust),
+          now,
+        })
+      },
+      ofCheck: ({ agentId, id }) => {
+        const caller = checkCaller(agentId, id)
         return {
-          call: scriptedCalls({
-            services: servicesOf,
-            tools,
-            conversationId: agent.id,
-            callerOf: (callId) => callerOfCheck(agent, check.id, callId, check.trust),
-            now,
-          }),
+          withdraw: () => ports.calls.withdraw(caller),
           forget: (callIds) =>
             callIds === undefined
               ? ports.calls.forgetCaller(caller)

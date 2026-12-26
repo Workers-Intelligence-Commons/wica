@@ -9,7 +9,7 @@ import {
   UPDATE_PAGE,
 } from '@workers-intelligence-commons/wica-client/api'
 import { ASK_USER_TOOL } from '@workers-intelligence-commons/question-tools'
-import { ok, type Result } from '../result.ts'
+import { fail, ok, type Result } from '../result.ts'
 import type { Exchange, ScriptCall, ScriptEnd, ScriptReply, Scripts } from '../scripts/port.ts'
 import { LIMITS } from '../scripts/port.ts'
 import type { Secrets } from '../secrets/port.ts'
@@ -19,25 +19,31 @@ import type {
   Check,
   CheckAnswer,
   CheckChange,
+  CheckKey,
   CheckRun,
   Conversation,
   StorageUnavailable,
   Wake,
 } from './port.ts'
+import { heldRun } from './runs.ts'
 import { keptSince, MIN_PERIOD_MS } from './timers.ts'
 import { type AgentChecks, COMPACT } from './tools.ts'
 import { checkWake } from './wakes.ts'
 
-/** The functions of one check: every tool of its agent, under the agent's own rights and rules. */
-export type CheckCalls = {
-  readonly call: (
-    callId: string,
-    name: string,
-    input: unknown,
-    signal: AbortSignal,
-  ) => Promise<Scripted>
-  /** Erases what is kept of these calls, or of every call of the check. */
-  readonly forget: (callIds?: readonly string[]) => Promise<unknown>
+/** Calls any tool of a check's agent, under the agent's own rights and rules. */
+export type CheckCall = (
+  callId: string,
+  name: string,
+  input: unknown,
+  signal: AbortSignal,
+) => Promise<Scripted>
+
+/** What is kept of the calls of one check, so that each is made once. */
+export type KeptCalls = {
+  /** Takes back those that wait for the person, and leaves those that were made. */
+  readonly withdraw: () => Promise<Result<void, { readonly _tag: string }>>
+  /** Erases these calls, or every call of the check. */
+  readonly forget: (callIds?: readonly string[]) => Promise<Result<void, { readonly _tag: string }>>
 }
 
 /** What the checks need besides their agents: the engine, the seal and the functions. */
@@ -55,7 +61,7 @@ export type CheckOptions = {
 }
 
 /** Checks one agent may have. */
-const MOST_CHECKS = 10
+export const MOST_CHECKS = 10
 const NOTE_MAX = 500
 const PROMPT_MAX = 4_000
 /** Characters of what a script remembers, as JSON. */
@@ -74,6 +80,8 @@ const MOST_AT_ONCE = 2
 const PLACE_MS = 60_000
 /** How often whatever waits looks again: a call for a stop, a first run for its place. */
 const WATCH_MS = 1_000
+/** How often what is left of the checks that can no longer be put back is erased. */
+const SWEEP_MS = 60 * 60_000
 
 const TURN_ONLY = 'only works while you are awake: return { wake: true, prompt } and do it then'
 /** The tools that act on the turn of a conversation, which a script has none of. */
@@ -183,9 +191,12 @@ type Outcome =
   /** Someone stopped it, or another process took it over. */
   | { readonly type: 'left' }
 
+type Start = { readonly first?: boolean; readonly held?: boolean }
+
 export type ChecksDeps = CheckOptions & {
   readonly store: AgentStore
-  readonly callsOf: (agent: Conversation, check: Check) => Promise<CheckCalls>
+  readonly callOf: (agent: Conversation, check: Check) => Promise<CheckCall>
+  readonly keptOf: (check: CheckKey) => KeptCalls
   /** Whether the agent's person may talk to it now. */
   readonly mayWake: (agentId: string) => Promise<Result<boolean, { readonly _tag: string }>>
   /** Runs the queue of an agent a check just woke. */
@@ -255,10 +266,44 @@ export function createChecks(deps: ChecksDeps) {
     at,
     state: 'running',
     tries: 0,
+    stops: 0,
     sealed: null,
     asks: [],
     answered: false,
+    unknown: [],
   })
+
+  /** Whether nothing is kept of the check any more, so that no one can put it back. */
+  async function isErased({ agentId, id }: CheckKey): Promise<boolean> {
+    const found = await store.check(agentId, id)
+    if (!found.ok || found.value !== null) return false
+    const ended = await store.endedChecks({ agentId })
+    return ended.ok && !ended.value.some((it) => it.id === id)
+  }
+
+  /** Takes back what a stopped check asks its person; the calls it made stay, to be made once. */
+  async function takeBack(check: CheckKey): Promise<void> {
+    if (await isErased(check)) {
+      await deps.keptOf(check).forget()
+      return
+    }
+    await deps.keptOf(check).withdraw()
+    // Put back meanwhile, it may have asked again just before that: it then asks once more.
+    await checks.answered(check.agentId, check.id)
+  }
+
+  let swept = 0
+  /** Erases the checks that can no longer be put back, with the calls they had made. */
+  async function sweep(): Promise<void> {
+    const at = now().getTime()
+    if (at - swept < SWEEP_MS) return
+    swept = at
+    const before = new Date(keptSince(now()).getTime() - SWEEP_MS)
+    const gone = await store.endedChecks({ before })
+    if (!gone.ok || gone.value.length === 0) return
+    for (const check of gone.value) if (!(await deps.keptOf(check).forget()).ok) return
+    await store.eraseEndedChecks(before)
+  }
 
   /** Takes a due check for a run of its own; `null` when someone else did. */
   async function claim(check: Check): Promise<Check | null> {
@@ -276,19 +321,30 @@ export function createChecks(deps: ChecksDeps) {
     return taken.ok ? taken.value : null
   }
 
-  /** Runs a claimed check to its answer, or until it waits. `first` is its run as it is set. */
-  async function execute(claimed: Check, agent: Conversation, first = false): Promise<Outcome> {
+  /**
+   * Runs a claimed check to its answer, or until it waits. `first` is its run as it is set, and
+   * `held` says that it was stopped since it last asked something.
+   */
+  async function execute(
+    claimed: Check,
+    agent: Conversation,
+    { first = false, held = false }: Start,
+  ): Promise<Outcome> {
     let current = claimed
     const run = claimed.run as CheckRun
-    const calls = await deps.callsOf(agent, claimed)
+    const callTool = await deps.callOf(agent, claimed)
     const until = now().getTime() + RUN_MS
     let exchanges: readonly Exchange[] = []
     let made = run.sealed !== null
     let asks: readonly string[] = []
+    let { unknown } = run
     let stop: Outcome | null = null
 
     const isSame = (check: Check | null) =>
-      check?.run?.id === run.id && check.run.tries === run.tries && check.run.state === 'running'
+      check?.run?.id === run.id &&
+      check.run.tries === run.tries &&
+      check.run.stops === run.stops &&
+      check.run.state === 'running'
     /** Writes a change of this run, and nothing once the run is no longer this one's. */
     const advance = async (
       wanted: (check: Check) => CheckChange,
@@ -334,7 +390,7 @@ export function createChecks(deps: ChecksDeps) {
               ? clean(verdict.reason)
               : null,
       }
-      const wakes = !first && (verdict.answer === 'yes' || stops)
+      const wakes = !first && (verdict.answer === 'yes' || stops || unknown.length > 0)
       const ended = await advance(
         () => ({
           nextAt: stops ? null : nextTime(run.at, claimed.everyMs, at),
@@ -352,12 +408,15 @@ export function createChecks(deps: ChecksDeps) {
               last,
               // What a call gave back may be in these words, and nobody vouches for it.
               made || claimed.trust === 'untrusted' ? 'untrusted' : 'known',
+              { stops, unknown },
             )
           : undefined,
       )
       if (!ended) return { type: 'left' }
       if (made)
-        await calls.forget(Array.from({ length: LIMITS.calls }, (_, index) => callIdOf(run, index)))
+        await deps
+          .keptOf(claimed)
+          .forget(Array.from({ length: LIMITS.calls }, (_, index) => callIdOf(run, index)))
       if (wakes) deps.drain(claimed.agentId)
       return { type: 'answered', verdict }
     }
@@ -365,8 +424,9 @@ export function createChecks(deps: ChecksDeps) {
     /** Leaves the run where it is, for whoever takes it up later, if anyone may. */
     const left = async (): Promise<Outcome> => {
       const found = await store.check(claimed.agentId, claimed.id)
-      // A check removed while it ran leaves nothing of the calls it made meanwhile.
-      if (found.ok && found.value === null) await calls.forget()
+      // Stopped while it ran, it may have asked something since.
+      if (found.ok && (found.value === null || found.value.run?.state === 'held'))
+        await takeBack(claimed)
       // Taken up again, it was not cut short: its person was out of reach, for example.
       else if (found.ok && isSame(found.value))
         await advance((check) => ({
@@ -403,9 +463,12 @@ export function createChecks(deps: ChecksDeps) {
           }),
         ),
       )
-      const called = calls
-        .call(callIdOf(run, call.index), call.name, JSON.parse(call.input), signal)
-        .catch((): Scripted => ({ type: 'failed', message: 'Wica could not make this call' }))
+      const called = callTool(
+        callIdOf(run, call.index),
+        call.name,
+        JSON.parse(call.input),
+        signal,
+      ).catch((): Scripted => ({ type: 'failed', message: 'Wica could not make this call' }))
       return Promise.race([called, ended])
     }
 
@@ -464,6 +527,13 @@ export function createChecks(deps: ChecksDeps) {
             reason: `The person refused the call of ${reached(batch[refused] as ScriptCall)}: ${why.message}`,
           },
         })
+      unknown = [
+        ...unknown,
+        ...batch.flatMap((call, i) => {
+          const it = called[i]
+          return it?.type === 'failed' && it.unknown ? [reached(call)] : []
+        }),
+      ]
       const replies = called.map((it): ScriptReply | null =>
         it.type === 'waiting'
           ? null
@@ -490,7 +560,7 @@ export function createChecks(deps: ChecksDeps) {
       if (waiting.length === 0) {
         const kept = await advance((check) => ({
           nextAt: leaseFrom(now()),
-          run: { ...(check.run as CheckRun), sealed: sealed.value },
+          run: { ...(check.run as CheckRun), sealed: sealed.value, unknown },
         }))
         return kept ? (replies as readonly ScriptReply[]) : leave({ type: 'left' })
       }
@@ -504,6 +574,7 @@ export function createChecks(deps: ChecksDeps) {
           answered: false,
           sealed: sealed.value,
           asks,
+          unknown,
         },
       }))
       return leave(put ? { type: 'waiting', services: waiting.map(reached) } : { type: 'left' })
@@ -522,7 +593,7 @@ export function createChecks(deps: ChecksDeps) {
     const stoppedAs = stop as Outcome | null
     if (stoppedAs?.type === 'answered') return end(stoppedAs.verdict)
     if (stoppedAs?.type === 'waiting') {
-      if (asks.some((it) => !run.asks.includes(it)))
+      if (held || asks.some((it) => !run.asks.includes(it)))
         await deps.notify(
           agent,
           `${agent.title} waits for you`,
@@ -541,15 +612,25 @@ export function createChecks(deps: ChecksDeps) {
     check: Check,
     agent: Conversation,
     alone: boolean,
-    first = false,
+    start: Start,
   ): Promise<Outcome> {
     try {
       await deps.begins?.()
-      return await execute(check, agent, first)
+      return await execute(check, agent, start)
     } finally {
       leavePlace(agent.owner, alone)
       schedule()
     }
+  }
+
+  /** Erases a check whose first run found no place, unless someone stopped it since. */
+  async function giveUp({ agentId, id, version }: Check): Promise<boolean> {
+    const taken = await change(agentId, id, (it) =>
+      it.version === version ? { nextAt: null, run: null } : null,
+    )
+    if (!taken.ok || taken.value === null) return false
+    const erased = await store.cancelCheck(agentId, id, null)
+    return erased.ok && erased.value
   }
 
   const schedule = () => {
@@ -563,6 +644,7 @@ export function createChecks(deps: ChecksDeps) {
    */
   async function runDue(): Promise<Result<ReadonlySet<string>, StorageUnavailable>> {
     const waiting = new Set<string>()
+    await sweep()
     for (;;) {
       const due = await store.dueChecks(now(), 50, [...waiting])
       if (!due.ok) return due
@@ -579,7 +661,8 @@ export function createChecks(deps: ChecksDeps) {
         if (claimed === null) {
           leavePlace(agent.owner, alone)
           waiting.add(check.agentId)
-        } else deps.background(counted(claimed, agent, alone))
+        } else
+          deps.background(counted(claimed, agent, alone, { held: check.run?.state === 'held' }))
       }
     }
   }
@@ -641,25 +724,35 @@ export function createChecks(deps: ChecksDeps) {
           return { ok: true, said: `Check ${id} set, ${inMinutes(everyMs)}. It runs soon.` }
         }
         // It is kept before it waits for its place, so that a stop meanwhile finds it.
-        if (!(await placeSoon(agent.owner))) {
+        const placed = await placeSoon(agent.owner)
+        const outcome: Outcome = placed
+          ? await counted(check, agent, false, { first: true })
+          : { type: 'left' }
+        const stays = replaces === undefined ? '' : ` ${replaces} stays as it was.`
+        if (!placed && (await giveUp(check)))
+          return notSet(`other checks run now: call it again in a few minutes.${stays}`)
+        if (outcome.type === 'answered' && outcome.verdict.answer === 'failed') {
           await store.cancelCheck(agent.id, id, null)
-          return notSet('other checks run now: call it again in a few minutes.')
+          await deps.keptOf(check).forget()
+          return notSet(`its first run failed. ${outcome.verdict.reason}${stays}`)
         }
-        const outcome = await counted(check, agent, false, true)
-        const failed =
-          outcome.type === 'left'
-            ? 'its first run was stopped.'
-            : outcome.type === 'answered' && outcome.verdict.answer === 'failed'
-              ? `its first run failed. ${outcome.verdict.reason}`
-              : null
-        if (failed !== null) {
-          await store.cancelCheck(agent.id, id, null)
-          await (await deps.callsOf(agent, check)).forget()
-          const kept = replaces === undefined ? '' : ` ${replaces} stays as it was.`
-          return notSet(`${failed}${kept}`)
+        // Whoever stopped it may put it back, now or later, so it never goes away by itself.
+        if (outcome.type === 'left') {
+          const found = await store.check(agent.id, id)
+          if (!found.ok) return unavailable
+          if (found.value === null)
+            return {
+              ok: false,
+              said: `Check ${id} was stopped during its first run, so nothing watches this. It can be put back for a day, and then goes on from there: set it again only if the person asks for it.${stays}`,
+            }
         }
-        if (replaces !== undefined) await checks.cancel(agent, replaces)
+        if (replaces !== undefined) await checks.cancel(agent.id, replaces)
         const set = `Check ${id} set, ${inMinutes(everyMs)}.`
+        if (outcome.type === 'left')
+          return {
+            ok: true,
+            said: `${set} Its first run was stopped before its end, and the check was kept: it goes on from there by itself, without making again the calls it made, and wakes you when it answers yes.`,
+          }
         if (outcome.type === 'waiting')
           return {
             ok: true,
@@ -677,44 +770,75 @@ export function createChecks(deps: ChecksDeps) {
     }),
 
     /**
-     * Ends a check with what it asked the person, and keeps it a day for `restore`. A run under way
-     * stops at its next call.
+     * Ends a check, takes back what it asked the person, and keeps it a day for `restore` with the
+     * calls it made. A run under way stops at its next call.
      */
-    async cancel(agent: Conversation, checkId: string) {
-      const found = await store.check(agent.id, checkId)
-      if (!found.ok) return found
-      if (found.value === null) return ok(false)
-      const at = now()
-      const cancelled = await store.cancelCheck(agent.id, checkId, { at, since: keptSince(at) })
-      if (cancelled.ok) await (await deps.callsOf(agent, found.value)).forget()
+    async cancel(agentId: string, checkId: string) {
+      const cancelled = await store.cancelCheck(agentId, checkId, now())
+      if (cancelled.ok && cancelled.value) await takeBack({ agentId, id: checkId })
       return cancelled
     },
 
-    /** Puts back a check ended less than a day ago; `null` when it is gone, or the agent has enough. */
-    async restore(agent: Conversation, checkId: string) {
-      const restored = await store.restoreCheck(agent.id, checkId, keptSince(now()), MOST_CHECKS)
+    /**
+     * Puts back a check ended less than a day ago, whose run goes on from the calls it made; `null`
+     * when it is gone, and `full` when the agent has enough of them.
+     */
+    async restore(agentId: string, checkId: string) {
+      const restored = await store.restoreCheck(agentId, checkId, keptSince(now()), MOST_CHECKS)
       if (restored.ok && restored.value) schedule()
       return restored
     },
 
-    /** Ends the runs under way of the agent, whose checks run again at their next time. */
-    async stop(agent: Conversation): Promise<void> {
-      const found = await store.checksOf(agent.id)
+    /**
+     * Holds the runs under way of the agent, and takes back what they asked the person. They go on
+     * from the calls they made at the next time of their check, or once `resume` is called.
+     */
+    async stop(agentId: string): Promise<void> {
+      const found = await store.checksOf(agentId)
       if (!found.ok) return
-      for (const check of found.value) {
-        if (check.run === null) continue
-        const stopped = await change(agent.id, check.id, (it) =>
-          it.run === null ? null : { run: null, nextAt: nextTime(it.run.at, it.everyMs, now()) },
+      for (const { id } of found.value) {
+        const stopped = await change(agentId, id, ({ run, everyMs }) =>
+          run === null || run.state === 'held'
+            ? null
+            : { run: heldRun(run), nextAt: nextTime(run.at, everyMs, now()) },
         )
-        if (stopped.ok && stopped.value) await (await deps.callsOf(agent, check)).forget()
+        if (stopped.ok && stopped.value) await takeBack({ agentId, id })
       }
       schedule()
+    },
+
+    /** Goes on at once with the runs that were held, as their agent comes back. */
+    async resume(agentId: string): Promise<void> {
+      const found = await store.checksOf(agentId)
+      if (!found.ok) return
+      for (const { id } of found.value)
+        await change(agentId, id, ({ run }) => (run?.state === 'held' ? { nextAt: now() } : null))
+      schedule()
+    },
+
+    /** Erases the checks of an agent that is erased, those it could put back included. */
+    async erase(agentId: string): Promise<Result<void, StorageUnavailable>> {
+      const [live, ended] = await Promise.all([
+        store.checksOf(agentId),
+        store.endedChecks({ agentId }),
+      ])
+      if (!live.ok) return live
+      if (!ended.ok) return ended
+      for (const { id } of live.value) {
+        const cancelled = await store.cancelCheck(agentId, id, null)
+        if (!cancelled.ok) return cancelled
+      }
+      for (const { id } of [...live.value, ...ended.value]) {
+        const forgotten = await deps.keptOf({ agentId, id }).forget()
+        if (!forgotten.ok) return fail({ _tag: 'StorageUnavailable', cause: forgotten.failure })
+      }
+      return ok(undefined)
     },
 
     /** Goes on with the run that waits for a call the person just answered. */
     async answered(agentId: string, checkId: string): Promise<Result<void, StorageUnavailable>> {
       const moved = await change(agentId, checkId, ({ run }) =>
-        run === null
+        run === null || run.state === 'held'
           ? null
           : run.state === 'waiting'
             ? { nextAt: now() }

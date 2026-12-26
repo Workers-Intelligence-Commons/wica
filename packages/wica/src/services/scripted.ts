@@ -9,14 +9,19 @@ import {
 } from '@workers-intelligence-commons/harness'
 import { calledTool, FIND_TOOLS, USE_TOOL } from '@workers-intelligence-commons/wica-client/api'
 import { Effect, Result } from 'effect'
-import type { Caller, CallOutcome, Services, Wait } from './contract.ts'
+import { type Caller, type CallOutcome, CUT_SHORT, type Services, type Wait } from './contract.ts'
 import { isRecord } from './schema.ts'
 import { kindOfTool, serviceOf } from './tools.ts'
 
 /** What a call of a script came to. */
 export type Scripted =
   | { readonly type: 'done'; readonly value: unknown }
-  | { readonly type: 'failed'; readonly message: string }
+  | {
+      readonly type: 'failed'
+      readonly message: string
+      /** The call began earlier and never ended: nobody knows whether it acted. */
+      readonly unknown?: true
+    }
   /** The rules or the person refused it. */
   | { readonly type: 'refused'; readonly message: string }
   | { readonly type: 'waiting'; readonly wait: Wait }
@@ -49,6 +54,7 @@ function ofOutcome(outcome: CallOutcome): Scripted {
       return { type: 'done', value: outcome.value ?? null }
     case 'refused': {
       const { error, reason } = outcome.refusal
+      if (reason === CUT_SHORT) return { type: 'failed', message: reason, unknown: true }
       const message = reason === undefined ? error : `${error}: ${reason}`
       return { type: error === 'Forbidden' ? 'refused' : 'failed', message }
     }
@@ -98,7 +104,7 @@ export function scriptedCalls(options: {
     // The tools of a Connector wait for the person until a rule answers, reading or not, as they
     // do in a conversation.
     const kind = name === FIND_TOOLS ? 'read' : (kindOfTool(ruled) ?? 'change')
-    return ofOutcome(
+    const came = ofOutcome(
       await services.call(
         options.callerOf(callId),
         serviceOf(options.tools, kind, ruled),
@@ -106,5 +112,9 @@ export function scriptedCalls(options: {
         way,
       ),
     )
+    // One that says it only reads left nothing to look for.
+    return came.type === 'failed' && ruled.annotations.readOnlyHint === true
+      ? failed(came.message)
+      : came
   }
 }

@@ -15,6 +15,7 @@ import {
 } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import { titleWords } from '../../port.ts'
+import { heldRun } from '../../runs.ts'
 import type { SqliteSyncDatabase } from '../../../storage.ts'
 import type { ChangeInput, SyncLogOn, SyncStorageFailure } from '../../../sync/port.ts'
 import type {
@@ -139,13 +140,15 @@ const goesOn = isNull(agentChecks.cancelledAt)
 const theCheck = (agentId: string, checkId: string) =>
   and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId), goesOn)
 
-/** What a check becomes as it ends: its run under way is over, and starts again once put back. */
-const ended = (row: typeof agentChecks.$inferSelect, at: Date) => ({
-  cancelledAt: at,
-  run: null,
-  nextAt: row.run === null ? row.nextAt : at,
-  version: row.version + 1,
-})
+/** What a check becomes as it ends: its run under way is held, and due once it is put back. */
+const ended = (row: typeof agentChecks.$inferSelect, at: Date) => {
+  const { run } = toCheck(row)
+  return {
+    cancelledAt: at,
+    ...(run === null ? {} : { ...checkColumns({ run: heldRun(run) }), nextAt: at }),
+    version: row.version + 1,
+  }
+}
 
 /** A check whose conversation is neither in the trash nor stopped, where its checks wait. */
 const checkAwake = (tx: Tx) =>
@@ -885,42 +888,57 @@ export function sqliteAgentStore(
         return unavailable(cause)
       }
     },
-    async cancelCheck(agentId, checkId, keep) {
+    async cancelCheck(agentId, checkId, at) {
       return withCheck(agentId, checkId, (tx, entry) => {
         const row = tx.select().from(agentChecks).where(theCheck(agentId, checkId)).get()
         if (row === undefined) return false
         const same = and(eq(agentChecks.agentId, agentId), eq(agentChecks.id, checkId))
-        if (keep === null) tx.delete(agentChecks).where(same).run()
-        else {
-          tx.delete(agentChecks)
-            .where(and(eq(agentChecks.agentId, agentId), lt(agentChecks.cancelledAt, keep.since)))
-            .run()
-          tx.update(agentChecks).set(ended(row, keep.at)).where(same).run()
-        }
+        if (at === null) tx.delete(agentChecks).where(same).run()
+        else tx.update(agentChecks).set(ended(row, at)).where(same).run()
         entry(toCheck(row), false)
         return true
       })
     },
     async restoreCheck(agentId, checkId, since, most) {
+      const ofIt = and(
+        eq(agentChecks.agentId, agentId),
+        eq(agentChecks.id, checkId),
+        gte(agentChecks.cancelledAt, since),
+      )
       return withCheck(agentId, checkId, (tx, entry) => {
-        if (checksCounted(tx, agentId) >= most) return null
-        const row = tx
-          .update(agentChecks)
-          .set({ cancelledAt: null })
-          .where(
-            and(
-              eq(agentChecks.agentId, agentId),
-              eq(agentChecks.id, checkId),
-              gte(agentChecks.cancelledAt, since),
-            ),
-          )
-          .returning()
-          .get()
+        const kept = tx.select({ id: agentChecks.id }).from(agentChecks).where(ofIt).get()
+        if (kept === undefined) return null
+        if (checksCounted(tx, agentId) >= most) return 'full'
+        const row = tx.update(agentChecks).set({ cancelledAt: null }).where(ofIt).returning().get()
         if (row === undefined) return null
         const check = toCheck(row)
         entry(check, true)
         return check
       })
+    },
+    async endedChecks(of) {
+      try {
+        const rows = db
+          .select({ agentId: agentChecks.agentId, id: agentChecks.id })
+          .from(agentChecks)
+          .where(
+            'agentId' in of
+              ? and(eq(agentChecks.agentId, of.agentId), isNotNull(agentChecks.cancelledAt))
+              : lt(agentChecks.cancelledAt, of.before),
+          )
+          .all()
+        return ok(rows)
+      } catch (cause) {
+        return unavailable(cause)
+      }
+    },
+    async eraseEndedChecks(before) {
+      try {
+        db.delete(agentChecks).where(lt(agentChecks.cancelledAt, before)).run()
+        return ok(undefined)
+      } catch (cause) {
+        return unavailable(cause)
+      }
     },
     async dueChecks(now, limit, waiting) {
       try {

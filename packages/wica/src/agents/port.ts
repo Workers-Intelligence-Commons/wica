@@ -310,16 +310,20 @@ export type CheckRun = {
   readonly id: string
   /** When it started, which its script reads as the time throughout. */
   readonly at: Date
-  /** `waiting` for the person's answer to a call. */
-  readonly state: 'running' | 'waiting'
+  /** `waiting` for the person's answer to a call, or `held` since someone stopped it. */
+  readonly state: 'running' | 'waiting' | 'held'
   /** How many times it was taken up after it was cut short, such as by a restart. */
   readonly tries: number
+  /** How many times it was stopped, so that whoever ran it before a stop knows it from its own. */
+  readonly stops: number
   /** The calls it made with their replies, sealed; `null` before the first. */
   readonly sealed: string | null
   /** The calls that wait for the person, by their identifiers. */
   readonly asks: readonly string[]
   /** The person answered while the run was not yet waiting: it goes on at once. */
   readonly answered: boolean
+  /** The tools whose call was cut short, so that nobody knows whether it acted. */
+  readonly unknown: readonly string[]
 }
 
 /**
@@ -350,6 +354,8 @@ export type Check = {
   readonly version: number
   readonly createdAt: Date
 }
+
+export type CheckKey = Pick<Check, 'agentId' | 'id'>
 
 export type CheckChange = Partial<
   Pick<Check, 'nextAt' | 'remembered' | 'failures' | 'last' | 'run'>
@@ -388,7 +394,11 @@ export type WakeSource =
       readonly missed: number
     }
   /** A check of the agent that answered yes, or that stopped and needs repair (ADR 0072). */
-  | { readonly kind: 'check'; readonly checkId: string; readonly answer: 'yes' | 'failed' }
+  | {
+      readonly kind: 'check'
+      readonly checkId: string
+      readonly answer: 'yes' | 'failed' | 'unknown'
+    }
   /** The deadline of a call that waits, from the harness's final state. */
   | { readonly kind: 'deadline' }
   | { readonly kind: 'webhook' }
@@ -723,25 +733,32 @@ export interface AgentStore {
   /** The checks of the agent, the oldest first. */
   checksOf(agentId: string): Promise<Result<readonly Check[], StorageUnavailable>>
   /**
-   * Ends the agent's check with its run under way; `false` when it had none with this identifier. It
-   * runs no more and is in no list. With `keep`, `restoreCheck` can put it back, and those of the
-   * agent ended before `keep.since` are erased; with `null`, nothing of it is kept.
+   * Ends the agent's check at `at`; `false` when it had none with this identifier. It runs no more
+   * and is in no list, until `restoreCheck` puts it back. Its run under way is held with the calls
+   * it made, so that whoever ran it changes nothing more. With `null`, nothing of it is kept.
    */
   cancelCheck(
     agentId: string,
     checkId: string,
-    keep: { readonly at: Date; readonly since: Date } | null,
+    at: Date | null,
   ): Promise<Result<boolean, StorageUnavailable>>
   /**
-   * Puts back a check ended at `since` or later, with what it remembered; one that was running or
-   * waiting for the person starts again. `null` when there is none, or when its agent has `most`.
+   * Puts back a check ended at `since` or later as it was, with what it remembered. The run it had
+   * is due at once, still held, to go on from the calls it made and make none again. `null` when
+   * there is none, and `full` when its agent has `most`: it can then still be put back later.
    */
   restoreCheck(
     agentId: string,
     checkId: string,
     since: Date,
     most: number,
-  ): Promise<Result<Check | null, StorageUnavailable>>
+  ): Promise<Result<Check | 'full' | null, StorageUnavailable>>
+  /** The checks that were ended and are still kept: those of `agentId`, or ended before a moment. */
+  endedChecks(
+    of: { readonly agentId: string } | { readonly before: Date },
+  ): Promise<Result<readonly CheckKey[], StorageUnavailable>>
+  /** Erases what is kept of the checks that were ended before a moment. */
+  eraseEndedChecks(before: Date): Promise<Result<void, StorageUnavailable>>
   /**
    * The checks to look at at `now`, oldest first, at most `limit`. Those of a conversation in the
    * trash or stopped are left out, and so are those of the agents in `waiting`, as for timers.
@@ -834,6 +851,8 @@ export type AgentFailure =
   | { readonly _tag: 'InvalidTimer'; readonly reason: string }
   /** The timer fired or was moved since the time the request names was read. */
   | { readonly _tag: 'TimerMoved'; readonly reason: string }
+  /** The agent has as many checks as it may. */
+  | { readonly _tag: 'TooManyChecks'; readonly reason: string }
   /** A budget or a wake-up limit the quotas refused. */
   | { readonly _tag: 'InvalidLimit'; readonly reason: string }
   /** The person is not a member of the organization the conversation would spend for. */
@@ -1335,15 +1354,18 @@ export interface Agents {
   /** The checks of the agent (ADR 0072), which it writes itself. */
   checks(personId: string, agentId: string): Promise<Result<readonly Check[], AgentFailure>>
   /**
-   * Ends a check, its run under way and what it asked the person; `false` when there is none.
-   * `restoreCheck` can put it back for a day.
+   * Ends a check and withdraws what it asked the person; `false` when there is none. For a day,
+   * `restoreCheck` can put it back, to go on from the calls it had made.
    */
   cancelCheck(
     personId: string,
     agentId: string,
     checkId: string,
   ): Promise<Result<boolean, AgentFailure>>
-  /** Puts back a check ended less than a day ago; fails with `InvalidTimer` when it cannot. */
+  /**
+   * Puts back a check ended less than a day ago; fails with `InvalidTimer` when there is none, and
+   * with `TooManyChecks` when the agent has as many as it may, until one of them ends.
+   */
   restoreCheck(
     personId: string,
     agentId: string,

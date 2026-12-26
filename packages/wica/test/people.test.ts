@@ -250,11 +250,12 @@ test("a failed tick sets the person's alarm again a minute later", async () => {
   expect(alarms).toEqual([new Date('2026-03-02T09:01:00Z')])
 })
 
-test("a check runs from the alarm of its person's object, which its answer sets again (ADR 0072)", async () => {
+/** The object of a person whose agent just set a check with `script`, every ten minutes. */
+async function watcher(script: string) {
   const wicaDb = await databases.sqlite()
   const objectDb = await databases.sqlite()
   closing.push(wicaDb.close, objectDb.close)
-  let at = new Date('2026-03-02T09:00:00Z')
+  const clock = { at: new Date('2026-03-02T09:00:00Z') }
   const alarms: (Date | null)[] = []
   let pending: Promise<unknown>[] = []
   const settle = async () => {
@@ -264,12 +265,10 @@ test("a check runs from the alarm of its person's object, which its answer sets 
       await Promise.all(now)
     }
   }
-  const script = `if (!remembered) return { wake: false, remember: true }
-return { wake: true, prompt: 'The time came.' }`
   const read: string[] = []
   /** What held as each script began, for a platform that may end everything while it computes. */
   const begun: { alarm: Date | null; onDisk: boolean }[] = []
-  let onDisk = false
+  const disk = { on: false }
   /** The object as Cloudflare makes it again over the same storage after it slept. */
   const object = () =>
     personAgents({
@@ -300,12 +299,12 @@ return { wake: true, prompt: 'The time came.' }`
       masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
       scripts: {
         run: (...it) => {
-          begun.push({ alarm: alarms.at(-1) ?? null, onDisk })
+          begun.push({ alarm: alarms.at(-1) ?? null, onDisk: disk.on })
           return scriptsHere().run(...it)
         },
       },
-      written: async () => void (onDisk = true),
-      now: () => at,
+      written: async () => void (disk.on = true),
+      now: () => clock.at,
       background: (work) => void pending.push(work),
       setAlarm: async (next) => void alarms.push(next),
     })
@@ -313,7 +312,7 @@ return { wake: true, prompt: 'The time came.' }`
   const front = cloudflareFront({
     db: wicaDb.db,
     auth: { mode },
-    now: () => at,
+    now: () => clock.at,
     forward: (_, request) => first.fetch(request),
   })
   const launched = await front.request(`/auth/launch?token=${mode.launchToken}`)
@@ -321,16 +320,26 @@ return { wake: true, prompt: 'The time came.' }`
     cookie: launched.headers.getSetCookie()[0]?.split(';')[0] ?? '',
     'content-type': 'application/json',
   }
-  const post = async (path: string, body: unknown) =>
-    front.request(path, { method: 'POST', headers, body: JSON.stringify(body) })
-  const made = (await (await post('/api/agents', { name: 'Watcher' })).json()) as { id: string }
-  await post(`/api/conversations/${made.id}/messages`, {
+  const ask = async (method: string, path: string, body: unknown = {}): Promise<unknown> => {
+    const answer = await front.request(path, { method, headers, body: JSON.stringify(body) })
+    const text = await answer.text()
+    return text === '' ? null : JSON.parse(text)
+  }
+  const made = (await ask('POST', '/api/agents', { name: 'Watcher' })) as { id: string }
+  await ask('POST', `/api/conversations/${made.id}/messages`, {
     parts: [{ type: 'text', text: 'watch it' }],
   })
   await settle()
+  return { object, clock, disk, alarms, read, begun, settle, ask, agent: made.id }
+}
+
+test("a check runs from the alarm of its person's object, which its answer sets again (ADR 0072)", async () => {
+  const { object, clock, disk, alarms, read, begun, settle } =
+    await watcher(`if (!remembered) return { wake: false, remember: true }
+return { wake: true, prompt: 'The time came.' }`)
   expect(alarms.at(-1)).toEqual(new Date('2026-03-02T09:10:00Z'))
-  at = new Date('2026-03-02T09:10:00Z')
-  onDisk = false
+  clock.at = new Date('2026-03-02T09:10:00Z')
+  disk.on = false
   await object().alarm()
   await settle()
   expect(read.filter((it) => it.includes('The time came.'))).toHaveLength(1)
@@ -340,4 +349,60 @@ return { wake: true, prompt: 'The time came.' }`
     { alarm: new Date('2026-03-02T09:05:00Z'), onDisk: true },
     { alarm: new Date('2026-03-02T09:15:00Z'), onDisk: true },
   ])
+})
+
+test("a check goes on from its person's object after a stop and a pause, and makes its calls once", async () => {
+  const { clock, alarms, settle, ask, agent, object, read } =
+    await watcher(`await tools.set_timer({ note: 'made once', in_minutes: 6000 })
+await tools.create_skill({ name: 'bread', description: 'Bakes bread', body: 'Knead it.' })
+return { wake: true, prompt: 'Both made' }`)
+  const waiting = async () =>
+    ((await ask('GET', '/api/requests')) as { requests: { caller: string; callId: string }[] })
+      .requests
+  const planned = async () =>
+    (await ask('GET', `/api/agents/${agent}/timers`)) as {
+      timers: { note: string }[]
+      checks: { id: string; state: string }[]
+    }
+  const { checks } = await planned()
+  const path = `/api/agents/${agent}/timers/${checks[0]?.id}`
+  const holds = [
+    async () => {
+      await ask('DELETE', path)
+      await settle()
+      expect(await waiting()).toEqual([])
+      await ask('POST', `${path}/restore`)
+    },
+    async () => {
+      await ask('PATCH', `/api/agents/${agent}`, { stopped: true })
+      await settle()
+      expect(await waiting()).toEqual([])
+      clock.at = new Date(clock.at.getTime() + 3_600_000)
+      await ask('PATCH', `/api/agents/${agent}`, { stopped: false })
+    },
+  ]
+  for (const hold of holds) {
+    expect(await waiting()).toHaveLength(1)
+    await hold()
+    await settle()
+    expect((await planned()).timers).toHaveLength(1)
+    expect((await planned()).checks).toMatchObject([{ id: checks[0]?.id, state: 'waiting' }])
+  }
+  // Interrupted, it goes on from the alarm of its next time, in the object made again.
+  await ask('POST', `/api/conversations/${agent}/interrupt`)
+  await settle()
+  const next = alarms.at(-1) as Date
+  expect(next.getTime()).toBeGreaterThan(clock.at.getTime())
+  clock.at = next
+  await object().alarm()
+  await settle()
+  const [request] = await waiting()
+  await ask('POST', '/api/requests', {
+    caller: request?.caller,
+    callId: request?.callId,
+    decision: { answer: 'allow' },
+  })
+  await settle()
+  expect(read.at(-1)).toContain('Both made')
+  expect((await planned()).timers).toHaveLength(1)
 })

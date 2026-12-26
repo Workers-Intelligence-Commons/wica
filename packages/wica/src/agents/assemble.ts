@@ -45,6 +45,7 @@ import type { Notifier } from './notifier.ts'
 import {
   type AgentStore,
   type Check,
+  type CheckKey,
   type Conversation,
   conversationResource,
   type Embeddings,
@@ -52,7 +53,7 @@ import {
   selfOf,
 } from './port.ts'
 import { HOUSE_INSTRUCTIONS } from './house.ts'
-import type { CheckCalls, Checks } from './checks.ts'
+import type { CheckCall, Checks, KeptCalls } from './checks.ts'
 import { agentTools } from './tools.ts'
 import { wicamaradeInstructions } from './wicamarade.ts'
 
@@ -135,7 +136,9 @@ export type AgentServices = {
     callIds?: readonly string[],
   ) => Promise<Result<void, { readonly _tag: string }>>
   /** `tools` and the services as the functions of a check's script (ADR 0072). */
-  readonly scripted: (agent: Conversation, check: Check, tools: ToolsPort) => CheckCalls
+  readonly scripted: (agent: Conversation, check: Check, tools: ToolsPort) => CheckCall
+  /** What is kept of the calls of a check. */
+  readonly ofCheck: (check: CheckKey) => KeptCalls
 }
 
 const REFUSED: ToolRun = {
@@ -360,7 +363,7 @@ export function assemble(deps: AssembleDeps): {
           ? {
               checks: {
                 ...checks.forAgent(agent, trust, check !== undefined),
-                cancel: (id: string) => checks.cancel(agent, id),
+                cancel: (id: string) => checks.cancel(agent.id, id),
               },
             }
           : {}),

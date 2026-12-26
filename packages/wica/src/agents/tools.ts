@@ -265,7 +265,7 @@ function checkSaid({ id, note, everyMs, nextAt, run, last, script }: Check): str
   const when =
     run?.state === 'waiting'
       ? 'waits for the person'
-      : run !== null
+      : run?.state === 'running'
         ? 'runs now'
         : nextAt === null
           ? 'stopped after its failures'

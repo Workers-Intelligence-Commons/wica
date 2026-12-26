@@ -31,6 +31,8 @@ const tool = (name: string, readOnlyHint: boolean) => ({
   annotations: { readOnlyHint },
 })
 
+const sends = (name: string) => name === 'send' || name === 'pay'
+
 /** A tool of a Connector whose schema takes seconds or more to hold large data against. */
 const strict = {
   ...tool('strict', true),
@@ -44,7 +46,14 @@ const strict = {
 }
 
 /** Wica whose agent, told `SET <json>`, calls set_check with that JSON, and else says “Done.”. */
-async function open(options: { scripts?: Scripts; free?: readonly string[] } = {}) {
+async function open(
+  options: {
+    scripts?: Scripts
+    free?: readonly string[]
+    /** What a call of `send` waits for once it has sent. */
+    sending?: () => Promise<void>
+  } = {},
+) {
   inbox = []
   sent = []
   requests = []
@@ -52,15 +61,22 @@ async function open(options: { scripts?: Scripts; free?: readonly string[] } = {
   t = await whole({
     ...(options.scripts ? { scripts: options.scripts } : {}),
     tools: toolsFromPromise({
-      list: () => [tool('mail', true), tool('send', false), tool('deep', true), strict],
+      list: () => [
+        tool('mail', true),
+        tool('send', false),
+        tool('pay', false),
+        tool('deep', true),
+        strict,
+      ],
       run: async (request) => {
-        if (request.tool === 'send') sent.push(request.input)
+        if (sends(request.tool)) sent.push(request.input)
+        if (request.tool === 'send') await options.sending?.()
         if (request.tool === 'deep')
           return {
             type: 'done',
             output: [{ type: 'text', text: '['.repeat(90_000) + ']'.repeat(90_000) }],
           }
-        const text = request.tool === 'send' ? 'sent' : JSON.stringify({ inbox })
+        const text = sends(request.tool) ? 'sent' : JSON.stringify({ inbox })
         return { type: 'done', output: [{ type: 'text', text }] }
       },
     }),
@@ -111,6 +127,7 @@ const only = async (): Promise<CheckView> => {
   if (!check || others.length > 0) throw new Error('not one check')
   return check
 }
+const noted = async (note: string) => (await checks()).find((it) => it.note === note)
 const waiting = async () => (await does<{ requests: RequestView[] }>('list_requests', {})).requests
 const pass = async (minutes = 5, wica = t.wica) => {
   t.later(minutes)
@@ -376,7 +393,7 @@ describe('a call of a check that needs the person', () => {
     expect(sent).toEqual([])
   })
 
-  test('is not made by a check that waited for its place when its agent was stopped', async () => {
+  test('is not made while its agent is stopped, by a check that waited for its place, and is made once later', async () => {
     const real = scriptsHere()
     const { promise: held, resolve: release } = Promise.withResolvers<void>()
     let slow = false
@@ -405,7 +422,10 @@ describe('a call of a check that needs the person', () => {
     await t.settle()
     await Bun.sleep(1_200)
     expect(sent).toEqual([])
-    expect((await checks()).map(({ note }) => note)).not.toContain('sends')
+    expect(await noted('sends')).toMatchObject({ state: 'scheduled', last: null })
+    await pass()
+    expect(sent).toEqual([{ to: 'Léa' }])
+    expect(await noted('sends')).toMatchObject({ last: { answer: 'yes' } })
   })
 
   test('goes away with the check, and with the work of its agent', async () => {
@@ -477,6 +497,224 @@ const dying = (calls: number): Scripts & { exchanges: Exchange[][] } => {
     },
   }
 }
+
+/** Stops the check as its person does from the calendar, then puts it back. */
+const stopAndPutBack = async (id: string) => {
+  const asked = { agent: t.agent, timer: id }
+  expect(await does<object>('cancel_agent_timer', asked)).toEqual({ cancelled: true })
+  await does('restore_agent_timer', asked)
+}
+const agree = async ({ caller, callId }: RequestView) => {
+  await does('answer_request', { caller, callId, decision: { answer: 'allow' } })
+  await t.settle()
+}
+/** Asks the agent for a check without waiting for its first run. */
+const asksFor = (script: string, note = 'sends') =>
+  does('send_to_conversation', {
+    conversation: t.agent,
+    text: `SET ${JSON.stringify({ note, script, every_minutes: 5 })}`,
+  })
+const until = async (what: () => boolean | Promise<boolean>) => {
+  for (let i = 0; i < 400 && !(await what()); i++) await Bun.sleep(10)
+  expect(await what()).toBe(true)
+}
+
+/** Sends twice: `send` is allowed at once, and `pay` waits for the person. */
+const TWO = `await tools.send({ n: 1 })
+const { inbox } = await tools.mail({})
+await tools.pay({ n: 2 })
+return { wake: true, prompt: 'both sent, ' + inbox.length }`
+
+describe('a check stopped in the middle of a run', () => {
+  const holds: Record<string, (id: string) => Promise<unknown>> = {
+    'stopped and put back': stopAndPutBack,
+    'paused and resumed': async () => {
+      await t.wica.agents.setStopped('ada', t.agent, true)
+      await t.settle()
+      expect(await waiting()).toEqual([])
+      return t.wica.agents.setStopped('ada', t.agent, false)
+    },
+    'put in the trash and out of it': async () => {
+      await t.wica.agents.trash('ada', t.agent)
+      await t.settle()
+      return t.wica.agents.restore('ada', t.agent)
+    },
+    'interrupted until its next time': async () => {
+      await t.wica.agents.interrupt('ada', t.agent)
+      await t.settle()
+      expect(await waiting()).toEqual([])
+      t.later(5)
+    },
+  }
+  for (const [how, hold] of Object.entries(holds))
+    test(`makes no call again once ${how}, and asks again only what it was asking`, async () => {
+      await open({ free: ['mail', 'send'] })
+      inbox = ['one']
+      await set(TWO)
+      expect(sent).toEqual([{ n: 1 }])
+      inbox = ['one', 'two']
+      for (let i = 0; i < 2; i++) {
+        await hold((await only()).id)
+        await t.settle()
+        await pass(0)
+        expect(sent).toEqual([{ n: 1 }])
+        expect((await waiting()).map(({ input }) => input)).toEqual([{ n: 2 }])
+      }
+      await agree((await waiting())[0] as RequestView)
+      expect(sent).toEqual([{ n: 1 }, { n: 2 }])
+      // The script reads what it had read before it was stopped.
+      expect(await only()).toMatchObject({ last: { answer: 'yes', text: 'both sent, 1' } })
+      expect(rows('service_calls')).not.toContain('"check:')
+    })
+
+  test('tells its agent of a call whose result nobody knows, and does not make it again', async () => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>()
+    await open({ free: ['mail', 'send'], sending: () => held })
+    await asksFor(SEND)
+    await until(() => sent.length === 1)
+    const { id } = await only()
+    await does('cancel_agent_timer', { agent: t.agent, timer: id })
+    await t.settle()
+    await does('restore_agent_timer', { agent: t.agent, timer: id })
+    await pass(0)
+    release()
+    await t.settle()
+    expect(sent).toHaveLength(1)
+    const woken = words(requests.at(-1) as ModelRequest)
+    expect(woken).toContain(id)
+    expect(woken).toContain('send')
+    expect(woken).toContain('Nobody knows whether')
+    expect((await only()).id).toBe(id)
+  })
+
+  test('stays when its person puts it back during its first run, and its agent reads so', async () => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>()
+    const real = scriptsHere()
+    let slow = true
+    await open({
+      scripts: {
+        run: async (run, answering) => {
+          if (slow) await held
+          return real.run(run, answering)
+        },
+      },
+    })
+    await asksFor('await tools.mail({})\nreturn { wake: false }')
+    await until(async () => (await checks()).length === 1)
+    const { id } = await only()
+    await stopAndPutBack(id)
+    slow = false
+    release()
+    await t.settle()
+    await pass(0)
+    expect(await only()).toMatchObject({ id, state: 'scheduled', last: { answer: 'no' } })
+    const said = requests.map(words).find((it) => it.includes(id))
+    expect(said).toContain('stopped')
+    expect(said).toContain('goes on')
+  })
+
+  test('stays when its person puts it back while it waits for others to end', async () => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>()
+    const real = scriptsHere()
+    let slow = false
+    await open({
+      scripts: {
+        run: async (run, answering) => {
+          if (slow && run.source.includes('// slow')) await held
+          return real.run(run, answering)
+        },
+      },
+    })
+    await set('return { wake: false } // slow')
+    await set('return { wake: false } // slow')
+    slow = true
+    t.later(5)
+    await t.wica.agents.tick()
+    await asksFor('return { wake: false }', 'late')
+    await until(async () => (await noted('late')) !== undefined)
+    const { id } = (await noted('late')) as CheckView
+    await stopAndPutBack(id)
+    release()
+    await t.settle()
+    await pass(0)
+    expect(await noted('late')).toMatchObject({ id, last: { answer: 'no' } })
+  })
+
+  test('stopped during its first run and not put back, says so to its agent and can be later', async () => {
+    const { promise: held, resolve: release } = Promise.withResolvers<void>()
+    await open({ free: ['mail', 'send'], sending: () => held })
+    await asksFor(TWO.replaceAll('pay', 'mail'))
+    await until(() => sent.length === 1)
+    const { id } = await only()
+    await does('cancel_agent_timer', { agent: t.agent, timer: id })
+    await t.settle()
+    release()
+    const said = words(requests.at(-1) as ModelRequest)
+    expect(said).toContain(id)
+    expect(said).toContain('can be put back')
+    expect(await checks()).toEqual([])
+    await does('restore_agent_timer', { agent: t.agent, timer: id })
+    await pass(0)
+    expect(sent).toHaveLength(1)
+  })
+
+  test('asks again when it is put back before its stop has taken back what it asked', async () => {
+    await open({ free: ['mail', 'send'] })
+    await set(TWO)
+    const { promise: held, resolve: release } = Promise.withResolvers<void>()
+    const { calls } = t.ports
+    const withdraw = calls.withdraw.bind(calls)
+    Object.assign(calls, {
+      withdraw: async (caller: string) => {
+        await held
+        return withdraw(caller)
+      },
+    })
+    const asked = { agent: t.agent, timer: (await only()).id }
+    const stopping = does('cancel_agent_timer', asked)
+    await until(async () => (await checks()).length === 0)
+    await does('restore_agent_timer', asked)
+    await until(async () => (await only()).state === 'waiting')
+    release()
+    await stopping
+    await t.settle()
+    const [request, ...others] = await waiting()
+    expect(others).toEqual([])
+    await agree(request as RequestView)
+    expect(sent).toEqual([{ n: 1 }, { n: 2 }])
+    expect(await only()).toMatchObject({ last: { answer: 'yes' } })
+  })
+
+  test('says that its agent has ten others, and can be put back once one of them is stopped', async () => {
+    await open()
+    await set('return { wake: false }')
+    const { id } = await only()
+    const asked = { agent: t.agent, timer: id }
+    await does('cancel_agent_timer', asked)
+    for (let i = 0; i < 10; i++) await set('return { wake: false }')
+    const refused = await t.wica.services.byPerson(ada, 'restore_agent_timer', asked)
+    expect(refused).toMatchObject({ error: 'TooManyChecks' })
+    const [one] = await checks()
+    await does('cancel_agent_timer', { agent: t.agent, timer: one?.id })
+    expect(await does<object>('restore_agent_timer', asked)).toMatchObject({ id })
+  })
+
+  test('leaves nothing of its calls once it can no longer be put back, or its agent is erased', async () => {
+    await open({ free: ['mail', 'send'] })
+    await set(TWO)
+    await does('cancel_agent_timer', { agent: t.agent, timer: (await only()).id })
+    expect(rows('service_calls')).toContain('"check:')
+    await pass(24 * 60 + 90)
+    expect(rows('service_calls')).not.toContain('"check:')
+    expect(rows('agent_checks')).toBe('[]')
+    await set(TWO)
+    await does('cancel_agent_timer', { agent: t.agent, timer: (await only()).id })
+    await t.wica.agents.trash('ada', t.agent)
+    await t.wica.agents.erase('ada', t.agent)
+    await t.settle()
+    expect(rows('service_calls')).not.toContain('"check:')
+  })
+})
 
 const client = () => (t.db as unknown as { $client: Database }).$client
 

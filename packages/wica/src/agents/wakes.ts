@@ -164,9 +164,16 @@ export function checkWake(
   runId: string,
   last: CheckAnswer,
   trust: 'known' | 'untrusted',
+  /** Whether it stopped, and the tools whose call was cut short in this run. */
+  { stops, unknown }: { readonly stops: boolean; readonly unknown: readonly string[] },
 ): Wake {
   const { id, note, script } = check
-  const answer = last.answer === 'yes' ? 'yes' : 'failed'
+  const answer = stops ? 'failed' : unknown.length > 0 ? 'unknown' : 'yes'
+  const said = last.text ?? ''
+  const cut =
+    unknown.length === 0
+      ? ''
+      : `Your check ${id} (${note}) was cut short while it called ${unknown.join(', ')}, and the call was not made again. Nobody knows whether it acted: look, and make it yourself only if it did not.\n\n`
   return {
     source: { kind: 'check', checkId: id, answer },
     input: {
@@ -175,8 +182,10 @@ export function checkWake(
       trust,
       parts: text(
         answer === 'yes'
-          ? `Your check ${id} (${note}) answered yes:\n${last.text ?? ''}`
-          : `Your check ${id} (${note}) stopped, so nothing watches this for you now. Its last run ended with:\n${last.text ?? ''}\n\nIf it is still needed and the script can be repaired, call set_check with the repaired script and "replaces": "${id}". Otherwise remove it with cancel_timer. Its script is:\n${script}`,
+          ? `Your check ${id} (${note}) answered yes:\n${said}`
+          : answer === 'unknown'
+            ? `${cut}The check goes on at its next time. This run ${last.answer === 'yes' ? `answered yes:\n${said}` : last.answer === 'no' ? 'answered no.' : `ended with:\n${said}`}`
+            : `${cut}Your check ${id} (${note}) stopped, so nothing watches this for you now. Its last run ended with:\n${said}\n\nIf it is still needed and the script can be repaired, call set_check with the repaired script and "replaces": "${id}". Otherwise remove it with cancel_timer. Its script is:\n${script}`,
       ),
     },
     key: `check:${id}:${runId}`,

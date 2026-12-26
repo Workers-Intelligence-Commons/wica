@@ -1,6 +1,6 @@
 # 0072. An agent watches for something with a script, which decides whether to wake it
 
-Status: enforced, 2026-12-26, by the conformance suite of the engine, which holds the attacks against it and runs on every way Wica runs a script, by the storage suites, and by the tests of the checks, which hold that a call is made once over a wait and a restart, that what is put away cannot be altered, and that stopping an agent stops its checks. No check covers the limit on computing that a hosting platform sets itself. It adds to [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md).
+Status: enforced, 2026-12-26, by the conformance suite of the engine, which holds the attacks against it and runs on every way Wica runs a script, by the storage suites, and by the tests of the checks, which hold that a call is made once over a wait, a restart, a stop and a pause, also when these come at random moments, that what is put away cannot be altered, and that stopping an agent stops its checks. No check covers the limit on computing that a hosting platform sets itself. It adds to [ADR 0056](0056-everything-a-person-can-do-is-a-tool.md).
 
 ## Context
 
@@ -28,6 +28,14 @@ Wica keeps each call with its reply before the script goes on. After a wait or a
 
 Each call also has an identifier that stays the same, under which Wica makes it once ([ADR 0056](0056-everything-a-person-can-do-is-a-tool.md)).
 
+### A run that is stopped is held, not lost
+
+When someone stops a check, pauses its agent or stops the agent's work, the run under way is held with the calls it made and their replies. What it was asking the person is withdrawn. Once the check is put back or the agent resumes, the run goes on from there: it makes no call again, and asks the person again only for what was still waiting. The calls are kept as long as the check can be put back, and are erased after that.
+
+A call may be under way at the moment of the stop, so that nobody knows whether it acted. It is not made again. The script reads that its result is unknown, and the agent is woken to look, whatever the run answers.
+
+A check never disappears because it was stopped, even during its first run: only a first run that fails keeps a check from being set. The agent that was setting it reads what became of it.
+
 ### What is put away is sealed
 
 The calls of a run are encrypted and authenticated under the master key of the instance, for one run of one check, with its script and what it remembered. A reply that was changed, or moved to another run, ends the run without a call. An instance without a master key therefore has no checks. The seal does not cover the check itself: whoever can write the storage of Wica can also start a run again or set a check, as they can wake any agent.
@@ -44,7 +52,7 @@ The script runs once as soon as the agent gives it, and a script that fails is n
 
 ### A check belongs to its agent
 
-Pausing an agent, or putting it in the trash, stops its checks. Stopping its work ends their runs under way. What a script calls and the wake-ups it causes count as the agent's. What wakes the agent after a run that made calls is treated as text from outside, because it may hold what those calls gave back.
+Pausing an agent, or putting it in the trash, stops its checks. Stopping its work holds their runs under way until their next time. What a script calls and the wake-ups it causes count as the agent's. What wakes the agent after a run that made calls is treated as text from outside, because it may hold what those calls gave back.
 
 ## Consequences
 
@@ -52,7 +60,9 @@ An agent can watch something every few minutes at no model cost.
 
 A script that makes several calls runs again from its start after each wait, which costs a little computing. Its author has nothing to do for it.
 
-If Wica stops between a call that only reads and the moment its reply is kept, that call may be read again. A call that changes something is never made again: when Wica cannot know whether it was made, it says so to the script.
+A run held for a long time goes on with the replies it had then, and with the time at which it started.
+
+If Wica stops between a call that only reads and the moment its reply is kept, that call may be read again. A call that changes something is never made again: when Wica cannot know whether it was made, it says so to the script and to its agent.
 
 On a hosting platform that starts no process, how long a script computes stays unbounded by Wica. A search through a long text, a sort without a function, reading or writing large JSON, changing the case of a long text or multiplying big numbers can hold everything that runs with it until the platform ends it. What runs with it is that person's own agents, which come back afterwards, and the check stops after a few such runs.
 

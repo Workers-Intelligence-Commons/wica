@@ -96,7 +96,9 @@ export const timerMoment = (timer: Timer): TimerMoment => ({
 })
 
 export const checkView = ({ id, note, script, everyMs, nextAt, run, last }: Check): CheckView => {
-  const state = run?.state ?? (nextAt === null ? ('stopped' as const) : ('scheduled' as const))
+  // A run that is held goes on at the next time, as a new one would begin.
+  const state =
+    run !== null && run.state !== 'held' ? run.state : nextAt === null ? 'stopped' : 'scheduled'
   return {
     id,
     note,

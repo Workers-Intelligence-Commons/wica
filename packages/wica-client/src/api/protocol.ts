@@ -35,6 +35,7 @@ export const API_PREFIX = '/api'
  * - `InvalidTimer` and `InvalidLimit` (422): Wica refused the timer or the limit;
  * - `TimerMoved` (409): the timer no longer waits for the time the request names, because it fired or
  *   was moved; `reason` gives the one it waits for now;
+ * - `TooManyChecks` (409): the agent has as many checks as it may, so none is put back until one ends;
  * - `NotOffered` (404): this server does not run the feature, such as secrets on a server without a
  *   master key, or the contributor setting outside the official instance;
  * - `OutdatedVersion` (409): the person answered a text that changed since they read it;
@@ -101,6 +102,7 @@ export type ApiErrorTag =
   | 'AgentStopped'
   | 'InvalidTimer'
   | 'TimerMoved'
+  | 'TooManyChecks'
   | 'InvalidLimit'
   | 'NotAMember'
   | 'NotOffered'
@@ -158,6 +160,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   AgentStopped: 409,
   InvalidTimer: 422,
   TimerMoved: 409,
+  TooManyChecks: 409,
   InvalidLimit: 422,
   NotAMember: 403,
   NotOffered: 404,

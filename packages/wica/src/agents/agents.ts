@@ -36,7 +36,7 @@ import {
 } from './assemble.ts'
 import { HOUSE_TITLE, openHouse } from './house.ts'
 import { readableBy } from './reach.ts'
-import { type CheckOptions, type Checks, createChecks } from './checks.ts'
+import { type CheckOptions, type Checks, createChecks, MOST_CHECKS } from './checks.ts'
 import { createNotifier } from './notifier.ts'
 import { channelPlace, createChannels, seated, seatId, withoutMember } from './channels.ts'
 import {
@@ -383,7 +383,8 @@ export function createAgents(deps: AgentsDeps): Agents & {
       ? createChecks({
           ...deps.checks,
           store,
-          callsOf: async (agent, check) =>
+          keptOf: services.ofCheck,
+          callOf: async (agent, check) =>
             services.scripted(agent, check, await assembled.toolsInCheck(agent, journal, check)),
           mayWake: (agentId) => mayWake(agentId),
           drain: (agentId) => background(runner.drain(agentId)),
@@ -859,13 +860,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
         if (!erased.ok) return fail({ _tag: 'StorageUnavailable', cause: erased.failure.cause })
       }
     if (checks)
-      for (const conversation of tree.value) {
-        const kept = await store.checksOf(conversation.id)
-        if (!kept.ok) return kept
-        for (const { id } of kept.value) {
-          const cancelled = await checks.cancel(conversation, id)
-          if (!cancelled.ok) return cancelled
-        }
+      for (const { id } of tree.value) {
+        const erased = await checks.erase(id)
+        if (!erased.ok) return erased
       }
     if (deps.services)
       for (const { id } of tree.value) {
@@ -981,10 +978,16 @@ export function createAgents(deps: AgentsDeps): Agents & {
     return ok(undefined)
   }
 
-  /** Stops the turn of the conversation and the runs of its checks. */
+  /** Stops the turn of the conversation and holds the runs of its checks. */
   function stopWork(conversation: Conversation, by: Stopper) {
     background(runner.stop(conversation.id, by))
-    if (checks) background(checks.stop(conversation))
+    if (checks) background(checks.stop(conversation.id))
+  }
+
+  /** Goes on with what waited while the conversation was held, and with the runs of its checks. */
+  function resumeWork(conversationId: string) {
+    background(runner.drain(conversationId))
+    if (checks) background(checks.resume(conversationId))
   }
 
   /** Puts the conversation in the trash, and stops its work and that of its seats. */
@@ -1001,7 +1004,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
     const restored = await store.trash(id, null)
     if (!restored.ok) return restored
     const tree = await withSeats(restored.value)
-    if (tree.ok) for (const c of tree.value) background(runner.drain(c.id))
+    if (tree.ok) for (const c of tree.value) resumeWork(c.id)
     return restored
   }
 
@@ -1166,7 +1169,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       const changed = await store.updateConversation(agentId, { stopped })
       if (changed.ok) {
         if (stopped) stopWork(agent.value, by)
-        else background(runner.drain(agentId))
+        else resumeWork(agentId)
       }
       return changed
     },
@@ -1711,13 +1714,18 @@ export function createAgents(deps: AgentsDeps): Agents & {
     async cancelCheck(personId, agentId, checkId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      return checks ? checks.cancel(agent.value, checkId) : ok(false)
+      return checks ? checks.cancel(agentId, checkId) : ok(false)
     },
     async restoreCheck(personId, agentId, checkId) {
       const agent = await ownAgent(personId, agentId)
       if (!agent.ok) return agent
-      const restored = checks ? await checks.restore(agent.value, checkId) : ok(null)
+      const restored = checks ? await checks.restore(agentId, checkId) : ok(null)
       if (!restored.ok) return restored
+      if (restored.value === 'full')
+        return fail({
+          _tag: 'TooManyChecks',
+          reason: `this agent has ${MOST_CHECKS} other checks: cancel one, then put this one back`,
+        })
       return restored.value === null
         ? fail({ _tag: 'InvalidTimer', reason: 'this check can no longer be put back' })
         : ok(restored.value)
