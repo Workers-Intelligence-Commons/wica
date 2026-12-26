@@ -1691,7 +1691,7 @@ export type IndexSeat = {
 export const INDEX_SEAT_PREFIX = 'seat:'
 
 /**
- * What a person has seen of one journal (ADR 0072), by the place of its items in it, the first one
+ * What a person has seen of one journal (ADR 0075), by the place of its items in it, the first one
  * at 1. A mark only grows.
  */
 export type SeenMark = {
@@ -1835,7 +1835,7 @@ export const apiPaths = {
   channels: () => `${API_PREFIX}/channels`,
   channel: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}`,
   goOn: (channelId: string) => `${API_PREFIX}/channels/${segment(channelId)}/go-on`,
-  /** What the person has seen of their conversations (ADR 0072). */
+  /** What the person has seen of their conversations (ADR 0075). */
   seen: () => `${API_PREFIX}/seen`,
   arrangement: (conversationId: string) =>
     `${API_PREFIX}/conversations/${segment(conversationId)}/arrangement`,

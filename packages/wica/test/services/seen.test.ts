@@ -1,4 +1,4 @@
-// What a person has seen of their conversations (ADR 0072), through Wica: the person alone says it,
+// What a person has seen of their conversations (ADR 0075), through Wica: the person alone says it,
 // for their own conversations, and it goes with them when they are erased.
 
 import { afterEach, expect, test } from 'bun:test'

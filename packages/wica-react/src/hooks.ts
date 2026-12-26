@@ -80,7 +80,7 @@ export function useChannels(): ChannelsState {
   )
 }
 
-/** What the person has seen on whichever device (ADR 0072), kept current from their index. */
+/** What the person has seen on whichever device (ADR 0075), kept current from their index. */
 export function useSeenRows(): {
   /** Whose rows they are; `null` before the session is known. */
   readonly person: string | null

@@ -153,7 +153,7 @@ export type AgentsDeps = {
   readonly streamOf: (conversationId: string) => string
   /** The streams' log, from which erasing a conversation removes its stream and its history. */
   readonly log: Pick<SyncLog, 'erase' | 'trim'>
-  /** What the person has seen of their conversations (ADR 0072). */
+  /** What the person has seen of their conversations (ADR 0075). */
   readonly seen: SeenStore
   readonly now: () => Date
   /** A new unique identifier. */
@@ -389,7 +389,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
 
   /**
    * Counts nothing as seen of a conversation that has just begun, so that whatever is said there
-   * before the person opens Wica is unread (ADR 0072). A failure is left alone: a conversation
+   * before the person opens Wica is unread (ADR 0075). A failure is left alone: a conversation
    * nothing counted still shows what an agent chose to tell the person.
    */
   const nothingSeen = async ({ id, owner }: Conversation) =>

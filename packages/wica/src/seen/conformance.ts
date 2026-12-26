@@ -24,7 +24,7 @@ const mark = (journal: string, upTo: number, alone: readonly number[] = []): See
 })
 
 /**
- * Runs the behavior `SeenStore` promises against every adapter of the port (ADR 0072). `remote`:
+ * Runs the behavior `SeenStore` promises against every adapter of the port (ADR 0075). `remote`:
  * the adapters that run apart from the suite, such as inside a Durable Object, by name.
  */
 export function seenStoreConformance(

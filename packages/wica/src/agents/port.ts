@@ -872,7 +872,7 @@ export interface Agents {
     trust: 'known' | 'untrusted',
   ): Promise<Result<Conversation, AgentFailure>>
   /**
-   * Adds `marks` to what the person has seen of their conversations (ADR 0072). A mark of a
+   * Adds `marks` to what the person has seen of their conversations (ADR 0075). A mark of a
    * conversation that is not theirs, such as one just erased, changes nothing.
    */
   markSeen(personId: string, marks: readonly SeenMark[]): Promise<Result<void, AgentFailure>>

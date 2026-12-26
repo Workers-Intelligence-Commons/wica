@@ -1,4 +1,4 @@
-// What each person has seen of their conversations (ADR 0072): the contract of its storage. A mark
+// What each person has seen of their conversations (ADR 0075): the contract of its storage. A mark
 // only grows, so that two devices that write at once, or one that comes back after a while, never
 // make unseen what the person saw.
 

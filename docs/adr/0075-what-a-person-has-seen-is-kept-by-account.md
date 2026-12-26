@@ -1,4 +1,4 @@
-# 0072. What a person has seen is kept by account, and only grows
+# 0075. What a person has seen is kept by account, and only grows
 
 Status: enforced, 2026-12-26. The conformance suite of its storage holds that a mark only grows, for one person alone, on every platform, and the browser tests hold that a second device follows, that another account of the same organization does not, and that a screen with nobody in front marks nothing.
 

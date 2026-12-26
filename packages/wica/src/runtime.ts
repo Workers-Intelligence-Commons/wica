@@ -21,7 +21,7 @@ export type AgentsStorage = {
   readonly store: AgentStore
   readonly journal: PromiseJournal
   readonly log: SyncLog
-  /** What each person has seen of their conversations (ADR 0072). */
+  /** What each person has seen of their conversations (ADR 0075). */
   readonly seen: SeenStore
 }
 

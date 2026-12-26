@@ -165,7 +165,7 @@ export type ChannelRow = IndexChannel
 /** A row of the seats collection: where an agent's journal of a channel is now. */
 export type SeatRow = IndexSeat
 
-/** A row of what the person has seen, one for each journal they saw something of (ADR 0072). */
+/** A row of what the person has seen, one for each journal they saw something of (ADR 0075). */
 export type SeenRow = SeenMark
 
 /** A row of a conversation's collection: an item, keyed by its id, and its place. */
@@ -567,7 +567,7 @@ export function createWicaClient(options: WicaClientOptions) {
     arrange: (conversationId: string, body: ArrangementBody) =>
       call<ConversationView>('PUT', apiPaths.arrangement(conversationId), body),
 
-    /** Adds `marks` to what the person has seen (ADR 0072), which their other devices follow. */
+    /** Adds `marks` to what the person has seen (ADR 0075), which their other devices follow. */
     markSeen: (marks: readonly SeenMark[]) => call('POST', apiPaths.seen(), { marks }, none),
 
     // Conversations, with an agent or none (ADR 0023)
@@ -1085,7 +1085,7 @@ export function createWicaClient(options: WicaClientOptions) {
         (row) => row.id,
       ),
 
-    /** What the person has seen of each journal, on whichever device, kept current (ADR 0072). */
+    /** What the person has seen of each journal, on whichever device, kept current (ADR 0075). */
     seen: (personId: string): Collection<SeenRow, string> =>
       collectionOf<SeenRow>(
         indexStream(personId),

@@ -1,4 +1,4 @@
-// What the page counts as seen at once and saves afterwards in the person's account (ADR 0072):
+// What the page counts as seen at once and saves afterwards in the person's account (ADR 0075):
 // nothing seen is lost to a network that fails, a page that closes or another device.
 
 import { describe, expect, jest, test } from 'bun:test'

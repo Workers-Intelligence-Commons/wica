@@ -1,6 +1,6 @@
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
-/** What each person has seen of each journal (ADR 0072). */
+/** What each person has seen of each journal (ADR 0075). */
 export const seenMarks = sqliteTable(
   'seen_marks',
   {

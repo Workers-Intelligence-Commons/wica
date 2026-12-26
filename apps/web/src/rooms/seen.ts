@@ -1,4 +1,4 @@
-// What the person has seen of their conversations, which their account keeps (ADR 0072). This page
+// What the person has seen of their conversations, which their account keeps (ADR 0075). This page
 // counts it at once and tells Wica afterwards; until Wica gives it back in the person's index, it
 // waits here and in the browser, so that a network that fails or a page that closes loses nothing.
 
@@ -168,7 +168,7 @@ export function createSeen(options: {
   }
 }
 
-/** Where an earlier Wica counted, in this browser, the replies read in a room (ADR 0072). */
+/** Where an earlier Wica counted, in this browser, the replies read in a room (ADR 0075). */
 const countKey = (conversationId: string) => `wica:seen:${conversationId}`
 
 /** That count, or `null` when there is none. */

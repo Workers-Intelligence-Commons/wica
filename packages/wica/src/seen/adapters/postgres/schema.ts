@@ -1,6 +1,6 @@
 import { integer, pgTable, primaryKey, text } from 'drizzle-orm/pg-core'
 
-/** What each person has seen of each journal (ADR 0072). */
+/** What each person has seen of each journal (ADR 0075). */
 export const seenMarks = pgTable(
   'seen_marks',
   {

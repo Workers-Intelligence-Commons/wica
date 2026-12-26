@@ -154,7 +154,7 @@ export type ChannelsDeps = {
   readonly instructionsOf: (agentId: string) => Promise<string>
   /** Queues `wake` for the seat and runs its queue in the background. */
   readonly wake: (seat: Conversation, wake: Wake) => Promise<Result<void, AgentFailure>>
-  /** Counts nothing as seen of a seat that has just been made (ADR 0072). */
+  /** Counts nothing as seen of a seat that has just been made (ADR 0075). */
   readonly nothingSeen: (seat: Conversation) => Promise<void>
 }
 

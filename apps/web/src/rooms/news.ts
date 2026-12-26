@@ -165,7 +165,7 @@ export function saidIn(items: readonly Item[], view: ConversationView): Said {
 /**
  * What a conversation that nothing counted yet starts with as seen: its replies, so that a first
  * visit does not present a whole history as unread, and never what the Wicamarade chose to tell
- * the person, which stays until they saw it (ADR 0072).
+ * the person, which stays until they saw it (ADR 0075).
  */
 export function seenAtFirst({ chosen, all }: Said): Pick<SeenMark, 'upTo' | 'alone'> {
   const first = chosen[0] ?? Number.POSITIVE_INFINITY
