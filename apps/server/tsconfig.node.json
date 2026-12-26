@@ -5,5 +5,5 @@
     "lib": ["ES2023"],
     "types": ["bun"]
   },
-  "include": ["src/node", "test/node"]
+  "include": ["src/node", "test/node", "../../packages/script-process/src/wasm.d.ts"]
 }

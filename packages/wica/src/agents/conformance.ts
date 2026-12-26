@@ -15,6 +15,7 @@ import { sqliteAgentStore } from './adapters/sqlite/store.ts'
 import { webPushChannel } from './adapters/web-push/channel.ts'
 import type {
   AgentStore,
+  Check,
   Conversation,
   ChannelTarget,
   Embeddings,
@@ -116,6 +117,23 @@ const timer = (overrides: Partial<Timer> = {}): Timer => ({
   note: 'check the mail',
   nextAt: at(30),
   everyMs: null,
+  ...overrides,
+})
+
+const check = (overrides: Partial<Check> = {}): Check => ({
+  id: 'k1',
+  agentId: 'a1',
+  note: 'new mail',
+  script: "return { wake: false, remember: 'é\\n' }",
+  everyMs: 300_000,
+  nextAt: at(10),
+  trust: 'known',
+  remembered: null,
+  failures: 0,
+  last: null,
+  run: null,
+  version: 1,
+  createdAt: at(0),
   ...overrides,
 })
 
@@ -537,6 +555,74 @@ export function agentStoreConformance(
         await close()
       })
 
+      test('keeps the checks of each agent as they are, and changes one at the version seen only', async () => {
+        const { value: store, close } = await open()
+        value(await store.createConversation(agent()))
+        value(await store.createConversation(agent({ id: 'a2', title: 'Other' })))
+        value(await store.addCheck(check(), 10))
+        expect(value(await store.addCheck(check({ note: 'added twice' }), 10))).toBe(false)
+        const more = Array.from({ length: 5 }, (_, i) => check({ id: `more${i}` }))
+        const added = await Promise.all(more.map((it) => store.addCheck(it, 3)))
+        expect(added.filter((it) => value(it))).toHaveLength(2)
+        for (const { id } of more) value(await store.cancelCheck('a1', id))
+        value(await store.addCheck(check({ agentId: 'a2', trust: 'untrusted' }), 10))
+        expect(value(await store.checksOf('a1'))).toEqual([check()])
+        expect(value(await store.check('a2', 'k1'))?.trust).toBe('untrusted')
+        expect(value(await store.check('a1', 'nothing'))).toBeNull()
+        const run = {
+          id: 'r1',
+          at: at(10),
+          state: 'waiting',
+          tries: 1,
+          sealed: 'sealed',
+          asks: ['r1:0'],
+          answered: false,
+        } as const
+        const waiting = value(await store.moveCheck(check(), { nextAt: null, run }))
+        expect(waiting).toEqual(check({ nextAt: null, run, version: 2 }))
+        const last = { at: at(12), answer: 'yes', text: 'New mail' } as const
+        const change = { nextAt: at(15), run: null, last, remembered: '[1]', failures: 0 }
+        const wake = { wake: message('woken', 'k1:r1'), at: at(12) }
+        // Someone who saw it before the change neither changes it nor wakes anyone.
+        expect(value(await store.moveCheck(check(), change, wake))).toBeNull()
+        expect(value(await store.queued('a1'))).toEqual([])
+        const moved = value(await store.moveCheck(waiting as Check, change, wake))
+        expect(moved).toEqual(check({ ...change, version: 3 }))
+        expect(value(await store.checksOf('a1'))).toEqual([moved as Check])
+        expect(value(await store.queued('a1')).map((w) => w.key)).toEqual(['k1:r1'])
+        expect(value(await store.cancelCheck('a1', 'k1'))).toBe(true)
+        expect(value(await store.cancelCheck('a1', 'k1'))).toBe(false)
+        expect(value(await store.moveCheck(moved as Check, { failures: 1 }))).toBeNull()
+        expect(value(await store.checksOf('a2'))).toHaveLength(1)
+        await close()
+      })
+
+      test('finds the due checks, but for those of an agent stopped, in the trash or asked to wait', async () => {
+        const { value: store, close } = await open()
+        for (const id of ['a1', 'a2', 'a3', 'a4'])
+          value(await store.createConversation(agent({ id, title: id })))
+        value(await store.addCheck(check({ nextAt: at(12) }), 10))
+        value(await store.addCheck(check({ id: 'k2', nextAt: null }), 10))
+        value(await store.addCheck(check({ agentId: 'a2', nextAt: at(8) }), 10))
+        value(await store.addCheck(check({ agentId: 'a3', nextAt: at(9) }), 10))
+        value(await store.addCheck(check({ agentId: 'a4', nextAt: at(40) }), 10))
+        const due = async (waiting?: readonly string[]) =>
+          value(await store.dueChecks(at(20), 10, waiting)).map((it) => `${it.agentId}/${it.id}`)
+        expect(await due()).toEqual(['a2/k1', 'a3/k1', 'a1/k1'])
+        expect(value(await store.dueChecks(at(20), 1)).map((it) => it.agentId)).toEqual(['a2'])
+        value(await store.updateConversation('a2', { stopped: true }))
+        value(await store.trash('a3', at(5)))
+        expect(await due()).toEqual(['a1/k1'])
+        expect(value(await store.nextCheckAt())).toEqual(at(12))
+        expect(await due(['a1'])).toEqual([])
+        expect(value(await store.nextCheckAt(['a1']))).toEqual(at(40))
+        expect(value(await store.nextCheckAt(['a1', 'a4']))).toBeNull()
+        value(await store.updateConversation('a2', { stopped: false }))
+        value(await store.trash('a3', null))
+        expect(await due()).toEqual(['a2/k1', 'a3/k1', 'a1/k1'])
+        await close()
+      })
+
       test("keeps each person's notification settings and permission rules apart", async () => {
         const { value: store, close } = await open()
         expect(value(await store.notificationSettings('ada'))).toEqual({
@@ -673,6 +759,7 @@ export function agentStoreConformance(
         value(await store.setMemory('a1', 'remember'))
         value(await store.enqueue('a1', message('hello'), at(1)))
         value(await store.setTimer(timer()))
+        value(await store.addCheck(check(), 10))
         value(await store.putEmbeddings('a1', new Map([['i1', [1]]])))
         value(
           await store.holdNotification({
@@ -693,6 +780,7 @@ export function agentStoreConformance(
         expect(value(await store.agentByWebhook('hook'))).toBeNull()
         expect(value(await store.queued('a1'))).toEqual([])
         expect(value(await store.timersOf('a1'))).toEqual([])
+        expect(value(await store.checksOf('a1'))).toEqual([])
         expect(value(await store.embeddings('a1')).size).toBe(0)
         expect(value(await store.dueNotifications(at(40)))).toEqual([])
         expect(value(await store.agentsWithQueue())).toEqual([])

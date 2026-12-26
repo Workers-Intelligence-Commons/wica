@@ -31,7 +31,17 @@ import {
   type MachinesOptions,
   type WicaOptions,
 } from '../wica.ts'
-import { agentCaller, callerOfAgent, knownOf, trustIn, wicaServices } from '../services.ts'
+import {
+  agentCaller,
+  callerOfAgent,
+  callerOfCheck,
+  checkCaller,
+  knownOf,
+  trustIn,
+  wicaServices,
+} from '../services.ts'
+import { scriptedCalls } from '../services/scripted.ts'
+import type { Scripts } from '../scripts/port.ts'
 import type { Services } from '../services/port.ts'
 import { checkedTools, servicePermission, serviceTools, sparedBy } from '../services/tools.ts'
 import { backgroundMachineCalls } from '../machines/background.ts'
@@ -146,6 +156,15 @@ export type AssembleWicaOptions = {
   readonly channels?: readonly NotificationChannel[]
   readonly embeddings?: Embeddings
   readonly secrets?: Secrets
+  /**
+   * Runs the scripts agents write to be woken (ADR 0072), whose runs `secrets` seals: without
+   * either, agents set no check.
+   */
+  readonly scripts?: Scripts
+  /** Told that a check has a new time to run at, on a platform that sets an alarm. */
+  readonly scheduled?: () => void
+  /** Awaited before a script runs, on a platform that may end everything while one computes. */
+  readonly begins?: () => Promise<unknown>
   readonly consents?: Consents
   /** A new secret for a webhook address; a random one when absent. */
   readonly newToken?: () => string
@@ -473,7 +492,33 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         callIds === undefined
           ? ports.calls.forgetCaller(agentCaller(conversationId))
           : ports.calls.forgetCalls(agentCaller(conversationId), callIds),
+      scripted: (agent, check, tools) => {
+        const caller = checkCaller(agent.id, check.id)
+        return {
+          call: scriptedCalls({
+            services: servicesOf,
+            tools,
+            conversationId: agent.id,
+            callerOf: (callId) => callerOfCheck(agent, check.id, callId, check.trust),
+            now,
+          }),
+          forget: (callIds) =>
+            callIds === undefined
+              ? ports.calls.forgetCaller(caller)
+              : ports.calls.forgetCalls(caller, callIds),
+        }
+      },
     },
+    ...(options.scripts && options.secrets
+      ? {
+          checks: {
+            scripts: options.scripts,
+            seal: options.secrets,
+            ...(options.scheduled ? { scheduled: options.scheduled } : {}),
+            ...(options.begins ? { begins: options.begins } : {}),
+          },
+        }
+      : {}),
     channels: options.channels ?? [],
     quotas,
     authorization,

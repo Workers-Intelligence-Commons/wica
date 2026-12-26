@@ -1,11 +1,13 @@
 import type { Item } from '@workers-intelligence-commons/harness'
 import type {
   AgentView,
+  CheckView,
   ConversationView,
   TimerView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { journalId } from '@workers-intelligence-commons/wica-client/protocol'
 import {
+  type Check,
   type Conversation,
   currentJournal,
   type NotificationSettings,
@@ -84,6 +86,19 @@ export const timerView = (timer: Timer): TimerView => ({
   nextAt: timer.nextAt.toISOString(),
   everyMs: timer.everyMs,
 })
+
+export const checkView = ({ id, note, script, everyMs, nextAt, run, last }: Check): CheckView => {
+  const state = run?.state ?? (nextAt === null ? ('stopped' as const) : ('scheduled' as const))
+  return {
+    id,
+    note,
+    script,
+    everyMs,
+    state,
+    nextAt: state === 'scheduled' ? (nextAt?.toISOString() ?? null) : null,
+    last: last && { ...last, at: last.at.toISOString() },
+  }
+}
 
 /**
  * A person's notification settings as the API shows them: an address that asks for proof says

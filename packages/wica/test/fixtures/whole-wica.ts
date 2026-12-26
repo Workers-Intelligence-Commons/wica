@@ -15,6 +15,8 @@ import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { callerOfAgent } from '../../src/services.ts'
+import type { Scripts } from '../../src/scripts/port.ts'
+import { scriptsHere } from '../scripts/engine.ts'
 import { databases } from '../storage.ts'
 
 const now = () => new Date()
@@ -33,6 +35,8 @@ export async function whole(
     readonly script?: Parameters<typeof scriptedModel>[0]
     /** The tools every agent has, besides Wica's own. */
     readonly tools?: ToolsPort
+    /** Runs the scripts of checks in place of the engine of this process. */
+    readonly scripts?: Scripts
   } = {},
 ) {
   const { db, close } = await databases.sqlite()
@@ -65,47 +69,51 @@ export async function whole(
     now,
     fetch: nowhere,
   })
-  const wica = assembleWica({
-    ports,
-    agentsStorage: sqliteAgentsStorage(db),
-    wake: inProcessWake(),
-    upgradeWebSocket,
-    auth: { mode: { kind: 'sign-in', methods: [] } },
-    now,
-    defaultModel: { id: 'scripted', port: model },
-    quotas: { kind: 'none' },
-    modelFetch: options.modelFetch ?? nowhere,
-    secrets,
-    ...(options.tools ? { toolSources: () => [options.tools as ToolsPort] } : {}),
-    consents: createConsents(ports.consent, {
-      kind: 'official',
-      texts: [text('terms')],
-      contribution: text('contribution'),
-    }),
-    connectors: { fetch: nowhere },
-    machines: {
-      links,
-      routes: {
-        host: links,
-        suites: webSuites,
-        suite: defaultSuite,
-        endpoints: { allow: () => true },
-        // The computer of a local Wica, where every folder opens and nothing is kept.
-        computer: {
-          machine: () => null,
-          view: () => ({ account: 'ada', shell: false, folders: [] }),
-          folder: async (path) => ({ ok: true, value: path }),
-          openFolder: async () => ({ ok: true, value: undefined }),
-          closeFolder: async () => ({ ok: true, value: undefined }),
-          setShell: async () => ({ ok: true, value: undefined }),
+  /** Wica as one process runs it over the storage: called again, it is Wica after a restart. */
+  const started = (scripts: Scripts = options.scripts ?? scriptsHere()) =>
+    assembleWica({
+      scripts,
+      ports,
+      agentsStorage: sqliteAgentsStorage(db),
+      wake: inProcessWake(),
+      upgradeWebSocket,
+      auth: { mode: { kind: 'sign-in', methods: [] } },
+      now,
+      defaultModel: { id: 'scripted', port: model },
+      quotas: { kind: 'none' },
+      modelFetch: options.modelFetch ?? nowhere,
+      secrets,
+      ...(options.tools ? { toolSources: () => [options.tools as ToolsPort] } : {}),
+      consents: createConsents(ports.consent, {
+        kind: 'official',
+        texts: [text('terms')],
+        contribution: text('contribution'),
+      }),
+      connectors: { fetch: nowhere },
+      machines: {
+        links,
+        routes: {
+          host: links,
+          suites: webSuites,
+          suite: defaultSuite,
+          endpoints: { allow: () => true },
+          // The computer of a local Wica, where every folder opens and nothing is kept.
+          computer: {
+            machine: () => null,
+            view: () => ({ account: 'ada', shell: false, folders: [] }),
+            folder: async (path) => ({ ok: true, value: path }),
+            openFolder: async () => ({ ok: true, value: undefined }),
+            closeFolder: async () => ({ ok: true, value: undefined }),
+            setShell: async () => ({ ok: true, value: undefined }),
+          },
         },
       },
-    },
-    background: (work) => {
-      const tracked = work.catch(() => undefined).finally(() => pending.delete(tracked))
-      pending.add(tracked)
-    },
-  })
+      background: (work) => {
+        const tracked = work.catch(() => undefined).finally(() => pending.delete(tracked))
+        pending.add(tracked)
+      },
+    })
+  const wica = started()
   for (const id of ['ada', 'bob']) await ports.auth.people.create({ id, name: id, at: now() })
   await ports.orgs.setInstanceAdmin('ada', true)
   await ports.orgs.createOrganization({ id: 'acme', name: 'Acme', createdAt: now() })
@@ -124,6 +132,7 @@ export async function whole(
     .map(({ name }) => name)
   return {
     wica,
+    started,
     model,
     ports,
     /** Wica's secrets, under a test master key. */

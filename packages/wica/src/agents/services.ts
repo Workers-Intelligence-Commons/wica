@@ -93,6 +93,7 @@ import {
   conversationView,
   itemView,
   notificationSettingsView,
+  checkView,
   timerView,
 } from './views.ts'
 
@@ -1365,11 +1366,20 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       name: 'list_agent_timers',
       kind: 'read',
       right: onAgent('conversation.see'),
-      description: 'List the timers of an agent.',
+      description:
+        'List the timers of an agent, and its checks: the scripts that wake it when they find something, with what each last answered.',
       input: object({ agent: AGENT }),
-      run: withAgent('conversation.see', (agent) =>
-        given(agents.timers(agent.owner, agent.id), (found) => ({ timers: found.map(timerView) })),
-      ),
+      run: withAgent('conversation.see', async (agent) => {
+        const checks = await agents.checks(agent.owner, agent.id)
+        if (!checks.ok) return given(Promise.resolve(checks))
+        // A failure repeats what a call gave back, which may hold a secret Wica hides elsewhere.
+        const sight = await options.sight(agent)
+        if (!sight.ok) return unavailable()
+        return given(agents.timers(agent.owner, agent.id), (found) => ({
+          timers: found.map(timerView),
+          checks: sight.value.known.value(checks.value.map(checkView)),
+        }))
+      }),
     },
     {
       name: 'set_agent_timer',
@@ -1402,13 +1412,18 @@ export function agentServices(options: AgentServicesOptions): readonly Service[]
       kind: 'change',
       right: onAgent('agent.manage'),
       own: itself('agent'),
-      description: 'Cancel a timer of an agent.',
+      description: 'Cancel a timer or a check of an agent.',
       input: object({ agent: AGENT, timer: text('Its id, from list_agent_timers.') }, ['timer']),
-      run: withAgent('agent.manage', (agent, _call, input) =>
-        given(agents.cancelTimer(agent.owner, agent.id, idOf(input.timer)), (cancelled) => ({
-          cancelled,
-        })),
-      ),
+      run: withAgent('agent.manage', async (agent, _call, input) => {
+        const id = idOf(input.timer)
+        const timer = await agents.cancelTimer(agent.owner, agent.id, id)
+        return given(
+          timer.ok && !timer.value
+            ? agents.cancelCheck(agent.owner, agent.id, id)
+            : Promise.resolve(timer),
+          (cancelled) => ({ cancelled }),
+        )
+      }),
     },
     {
       name: 'renew_agent_webhook',

@@ -132,6 +132,7 @@ const isOutsideMessage = ({ source, input }: Wake) =>
 
 const countsAsWake = (wake: Wake) =>
   wake.source.kind === 'timer' ||
+  wake.source.kind === 'check' ||
   wake.source.kind === 'webhook' ||
   wake.source.kind === 'mcp' ||
   wake.source.kind === 'agent'

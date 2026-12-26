@@ -37,6 +37,7 @@ import type { TokenPrices } from '../quotas/model.ts'
 import { createSecrets } from '../secrets/secrets.ts'
 import { rewrapDataKeysAtStart } from './secrets.ts'
 import type { MasterKey } from '../secrets/port.ts'
+import type { Scripts } from '../scripts/port.ts'
 import { assembleWica } from './assemble.ts'
 import type { SqliteDatabase, SqliteSyncDatabase } from '../storage.ts'
 import { inProcessWake } from '../sync/adapters/in-process/wake.ts'
@@ -137,6 +138,8 @@ export type PersonAgentsOptions = {
   readonly channels?: readonly NotificationChannel[]
   /** Lets agents search their history by meaning. */
   readonly embeddings?: Embeddings
+  /** Runs the scripts agents write to be woken (ADR 0072); absent, agents set no check. */
+  readonly scripts?: Scripts
   /** Encrypts the data keys of the secrets; absent, Wica keeps no secret. */
   readonly masterKey?: MasterKey
   /** Whether Wica is the official instance, with its texts. */
@@ -146,6 +149,8 @@ export type PersonAgentsOptions = {
   readonly now: () => Date
   /** Keeps work going after a request answered: the object's `waitUntil`. */
   readonly background: (work: Promise<unknown>) => void
+  /** Resolves once everything written to the object's storage is on disk. */
+  readonly written?: () => Promise<void>
   /** Sets the object's alarm, or deletes it for `null`. */
   readonly setAlarm: (at: Date | null) => Promise<void>
   /** The machines; absent, the person's agents have no Machines MCP. */
@@ -263,6 +268,16 @@ export function personAgents(options: PersonAgentsOptions): {
     ...(options.channels ? { channels: options.channels } : {}),
     ...(options.embeddings ? { embeddings: options.embeddings } : {}),
     ...(secrets ? { secrets } : {}),
+    ...(options.scripts ? { scripts: options.scripts } : {}),
+    // A check that ran or was set moves the alarm.
+    scheduled: () => options.background(tick()),
+    // Cloudflare ends the object when a script computes for too long, so the alarm that takes the
+    // run up again, and the run itself, are on disk before it starts: else it would start over
+    // without end.
+    begins: async () => {
+      await tick()
+      await options.written?.()
+    },
     ...(options.instance ? { consents: createConsents(ports.consent, options.instance) } : {}),
     // The Worker reads the person from the token, to send the webhook to this object.
     newToken: () => personToken(options.personId, newId().replaceAll('-', '')),
