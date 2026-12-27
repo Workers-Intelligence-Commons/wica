@@ -131,8 +131,13 @@ export function keepFocus(document: Document): () => void {
         : usable(from.element)
           ? from.element
           : nextOf(from.place)
+    if (next === null) {
+      // A page that still loads has nothing to take it: it goes to what comes.
+      last = held
+      return
+    }
     byItself = true
-    next?.focus({ preventScroll: !next.closest('.wica-focal') })
+    next.focus({ preventScroll: !next.closest('.wica-focal') })
     byItself = false
   }
   // Two frames: what a screen focuses itself, as it opens a field or closes a window, goes first.

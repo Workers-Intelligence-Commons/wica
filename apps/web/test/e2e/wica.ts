@@ -34,7 +34,10 @@ import {
 } from '@workers-intelligence-commons/wica-core/platform/settings'
 import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
 import { announceSetupToken } from '@workers-intelligence-commons/wica-core/platform/administrators'
-import { chosenSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
+import {
+  chosenSignIn,
+  type SignInChoice,
+} from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import {
   sqliteAgentsStorage,
   sqlitePorts,
@@ -218,6 +221,8 @@ export async function startDemoWica(
      * administrator set how emails leave.
      */
     readonly emails?: (email: { readonly to: string; readonly text: string }) => void
+    /** How people come in with `accounts`: Wica itself when absent, or an SSO on this computer. */
+    readonly signIn?: SignInChoice
     /** Takes the line that gives the code of the first administrator, as a server's log does. */
     readonly announce?: (line: string) => void
     /** Wica's clock, the computer's when absent, such as one a test moves on. */
@@ -320,20 +325,17 @@ export async function startDemoWica(
       from: 'Wica <wica@example.org>',
       smtp: { host: mail.host, port: mail.port, security: 'none' },
     }))
-  const signIn = await chosenSignIn(
-    { way: 'wica' },
-    {
-      stores: ports.auth,
-      secrets,
-      now: clock,
-      wicaUrl: origin,
-      interfaceAddress: `${interfaceOrigin}${web.base}`,
-      email: () => {
-        const setting = settings.current().email
-        return setting && sender(setting)
-      },
+  const signIn = await chosenSignIn(options.signIn ?? { way: 'wica' }, {
+    stores: ports.auth,
+    secrets,
+    now: clock,
+    wicaUrl: origin,
+    interfaceAddress: `${interfaceOrigin}${web.base}`,
+    email: () => {
+      const setting = settings.current().email
+      return setting && sender(setting)
     },
-  )
+  })
   if (options.announce) await announceSetupToken(ports.orgs, clock(), options.announce)
   // Assembled as every platform assembles it, so that a Wicamarade has here all it has there.
   const wica = assembleWica({

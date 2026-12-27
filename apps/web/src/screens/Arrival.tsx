@@ -10,7 +10,7 @@ import { StyleSheet, View } from 'react-native'
 import { describe } from '../failures.ts'
 import { navigate } from '../navigation.ts'
 import { Form, useFields, useFirstField } from '../signing/form.tsx'
-import { makePasskey, takesPasskeys } from '../signing/passkeys.ts'
+import { makePasskey, passkeyUsedHere, takesPasskeys } from '../signing/passkeys.ts'
 import { PageTitle } from '../shell/title.tsx'
 import { Fold } from '../settings/frame.tsx'
 import {
@@ -44,15 +44,17 @@ const keep = (key: string, on: boolean) => {
   }
 }
 
-/** The person came in without a passkey, so the page that opens next offers to save one. */
-export const cameIn = () => keep(CAME_IN, true)
+/** The person came in without a passkey: the page that opens next offers one where none served yet. */
+export const cameIn = () => keep(CAME_IN, !passkeyUsedHere())
 
 /** The person's pages, after what Wica asks as they arrive. */
 export function Arrival(props: { readonly children: ReactNode }) {
   const account = useAccount()
   const [noCode, setNoCode] = useState(() => kept(NOT_NOW))
+  // Read as the person arrives, so that the offer of a passkey takes the focus of what it follows.
+  const way = useWayIn()
   const [offered, setOffered] = useState(() => !kept(CAME_IN))
-  if (account.state === 'loading')
+  if (account.state === 'loading' || (!offered && way.state === 'loading'))
     return (
       <View style={styles.fill}>
         <PageTitle route={null} />
@@ -80,16 +82,15 @@ export function Arrival(props: { readonly children: ReactNode }) {
         }}
       />
     )
-  if (!offered)
+  const byWica = way.state === 'ready' && way.value.mode === 'sign-in' && way.value.way === 'wica'
+  if (!offered && byWica && 'passkeys' in way.value && way.value.passkeys && takesPasskeys())
     return (
       <OfferPasskey
         onEnd={() => {
           keep(CAME_IN, false)
           setOffered(true)
         }}
-      >
-        {props.children}
-      </OfferPasskey>
+      />
     )
   return props.children
 }
@@ -165,22 +166,11 @@ function FirstAdministrator(props: {
   )
 }
 
-/** Offers to save a passkey, where this browser and this Wica take them and the person has none. */
-function OfferPasskey(props: { readonly onEnd: () => void; readonly children: ReactNode }) {
+/** Offers to save a passkey here. */
+function OfferPasskey(props: { readonly onEnd: () => void }) {
   const client = useWicaClient()
-  const way = useWayIn()
-  const byWica = way.state === 'ready' && way.value.mode === 'sign-in' && way.value.way === 'wica'
-  const able = byWica && 'passkeys' in way.value && way.value.passkeys && takesPasskeys()
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
-  if (way.state === 'loading')
-    return (
-      <View style={styles.fill}>
-        <PageTitle route={null} />
-        <Skeleton lines={6} label="Loading" />
-      </View>
-    )
-  if (!able) return props.children
   const save = async () => {
     if (busy) return
     setBusy(true)

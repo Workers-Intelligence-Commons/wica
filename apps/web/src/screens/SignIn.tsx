@@ -71,11 +71,14 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
   const client = useWicaClient()
   const way = read.state === 'ready' ? read.value : null
   const failure = read.state === 'failed' ? describe(read.failure) : null
+  const [creating, setCreating] = useState(false)
 
   return (
     <Standalone>
       <WicaMark height={56} />
-      <Heading>{way?.mode === 'single-person' ? 'Open Wica' : 'Sign in'}</Heading>
+      <Heading>
+        {way?.mode === 'single-person' ? 'Open Wica' : creating ? 'Create an account' : 'Sign in'}
+      </Heading>
       {props.error ? (
         <Notice title={props.error === 'SessionEnded' ? 'sign in again' : 'the sign-in failed'}>
           {SIGN_IN_ERRORS[props.error] ?? 'The sign-in did not finish. Start it again.'}
@@ -103,7 +106,7 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
           </Row>
         </>
       ) : (
-        <ByWica way={way} onSignedIn={props.onSignedIn} />
+        <ByWica way={way} onSignedIn={props.onSignedIn} onCreating={setCreating} />
       )}
     </Standalone>
   )
@@ -112,9 +115,17 @@ export function SignIn(props: { readonly error: string | null; readonly onSigned
 /** What the page shows under the passkey: one form at a time. */
 type Shown = 'link' | 'password' | 'new'
 
-function ByWica(props: { readonly way: Wica; readonly onSignedIn: () => void }) {
+function ByWica(props: {
+  readonly way: Wica
+  readonly onSignedIn: () => void
+  readonly onCreating: (creating: boolean) => void
+}) {
   const { way, onSignedIn } = props
-  const [shown, setShown] = useState<Shown>(way.emailLinks ? 'link' : 'password')
+  const [shown, setForm] = useState<Shown>(way.emailLinks ? 'link' : 'password')
+  const setShown = (next: Shown) => {
+    setForm(next)
+    props.onCreating(next === 'new')
+  }
   const [email, setEmail] = useState('')
   const passkeys = way.passkeys && takesPasskeys()
   // Known once: using a passkey here must not move the button under the person's hand.
@@ -390,7 +401,6 @@ function NewAccountForm(props: FormProps & { readonly onKnown: () => void }) {
   }
   return (
     <Form box={fields.box}>
-      <Heading level={2}>Create an account</Heading>
       <P>
         Some Wicas create accounts on invitation only. If yours does, use the address that was
         invited, or ask its administrator to invite you.
