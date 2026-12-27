@@ -36,7 +36,6 @@ afterAll(async () => {
   if (home) await rm(home, { recursive: true, force: true })
 })
 
-type Wica = Awaited<ReturnType<typeof startDemoWica>>
 type Email = { readonly to: string; readonly text: string }
 
 /** A Wica that signs people in, with what its server wrote and the emails it sent. */
@@ -339,17 +338,21 @@ test('without email, a password makes an account, and an administrator lets some
 
 /** An SSO at an address of this computer. */
 async function ssoHere() {
-  let answer: (request: Request) => Response | Promise<Response> = () => new Response()
-  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: (request) => answer(request) })
+  const known: { sso?: Awaited<ReturnType<typeof fakeSso>> } = {}
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: async (request) => {
+      try {
+        return (await known.sso?.(request)) ?? new Response(null, { status: 503 })
+      } catch {
+        return new Response(null, { status: 503 })
+      }
+    },
+  })
   const url = `http://127.0.0.1:${server.port}`
   const sso = await fakeSso(() => new Date(), url)
-  answer = async (request) => {
-    try {
-      return await sso(request)
-    } catch {
-      return new Response(null, { status: 503 })
-    }
-  }
+  known.sso = sso
   return { sso, url, close: () => server.stop(true) }
 }
 
