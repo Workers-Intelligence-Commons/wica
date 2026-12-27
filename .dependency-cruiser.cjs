@@ -70,7 +70,7 @@ module.exports = {
       comment:
         'ADR 0079: a machine depends on the core, never the reverse, so what runs on a computer stays out of a server and of a browser.',
       severity: 'error',
-      from: { path: '^packages/(core|client|react|crab)/' },
+      from: { path: '^packages/(core|client|react|crab)/|^apps/(server|web)/src/' },
       to: { path: inPackage('machine') },
     },
     {
@@ -218,7 +218,9 @@ module.exports = {
       conditionNames: ['import', 'default'],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
     },
-    // Tests are left out of the graph, and so are the folders the site's build generates.
-    exclude: { path: '(^|/)test/|^apps/site/(dist|[.]astro)/' },
+    // Tests are left out of the graph, and so is what the builds write, which is no source.
+    exclude: {
+      path: '(^|/)test/|^apps/[^/]+/(dist[^/]*|[.]astro|[.]expo)/|^packaging/(binaries|cloudflare/pages)/',
+    },
   },
 }
