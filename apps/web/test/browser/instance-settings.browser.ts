@@ -202,6 +202,29 @@ test('files: an S3 service is tried, receives every file, then keeps the new one
   }
 })
 
+test('a form that opens leaves the focus to a field the person is already in', async () => {
+  const { page, go, close } = await open()
+  try {
+    await go('files')
+    const button = page.getByRole('button', { name: 'Use an S3 service' })
+    const held = await button.evaluate(async (it: HTMLElement) => {
+      it.click()
+      // The form is there before the next frame, when it takes the focus.
+      await Promise.resolve()
+      const region = [...document.querySelectorAll('input')].find((input) =>
+        input.labels?.[0]?.textContent?.startsWith('Region'),
+      )
+      region?.focus()
+      const before = document.activeElement === region
+      for (let i = 0; i < 3; i++) await new Promise((next) => requestAnimationFrame(next))
+      return { before, after: document.activeElement === region }
+    })
+    expect(held).toEqual({ before: true, after: true })
+  } finally {
+    await close()
+  }
+})
+
 test('files: a service that stopped for good is left, and its files are found when it is back', async () => {
   const bucket = s3Server()
   let ahead = 0

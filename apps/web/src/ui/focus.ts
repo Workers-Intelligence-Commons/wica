@@ -15,17 +15,22 @@ export function useFocusWhenOpen<E extends HTMLElement = HTMLInputElement>(open:
   return field
 }
 
+const FIELD = 'input:not([type="hidden"]), textarea'
+
 /**
  * The ref of the box of a dialog that asks for words: its first field takes the focus each time
- * `open` turns true, as `useFocusWhenOpen` does for a field the dialog names itself.
+ * `open` turns true, as `useFocusWhenOpen` does for a field the dialog names itself. Someone
+ * already in one of its fields stays there, or their words would go into the first one.
  */
 export function useFocusFirstField(open = true) {
   const box = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!open) return
-    const frame = requestAnimationFrame(() =>
-      box.current?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea')?.focus(),
-    )
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement?.matches(FIELD) && box.current?.contains(document.activeElement))
+        return
+      box.current?.querySelector<HTMLElement>(FIELD)?.focus()
+    })
     return () => cancelAnimationFrame(frame)
   }, [open])
   return box
