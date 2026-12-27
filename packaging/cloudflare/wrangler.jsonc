@@ -6,6 +6,12 @@
   "main": "../../apps/server/src/worker/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  // When a setting of the instance keeps every administrator out of the screen, such as an email
+  // service that stopped, whoever deploys Wica removes it from the database (ADR 0080). Put the name
+  // of the setting in place of `email` twice, among model, providers, linkedBilling, clients, email,
+  // search and limits. Never remove `files`, without which Wica finds no file any more.
+  //
+  //   wrangler d1 execute wica --remote --command "DELETE FROM settings WHERE name = 'email'; DELETE FROM secrets WHERE owner_kind = 'instance' AND name LIKE 'setting:email:%'"
   "d1_databases": [
     {
       "binding": "DB",

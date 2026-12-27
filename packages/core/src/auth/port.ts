@@ -500,6 +500,11 @@ export interface SignInContext {
    */
   admits(address: string): Promise<Result<boolean, StorageFailure>>
   /**
+   * Whether someone signed in already with this method's identity `subject`, which is then a person
+   * of Wica.
+   */
+  knows(subject: string): Promise<Result<boolean, StorageFailure>>
+  /**
    * Ends every server session of the person this method's identity `subject` signs in, as after the
    * proof changed, such as a reset password. Nothing to do when no person has the identity.
    */

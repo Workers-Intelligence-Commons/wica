@@ -83,8 +83,11 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
       // The identity each request proved, from Better Auth's hook to the answer.
       const proved = new WeakMap<Request, ProvedIdentity>()
 
-      /** Better Auth as it is with an email sender, and without one. */
-      const built = (send: typeof sendEmail | null) =>
+      /**
+       * Better Auth as it is with an email sender, and without one. `confirms` is whether an address
+       * is confirmed before a password signs in.
+       */
+      const built = (send: typeof sendEmail | null, confirms: boolean) =>
         betterAuth({
           database: options.database,
           secret: options.secret,
@@ -97,7 +100,7 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
             maxPasswordLength: PASSWORD_LENGTH.max,
             ...(send
               ? {
-                  requireEmailVerification: true,
+                  requireEmailVerification: confirms,
                   revokeSessionsOnPasswordReset: true,
                   // Wica's own sessions of the account end too: a reset may follow a theft.
                   onPasswordReset: async ({ user }) => {
@@ -193,12 +196,33 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
           telemetry: { enabled: false },
         })
       // Its options are fixed once it is built, so there is one for each, built at its first use.
-      const instances = new Map<boolean, ReturnType<typeof built>>()
-      const authNow = () => {
+      const instances = new Map<string, ReturnType<typeof built>>()
+      const authNow = (confirms = true) => {
         const sends = sender() !== null
-        const auth = instances.get(sends) ?? built(sends ? sendEmail : null)
-        instances.set(sends, auth)
+        const key = `${sends} ${confirms}`
+        const auth = instances.get(key) ?? built(sends ? sendEmail : null, confirms)
+        instances.set(key, auth)
         return auth
+      }
+
+      /**
+       * Whether `request` signs in with the password of an account that already did, whose address
+       * is not confirmed: it was made while no email was set (ADR 0080). Its password goes on proving
+       * it, so that an email server that stops shuts nobody out.
+       */
+      const alreadyIn = async (request: Request): Promise<boolean> => {
+        if (sender() === null || !new URL(request.url).pathname.endsWith('/sign-in/email'))
+          return false
+        const body = (await request
+          .clone()
+          .json()
+          .catch(() => null)) as { email?: unknown } | null
+        if (typeof body?.email !== 'string') return false
+        const { internalAdapter } = await authNow().$context
+        const found = await internalAdapter.findUserByEmail(body.email.toLowerCase())
+        if (!found || found.user.emailVerified) return false
+        const known = await context.knows(found.user.id)
+        return known.ok && known.value
       }
 
       setThroughBetterAuth = async (subject, password) => {
@@ -232,7 +256,7 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
       }
       return new Hono().all('/*', async (c) => {
         const request = c.req.raw
-        const answer = await authNow().handler(request)
+        const answer = await authNow(!(await alreadyIn(request))).handler(request)
         const identity = proved.get(request)
         if (identity === undefined) return answer
         const completed = await context.complete(request, identity)

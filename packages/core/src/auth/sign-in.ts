@@ -149,6 +149,10 @@ export function signInContext(
       const admitted = await admit(stores, admission, address)
       return admitted.ok ? ok(admitted.value !== null) : admitted
     },
+    async knows(subject) {
+      const owner = await stores.people.owner({ provider: methodId, subject })
+      return owner.ok ? ok(owner.value !== null) : owner
+    },
     async endSessions(subject) {
       const owner = await stores.people.owner({ provider: methodId, subject })
       if (!owner.ok) return owner
