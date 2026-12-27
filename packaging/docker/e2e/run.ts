@@ -236,7 +236,7 @@ async function agentCalls(
     await browser('POST', `/api/conversations/${agent.id}/messages`, {
       parts: [{ type: 'text', text: JSON.stringify({ tool, input }) }],
     }),
-    204,
+    200,
     'sending the message',
   )
   const allowed = new Set<string>()
