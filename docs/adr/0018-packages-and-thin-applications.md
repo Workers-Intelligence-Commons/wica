@@ -1,6 +1,6 @@
 # 0018. Everything is a package, and applications only compose packages
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. [ADR 0079](0079-five-packages-and-five-applications.md) replaces the sentence that makes every piece a package, and the list of the applications.
 
 ## Context
 
