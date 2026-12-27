@@ -4,7 +4,7 @@
 # routes all load its `index.html`. `/oauth/consent` is a page of the interface, though under
 # Wica's `/oauth/`.
 
-{$WICA_DOMAIN:localhost} {
+{$WICA_URL} {
 	@wica {
 		path /api/* /auth/* /oauth/* /.well-known/* /mcp /mcp/* /machines /machines/* /agents/* /health /scim/*
 		not path /oauth/consent

@@ -21,6 +21,8 @@ export type CloudflareEmailOptions = {
 
 export function cloudflareSender(options: CloudflareEmailOptions): EmailSender {
   return {
+    // The binding offers nothing but sending.
+    check: async () => ok(undefined),
     async send(email) {
       if (!isOneAddress(email.to)) return fail({ _tag: 'InvalidRecipient', to: email.to })
       try {

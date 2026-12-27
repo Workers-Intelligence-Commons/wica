@@ -4,8 +4,6 @@
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { repeatForever, tickForever } from '@workers-intelligence-commons/wica-core'
-import { defaultModel } from '@workers-intelligence-commons/wica-core/platform/models'
-import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
 import {
   attachSocketPath,
   fileKeyStore,
@@ -16,7 +14,7 @@ import {
 } from '@workers-intelligence-commons/wica-machine'
 import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-core/protocol'
 import { openBrowser } from '../browser.ts'
-import { readLocalServerSettings, SUITES } from '../config.ts'
+import { interfaceBuild, SUITES } from '../config.ts'
 import { terminalQuestions } from '../confirm.ts'
 import { forgetLocalPairing, startLocalMachine } from '../local-machine.ts'
 import {
@@ -63,8 +61,8 @@ export type StartOptions = LocalServerRunOptions & {
 }
 
 const NO_MODEL =
-  'No model is configured for the local server: agents use the Test provider until you connect ' +
-  'one in the settings, or start the server with WICA_MODEL_URL and WICA_MODEL set.'
+  'No model is connected yet: Wica answers with replies written in advance until you connect one, ' +
+  'which the page it opens helps you do.'
 
 /** A local server this process runs, with this machine connected to it. */
 export type RunningLocalServer = {
@@ -81,7 +79,7 @@ export type RunningLocalServer = {
  */
 export async function runLocalServer(options: LocalServerRunOptions): Promise<RunningLocalServer> {
   const { paths, log } = options
-  const settings = readLocalServerSettings(options.env)
+  const web = interfaceBuild(options.env)
   const { keychain } = options
   moveOldDatabase(paths.wicaDatabase, paths.oldWicaDatabase)
   const fresh = !existsSync(paths.wicaDatabase)
@@ -110,17 +108,11 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
     db: database.db,
     files: join(dirname(paths.wicaDatabase), 'files'),
     launchToken,
-    ...(settings.model ? { model: defaultModel(settings.model) } : {}),
-    ...(settings.defaultChoice ? { instanceDefault: settings.defaultChoice } : {}),
-    modelWays: settings.modelWays,
-    connectorClients: settings.connectorClients,
     suites: SUITES,
-    suite: settings.suite,
-    web: settings.web,
+    web,
     // `bun run dev:web` serves the interface from Expo's own origin; the server allows that page.
     ...(options.env.WICA_INTERFACE_URL ? { interfaceAddress: options.env.WICA_INTERFACE_URL } : {}),
     masterKey: localMasterKey(place.store, place.older),
-    ...(settings.smtp ? { email: smtpSender(settings.smtp) } : {}),
   })
   const server = serveLoopback(wica.app, options.port)
   const record = { url: server.url, launchToken, pid: process.pid }
@@ -128,9 +120,8 @@ export async function runLocalServer(options: LocalServerRunOptions): Promise<Ru
   const stopTidying = repeatForever(wica.tidyFiles, 3_600_000)
   const written = await writeLocalServer(paths.localServer, record)
   if (!written.ok) log(`Could not write ${paths.localServer}: wica acp will not find this server.`)
-  if (!settings.model) log(NO_MODEL)
-  if (typeof settings.web === 'string' && !existsSync(settings.web))
-    log(`The web interface is not built in ${settings.web}.`)
+  if (fresh) log(NO_MODEL)
+  if (typeof web === 'string' && !existsSync(web)) log(`The web interface is not built in ${web}.`)
   log(place.said)
 
   const machineOptions = {

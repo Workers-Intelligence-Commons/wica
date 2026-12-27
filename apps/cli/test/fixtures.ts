@@ -8,9 +8,8 @@ import { join } from 'node:path'
 import type { ModelPort } from '@workers-intelligence-commons/harness'
 import { type Script, scriptedModel } from '@workers-intelligence-commons/testing'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
-import type { EmailSender } from '@workers-intelligence-commons/wica-core/platform/email'
 import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
-import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import { withHeaders } from '../src/oauth-client/index.ts'
 import {
   createSecrets,
@@ -31,7 +30,6 @@ export async function startLocalServer(
     script?: Script
     model?: ModelPort
     web?: string
-    email?: EmailSender
     /** A value Wica keeps as a secret of its person, such as a Connector's token. */
     secret?: string
   } = {},
@@ -54,10 +52,8 @@ export async function startLocalServer(
     launchToken,
     model: { id: 'scripted', port: model },
     suites: webSuites,
-    suite: defaultSuite,
     ...(options.web === undefined ? {} : { web: options.web }),
-    ...(options.email === undefined ? {} : { email: options.email }),
-    ...(options.secret === undefined ? {} : { masterKey }),
+    masterKey,
   })
   if (options.secret !== undefined) {
     const secrets = createSecrets({

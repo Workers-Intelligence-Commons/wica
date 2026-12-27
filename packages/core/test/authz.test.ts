@@ -26,7 +26,7 @@ ruleStoreConformance(databases)
 
 test("a guest's daily messages come from the setting, and a person has no such limit", async () => {
   const { db, close } = await databases.sqlite()
-  const { authorization } = sqlitePorts(db, { guestDailyMessages: 5 })
+  const { authorization } = sqlitePorts(db, { guestDailyMessages: () => 5 })
   expect(authorization.limits(asPerson(guestOwnerId('g1'))).dailyMessages).toBe(5)
   expect(authorization.limits(asPerson('ada')).dailyMessages).toBeNull()
   await close()

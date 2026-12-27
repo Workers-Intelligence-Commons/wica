@@ -48,6 +48,10 @@ export type StoredFile = {
   readonly state: FileState
   /** When it last began to arrive. */
   readonly createdAt: Date
+  /** The place its bytes are read from (ADR 0080). */
+  readonly place: string
+  /** Another place that holds the same bytes, while the files change place; `null` for none. */
+  readonly copy: string | null
 }
 
 /** The records of the files. */
@@ -64,7 +68,7 @@ export interface FileStore {
   move(
     id: string,
     when: { readonly from: readonly FileState[]; readonly before?: Date },
-    to: Partial<Pick<StoredFile, 'name' | 'createdAt'>> & { readonly state: FileState },
+    to: Partial<Pick<StoredFile, 'name' | 'createdAt' | 'place'>> & { readonly state: FileState },
   ): Promise<Result<boolean, StorageUnavailable>>
   /** Removes the record of a file that is `leaving`. */
   remove(id: string): Promise<Result<void, StorageUnavailable>>
@@ -84,6 +88,40 @@ export interface FileStore {
     conversationIds: readonly string[],
     person: string,
   ): Promise<Result<void, StorageUnavailable>>
+  /**
+   * At most `limit` whole files of which `place` holds no bytes, by identifier, after the
+   * identifier `after`.
+   */
+  missing(
+    place: string,
+    after: string,
+    limit: number,
+  ): Promise<Result<StoredFile[], StorageUnavailable>>
+  /** At most `limit` files, in any state, that have their second copy in `place`. */
+  copiesIn(place: string, limit: number): Promise<Result<StoredFile[], StorageUnavailable>>
+  /** Says that `place` holds a copy of a file that is whole and has none; whether it was said. */
+  addCopy(id: string, place: string): Promise<Result<boolean, StorageUnavailable>>
+  /** Forgets the copy `place` held of a file. */
+  dropCopy(id: string, place: string): Promise<Result<void, StorageUnavailable>>
+  /** Each file with its copy in `place` is read from there, and its former place holds the copy. */
+  readFrom(place: string): Promise<Result<void, StorageUnavailable>>
+  /** How many files are whole, how many of them `place` holds, and how many records name `place`. */
+  held(
+    place: string,
+  ): Promise<
+    Result<
+      { readonly total: number; readonly whole: number; readonly named: number },
+      StorageUnavailable
+    >
+  >
+}
+
+/** The places the files may be in (ADR 0080), each with its store of objects. */
+export interface Places {
+  /** The place new files go to. */
+  current(): string
+  /** The store of a place, or `null` for one this Wica no longer knows. */
+  at(place: string): ObjectStore | null
 }
 
 export type NewFile = Pick<

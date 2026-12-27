@@ -88,7 +88,7 @@ let sessionless: WicaClient
 beforeAll(async () => {
   wica = await startSinglePersonWica(() => reply('Done.'), {
     secrets: true,
-    models: { fetch: net.fetch, ways: { chatgptPlan: true } },
+    models: { fetch: net.fetch, ways: ['chatgpt-plan'] },
   })
   const cookie = await wica.launch()
   // The one person of a local Wica administers it (ADR 0040); these tests name them when needed.
@@ -339,7 +339,7 @@ describe('access to models through the client', () => {
     // A hosted Wica reached on 127.0.0.1, as a request that writes that host would make it look.
     const hosted = await startSinglePersonWica(() => reply('Done.'), {
       secrets: true,
-      models: { fetch: net.fetch, ways: { chatgptPlan: true } },
+      models: { fetch: net.fetch, ways: ['chatgpt-plan'] },
       ownAddress: 'https://wica.example',
     })
     const cookie = await hosted.launch()

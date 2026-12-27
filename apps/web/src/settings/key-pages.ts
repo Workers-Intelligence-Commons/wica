@@ -10,3 +10,10 @@ export const KEY_PAGES: Readonly<Record<string, string>> = {
   'opencode-go': 'https://opencode.ai/auth',
   openrouter: 'https://openrouter.ai/keys',
 }
+
+/** Where an administrator registers this Wica with a vendor of Connectors (ADR 0064). */
+export const REGISTRATION_PAGES: Readonly<Record<string, string>> = {
+  google: 'https://console.cloud.google.com/auth/clients',
+  github: 'https://github.com/settings/developers',
+  asana: 'https://app.asana.com/0/my-apps',
+}

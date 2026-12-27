@@ -1,6 +1,7 @@
 // The local server as the browser and this machine reach it: the launch token, the web build behind
 // Wica, and the machine that pairs with Wica and connects.
 
+import { fakeSmtp } from '../../../packages/core/test/email/fake-smtp.ts'
 import { connect } from 'node:net'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
@@ -47,16 +48,25 @@ describe('the launch token', () => {
 })
 
 describe('email', () => {
-  test('carries notifications once Wica has a sender, and only then', async () => {
-    const without = await wica()
-    expect(await (await without.get('/api/settings/notification-channels')).json()).toEqual({
-      channels: ['ntfy'],
+  test('carries notifications once the person set their email server, and only then', async () => {
+    const smtp = await fakeSmtp({ security: 'none' })
+    cleanups.push(smtp.close)
+    const h = await wica()
+    const channels = async () =>
+      (
+        (await (await h.get('/api/settings/notification-channels')).json()) as {
+          channels: string[]
+        }
+      ).channels
+    expect(await channels()).not.toContain('email')
+    const saved = await h.client().setEmail({
+      from: 'ada@example.org',
+      host: smtp.host,
+      port: smtp.port,
+      security: 'none',
     })
-    const sender = { send: async () => ({ ok: true as const, value: undefined }) }
-    const withEmail = await wica({ email: sender })
-    expect(await (await withEmail.get('/api/settings/notification-channels')).json()).toEqual({
-      channels: ['ntfy', 'email'],
-    })
+    expect(saved.ok).toBe(true)
+    expect(await channels()).toContain('email')
   })
 })
 

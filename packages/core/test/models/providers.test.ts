@@ -1,24 +1,27 @@
 // The providers a deployment offers (ADR 0050): in the order people prefer them, with the ways a
-// provider opens only to a kind of application off until the deployment's settings turn them on,
+// provider opens only to a kind of application off until an administrator turns them on,
 // and Anthropic's linked billing only on the official instance.
 
 import { expect, test } from 'bun:test'
-import { offeredProviders } from '../../src/models/providers.ts'
-import { chatgptSignIn, loopbackRedirect } from '../../src/models/sign-ins/chatgpt.ts'
-import { linkedBillingSetting, modelWaysSetting } from '../../src/platform/settings.ts'
+import { chatgptSignIn, loopbackRedirect } from '../../src/models/adapters/chatgpt/sign-in.ts'
+import type { LinkedBillingApp } from '../../src/models/adapters/linked-billing/sign-in.ts'
+import { instanceAt, linkedBillingApp } from '../../src/platform/official.ts'
+import { offeredProviders } from '../../src/platform/providers.ts'
+import type { ProvidersSetting } from '../../src/settings/port.ts'
+import { waysOn } from '../fixtures/settings.ts'
 
 const fetchNothing = (() => Promise.reject(new TypeError('no network'))) as unknown as typeof fetch
 const now = () => new Date()
 
-const listed = (ways: Parameters<typeof offeredProviders>[0]['ways']) =>
-  offeredProviders({ ways, fetch: fetchNothing, now }).map((p) => ({
+const listed = (setting: ProvidersSetting, linkedBilling: LinkedBillingApp | null = null) =>
+  offeredProviders({ setting, linkedBilling, fetch: fetchNothing, now }).map((p) => ({
     id: p.provider.id,
     signIn: p.signIn?.way ?? null,
     conditions: p.conditionsMet,
   }))
 
 test('by default, every provider takes a key, OpenRouter a sign-in, and no conditioned way is offered', () => {
-  expect(listed({})).toEqual([
+  expect(listed(waysOn())).toEqual([
     { id: 'openai', signIn: null, conditions: [] },
     { id: 'anthropic', signIn: null, conditions: [] },
     { id: 'google', signIn: null, conditions: [] },
@@ -30,7 +33,7 @@ test('by default, every provider takes a key, OpenRouter a sign-in, and no condi
 
 test('the ways a deployment turns on take their place in the order, with their condition met', () => {
   const app = { clientId: 'clid', clientAssertion: async () => 'a', operatorToken: async () => 't' }
-  expect(listed({ chatgptPlan: true, opencodeGo: true, linkedBilling: app })).toEqual([
+  expect(listed(waysOn(['chatgpt-plan', 'opencode-go']), app)).toEqual([
     { id: 'openai', signIn: 'chatgpt-plan', conditions: ['open-source-where-its-user-is'] },
     { id: 'anthropic', signIn: 'linked-billing', conditions: [] },
     { id: 'google', signIn: null, conditions: [] },
@@ -41,50 +44,25 @@ test('the ways a deployment turns on take their place in the order, with their c
   ])
 })
 
-test("the deployment's settings turn the conditioned ways on, and only with a clear yes or no", () => {
-  expect(modelWaysSetting({})).toEqual({})
-  expect(
-    modelWaysSetting({ WICA_OFFER_CHATGPT_PLAN: '', WICA_OFFER_OPENCODE_GO: 'false' }),
-  ).toEqual({})
-  expect(
-    modelWaysSetting({ WICA_OFFER_CHATGPT_PLAN: 'true', WICA_OFFER_OPENCODE_GO: '1' }),
-  ).toEqual({ chatgptPlan: true, opencodeGo: true })
-  expect(() => modelWaysSetting({ WICA_OFFER_OPENCODE_GO: 'yes' })).toThrow(
-    'WICA_OFFER_OPENCODE_GO must be true or false',
-  )
+test('a provider left out is offered no more, and the others stay in their order', () => {
+  const left = listed({ off: ['google', 'openrouter'], ways: ['opencode-go'] })
+  expect(left.map(({ id }) => id)).toEqual(['openai', 'anthropic', 'xai', 'mistral', 'opencode-go'])
 })
 
-test("linked billing is the official instance's, set as a whole", async () => {
-  const files: Record<string, string> = { '/run/assertion': 'jwt-a\n', '/run/identity': 'jwt-i' }
-  const options = (kind: 'official' | 'self-hosted') => ({
-    instance:
-      kind === 'official'
-        ? ({
-            kind,
-            texts: [],
-          } as const)
-        : ({ kind } as const),
-    readFile: async (path: string) => files[path] ?? '',
-    fetch: fetchNothing,
-    now,
+test('linked billing is only for the official instance, and reads its assertion at each use', async () => {
+  expect(instanceAt('https://wica.example.org')).toEqual({ kind: 'self-hosted' })
+  expect(instanceAt('https://api.wica.app').kind).toBe('official')
+  let assertion = 'jwt-a\n'
+  const app = linkedBillingApp({ readFile: async () => assertion, fetch: fetchNothing, now })({
+    clientId: 'clid_wica',
+    federationRuleId: 'fdrl_1',
+    organizationId: 'org',
+    serviceAccountId: 'svac_1',
   })
-  const settings = {
-    WICA_ANTHROPIC_CLIENT_ID: 'clid_wica',
-    WICA_ANTHROPIC_CLIENT_ASSERTION_FILE: '/run/assertion',
-    WICA_ANTHROPIC_IDENTITY_TOKEN_FILE: '/run/identity',
-    WICA_ANTHROPIC_FEDERATION_RULE_ID: 'fdrl_1',
-    WICA_ANTHROPIC_ORGANIZATION_ID: 'org',
-    WICA_ANTHROPIC_SERVICE_ACCOUNT_ID: 'svac_1',
-  }
-  expect(linkedBillingSetting({}, options('official'))).toBeNull()
-  expect(() => linkedBillingSetting(settings, options('self-hosted'))).toThrow('official instance')
-  expect(() =>
-    linkedBillingSetting({ WICA_ANTHROPIC_CLIENT_ID: 'clid_wica' }, options('official')),
-  ).toThrow('must be set with the others')
-  const app = linkedBillingSetting(settings, options('official'))
-  expect(app?.clientId).toBe('clid_wica')
-  // The assertion is read at each use, as the identity provider rotates it.
-  expect(await app?.clientAssertion()).toBe('jwt-a')
+  expect(app.clientId).toBe('clid_wica')
+  expect(await app.clientAssertion()).toBe('jwt-a')
+  assertion = 'jwt-b\n'
+  expect(await app.clientAssertion()).toBe('jwt-b')
 })
 
 test("ChatGPT sends the browser back only to Wica on the person's own computer, as 127.0.0.1 on the path OpenAI's own client uses", async () => {

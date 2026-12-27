@@ -6,6 +6,13 @@ import {
   type AccountView,
   type SetupConversationView,
   type AdminAccountView,
+  type CheckedSetting,
+  type EmailBody,
+  type FilesServiceBody,
+  type InstanceModelBody,
+  type InstanceSettingsView,
+  type SearchBody,
+  type SettingCheckView,
   type SignUpView,
   type AgentGrantsBody,
   type GrantKind,
@@ -816,6 +823,8 @@ export function createWicaClient(options: WicaClientOptions) {
      * the person spends for.
      */
     models: (organizationId?: string) => call<ModelsView>('GET', apiPaths.models(organizationId)),
+    /** The models the instance offers everyone, for its administrators. */
+    everyonesModels: () => call<ModelsView>('GET', apiPaths.everyonesModels()),
     /**
      * Every provider of models, with how the person, an organization or the instance reaches it,
      * and the notice to show wherever someone connects one.
@@ -1169,6 +1178,53 @@ export function createWicaClient(options: WicaClientOptions) {
      */
     setAccountPassword: (personId: string, password: string) =>
       call('POST', apiPaths.accountPassword(personId), { password }, none),
+    /** The settings of the instance, for its administrators (ADR 0080). Each change answers them. */
+    instanceSettings: () => call<InstanceSettingsView>('GET', apiPaths.instanceSettings()),
+    setInstanceModel: (body: InstanceModelBody) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('model'), body),
+    removeInstanceModel: () =>
+      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('model')),
+    offerProvider: (provider: string, offered: boolean) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('providers', provider), {
+        offered,
+      }),
+    setProviderWay: (way: string, on: boolean) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('ways', way), { on }),
+    setLinkedBilling: (body: NonNullable<InstanceSettingsView['linkedBilling']>) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('linked-billing'), body),
+    removeLinkedBilling: () =>
+      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('linked-billing')),
+    /** The client registered with a vendor of Connectors (ADR 0064). */
+    setConnectorClient: (
+      vendor: string,
+      body: { readonly clientId: string; readonly clientSecret?: string },
+    ) => call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('clients', vendor), body),
+    removeConnectorClient: (vendor: string) =>
+      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('clients', vendor)),
+    setEmail: (body: EmailBody) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('email'), body),
+    removeEmail: () => call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('email')),
+    sendTrialEmail: (to: string) =>
+      call('POST', apiPaths.instanceSettings('email', 'trial'), { to }, none),
+    setHistorySearch: (body: SearchBody) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('search'), body),
+    removeHistorySearch: () =>
+      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('search')),
+    setServerLimits: (body: Partial<InstanceSettingsView['limits']>) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('limits'), body),
+    /** Copies the files to an S3 service, then keeps them there. */
+    setFilesService: (body: FilesServiceBody) =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('files', 'service'), body),
+    /** Copies the files back where Wica runs, then keeps them there. */
+    keepFilesHere: () =>
+      call<InstanceSettingsView>('PUT', apiPaths.instanceSettings('files', 'here')),
+    stopMovingFiles: () =>
+      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('files', 'move')),
+    leaveFilesService: () =>
+      call<InstanceSettingsView>('DELETE', apiPaths.instanceSettings('files', 'left')),
+    /** Tries a setting as it is saved. */
+    checkInstanceSetting: (setting: CheckedSetting) =>
+      call<SettingCheckView>('POST', apiPaths.instanceSettings('check', setting)),
     /** Who may create an account on the instance, and the invited addresses (ADR 0036). */
     signUp: () => call<SignUpView>('GET', apiPaths.signUp()),
     setSignUpMode: (mode: SignUpView['mode']) => call('PUT', apiPaths.signUp(), { mode }, none),

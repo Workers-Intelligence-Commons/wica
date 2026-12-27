@@ -1,0 +1,248 @@
+// The settings of the instance (ADR 0080), which its administrators change on the screen and which
+// apply without a restart: the instance's own model, the providers offered, the clients registered
+// for Connectors, email, search by meaning, limits, and where the files are kept.
+
+import type { Result } from '../result.ts'
+
+export type StorageUnavailable = { readonly _tag: 'StorageUnavailable'; readonly cause: unknown }
+
+/** A setting as stored: its value as JSON text, without any secret. */
+export type StoredSetting = {
+  readonly name: string
+  readonly value: string
+  /** Changes at each write, so a reader sees that the value is another one. */
+  readonly version: string
+}
+
+/** Where the settings are kept, one record for each. */
+export interface SettingStore {
+  all(): Promise<Result<readonly StoredSetting[], StorageUnavailable>>
+  /**
+   * Writes the setting under a new `version`, only while its version is still `expected`, `null`
+   * for a setting that is not there yet. `false`, with nothing changed, when it is not: of two
+   * changes at once, one is told.
+   */
+  put(setting: StoredSetting, expected: string | null): Promise<Result<boolean, StorageUnavailable>>
+}
+
+/** What a million tokens of each kind cost, in US dollars. */
+export type Prices = {
+  readonly input: number
+  readonly output: number
+  readonly cacheRead: number
+  readonly cacheWrite: number
+}
+
+/** The instance's own model, served over the Open Responses API (ADR 0022). */
+export type ModelSetting = {
+  readonly baseUrl: string
+  readonly model: string
+  readonly prices: Prices
+  /** Sent as a bearer token; absent, requests carry no credential. */
+  readonly apiKey?: string
+}
+
+/** The ways a provider opens only to a kind of application (ADR 0050). */
+export const PROVIDER_WAYS = ['chatgpt-plan', 'opencode-go'] as const
+export type ProviderWay = (typeof PROVIDER_WAYS)[number]
+
+export type ProvidersSetting = {
+  /** The providers this instance does not offer. */
+  readonly off: readonly string[]
+  /** The ways an administrator declared that this instance meets the condition of. */
+  readonly ways: readonly ProviderWay[]
+}
+
+/** The official instance's registration for Anthropic's linked billing (ADR 0050). */
+export type LinkedBillingSetting = {
+  readonly clientId: string
+  readonly federationRuleId: string
+  readonly organizationId: string
+  readonly serviceAccountId: string
+  readonly workspaceId?: string
+}
+
+/** The client a vendor of Connectors issued, with its secret (ADR 0064), by vendor. */
+export type ClientsSetting = Readonly<
+  Record<string, { readonly clientId: string; readonly clientSecret: string }>
+>
+
+export const EMAIL_SECURITY = ['starttls', 'tls', 'none'] as const
+export type EmailSecurity = (typeof EMAIL_SECURITY)[number]
+
+/** How emails leave (ADR 0021): their address, and the SMTP server where the platform uses one. */
+export type EmailSetting = {
+  readonly from: string
+  readonly smtp?: {
+    readonly host: string
+    readonly port: number
+    readonly security: EmailSecurity
+    readonly user?: string
+    readonly password?: string
+  }
+}
+
+/** The service that lets agents search their history by meaning (ADR 0014). */
+export type SearchSetting = {
+  readonly baseUrl: string
+  readonly model: string
+  readonly apiKey?: string
+}
+
+export type LimitsSetting = {
+  /** Wake-ups an agent may take a day when it has no limit of its own. */
+  readonly dailyWakes: number
+  /** Messages a guest may send a day (ADR 0040). */
+  readonly guestDailyMessages: number
+  /** The largest file kept, in megabytes. */
+  readonly fileMaxMb: number
+}
+
+/** A bucket of an S3 service. */
+export type S3Setting = {
+  readonly endpoint: string
+  readonly bucket: string
+  readonly region: string
+  readonly accessKeyId: string
+  readonly secretAccessKey: string
+}
+
+/** The place where Wica runs, which needs no setting (ADR 0080). */
+export const HERE = 'here'
+
+/**
+ * Where the files are kept. A place has a name that each file records, so a file is always read
+ * where its record says, whatever place is in use.
+ */
+export type FilesSetting = {
+  /** The place new files go to: `HERE`, or one of `services`. */
+  readonly use: string
+  /** The place the files are being copied to before it is used; `null` when none is. */
+  readonly next: string | null
+  /** The places left, `HERE` included, until no file is there any more. */
+  readonly former: readonly string[]
+  /** The S3 services among those places. */
+  readonly services: Readonly<Record<string, S3Setting>>
+  /** When a place was last chosen or left, as an ISO 8601 date. */
+  readonly since: string
+  /** Why the last work on the files' places failed; `null` when it did not. */
+  readonly problem: string | null
+}
+
+/** Every setting of the instance, with what applies where nobody set anything. */
+export type Settings = {
+  readonly model: ModelSetting | null
+  readonly providers: ProvidersSetting
+  readonly linkedBilling: LinkedBillingSetting | null
+  readonly clients: ClientsSetting
+  readonly email: EmailSetting | null
+  readonly search: SearchSetting | null
+  readonly limits: LimitsSetting
+  readonly files: FilesSetting
+}
+export type SettingName = keyof Settings
+
+export type SettingFailure =
+  | StorageUnavailable
+  /** This Wica keeps no secret, and the setting has one. */
+  | { readonly _tag: 'NoSecrets' }
+  /** Someone else changed the setting meanwhile; nothing of this change was kept. */
+  | { readonly _tag: 'SettingChanged' }
+
+/** The settings as every part of Wica reads them while it runs. */
+export interface InstanceSettings {
+  /** What was last read, which is never older than `refresh` allows. */
+  current(): Settings
+  /**
+   * Reads the settings again when they were read more than a few seconds ago, so that a change made
+   * in another process applies here soon. Called as each request, turn and timer starts. When the
+   * storage does not answer, the last settings stay.
+   */
+  refresh(): Promise<void>
+  /**
+   * Changes a setting from what the storage holds now, its secrets apart from the rest. It applies
+   * here at once. `undefined` from `change` leaves everything as it is, and `null` removes a setting
+   * that may be absent.
+   */
+  change<N extends SettingName>(
+    name: N,
+    change: (now: Settings[N]) => Settings[N] | undefined,
+  ): Promise<Result<Settings[N], SettingFailure>>
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the administrators do with the settings
+
+/** The setting does not work, told in a sentence for the administrator who gave it. */
+export type NotWorking = { readonly _tag: 'NotWorking'; readonly reason: string }
+export type Trial = Result<void, NotWorking>
+
+/** A provider as the administrators see it. */
+export type ProviderOffer = {
+  readonly id: string
+  readonly name: string
+  readonly logo: string | null
+}
+
+/** A vendor whose Connectors need a client registered with it (ADR 0064). */
+export type ClientVendor = {
+  readonly id: string
+  readonly name: string
+  /** The Connectors its client opens. */
+  readonly opens: readonly string[]
+}
+
+/** How far the copy of the files went. */
+export type FilesHeld = { readonly total: number; readonly copied: number }
+
+/**
+ * The settings with what the platform makes of them: which ones it can use, how each is tried
+ * before it is kept, and the work a change starts.
+ */
+export type SettingAdministration = {
+  readonly settings: InstanceSettings
+  /**
+   * What this Wica can be set to. What a platform cannot do, or what makes no sense for a Wica of
+   * one person, is refused and not shown.
+   */
+  readonly offers: {
+    /** The instance's own model, its prices, a guest's messages and an S3 service. */
+    readonly several: boolean
+    /** Whether emails leave through an SMTP server, or through the platform's own service. */
+    readonly email: 'smtp' | 'platform' | null
+    readonly linkedBilling: boolean
+  }
+  readonly providers: readonly ProviderOffer[]
+  readonly ways: Readonly<
+    Record<ProviderWay, { readonly name: string; readonly condition: string }>
+  >
+  readonly vendors: readonly ClientVendor[]
+  /** Tries a setting, with no effect that stays: no model of a provider is called, no email sent. */
+  readonly tries: {
+    model(setting: ModelSetting): Promise<Trial>
+    email(setting: EmailSetting): Promise<Trial>
+    search(setting: SearchSetting): Promise<Trial>
+    files(setting: S3Setting): Promise<Trial>
+    /** Tries the place the files are in now. */
+    place(place: string): Promise<Trial>
+  }
+  /** Sends one email through the saved setting. */
+  sendTrial(to: string): Promise<Trial>
+  readonly files: {
+    held(place: string): Promise<Result<FilesHeld, StorageUnavailable>>
+    /** Goes on with the change of place, after the answer. */
+    move(): void
+    /** Forgets the places left, with the copies that are still there. */
+    leave(): Promise<Result<void, StorageUnavailable>>
+  }
+}
+
+/** The setting once the next place is the one in use, and the one before is to be emptied. */
+export const switched = (setting: FilesSetting, next: string, at: Date): FilesSetting => ({
+  ...setting,
+  use: next,
+  next: null,
+  former: [...setting.former, setting.use],
+  since: at.toISOString(),
+  problem: null,
+})

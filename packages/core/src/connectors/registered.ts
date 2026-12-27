@@ -48,8 +48,8 @@ export const credentialed = (connector: Pick<Connector, 'accounts'>): readonly C
   connector.accounts.filter((account) => account.auth !== 'none')
 
 /**
- * Names the client of `vendor` for the rule of ADR 0054. The server's settings hold it, and whoever
- * runs the server may replace it, so it counts as a secret of the instance: only the machine of an
+ * Names the client of `vendor` for the rule of ADR 0054. An administrator of this
+ * Wica sets it, so it counts as a secret of the instance: only the machine of an
  * administrator of this Wica may carry it.
  */
 export const registeredClientRef = (vendor: string): SecretRef => ({
@@ -60,7 +60,7 @@ export const registeredClientRef = (vendor: string): SecretRef => ({
 /** A client registered with a vendor. */
 export type RegisteredClient = { readonly clientId: string; readonly clientSecret: string }
 
-/** The client of the vendor of `entry`, or `null` when the server's settings hold none. */
+/** The client of the vendor of `entry`, or `null` when the instance's settings hold none. */
 export const registeredClient = (
   clients: ConnectorClients,
   entry: { readonly registered?: Pick<RegisteredOAuth, 'vendor'> },

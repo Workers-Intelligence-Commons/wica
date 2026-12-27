@@ -40,7 +40,7 @@ export function FailureSheet(props: {
       : undefined
   const role =
     account.state === 'ready' && props.organizationId !== null
-      ? roleIn({ account: account.value, singlePerson: false }, props.organizationId)
+      ? roleIn({ account: account.value, singlePerson: false, several: true }, props.organizationId)
       : null
   // A model this Wica gives to everyone has no key among the person's own.
   const access = props.models?.models.find(

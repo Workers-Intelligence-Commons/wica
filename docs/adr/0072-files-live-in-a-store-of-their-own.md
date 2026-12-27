@@ -1,6 +1,6 @@
 # 0072. Files live in a store of their own, which every Wica has
 
-Status: enforced, 2026-12-26, by the conformance suites of the store and of its records, which run each adapter on the runtime Wica runs it on, and by the tests of what a call returns, which follow a file to the model, the browser, the export and the erasure, and hold that an upload or a removal that stops half-way ends with nothing left. No check holds a real service: the adapter for S3 is tested against a server on the computer that runs the tests, and the one for R2 in the local runtime of Cloudflare.
+Status: enforced, 2026-12-26, by the conformance suites of the store and of its records, which run each adapter on the runtime Wica runs it on, and by the tests of what a call returns, which follow a file to the model, the browser, the export and the erasure, and hold that an upload or a removal that stops half-way ends with nothing left. No check holds a real service: the adapter for S3 is tested against a server on the computer that runs the tests, and the one for R2 in the local runtime of Cloudflare. [ADR 0080](0080-the-screen-sets-wica-and-its-variables-only-start-it.md) replaces the sentence where Wica does not start without a store: it always has one where it runs.
 
 ## Context
 

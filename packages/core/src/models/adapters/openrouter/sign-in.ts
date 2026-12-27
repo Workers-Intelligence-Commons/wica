@@ -4,10 +4,11 @@
 // to. The key then calls OpenRouter as any key does; Wica keeps it as a sign-in's secret, with no
 // expiry and nothing to refresh, so the interface shows that it came from a sign-in.
 
-import { challengeOf, randomToken } from '../../pkce.ts'
-import { ok } from '../../result.ts'
-import type { OAuthMaterial } from '../../secrets/port.ts'
-import { errorText, jsonOf, type ProviderSignIn, refused } from './sign-in.ts'
+import { challengeOf, randomToken } from '../../../pkce.ts'
+import { ok } from '../../../result.ts'
+import type { OAuthMaterial } from '../../../secrets/port.ts'
+import { type ProviderSignIn, refused } from '../../port.ts'
+import { errorText, jsonOf } from '../../sign-in.ts'
 
 const AUTHORIZE = 'https://openrouter.ai/auth'
 const KEYS = 'https://openrouter.ai/api/v1/auth/keys'

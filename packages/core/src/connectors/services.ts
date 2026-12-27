@@ -84,8 +84,8 @@ export type ConnectorServicesOptions = {
   /** Absent, Connectors work without a credential only, and signing in is not offered. */
   readonly secrets?: Pick<Secrets, 'write' | 'remove' | 'list'>
   readonly signIn?: ConnectorSignIn
-  /** The clients registered with the vendors, from the server's settings (ADR 0064). */
-  readonly clients?: ConnectorClients
+  /** The clients registered with the vendors now (ADR 0064). */
+  readonly clients?: () => ConnectorClients
   readonly now: () => Date
   readonly newId: () => string
   /**
@@ -301,7 +301,7 @@ const isPending = (state: unknown): state is Pending =>
 
 export function connectorServices(options: ConnectorServicesOptions): readonly Service[] {
   const { authorization, store, orgs, secrets, signIn, now } = options
-  const clients = options.clients ?? {}
+  const clients = () => options.clients?.() ?? {}
   const allow = options.allow ?? ((url: URL) => url.protocol === 'https:')
   const reserved = new Set(options.reservedNames ?? [])
   const { may, deny, managed: managedBy, usable, placementRefusal } = rightsOf(authorization, orgs)
@@ -467,7 +467,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
    * step fails.
    */
   const connectSuite = async (call: ServiceCall, suite: CatalogSuite, given: NewConnector) => {
-    if (!suiteHere(suite, clients)) return new Refusal('NotOffered', UNAVAILABLE)
+    if (!suiteHere(suite, clients())) return new Refusal('NotOffered', UNAVAILABLE)
     const { principal, person } = call
     const owner = ownerFromView(given.owner ?? { kind: 'person', id: person })
     const creating = await deny(principal, 'connector.manage', ownerResource(owner))
@@ -572,7 +572,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
     entry: CatalogEntry,
   ): Promise<SuiteSignIn | undefined | Refusal> => {
     const suite = suiteOf(entry.id)
-    if (!suite || !suiteHere(suite, clients)) return undefined
+    if (!suite || !suiteHere(suite, clients())) return undefined
     const viewer = await orgs.viewer(call.person)
     if (!viewer.ok) return new Refusal('StorageUnavailable')
     const visible = await store.visibleTo({
@@ -629,10 +629,10 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
       input: NOTHING,
       async run() {
         return {
-          entries: CONNECTOR_CATALOG.filter((entry) => connectable(entry, clients)).map((entry) =>
-            catalogView(entry, clients),
+          entries: CONNECTOR_CATALOG.filter((entry) => connectable(entry, clients())).map((entry) =>
+            catalogView(entry, clients()),
           ),
-          suites: CONNECTOR_SUITES.filter((suite) => suiteHere(suite, clients)).map(suiteView),
+          suites: CONNECTOR_SUITES.filter((suite) => suiteHere(suite, clients())).map(suiteView),
         }
       },
     },
@@ -691,7 +691,7 @@ export function connectorServices(options: ConnectorServicesOptions): readonly S
         if (given === null) return new Refusal('InvalidRequest')
         const { server } = given
         if ('suite' in server) return connectSuite(call, server.suite, given)
-        if ('entry' in server && !connectable(server.entry, clients))
+        if ('entry' in server && !connectable(server.entry, clients()))
           return new Refusal('NotOffered', UNAVAILABLE)
         if (reserved.has(given.name)) return new Refusal('NameTaken', RESERVED)
         const owner = ownerFromView(given.owner ?? { kind: 'person', id: person })

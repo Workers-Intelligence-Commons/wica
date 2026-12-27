@@ -1007,19 +1007,23 @@ export function postgresAgentStore(
       }
     },
 
-    async embeddings(conversationId) {
+    async embeddings(conversationId, source) {
       try {
         const rows = await db
           .select({ itemId: agentEmbeddings.itemId, vector: agentEmbeddings.vector })
           .from(agentEmbeddings)
-          .where(eq(agentEmbeddings.conversationId, conversationId))
-
+          .where(
+            and(
+              eq(agentEmbeddings.conversationId, conversationId),
+              eq(agentEmbeddings.source, source),
+            ),
+          )
         return ok(new Map(rows.map((r) => [r.itemId, JSON.parse(r.vector) as number[]])))
       } catch (cause) {
         return unavailable(cause)
       }
     },
-    async putEmbeddings(conversationId, vectors) {
+    async putEmbeddings(conversationId, source, vectors) {
       try {
         if (vectors.size === 0) return ok(undefined)
         await db
@@ -1029,9 +1033,13 @@ export function postgresAgentStore(
               conversationId,
               itemId,
               vector: JSON.stringify(vector),
+              source,
             })),
           )
-          .onConflictDoNothing()
+          .onConflictDoUpdate({
+            target: [agentEmbeddings.conversationId, agentEmbeddings.itemId],
+            set: { vector: sql`excluded.vector`, source },
+          })
 
         return ok(undefined)
       } catch (cause) {

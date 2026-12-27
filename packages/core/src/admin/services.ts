@@ -690,6 +690,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const accounts: AdminAccountView[] = []
         const admins = await orgs.instanceAdmins()
         if (!admins.ok) return failed(admins.failure)
+        const kept = passwords()
         for (const person of listed.value) {
           const identities = await people.identities(person.id)
           if (!identities.ok) return new Refusal('StorageUnavailable')
@@ -701,8 +702,8 @@ export function adminServices(options: AdminOptions): readonly Service[] {
             administrator: admins.value.includes(person.id),
             signIn: [...new Set(identities.value.map((identity) => identity.provider))],
             passwordReset:
-              passwords !== undefined &&
-              identities.value.some((identity) => identity.provider === passwords.id),
+              kept !== undefined &&
+              identities.value.some((identity) => identity.provider === kept.id),
           })
         }
         return { accounts }
@@ -745,7 +746,8 @@ export function adminServices(options: AdminOptions): readonly Service[] {
       secrets: [{ name: 'password', label: 'New password' }],
       async run({ secrets }, input) {
         const personId = idOf(input.person)
-        if (!passwords?.setPassword)
+        const kept = passwords()
+        if (!kept?.setPassword)
           return new Refusal(
             'NotOffered',
             'People choose a new password from a link sent by email.',
@@ -754,9 +756,9 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         if (password === undefined) return new Refusal('InvalidRequest')
         const identities = await people.identities(personId)
         if (!identities.ok) return new Refusal('StorageUnavailable')
-        const identity = identities.value.find((it) => it.provider === passwords.id)
+        const identity = identities.value.find((it) => it.provider === kept.id)
         if (!identity) return new Refusal('NotOffered', 'This account signs in without a password.')
-        const set = await passwords.setPassword(identity.subject, password)
+        const set = await kept.setPassword(identity.subject, password)
         if (!set.ok)
           return set.failure._tag === 'InvalidPassword'
             ? new Refusal(

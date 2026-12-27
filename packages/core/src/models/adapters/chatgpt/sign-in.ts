@@ -7,10 +7,11 @@
 // ADR 0050 keeps this way off until the deployment declares it meets OpenAI's condition.
 
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from 'jose'
-import { challengeOf, randomToken } from '../../pkce.ts'
-import { ok } from '../../result.ts'
-import { type OAuthMaterial, RefreshRefused, type SecretMaterial } from '../../secrets/port.ts'
-import { errorCode, errorText, jsonOf, type ProviderSignIn, refused } from './sign-in.ts'
+import { challengeOf, randomToken } from '../../../pkce.ts'
+import { ok } from '../../../result.ts'
+import { type OAuthMaterial, RefreshRefused, type SecretMaterial } from '../../../secrets/port.ts'
+import { type ProviderSignIn, refused } from '../../port.ts'
+import { errorCode, errorText, jsonOf, LOOPBACK_CALLBACK_PATH } from '../../sign-in.ts'
 
 const AUTHORIZE = 'https://auth.openai.com/api/accounts/authorize'
 const TOKEN = 'https://auth.openai.com/api/accounts/oauth/token'
@@ -27,12 +28,6 @@ const AGENT_NAME = 'Wica'
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 /**
- * The path OpenAI's own client gives as its return address, which Wica serves too: OpenAI asks
- * that only the port of the return address change from one sign-in to the next.
- */
-export const CHATGPT_CALLBACK_PATH = '/auth/callback'
-
-/**
  * The redirect address on `127.0.0.1`, which OpenAI asks for in place of `localhost`, or `null`
  * when Wica is not reached on the person's own computer.
  */
@@ -40,7 +35,7 @@ export function loopbackRedirect(redirectUrl: string): string | null {
   const url = new URL(redirectUrl)
   if (url.protocol !== 'http:' || !LOOPBACK.has(url.hostname)) return null
   url.hostname = '127.0.0.1'
-  url.pathname = CHATGPT_CALLBACK_PATH
+  url.pathname = LOOPBACK_CALLBACK_PATH
   return url.href
 }
 

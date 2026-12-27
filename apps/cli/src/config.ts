@@ -1,19 +1,8 @@
-// The command line's settings: its arguments, and for the local server a few environment variables,
-// read once at start. A malformed one stops the command with one line naming it.
+// The command line's settings: its arguments. A malformed one stops the command with one line naming
+// it.
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import type { DefaultModelOptions } from '@workers-intelligence-commons/wica-core/platform/models'
-import {
-  type ConnectorClients,
-  type ModelWays,
-  defaultChoiceSetting,
-  defaultModelSetting,
-  connectorClientsSetting,
-  modelWaysSetting,
-  smtpSetting,
-} from '@workers-intelligence-commons/wica-core/platform/settings'
-import type { SmtpOptions } from '@workers-intelligence-commons/wica-core/platform/smtp'
 import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import { slhDsaSuite } from '@workers-intelligence-commons/wica-core/protocol/suites/node'
 import { embedded, type EmbeddedFiles } from './embedded.ts'
@@ -80,22 +69,8 @@ A second wica start while one runs prints its address and opens it again.
   --port <port>   the port of the local server on 127.0.0.1; by default a free one
   --no-browser    prints the address to open instead of opening it
 
-The local server reads WICA_MODEL_URL, WICA_MODEL and WICA_API_KEY for its model,
-WICA_DEFAULT_MODEL and WICA_DEFAULT_REASONING for the model a Wicamarade uses
-when neither it nor you set one,
-WICA_MACHINE_SUITE for the suite of new machine keys, WICA_WEB for the folder
-of the interface's web build, and for email notifications WICA_SMTP_HOST,
-WICA_SMTP_PORT, WICA_SMTP_SECURITY, WICA_SMTP_USER, WICA_SMTP_PASSWORD and
-WICA_EMAIL_FROM. Two ways to the providers stay off until you set them to true:
-WICA_OFFER_CHATGPT_PLAN offers your ChatGPT plan, which OpenAI opens to
-open-source applications that run on their user's computer, and
-WICA_OFFER_OPENCODE_GO offers OpenCode Go, which its terms open to coding agents
-that a person runs for their own use, not for others. A service that accepts only a
-client registered with it shows in Connectors once you set its client, one pair per
-vendor: WICA_CONNECTOR_GOOGLE_CLIENT_ID and WICA_CONNECTOR_GOOGLE_CLIENT_SECRET for
-the whole Google Workspace suite, and the same with GITHUB or ASANA. Register Wica with
-the vendor first, with the return address http://127.0.0.1:<port>/api/connectors/callback
-(the port is the one --port gives).
+Models, email, search and the clients of Connectors are set in Wica's own settings, in
+the page it opens.
 
 ${SETTINGS_FILE}`,
   acp: `Usage: wica acp [--server <address>]
@@ -286,57 +261,14 @@ export function readCommand(args: readonly string[]): Command {
   }
 }
 
-export type LocalServerSettings = {
-  /** The instance's own model, which the instance's access reaches; `null` for none. */
-  readonly model: DefaultModelOptions | null
-  /** The model the instance uses by default (ADR 0065); `null` when it sets none. */
-  readonly defaultChoice: ReturnType<typeof defaultChoiceSetting>
-  readonly suite: Suite
-  /** The folder of the interface's web build, or the build a compiled `wica` carries. */
-  readonly web: string | EmbeddedFiles
-  /** The SMTP server of email notifications; absent, Wica sends no email. */
-  readonly smtp: SmtpOptions | null
-  /** The ways to the providers the person turned on (ADR 0050); none unless set. */
-  readonly modelWays: ModelWays
-  /** The clients registered with the vendors of Connectors, which turn their services on. */
-  readonly connectorClients: ConnectorClients
-}
-
-export function readLocalServerSettings(
+/**
+ * The interface the local server gives: the build a compiled `wica` carries, or the folder of the web
+ * build, which `bun run dev:cli` names in `WICA_WEB`.
+ */
+export const interfaceBuild = (
   env: Readonly<Record<string, string | undefined>>,
-): LocalServerSettings {
-  const suiteId = env.WICA_MACHINE_SUITE || defaultSuite.id
-  const suite = SUITES.find((s) => s.id === suiteId)
-  if (suite === undefined)
-    throw new UsageError(
-      `WICA_MACHINE_SUITE names no known suite: ${suiteId}. The suites are ${SUITES.map((s) => s.id).join(', ')}.`,
-      'start',
-    )
-  let smtp: SmtpOptions | null
-  let model: DefaultModelOptions | null
-  let defaultChoice: ReturnType<typeof defaultChoiceSetting>
-  let modelWays: ModelWays
-  let connectorClients: ConnectorClients
-  try {
-    smtp = smtpSetting(env)
-    model = defaultModelSetting(env)
-    defaultChoice = defaultChoiceSetting(env)
-    modelWays = modelWaysSetting(env)
-    connectorClients = connectorClientsSetting(env)
-  } catch (error) {
-    throw new UsageError(`${(error as Error).message}.`, 'start')
-  }
-  return {
-    model,
-    defaultChoice,
-    suite,
-    web:
-      env.WICA_WEB ||
-      (embedded !== null && Object.keys(embedded.web).length > 0
-        ? embedded.web
-        : fileURLToPath(new URL('../../web/dist', import.meta.url))),
-    smtp,
-    modelWays,
-    connectorClients,
-  }
-}
+): string | EmbeddedFiles =>
+  env.WICA_WEB ||
+  (embedded !== null && Object.keys(embedded.web).length > 0
+    ? embedded.web
+    : fileURLToPath(new URL('../../web/dist', import.meta.url)))

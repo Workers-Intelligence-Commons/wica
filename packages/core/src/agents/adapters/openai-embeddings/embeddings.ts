@@ -18,6 +18,7 @@ export function openAiEmbeddings(options: OpenAiEmbeddingsOptions): Embeddings {
   const send = options.fetch ?? fetch
   const url = `${options.baseUrl.replace(/\/+$/u, '')}/embeddings`
   return {
+    source: `${url} ${options.model}`,
     async embed(texts) {
       if (texts.length === 0) return ok([])
       try {

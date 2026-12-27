@@ -323,6 +323,13 @@
       "when": 1798362538631,
       "tag": "0045_no_contributions",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1798376113720,
+      "tag": "0046_military_bishop",
+      "breakpoints": true
     }
   ]
 }

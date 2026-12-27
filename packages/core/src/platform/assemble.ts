@@ -15,15 +15,13 @@ import type { UpgradeWebSocket } from 'hono/ws'
 import {
   type Conversation,
   type Agents,
-  type Embeddings,
   isNewcomer,
   type NotificationChannel,
 } from '../agents/port.ts'
 import { NEWCOMER_SERVICES } from '../agents/newcomer.ts'
 import { createModelAccess } from '../models/access.ts'
-import { type ModelWays, offeredProviders } from '../models/providers.ts'
 import { WICA_VERSION } from '../version.ts'
-import { type InstanceModel, type ModelChoice, NO_REAL_MODEL, NOT_LENT } from '../models/port.ts'
+import { type InstanceModel, NO_REAL_MODEL, NOT_LENT } from '../models/port.ts'
 import type { TestModelOptions } from '../models/test-provider.ts'
 import { budgetPath } from '../agents/runner.ts'
 import type { Principal } from '../auth/port.ts'
@@ -64,19 +62,21 @@ import { withEarlierPrograms } from '../auth/programs.ts'
 import { agentSkills } from '../skills/tools.ts'
 import { OWN_SKILLS } from '../agents/wicamarade.ts'
 import { generalNoteOf } from '../notes/services.ts'
-import { quotaModel, type TokenPrices, tokenCost } from '../quotas/model.ts'
+import { quotaModel, tokenCost } from '../quotas/model.ts'
 import type { QuotaFailure, QuotaPath, QuotaPeriod } from '../quotas/port.ts'
-import { createQuotas, DEFAULT_DAILY_WAKES } from '../quotas/quotas.ts'
+import { createQuotas } from '../quotas/quotas.ts'
 import { type AgentsRuntimeOptions, agentsRuntime } from '../runtime.ts'
+import type { EmailSender } from '../email/port.ts'
 import type { SecretRef, Secrets } from '../secrets/port.ts'
 import type { Wake } from '../sync/port.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
 import type { GuestsApart } from '../account/port.ts'
 import { createFiles } from '../files/files.ts'
+import type { InstanceSettings } from '../settings/port.ts'
+import { createInstanceSettings } from '../settings/settings.ts'
+import { type InstancePlatform, liveInstance } from './instance.ts'
 import type { ObjectStore, StorageUnavailable } from '../files/port.ts'
 import type { Result } from '../result.ts'
-
-export type { TokenPrices }
 
 /**
  * How Wica counts what agents use. A single-person instance counts no spending (ADR 0003); a server of
@@ -85,21 +85,9 @@ export type { TokenPrices }
  * 0014): it is a guard, not a spending cap.
  */
 export type QuotaSettings =
-  | {
-      readonly kind: 'none'
-      /** Wake-ups an agent may take per day when it has no limit of its own; 100 when absent. */
-      readonly dailyWakes?: number
-    }
+  | { readonly kind: 'none' }
   | {
       readonly kind: 'caps'
-      /** Wake-ups an agent may take per day when it has no limit of its own. */
-      readonly dailyWakes: number
-      /**
-       * What the instance's own model costs, in US dollars per million tokens of each kind. The
-       * providers' models cost what their descriptions say (ADR 0050), the model servers and the
-       * Test provider nothing.
-       */
-      readonly prices: TokenPrices
       readonly period?: QuotaPeriod
       /** Told of a cost that went through but could not be recorded. */
       readonly unrecorded?: (failure: QuotaFailure, path: QuotaPath, amount: number) => void
@@ -107,9 +95,8 @@ export type QuotaSettings =
 
 /** The store of the files' bytes (ADR 0072). */
 export type FilesOptions = {
+  /** Where the files are kept while the settings name no S3 service (ADR 0080). */
   readonly objects: ObjectStore
-  /** The largest file kept. */
-  readonly maxBytes: number
   /** The one person whose files this server serves, as in a person's Durable Object; absent, all. */
   readonly person?: string
 }
@@ -125,18 +112,15 @@ export type AssembleWicaOptions = {
   readonly upgradeWebSocket: UpgradeWebSocket
   readonly auth: { readonly mode: AuthMode; readonly pages?: Partial<AuthPages> }
   readonly now: () => Date
-  /** The instance's own model, which the instance's access reaches; absent, it has none. */
+  /**
+   * The settings of the instance (ADR 0080), when the composition root reads them too; those of
+   * `ports` when absent.
+   */
+  readonly settings?: InstanceSettings
+  /** What this platform lets the settings choose from. */
+  readonly instance?: Omit<InstancePlatform, 'here' | 'model'>
+  /** The instance's own model until its administrators set one, such as a demonstration's. */
   readonly defaultModel?: InstanceModel
-  /**
-   * The model the instance uses by default (ADR 0065), which whoever runs the server sets;
-   * absent, the instance sets none.
-   */
-  readonly instanceDefault?: ModelChoice
-  /**
-   * The ways to the providers that this deployment turns on, each for a condition of the
-   * provider's terms that the operator declares it meets (ADR 0050); none when absent.
-   */
-  readonly modelWays?: ModelWays
   /**
    * Sends the requests of the providers' calls and their sign-ins, and those of the model servers
    * reached directly, such as a `fetch` that reaches only public addresses where a person could
@@ -168,15 +152,15 @@ export type AssembleWicaOptions = {
     readonly owner?: string
   }
   /** How Wica reaches the Connectors people add, whose tools the agents use. */
-  readonly connectors?: ConnectorsOptions
+  readonly connectors?: Omit<ConnectorsOptions, 'clients'>
   /** The person's other tools, each used as a whole. */
   readonly toolSources?: (agent: Conversation) => readonly ToolsPort[]
   /** Rules of this Wica that come before every rule a person sees, such as a demonstration's. */
   readonly wicaRules?: AgentsRuntimeOptions['wicaRules']
-  readonly channels?: readonly NotificationChannel[]
+  /** The channels that carry notifications, given how emails leave now; none when absent. */
+  readonly channels?: (email: EmailSender | null) => readonly NotificationChannel[]
   /** How long a notification waits for the person to see what it is about; a few seconds when absent. */
   readonly notifyAfterMs?: number
-  readonly embeddings?: Embeddings
   readonly secrets?: Secrets
   /**
    * Runs the scripts agents write to be woken (ADR 0076), whose runs `secrets` seals: without
@@ -223,6 +207,12 @@ export type AssembledWica = {
    * platform whose process keeps running calls it on a timer (ADR 0072).
    */
   readonly tidyFiles: () => Promise<Result<void, StorageUnavailable>>
+  /**
+   * Goes on with a change of the files' place, and says whether
+   * something is left to do (ADR 0080): a platform calls it every few seconds, as it costs nothing
+   * while no change is under way.
+   */
+  readonly moveFiles: () => Promise<Result<boolean, StorageUnavailable>>
   /** Everything a person can do, which the routes and the agents' tools reach (ADR 0056). */
   readonly services: Services
   /** Closes the connections the agents hold to their Connectors. */
@@ -251,15 +241,37 @@ export function tasksGoneNotices(
 
 export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const { ports, now } = options
-  const files = createFiles({ ...options.files, records: ports.files, now })
   const newId = options.newId ?? randomId
   const background =
     options.background ??
     ((work: Promise<unknown>) => void work.catch((error: unknown) => console.error(error)))
-  const settings = options.quotas
+  const settings =
+    options.settings ??
+    createInstanceSettings({ store: ports.settings, secrets: options.secrets ?? null, now })
+  const live = liveInstance({
+    settings,
+    platform: {
+      several: true,
+      ...options.instance,
+      here: options.files.objects,
+      ...(options.defaultModel ? { model: options.defaultModel } : {}),
+    },
+    records: ports.files,
+    now,
+    fetch: options.modelFetch ?? fetch,
+    background,
+  })
+  const files = createFiles({
+    places: live.places,
+    maxBytes: () => settings.current().limits.fileMaxMb * 1_000_000,
+    ...(options.files.person === undefined ? {} : { person: options.files.person }),
+    records: ports.files,
+    now,
+  })
+  const counted = options.quotas
   const quotas = createQuotas(ports.quotas, {
-    period: settings.kind === 'caps' ? (settings.period ?? { kind: 'month' }) : { kind: 'month' },
-    dailyWakes: settings.dailyWakes ?? DEFAULT_DAILY_WAKES,
+    period: counted.kind === 'caps' ? (counted.period ?? { kind: 'month' }) : { kind: 'month' },
+    dailyWakes: () => settings.current().limits.dailyWakes,
   })
   // The agents are built below with a model and tools that need them back: an agent's budget path
   // reads the store, and a background call's outcome wakes its agent.
@@ -325,16 +337,11 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   const models = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
-    providers: offeredProviders({
-      ways: options.modelWays ?? {},
-      fetch: send ?? fetch,
-      now,
-    }),
+    providers: live.providers,
+    instanceModel: live.model,
     now,
     newId,
-    ...(options.defaultModel ? { instanceModel: options.defaultModel } : {}),
-    ...(options.instanceDefault ? { instanceDefault: options.instanceDefault } : {}),
-    ...(settings.kind === 'caps' ? { instancePrices: settings.prices } : {}),
+    ...(counted.kind === 'caps' ? { instancePrices: live.prices } : {}),
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.testModels ? { testModels: options.testModels } : {}),
     ...(send ? { fetch: send } : {}),
@@ -346,7 +353,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   })
   const model = (agent: Conversation): ModelPort => {
     const base = models.modelOf(agent)
-    if (settings.kind === 'none') return base
+    if (counted.kind === 'none') return base
     return quotaModel(base, {
       quotas,
       pathOf: async () => {
@@ -356,7 +363,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       // Read at each response, as the model is: the agent may have changed it since.
       cost: (usage, request) => tokenCost(models.pricesOf(agent))(usage, request),
       now,
-      unrecorded: settings.unrecorded ?? (() => undefined),
+      unrecorded: counted.unrecorded ?? (() => undefined),
     })
   }
 
@@ -408,7 +415,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
       late.agents?.mcpNotification(agentId, server, body, notificationId),
     now,
     ...(options.connectors?.fetch ? { fetch: options.connectors.fetch } : {}),
-    ...(options.connectors?.clients ? { clients: options.connectors.clients } : {}),
+    clients: live.clients,
     ...(reachMachines ? { machines: reachMachines } : {}),
     newId,
   })
@@ -443,6 +450,14 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     return [toolsFor(authorization, agent, 'machine.use', space, tools), ...others]
   }
 
+  // The channels are the same until emails leave another way.
+  let channels: { email: EmailSender | null; made: readonly NotificationChannel[] } | null = null
+  const channelsOf = (email: EmailSender | null) => {
+    if (channels?.email !== email || channels === null)
+      channels = { email, made: options.channels?.(email) ?? [] }
+    return channels.made
+  }
+
   const runtime = agentsRuntime({
     files,
     knownTo: knownOf(options),
@@ -459,6 +474,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     model,
     // Read before each turn, so that a change at any level holds from the next one (ADR 0065).
     chosenModel: async (agent) => {
+      await settings.refresh()
       const chosen = await models.chosen(agent)
       if (chosen.ok) return { model: chosen.value.model, reasoning: chosen.value.reasoning }
       const { _tag } = chosen.failure
@@ -553,7 +569,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
           },
         }
       : {}),
-    channels: options.channels ?? [],
+    channels: () => channelsOf(live.email()),
     ...(options.notifyAfterMs === undefined ? {} : { notifyAfterMs: options.notifyAfterMs }),
     ...(options.scheduled ? { scheduled: options.scheduled } : {}),
     quotas,
@@ -564,7 +580,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     newToken: options.newToken ?? (() => newId().replaceAll('-', '')),
     holder,
     background,
-    ...(options.embeddings ? { embeddings: options.embeddings } : {}),
+    embeddings: live.embeddings,
   })
   late.agents = runtime.agents
   if (backgroundCalls) {
@@ -615,8 +631,11 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     },
     ...(options.secrets ? { secrets: options.secrets } : {}),
     ...(options.consents ? { consents: options.consents } : {}),
+    refreshed: () => settings.refresh(),
+    administration: live.administration,
     connectors: {
       ...options.connectors,
+      clients: live.clients,
       ...(reachMachines ? { machines: reachMachines } : {}),
       // A page of a Connector reaches the account that brought it, as its agent's rules allow.
       pages: {
@@ -645,7 +664,13 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
   return {
     app,
     services,
-    agents: runtime.agents,
+    agents: {
+      ...runtime.agents,
+      async tick() {
+        await settings.refresh()
+        return runtime.agents.tick()
+      },
+    },
     forgetIdleGuests: () =>
       forgetIdleGuests({
         guests: ports.auth.guests,
@@ -653,7 +678,12 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
         eraseConversations: (ownerId) => runtime.agents.eraseOwner(ownerId),
         now,
       }),
+    async moveFiles() {
+      await settings.refresh()
+      return live.moves.step()
+    },
     async tidyFiles() {
+      await settings.refresh()
       const settled = await runtime.settleFiles()
       const cleared = await files.clear()
       return settled.ok ? cleared : settled

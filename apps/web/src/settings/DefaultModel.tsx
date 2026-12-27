@@ -1,8 +1,8 @@
-// The model used by default at one level (ADR 0065): the person's own and an organization's, which
-// its administrators set with the same button as the composer's, and this Wica's, which whoever
-// runs the server sets, so that Settings only says what it is.
+// The model used by default at one level (ADR 0065): the person's own and an organization's, and
+// this Wica's, which their administrators set with the same button as the composer's.
 
 import type {
+  ClientResult,
   DefaultModelView,
   ModelAccessOwner,
   ModelsView,
@@ -11,7 +11,7 @@ import type {
 import { useEffect, useState } from 'react'
 import { useModels, useResource, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import { Button } from '@workers-intelligence-commons/components'
-import { buttonWords, type Choice, keptLevel, levelsOf } from '../composer/choice.ts'
+import { type Choice, keptLevel, levelsOf } from '../composer/choice.ts'
 import { type ChoiceState, ModelChoice } from '../composer/MessageComposer.tsx'
 import { Failure, Heading, Help, P, Row, Stack } from '../ui/kit.tsx'
 import { Loaded, type Scope, useChanges } from './frame.tsx'
@@ -27,7 +27,7 @@ function whose(scope: Scope): string {
     case 'organization':
       return `The Wicamarades of ${scope.name} that have no model of their own answer with this one.`
     case 'instance':
-      return 'Wicamarades with no model of their own, whose person or organization chose none, answer with this one. Whoever runs this Wica sets it where Wica runs.'
+      return 'Wicamarades with no model of their own, whose person or organization chose none, answer with this one.'
   }
 }
 
@@ -37,6 +37,8 @@ function fromWhere(view: DefaultModelView, scope: Scope): string {
     case 'instance':
       return 'Until you pick one, this Wica chooses it.'
     case 'reachable':
+      if (scope.kind === 'instance')
+        return 'Until you pick one, the first model that this Wica gives everyone answers.'
       return scope.kind === 'organization'
         ? `Nobody chose one, so the first model that ${scope.name} or this Wica reaches answers.`
         : 'Nobody chose one, so the first model you or this Wica reach answers.'
@@ -50,7 +52,16 @@ export function DefaultModel(props: { readonly scope: Scope }) {
   const owner = ownerOfScope(scope)
   const key = owner.kind === 'organization' ? `organization:${owner.id}` : owner.kind
   const view = useResource((client) => client.defaultModel(owner), key)
-  const models = useModels(owner.kind === 'organization' ? owner.id : undefined)
+  const own = useModels(owner.kind === 'organization' ? owner.id : undefined)
+  // Everyone's comes from what everyone reaches, not from what the administrator reaches.
+  const everyones = useResource(
+    (client): ClientResult<ModelsView | null> =>
+      owner.kind === 'instance'
+        ? client.everyonesModels()
+        : Promise.resolve({ ok: true, value: null }),
+    owner.kind,
+  )
+  const models = owner.kind === 'instance' ? everyones : own
   const organization = scope.kind === 'organization' ? scope.name : undefined
   return (
     <Stack>
@@ -62,13 +73,7 @@ export function DefaultModel(props: { readonly scope: Scope }) {
         {...(organization ? { organization } : {})}
       >
         {(value) =>
-          scope.kind === 'instance' ? (
-            <Help>
-              {value.instance === null
-                ? 'This Wica sets none.'
-                : `This Wica sets ${models.state === 'ready' ? buttonWords(models.value, value.instance).text : value.instance.model}.`}
-            </Help>
-          ) : models.state === 'ready' ? (
+          models.state === 'ready' && models.value !== null ? (
             <Level
               scope={scope}
               owner={owner}

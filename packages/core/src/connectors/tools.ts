@@ -78,8 +78,8 @@ export type ConnectorToolsDeps = {
   ) => Promise<Result<readonly string[], { readonly _tag: string }>>
   /** Absent, only the Connectors without a credential work. */
   readonly secrets?: Pick<Secrets, 'fetch' | 'material'>
-  /** The clients registered with the vendors, from the server's settings (ADR 0064). */
-  readonly clients?: ConnectorClients
+  /** The clients registered with the vendors now (ADR 0064). */
+  readonly clients?: () => ConnectorClients
   /** Wakes the agent with a server's notification. */
   readonly notify: (
     agentId: string,
@@ -262,7 +262,7 @@ export function connectorTools(deps: ConnectorToolsDeps): ConnectorTools {
   ): Refresher => {
     const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
     return signsInRegistered(entry)
-      ? registeredRefresh(entry, deps.clients ?? {}, way, deps.now)
+      ? registeredRefresh(entry, deps.clients?.() ?? {}, way, deps.now)
       : clientRefresh(client, way, deps.now)
   }
 

@@ -25,7 +25,7 @@ async function assembled(
   const wake = inProcessWake()
   let calls = 0
   const pending = new Set<Promise<unknown>>()
-  // Each answer reports a million input tokens, which cost 1 at the prices below.
+  // Each answer reports a million input tokens, which cost 1 at the prices of an instance that set none.
   const model = scriptedModel(
     () => {
       calls++
@@ -43,14 +43,7 @@ async function assembled(
     auth: { mode: { kind: 'single-person', launchToken: 'launch' } },
     now: () => new Date(),
     defaultModel: { id: 'scripted', port: model },
-    quotas:
-      quotas === 'none'
-        ? { kind: 'none' }
-        : {
-            kind: 'caps',
-            dailyWakes: 100,
-            prices: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
-          },
+    quotas: quotas === 'none' ? { kind: 'none' } : { kind: 'caps' },
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
       pending.add(tracked)

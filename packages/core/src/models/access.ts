@@ -68,14 +68,15 @@ import {
   type StorageUnavailable,
   modelSecretName,
   NOT_LENT,
+  type OfferedProvider,
   ownerKey,
+  type ProviderSignIn,
   SUBSCRIPTION_WARNING,
   TERMS_NOTICE,
   TEST_PROVIDER,
 } from './port.ts'
-import type { OfferedProvider } from './providers.ts'
 import { serverAddressProblem, serverBase, serverProvider, sizeServerModels } from './servers.ts'
-import { type ProviderSignIn, wayOf } from './sign-ins/sign-in.ts'
+import { wayOf } from './sign-in.ts'
 import { isTestModel, testModel, type TestModelOptions, testModelViews } from './test-provider.ts'
 import { type ModelLevels, nearestLevel, reachableModel, TEST_DEFAULT } from './choice.ts'
 
@@ -85,17 +86,12 @@ export type ModelAccessOptions = {
   readonly secrets?: Pick<Secrets, 'write' | 'remove' | 'list' | 'material'>
   /** Asked before each call whether the agent may use the model and the access that pays it. */
   readonly authorization: Pick<Authorization, 'may'>
-  /** The providers people connect, the preferred first (ADR 0050). */
-  readonly providers: readonly OfferedProvider[]
-  /** The instance's own model, which its access reaches; absent, it has none. */
-  readonly instanceModel?: InstanceModel
-  /**
-   * The model the instance uses by default (ADR 0065), which whoever runs the server sets;
-   * absent, the instance sets none.
-   */
-  readonly instanceDefault?: ModelChoice
-  /** What the instance's own model costs; nothing when absent. */
-  readonly instancePrices?: ModelPrices
+  /** The providers people connect now, the preferred first (ADR 0050). */
+  readonly providers: () => readonly OfferedProvider[]
+  /** The instance's own model now, which its access reaches; `null` when it has none. */
+  readonly instanceModel?: () => InstanceModel | null
+  /** What the instance's own model costs now; nothing when absent. */
+  readonly instancePrices?: () => ModelPrices
   readonly now: () => Date
   readonly newId: () => string
   readonly testModels?: TestModelOptions
@@ -393,18 +389,24 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   const sleep = options.sleep ?? defaultSleep
   const signInMs = options.signInMs ?? 10 * 60_000
   const send = withoutEcho(options.fetch ?? fetch)
-  const offeredById = new Map(options.providers.map((p) => [p.provider.id, p]))
-  const instance = options.instanceModel
-  const defaultName = instance ? `${INSTANCE_PROVIDER}/${instance.id}` : TEST_DEFAULT
+  const offeredNow = (id: string) => options.providers().find((p) => p.provider.id === id)
+  const instanceNow = () => options.instanceModel?.() ?? null
+  const defaultName = () => {
+    const instance = instanceNow()
+    return instance ? `${INSTANCE_PROVIDER}/${instance.id}` : TEST_DEFAULT
+  }
   /** The models each owner's access listed, by `ownerKey|provider`, until `until`. */
   const listed = new Map<string, { until: number; models: readonly ModelInfo[] }>()
-  /** Every model any list described, by `provider/model`, for its size and prices. */
+  /** Every model a list described, by `provider/model`, for its size and prices. */
   const seen = new Map<string, ModelInfo>()
 
   const remember = (providerId: string, models: readonly ModelInfo[]) => {
     for (const model of models) seen.set(`${providerId}/${model.id}`, model)
   }
-  for (const offered of options.providers) remember(offered.provider.id, offered.provider.models)
+  /** What is known of a model: what a list said last, or what its provider's description says. */
+  const described = (providerId: string, modelId: string): ModelInfo | undefined =>
+    seen.get(`${providerId}/${modelId}`) ??
+    offeredNow(providerId)?.provider.models.find((model) => model.id === modelId)
 
   /** The providers `owner` connected, by provider id. */
   async function connected(
@@ -538,7 +540,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   /** A provider's model, paid at each call by the access `fund` finds. */
   function paidModel(agent: Conversation, offered: OfferedProvider, modelId: string): ModelPort {
     const { provider } = offered
-    const known = seen.get(`${provider.id}/${modelId}`)
+    const known = described(provider.id, modelId)
     const info: ModelInfo = known ?? {
       id: modelId,
       api: Object.keys(provider.endpoints)[0] as ModelInfo['api'],
@@ -574,7 +576,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
 
   /** A model of a server its payer or the instance added, through its machine if it has one. */
   function serverModel(agent: Conversation, serverId: string, modelId: string): ModelPort {
-    const known = seen.get(`${serverId}/${modelId}`)
+    const known = described(serverId, modelId)
     const contextSize = known?.contextSize ?? UNSIZED_CONTEXT
     const run = async (): Promise<Result<ModelPort, ModelFailed>> => {
       const found = await store.server(serverId)
@@ -644,10 +646,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     const key = `${ownerKey(owner)}|${provider.id}`
     const kept = listed.get(key)
     if (kept && kept.until > now().getTime()) return kept.models
-    const described = provider.models
     const material = await materialOf(owner, provider.id, offered.signIn)
     const usage = material.ok ? usageOf(offered, material.value) : null
-    let models = described
+    let models = provider.models
     if (usage !== null && provider.modelList) {
       const got = await runCatalog(
         listModels({
@@ -660,7 +661,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       )
       // A model no list or description sized cannot be called: the harness needs its size.
       if (got.ok) models = got.value.filter((m) => m.contextSize !== undefined)
-      if (models.length === 0) models = described
+      if (models.length === 0) models = provider.models
     }
     remember(provider.id, models)
     listed.set(key, { until: now().getTime() + LIST_KEPT_MS, models })
@@ -719,9 +720,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     if (!own.ok) return own
     const shared = payer ? await connected(INSTANCE) : ok(new Map<string, SecretInfo>())
     if (!shared.ok) return shared
-    const level: ModelAccessLevel = payer?.kind === 'organization' ? 'organization' : 'person'
+    const level: ModelAccessLevel = payer?.kind ?? 'person'
     const paid: ModelView[] = []
-    for (const offered of options.providers) {
+    for (const offered of options.providers()) {
       const id = offered.provider.id
       const [owner, access]: [Owner, ModelAccessLevel] | [null, null] =
         payer && own.value.has(id)
@@ -733,12 +734,9 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       for (const model of await providerModels(owner, offered))
         paid.push(modelView(offered.provider, offered.logo, model, access))
     }
-    const owners: [Owner, ModelAccessLevel][] = payer
-      ? [
-          [payer, level],
-          [INSTANCE, 'instance'],
-        ]
-      : []
+    const owners: [Owner, ModelAccessLevel][] = []
+    if (payer) owners.push([payer, level])
+    if (payer && payer.kind !== 'instance') owners.push([INSTANCE, 'instance'])
     for (const [owner, access] of owners) {
       const servers = await store.servers(ownerKey(owner))
       if (!servers.ok) return servers
@@ -750,6 +748,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
           paid.push(modelView({ id: server.id, name: server.name }, null, model, access))
       }
     }
+    const instance = instanceNow()
     return ok([...(instance ? [instanceView(instance)] : []), ...paid, ...testModelViews()])
   }
 
@@ -797,7 +796,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       if (allowed) usable.push(model)
     }
     // A provider's preferred model comes first, so it is the one taken when nobody chose.
-    const preferred = new Set(options.providers.flatMap((p) => p.preferredModel ?? []))
+    const preferred = new Set(options.providers().flatMap((p) => p.preferredModel ?? []))
     return ok(usable.toSorted((a, b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id))))
   }
 
@@ -812,15 +811,21 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     usable: () => Promise<Result<readonly ModelView[], ModelAccessFailure>>,
   ): Promise<Result<ChosenModel, ModelAccessFailure>> {
     let payerLevel: ModelLevels['payer'] = null
-    if (payer !== null && payer.kind !== 'instance' && own === null) {
-      const set = await store.defaultModel(ownerKey(payer))
+    let instanceLevel: ModelLevels['instance'] = null
+    if (own === null) {
+      if (payer !== null && payer.kind !== 'instance') {
+        const set = await store.defaultModel(ownerKey(payer))
+        if (!set.ok) return set
+        payerLevel = { kind: payer.kind, choice: set.value }
+      }
+      const set = await store.defaultModel(ownerKey(INSTANCE))
       if (!set.ok) return set
-      payerLevel = { kind: payer.kind, choice: set.value }
+      instanceLevel = set.value
     }
     const nearest = nearestLevel({
       wicamarade: own,
       payer: payerLevel,
-      instance: options.instanceDefault ?? null,
+      instance: instanceLevel,
     })
     if (nearest !== null) return ok(nearest)
     const models = await usable()
@@ -855,8 +860,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
   }
 
   return {
-    async models({ principal, organizationId }) {
-      const payer = payerFor(principal, organizationId)
+    async models({ principal, organizationId, everyone }) {
+      const payer = everyone ? INSTANCE : payerFor(principal, organizationId)
       const usable = await usableModels(payer, principal)
       if (!usable.ok) return usable
       const chosen = await choose(null, payer, async () => usable)
@@ -882,8 +887,6 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         : found
     },
 
-    instanceDefault: () => options.instanceDefault ?? null,
-
     defaultModel: (owner) => store.defaultModel(ownerKey(owner)),
 
     setDefaultModel: (owner, choice) => store.setDefaultModel(ownerKey(owner), choice),
@@ -905,8 +908,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       return ok({
         notice: TERMS_NOTICE,
         providers: [
-          ...(instance ? [always(INSTANCE_PROVIDER, 'Wica')] : []),
-          ...options.providers.map((p) => accessView(p, found.value.get(p.provider.id))),
+          ...(instanceNow() ? [always(INSTANCE_PROVIDER, 'Wica')] : []),
+          ...options.providers().map((p) => accessView(p, found.value.get(p.provider.id))),
           always(TEST_PROVIDER, 'Test'),
         ],
         servers: servers.value.map((s) => serverView(s, found.value.has(s.id))),
@@ -914,7 +917,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     async connectKey(owner, providerId, key, env) {
-      const offered = offeredById.get(providerId)
+      const offered = offeredNow(providerId)
       if (!offered?.apiKey) return fail({ _tag: 'UnknownProvider', provider: providerId })
       // No provider Wica offers takes a value besides its key.
       const [setting] = Object.keys(env ?? {})
@@ -956,7 +959,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     async disconnect(owner, providerId) {
-      const offered = offeredById.get(providerId)
+      const offered = offeredNow(providerId)
       if (!offered) return fail({ _tag: 'UnknownProvider', provider: providerId })
       if (!secrets) return fail({ _tag: 'NoSecrets' })
       // A sign-in ends at the provider too, as far as it can; the secret goes whatever happens.
@@ -974,7 +977,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     async signIn(owner, providerId, personId, signal, mayManage, redirectUrl) {
-      const found = offeredById.get(providerId)
+      const found = offeredNow(providerId)
       if (!found?.signIn) return fail({ _tag: 'UnknownProvider', provider: providerId })
       const offered: OfferedProvider = found
       const flow: ProviderSignIn = found.signIn
@@ -1132,7 +1135,7 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
       const found = await store.signIn(id, now())
       if (!found.ok) return found
       if (found.value === null) return unknown
-      const offered = offeredById.get(found.value.provider)
+      const offered = offeredNow(found.value.provider)
       const provider = {
         id: found.value.provider,
         name: offered?.provider.name ?? found.value.provider,
@@ -1248,7 +1251,8 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
     },
 
     modelOf(agent) {
-      const name = agent.model ?? defaultName
+      const name = agent.model ?? defaultName()
+      const instance = instanceNow()
       const split = splitName(name)
       const gate = (port: ModelPort) =>
         authorizedModel(port, authorization, agent, [
@@ -1267,21 +1271,25 @@ export function createModelAccess(options: ModelAccessOptions): ModelAccess {
         return gate(testModel(split.model, options.testModels))
       if (split.provider.startsWith(SERVER_PREFIX))
         return serverModel(agent, split.provider, split.model)
-      const offered = offeredById.get(split.provider)
-      if (offered === undefined) return refusingModel(`Wica knows no model named ${name}.`)
+      const offered = offeredNow(split.provider)
+      if (offered === undefined)
+        return refusingModel(
+          `This Wica offers no model named ${name}. Choose another one for this Wicamarade.`,
+        )
       if (!secrets) return refusingModel(`This server keeps no secrets, so it cannot call ${name}.`)
       return paidModel(agent, offered, split.model)
     },
 
     pricesOf(agent) {
-      const name = agent.model ?? defaultName
+      const name = agent.model ?? defaultName()
+      const instance = instanceNow()
       const split = splitName(name)
       if (split === null) return FREE
       if (split.provider === INSTANCE_PROVIDER && instance && split.model === instance.id)
-        return options.instancePrices ?? FREE
+        return options.instancePrices?.() ?? FREE
       // A provider's description gives its prices in US dollars per million tokens, as Wica
       // counts them (ADR 0050); a model server costs its owner nothing through Wica.
-      return seen.get(name)?.prices ?? FREE
+      return described(split.provider, split.model)?.prices ?? FREE
     },
   }
 }

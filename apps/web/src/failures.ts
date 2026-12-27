@@ -135,6 +135,8 @@ export function describe(failure: ClientFailure): string {
       return 'Several accounts use this address. Pick the person from the list instead.'
     case 'LastIdentity':
       return 'This is your only way to sign in. Add another one before you remove it.'
+    case 'NotWorking':
+      return failure.reason ?? 'This does not work yet: check what you typed.'
     case 'StorageUnavailable':
       return 'Wica could not do this right now. Try again in a moment.'
     case 'NetworkFailed':

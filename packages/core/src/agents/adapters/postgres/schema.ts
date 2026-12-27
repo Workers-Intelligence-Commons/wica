@@ -180,6 +180,8 @@ export const agentEmbeddings = pgTable(
     itemId: text('item_id').notNull(),
     /** The vector, as JSON text. */
     vector: text('vector').notNull(),
+    /** What made it: vectors of two models cannot be compared. */
+    source: text('source').notNull().default(''),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.itemId] })],
 )

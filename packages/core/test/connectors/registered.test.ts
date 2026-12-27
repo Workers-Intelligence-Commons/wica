@@ -6,7 +6,6 @@
 import { expect, test } from 'bun:test'
 import { catalogEntry, signsInRegistered } from '../../src/connectors/catalog.ts'
 import { registeredRefresh } from '../../src/connectors/registered.ts'
-import { connectorClientsSetting } from '../../src/platform/settings.ts'
 import { RefreshRefused } from '../../src/secrets/port.ts'
 import { GOOGLE_CLIENT, setUp } from './fake-google.ts'
 
@@ -69,12 +68,7 @@ test('the tokens refresh through the client the settings hold, and stop once it 
   } as const
   const without = registeredRefresh(entry, {}, t.google.fetch, () => new Date())
   await expect(without(current)).rejects.toBeInstanceOf(RefreshRefused)
-  const refresh = registeredRefresh(
-    entry,
-    connectorClientsSetting(GOOGLE_CLIENT),
-    t.google.fetch,
-    () => new Date(),
-  )
+  const refresh = registeredRefresh(entry, GOOGLE_CLIENT, t.google.fetch, () => new Date())
   expect(await refresh(current)).toMatchObject({ accessToken: 'at-2', refreshToken: 'rt-1' })
   await expect(refresh({ ...current, refreshToken: 'old' })).rejects.toBeInstanceOf(RefreshRefused)
   await t.wica.close()

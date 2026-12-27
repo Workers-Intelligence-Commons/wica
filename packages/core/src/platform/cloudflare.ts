@@ -3,10 +3,7 @@
 // streams in its own SQLite, and serves their sockets. It forwards each machine's socket to the
 // machine's own Durable Object, through which the Worker and the people's objects reach it.
 
-import type { ConnectorClients } from '../connectors/catalog.ts'
-import type { ModelWays } from '../models/providers.ts'
-import type { InstanceModel, ModelChoice } from '../models/port.ts'
-import { type Suite, webSuites } from '../protocol/suites/index.ts'
+import { defaultSuite, type Suite, webSuites } from '../protocol/suites/index.ts'
 import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
 import {
@@ -21,19 +18,21 @@ import { machineSocketRoutes } from '../machines/routes.ts'
 import { withEndpointLinks } from './links.ts'
 import type { AuthMode } from '../auth/routes.ts'
 import type { Item } from '@workers-intelligence-commons/harness'
-import type { Agents, Conversation, Embeddings, HandedConversation } from '../agents/port.ts'
-import type { EmailSender } from '../email/port.ts'
+import type { Agents, Conversation, HandedConversation } from '../agents/port.ts'
 import type { GuestsApart } from '../account/port.ts'
 import { createConsents } from '../consent/consents.ts'
 import type { Instance } from '../consent/port.ts'
 import { createWica, type WicaOptions } from '../wica.ts'
 import { personToken } from '../people.ts'
-import type { TokenPrices } from '../quotas/model.ts'
 import { createSecrets } from '../secrets/secrets.ts'
 import { notificationChannels } from './notifications.ts'
 import { rewrapDataKeysAtStart } from './secrets.ts'
 import type { MasterKey } from '../secrets/port.ts'
+import type { InstanceModel } from '../models/port.ts'
+import type { InstanceSettings } from '../settings/port.ts'
+import { createInstanceSettings } from '../settings/settings.ts'
 import { assembleWica, type FilesOptions } from './assemble.ts'
+import { type InstancePlatform, liveInstance } from './instance.ts'
 import { createFiles, UNSETTLED_MS } from '../files/files.ts'
 import type { StorageUnavailable } from '../files/port.ts'
 import type { Scripts } from '../scripts/port.ts'
@@ -42,7 +41,6 @@ import { inProcessWake } from '../sync/adapters/in-process/wake.ts'
 import { sqliteAgentsStorage, sqlitePorts } from './sqlite.ts'
 import { type ErasureFailure, forgetIdleGuests } from '../account/erasure.ts'
 import { fail, ok, type Result } from '../result.ts'
-import type { AuthorizationSettings } from './authorization.ts'
 import { issueSetupToken, type OrgFailure, setupTokenMessage } from '../orgs/port.ts'
 
 export {
@@ -113,6 +111,13 @@ export const HAND_OVER_PATH = '/.wica/hand-over'
 /** The path at which the Worker asks a person's object to settle the files it holds (ADR 0072). */
 export const TIDY_FILES_PATH = '/.wica/tidy-files'
 
+/**
+ * How many files one alarm moves to another place, since Cloudflare counts what one run reaches, and
+ * how long until the next one.
+ */
+const FILES_MOVED_AT_ONCE = 25
+const MOVE_AGAIN_MS = 10_000
+
 /** How long after a failed tick the alarm tries again, as `tickForever` waits at most. */
 const RETRY_FAILED_TICK_MS = 60_000
 
@@ -126,30 +131,16 @@ export type PersonAgentsOptions = {
   readonly files: Omit<FilesOptions, 'person'>
   /** The same mode as the Worker's, so the object authenticates requests as the Worker did. */
   readonly auth: AuthMode
-  /** The instance's own model, which the instance's access reaches; absent, it has none. */
+  /** A model the composition root brings, used while an administrator set none. */
   readonly model?: InstanceModel
-  /** The model the instance uses by default (ADR 0065); absent, it sets none. */
-  readonly instanceDefault?: ModelChoice
-  /** The ways to the providers this deployment turns on (ADR 0050); none when absent. */
-  readonly modelWays?: ModelWays
-  /** The clients registered with the vendors of Connectors, from the settings (ADR 0064). */
-  readonly connectorClients?: ConnectorClients
-  /** Wake-ups an agent may take per day when it has no limit of its own. */
-  readonly dailyWakes: number
-  /** What tokens cost, in the unit the caps count. */
-  readonly prices: TokenPrices
-  /** Sends the notifications by email; absent or `null`, they go to no email address. */
-  readonly email?: EmailSender | null
-  /** Lets agents search their history by meaning. */
-  readonly embeddings?: Embeddings
+  /** How emails leave, once an administrator set their address (ADR 0021); absent, none leaves. */
+  readonly email?: InstancePlatform['email']
   /** Runs the scripts agents write to be woken (ADR 0076); absent, agents set no check. */
   readonly scripts?: Scripts
   /** Encrypts the data keys of the secrets; absent, Wica keeps no secret. */
   readonly masterKey?: MasterKey
   /** Whether Wica is the official instance, with its texts. */
   readonly instance?: Instance
-  /** The settings of the authorization, such as a guest's daily messages, the same as the Worker's. */
-  readonly authorization?: AuthorizationSettings
   readonly now: () => Date
   /** Keeps work going after a request answered: the object's `waitUntil`. */
   readonly background: (work: Promise<unknown>) => void
@@ -250,10 +241,13 @@ export function personAgents(options: PersonAgentsOptions): {
 } {
   const { now } = options
   const wake = inProcessWake()
-  const ports = sqlitePorts(options.wicaDb, options.authorization)
+  const ports = sqlitePorts(options.wicaDb, {
+    guestDailyMessages: () => settings.current().limits.guestDailyMessages,
+  })
   const secrets = options.masterKey
     ? createSecrets({ store: ports.secrets, masterKey: options.masterKey, now })
     : null
+  const settings = createInstanceSettings({ store: ports.settings, secrets, now })
   // A master key that changed leaves data keys under the older one until they are rewrapped;
   // the conditional rewrap lets several objects do it at once.
   if (secrets) options.background(rewrapDataKeysAtStart(secrets, (line) => console.error(line)))
@@ -267,18 +261,16 @@ export function personAgents(options: PersonAgentsOptions): {
     upgradeWebSocket: durableObjectUpgradeWebSocket,
     auth: { mode: options.auth },
     now,
+    settings,
     ...(options.model ? { defaultModel: options.model } : {}),
-    ...(options.instanceDefault ? { instanceDefault: options.instanceDefault } : {}),
-    ...(options.modelWays ? { modelWays: options.modelWays } : {}),
-    ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
-    quotas: { kind: 'caps', dailyWakes: options.dailyWakes, prices: options.prices },
-    channels: notificationChannels({
-      now,
-      email: options.email ?? null,
-      secrets,
-      address: options.publicAddress,
-    }),
-    ...(options.embeddings ? { embeddings: options.embeddings } : {}),
+    instance: {
+      several: true,
+      movedAtOnce: FILES_MOVED_AT_ONCE,
+      ...(options.email ? { email: options.email } : {}),
+    },
+    quotas: { kind: 'caps' },
+    channels: (email) =>
+      notificationChannels({ now, email, secrets, address: options.publicAddress }),
     ...(secrets ? { secrets } : {}),
     ...(options.scripts ? { scripts: options.scripts } : {}),
     // A check that ran or was set moves the alarm, and so does a notification that waits.
@@ -325,9 +317,18 @@ export function personAgents(options: PersonAgentsOptions): {
    */
   const tick = async () => {
     const ticked = await wica.agents.tick()
-    await options.setAlarm(
-      ticked.ok ? ticked.value : new Date(now().getTime() + RETRY_FAILED_TICK_MS),
-    )
+    const next = ticked.ok ? ticked.value : after(RETRY_FAILED_TICK_MS)
+    await options.setAlarm(next)
+    return next
+  }
+  const after = (ms: number) => new Date(now().getTime() + ms)
+  /** A tick, then what is left of a change of the files' place, a few files from alarm to alarm. */
+  const tickAndMove = async () => {
+    const next = await tick()
+    const moved = await wica.moveFiles()
+    if (moved.ok && !moved.value) return
+    const again = after(moved.ok ? MOVE_AGAIN_MS : RETRY_FAILED_TICK_MS)
+    if (next === null || again < next) await options.setAlarm(again)
   }
   return {
     async fetch(request) {
@@ -346,10 +347,10 @@ export function personAgents(options: PersonAgentsOptions): {
       if (request.method === 'POST' && path === TIDY_FILES_PATH)
         return new Response(null, { status: (await wica.tidyFiles()).ok ? 204 : 503 })
       const response = await wica.app.fetch(request)
-      options.background(tick())
+      options.background(tickAndMove())
       return response
     },
-    alarm: tick,
+    alarm: tickAndMove,
   }
 }
 
@@ -378,13 +379,31 @@ export function forgetIdleGuestsOnCloudflare(options: {
  */
 export async function tidyFilesOnCloudflare(options: {
   readonly db: SqliteDatabase
+  readonly settings: InstanceSettings
   readonly files: Omit<FilesOptions, 'person'>
   readonly forward: Forward
   readonly now: () => Date
 }): Promise<Result<void, StorageUnavailable>> {
   const records = sqlitePorts(options.db).files
-  const { now } = options
-  let outcome = await createFiles({ ...options.files, records, now }).clear()
+  const { now, settings } = options
+  await settings.refresh()
+  const { places, moves } = liveInstance({
+    settings,
+    platform: { here: options.files.objects, several: true, movedAtOnce: FILES_MOVED_AT_ONCE },
+    records,
+    now,
+    fetch,
+    background: () => undefined,
+  })
+  let outcome = await createFiles({
+    places,
+    records,
+    now,
+    maxBytes: () => settings.current().limits.fileMaxMb * 1_000_000,
+  }).clear()
+  // The people's objects move the files while they are awake, and this one when none is.
+  const moved = await moves.step()
+  if (!moved.ok) outcome = moved
   const before = new Date(now().getTime() - UNSETTLED_MS)
   const people = new Set<string>()
   for (let after: string | undefined = ''; after !== undefined;) {
@@ -415,13 +434,14 @@ export function issueSetupTokenOnCloudflare(options: {
 export { setupTokenMessage }
 
 /** The suites of machine keys a Worker runs: those of WebCrypto. */
-export const machineSuites: readonly Suite[] = webSuites
+const machineSuites: readonly Suite[] = webSuites
+
+/** The suite new machine keys use (ADR 0012). */
+const machineSuite: Suite = defaultSuite
 
 /** The machines on Cloudflare: each machine's socket lives in the machine's own Durable Object. */
 export type CloudflareMachines = {
   readonly objects: MachineObjects
-  /** The suite new keys use, chosen by a setting of Wica. */
-  readonly suite: Suite
 }
 
 /** Wica's way to every machine: through its object, or over HTTP for an endpoint. */
@@ -436,7 +456,7 @@ const cloudflareMachineRoutes = (machines: CloudflareMachines) => ({
       machines.objects.get(machineId).fetch(request),
   },
   suites: machineSuites,
-  suite: machines.suite,
+  suite: machineSuite,
   // A Worker reaches only public addresses, so an endpoint needs a certificate.
   endpoints: { allow: (url: URL) => url.protocol === 'https:' },
 })
@@ -449,14 +469,17 @@ export function cloudflareFront(
   options: Pick<WicaOptions, 'auth' | 'now' | 'interfaceAddress'> & {
     readonly db: SqliteDatabase
     readonly forward: Forward
-    /** The settings of the authorization, the same as the Durable Objects'. */
-    readonly authorization?: AuthorizationSettings
+    /** The settings of the instance, which the sign-in methods read too. */
+    readonly settings: InstanceSettings
     readonly machines?: CloudflareMachines
   },
 ): Hono {
   const machines = options.machines
   return createWica({
-    ports: sqlitePorts(options.db, options.authorization),
+    ports: sqlitePorts(options.db, {
+      guestDailyMessages: () => options.settings.current().limits.guestDailyMessages,
+    }),
+    refreshed: () => options.settings.refresh(),
     auth: options.auth,
     now: options.now,
     ...(machines
@@ -480,7 +503,6 @@ export function cloudflareFront(
 export function machineObject(options: {
   /** Wica's database, D1, where the machine's key and its owner's Local servers are. */
   readonly db: SqliteDatabase
-  readonly suite: Suite
   readonly now: () => Date
   readonly heartbeatMs?: number
 }): { readonly fetch: (request: Request) => Promise<Response> } {
@@ -491,7 +513,7 @@ export function machineObject(options: {
       store: sqlitePorts(options.db).machines,
       host: local,
       suites: machineSuites,
-      suite: options.suite,
+      suite: machineSuite,
       upgradeWebSocket: durableObjectUpgradeWebSocket,
       now: options.now,
       ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
@@ -501,4 +523,16 @@ export function machineObject(options: {
     fetch: async (request) =>
       isLinkRequest(request) ? receiveLinkRequest(request, local) : sockets.fetch(request),
   }
+}
+
+/** The settings of the instance on D1, for the Worker, which reads them for its sign-in methods. */
+export function cloudflareSettings(options: {
+  readonly db: SqliteDatabase
+  readonly masterKey: MasterKey
+  readonly now: () => Date
+}): InstanceSettings {
+  const { now, masterKey } = options
+  const ports = sqlitePorts(options.db)
+  const secrets = createSecrets({ store: ports.secrets, masterKey, now })
+  return createInstanceSettings({ store: ports.settings, secrets, now })
 }

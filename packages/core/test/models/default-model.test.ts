@@ -13,7 +13,8 @@ import type { Principal } from '../../src/auth/port.ts'
 import { asPerson } from '../../src/authz/port.ts'
 import { createModelAccess } from '../../src/models/access.ts'
 import type { ModelChoice } from '../../src/models/port.ts'
-import { offeredProviders } from '../../src/models/providers.ts'
+import { offeredProviders } from '../../src/platform/providers.ts'
+import { waysOn } from '../fixtures/settings.ts'
 import type { Owner } from '../../src/orgs/port.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
@@ -65,12 +66,12 @@ async function levels(
   const access = createModelAccess({
     store: ports.models,
     authorization: { may: async () => ok(true) },
-    providers: offeredProviders({ ways: {}, fetch: net.fetch, now: () => new Date() }),
+    providers: () =>
+      offeredProviders({ setting: waysOn(), fetch: net.fetch, now: () => new Date() }),
     now: () => new Date(),
     newId: () => 'id',
     secrets,
     fetch: net.fetch,
-    ...(instanceDefault ? { instanceDefault } : {}),
   })
   const connect = async (owner: Owner, key: string) => {
     const written = await secrets.write({ owner, name: 'model:openrouter' }, { kind: 'key', key })
@@ -85,6 +86,7 @@ async function levels(
     const done = await access.setDefaultModel(owner, choice)
     if (!done.ok) throw new Error('not kept')
   }
+  if (instanceDefault) await set({ kind: 'instance' }, instanceDefault)
   return { access, connect, chosen, set, close }
 }
 
@@ -264,7 +266,7 @@ describe('the levels through the whole of Wica', () => {
     expect(noted).toEqual(['wica/scripted', 'test/replies'])
   })
 
-  test('only the administrators of an organization set its model, and the instance’s is not a service', async () => {
+  test('only the administrators of an organization, or of the instance, set its model', async () => {
     t = await whole()
     const bob = asPerson('bob')
     const acmeOwner = { owner: { kind: 'organization', id: 'acme' } }
@@ -282,11 +284,12 @@ describe('the levels through the whole of Wica', () => {
     expect(done.own).toEqual({ model: 'test/tools', reasoning: null })
     const read = await does<{ own: ModelChoice }>('read_default_model', acmeOwner, bob)
     expect(read.own).toEqual({ model: 'test/tools', reasoning: null })
-    const instance = await does<{ error: string }>('set_default_model', {
-      owner: { kind: 'instance' },
-      model: 'test/tools',
-    })
-    expect(instance.error).toBe('NotOffered')
+    const everyones = { owner: { kind: 'instance' }, model: 'test/tools' }
+    const member = await does<{ error: string }>('set_default_model', everyones, bob)
+    expect(member.error).toBe('Forbidden')
+    // Ada administers this Wica too.
+    const instance = await does<{ own: ModelChoice }>('set_default_model', everyones)
+    expect(instance.own).toEqual({ model: 'test/tools', reasoning: null })
   })
 
   test('a model no access reaches is refused at every level', async () => {

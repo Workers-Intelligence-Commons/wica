@@ -6,6 +6,7 @@ import { type Item, replay } from '@workers-intelligence-commons/harness'
 import type { PermissionRule } from '@workers-intelligence-commons/harness/permissions'
 import { createErasure, type Erasure } from './account/erasure.ts'
 import { adminServices } from './admin/services.ts'
+import { settingServices } from './settings/services.ts'
 import { accountServices } from './account/services.ts'
 import { readRules } from './agents/bodies.ts'
 import { grantable } from './agents/grantable.ts'
@@ -153,7 +154,7 @@ export function erasureOf({
     machines: ports.machines,
     ...(machines ? { disconnect: (id: string) => machines.links.disconnect(id) } : {}),
     models: ports.models,
-    quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 }),
+    quotas: createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: () => 0 }),
     consents: ports.consent,
     calls: ports.calls,
   })
@@ -225,10 +226,11 @@ export function wicaServices(options: WicaOptions): Services {
   const rights = rightsOf(authorization, orgs)
   const newId = agents?.newId ?? (() => crypto.randomUUID())
   // Setting a cap and forgetting a node need neither the period nor the wake-ups' default.
-  const quotas = createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: 0 })
+  const quotas = createQuotas(ports.quotas, { period: { kind: 'month' }, dailyWakes: () => 0 })
   const methods = auth.mode.kind === 'sign-in' ? auth.mode.methods : []
   // Wica's own accounts, when they send no email: their admins set forgotten passwords.
-  const passwords = methods.find((it) => it.setPassword !== undefined && it.emailLinks !== true)
+  const passwords = () =>
+    methods.find((it) => it.setPassword !== undefined && it.emailLinks !== true)
   const erasure = erasureOf(options)
   const known = knownOf(options)
 
@@ -308,9 +310,18 @@ export function wicaServices(options: WicaOptions): Services {
       people: ports.auth.people,
       sessions: ports.auth.sessions,
       signUp: ports.auth.signUp,
-      ...(passwords ? { passwords } : {}),
+      passwords,
       ...(erasure ? { erasure } : {}),
     }),
+    ...(options.administration
+      ? settingServices({
+          authorization,
+          orgs,
+          administration: options.administration,
+          now,
+          newId,
+        })
+      : []),
     ...authServices({
       stores: ports.auth,
       methods,
@@ -389,7 +400,7 @@ export function wicaServices(options: WicaOptions): Services {
               signIn: connectorSignIn({
                 store: ports.connectors,
                 secrets,
-                clients: connectors?.clients ?? {},
+                clients: connectors?.clients ?? (() => ({})),
                 now,
                 ...(connectors?.fetch ? { fetch: connectors.fetch } : {}),
                 ...(connectors?.machines ? { machines: connectors.machines } : {}),

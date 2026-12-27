@@ -4,6 +4,7 @@
 
 import { expect, test } from 'bun:test'
 import { CONNECTOR_CATALOG, catalogSuite, suiteScopes } from '../../src/connectors/catalog.ts'
+import type { ClientsSetting } from '../../src/settings/port.ts'
 import { GOOGLE_CLIENT, setUp } from './fake-google.ts'
 
 type Body = Record<string, unknown> | null
@@ -135,8 +136,7 @@ test('a service whose client the settings lack does not show, and shows once the
 
   const has = await setUp({
     ...GOOGLE_CLIENT,
-    WICA_CONNECTOR_ASANA_CLIENT_ID: 'asana-id',
-    WICA_CONNECTOR_ASANA_CLIENT_SECRET: 'asana-secret',
+    asana: { clientId: 'asana-id', clientSecret: 'asana-secret' },
   })
   const bea = await has.person('bea')
   const shown = (await bea('GET', '/api/connectors/catalog')).body
@@ -151,8 +151,8 @@ test('a service whose client the settings lack does not show, and shows once the
 })
 
 /** The sign-ins GitHub shows on a server with these settings. */
-const signInOf = async (settings: Record<string, string>) => {
-  const t = await setUp(settings)
+const signInOf = async (clients: ClientsSetting) => {
+  const t = await setUp(clients)
   const ada = await t.person('ada')
   const entries = ((await ada('GET', '/api/connectors/catalog')).body?.['entries'] ?? []) as {
     id: string
@@ -165,12 +165,10 @@ const signInOf = async (settings: Record<string, string>) => {
 
 test('a service that takes a key shows with the key only until its client is set', async () => {
   expect(await signInOf({})).toEqual(['key'])
-  expect(
-    await signInOf({
-      WICA_CONNECTOR_GITHUB_CLIENT_ID: 'gh-id',
-      WICA_CONNECTOR_GITHUB_CLIENT_SECRET: 'gh-secret',
-    }),
-  ).toEqual(['key', 'registered-oauth'])
+  expect(await signInOf({ github: { clientId: 'gh-id', clientSecret: 'gh-secret' } })).toEqual([
+    'key',
+    'registered-oauth',
+  ])
 })
 
 test('the suite names only services of the catalog, which share one vendor', () => {

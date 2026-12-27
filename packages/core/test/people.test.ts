@@ -15,6 +15,8 @@ import {
 import { createFiles } from '../src/files/files.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
 import { environmentMasterKey } from '../src/platform/secrets.ts'
+import { createInstanceSettings } from '../src/platform/settings.ts'
+import type { SqliteDatabase } from '../src/storage.ts'
 import { scriptsHere } from './scripts/engine.ts'
 import { databases } from './storage.ts'
 import { memoryFiles } from './fixtures/memory-files.ts'
@@ -25,6 +27,10 @@ const closing: (() => Promise<void>)[] = []
 afterEach(async () => {
   for (const close of closing.splice(0)) await close()
 })
+
+/** The settings of the instance as the Worker reads them. */
+const settingsOn = (db: SqliteDatabase) =>
+  createInstanceSettings({ store: sqlitePorts(db).settings, now: () => new Date() })
 
 async function cloudflareLikeWica() {
   // The people's objects and the Worker share the bucket.
@@ -51,8 +57,6 @@ async function cloudflareLikeWica() {
       personId,
       auth: mode,
       model: { id: 'scripted', port: scriptedModel(() => [{ type: 'text', text: 'Noted.' }]) },
-      dailyWakes: 10,
-      prices: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
       now: () => new Date(Date.now() + ahead),
       background: (work) => void pending.push(work),
       setAlarm: async (at) => {
@@ -67,6 +71,7 @@ async function cloudflareLikeWica() {
   const front = cloudflareFront({
     db: wicaDb.db,
     auth: { mode },
+    settings: settingsOn(wicaDb.db),
     now: () => new Date(),
     forward: async (personId, request) => {
       forwarded.push(personId)
@@ -232,6 +237,7 @@ test("the cron settles the files in each person's object, which alone reads what
   wica.later(2 * 86_400_000)
   const tidied = await tidyFilesOnCloudflare({
     db: wica.db,
+    settings: settingsOn(wica.db),
     files: wica.store,
     forward: wica.forward,
     now: () => new Date(Date.now() + 2 * 86_400_000),
@@ -305,8 +311,6 @@ test("a failed tick sets the person's alarm again a minute later", async () => {
     personId: 'local',
     auth: mode,
     model: { id: 'scripted', port: scriptedModel(() => [{ type: 'text', text: 'Noted.' }]) },
-    dailyWakes: 10,
-    prices: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
     now: () => at,
     background: () => {},
     setAlarm: async (next) => void alarms.push(next),
@@ -369,8 +373,6 @@ async function watcher(script: string) {
             : [{ type: 'text', text: 'Noted.' }]
         }),
       },
-      dailyWakes: 10,
-      prices: { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 },
       masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
       scripts: {
         run: (...it) => {
@@ -387,6 +389,7 @@ async function watcher(script: string) {
   const front = cloudflareFront({
     db: wicaDb.db,
     auth: { mode },
+    settings: settingsOn(wicaDb.db),
     now: () => clock.at,
     forward: (_, request) => first.fetch(request),
   })

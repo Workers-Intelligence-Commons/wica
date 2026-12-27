@@ -16,7 +16,13 @@ import type {
   ModelsView,
 } from '@workers-intelligence-commons/wica-client/api'
 import type { ModelPort, ReasoningLevel } from '@workers-intelligence-commons/harness'
+import type {
+  ConditionId,
+  Credential,
+  Provider,
+} from '@workers-intelligence-commons/multi-provider'
 import type { Conversation } from '../agents/port.ts'
+import type { Refresh, SecretMaterial } from '../secrets/port.ts'
 import type { Principal } from '../auth/port.ts'
 import type { Result } from '../result.ts'
 import { type Owner, ownerKey } from '../orgs/port.ts'
@@ -27,7 +33,7 @@ export const modelSecretName = (provider: string) => `model:${provider}`
 /** The provider of the instance's own model, such as one served by WIC Serving. */
 export const INSTANCE_PROVIDER = 'wica'
 
-/** The model an operator gives every agent that names none. */
+/** The instance's own model, which its administrators set. */
 export type InstanceModel = {
   /** Its identifier at its server; the agents name it `wica/<id>`. */
   readonly id: string
@@ -52,6 +58,72 @@ export const SUBSCRIPTION_WARNING =
   'application and can lead to the suspension of the account. The sign-in opens your account at ' +
   'this provider: Wica keeps it encrypted, uses it only for the agents it pays for, and you can ' +
   'disconnect it at any time.'
+
+/** The provider refused the sign-in, or answered what Wica cannot follow; nothing is kept. */
+export type SignInRefused = { readonly _tag: 'SignInRefused'; readonly reason: string }
+
+export const refused = (reason: string): { ok: false; failure: SignInRefused } => ({
+  ok: false,
+  failure: { _tag: 'SignInRefused', reason },
+})
+
+export type SignInContext = {
+  readonly owner: Owner
+  /** Where the provider sends the browser back, Wica's callback route. */
+  readonly redirectUrl: string
+  /** The value the provider sends back unchanged, which names this sign-in. */
+  readonly state: string
+  /** What the owner holds for the provider already, which a sign-in may reuse. */
+  readonly existing: SecretMaterial | null
+  /** This installation of Wica, the same at every sign-in. */
+  readonly installationId: string
+}
+
+export type SignInStarted = {
+  /** The provider's page where the person signs in. */
+  readonly url: string
+  /** Turns what the browser came back with into the credential to keep. */
+  readonly finish: (query: URLSearchParams) => Promise<Result<SecretMaterial, SignInRefused>>
+}
+
+/**
+ * A provider's sign-in that Wica runs itself, with the client it registered with that provider (ADR
+ * 0050): it sends the person to the provider's page, turns what the browser comes back with into a
+ * credential, and says how each call uses that credential. Wica keeps the credential as the
+ * owner's secret and never presents itself as another client.
+ */
+export type ProviderSignIn = {
+  /** What the interface calls it, such as "Sign in with ChatGPT". */
+  readonly name: string
+  /** Whether it connects a subscription the person pays for. */
+  readonly subscription: boolean
+  /** The way of the provider, in the multi-provider adapter, that its credential calls through. */
+  readonly way: string
+  start(context: SignInContext): Promise<Result<SignInStarted, SignInRefused>>
+  /** Refreshes a credential that expires; absent when it does not. */
+  readonly refresh?: Refresh
+  /** What a model call sends, read from the secret at each call. */
+  credential(material: SecretMaterial): Promise<Credential | string>
+  /** What a model call adds to its context, such as the profile that linked billing charges. */
+  context?(material: SecretMaterial): Readonly<Record<string, string>>
+  /** Ends the credential at the provider when its owner disconnects it, as far as it can. */
+  revoke?(material: SecretMaterial): Promise<void>
+}
+
+/** A provider as Wica offers it to the people who connect their access. */
+export type OfferedProvider = {
+  readonly provider: Provider
+  /** Its logo in LobeHub's icon set, which the interface draws. */
+  readonly logo: string | null
+  /** The way people prefer, when the provider has a sign-in Wica runs. */
+  readonly signIn: ProviderSignIn | null
+  /** Whether it takes an API key, the last way. */
+  readonly apiKey: boolean
+  /** The conditions of its ways that an administrator declared this instance meets (ADR 0050). */
+  readonly conditionsMet: readonly ConditionId[]
+  /** The model Wica takes first among those the provider reaches, when nobody chose one. */
+  readonly preferredModel?: string
+}
 
 /** An owner as one key, for the rows of this module: `person:<id>`, `organization:<id>`, `instance`. */
 export { ownerKey }
@@ -246,6 +318,8 @@ export type ModelsAudience = {
   readonly principal: Principal
   /** The organization the agent spends for; absent, the person's own access. */
   readonly organizationId?: string
+  /** Everyone on this Wica: only what the instance's own access reaches. */
+  readonly everyone?: true
 }
 
 /**
@@ -271,9 +345,7 @@ export interface ModelAccess {
   chosen(
     agent: Pick<Conversation, 'id' | 'owner' | 'organizationId' | 'model' | 'reasoning' | 'place'>,
   ): Promise<Result<ChosenModel, ModelAccessFailure>>
-  /** The model the instance uses by default, a setting of the server; `null` when it sets none. */
-  instanceDefault(): ModelChoice | null
-  /** The model a person or an organization set as its default, or `null`. */
+  /** The model a person, an organization or the instance set as its default, or `null`. */
   defaultModel(owner: Owner): Promise<Result<ModelChoice | null, StorageUnavailable>>
   /**
    * Sets the model `owner` uses by default, or none with `null`. Callers ask the authorization
@@ -358,7 +430,7 @@ export interface ModelAccess {
   /**
    * What the model `modelOf` gives the agent costs, in US dollars per million tokens of each
    * kind (ADR 0028): a provider's model at the price its description in the multi-provider
-   * adapter gives it (ADR 0050), the instance's own model at the prices its deployment sets, and a
+   * adapter gives it (ADR 0050), the instance's own model at the prices its administrators set, and a
    * model server, a model nobody priced and the Test provider at nothing.
    */
   pricesOf(agent: Conversation): ModelPrices

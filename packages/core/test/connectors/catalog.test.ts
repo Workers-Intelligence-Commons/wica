@@ -9,9 +9,7 @@ import {
   suiteEntries,
 } from '../../src/connectors/catalog.ts'
 import { CONNECTOR_NAME } from '../../src/connectors/port.ts'
-import { connectorClientSettings } from '../../src/platform/settings.ts'
 
-const read = (path: string) => Bun.file(new URL(`../../../../${path}`, import.meta.url)).text()
 const https = (address: string) => URL.canParse(address) && new URL(address).protocol === 'https:'
 
 test('every entry has a name, an https address, a documentation link, a logo and a sign-in', () => {
@@ -49,17 +47,4 @@ test('every suite groups entries of the catalog that share one vendor, with a lo
     expect(entries.map((entry) => entry.id)).toEqual([...suite.services])
     expect(new Set(entries.map((entry) => entry.registered?.vendor)).size).toBe(1)
   }
-})
-
-test('the setting of every vendor is documented for Docker and Node, Fly and Cloudflare', async () => {
-  const example = await read('packaging/docker/.env.example')
-  const lines = new Set(example.split('\n').map((line) => line.split('=')[0]))
-  for (const vendor of CLIENT_VENDORS) {
-    const { clientId, clientSecret } = connectorClientSettings(vendor)
-    expect(lines.has(clientId), `.env.example has ${clientId}`).toBe(true)
-    expect(lines.has(clientSecret), `.env.example has ${clientSecret}`).toBe(true)
-  }
-  // Fly and Cloudflare read the same names; their files say where each goes.
-  expect(await read('packaging/fly/fly.toml')).toContain('WICA_CONNECTOR_')
-  expect(await read('packaging/cloudflare/wrangler.jsonc')).toContain('WICA_CONNECTOR_')
 })

@@ -74,7 +74,7 @@ test('runs the local server and this machine until it is stopped', async () => {
 
   // Without a model, a conversation answers through the Test provider, and the start says how to
   // set one.
-  expect(lines.some((line) => line.includes('WICA_MODEL_URL'))).toBe(true)
+  expect(lines.some((line) => line.includes('No model is connected yet'))).toBe(true)
   const thread = await client.startConversation('Hello')
   if (!thread.ok) throw new Error('no thread')
   await client.send(thread.value.id, { parts: [{ type: 'text', text: 'Hi' }] })

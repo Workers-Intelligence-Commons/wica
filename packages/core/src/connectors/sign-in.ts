@@ -97,8 +97,8 @@ export type SignInDeps = {
   readonly store: Pick<ConnectorStore, 'get' | 'updateAccount' | 'putSignIn' | 'takeSignIn'>
   /** Keeps the tokens. */
   readonly secrets: Pick<Secrets, 'write' | 'remove'>
-  /** The clients registered with the vendors, from the server's settings (ADR 0064). */
-  readonly clients: ConnectorClients
+  /** The clients registered with the vendors now (ADR 0064). */
+  readonly clients: () => ConnectorClients
   readonly now: () => Date
   /** Reaches the servers; the global `fetch` when absent. */
   readonly fetch?: typeof fetch
@@ -293,7 +293,7 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       const state = newState()
       const entry = connector.catalogId === null ? undefined : catalogEntry(connector.catalogId)
       if (signsInRegistered(entry)) {
-        const client = registeredClient(deps.clients, entry)
+        const client = registeredClient(deps.clients(), entry)
         if (client === null) return fail({ _tag: 'ClientMissing' })
         const request = await authorizationRequest(
           suite ? { ...entry.registered, scopes: suiteScopes(suite.suite) } : entry.registered,
@@ -389,7 +389,7 @@ export function connectorSignIn(deps: SignInDeps): ConnectorSignIn {
       if ('registered' in kept) {
         const entry = catalogEntry(kept.registered)
         if (!signsInRegistered(entry)) return fail({ _tag: 'UnknownSignIn' })
-        const client = registeredClient(deps.clients, entry)
+        const client = registeredClient(deps.clients(), entry)
         // A client replaced since the sign-in started would not redeem its code.
         if (client === null || client.clientId !== signIn.clientId)
           return fail({ _tag: 'UnknownSignIn' })

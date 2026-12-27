@@ -77,7 +77,8 @@ async function idOf(personId: string, key: string): Promise<string> {
 
 export function createNotifier(deps: {
   readonly store: AgentStore
-  readonly channels: readonly NotificationChannel[]
+  /** The channels offered now. */
+  readonly channels: () => readonly NotificationChannel[]
   /** Whether a notification still waits for the person. */
   readonly waits: (notification: Notification) => Promise<boolean>
   readonly now: () => Date
@@ -94,7 +95,7 @@ export function createNotifier(deps: {
   /** The people whose devices are about to be settled. */
   const settling = new Set<string>()
   const channelOf = <T extends ChannelTarget>(target: T) =>
-    deps.channels.find((c) => c.channel === target.channel) as NotificationChannel<T> | undefined
+    deps.channels().find((c) => c.channel === target.channel) as NotificationChannel<T> | undefined
 
   /** The people whose test is on its way. */
   const testing = new Set<string>()

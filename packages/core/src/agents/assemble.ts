@@ -72,7 +72,7 @@ export type AssembleDeps = {
   readonly notifier: Notifier
   /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
   readonly keptPage?: Shelf['pageData']
-  readonly embeddings?: Embeddings
+  readonly embeddings?: () => Embeddings | null
   /** The model an agent calls, with its person's credential and the quotas already around it. */
   readonly model: (agent: Conversation) => ModelPort
   /**

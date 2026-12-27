@@ -562,4 +562,109 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'list-checks',
   },
   propose_change: { done: 'Proposed a change', doing: 'Proposing a change', icon: 'lock-simple' },
+  list_everyones_models: {
+    done: 'Looked at the models everyone can use',
+    doing: 'Looking at the models everyone can use',
+    icon: 'brain',
+  },
+  read_instance_settings: {
+    done: 'Looked at the settings of this Wica',
+    doing: 'Looking at the settings of this Wica',
+    icon: 'list',
+  },
+  set_instance_model: {
+    done: 'Set the model of this Wica',
+    doing: 'Setting the model of this Wica',
+    icon: 'brain',
+  },
+  remove_instance_model: {
+    done: 'Removed the model of this Wica',
+    doing: 'Removing the model of this Wica',
+    icon: 'brain',
+  },
+  offer_provider: {
+    done: 'Changed which models people may connect',
+    doing: 'Changing which models people may connect',
+    icon: 'brain',
+  },
+  set_provider_way: {
+    done: 'Changed which subscriptions people may connect',
+    doing: 'Changing which subscriptions people may connect',
+    icon: 'brain',
+  },
+  set_linked_billing: {
+    done: 'Set how people link their Claude organization',
+    doing: 'Setting how people link their Claude organization',
+    icon: 'coins',
+  },
+  remove_linked_billing: {
+    done: 'Stopped linking Claude organizations',
+    doing: 'Stopping linking Claude organizations',
+    icon: 'coins',
+  },
+  set_connector_client: {
+    done: 'Registered this Wica with a service',
+    doing: 'Registering this Wica with a service',
+    icon: 'plug',
+  },
+  remove_connector_client: {
+    done: 'Removed the registration with a service',
+    doing: 'Removing the registration with a service',
+    icon: 'plug',
+  },
+  set_email: {
+    done: 'Set how this Wica sends emails',
+    doing: 'Setting how this Wica sends emails',
+    icon: 'envelope-simple',
+  },
+  remove_email: {
+    done: 'Stopped the emails of this Wica',
+    doing: 'Stopping the emails of this Wica',
+    icon: 'envelope-simple',
+  },
+  send_trial_email: {
+    done: 'Sent a trial email',
+    doing: 'Sending a trial email',
+    icon: 'envelope-simple',
+  },
+  set_history_search: {
+    done: 'Turned on the search by meaning',
+    doing: 'Turning on the search by meaning',
+    icon: 'magnifying-glass',
+  },
+  remove_history_search: {
+    done: 'Turned off the search by meaning',
+    doing: 'Turning off the search by meaning',
+    icon: 'magnifying-glass',
+  },
+  set_server_limits: {
+    done: 'Changed the limits of this Wica',
+    doing: 'Changing the limits of this Wica',
+    icon: 'list',
+  },
+  set_files_service: {
+    done: 'Chose where the files are kept',
+    doing: 'Choosing where the files are kept',
+    icon: 'file-text',
+  },
+  keep_files_here: {
+    done: 'Chose to keep the files where this Wica runs',
+    doing: 'Choosing to keep the files where this Wica runs',
+    icon: 'file-text',
+  },
+  stop_moving_files: {
+    done: 'Stopped moving the files',
+    doing: 'Stopping the move of the files',
+    icon: 'stop',
+  },
+  leave_files_service: {
+    done: 'Forgot the former place of the files',
+    doing: 'Forgetting the former place of the files',
+    icon: 'file-text',
+  },
+  check_instance_setting: {
+    done: 'Tried a setting of this Wica',
+    doing: 'Trying a setting of this Wica',
+    icon: 'list-checks',
+  },
 }

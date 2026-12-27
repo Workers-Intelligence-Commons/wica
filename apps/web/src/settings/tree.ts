@@ -40,7 +40,24 @@ export const WICA_TITLES: Record<WicaSection, string> = {
   skills: 'Everyone’s skills',
   'usage-limits': 'Usage limits',
   'tool-approvals': 'Everyone’s tool approvals',
+  email: 'Email',
+  search: 'Search by meaning',
+  files: 'Files',
 }
+
+/**
+ * The sections of a Wica of one person (ADR 0080): what only makes sense for several is not there,
+ * and what it shares with their own sections says how it differs.
+ */
+const ALONE_TITLES: Partial<Record<WicaSection, string>> = {
+  models: 'Subscriptions',
+  connectors: 'Registered services',
+  email: 'Email',
+  search: 'Search by meaning',
+  'usage-limits': 'Limits',
+}
+
+const wicaTitles = (context: SettingsContext) => (context.several ? WICA_TITLES : ALONE_TITLES)
 
 export const ROLE_TITLES: Record<RoleName, string> = {
   owner: 'Owner',
@@ -76,6 +93,8 @@ export type SettingsContext = {
   readonly account: AccountView
   /** Wica runs for one person without sign-in (ADR 0003). */
   readonly singlePerson: boolean
+  /** Several people share this Wica, as its settings say to its administrators (ADR 0080). */
+  readonly several: boolean
   /**
    * An organization an administrator of this Wica opened without belonging to it, which they
    * manage as its owner would.
@@ -128,11 +147,11 @@ export function settingsTree(context: SettingsContext): SettingsGroup[] {
   ]
   if (account.administrator)
     groups.push({
-      heading: 'For everyone',
+      heading: 'This Wica Instance',
       role: null,
-      sections: (Object.keys(WICA_TITLES) as WicaSection[]).map((section) => ({
-        place: { group: 'wica', section },
-        title: WICA_TITLES[section],
+      sections: Object.entries(wicaTitles(context)).map(([section, title]) => ({
+        place: { group: 'wica', section: section as WicaSection },
+        title,
       })),
     })
   return groups
@@ -146,14 +165,14 @@ export function sees(context: SettingsContext, place: SettingsPlace): boolean {
 }
 
 /** The title of a section, as its heading and the column show it. */
-export function titleOf(place: SettingsPlace): string {
+export function titleOf(context: SettingsContext, place: SettingsPlace): string {
   switch (place.group) {
     case 'you':
       return YOUR_TITLES[place.section]
     case 'organization':
       return ORGANIZATION_TITLES[place.section]
     case 'wica':
-      return WICA_TITLES[place.section]
+      return wicaTitles(context)[place.section] ?? WICA_TITLES[place.section]
   }
 }
 

@@ -1,13 +1,10 @@
 # Wica's server on Fly.io, for the official instance at api.wica.app (ADR 0042). Deploy it from the
 # repository root with `fly deploy . --config packaging/fly/fly.toml`: `.` makes the build context
-# the root, where packaging/docker/Dockerfile copies from. The Postgres on Neon arrives in
-# DATABASE_URL, which `fly secrets set` holds; the other settings are in packaging/docker/.env.example.
-# The secrets of the sign-in clients and of the Connectors' clients (WICA_CONNECTOR_*_CLIENT_SECRET,
-# ADR 0064) go to `fly secrets set` too, never here.
-# Wica keeps files in a private bucket of a service that speaks S3, and does not start without it
-# (ADR 0072): before the deploy, make the bucket, then give WICA_S3_ENDPOINT, WICA_S3_BUCKET,
-# WICA_S3_REGION, WICA_S3_ACCESS_KEY_ID and WICA_S3_SECRET_ACCESS_KEY to `fly secrets set`. A folder
-# of a machine here does not last and is not shared between machines.
+# the root, where packaging/docker/Dockerfile copies from. The secrets go to `fly secrets set`, never
+# here: WICA_DATABASE_URL, the Postgres on Neon, WICA_MASTER_KEY, and those of the ways to sign in,
+# which packaging/docker/.env.example lists. An administrator sets the rest on the screen (ADR 0080).
+# A machine here keeps no file through a deploy and shares none with another, so an administrator
+# chooses an S3 service in Settings, Files, before anyone else comes.
 # This file deploys nothing and buys nothing by itself.
 app = "wica-api"
 primary_region = "cdg"

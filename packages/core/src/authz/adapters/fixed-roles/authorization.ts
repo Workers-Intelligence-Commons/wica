@@ -223,8 +223,8 @@ export type FixedRolesOptions = {
   ) => Promise<Result<boolean, { readonly _tag: string; readonly cause: unknown }>>
   /** The clock that ends what an agent was given until a moment; the system's when absent. */
   readonly now?: () => Date
-  /** Messages a guest may send a day; `GUEST_DAILY_MESSAGES` when absent. */
-  readonly guestDailyMessages?: number
+  /** Messages a guest may send a day now; `GUEST_DAILY_MESSAGES` when absent. */
+  readonly guestDailyMessages?: () => number
 }
 
 const unavailable = (cause: unknown) =>
@@ -292,7 +292,7 @@ export function fixedRolesAuthorization(options: FixedRolesOptions): Authorizati
     limits(principal) {
       return {
         dailyMessages: isGuest(principal.personId)
-          ? (options.guestDailyMessages ?? GUEST_DAILY_MESSAGES)
+          ? (options.guestDailyMessages?.() ?? GUEST_DAILY_MESSAGES)
           : null,
       }
     },

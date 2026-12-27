@@ -1,4 +1,4 @@
-import { SMTPClient } from 'emailjs'
+import { SMTPClient, SMTPConnection } from 'emailjs'
 import { fail, ok } from '../../../result.ts'
 import { type EmailSender, isOneAddress, oneLine } from '../../port.ts'
 
@@ -26,10 +26,14 @@ export type SmtpOptions = {
   readonly timeoutMs?: number
 }
 
+/** What a call of the library answers through a callback, as a promise. */
+const done = (run: (callback: (error?: Error | null) => void) => void) =>
+  new Promise<void>((resolve, reject) => run((error) => (error ? reject(error) : resolve())))
+
 export function smtpSender(options: SmtpOptions): EmailSender {
   const security = options.security ?? 'starttls'
   const socket = options.ca === undefined ? true : { ca: options.ca }
-  const client = new SMTPClient({
+  const server = {
     host: options.host,
     ...(options.port === undefined ? {} : { port: options.port }),
     ssl: security === 'tls' ? socket : false,
@@ -37,8 +41,25 @@ export function smtpSender(options: SmtpOptions): EmailSender {
     ...(options.user === undefined ? {} : { user: options.user }),
     ...(options.password === undefined ? {} : { password: options.password }),
     timeout: options.timeoutMs ?? 10_000,
-  })
+  }
+  const client = new SMTPClient(server)
   return {
+    async check() {
+      const connection = new SMTPConnection(server)
+      try {
+        await done((callback) => connection.connect(callback))
+        await done((callback) =>
+          connection.authorized()
+            ? connection.ehlo_or_helo_if_needed(callback)
+            : connection.login(callback),
+        )
+        return ok(undefined)
+      } catch (cause) {
+        return fail({ _tag: 'EmailUnavailable', cause })
+      } finally {
+        connection.close(true)
+      }
+    },
     async send(email) {
       if (!isOneAddress(email.to)) return fail({ _tag: 'InvalidRecipient', to: email.to })
       try {

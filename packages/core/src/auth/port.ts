@@ -526,9 +526,9 @@ export interface SignInMethod {
   readonly flow: 'redirect' | 'password' | 'accounts'
   /**
    * Whether the method sends links by email (ADR 0021): sign-in links, address confirmations and
-   * password resets. Only Wica's own accounts do, once the operator sets an email sender.
+   * password resets. Only Wica's own accounts do, while the instance has an email sender.
    */
-  readonly emailLinks?: true
+  readonly emailLinks?: boolean
   /**
    * The method signs people in from a company's directory, such as LDAP or SAML, which decides who
    * has an account: the instance's sign-up rule does not apply to it (ADR 0036).

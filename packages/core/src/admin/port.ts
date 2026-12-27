@@ -27,9 +27,9 @@ export type AdminOptions = {
   readonly signUp: SignUpStore
   /**
    * The method of Wica's own accounts when it sends no email, so that an admin sets a forgotten
-   * password; absent, admins set none.
+   * password; `undefined` while admins set none.
    */
-  readonly passwords?: Pick<SignInMethod, 'id' | 'setPassword'>
+  readonly passwords: () => Pick<SignInMethod, 'id' | 'setPassword'> | undefined
   /** Erases an account an administrator deletes; absent, the route answers `NotOffered`. */
   readonly erasure?: Erasure
 }

@@ -27,7 +27,8 @@ const env = {
   // The images take it as their tag and their label, as `bun run compose` sets it.
   WICA_VERSION: VERSION,
   POSTGRES_PASSWORD: token(16),
-  WICA_DOMAIN: 'wica.internal',
+  WICA_URL: WICA,
+  WICA_MASTER_KEY: randomBytes(32).toString('base64'),
   WICA_ACCOUNTS_SECRET: token(32),
 }
 

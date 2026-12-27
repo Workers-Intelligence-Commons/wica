@@ -6,7 +6,7 @@
 
 import { join } from 'node:path'
 import { fileKeyStore } from '@workers-intelligence-commons/wica-machine'
-import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import {
   localMasterKey,
   localServer,
@@ -33,7 +33,7 @@ export function startCheckServer(folder: string, web: string): CheckServer {
     launchToken: LAUNCH_TOKEN,
     model: { id: 'demo', port: demoModel(15) },
     suites: webSuites,
-    suite: defaultSuite,
+
     masterKey: localMasterKey(fileKeyStore(join(folder, 'keys'))),
     web,
   })

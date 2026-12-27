@@ -148,6 +148,13 @@ export function emailSenderConformance(fakes: { smtp: () => Promise<FakeSmtpServ
         await provider.close()
       })
 
+      test('checks a provider that answers, sending nothing', async () => {
+        const { sender, provider } = await open()
+        expect(await sender.check()).toEqual({ ok: true, value: undefined })
+        expect(provider.delivered).toEqual([])
+        await provider.close()
+      })
+
       test('answers EmailUnavailable when the provider refuses, and sends the next one', async () => {
         const { sender, provider } = await open()
         provider.refuseNext()

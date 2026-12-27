@@ -85,6 +85,8 @@ export const API_PREFIX = '/api'
  *   invited (ADR 0036);
  * - `InvalidSetupToken` (403): the setup token is not the one this Wica issued, or it was used
  *   already (ADR 0040);
+ * - `NotWorking` (422): a setting of the instance was tried and does not work, as `reason` says;
+ *   nothing was kept (ADR 0080);
  * - `Changed` (409): what the person was shown as they answered is not so any more; nothing was done
  *   (ADR 0074);
  * - `UnknownRequest` (404): nothing of this name waits for the person, or it was answered already
@@ -153,6 +155,7 @@ export type ApiErrorTag =
   | 'NotFound'
   | 'SignUpClosed'
   | 'InvalidSetupToken'
+  | 'NotWorking'
   | 'UnknownRequest'
   | 'StorageUnavailable'
 
@@ -218,6 +221,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   NotFound: 404,
   SignUpClosed: 403,
   InvalidSetupToken: 403,
+  NotWorking: 422,
   UnknownRequest: 404,
   StorageUnavailable: 503,
 }
@@ -936,6 +940,137 @@ export type SignUpView = {
     /** ISO 8601. */
     readonly invitedAt: string
   }[]
+}
+
+/** What a million tokens of each kind cost, in US dollars. */
+export type PricesView = {
+  readonly input: number
+  readonly output: number
+  readonly cacheRead: number
+  readonly cacheWrite: number
+}
+
+/** The place where the files are kept: where Wica runs, or a bucket of an S3 service. */
+export type FilesPlaceView =
+  | { readonly kind: 'here' }
+  | {
+      readonly kind: 's3'
+      readonly endpoint: string
+      readonly bucket: string
+      readonly region: string
+      readonly accessKeyId: string
+    }
+
+/**
+ * The settings of the instance as its administrators see them (ADR 0080). A secret that was saved
+ * is never sent: a boolean says that there is one.
+ */
+export type InstanceSettingsView = {
+  /** What this Wica can be set to; the rest is neither shown nor taken. */
+  readonly offers: {
+    readonly several: boolean
+    readonly email: 'smtp' | 'platform' | null
+    readonly linkedBilling: boolean
+  }
+  /** The instance's own model; `null` when it has none. */
+  readonly model: {
+    readonly baseUrl: string
+    readonly model: string
+    readonly prices: PricesView
+    readonly key: boolean
+  } | null
+  readonly providers: readonly {
+    readonly id: string
+    readonly name: string
+    readonly logo: string | null
+    readonly offered: boolean
+  }[]
+  /** The ways a provider opens only to a kind of application, with its condition. */
+  readonly ways: readonly {
+    readonly id: string
+    readonly name: string
+    readonly condition: string
+    readonly on: boolean
+  }[]
+  readonly linkedBilling: {
+    readonly clientId: string
+    readonly federationRuleId: string
+    readonly organizationId: string
+    readonly serviceAccountId: string
+    readonly workspaceId?: string
+  } | null
+  /** The vendors whose Connectors need a client, with the one that is set. */
+  readonly clients: readonly {
+    readonly vendor: string
+    readonly name: string
+    readonly opens: readonly string[]
+    readonly clientId: string | null
+  }[]
+  /** Where a vendor sends the browser back, which its page asks for. */
+  readonly clientReturnAddress: string
+  readonly email: {
+    readonly from: string
+    readonly smtp: {
+      readonly host: string
+      readonly port: number
+      readonly security: 'starttls' | 'tls' | 'none'
+      readonly user: string | null
+      readonly password: boolean
+    } | null
+  } | null
+  readonly search: {
+    readonly baseUrl: string
+    readonly model: string
+    readonly key: boolean
+  } | null
+  readonly limits: {
+    readonly dailyWakes: number
+    readonly guestDailyMessages: number
+    readonly fileMaxMb: number
+  }
+  readonly files: {
+    readonly use: FilesPlaceView
+    /** The place the files are being copied to, with how many of them are there. */
+    readonly next: {
+      readonly place: FilesPlaceView
+      readonly copied: number
+      readonly total: number
+    } | null
+    /** The place left, while copies are still removed from it. */
+    readonly leaving: FilesPlaceView | null
+    /** Why the copy or the removal cannot go on for now; `null` when it does. */
+    readonly problem: string | null
+  }
+}
+
+/** The settings that can be tried once they are saved. */
+export type CheckedSetting = 'model' | 'email' | 'search' | 'files'
+
+/** What a saved setting answers when it is tried; `problem` is `null` when it works. */
+export type SettingCheckView = { readonly problem: string | null }
+
+/** The instance's own model; without `key`, the one saved for this address stays. */
+export type InstanceModelBody = {
+  readonly baseUrl: string
+  readonly model: string
+  readonly prices?: PricesView
+  readonly key?: string
+}
+export type EmailBody = {
+  readonly from: string
+  readonly host?: string
+  readonly port?: number
+  readonly security?: 'starttls' | 'tls' | 'none'
+  readonly user?: string
+  readonly password?: string
+}
+export type SearchBody = { readonly baseUrl: string; readonly model: string; readonly key?: string }
+export type FilesServiceBody = {
+  readonly endpoint: string
+  readonly bucket: string
+  readonly region: string
+  readonly accessKeyId: string
+  readonly secretAccessKey?: string
 }
 
 /** A way to sign in that Wica's operator turned on (ADR 0016). */
@@ -2190,6 +2325,8 @@ export const apiPaths = {
   /** The models the person's access reaches, or the access of an organization they spend for. */
   models: (organizationId?: string) =>
     `${API_PREFIX}/models${organizationId === undefined ? '' : `?organization=${segment(organizationId)}`}`,
+  /** The models the instance offers everyone, for its administrators. */
+  everyonesModels: () => `${API_PREFIX}/models/everyone`,
   /** The providers of models at one level of access: the person's, by default. */
   modelAccess: (owner: ModelAccessOwner = { kind: 'person' }) =>
     `${API_PREFIX}${modelAccessOf(owner)}`,
@@ -2313,6 +2450,9 @@ export const apiPaths = {
   /** An account, which an administrator deletes (ADR 0027, 0040). */
   account: (personId: string) => `${API_PREFIX}/admin/accounts/${segment(personId)}`,
   /** Who may create an account, and the invited addresses (ADR 0036). */
+  /** The settings of the instance (ADR 0080), or one of them. */
+  instanceSettings: (...names: readonly string[]) =>
+    [`${API_PREFIX}/admin/instance/settings`, ...names.map(segment)].join('/'),
   signUp: () => `${API_PREFIX}/admin/sign-up`,
   invitations: () => `${API_PREFIX}/admin/sign-up/invitations`,
   invitation: (email: string) => `${API_PREFIX}/admin/sign-up/invitations/${segment(email)}`,

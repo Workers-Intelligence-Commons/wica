@@ -170,7 +170,8 @@ export type AgentsDeps = {
    * absent, agents have none.
    */
   readonly checks?: CheckOptions
-  readonly channels: readonly NotificationChannel[]
+  /** The channels offered now. */
+  readonly channels: () => readonly NotificationChannel[]
   /** How long a notification waits for the person to see what it is about (ADR 0077). */
   readonly notifyAfterMs?: number
   /** Called when a notification waits, for a platform that sets an alarm for its moment. */
@@ -186,7 +187,7 @@ export type AgentsDeps = {
   readonly wicaRules?: readonly PermissionRule[]
   /** The rules of the instance and of each organization, in the cascade (ADR 0040). */
   readonly rules?: Pick<RuleStore, 'rules'>
-  readonly embeddings?: Embeddings
+  readonly embeddings?: () => Embeddings | null
   readonly live?: LiveText
   /**
    * The values of the secrets a person may use, which the note of a rewrite hides from the calls
@@ -2029,9 +2030,9 @@ export function createAgents(deps: AgentsDeps): Agents & {
     },
 
     notificationSettings: (personId) => store.notificationSettings(personId),
-    notificationChannels: () => deps.channels.map((c) => c.channel),
+    notificationChannels: () => deps.channels().map((c) => c.channel),
     async setNotificationSettings(personId, settings, confirmLink) {
-      const offered = new Set(deps.channels.map((c) => c.channel))
+      const offered = new Set(deps.channels().map((c) => c.channel))
       const missing = settings.targets.find((target) => !offered.has(target.channel))
       if (missing) {
         return fail({
@@ -2062,7 +2063,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
           if (device !== undefined) targets.push({ ...device, minimum: target.minimum })
           continue
         }
-        const confirming = deps.channels.find((c) => c.channel === target.channel)?.confirm
+        const confirming = deps.channels().find((c) => c.channel === target.channel)?.confirm
         if (target.channel !== 'email' || confirming === undefined) {
           targets.push(target)
           continue
@@ -2109,7 +2110,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       })
     },
     async notificationKey() {
-      const channel = deps.channels.find((c) => c.publicKey !== undefined)
+      const channel = deps.channels().find((c) => c.publicKey !== undefined)
       if (channel?.publicKey === undefined) return NO_DEVICES
       const key = await channel.publicKey()
       if (key.ok) return key
@@ -2117,7 +2118,7 @@ export function createAgents(deps: AgentsDeps): Agents & {
       return fail({ _tag: 'NotOffered', reason: 'Wica could not make its key for notifications.' })
     },
     async addNotificationDevice(personId, { replaces, ...device }) {
-      if (!deps.channels.some((c) => c.channel === 'web-push')) return NO_DEVICES
+      if (!deps.channels().some((c) => c.channel === 'web-push')) return NO_DEVICES
       const settings = await store.notificationSettings(personId)
       if (!settings.ok) return settings
       const { targets } = settings.value

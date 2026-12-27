@@ -304,7 +304,8 @@ export type AgentToolsDeps = {
    */
   readonly readJournalAt?: (journal: string) => Promise<readonly Item[]>
   readonly notifier: Notifier
-  readonly embeddings?: Embeddings
+  /** What turns texts into vectors now; `null` to search by words alone. */
+  readonly embeddings?: () => Embeddings | null
   /** Gives new data to the page kept from a call (ADR 0073); absent, no page is kept. */
   readonly keptPage?: Shelf['pageData']
   /** The checks of the agent (ADR 0076); absent, it sets none. */
@@ -349,7 +350,8 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
       conversations.flatMap((items, n) => items.map((item) => [item.id, n + 1] as const)),
     )
     const items = conversations.flat()
-    const meaning = deps.embeddings ? await vectors(items, query, deps.embeddings) : undefined
+    const embeddings = deps.embeddings?.() ?? null
+    const meaning = embeddings ? await vectors(items, query, embeddings) : undefined
     const hits = searchItems(items, query, { limit, ...(meaning ? { meaning } : {}) })
     if (hits.length === 0) return done('Nothing in the conversations of this thread matches.')
     const where = (id: string) =>
@@ -373,7 +375,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
 
   /** Vectors of the query and of every item, embedding the items not stored yet. */
   async function vectors(items: readonly Item[], query: string, embeddings: Embeddings) {
-    const stored = await deps.store.embeddings(agent.id)
+    const stored = await deps.store.embeddings(agent.id, embeddings.source)
     if (!stored.ok) return undefined
     const missing = searchable(items).filter((i) => !stored.value.has(i.id))
     const embedded = await embeddings.embed([query, ...missing.map((i) => i.text)])
@@ -382,7 +384,7 @@ export function agentTools(agent: Conversation, deps: AgentToolsDeps): PromiseTo
     if (queryVector === undefined) return undefined
     const added = new Map(missing.map((m, i) => [m.id, itemVectors[i] ?? []] as const))
     // A failed store only means embedding them again next time.
-    if (added.size > 0) await deps.store.putEmbeddings(agent.id, added)
+    if (added.size > 0) await deps.store.putEmbeddings(agent.id, embeddings.source, added)
     return { query: queryVector, items: new Map([...stored.value, ...added]) }
   }
 

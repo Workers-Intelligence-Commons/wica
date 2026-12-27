@@ -1,10 +1,10 @@
 // Sending email (ADR 0021): Wica's sign-in links, address confirmations, password resets and
-// email notifications all leave through one sender, which the operator sets. Each provider is an
+// email notifications all leave through one sender, which an administrator sets. Each provider is an
 // adapter: SMTP, Cloudflare's email service, and any other provider later.
 
 import type { Result } from '../result.ts'
 
-/** A plain-text email to one person. The sender's address is the adapter's, set by the operator. */
+/** A plain-text email to one person. The sender's address is the adapter's, set by an administrator. */
 export type Email = {
   /** One address, such as `ada@example.org`. */
   readonly to: string
@@ -22,8 +22,13 @@ export type EmailFailure =
    */
   | { readonly _tag: 'EmailUnavailable'; readonly cause: unknown }
 
-/** Hands emails to the operator's provider. A success means the provider accepted the email. */
+/** Hands emails to the instance's provider. A success means the provider accepted the email. */
 export interface EmailSender {
+  /**
+   * Reaches the provider and signs in to it, as before an email, and sends nothing. A success on a
+   * provider that can only tell when it is given an email means nothing more than that.
+   */
+  check(): Promise<Result<void, Extract<EmailFailure, { _tag: 'EmailUnavailable' }>>>
   send(email: Email): Promise<Result<void, EmailFailure>>
 }
 

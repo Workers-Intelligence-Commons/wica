@@ -1,4 +1,5 @@
 import { postgresFileStore } from '../files/adapters/postgres/store.ts'
+import { postgresSettingStore } from '../settings/adapters/postgres/store.ts'
 import { postgresNoteStore } from '../notes/adapters/postgres/store.ts'
 import { postgresAuthStores } from '../auth/adapters/postgres/store.ts'
 import { postgresConsentStore } from '../consent/adapters/postgres/store.ts'
@@ -45,6 +46,7 @@ export function postgresPorts(
     skills: postgresSkillStore(db),
     notes: postgresNoteStore(db),
     files: postgresFileStore(db),
+    settings: postgresSettingStore(db),
   }
 }
 

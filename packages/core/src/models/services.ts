@@ -11,6 +11,7 @@ import { isInterface } from '../auth/port.ts'
 import { type Authorization, ownerResource, rightsOf } from '../authz/port.ts'
 import { type OrgStore, type Owner, ownerOf } from '../orgs/port.ts'
 import {
+  NOTHING,
   idOf,
   type Input,
   isRecord,
@@ -31,6 +32,7 @@ import {
   type ModelAccess,
   type ModelAccessFailure,
   type ModelChoice,
+  type ModelsAudience,
   NO_REAL_MODEL,
   NOT_LENT,
 } from './port.ts'
@@ -108,6 +110,13 @@ const ownerIn = ({ person }: ServiceCall, { owner }: Input): Owner => {
   return owner.kind === 'instance' ? { kind: 'instance' } : { kind: 'person', personId: person }
 }
 
+/** Those who use the models `owner` reaches: for the instance, everyone on it. */
+const audienceOf = ({ principal }: ServiceCall, owner: Owner): ModelsAudience => ({
+  principal,
+  ...(owner.kind === 'organization' ? { organizationId: owner.organizationId } : {}),
+  ...(owner.kind === 'instance' ? { everyone: true as const } : {}),
+})
+
 export function modelServices(options: ModelServicesOptions): readonly Service[] {
   const { access } = options
   const { deny, may } = rightsOf(options.authorization, options.orgs)
@@ -117,17 +126,16 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
     call: ServiceCall,
     owner: Owner,
   ): Promise<DefaultModelView | Refusal> => {
-    const own = owner.kind === 'instance' ? null : await access.defaultModel(owner)
-    if (own !== null && !own.ok) return new Refusal('StorageUnavailable')
-    const listed = await access.models({
-      principal: call.principal,
-      ...(owner.kind === 'organization' ? { organizationId: owner.organizationId } : {}),
-    })
+    const own = await access.defaultModel(owner)
+    if (!own.ok) return new Refusal('StorageUnavailable')
+    const instance = await access.defaultModel({ kind: 'instance' })
+    if (!instance.ok) return new Refusal('StorageUnavailable')
+    const listed = await access.models(audienceOf(call, owner))
     if (!listed.ok) return refusal(listed.failure)
     const { default: model, defaultReasoning: reasoning, defaultLevel: level } = listed.value
     return {
-      own: own?.value ?? null,
-      instance: access.instanceDefault(),
+      own: own.value,
+      instance: instance.value,
       used: { model, reasoning, level },
     }
   }
@@ -165,14 +173,33 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
           : null,
       description:
         'List the models the person can use, for their own work or for an organization they belong to.',
-      input: object({ organization: text('The organization; their own work when left out.') }),
-      async run({ principal }, { organization }) {
-        const listed = await access.models({
-          principal,
-          ...(typeof organization === 'string' ? { organizationId: organization } : {}),
-        })
+      input: object({
+        organization: text('The organization; their own work when left out.'),
+      }),
+      async run(call, { organization }) {
+        const listed = await access.models(
+          audienceOf(
+            call,
+            typeof organization === 'string'
+              ? { kind: 'organization', organizationId: organization }
+              : { kind: 'person', personId: call.person },
+          ),
+        )
         if (!listed.ok) return refusal(listed.failure)
         return listed.value.models.length === 0 ? new Refusal('Forbidden') : listed.value
+      },
+    },
+    {
+      name: 'list_everyones_models',
+      kind: 'read',
+      administers: true,
+      right: ({ principal }) => deny(principal, 'instance.administer', { kind: 'instance' }),
+      description:
+        'List the models this Wica offers everyone, among which an administrator picks the one it uses by default.',
+      input: NOTHING,
+      async run(call) {
+        const listed = await access.models(audienceOf(call, { kind: 'instance' }))
+        return listed.ok ? listed.value : refusal(listed.failure)
       },
     },
     {
@@ -190,9 +217,11 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
       kind: 'change',
       right: manages,
       description:
-        "Set the model and thinking level the person, or an organization, uses by default: their Wicamarades that have no model of their own use it. Without model, they set none. The instance's is a setting of the server.",
+        "Set the model and thinking level the person, an organization, or this Wica (instance) uses by default: the Wicamarades that have no model of their own use it. Without model, they set none. Only an administrator of this Wica sets the instance's.",
       input: object({
-        model: text('The model, from list_models, such as openrouter/qwen/qwen4-35b-a3b.'),
+        model: text(
+          'The model, from list_models, or from list_everyones_models for this Wica, such as openrouter/qwen/qwen4-35b-a3b.',
+        ),
         reasoning: oneOf(
           [...REASONING_LEVELS, 'default'],
           'How much the model thinks; default leaves it to the provider.',
@@ -201,11 +230,6 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
       }),
       async run(call, input) {
         const owner = ownerIn(call, input)
-        if (owner.kind === 'instance')
-          return new Refusal(
-            'NotOffered',
-            "The instance's default model is a setting of the server.",
-          )
         const { model, reasoning } = input
         if (model !== undefined && !isText(model, NAME_MAX * 4))
           return new Refusal('InvalidRequest')
@@ -214,10 +238,7 @@ export function modelServices(options: ModelServicesOptions): readonly Service[]
         let choice: ModelChoice | null = null
         if (typeof model === 'string') {
           // The owner's own access, or the instance's, must reach the model.
-          const listed = await access.models({
-            principal: call.principal,
-            ...(owner.kind === 'organization' ? { organizationId: owner.organizationId } : {}),
-          })
+          const listed = await access.models(audienceOf(call, owner))
           if (!listed.ok) return refusal(listed.failure)
           const found = listed.value.models.find((m) => m.id === model.trim())
           if (!found)

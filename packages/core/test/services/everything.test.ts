@@ -4,7 +4,7 @@
 // whatever the rules on tool calls allow.
 
 import { expect, test } from 'bun:test'
-import { defaultSuite } from '../../src/protocol/suites/index.ts'
+import { createInstanceSettings } from '../../src/platform/settings.ts'
 import type { Hono } from 'hono'
 import { asPerson } from '../../src/authz/port.ts'
 import { SERVED } from '../../src/services/http.ts'
@@ -83,10 +83,10 @@ test("on Cloudflare, every route of a service is answered where the person's age
   const front = cloudflareFront({
     db: t.db,
     auth: { mode: { kind: 'sign-in', methods: [] } },
+    settings: createInstanceSettings({ store: t.ports.settings, now: t.now }),
     now: t.now,
     machines: {
       objects: { get: () => ({ fetch: async () => new Response(null, { status: 404 }) }) },
-      suite: defaultSuite,
     },
     forward: async (personId) => {
       forwarded.push(personId)
@@ -245,9 +245,26 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'remove_sign_in_method',
       'withdraw_invitation',
       'remove_notification_device',
+      // Its saved secret goes with it.
+      'remove_instance_model',
+      'remove_linked_billing',
+      'remove_connector_client',
+      'remove_email',
+      'remove_history_search',
     ],
     'rewriting a conversation': ['rewrite_conversation'],
     'accepting a legal text': ['accept_text'],
+    // ADR 0080: "What sends something of the people to another service, and what declares that the
+    // terms of a provider are met, always needs the administrator."
+    'sending elsewhere, or declaring terms met': [
+      'set_instance_model',
+      'set_provider_way',
+      'set_linked_billing',
+      'set_connector_client',
+      'set_email',
+      'set_history_search',
+      'set_files_service',
+    ],
   }
   const t = await whole()
   const all = [{ tool: '*', answer: 'allow' }] as never
@@ -270,7 +287,9 @@ test('what an agent always asks is what the decision lists, with a rule that all
     const taken = Object.keys((service?.input.properties ?? {}) as object)
     const given = Object.fromEntries(Object.entries(input).filter(([key]) => taken.includes(key)))
     const call = await t.wica.services.call(await t.caller(t.agent, name), name, given)
-    expect([name, call]).toMatchObject([name, { type: 'waiting', wait: { for: 'agreement' } }])
+    // Agreeing and typing a secret are both only the person's to do.
+    const waits = { for: expect.stringMatching(/^(?:agreement|secret)$/u) }
+    expect([name, call]).toMatchObject([name, { type: 'waiting', wait: waits }])
   }
   // A new one comes here, under what the decision says of it.
   const kinds = [...t.wica.services.all.values()].filter(({ kind }) => kind === 'always')

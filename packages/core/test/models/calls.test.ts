@@ -14,7 +14,8 @@ import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import type { SecretRef } from '../../src/secrets/port.ts'
 import { databases } from '../storage.ts'
-import type { ModelWays } from '../../src/models/providers.ts'
+import type { ProviderWay } from '../../src/settings/port.ts'
+import { savedSettings, waysOn } from '../fixtures/settings.ts'
 import { json, recordingOpenAi } from './fake-net.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 
@@ -36,7 +37,7 @@ function tokenEndpoint(faux: ReturnType<typeof recordingOpenAi>) {
   return refreshes
 }
 
-async function assembled(options: { namedCalls?: boolean; ways?: ModelWays } = {}) {
+async function assembled(options: { namedCalls?: boolean; ways?: readonly ProviderWay[] } = {}) {
   const namedCalls = options.namedCalls ?? true
   const { db, close } = await databases.sqlite()
   const faux = recordingOpenAi()
@@ -60,7 +61,7 @@ async function assembled(options: { namedCalls?: boolean; ways?: ModelWays } = {
     quotas: { kind: 'none' },
     secrets,
     modelFetch: faux.fetch,
-    ...(options.ways ? { modelWays: options.ways } : {}),
+    settings: await savedSettings(ports.settings, secrets, { providers: waysOn(options.ways) }),
     testModels: { delayMs: 0, namedCalls },
     background: (work) => {
       const tracked = work.finally(() => pending.delete(tracked))
@@ -203,7 +204,7 @@ const expiredPlan = {
 } as const
 
 test("a ChatGPT plan's expired token is refreshed once for many calls, which all get the new one", async () => {
-  const t = await assembled({ ways: { chatgptPlan: true } })
+  const t = await assembled({ ways: ['chatgpt-plan'] })
   await t.secrets.write(
     { owner: { kind: 'person', personId: 'ada' }, name: t.faux.secretName },
     expiredPlan,

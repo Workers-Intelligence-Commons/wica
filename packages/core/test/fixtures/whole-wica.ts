@@ -92,7 +92,7 @@ export async function whole(
     assembleWica({
       scripts,
       ports,
-      ...(options.channels ? { channels: options.channels, notifyAfterMs: 0 } : {}),
+      ...(options.channels ? { channels: () => options.channels ?? [], notifyAfterMs: 0 } : {}),
       agentsStorage,
       files: kept,
       wake: inProcessWake(),

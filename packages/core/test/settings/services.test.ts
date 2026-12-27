@@ -1,0 +1,345 @@
+// An administrator sets the instance over the API (ADR 0080), against an email server, an S3
+// service and a server of models on this computer: each setting applies without a restart, is tried
+// before it is kept, says what is wrong in a sentence, and never shows a secret again.
+
+import { afterEach, expect, test } from 'bun:test'
+import * as fs from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { upgradeWebSocket } from 'hono/bun'
+import { sqliteAccountsDatabase } from '../../src/auth/adapters/sqlite/accounts.ts'
+import { accountsSignIn } from '../../src/auth/adapters/accounts/method.ts'
+import { assembleWica } from '../../src/platform/assemble.ts'
+import { folderObjects } from '../../src/files/adapters/folder/store.ts'
+import { inProcessWake } from '../../src/platform/process.ts'
+import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
+import { smtpSender } from '../../src/platform/smtp.ts'
+import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import { createInstanceSettings } from '../../src/settings/settings.ts'
+import { fakeSmtp } from '../email/fake-smtp.ts'
+import { s3Server } from '../files/s3-server.ts'
+import { arrive } from '../fixtures/signed-in.ts'
+import { databases } from '../storage.ts'
+
+const closing: (() => Promise<unknown> | unknown)[] = []
+afterEach(async () => {
+  for (const close of closing.splice(0)) await close()
+})
+
+const SETTINGS = '/api/admin/instance/settings'
+
+/** A Wica of several people, whose administrator is Ada, over a database another server may share. */
+async function start(options: { several?: boolean } = {}) {
+  const { db, close } = await databases.sqlite()
+  const folder = await fs.mkdtemp(join(tmpdir(), 'wica-settings-'))
+  closing.push(close, () => fs.rm(folder, { recursive: true, force: true }))
+  const ports = sqlitePorts(db)
+  let ahead = 0
+  const now = () => new Date(Date.now() + ahead)
+  const secrets = createSecrets({
+    store: ports.secrets,
+    masterKey: environmentMasterKey({ current: btoa('k'.repeat(32)) }),
+    now,
+  })
+  const settings = createInstanceSettings({ store: ports.settings, secrets, now })
+  const pending = new Set<Promise<unknown>>()
+  const email = {
+    kind: 'smtp' as const,
+    sender: ({ from, smtp }: { from: string; smtp?: object }) =>
+      smtpSender({ host: '', ...smtp, from }),
+  }
+  const wica = assembleWica({
+    ports,
+    agentsStorage: sqliteAgentsStorage(db),
+    files: { objects: folderObjects({ folder, fs }) },
+    settings,
+    instance: { several: options.several ?? true, email, trialMs: 1000 },
+    wake: inProcessWake(),
+    upgradeWebSocket,
+    auth: {
+      mode: {
+        kind: 'sign-in',
+        methods: [
+          accountsSignIn({
+            database: sqliteAccountsDatabase(db),
+            secret: 'a-test-secret-of-at-least-thirty-two-characters',
+            wicaUrl: 'http://localhost',
+            email: () => {
+              const setting = settings.current().email
+              return setting && email.sender(setting)
+            },
+          }),
+        ],
+      },
+    },
+    now,
+    quotas: { kind: 'none' },
+    secrets,
+    background: (work) => {
+      const tracked = work.finally(() => pending.delete(tracked))
+      pending.add(tracked)
+    },
+  })
+  closing.push(() => wica.close())
+  const as = async (person: string) => {
+    const headers = { ...(await arrive(ports.auth, person)), 'content-type': 'application/json' }
+    return async (method: string, path: string, body?: unknown) => {
+      const response = await wica.app.request(path, {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+      const text = await response.text()
+      return {
+        status: response.status,
+        text,
+        // oxlint-disable-next-line typescript/no-explicit-any -- a test reads what the API says
+        body: (text === '' ? null : JSON.parse(text)) as any,
+      }
+    }
+  }
+  const ada = await as('ada')
+  await ports.orgs.setInstanceAdmin('ada', true)
+  return {
+    wica,
+    ports,
+    as,
+    ada,
+    later: (ms: number) => void (ahead += ms),
+    settle: async () => {
+      while (pending.size > 0) await Promise.all(pending)
+    },
+  }
+}
+
+/** A server of an OpenAI-compatible API with one model, behind the key `sk-good`. */
+function modelServer() {
+  const asked: string[] = []
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    async fetch(request) {
+      const { pathname } = new URL(request.url)
+      asked.push(pathname)
+      if (request.headers.get('authorization') !== 'Bearer sk-good')
+        return Response.json({ error: { message: 'no' } }, { status: 401 })
+      if (pathname === '/v1/models') return Response.json({ data: [{ id: 'small' }] })
+      const { input } = (await request.json()) as { input: string[] }
+      return Response.json({ data: input.map((_, index) => ({ index, embedding: [1, 0] })) })
+    },
+  })
+  closing.push(() => server.stop(true))
+  return { url: `http://127.0.0.1:${server.port}/v1`, asked }
+}
+
+test('only an administrator of the instance reads or changes a setting', async () => {
+  const t = await start()
+  const bob = await t.as('bob')
+  const routes = t.wica.app.routes.filter(
+    ({ path, method }) => path.startsWith(SETTINGS) && method !== 'ALL',
+  )
+  expect(routes.length).toBe(20)
+  for (const { method, path } of routes) {
+    const answer = await bob(method, path.replace(/:\w+/u, 'x'), method === 'GET' ? undefined : {})
+    expect([method, path, answer.status]).toEqual([method, path, 403])
+  }
+  expect((await t.ada('GET', SETTINGS)).status).toBe(200)
+})
+
+test('email is tried, kept, used at once by the sign-in page, and its password never shown', async () => {
+  const t = await start()
+  const account = { user: 'wica', password: 'hunter2-email' }
+  const server = await fakeSmtp({ security: 'none', account })
+  closing.push(server.close)
+  const links = async () =>
+    (
+      (await (await t.wica.app.request('/auth/methods')).json()) as {
+        methods: { emailLinks: boolean }[]
+      }
+    ).methods[0]?.emailLinks
+  expect(await links()).toBe(false)
+
+  const setting = {
+    from: 'Wica <wica@example.org>',
+    host: server.host,
+    port: server.port,
+    security: 'none',
+    user: 'wica',
+  }
+  const refused = await t.ada('PUT', `${SETTINGS}/email`, { ...setting, password: 'wrong' })
+  expect(refused.status).toBe(422)
+  expect(refused.body.reason).toContain('refuses the account, the password or the key')
+  expect((await t.ada('GET', SETTINGS)).body.email).toBeNull()
+
+  const kept = await t.ada('PUT', `${SETTINGS}/email`, { ...setting, password: account.password })
+  expect(kept.status).toBe(200)
+  expect(kept.body.email.smtp).toMatchObject({ user: 'wica', password: true })
+  expect(kept.text).not.toContain(account.password)
+  expect(await links()).toBe(true)
+  expect(server.delivered).toHaveLength(0)
+
+  expect((await t.ada('POST', `${SETTINGS}/email/trial`, { to: 'ada@example.org' })).status).toBe(
+    204,
+  )
+  expect(server.delivered.map(({ to }) => to)).toEqual(['ada@example.org'])
+
+  // The saved password serves the server it was saved for, and no other.
+  const again = await t.ada('PUT', `${SETTINGS}/email`, { ...setting, from: 'wica@example.org' })
+  expect(again.status).toBe(200)
+  const thief = await t.ada('PUT', `${SETTINGS}/email`, { ...setting, host: '127.0.0.1' })
+  expect([thief.status, thief.body.reason]).toEqual([
+    400,
+    'Give the password of the email account.',
+  ])
+
+  await server.close()
+  const problem = await t.ada('POST', `${SETTINGS}/check/email`)
+  expect(problem.body.problem).toContain('does not answer')
+  expect((await t.ada('DELETE', `${SETTINGS}/email`)).status).toBe(200)
+  expect(await links()).toBe(false)
+})
+
+test("the instance's model and search by meaning reach their server before they are kept", async () => {
+  const t = await start()
+  const server = modelServer()
+  const model = { baseUrl: `${server.url}/`, model: 'small' }
+  const reasonOf = async (body: object) =>
+    (await t.ada('PUT', `${SETTINGS}/model`, body)).body.reason as string
+  expect(await reasonOf(model)).toContain('asks for an API key')
+  expect(await reasonOf({ ...model, key: 'sk-bad' })).toContain('refuses this API key')
+  expect(await reasonOf({ ...model, model: 'big', key: 'sk-good' })).toContain(
+    'has no model named big. It has small.',
+  )
+  expect(await reasonOf({ ...model, baseUrl: 'small.example.org' })).toContain('starts with http')
+  expect(await reasonOf({ baseUrl: 'http://127.0.0.1:9/v1', model: 'small' })).toContain(
+    'does not answer',
+  )
+  expect((await t.ada('GET', SETTINGS)).body.model).toBeNull()
+  const nobodys = await t.ada('GET', '/api/models')
+  expect(nobodys.text).not.toContain('wica/small')
+
+  const kept = await t.ada('PUT', `${SETTINGS}/model`, { ...model, key: 'sk-good' })
+  expect(kept.body.model).toMatchObject({ baseUrl: server.url, model: 'small', key: true })
+  expect(kept.text).not.toContain('sk-good')
+  expect((await t.ada('GET', '/api/models')).text).toContain('wica/small')
+  const everyone = await t.ada('GET', '/api/models/everyone')
+  expect(everyone.body.models[0].id).toBe('wica/small')
+  // Prices change without the key being given again.
+  const prices = { input: 2, output: 3, cacheRead: 0, cacheWrite: 0 }
+  expect((await t.ada('PUT', `${SETTINGS}/model`, { ...model, prices })).body.model.prices).toEqual(
+    prices,
+  )
+
+  const search = { baseUrl: server.url, model: 'small' }
+  expect((await t.ada('PUT', `${SETTINGS}/search`, { ...search, key: 'no' })).status).toBe(422)
+  const found = await t.ada('PUT', `${SETTINGS}/search`, { ...search, key: 'sk-good' })
+  expect(found.body.search).toEqual({ ...search, key: true })
+  expect(server.asked).toContain('/v1/embeddings')
+})
+
+test('providers, ways, clients and limits change what people are offered at once', async () => {
+  const t = await start()
+  const offered = async () =>
+    ((await t.ada('GET', '/api/models/access/person')).body.providers as { id: string }[]).map(
+      ({ id }) => id,
+    )
+  expect(await offered()).toContain('mistral')
+  expect((await t.ada('PUT', `${SETTINGS}/providers/mistral`, { offered: false })).status).toBe(200)
+  expect(await offered()).not.toContain('mistral')
+  expect((await t.ada('PUT', `${SETTINGS}/providers/nobody`, { offered: false })).status).toBe(404)
+  expect(await offered()).not.toContain('opencode-go')
+  await t.ada('PUT', `${SETTINGS}/ways/opencode-go`, { on: true })
+  expect(await offered()).toContain('opencode-go')
+
+  const catalog = async () => (await t.ada('GET', '/api/connectors/catalog')).text
+  expect(await catalog()).not.toContain('google-drive')
+  const client = { clientId: 'client-1', clientSecret: 's3cret-google' }
+  const saved = await t.ada('PUT', `${SETTINGS}/clients/google`, client)
+  expect(saved.text).not.toContain(client.clientSecret)
+  expect(await catalog()).toContain('google-drive')
+  expect((await t.ada('DELETE', `${SETTINGS}/clients/google`)).status).toBe(200)
+  expect(await catalog()).not.toContain('google-drive')
+
+  const limits = await t.ada('PUT', `${SETTINGS}/limits`, { fileMaxMb: 2 })
+  expect(limits.body.limits).toEqual({ dailyWakes: 100, guestDailyMessages: 20, fileMaxMb: 2 })
+  for (const wrong of [{ fileMaxMb: 0 }, { dailyWakes: -1 }, { dailyWakes: 1.5 }])
+    expect((await t.ada('PUT', `${SETTINGS}/limits`, wrong)).status).toBe(400)
+})
+
+test('files go to a bucket that was tried, and an administrator reads how far they are', async () => {
+  const t = await start()
+  const bucket = s3Server()
+  closing.push(bucket.close)
+  const thread = await t.ada('POST', '/api/conversations', { title: 'A question' })
+  const add = async (text: string) => {
+    const response = await t.wica.app.request(
+      `/api/conversations/${thread.body.id}/files?name=${text}.txt`,
+      {
+        method: 'POST',
+        headers: {
+          ...(await arrive(t.ports.auth, 'ada')),
+          'content-type': 'text/plain',
+          'content-length': String(text.length),
+        },
+        body: text,
+      },
+    )
+    return ((await response.json()) as { id: string }).id
+  }
+  const id = await add('hello')
+  const { secretAccessKey, ...setting } = bucket.settings
+  const put = (body: object) => t.ada('PUT', `${SETTINGS}/files/service`, body)
+  const reasons = [
+    await put({ ...setting, secretAccessKey: 'wrong' }),
+    await put({ ...setting, bucket: 'nothing', secretAccessKey }),
+    await put({ ...setting, accessKeyId: 'nobody', secretAccessKey }),
+  ].map(({ status, body }) => [status, body.reason])
+  expect(reasons).toEqual([
+    [422, 'The bucket wica-files refuses this secret access key.'],
+    [422, 'The bucket nothing does not exist at this address.'],
+    [422, 'The bucket wica-files does not know this access key ID.'],
+  ])
+  expect((await t.ada('GET', SETTINGS)).body.files).toMatchObject({
+    use: { kind: 'here' },
+    next: null,
+  })
+
+  const moving = await put({ ...setting, secretAccessKey })
+  expect(moving.body.files.next).toMatchObject({
+    place: { kind: 's3', bucket: 'wica-files' },
+    total: 1,
+  })
+  expect(moving.text).not.toContain(secretAccessKey)
+  // Another change waits for this one.
+  expect((await t.ada('PUT', `${SETTINGS}/files/here`)).status).toBe(409)
+  await t.settle()
+  for (let turn = 0; turn < 10; turn++) {
+    t.later(60_000)
+    const left = await t.wica.moveFiles()
+    if (left.ok && !left.value) break
+  }
+  expect((await t.ada('GET', SETTINGS)).body.files).toMatchObject({
+    use: { kind: 's3', bucket: 'wica-files' },
+    next: null,
+    leaving: null,
+  })
+  expect([...bucket.objects.keys()]).toEqual([id])
+  const headers = await arrive(t.ports.auth, 'ada')
+  expect(await (await t.wica.app.request(`/api/files/${id}`, { headers })).text()).toBe('hello')
+  const second = await add('again')
+  expect(bucket.objects.has(second)).toBe(true)
+})
+
+test('a Wica of one person offers no model for everyone, no visitor and no other place', async () => {
+  const t = await start({ several: false })
+  for (const [method, path, body] of [
+    ['PUT', 'model', { baseUrl: 'https://m.example.org/v1', model: 'm' }],
+    ['PUT', 'files/service', { endpoint: 'https://s3.example.org', bucket: 'b' }],
+    ['PUT', 'files/here', {}],
+    ['PUT', 'limits', { guestDailyMessages: 3 }],
+  ] as const) {
+    const answer = await t.ada(method, `${SETTINGS}/${path}`, body)
+    expect([path, answer.body.error]).toEqual([path, 'NotOffered'])
+  }
+  expect((await t.ada('PUT', `${SETTINGS}/limits`, { dailyWakes: 3 })).status).toBe(200)
+})

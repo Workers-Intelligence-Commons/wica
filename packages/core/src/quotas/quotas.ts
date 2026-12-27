@@ -3,14 +3,11 @@ import type { Cap, QuotaPath, QuotaPeriod, QuotaStore, Quotas, Room, Spending } 
 
 export type QuotaOptions = {
   readonly period: QuotaPeriod
-  /** Wake-ups an agent may take per UTC day when it has no limit of its own. */
-  readonly dailyWakes: number
+  /** Wake-ups an agent may take now per UTC day when it has no limit of its own. */
+  readonly dailyWakes: () => number
 }
 
 const DAY = 86_400_000
-
-/** Wake-ups an agent may take per day when neither it nor the operator set a limit. */
-export const DEFAULT_DAILY_WAKES = 100
 
 /** The quotas of Wica over `store`, with the period and default wake-up limit of Wica. */
 export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
@@ -78,7 +75,7 @@ export function createQuotas(store: QuotaStore, options: QuotaOptions): Quotas {
       const node = nodeKey(path)
       const own = await store.wakeLimit(node)
       if (!own.ok) return own
-      const limit = own.value ?? options.dailyWakes
+      const limit = own.value ?? options.dailyWakes()
       const day = new Date(Math.floor(at.getTime() / DAY) * DAY)
       if (limit <= 0) return fail({ _tag: 'WakeLimitReached', path, limit })
       const taken = await store.takeWake(node, day, limit)

@@ -25,6 +25,7 @@ const account = (roles: readonly RoleName[] = [], administrator = false): Accoun
 
 const context = (given: Partial<SettingsContext> & { account: AccountView }): SettingsContext => ({
   singlePerson: false,
+  several: true,
   ...given,
 })
 
@@ -98,7 +99,7 @@ test('an administrator sees This Wica, and manages every organization as an owne
     ],
     ['Acme', 'Members', 'Connectors', 'Skills', 'Models', 'Usage limits', 'Tool approvals'],
     [
-      'For everyone',
+      'This Wica Instance',
       'Accounts',
       'Organizations',
       'Everyone’s models',
@@ -106,6 +107,9 @@ test('an administrator sees This Wica, and manages every organization as an owne
       'Everyone’s skills',
       'Usage limits',
       'Everyone’s tool approvals',
+      'Email',
+      'Search by meaning',
+      'Files',
     ],
   ])
   expect(sees(admin, { group: 'organization', organizationId: 'acme', section: 'models' })).toBe(
@@ -136,6 +140,25 @@ test('a person sees no section their role does not give', () => {
   expect(sees(opened, { group: 'organization', organizationId: 'acme', section: 'members' })).toBe(
     false,
   )
+})
+
+test('a Wica of one person shows only the settings that make sense for them', () => {
+  const alone = context({
+    account: { ...account(), administrator: true },
+    singlePerson: true,
+    several: false,
+  })
+  expect(column(alone).at(-1)).toEqual([
+    'This Wica Instance',
+    'Subscriptions',
+    'Registered services',
+    'Email',
+    'Search by meaning',
+    'Limits',
+  ])
+  expect(sees(alone, { group: 'wica', section: 'files' })).toBe(false)
+  const titles = settingsTree(alone).flatMap((group) => group.sections.map((s) => s.title))
+  expect(new Set(titles).size).toBe(titles.length)
 })
 
 test('sign-in hides for one person without sign-in', () => {

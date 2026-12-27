@@ -1,0 +1,742 @@
+// The settings of the instance as services (ADR 0056, 0080), for its administrators only. What sends
+// something of the people to another service, such as an email server or a place for files, and what
+// declares that a provider's terms are met, needs the person each time, whatever the rules allow. A setting is tried before it is kept, so what does not
+// work changes nothing. A saved secret is never given back, and serves only the address it was
+// saved for: another address asks for it again.
+
+import type {
+  FilesPlaceView,
+  InstanceSettingsView,
+} from '@workers-intelligence-commons/wica-client/api'
+import { type Authorization, rightsOf } from '../authz/port.ts'
+import { movingTo, sameBucket, stopped } from './places.ts'
+import type { OrgStore } from '../orgs/port.ts'
+import {
+  flag,
+  idOf,
+  type Input,
+  isRecord,
+  NOTHING,
+  number,
+  object,
+  oneOf,
+  Refusal,
+  type Service,
+  type ServiceCall,
+  text,
+} from '../services/port.ts'
+import {
+  EMAIL_SECURITY,
+  type EmailSecurity,
+  type EmailSetting,
+  HERE,
+  type ModelSetting,
+  type Prices,
+  PROVIDER_WAYS,
+  type ProviderWay,
+  type S3Setting,
+  type SearchSetting,
+  type SettingAdministration,
+  type SettingFailure,
+  type SettingName,
+  type Settings,
+  type Trial,
+} from './port.ts'
+
+export type SettingServicesOptions = {
+  readonly authorization: Authorization
+  readonly orgs: Pick<OrgStore, 'viewer'>
+  readonly administration: SettingAdministration
+  readonly now: () => Date
+  readonly newId: () => string
+}
+
+const TEXT_MAX = 500
+const PORTS = { starttls: 587, tls: 465, none: 25 } as const
+/** Above it, one request to an S3 service could not carry a file, nor a ZIP file hold it simply. */
+const LARGEST_FILE_MB = 4000
+/** A dollar for each kind of token, until an administrator says what the model costs. */
+const DEFAULT_PRICES: Prices = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
+
+const wrong = (reason: string) => new Refusal('InvalidRequest', reason)
+
+const textIn = (input: Input, name: string): string => {
+  const value = input[name]
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** The text of a field that must be there, or why it is refused. */
+function needed(input: Input, name: string, said: string): string | Refusal {
+  const value = textIn(input, name)
+  if (value === '') return wrong(`Give ${said}.`)
+  return value.length > TEXT_MAX
+    ? wrong(`${said[0]?.toUpperCase()}${said.slice(1)} is too long.`)
+    : value
+}
+
+/** The base address of a service, without its last slash, or why it is refused. */
+function addressIn(input: Input, name: string, example: string): string | Refusal {
+  const value = textIn(input, name)
+  const url = URL.canParse(value.replace('{bucket}', 'bucket'))
+    ? new URL(value.replace('{bucket}', 'bucket'))
+    : null
+  if (url === null || !/^https?:$/u.test(url.protocol) || url.search !== '' || url.hash !== '')
+    return wrong(`The address starts with http:// or https://, such as ${example}.`)
+  if (url.username !== '' || url.password !== '')
+    return wrong('The address holds a name or a password. Put them in their own fields.')
+  return value.replace(/\/+$/u, '')
+}
+
+const wholeIn = (value: unknown, least: number, most: number): number | null =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= least && value <= most
+    ? value
+    : null
+
+function pricesIn(value: unknown, before: Prices): Prices | Refusal {
+  if (value === undefined) return before
+  const prices = isRecord(value) ? value : {}
+  const each = (name: keyof Prices) => prices[name]
+  const kinds = [each('input'), each('output'), each('cacheRead'), each('cacheWrite')]
+  if (!kinds.every((it) => typeof it === 'number' && Number.isFinite(it) && it >= 0))
+    return wrong('Each price is a number of dollars, 0 or more.')
+  return prices as Prices
+}
+
+const done = (failure: SettingFailure): Refusal => {
+  switch (failure._tag) {
+    case 'SettingChanged':
+      return new Refusal(
+        'Changed',
+        'Someone else changed this at the same moment. Look at it, then save again.',
+      )
+    case 'NoSecrets':
+      return new Refusal('NotOffered', 'This Wica has no key to keep a secret with.')
+    default:
+      return new Refusal('StorageUnavailable')
+  }
+}
+
+const notWorking = (trial: Trial): Refusal | null =>
+  trial.ok ? null : new Refusal('NotWorking', trial.failure.reason)
+
+const placeView = (settings: Settings, place: string): FilesPlaceView => {
+  const service = settings.files.services[place]
+  if (service === undefined) return { kind: 'here' }
+  const { endpoint, bucket, region, accessKeyId } = service
+  return { kind: 's3', endpoint, bucket, region, accessKeyId }
+}
+
+const keyField = (saved: boolean, label: string) => ({
+  name: 'key',
+  label: saved ? `${label} (leave it empty to keep the saved one)` : `${label}, if it needs one`,
+  optional: true as const,
+})
+
+export function settingServices(options: SettingServicesOptions): readonly Service[] {
+  const { administration, now, newId } = options
+  const { settings, offers, tries } = administration
+  const { deny } = rightsOf(options.authorization, options.orgs)
+  const right = ({ principal }: ServiceCall) =>
+    deny(principal, 'instance.administer', { kind: 'instance' })
+
+  async function view(call: ServiceCall): Promise<InstanceSettingsView | Refusal> {
+    const current = settings.current()
+    const { model, email, search, files, providers, clients } = current
+    const [left] = files.former
+    const held = files.next === null ? null : await administration.files.held(files.next)
+    if (held !== null && !held.ok) return new Refusal('StorageUnavailable')
+    return {
+      offers,
+      model:
+        model && offers.several
+          ? {
+              baseUrl: model.baseUrl,
+              model: model.model,
+              prices: model.prices,
+              key: model.apiKey !== undefined,
+            }
+          : null,
+      providers: administration.providers.map((provider) => ({
+        ...provider,
+        offered: !providers.off.includes(provider.id),
+      })),
+      ways: PROVIDER_WAYS.map((id) => ({
+        id,
+        ...administration.ways[id],
+        on: providers.ways.includes(id),
+      })),
+      linkedBilling: current.linkedBilling,
+      clients: administration.vendors.map(({ id, name, opens }) => ({
+        vendor: id,
+        name,
+        opens,
+        clientId: clients[id]?.clientId ?? null,
+      })),
+      clientReturnAddress:
+        // A program is given the path alone, as everywhere.
+        `${call.address === undefined ? '' : new URL(call.address).origin}/api/connectors/callback`,
+      email: email && {
+        from: email.from,
+        smtp: email.smtp
+          ? {
+              host: email.smtp.host,
+              port: email.smtp.port,
+              security: email.smtp.security,
+              user: email.smtp.user ?? null,
+              password: email.smtp.password !== undefined,
+            }
+          : null,
+      },
+      search: search && {
+        baseUrl: search.baseUrl,
+        model: search.model,
+        key: search.apiKey !== undefined,
+      },
+      limits: current.limits,
+      files: {
+        use: placeView(current, files.use),
+        next:
+          files.next === null || held === null
+            ? null
+            : { place: placeView(current, files.next), ...held.value },
+        leaving: left === undefined ? null : placeView(current, left),
+        problem: files.problem,
+      },
+    }
+  }
+
+  /** Changes a setting, then answers all of them. */
+  async function changed<N extends SettingName>(
+    call: ServiceCall,
+    name: N,
+    change: (now: Settings[N]) => Settings[N] | undefined,
+  ): Promise<InstanceSettingsView | Refusal> {
+    const kept = await settings.change(name, change)
+    return kept.ok ? view(call) : done(kept.failure)
+  }
+
+  /** A service of this module: for administrators, and refused where this Wica has no use of it. */
+  const service = (
+    given: Pick<Service, 'name' | 'description' | 'run'> &
+      Partial<Pick<Service, 'kind' | 'input' | 'secrets'>> & { readonly offered?: boolean },
+  ): Service => {
+    const { offered = true, run, description, ...rest } = given
+    return {
+      kind: 'always',
+      input: NOTHING,
+      ...rest,
+      administers: true,
+      right,
+      description: `For an administrator of this Wica: ${description}`,
+      run: async (call, input) =>
+        offered ? run(call, input) : new Refusal('NotOffered', 'This Wica has no such setting.'),
+    }
+  }
+
+  /** The files now go to `service`, once it was tried; the same bucket only takes its new key. */
+  async function toService(call: ServiceCall, bucket: S3Setting) {
+    const tried = notWorking(await tries.files(bucket))
+    if (tried) return tried
+    const place = newId()
+    let busy = false
+    const kept = await settings.change('files', (setting) => {
+      const same = Object.entries(setting.services).find(([, it]) => sameBucket(it, bucket))
+      if (same && !setting.former.includes(same[0]))
+        return { ...setting, services: { ...setting.services, [same[0]]: bucket } }
+      const next = same ? undefined : movingTo(setting, place, now(), bucket)
+      busy = next === undefined
+      return next
+    })
+    if (!kept.ok) return done(kept.failure)
+    if (busy) return new Refusal('Changed', BUSY)
+    administration.files.move()
+    return view(call)
+  }
+
+  return [
+    service({
+      name: 'read_instance_settings',
+      kind: 'read',
+      description:
+        'read the settings of this Wica: its own model, the providers it offers, the clients of its Connectors, email, search by meaning, limits and where files are kept. Read them before you change one.',
+      run: (call) => view(call),
+    }),
+    service({
+      name: 'set_instance_model',
+      offered: offers.several,
+      description:
+        'set the model this Wica gives everyone, served over the Open Responses API. Wica reaches its server first and keeps nothing when it does not answer.',
+      input: object(
+        {
+          baseUrl: text('The base address of the API, such as https://models.example.org/v1.'),
+          model: text('The name of the model at that address.'),
+          prices: {
+            type: 'object',
+            description:
+              'What a million tokens cost, in US dollars, which the spending limits count; a dollar each when left out.',
+            properties: {
+              input: number('Tokens sent.'),
+              output: number('Tokens written.'),
+              cacheRead: number('Tokens read again from the cache.'),
+              cacheWrite: number('Tokens written to the cache.'),
+            },
+            required: ['input', 'output', 'cacheRead', 'cacheWrite'],
+            additionalProperties: false,
+          },
+          key: text('The API key.'),
+        },
+        ['baseUrl', 'model'],
+      ),
+      secrets: async (_call, input) => [
+        keyField(
+          settings.current().model?.baseUrl === textIn(input, 'baseUrl').replace(/\/+$/u, '') &&
+            settings.current().model?.apiKey !== undefined,
+          'API key',
+        ),
+      ],
+      async run(call, input) {
+        const baseUrl = addressIn(input, 'baseUrl', 'https://models.example.org/v1')
+        if (baseUrl instanceof Refusal) return baseUrl
+        const model = needed(input, 'model', 'the name of the model')
+        if (model instanceof Refusal) return model
+        const before = settings.current().model
+        const prices = pricesIn(input.prices, before?.prices ?? DEFAULT_PRICES)
+        if (prices instanceof Refusal) return prices
+        const apiKey =
+          call.secrets?.key || (before?.baseUrl === baseUrl ? before.apiKey : undefined)
+        const next: ModelSetting = { baseUrl, model, prices, ...(apiKey ? { apiKey } : {}) }
+        return notWorking(await tries.model(next)) ?? (await changed(call, 'model', () => next))
+      },
+    }),
+    service({
+      name: 'remove_instance_model',
+      kind: 'always',
+      offered: offers.several,
+      description:
+        'stop giving everyone the model of this Wica. The Wicamarades that used it take another one their person or this Wica reaches.',
+      run: (call) => changed(call, 'model', () => null),
+    }),
+    service({
+      name: 'offer_provider',
+      kind: 'change',
+      description:
+        'offer a provider of models on this Wica, or stop. Nobody connects or uses a provider that is not offered; what people connected is kept for when it is offered again.',
+      input: object(
+        {
+          provider: text('The provider, from read_instance_settings.'),
+          offered: flag('Whether this Wica offers it.'),
+        },
+        ['provider', 'offered'],
+      ),
+      async run(call, input) {
+        const id = idOf(input.provider)
+        if (!administration.providers.some((provider) => provider.id === id))
+          return new Refusal('UnknownProvider')
+        if (typeof input.offered !== 'boolean') return new Refusal('InvalidRequest')
+        return changed(call, 'providers', (setting) => ({
+          ...setting,
+          off: [...setting.off.filter((it) => it !== id), ...(input.offered ? [] : [id])],
+        }))
+      },
+    }),
+    service({
+      name: 'set_provider_way',
+      description:
+        'turn on or off a way to a provider that its terms open only to some Wicas. Tell the person its condition, from read_instance_settings, before you turn it on: they declare that this Wica meets it.',
+      input: object({ way: oneOf(PROVIDER_WAYS, 'The way.'), on: flag('Whether it is on.') }, [
+        'way',
+        'on',
+      ]),
+      async run(call, input) {
+        const way = PROVIDER_WAYS.find((it) => it === input.way)
+        if (way === undefined || typeof input.on !== 'boolean') return new Refusal('InvalidRequest')
+        return changed(call, 'providers', (setting) => ({
+          ...setting,
+          ways: [
+            ...setting.ways.filter((it: ProviderWay) => it !== way),
+            ...(input.on ? [way] : []),
+          ],
+        }))
+      },
+    }),
+    service({
+      name: 'set_linked_billing',
+      offered: offers.linkedBilling,
+      description:
+        "set the registration through which people link their Claude organization, which Anthropic then bills. It is the official instance's alone.",
+      input: object(
+        {
+          clientId: text('The client ID of the OAuth app.'),
+          federationRuleId: text('The workload identity federation rule.'),
+          organizationId: text("The operator's organization at Anthropic."),
+          serviceAccountId: text("The operator's service account."),
+          workspaceId: text('The workspace, when the rule covers several.'),
+        },
+        ['clientId', 'federationRuleId', 'organizationId', 'serviceAccountId'],
+      ),
+      async run(call, input) {
+        const clientId = needed(input, 'clientId', 'the client ID')
+        const federationRuleId = needed(input, 'federationRuleId', 'the federation rule')
+        const organizationId = needed(input, 'organizationId', 'the organization')
+        const serviceAccountId = needed(input, 'serviceAccountId', 'the service account')
+        if (clientId instanceof Refusal) return clientId
+        if (federationRuleId instanceof Refusal) return federationRuleId
+        if (organizationId instanceof Refusal) return organizationId
+        if (serviceAccountId instanceof Refusal) return serviceAccountId
+        const workspaceId = textIn(input, 'workspaceId')
+        return changed(call, 'linkedBilling', () => ({
+          clientId,
+          federationRuleId,
+          organizationId,
+          serviceAccountId,
+          ...(workspaceId === '' ? {} : { workspaceId }),
+        }))
+      },
+    }),
+    service({
+      name: 'remove_linked_billing',
+      kind: 'always',
+      offered: offers.linkedBilling,
+      description: 'stop offering people to link their Claude organization.',
+      run: (call) => changed(call, 'linkedBilling', () => null),
+    }),
+    service({
+      name: 'set_connector_client',
+      description:
+        'set the client that a vendor issued for this Wica, which its Connectors need to sign people in. The administrator first registers this Wica with the vendor.',
+      input: object(
+        {
+          vendor: text('The vendor, from read_instance_settings, such as google.'),
+          clientId: text('The client ID the vendor gave.'),
+          clientSecret: text('The client secret.'),
+        },
+        ['vendor', 'clientId'],
+      ),
+      secrets: async (_call, input) => {
+        const saved = settings.current().clients[idOf(input.vendor)]
+        return [
+          saved && saved.clientId === textIn(input, 'clientId')
+            ? {
+                name: 'clientSecret',
+                label: 'Client secret (leave it empty to keep the saved one)',
+                optional: true,
+              }
+            : { name: 'clientSecret', label: 'Client secret' },
+        ]
+      },
+      async run(call, input) {
+        const vendor = idOf(input.vendor)
+        if (!administration.vendors.some(({ id }) => id === vendor))
+          return wrong('No Connector needs a client of this vendor.')
+        const clientId = needed(input, 'clientId', 'the client ID')
+        if (clientId instanceof Refusal) return clientId
+        const saved = settings.current().clients[vendor]
+        const clientSecret =
+          call.secrets?.clientSecret || (saved?.clientId === clientId ? saved.clientSecret : '')
+        if (!clientSecret) return wrong('Give the client secret.')
+        return changed(call, 'clients', (clients) => ({
+          ...clients,
+          [vendor]: { clientId, clientSecret },
+        }))
+      },
+    }),
+    service({
+      name: 'remove_connector_client',
+      kind: 'always',
+      description:
+        'remove the client of a vendor. The accounts people connected through it stop working.',
+      input: object({ vendor: text('The vendor, from read_instance_settings.') }, ['vendor']),
+      run: (call, input) =>
+        changed(call, 'clients', (clients) => {
+          const { [idOf(input.vendor)]: removed, ...rest } = clients
+          return removed === undefined ? undefined : rest
+        }),
+    }),
+    service({
+      name: 'set_email',
+      offered: offers.email !== null,
+      description:
+        'set how this Wica sends its emails: sign-in links, address confirmations, forgotten passwords and notifications. Wica signs in to the server first, sends nothing, and keeps nothing when that fails. Offer send_trial_email after it.',
+      input: object(
+        {
+          from: text('The address the emails come from, such as Wica <wica@example.org>.'),
+          host: text('The SMTP server, such as smtp.example.org.'),
+          port: number('Its port; the usual one of the security chosen when left out.'),
+          security: oneOf(
+            EMAIL_SECURITY,
+            'starttls (the usual one), tls, often with port 465, or none, only for a server on the same private network.',
+          ),
+          user: text('The account on that server; none when left out.'),
+          password: text('The password of that account.'),
+        },
+        ['from'],
+      ),
+      secrets: async (_call, input) => {
+        if (textIn(input, 'user') === '') return []
+        const kept = keptPassword(settings.current().email, input)
+        return [
+          kept === undefined
+            ? { name: 'password', label: 'Password of the email account' }
+            : {
+                name: 'password',
+                label: 'Password of the email account (leave it empty to keep the saved one)',
+                optional: true,
+              },
+        ]
+      },
+      async run(call, input) {
+        const from = needed(input, 'from', 'the address emails come from')
+        if (from instanceof Refusal) return from
+        if (!/^(?:[^<>\r\n]*<[^\s@<>]+@[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+)$/u.test(from))
+          return wrong('The sender is an address such as Wica <wica@example.org>.')
+        let next: EmailSetting = { from }
+        if (offers.email === 'smtp') {
+          const host = needed(input, 'host', 'the email server')
+          if (host instanceof Refusal) return host
+          if (!/^[\w.:-]+$/u.test(host))
+            return wrong(
+              'The server is a name such as smtp.example.org, with no http:// before it.',
+            )
+          const security = (input.security ?? 'starttls') as EmailSecurity
+          if (!EMAIL_SECURITY.includes(security)) return new Refusal('InvalidRequest')
+          const port = wholeIn(input.port ?? PORTS[security], 1, 65_535)
+          if (port === null) return wrong('A port is a whole number from 1 to 65535.')
+          const user = textIn(input, 'user')
+          const password = call.secrets?.password || keptPassword(settings.current().email, input)
+          if (user !== '' && !password) return wrong('Give the password of the email account.')
+          next = {
+            from,
+            smtp: { host, port, security, ...(user && password ? { user, password } : {}) },
+          }
+        }
+        return notWorking(await tries.email(next)) ?? (await changed(call, 'email', () => next))
+      },
+    }),
+    service({
+      name: 'remove_email',
+      kind: 'always',
+      offered: offers.email !== null,
+      description:
+        'stop sending emails. People then sign in with a password or another way, and an administrator sets a forgotten password.',
+      run: (call) => changed(call, 'email', () => null),
+    }),
+    service({
+      name: 'send_trial_email',
+      kind: 'change',
+      offered: offers.email !== null,
+      description: 'send one email to an address, to see that it arrives.',
+      input: object({ to: text('The address that receives it.') }, ['to']),
+      async run(_call, input) {
+        const to = needed(input, 'to', 'the address that receives the email')
+        if (to instanceof Refusal) return to
+        if (settings.current().email === null)
+          return new Refusal('NotOffered', 'Set how this Wica sends emails first.')
+        return notWorking(await administration.sendTrial(to))
+      },
+    }),
+    service({
+      name: 'set_history_search',
+      description:
+        'set the service that lets Wicamarades find what was said by its meaning and not only by its words. It receives what Wicamarades and people wrote. Wica tries it on one word first.',
+      input: object(
+        {
+          baseUrl: text(
+            'The base address of an OpenAI-compatible API, such as https://api.example.org/v1.',
+          ),
+          model: text('The name of its embeddings model.'),
+          key: text('The API key.'),
+        },
+        ['baseUrl', 'model'],
+      ),
+      secrets: async (_call, input) => [
+        keyField(
+          settings.current().search?.baseUrl === textIn(input, 'baseUrl').replace(/\/+$/u, '') &&
+            settings.current().search?.apiKey !== undefined,
+          'API key',
+        ),
+      ],
+      async run(call, input) {
+        const baseUrl = addressIn(input, 'baseUrl', 'https://api.example.org/v1')
+        if (baseUrl instanceof Refusal) return baseUrl
+        const model = needed(input, 'model', 'the name of the model')
+        if (model instanceof Refusal) return model
+        const before = settings.current().search
+        const apiKey =
+          call.secrets?.key || (before?.baseUrl === baseUrl ? before.apiKey : undefined)
+        const next: SearchSetting = { baseUrl, model, ...(apiKey ? { apiKey } : {}) }
+        return notWorking(await tries.search(next)) ?? (await changed(call, 'search', () => next))
+      },
+    }),
+    service({
+      name: 'remove_history_search',
+      kind: 'always',
+      description: 'stop searching by meaning. Wicamarades go on searching by words.',
+      run: (call) => changed(call, 'search', () => null),
+    }),
+    service({
+      name: 'set_server_limits',
+      kind: 'change',
+      description:
+        'set how often a Wicamarade may wake by itself a day, how many messages a visitor without an account may send a day, and the largest file kept. What is left out stays.',
+      input: object({
+        dailyWakes: number('Times a Wicamarade may wake a day, unless it has its own limit.'),
+        guestDailyMessages: number('Messages a visitor without an account may send a day.'),
+        fileMaxMb: number(`The largest file, in megabytes, from 1 to ${LARGEST_FILE_MB}.`),
+      }),
+      async run(call, input) {
+        const { dailyWakes, guestDailyMessages, fileMaxMb } = input
+        if (guestDailyMessages !== undefined && !offers.several)
+          return new Refusal('NotOffered', 'This Wica has no visitor without an account.')
+        const most = 1_000_000
+        if (
+          [dailyWakes, guestDailyMessages].some(
+            (it) => it !== undefined && wholeIn(it, 0, most) === null,
+          )
+        )
+          return wrong(`A number a day is a whole number from 0 to ${most}.`)
+        if (fileMaxMb !== undefined && wholeIn(fileMaxMb, 1, LARGEST_FILE_MB) === null)
+          return wrong(
+            `The largest file is a whole number of megabytes from 1 to ${LARGEST_FILE_MB}.`,
+          )
+        const given = Object.fromEntries(
+          Object.entries({ dailyWakes, guestDailyMessages, fileMaxMb }).filter(
+            ([, value]) => value !== undefined,
+          ),
+        )
+        return changed(call, 'limits', (limits) => ({ ...limits, ...given }))
+      },
+    }),
+    service({
+      name: 'set_files_service',
+      offered: offers.several,
+      description:
+        'keep the files in a bucket of an S3 service. Wica writes, reads and removes a small file there first. It then copies every file, and uses the bucket once all are there. For the bucket already in use, it only takes the new key.',
+      input: object(
+        {
+          endpoint: text(
+            'The address of the service, such as https://s3.example.org. Write {bucket} where the name of the bucket goes, for a service that wants it in the address.',
+          ),
+          bucket: text('The name of the bucket.'),
+          region: text('Its region, such as eu-west-3; auto for a service that has none.'),
+          accessKeyId: text('The access key ID.'),
+          secretAccessKey: text('The secret access key.'),
+        },
+        ['endpoint', 'bucket', 'region', 'accessKeyId'],
+      ),
+      secrets: async (_call, input) => [
+        keptKey(settings.current(), input) === undefined
+          ? { name: 'secretAccessKey', label: 'Secret access key' }
+          : {
+              name: 'secretAccessKey',
+              label: 'Secret access key (leave it empty to keep the saved one)',
+              optional: true,
+            },
+      ],
+      async run(call, input) {
+        const endpoint = addressIn(input, 'endpoint', 'https://s3.example.org')
+        if (endpoint instanceof Refusal) return endpoint
+        const bucket = needed(input, 'bucket', 'the name of the bucket')
+        if (bucket instanceof Refusal) return bucket
+        if (!/^[\w.-]+$/u.test(bucket))
+          return wrong('The name of a bucket has letters, digits, dashes and dots only.')
+        const region = needed(input, 'region', 'the region')
+        if (region instanceof Refusal) return region
+        const accessKeyId = needed(input, 'accessKeyId', 'the access key ID')
+        if (accessKeyId instanceof Refusal) return accessKeyId
+        const secretAccessKey = call.secrets?.secretAccessKey || keptKey(settings.current(), input)
+        if (!secretAccessKey) return wrong('Give the secret access key.')
+        return toService(call, { endpoint, bucket, region, accessKeyId, secretAccessKey })
+      },
+    }),
+    service({
+      name: 'keep_files_here',
+      kind: 'change',
+      offered: offers.several,
+      description:
+        'keep the files where this Wica runs again. It copies every file back first, then stops using the S3 service.',
+      async run(call) {
+        const tried = notWorking(await tries.place(HERE))
+        if (tried) return tried
+        let busy = false
+        const kept = await settings.change('files', (setting) => {
+          if (setting.use === HERE && setting.next === null) return undefined
+          const next = movingTo(setting, HERE, now())
+          busy = next === undefined
+          return next
+        })
+        if (!kept.ok) return done(kept.failure)
+        if (busy) return new Refusal('Changed', BUSY)
+        administration.files.move()
+        return view(call)
+      },
+    }),
+    service({
+      name: 'stop_moving_files',
+      kind: 'change',
+      offered: offers.several,
+      description:
+        'stop copying the files to another place. They stay where they are, and the copies already made are removed.',
+      async run(call) {
+        const answered = await changed(call, 'files', (setting) => stopped(setting, now()))
+        administration.files.move()
+        return answered
+      },
+    }),
+    service({
+      name: 'leave_files_service',
+      kind: 'change',
+      offered: offers.several,
+      description:
+        'forget a place the files have left although copies are still there, because it no longer answers. The copies stay there, and no file is lost.',
+      async run(call) {
+        const left = await administration.files.leave()
+        return left.ok ? view(call) : new Refusal('StorageUnavailable')
+      },
+    }),
+    service({
+      name: 'check_instance_setting',
+      kind: 'read',
+      description:
+        'try a saved setting now and say what is wrong with it. It sends no email and asks a model nothing.',
+      input: object(
+        { setting: oneOf(['model', 'email', 'search', 'files'], 'The setting to try.') },
+        ['setting'],
+      ),
+      async run(_call, input) {
+        const { model, email, search, files } = settings.current()
+        const working: Trial = { ok: true, value: undefined }
+        const trials: Record<string, () => Promise<Trial>> = {
+          model: async () => (model ? tries.model(model) : working),
+          email: async () => (email ? tries.email(email) : working),
+          search: async () => (search ? tries.search(search) : working),
+          files: () => tries.place(files.use),
+        }
+        const tried = await trials[idOf(input.setting)]?.()
+        if (tried === undefined) return new Refusal('InvalidRequest')
+        return { problem: tried.ok ? null : tried.failure.reason }
+      },
+    }),
+  ]
+}
+
+const BUSY =
+  'The files are already changing place. Wait until they have, or stop it, then change it again.'
+
+/** The saved password of the email account, when the input names the same account and server. */
+function keptPassword(saved: EmailSetting | null, input: Input): string | undefined {
+  const smtp = saved?.smtp
+  return smtp?.host === textIn(input, 'host') && smtp.user === textIn(input, 'user')
+    ? smtp.password
+    : undefined
+}
+
+/** The saved secret key of the bucket the input names, when the access key is the same. */
+function keptKey(saved: Settings, input: Input): string | undefined {
+  const endpoint = textIn(input, 'endpoint').replace(/\/+$/u, '')
+  return Object.values(saved.files.services).find(
+    (it) =>
+      it.endpoint === endpoint &&
+      it.bucket === textIn(input, 'bucket') &&
+      it.accessKeyId === textIn(input, 'accessKeyId'),
+  )?.secretAccessKey
+}

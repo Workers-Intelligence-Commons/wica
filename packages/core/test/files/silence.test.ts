@@ -5,6 +5,7 @@ import { s3Objects } from '../../src/files/adapters/s3/store.ts'
 import { checkObjects, createFiles } from '../../src/files/files.ts'
 import type { ObjectStore } from '../../src/files/port.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
+import { onePlace } from '../fixtures/memory-files.ts'
 import { databases } from '../storage.ts'
 import { onNode } from './on-node.ts'
 import { s3Server } from './s3-server.ts'
@@ -117,7 +118,12 @@ test('keeping a file, checking the store and erasing many files wait for one sil
   const { db, close } = await databases.sqlite()
   const records = sqlitePorts(db).files
   const objects = s3Objects(service.settings)
-  const files = createFiles({ objects, records, now: () => new Date(), maxBytes: 1000 })
+  const files = createFiles({
+    places: onePlace(objects),
+    records,
+    now: () => new Date(),
+    maxBytes: () => 1000,
+  })
   const about = {
     person: 'ada',
     conversationId: 'garden',
@@ -133,17 +139,24 @@ test('keeping a file, checking the store and erasing many files wait for one sil
   expect(checked.result.ok).toBe(false)
   expect(checked.ms).toBeLessThan(ANSWER_MS * 1.8)
   for (const id of ['a', 'b', 'c', 'd'])
-    await records.insert({ ...about, id, state: 'kept', createdAt: new Date() })
+    await records.insert({
+      ...about,
+      id,
+      state: 'kept',
+      createdAt: new Date(),
+      place: 'here',
+      copy: null,
+    })
   const erased = await timed(files.forget(['garden']))
   expect(erased.result.ok).toBe(false)
   expect(erased.ms).toBeLessThan(ANSWER_MS * 1.8)
   // Asked again once the store answers, the erasure finishes.
   const back = s3Server()
   const again = createFiles({
-    objects: s3Objects(back.settings),
+    places: onePlace(s3Objects(back.settings)),
     records,
     now: () => new Date(),
-    maxBytes: 1000,
+    maxBytes: () => 1000,
   })
   expect((await again.forget(['garden'])).ok).toBe(true)
   const left = await records.of(['garden'])

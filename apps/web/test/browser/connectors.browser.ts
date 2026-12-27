@@ -24,10 +24,8 @@ const dist = out('index.html')
 const pictures = process.env['WICA_PICTURES']
 
 const CLIENTS = {
-  WICA_CONNECTOR_GOOGLE_CLIENT_ID: 'pretend-google-id',
-  WICA_CONNECTOR_GOOGLE_CLIENT_SECRET: 'pretend-google-secret',
-  WICA_CONNECTOR_ASANA_CLIENT_ID: 'pretend-asana-id',
-  WICA_CONNECTOR_ASANA_CLIENT_SECRET: 'pretend-asana-secret',
+  google: { clientId: 'pretend-google-id', clientSecret: 'pretend-google-secret' },
+  asana: { clientId: 'pretend-asana-id', clientSecret: 'pretend-asana-secret' },
 }
 /** The services added to the catalog that need no client of this server. */
 const ADDED = [
@@ -73,8 +71,10 @@ const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
 
 describe.each([360, 1440])('at %ipx', (width) => {
-  const open = async (settings: Record<string, string>) => {
-    const wica = await startDemoWica('single-person', 0, { connectorSettings: settings })
+  const open = async (
+    settings: NonNullable<NonNullable<Parameters<typeof startDemoWica>[2]>['clients']>,
+  ) => {
+    const wica = await startDemoWica('single-person', 0, { clients: settings })
     const phone = width < 768
     const context: BrowserContext = await browser.newContext({
       viewport: { width, height: 860 },

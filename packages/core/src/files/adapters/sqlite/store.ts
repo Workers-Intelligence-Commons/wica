@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, lte } from 'drizzle-orm'
+import { and, asc, count, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
 import { fail, ok, type Result } from '../../../result.ts'
 import { chunks, type SqliteDatabase } from '../../../storage.ts'
 import type { FileStore, StorageUnavailable, StoredFile } from '../../port.ts'
@@ -13,7 +13,13 @@ const tried = async <A>(work: () => Promise<A>): Promise<Result<A, StorageUnavai
   }
 }
 
+/** A file whose bytes are all there. */
+const whole = inArray(files.state, ['waiting', 'kept'])
+const noCopyIn = (place: string) => or(isNull(files.copy), ne(files.copy, place))
+
 export function sqliteFileStore(db: SqliteDatabase): FileStore {
+  const counted = async (which: SQL | undefined) =>
+    (await db.select({ n: count() }).from(files).where(which))[0]?.n ?? 0
   return {
     insert: (file) => tried(async () => void (await db.insert(files).values(file))),
     get: (id) =>
@@ -67,6 +73,53 @@ export function sqliteFileStore(db: SqliteDatabase): FileStore {
       tried(async () => {
         for (const ids of chunks(conversationIds))
           await db.update(files).set({ person }).where(inArray(files.conversationId, ids))
+      }),
+    missing: (place, after, limit) =>
+      tried(async () =>
+        db
+          .select()
+          .from(files)
+          .where(and(whole, ne(files.place, place), noCopyIn(place), gt(files.id, after)))
+          .orderBy(asc(files.id))
+          .limit(limit),
+      ),
+    copiesIn: (place, limit) =>
+      tried(async () =>
+        db.select().from(files).where(eq(files.copy, place)).orderBy(asc(files.id)).limit(limit),
+      ),
+    addCopy: (id, place) =>
+      tried(async () => {
+        const added = await db
+          .update(files)
+          .set({ copy: place })
+          .where(and(eq(files.id, id), whole, ne(files.place, place), isNull(files.copy)))
+          .returning({ id: files.id })
+        return added.length > 0
+      }),
+    dropCopy: (id, place) =>
+      tried(
+        async () =>
+          void (await db
+            .update(files)
+            .set({ copy: null })
+            .where(and(eq(files.id, id), eq(files.copy, place)))),
+      ),
+    readFrom: (place) =>
+      tried(
+        async () =>
+          void (await db
+            .update(files)
+            .set({ place, copy: sql`${files.place}` })
+            .where(eq(files.copy, place))),
+      ),
+    held: (place) =>
+      tried(async () => {
+        const here = or(eq(files.place, place), eq(files.copy, place))
+        return {
+          total: await counted(whole),
+          whole: await counted(and(whole, here)),
+          named: await counted(here),
+        }
       }),
   }
 }

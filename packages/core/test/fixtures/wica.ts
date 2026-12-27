@@ -20,7 +20,9 @@ import { inProcessLinks } from '../../src/platform/process.ts'
 import { emailChannel } from '../../src/platform/notifications.ts'
 import type { Email } from '../../src/email/port.ts'
 import { createModelAccess, type ModelAccessOptions } from '../../src/models/access.ts'
-import { type ModelWays, offeredProviders } from '../../src/models/providers.ts'
+import { offeredProviders } from '../../src/platform/providers.ts'
+import type { ProviderWay } from '../../src/settings/port.ts'
+import { waysOn } from './settings.ts'
 
 export const LAUNCH_TOKEN = 'launch-token-for-tests'
 
@@ -57,7 +59,7 @@ export type WicaExtras = {
    */
   readonly models?: {
     readonly fetch: typeof fetch
-    readonly ways?: ModelWays
+    readonly ways?: readonly ProviderWay[]
     readonly machineFetch?: ModelAccessOptions['machineFetch']
   }
   /** Wica's clock; the real one when absent. */
@@ -93,11 +95,10 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
   const wake = inProcessWake()
   let ids = 0
   const pending = new Set<Promise<unknown>>()
+  const { guestDailyMessages } = extras
   const stored = sqlitePorts(
     db,
-    extras.guestDailyMessages === undefined
-      ? {}
-      : { guestDailyMessages: extras.guestDailyMessages },
+    guestDailyMessages === undefined ? {} : { guestDailyMessages: () => guestDailyMessages },
   )
   const ports = extras.authorization
     ? { ...stored, authorization: extras.authorization(stored.authorization) }
@@ -126,7 +127,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
     // An email channel that sends nothing, so that the person can choose email.
     // A notification goes at once, so that a test need not wait for the moment it is given.
     notifyAfterMs: 0,
-    channels: [
+    channels: () => [
       extras.outbox
         ? emailChannel({
             sender: {
@@ -134,6 +135,7 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
                 extras.outbox?.push(email)
                 return ok(undefined)
               },
+              check: async () => ok(undefined),
             },
           })
         : { channel: 'email', send: async () => ok(undefined) },
@@ -159,9 +161,14 @@ export async function startSinglePersonWica(script: Script | ModelPort, extras: 
   const models = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
-    providers: extras.models
-      ? offeredProviders({ ways: extras.models.ways ?? {}, fetch: extras.models.fetch, now })
-      : [],
+    providers: () =>
+      extras.models
+        ? offeredProviders({
+            setting: waysOn(extras.models.ways),
+            fetch: extras.models.fetch,
+            now,
+          })
+        : [],
     ...(extras.models ? { fetch: extras.models.fetch } : {}),
     ...(extras.models?.machineFetch ? { machineFetch: extras.models.machineFetch } : {}),
     now,

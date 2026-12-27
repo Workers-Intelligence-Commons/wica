@@ -11,8 +11,13 @@ import type { Conversation } from '../../src/agents/port.ts'
 import type { Principal } from '../../src/auth/port.ts'
 import type { Authorization } from '../../src/authz/port.ts'
 import { createModelAccess } from '../../src/models/access.ts'
-import { type ModelWays, offeredProviders } from '../../src/models/providers.ts'
-import { workloadIdentityToken } from '../../src/models/sign-ins/linked-billing.ts'
+import { offeredProviders } from '../../src/platform/providers.ts'
+import {
+  type LinkedBillingApp,
+  workloadIdentityToken,
+} from '../../src/models/adapters/linked-billing/sign-in.ts'
+import type { ProviderWay } from '../../src/settings/port.ts'
+import { waysOn } from '../fixtures/settings.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { ok } from '../../src/result.ts'
@@ -49,7 +54,8 @@ async function said(port: ModelPort): Promise<string> {
 async function setUp(
   routes: Record<string, Route>,
   options: {
-    ways?: ModelWays
+    ways?: readonly ProviderWay[]
+    linkedBilling?: LinkedBillingApp
     machineFetch?: (principal: Principal, machineId: string) => typeof fetch
     machineOf?: (
       principal: Principal,
@@ -76,11 +82,13 @@ async function setUp(
   const access = createModelAccess({
     store: ports.models,
     authorization,
-    providers: offeredProviders({
-      ways: options.ways ?? {},
-      fetch: net.fetch,
-      now: () => new Date(),
-    }),
+    providers: () =>
+      offeredProviders({
+        setting: waysOn(options.ways),
+        linkedBilling: options.linkedBilling ?? null,
+        fetch: net.fetch,
+        now: () => new Date(),
+      }),
     now: () => new Date(),
     newId: () => `id-${++ids}`,
     sleep: () => Bun.sleep(2),
@@ -111,23 +119,21 @@ test("Anthropic's linked billing links the organization once, then bills each ca
       [`POST ${API}/v1/messages`]: () => messagesText('Billed to Ada.'),
     },
     {
-      ways: {
-        linkedBilling: {
-          clientId: 'clid_wica',
-          clientAssertion: async () => 'client-assertion-jwt',
-          operatorToken: workloadIdentityToken(
-            {
-              identityToken: async () => {
-                identityTokens.push('idp-jwt')
-                return 'idp-jwt'
-              },
-              federationRuleId: 'fdrl_1',
-              organizationId: 'org-uuid',
-              serviceAccountId: 'svac_1',
+      linkedBilling: {
+        clientId: 'clid_wica',
+        clientAssertion: async () => 'client-assertion-jwt',
+        operatorToken: workloadIdentityToken(
+          {
+            identityToken: async () => {
+              identityTokens.push('idp-jwt')
+              return 'idp-jwt'
             },
-            { fetch: ((...args) => t.net.fetch(...args)) as typeof fetch, now: () => new Date() },
-          ),
-        },
+            federationRuleId: 'fdrl_1',
+            organizationId: 'org-uuid',
+            serviceAccountId: 'svac_1',
+          },
+          { fetch: ((...args) => t.net.fetch(...args)) as typeof fetch, now: () => new Date() },
+        ),
       },
     },
   )
@@ -220,12 +226,10 @@ test('an answer that does not name Claude as its issuer links nothing', async ()
       [`POST ${AUTH}/v1/oauth/par`]: () => json({ request_uri: 'urn:r1' }),
     },
     {
-      ways: {
-        linkedBilling: {
-          clientId: 'clid_wica',
-          clientAssertion: async () => 'a',
-          operatorToken: async () => 'operator-token',
-        },
+      linkedBilling: {
+        clientId: 'clid_wica',
+        clientAssertion: async () => 'a',
+        operatorToken: async () => 'operator-token',
       },
     },
   )
@@ -262,7 +266,7 @@ test('OpenCode Go is called as a coding agent, naming the session and Wica, only
   expect(off.net.sent).toEqual([])
   await off.close()
 
-  const on = await setUp(routes, { ways: { opencodeGo: true } })
+  const on = await setUp(routes, { ways: ['opencode-go'] })
   await on.secrets.write({ owner: ada, name: 'model:opencode-go' }, { kind: 'key', key: 'go-key' })
   expect(await said(on.access.modelOf(agentOf('opencode-go/deepseek-v4.1-flash')))).toBe('Coded.')
   const call = on.net.sent[0]

@@ -1,28 +1,24 @@
-// A server whose store of files does not answer says so at once, instead of starting (ADR 0072).
+// A server that cannot keep files where its image holds them says so, instead of starting (ADR 0072).
 
-import { expect, test } from 'bun:test'
-import { openObjects } from '../../src/node/objects.ts'
+import { afterAll, expect, test } from 'bun:test'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openFolder } from '../../src/node/objects.ts'
 
-const place = (port: number) =>
-  ({
-    kind: 's3',
-    endpoint: `http://127.0.0.1:${port}`,
-    bucket: 'wica-files',
-    region: 'auto',
-    accessKeyId: 'id',
-    secretAccessKey: 'a-secret',
-  }) as const
+const folder = await mkdtemp(join(tmpdir(), 'wica-start-files-'))
+afterAll(() => rm(folder, { recursive: true, force: true }))
 
-test('a silent store stops the start after a short time, and is named', async () => {
-  const mute = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data: () => undefined } })
-  const start = performance.now()
-  const said = await openObjects(place(mute.port), 200).then(
-    () => 'it started',
-    (cause: unknown) => String(cause),
+test('a folder that takes files opens, and keeps nothing of the trial', async () => {
+  const objects = await openFolder(folder)
+  expect((await objects.get('nothing')).ok).toBe(true)
+  expect(await readdir(folder)).toEqual([])
+})
+
+test('a place that takes none stops the start, which names it and what to do', async () => {
+  const file = join(folder, 'a-file')
+  await writeFile(file, '')
+  await expect(openFolder(file)).rejects.toThrow(
+    new RegExp(`cannot keep files in ${file} .*Mount a volume there`, 'u'),
   )
-  expect(said).toContain('the bucket wica-files at WICA_S3_ENDPOINT')
-  expect(said).toContain('did not answer for 0.2 seconds')
-  expect(said).not.toContain('a-secret')
-  expect(performance.now() - start).toBeLessThan(1000)
-  mute.stop(true)
 })

@@ -4,7 +4,8 @@
 
 import { expect, test } from 'bun:test'
 import { createModelAccess } from '../../src/models/access.ts'
-import { offeredProviders } from '../../src/models/providers.ts'
+import { offeredProviders } from '../../src/platform/providers.ts'
+import { waysOn } from '../fixtures/settings.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { databases } from '../storage.ts'
@@ -26,7 +27,8 @@ async function setUp(answer: Route) {
   const access = createModelAccess({
     store: ports.models,
     authorization: ports.authorization,
-    providers: offeredProviders({ ways: {}, fetch: net.fetch, now: () => new Date() }),
+    providers: () =>
+      offeredProviders({ setting: waysOn(), fetch: net.fetch, now: () => new Date() }),
     now: () => new Date(),
     newId: () => 'sign-in',
     secrets,

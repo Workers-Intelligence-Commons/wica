@@ -58,7 +58,7 @@ export type RegisteredOAuth = {
   /** Other parameters of the authorization request, such as Google's for a refresh token. */
   readonly params?: Readonly<Record<string, string>>
   /**
-   * Whose client signs in: the key of `connectorClientsSetting`, one per vendor, shared by every
+   * Whose client signs in: one per vendor, shared by every
    * service of a suite (ADR 0062, 0064).
    */
   readonly vendor: string
@@ -456,7 +456,7 @@ export const CONNECTOR_SUITES: readonly CatalogSuite[] = [
 ]
 
 /**
- * The clients the server's settings hold, by vendor (ADR 0064): the identifier and the secret that
+ * The clients the instance's settings hold, by vendor (ADR 0064): the identifier and the secret that
  * the vendor issued when someone registered Wica with it.
  */
 export type ConnectorClients = Readonly<Record<string, { clientId: string; clientSecret: string }>>

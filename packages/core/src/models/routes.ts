@@ -83,6 +83,7 @@ export function modelRoutes(options: ModelRoutesOptions): Hono<AuthorizedEnv> {
   })
   app.use(authenticated(options.authenticator))
   app.get('/', serve('list_models'))
+  app.get('/everyone', serve('list_everyones_models'))
   app.post('/sign-ins/:id/answer', serve('answer_model_sign_in'))
 
   /** The routes of one level of access, under `path`. */

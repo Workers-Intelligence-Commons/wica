@@ -18,7 +18,7 @@ const week: QuotaPeriod = { kind: 'week', startsOn: 1 }
 const now = new Date('2026-12-05T10:00:00Z')
 
 async function open(
-  options = { period: week, dailyWakes: 3 },
+  options = { period: week, dailyWakes: () => 3 },
 ): Promise<{ quotas: Quotas; close: () => Promise<void> }> {
   const { db, close } = await databases.sqlite()
   return { quotas: createQuotas(sqliteQuotaStore(db), options), close }

@@ -5,12 +5,13 @@
 import { reply, scriptedModel } from '@workers-intelligence-commons/testing'
 import { upgradeWebSocket } from 'hono/bun'
 import { pkceChallenge } from '../../src/auth/tokens.ts'
-import { connectorClientsSetting } from '../../src/platform/settings.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { createSecrets, environmentMasterKey } from '../../src/platform/secrets.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
+import { savedSettings } from '../fixtures/settings.ts'
+import type { ClientsSetting } from '../../src/settings/port.ts'
 import { databases } from '../storage.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 
@@ -57,13 +58,12 @@ export function fakeGoogle() {
   return { fetch, approve, seen }
 }
 
-/** The settings of a server that holds the client of Google's suite: `client-1`, secret `s3cret`. */
-export const GOOGLE_CLIENT = {
-  WICA_CONNECTOR_GOOGLE_CLIENT_ID: 'client-1',
-  WICA_CONNECTOR_GOOGLE_CLIENT_SECRET: 's3cret',
+/** The setting of a server that holds the client of Google's suite: `client-1`, secret `s3cret`. */
+export const GOOGLE_CLIENT: ClientsSetting = {
+  google: { clientId: 'client-1', clientSecret: 's3cret' },
 }
 
-export async function setUp(settings: Record<string, string> = GOOGLE_CLIENT) {
+export async function setUp(clients: ClientsSetting = GOOGLE_CLIENT) {
   const { db, close } = await databases.sqlite()
   const google = fakeGoogle()
   const ports = sqlitePorts(db)
@@ -85,7 +85,8 @@ export async function setUp(settings: Record<string, string> = GOOGLE_CLIENT) {
     defaultModel: { id: 'scripted', port: scriptedModel(() => reply('Ok.')) },
     quotas: { kind: 'none' },
     secrets,
-    connectors: { fetch: google.fetch, clients: connectorClientsSetting(settings) },
+    connectors: { fetch: google.fetch },
+    settings: await savedSettings(ports.settings, secrets, { clients }),
     newId: () => `id-${++ids}`,
   })
   const person = async (personId: string) => {

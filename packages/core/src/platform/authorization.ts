@@ -9,8 +9,8 @@ import type { OrgStore } from '../orgs/port.ts'
 import { ok } from '../result.ts'
 
 export type AuthorizationSettings = {
-  /** Messages a guest may send a day; Wica's default when absent. */
-  readonly guestDailyMessages?: number
+  /** Messages a guest may send a day now; Wica's default when absent. */
+  readonly guestDailyMessages?: () => number
 }
 
 export function wicaAuthorization(

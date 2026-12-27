@@ -10,6 +10,7 @@ import { interfacePagesAt } from '@workers-intelligence-commons/wica-client/api'
 import { adminRoutes, spendingRoutes } from './admin/routes.ts'
 import { authentication, identityRoutes } from './auth/routes.ts'
 import { healthRoutes } from './health/routes.ts'
+import { settingRoutes } from './settings/routes.ts'
 import { skillRoutes } from './skills/routes.ts'
 import { accountRoutes } from './account/routes.ts'
 import { reachOf } from './agents/reach.ts'
@@ -26,7 +27,7 @@ import {
 } from './services.ts'
 import { serviceEntry } from './services/port.ts'
 import { modelRoutes } from './models/routes.ts'
-import { CHATGPT_CALLBACK_PATH } from './models/sign-ins/chatgpt.ts'
+import { LOOPBACK_CALLBACK_PATH } from './models/sign-in.ts'
 import { machineCalls } from './machines/calls.ts'
 import { type MachinesMcpContext, machinesMcpServer } from './machines/mcp.ts'
 import type { MachineCalls, MachineLinks, MachineStore } from './machines/port.ts'
@@ -72,6 +73,12 @@ export function createWica(options: WicaOptions): Hono {
     return `${interfaceAddress.replace(/\/+$/u, '')}/${path.map(encodeURIComponent).join('/')}`
   }
   const app = new Hono()
+  const { refreshed } = options
+  if (refreshed)
+    app.use(async (_c, next) => {
+      await refreshed()
+      await next()
+    })
   // The interface may live at another origin than the server, as on the official instance
   // (ADR 0042): its pages act with the person's cookie, and no other origin does.
   const pagesAllowed = pageOrigins(interfaceAddress, origins)
@@ -94,6 +101,8 @@ export function createWica(options: WicaOptions): Hono {
   }
   if (!apart) {
     app.route('/api/admin', adminRoutes({ authenticator, entry }))
+    if (options.administration)
+      app.route('/api/admin/instance/settings', settingRoutes({ authenticator, entry }))
     // Before `/api/me`, whose routes would answer first.
     app.route('/api/me/spending', spendingRoutes({ authenticator, entry }))
     app.route('/auth', identityRoutes({ authenticator, entry }))
@@ -127,9 +136,8 @@ export function createWica(options: WicaOptions): Hono {
         },
       }),
     )
-    // ChatGPT's sign-in comes back on the path OpenAI's own client uses, and lands where the
-    // other providers' sign-ins come back.
-    app.get(CHATGPT_CALLBACK_PATH, (c) => {
+    // A sign-in that comes back on the loopback path lands where the others come back.
+    app.get(LOOPBACK_CALLBACK_PATH, (c) => {
       const to = new URL(c.req.url)
       to.pathname = '/api/models/sign-ins/callback'
       return app.fetch(new Request(to.href, c.req.raw), c.env)

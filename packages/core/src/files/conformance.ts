@@ -42,6 +42,8 @@ export type OpenObjects = () => Promise<{
   readonly close: () => Promise<void>
 }>
 
+const idsOf = (files: readonly StoredFile[]) => files.map(({ id }) => id)
+
 /** Runs the behavior `ObjectStore` promises against each adapter, on the runtime Wica runs it on. */
 export function objectStoreConformance(stores: Readonly<Record<string, OpenObjects>>): void {
   for (const [name, open] of Object.entries(stores)) {
@@ -115,6 +117,8 @@ const file = (id: string, change: Partial<StoredFile> = {}): StoredFile => ({
   size: 3_999_999_999,
   state: 'arriving',
   createdAt: t0,
+  place: 'here',
+  copy: null,
   ...change,
 })
 
@@ -225,6 +229,49 @@ export function fileStoreConformance(databases: ConformanceDatabases): void {
         value(await store.give(['garden'], 'bob'))
         expect(value(await store.get('a'))?.person).toBe('bob')
         expect(value(await store.get('b'))?.person).toBe('ada')
+        await close()
+      })
+
+      test('follows each file from one place to another, and back', async () => {
+        const { store, close } = await open()
+        for (const id of ['a', 'b', 'c'])
+          value(await store.insert(file(id, { state: id === 'c' ? 'waiting' : 'kept' })))
+        value(await store.insert(file('arriving')))
+        value(await store.insert(file('there', { state: 'kept', place: 'bucket' })))
+        const missing = async (place: string, after = '', limit = 10) =>
+          idsOf(value(await store.missing(place, after, limit)))
+        // Only a whole file is copied, page by page.
+        expect(await missing('bucket', '', 2)).toEqual(['a', 'b'])
+        expect(await missing('bucket', 'b', 2)).toEqual(['c'])
+        expect(value(await store.addCopy('a', 'bucket'))).toBe(true)
+        expect(value(await store.addCopy('c', 'bucket'))).toBe(true)
+        // One copy at most, of a file that is whole and not already there.
+        expect(value(await store.addCopy('a', 'attic'))).toBe(false)
+        expect(value(await store.addCopy('arriving', 'bucket'))).toBe(false)
+        expect(value(await store.addCopy('nobody', 'bucket'))).toBe(false)
+        expect(await missing('bucket')).toEqual(['b'])
+        expect(value(await store.held('bucket'))).toEqual({ total: 4, whole: 3, named: 3 })
+        expect(value(await store.held('here'))).toEqual({ total: 4, whole: 3, named: 4 })
+
+        value(await store.readFrom('bucket'))
+        expect(value(await store.get('a'))).toMatchObject({ place: 'bucket', copy: 'here' })
+        expect(value(await store.get('b'))).toMatchObject({ place: 'here', copy: null })
+        expect(idsOf(value(await store.copiesIn('here', 10))).toSorted()).toEqual(['a', 'c'])
+        expect(value(await store.copiesIn('here', 1))).toHaveLength(1)
+        expect(value(await store.copiesIn('bucket', 10))).toEqual([])
+
+        // A copy is forgotten only in the place it is in.
+        value(await store.dropCopy('a', 'bucket'))
+        expect(value(await store.get('a'))?.copy).toBe('here')
+        value(await store.dropCopy('a', 'here'))
+        expect(value(await store.get('a'))).toMatchObject({ place: 'bucket', copy: null })
+        expect(value(await store.held('here'))).toEqual({ total: 4, whole: 2, named: 3 })
+        await close()
+      })
+
+      test('counts no file when there is none', async () => {
+        const { store, close } = await open()
+        expect(value(await store.held('here'))).toEqual({ total: 0, whole: 0, named: 0 })
         await close()
       })
 

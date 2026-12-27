@@ -1064,13 +1064,20 @@ export function agentStoreConformance(
 
       test('keeps the vectors of the items it was given', async () => {
         const { value: store, close } = await open()
-        expect(value(await store.embeddings('a1')).size).toBe(0)
-        value(await store.putEmbeddings('a1', new Map([['i1', [0.5, -1]]])))
-        value(await store.putEmbeddings('a1', new Map([['i2', [1, 0]]])))
-        expect([...value(await store.embeddings('a1'))].toSorted()).toEqual([
+        const kept = async (source: string) =>
+          [...value(await store.embeddings('a1', source))].toSorted()
+        expect(await kept('m1')).toEqual([])
+        value(await store.putEmbeddings('a1', 'm1', new Map([['i1', [0.5, -1]]])))
+        value(await store.putEmbeddings('a1', 'm1', new Map([['i2', [1, 0]]])))
+        expect(await kept('m1')).toEqual([
           ['i1', [0.5, -1]],
           ['i2', [1, 0]],
         ])
+        // Another model's vectors are never mixed with them, and take their place.
+        expect(await kept('m2')).toEqual([])
+        value(await store.putEmbeddings('a1', 'm2', new Map([['i1', [3]]])))
+        expect(await kept('m2')).toEqual([['i1', [3]]])
+        expect(await kept('m1')).toEqual([['i2', [1, 0]]])
         await close()
       })
 
@@ -1156,7 +1163,7 @@ export function agentStoreConformance(
         value(await store.enqueue('a1', message('hello'), at(1)))
         value(await store.setTimer(timer()))
         value(await store.addCheck(check(), 10))
-        value(await store.putEmbeddings('a1', new Map([['i1', [1]]])))
+        value(await store.putEmbeddings('a1', 'small', new Map([['i1', [1]]])))
         value(
           await store.holdNotification({
             ...notification,
@@ -1174,7 +1181,7 @@ export function agentStoreConformance(
         expect(value(await store.queued('a1'))).toEqual([])
         expect(value(await store.timersOf('a1'))).toEqual([])
         expect(value(await store.checksOf('a1'))).toEqual([])
-        expect(value(await store.embeddings('a1')).size).toBe(0)
+        expect(value(await store.embeddings('a1', 'm1')).size).toBe(0)
         expect(value(await store.dueNotifications(at(40)))).toEqual([])
         expect(value(await store.agentsWithQueue())).toEqual([])
         expect(value(await log.snapshot(indexStream('ada'))).entries.map((e) => e.key)).toEqual([
@@ -1327,6 +1334,7 @@ export function notificationChannelConformance(vapid: {
               status === 0 || status >= 400
                 ? { ok: false, failure: { _tag: 'EmailUnavailable', cause: status } }
                 : { ok: true, value: undefined },
+            check: async () => ({ ok: true, value: undefined }),
           },
         }),
       tellsGone: false,

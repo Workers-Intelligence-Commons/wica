@@ -28,7 +28,14 @@ async function setUp(email: boolean, signUpMode: SignUpMode = 'open') {
     database: sqliteAccountsDatabase(db),
     secret,
     wicaUrl: WICA,
-    ...(email ? { email: { send: async () => ({ ok: true, value: undefined }) } } : {}),
+    ...(email
+      ? {
+          email: () => ({
+            send: async () => ({ ok: true, value: undefined }),
+            check: async () => ({ ok: true, value: undefined }),
+          }),
+        }
+      : {}),
   })
   // Anyone creates an account here unless the test says otherwise, so that the tests sign up
   // several people (ADR 0036).

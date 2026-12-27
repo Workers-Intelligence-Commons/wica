@@ -44,7 +44,7 @@ module.exports = {
       severity: 'error',
       from: {
         path: [
-          `${coreSrc}(account|admin|api|connectors|models|skills|wica-mcp)/(routes|server)[.]ts$`,
+          `${coreSrc}(account|admin|api|connectors|models|settings|skills|wica-mcp)/(routes|server)[.]ts$`,
           `${coreSrc}services/(http|tools)[.]ts$`,
         ],
       },
@@ -55,6 +55,14 @@ module.exports = {
         ],
         pathNot: `${coreSrc}account/services[.]ts$`,
       },
+    },
+    {
+      name: 'signing-in-stays-in-adapters',
+      comment:
+        'ADR 0010, 0080: the libraries that check what an identity or model provider signed are the choice of an adapter, so nothing else of the core imports them.',
+      severity: 'error',
+      from: { path: coreSrc, pathNot: `${coreSrc}[^/]+/adapters/` },
+      to: { path: 'node_modules/(jose|better-auth|samlify|ldapts|@better-auth/[^/]+)/' },
     },
     {
       name: 'packages-without-apps',

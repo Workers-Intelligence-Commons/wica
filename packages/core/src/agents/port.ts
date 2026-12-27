@@ -933,12 +933,15 @@ export interface AgentStore {
     rules: readonly PermissionRule[],
   ): Promise<Result<void, StorageUnavailable>>
 
-  /** The stored vector of each item that has one, by item identifier. */
+  /** The stored vector `source` made of each item that has one, by item identifier. */
   embeddings(
     conversationId: string,
+    source: string,
   ): Promise<Result<ReadonlyMap<string, readonly number[]>, StorageUnavailable>>
+  /** Stores vectors of `source`, in place of those another one made of the same items. */
   putEmbeddings(
     conversationId: string,
+    source: string,
     vectors: ReadonlyMap<string, readonly number[]>,
   ): Promise<Result<void, StorageUnavailable>>
 }
@@ -983,6 +986,8 @@ export type EmbeddingsFailure = { readonly _tag: 'EmbeddingsUnavailable'; readon
 
 /** Turns texts into vectors whose closeness follows their meaning. */
 export interface Embeddings {
+  /** Names what makes the vectors: those of two sources cannot be compared. */
+  readonly source: string
   embed(
     texts: readonly string[],
   ): Promise<Result<readonly (readonly number[])[], EmbeddingsFailure>>

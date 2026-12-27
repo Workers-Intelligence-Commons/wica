@@ -25,10 +25,10 @@ export type AccountsOptions = {
   readonly secret: string
   /**
    * Sends the emails of the accounts: the confirmation of an address, a forgotten password and
-   * the sign-in link (ADR 0021). Without it, addresses are not confirmed, a forgotten password
-   * stays lost and there is no sign-in link.
+   * the sign-in link (ADR 0021), read again at each request. While it is `null`, addresses are not
+   * confirmed, a forgotten password stays lost and there is no sign-in link.
    */
-  readonly email?: EmailSender
+  readonly email?: () => EmailSender | null
   /** The name passkeys show for Wica. */
   readonly relyingPartyName?: string
   readonly id?: string
@@ -38,15 +38,13 @@ export type AccountsOptions = {
 export function accountsSignIn(options: AccountsOptions): SignInMethod {
   const id = options.id ?? 'accounts'
   const basePath = `/auth/methods/${id}`
-  const sender = options.email
+  const sender = () => options.email?.() ?? null
   // Better Auth learns of a failed send by a throw, and answers the request with its status.
-  const send = sender
-    ? async (email: Email) => {
-        const sent = await sender.send(email)
-        if (!sent.ok)
-          throw new APIError('SERVICE_UNAVAILABLE', { message: 'The email could not be sent.' })
-      }
-    : null
+  const sendEmail = async (email: Email) => {
+    const sent = await sender()?.send(email)
+    if (!sent?.ok)
+      throw new APIError('SERVICE_UNAVAILABLE', { message: 'The email could not be sent.' })
+  }
 
   /** Sets a password through Better Auth, once the routes built it. */
   let setThroughBetterAuth: ((subject: string, password: string) => Promise<boolean>) | null = null
@@ -78,121 +76,133 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
       }
     },
     flow: 'accounts',
-    ...(send ? { emailLinks: true as const } : {}),
+    get emailLinks() {
+      return sender() !== null
+    },
     routes(context: SignInContext) {
       // The identity each request proved, from Better Auth's hook to the answer.
       const proved = new WeakMap<Request, ProvedIdentity>()
 
-      const auth = betterAuth({
-        database: options.database,
-        secret: options.secret,
-        baseURL: options.wicaUrl,
-        basePath,
-        logger: { level: 'error' },
-        emailAndPassword: {
-          enabled: true,
-          minPasswordLength: PASSWORD_LENGTH.min,
-          maxPasswordLength: PASSWORD_LENGTH.max,
+      /** Better Auth as it is with an email sender, and without one. */
+      const built = (send: typeof sendEmail | null) =>
+        betterAuth({
+          database: options.database,
+          secret: options.secret,
+          baseURL: options.wicaUrl,
+          basePath,
+          logger: { level: 'error' },
+          emailAndPassword: {
+            enabled: true,
+            minPasswordLength: PASSWORD_LENGTH.min,
+            maxPasswordLength: PASSWORD_LENGTH.max,
+            ...(send
+              ? {
+                  requireEmailVerification: true,
+                  revokeSessionsOnPasswordReset: true,
+                  // Wica's own sessions of the account end too: a reset may follow a theft.
+                  onPasswordReset: async ({ user }) => {
+                    const ended = await context.endSessions(user.id)
+                    if (!ended.ok)
+                      throw new APIError('SERVICE_UNAVAILABLE', {
+                        message: 'The sessions of the account could not be ended.',
+                      })
+                  },
+                  sendResetPassword: ({ user, url }) =>
+                    send({
+                      to: user.email,
+                      subject: 'Reset your password',
+                      text: `Choose a new password for your account at this address, within an hour:\n\n${url}\n\nIf you did not ask for it, ignore this email.`,
+                    }),
+                }
+              : {}),
+          },
           ...(send
             ? {
-                requireEmailVerification: true,
-                revokeSessionsOnPasswordReset: true,
-                // Wica's own sessions of the account end too: a reset may follow a theft.
-                onPasswordReset: async ({ user }) => {
-                  const ended = await context.endSessions(user.id)
-                  if (!ended.ok)
-                    throw new APIError('SERVICE_UNAVAILABLE', {
-                      message: 'The sessions of the account could not be ended.',
-                    })
+                emailVerification: {
+                  sendOnSignUp: true,
+                  // Signing in before confirming sends a new link, in case the first one was lost.
+                  sendOnSignIn: true,
+                  autoSignInAfterVerification: true,
+                  sendVerificationEmail: ({ user, url }) =>
+                    send({
+                      to: user.email,
+                      subject: 'Confirm your email address',
+                      text: `Confirm the address of your account by opening this address:\n\n${url}`,
+                    }),
                 },
-                sendResetPassword: ({ user, url }) =>
-                  send({
-                    to: user.email,
-                    subject: 'Reset your password',
-                    text: `Choose a new password for your account at this address, within an hour:\n\n${url}\n\nIf you did not ask for it, ignore this email.`,
-                  }),
               }
             : {}),
-        },
-        ...(send
-          ? {
-              emailVerification: {
-                sendOnSignUp: true,
-                // Signing in before confirming sends a new link, in case the first one was lost.
-                sendOnSignIn: true,
-                autoSignInAfterVerification: true,
-                sendVerificationEmail: ({ user, url }) =>
-                  send({
-                    to: user.email,
-                    subject: 'Confirm your email address',
-                    text: `Confirm the address of your account by opening this address:\n\n${url}`,
+          plugins: [
+            passkey({
+              rpName: options.relyingPartyName ?? 'Wica',
+              schema: { passkey: { modelName: 'auth_passkeys' } },
+            }),
+            ...(send
+              ? [
+                  magicLink({
+                    storeToken: 'hashed',
+                    sendMagicLink: ({ email, url }) =>
+                      send({
+                        to: email,
+                        subject: 'Your sign-in link',
+                        text: `Sign in by opening this address, within five minutes:\n\n${url}\n\nIf you did not ask for it, ignore this email.`,
+                      }),
                   }),
-              },
-            }
-          : {}),
-        plugins: [
-          passkey({
-            rpName: options.relyingPartyName ?? 'Wica',
-            schema: { passkey: { modelName: 'auth_passkeys' } },
-          }),
-          ...(send
-            ? [
-                magicLink({
-                  storeToken: 'hashed',
-                  sendMagicLink: ({ email, url }) =>
-                    send({
-                      to: email,
-                      subject: 'Your sign-in link',
-                      text: `Sign in by opening this address, within five minutes:\n\n${url}\n\nIf you did not ask for it, ignore this email.`,
-                    }),
-                }),
-              ]
-            : []),
-        ],
-        hooks: {
-          // A new account needs the instance's sign-up rule to admit its address (ADR 0036), checked
-          // before Better Auth creates its user, so that a refusal leaves no account behind.
-          before: createAuthMiddleware(async (ctx) => {
-            const creates =
-              ctx.path === '/sign-up/email' ||
-              (ctx.path === '/sign-in/magic-link' &&
-                typeof ctx.body?.email === 'string' &&
-                (await ctx.context.internalAdapter.findUserByEmail(ctx.body.email)) === null)
-            if (!creates || typeof ctx.body?.email !== 'string') return
-            const admitted = await context.admits(ctx.body.email)
-            if (!admitted.ok)
-              throw new APIError('SERVICE_UNAVAILABLE', {
-                message: 'The sign-up rule could not be read.',
-              })
-            if (!admitted.value)
-              // Shaped as every refusal of Wica's API, so its client reads the reason.
-              throw new APIError('FORBIDDEN', {
-                error: 'SignUpClosed',
-                message: 'This Wica creates accounts on invitation.',
-              })
-          }),
-          after: createAuthMiddleware(async (ctx) => {
-            const session = ctx.context.newSession
-            if (session && ctx.request) {
-              proved.set(ctx.request, {
-                subject: session.user.id,
-                name: session.user.name || session.user.email,
-                signUpAddress: session.user.email,
-                // Only an address its owner confirmed by email says who they are.
-                ...(session.user.emailVerified ? { email: session.user.email } : {}),
-              })
-            }
-          }),
-        },
-        user: { modelName: 'auth_users' },
-        session: { modelName: 'auth_sessions' },
-        account: { modelName: 'auth_accounts' },
-        verification: { modelName: 'auth_verifications' },
-        telemetry: { enabled: false },
-      })
+                ]
+              : []),
+          ],
+          hooks: {
+            // A new account needs the instance's sign-up rule to admit its address (ADR 0036), checked
+            // before Better Auth creates its user, so that a refusal leaves no account behind.
+            before: createAuthMiddleware(async (ctx) => {
+              const creates =
+                ctx.path === '/sign-up/email' ||
+                (ctx.path === '/sign-in/magic-link' &&
+                  typeof ctx.body?.email === 'string' &&
+                  (await ctx.context.internalAdapter.findUserByEmail(ctx.body.email)) === null)
+              if (!creates || typeof ctx.body?.email !== 'string') return
+              const admitted = await context.admits(ctx.body.email)
+              if (!admitted.ok)
+                throw new APIError('SERVICE_UNAVAILABLE', {
+                  message: 'The sign-up rule could not be read.',
+                })
+              if (!admitted.value)
+                // Shaped as every refusal of Wica's API, so its client reads the reason.
+                throw new APIError('FORBIDDEN', {
+                  error: 'SignUpClosed',
+                  message: 'This Wica creates accounts on invitation.',
+                })
+            }),
+            after: createAuthMiddleware(async (ctx) => {
+              const session = ctx.context.newSession
+              if (session && ctx.request) {
+                proved.set(ctx.request, {
+                  subject: session.user.id,
+                  name: session.user.name || session.user.email,
+                  signUpAddress: session.user.email,
+                  // Only an address its owner confirmed by email says who they are.
+                  ...(session.user.emailVerified ? { email: session.user.email } : {}),
+                })
+              }
+            }),
+          },
+          user: { modelName: 'auth_users' },
+          session: { modelName: 'auth_sessions' },
+          account: { modelName: 'auth_accounts' },
+          verification: { modelName: 'auth_verifications' },
+          telemetry: { enabled: false },
+        })
+      // Its options are fixed once it is built, so there is one for each, built at its first use.
+      const instances = new Map<boolean, ReturnType<typeof built>>()
+      const authNow = () => {
+        const sends = sender() !== null
+        const auth = instances.get(sends) ?? built(sends ? sendEmail : null)
+        instances.set(sends, auth)
+        return auth
+      }
 
       setThroughBetterAuth = async (subject, password) => {
-        const kept = await auth.$context
+        const kept = await authNow().$context
         const accounts = kept.internalAdapter
         if (!(await accounts.findUserById(subject))) return false
         const hash = await kept.password.hash(password)
@@ -210,7 +220,7 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
         return true
       }
       forgetThroughBetterAuth = async (subject) => {
-        const kept = await auth.$context
+        const kept = await authNow().$context
         // What names the user goes before the user, so a failure half way runs again.
         await kept.internalAdapter.deleteUserSessions(subject)
         await kept.internalAdapter.deleteAccounts(subject)
@@ -222,7 +232,7 @@ export function accountsSignIn(options: AccountsOptions): SignInMethod {
       }
       return new Hono().all('/*', async (c) => {
         const request = c.req.raw
-        const answer = await auth.handler(request)
+        const answer = await authNow().handler(request)
         const identity = proved.get(request)
         if (identity === undefined) return answer
         const completed = await context.complete(request, identity)

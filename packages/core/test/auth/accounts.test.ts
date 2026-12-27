@@ -31,6 +31,7 @@ function outbox(working = true): EmailSender & { readonly sent: Email[]; link():
       sent.push(message)
       return { ok: true, value: undefined }
     },
+    check: async () => ({ ok: true, value: undefined }),
     /** The address in the last email. */
     link: () => sent.at(-1)?.text.match(/https?:\/\/\S+/u)?.[0] ?? '',
   }
@@ -101,7 +102,7 @@ for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
         database: await accountsDatabase(),
         secret,
         wicaUrl: WICA,
-        email: mail,
+        email: () => mail,
       })
       const { wica, fetch } = await testWica([method])
       const browser = browserOf({ 'wica.test': fetch })
@@ -121,7 +122,7 @@ for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
         database: await accountsDatabase(),
         secret,
         wicaUrl: WICA,
-        email: mail,
+        email: () => mail,
       })
       const { wica, fetch } = await testWica([method])
       const browser = browserOf({ 'wica.test': fetch })
@@ -151,7 +152,7 @@ for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
         database: await accountsDatabase(),
         secret,
         wicaUrl: WICA,
-        email: mail,
+        email: () => mail,
       })
       const { wica, fetch } = await testWica([method])
       const browser = browserOf({ 'wica.test': fetch })
@@ -201,7 +202,7 @@ for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
         database: await accountsDatabase(),
         secret,
         wicaUrl: WICA,
-        email: outbox(false),
+        email: () => outbox(false),
       })
       const { fetch } = await testWica([method])
       const browser = browserOf({ 'wica.test': fetch })
@@ -219,8 +220,9 @@ for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
           { id: 'accounts', label: 'Email and password', flow: 'accounts', emailLinks: false },
         ],
       })
+      const mail = outbox()
       expect(
-        await views(accountsSignIn({ database, secret, wicaUrl: WICA, email: outbox() })),
+        await views(accountsSignIn({ database, secret, wicaUrl: WICA, email: () => mail })),
       ).toEqual({
         mode: 'sign-in',
         methods: [
@@ -231,6 +233,26 @@ for (const [dialect, accountsDatabase] of Object.entries(dialects)) {
       const { fetch } = await testWica([accountsSignIn({ database, secret, wicaUrl: WICA })])
       const link = await fetch(json('/sign-in/magic-link', { email: email('ada') }))
       expect(link.status).toBe(404)
+    })
+
+    test('send links as soon as email is set, and stop once it is removed', async () => {
+      const mail = outbox()
+      let sender: EmailSender | null = null
+      const method = accountsSignIn({
+        database: await accountsDatabase(),
+        secret,
+        wicaUrl: WICA,
+        email: () => sender,
+      })
+      const { fetch } = await testWica([method])
+      const ask = () =>
+        fetch(json('/sign-in/magic-link', { email: email('ada'), callbackURL: '/' }))
+      expect((await ask()).status).toBe(404)
+      sender = mail
+      expect((await ask()).status).toBe(200)
+      expect(mail.sent).toHaveLength(1)
+      sender = null
+      expect((await ask()).status).toBe(404)
     })
 
     test('offer passkeys to a signed-in account', async () => {

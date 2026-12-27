@@ -96,7 +96,7 @@ export async function agentsFixture(options: {
           ),
       }),
       toolSources: options.toolSources ?? (() => []),
-      channels: options.channels ?? [channel],
+      channels: () => options.channels ?? [channel],
       later: (_ms, work) => void later.push(work),
       ...(files ? { files } : {}),
       quotas: {

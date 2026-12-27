@@ -2,8 +2,17 @@
 // they act for (ADR 0026): the person's own sections, one group per organization they belong to,
 // and this Wica for its administrators. Each section has its own address.
 
-import type { AccountView } from '@workers-intelligence-commons/wica-client'
-import { useAccount, useResource, useSignInMethods } from '@workers-intelligence-commons/wica-react'
+import type {
+  AccountView,
+  ClientResult,
+  InstanceSettingsView,
+} from '@workers-intelligence-commons/wica-client'
+import {
+  type Resource,
+  useAccount,
+  useResource,
+  useSignInMethods,
+} from '@workers-intelligence-commons/wica-react'
 import { Skeleton } from '@workers-intelligence-commons/components'
 import { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
@@ -13,7 +22,7 @@ import { Accounts } from '../settings/Accounts.tsx'
 import { Programs } from '../settings/Programs.tsx'
 import { Appearance } from '../settings/Appearance.tsx'
 import { Connectors } from '../settings/Connectors.tsx'
-import { failureText, type Scope } from '../settings/frame.tsx'
+import { Description, failureText, Loaded, type Scope } from '../settings/frame.tsx'
 import { Machines } from '../settings/Machines.tsx'
 import { Members } from '../settings/Members.tsx'
 import { Models } from '../settings/Models.tsx'
@@ -35,6 +44,13 @@ import {
   settingsTree,
   titleOf,
 } from '../settings/tree.ts'
+import { RegisteredServices } from '../settings/instance/Clients.tsx'
+import { Email } from '../settings/instance/Email.tsx'
+import { Files, FileSize } from '../settings/instance/Files.tsx'
+import type { InstanceSection } from '../settings/instance/frame.tsx'
+import { HistorySearch } from '../settings/instance/HistorySearch.tsx'
+import { Limits } from '../settings/instance/Limits.tsx'
+import { OfferedProviders, OwnModel, Subscriptions } from '../settings/instance/Providers.tsx'
 import { UsageLimits } from '../settings/UsageLimits.tsx'
 import { Wicamarades } from '../settings/Wicamarades.tsx'
 import { YourData } from '../settings/YourData.tsx'
@@ -82,6 +98,14 @@ export function Settings(props: {
     opened ?? '',
   )
 
+  // What this Wica can be set to decides the sections of its administrators (ADR 0080).
+  const administers = account.state === 'ready' && account.value.administrator
+  const instance = useResource(
+    (client): ClientResult<InstanceSettingsView | null> =>
+      administers ? client.instanceSettings() : Promise.resolve({ ok: true, value: null }),
+    String(administers),
+  )
+
   // The line of the section shown is in sight in the list, even far down it.
   const nav = useRef<unknown>(null)
   const at = JSON.stringify(props.place)
@@ -96,7 +120,14 @@ export function Settings(props: {
       list.scrollTop += from.top - to.top - (to.height - from.height) / 2
   }, [at, ready])
 
-  if (account.state === 'loading' || methods.state === 'loading')
+  // The first answer comes before anyone is known to administer: it says nothing of the sections.
+  const unknown = administers && instance.state === 'ready' && instance.value === null
+  if (
+    account.state === 'loading' ||
+    methods.state === 'loading' ||
+    instance.state === 'loading' ||
+    unknown
+  )
     return (
       <Frame onWidth={setWidth}>
         <Skeleton lines={6} label="Loading your settings" />
@@ -111,6 +142,7 @@ export function Settings(props: {
   const context: SettingsContext = {
     account: account.value,
     singlePerson: methods.state === 'ready' && methods.value.mode === 'single-person',
+    several: !(instance.state === 'ready' && instance.value?.offers.several === false),
     opened:
       organization.state === 'ready' && organization.value !== null
         ? { id: organization.value.id, name: organization.value.name }
@@ -125,7 +157,7 @@ export function Settings(props: {
       onWidth={setWidth}
       {...(alone
         ? {
-            title: titleOf(props.place),
+            title: titleOf(context, props.place),
             about: ownerOf(groups, props.place),
             back: {
               to: { page: 'settings', place: PROFILE, menu: true },
@@ -166,12 +198,13 @@ export function Settings(props: {
         <View style={styles.content}>
           {shown ? (
             <>
-              {alone ? null : <Heading level={2}>{titleOf(props.place)}</Heading>}
+              {alone ? null : <Heading level={2}>{titleOf(context, props.place)}</Heading>}
               <HeadingRise.Provider value={alone ? 1 : 0}>
                 <Section
                   place={props.place}
                   agentId={props.agentId}
                   context={context}
+                  instance={instance}
                   onSignOut={props.onSignOut}
                   onLeftAdministration={async () => {
                     // The person no longer administers this Wica: its group leaves the menu.
@@ -323,6 +356,7 @@ function Section(props: {
   readonly place: SettingsPlace
   readonly agentId: string | null
   readonly context: SettingsContext
+  readonly instance: Resource<InstanceSettingsView | null>
   readonly onSignOut: (() => void) | null
   readonly onLeftAdministration: () => Promise<void>
   /** The person gave the setup token: this Wica's group joins the menu. */
@@ -399,31 +433,96 @@ function Section(props: {
     }
     case 'wica': {
       const instance: Scope = { kind: 'instance' }
+      const { several } = context
+      /** A part of the section made of the settings of this Wica, once they are read. */
+      const set = (part: (section: InstanceSection) => React.ReactNode) => (
+        <Loaded resource={props.instance} label="Loading the settings of this Wica">
+          {(settings) =>
+            settings === null ? null : part({ settings, reload: props.instance.reload })
+          }
+        </Loaded>
+      )
       switch (place.section) {
         case 'accounts':
           return <Accounts self={account.id} onLeft={props.onLeftAdministration} />
         case 'organizations':
           return <Organizations />
         case 'models':
-          return (
+          return several ? (
             <>
               <Models scope={instance} />
               <DefaultModel scope={instance} />
+              {set((it) => (
+                <>
+                  <OwnModel {...it} />
+                  <OfferedProviders {...it} />
+                </>
+              ))}
             </>
+          ) : (
+            set((it) => <Subscriptions {...it} />)
           )
         case 'connectors':
-          return <Connectors scope={instance} account={account} />
+          return several ? (
+            <>
+              <Connectors scope={instance} account={account} />
+              <Heading level={3}>Services to register with</Heading>
+              <P>{REGISTERED}</P>
+              {set((it) => (
+                <RegisteredServices {...it} />
+              ))}
+            </>
+          ) : (
+            <>
+              <Description>{REGISTERED_ALONE}</Description>
+              {set((it) => (
+                <RegisteredServices {...it} />
+              ))}
+            </>
+          )
         case 'skills':
           return <Skills scope={instance} account={account} />
         case 'usage-limits':
-          return <UsageLimits scope={instance} />
+          return several ? (
+            <>
+              <UsageLimits scope={instance} />
+              <Heading level={3}>Other limits</Heading>
+              {set((it) => (
+                <Limits {...it} />
+              ))}
+            </>
+          ) : (
+            <>
+              <Description>
+                How much your Wicamarades do by themselves, and how large a file may be.
+              </Description>
+              {set((it) => (
+                <>
+                  <Limits {...it} />
+                  <FileSize {...it} />
+                </>
+              ))}
+            </>
+          )
         case 'tool-approvals':
           return <InstanceToolApprovals />
+        case 'email':
+          return set((it) => <Email {...it} />)
+        case 'search':
+          return set((it) => <HistorySearch {...it} />)
+        case 'files':
+          return set((it) => <Files {...it} />)
       }
     }
   }
   return null
 }
+
+/** What the services that need a registration are, for whoever sets one up. */
+const REGISTERED =
+  'These services let people sign in only once this Wica is registered with them. You do it once, on their site, then everyone here can connect them.'
+const REGISTERED_ALONE =
+  'These services let you sign in only once this Wica is registered with them. You do it once, on their site, then you can connect them.'
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },

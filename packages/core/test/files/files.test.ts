@@ -10,7 +10,7 @@ import { createFiles, UNSETTLED_MS } from '../../src/files/files.ts'
 import type { Files, StoredFile } from '../../src/files/port.ts'
 import { sqlitePorts } from '../../src/platform/sqlite.ts'
 import { fail, ok } from '../../src/result.ts'
-import { memoryFiles } from '../fixtures/memory-files.ts'
+import { memoryFiles, onePlace } from '../fixtures/memory-files.ts'
 import { databases } from '../storage.ts'
 
 const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown }): A => {
@@ -97,7 +97,14 @@ describe('an upload', () => {
   test('cut by a server that stops is removed a day later, and not one that may still arrive', async () => {
     const t = await start()
     // The process died after the store took the bytes and before it said so.
-    const record = { ...asked, origin: 'person', size: 4, state: 'arriving' } as const
+    const record = {
+      ...asked,
+      origin: 'person',
+      size: 4,
+      state: 'arriving',
+      place: 'here',
+      copy: null,
+    } as const
     const createdAt = new Date('2026-12-20T10:00:00Z')
     value(await t.records.insert({ ...record, id: 'cut', createdAt }))
     t.store.held.set('cut', new Uint8Array(4))
@@ -129,8 +136,8 @@ describe('an upload', () => {
     const slow = createFiles({
       records: t.records,
       now: () => new Date(),
-      maxBytes: 100 * chunk,
-      objects: {
+      maxBytes: () => 100 * chunk,
+      places: onePlace({
         ...t.store.objects,
         async put(_key, sent) {
           const reader = sent.getReader()
@@ -141,7 +148,7 @@ describe('an upload', () => {
             ahead = Math.max(ahead, made - taken)
           }
         },
-      },
+      }),
     })
     value(await slow.add({ ...asked, origin: 'person', size: 100 * chunk }, body))
     expect(taken).toBe(100)
@@ -300,7 +307,7 @@ test('one call gives the model the latest files that fit, and says which it leav
     ...t.store,
     records: t.records,
     now: () => new Date(),
-    maxBytes: MODEL_FILE_BYTES,
+    maxBytes: () => MODEL_FILE_BYTES,
   })
   const size = MODEL_FILE_BYTES / 2
   const outputs = []

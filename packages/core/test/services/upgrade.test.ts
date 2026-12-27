@@ -21,6 +21,7 @@ import { cloudflareFront, personAgents } from '../../src/platform/cloudflare.ts'
 import { postgresAgentsStorage, postgresPorts } from '../../src/platform/postgres.ts'
 import { inProcessWake } from '../../src/platform/process.ts'
 import { sqliteAgentsStorage, sqlitePorts } from '../../src/platform/sqlite.ts'
+import { createInstanceSettings } from '../../src/platform/settings.ts'
 import { signedIn } from '../fixtures/signed-in.ts'
 import { memoryFiles } from '../fixtures/memory-files.ts'
 
@@ -262,16 +263,15 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
       personId: 'ada',
       auth: auth.mode,
       model: model(),
-      dailyWakes: 10,
-      prices: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       now,
       background,
       setAlarm: async () => undefined,
-      machines: { objects, suite: (await suites()).defaultSuite },
+      machines: { objects },
     })
     const front = cloudflareFront({
       db,
       auth,
+      settings: createInstanceSettings({ store: sqlitePorts(db).settings, now }),
       now,
       forward: (_id, request) => person.fetch(request),
     })
@@ -282,7 +282,6 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
     }
   },
 }
-const suites = () => import('../../src/protocol/suites/index.ts')
 
 const json = (headers: Record<string, string>, body: unknown) => ({
   headers: { ...headers, 'content-type': 'application/json' },

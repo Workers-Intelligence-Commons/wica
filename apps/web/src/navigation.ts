@@ -53,6 +53,9 @@ export const WICA_SECTIONS = [
   'skills',
   'usage-limits',
   'tool-approvals',
+  'email',
+  'search',
+  'files',
 ] as const
 
 export type YourSection = (typeof YOUR_SECTIONS)[number]

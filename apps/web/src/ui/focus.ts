@@ -4,9 +4,9 @@
 
 import { useEffect, useRef } from 'react'
 
-/** The ref of the field to focus each time `open` turns true. */
-export function useFocusWhenOpen(open: boolean) {
-  const field = useRef<HTMLInputElement>(null)
+/** The ref of the field, or of another element, to focus each time `open` turns true. */
+export function useFocusWhenOpen<E extends HTMLElement = HTMLInputElement>(open: boolean) {
+  const field = useRef<E>(null)
   useEffect(() => {
     if (!open) return
     const frame = requestAnimationFrame(() => field.current?.focus())

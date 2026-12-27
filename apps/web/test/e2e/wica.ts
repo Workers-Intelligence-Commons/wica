@@ -13,6 +13,7 @@ import {
   type ThisComputer,
   createConsents,
   type Instance,
+  repeatForever,
   type SignInMethod,
   tickForever,
 } from '@workers-intelligence-commons/wica-core'
@@ -28,7 +29,11 @@ import {
   inProcessWake,
 } from '@workers-intelligence-commons/wica-core/platform/process'
 import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
-import { connectorClientsSetting } from '@workers-intelligence-commons/wica-core/platform/settings'
+import {
+  createInstanceSettings,
+  type Settings,
+} from '@workers-intelligence-commons/wica-core/platform/settings'
+import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import {
   sqliteAccountsDatabase,
@@ -198,11 +203,13 @@ export async function startDemoWica(
     /** What the demonstration model says to some requests, before what it says to any. */
     readonly script?: DemoScript
     /**
-     * The settings of the server that hold the clients of the services that need one (ADR 0064),
-     * such as `WICA_CONNECTOR_GOOGLE_CLIENT_ID`. Absent, this server holds none, and those
-     * services do not show. The values are pretend: no vendor is reached.
+     * The clients of the services that need one (ADR 0064), as an administrator set them. Absent,
+     * this server holds none, and those services do not show. The values are pretend: no vendor is
+     * reached.
      */
-    readonly connectorSettings?: Readonly<Record<string, string>>
+    readonly clients?: Settings['clients']
+    /** Whether this server is one person's own, which offers fewer settings (ADR 0080). */
+    readonly alone?: boolean
     /** Wica's clock, the computer's when absent, such as one a test moves on. */
     readonly now?: () => Date
     /**
@@ -300,6 +307,9 @@ export async function startDemoWica(
     { kind: 'key', key: VAULT_SECRET },
   )
   if (!kept.ok) throw new Error('the demonstration could not keep its secret')
+  const settings = createInstanceSettings({ store: ports.settings, secrets, now: clock })
+  const { clients } = options
+  if (clients) await settings.change('clients', () => clients)
   // Assembled as every platform assembles it, so that a Wicamarade has here all it has there.
   const wica = assembleWica({
     ports,
@@ -324,9 +334,12 @@ export async function startDemoWica(
     quotas: { kind: 'none' },
     toolSources: () => [demoTools(options.delayMs)],
     wicaRules: openTools.map(({ name }) => ({ name, tool: name, answer: 'allow' as const })),
-    connectors: {
-      fetch: connectorsFetch,
-      clients: connectorClientsSetting(options.connectorSettings ?? {}),
+    connectors: { fetch: connectorsFetch },
+    settings,
+    // An administrator tries the email and the S3 service they set, which are on this computer.
+    instance: {
+      several: options.alone !== true,
+      email: { kind: 'smtp', sender: ({ from, smtp }) => smtpSender({ host: '', ...smtp, from }) },
     },
     machines: {
       links: machineLinks,
@@ -338,13 +351,15 @@ export async function startDemoWica(
       },
     },
     secrets,
-    channels: notificationChannels({ now: clock, secrets, outward: options.push ?? nowhere }),
+    channels: (email) =>
+      notificationChannels({ now: clock, email, secrets, outward: options.push ?? nowhere }),
     scripts: scriptsHere(),
     consents: createConsents(ports.consent, instance),
     ...(web.base === '' ? {} : { interfaceAddress: `${interfaceOrigin}${web.base}` }),
   })
   // Timers and checks come due here as on every server.
   const stopTicking = tickForever(wica.agents, { now: clock })
+  const stopMoving = repeatForever(wica.moveFiles, 10_000)
 
   handle = async (request, bun) => {
     if (new URL(request.url).pathname === NOTION_PAGE) return notion.page(request)
@@ -362,11 +377,14 @@ export async function startDemoWica(
     orgs: ports.orgs,
     /** The tool calls that reached the pretend calendar and mail server, by server. */
     appsCalls: apps.calls,
+    /** Goes on with a change of the files' place, as the server's timer does. */
+    moveFiles: () => wica.moveFiles(),
     /** Does what is due, such as a timer, as the server's clock does on its own. */
     tick: () => wica.agents.tick(),
     stop: async () => {
       await pages?.stop(true)
       stopTicking()
+      stopMoving()
       await server.stop(true)
       await wica.close()
       client.close()

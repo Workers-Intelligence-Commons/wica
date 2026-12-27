@@ -5,21 +5,15 @@
 // organization (https://platform.claude.com/docs/en/manage-claude/oauth-apps/linked-billing and
 // its pages on setting up the app, linking a customer and managing customers, read 2026-12-16).
 // Wica bills only as the operator, so it keeps the link and the profile, not the customer's own
-// tokens: a sign-in's secret whose token is the connection, which never expires. The operator proves itself through workload identity federation, which the deployment
-// configures.
+// tokens: a sign-in's secret whose token is the connection, which never expires. The operator proves itself through workload identity federation, which an
+// administrator configures.
 
-import { challengeOf, randomToken } from '../../pkce.ts'
-import { fail, ok, type Result } from '../../result.ts'
-import type { OAuthMaterial, SecretMaterial } from '../../secrets/port.ts'
-import { ownerKey } from '../../orgs/port.ts'
-import {
-  errorCode,
-  errorText,
-  jsonOf,
-  type ProviderSignIn,
-  refused,
-  type SignInRefused,
-} from './sign-in.ts'
+import { challengeOf, randomToken } from '../../../pkce.ts'
+import { fail, ok, type Result } from '../../../result.ts'
+import type { OAuthMaterial, SecretMaterial } from '../../../secrets/port.ts'
+import { ownerKey } from '../../../orgs/port.ts'
+import { type ProviderSignIn, refused, type SignInRefused } from '../../port.ts'
+import { errorCode, errorText, jsonOf } from '../../sign-in.ts'
 
 const AUTH = 'https://auth.claude.com'
 const API = 'https://api.anthropic.com'

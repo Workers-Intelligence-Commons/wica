@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresModelAccessStore } from './adapters/postgres/store.ts'
 import { sqliteModelAccessStore } from './adapters/sqlite/store.ts'
-import type { ModelAccessStore, ModelServer, PendingModelSignIn } from './port.ts'
+import type {
+  ModelAccessStore,
+  ModelServer,
+  PendingModelSignIn,
+  ProviderSignIn,
+  SignInContext,
+} from './port.ts'
 
 type OpenStore = () => Promise<{ store: ModelAccessStore; close: () => Promise<void> }>
 
@@ -252,6 +258,87 @@ export function modelAccessStoreConformance(databases: ConformanceDatabases): vo
         await close()
         const result = await store.openSignIn(signIn('s1'))
         expect(result.ok ? undefined : result.failure._tag).toBe('StorageUnavailable')
+      })
+    })
+  }
+}
+
+/** A sign-in of a provider, against a stand-in for that provider which takes the code `good`. */
+export type SignInAgainstProvider = {
+  readonly signIn: ProviderSignIn
+  /** Where Wica is reached, as this provider needs it. */
+  readonly redirectUrl: string
+  /** What the browser comes back with, besides the code, for the page at `url`. */
+  readonly back: (url: string) => Readonly<Record<string, string>>
+  /** Everything the provider received outside the browser, as text. */
+  readonly received: () => string
+}
+
+const contextOf = (redirectUrl: string): SignInContext => ({
+  owner: { kind: 'person', personId: 'ada' },
+  redirectUrl,
+  state: 'the-state-of-this-sign-in',
+  existing: null,
+  installationId: '6f1c7e1e-6a35-4d5e-9a40-0a4f3a7f1f10',
+})
+
+/** Runs the behavior `ProviderSignIn` promises against every adapter of the port. */
+export function providerSignInConformance(
+  adapters: Readonly<Record<string, () => Promise<SignInAgainstProvider>>>,
+): void {
+  for (const [name, open] of Object.entries(adapters)) {
+    const begin = async () => {
+      const it = await open()
+      const started = await it.signIn.start(contextOf(it.redirectUrl))
+      if (!started.ok) throw new Error(started.failure.reason)
+      const { url, finish } = started.value
+      const comeBack = (query: Record<string, string>) =>
+        finish(new URLSearchParams({ ...it.back(url), ...query }))
+      return { ...it, url, comeBack }
+    }
+    describe(`ProviderSignIn on ${name}`, () => {
+      test("sends the person to the provider's page, and names the sign-in to the provider", async () => {
+        const { url, received } = await begin()
+        expect(new URL(url).protocol).toBe('https:')
+        expect(`${url} ${received()}`).toContain('the-state-of-this-sign-in')
+      })
+
+      test('a good code gives a credential that calls through the way it names', async () => {
+        const { signIn: way, comeBack } = await begin()
+        const finished = await comeBack({ code: 'good' })
+        if (!finished.ok) throw new Error(finished.failure.reason)
+        const material = finished.value
+        if (material.kind !== 'oauth') throw new Error('a sign-in keeps what OAuth gave')
+        expect(material.extra?.way).toBe(way.way)
+        expect(await way.credential(material)).toBeTruthy()
+        // A credential that ends is one the sign-in can make last.
+        if (material.expiresAt !== null) {
+          const refreshed = await way.refresh?.(material)
+          expect(refreshed?.extra?.way).toBe(way.way)
+        }
+        await way.revoke?.(material)
+      })
+
+      test('a bad code, no code and a refusal each end in a reason, never in an exception', async () => {
+        for (const query of [{ code: 'bad' }, {}, { error: 'access_denied' }]) {
+          const { comeBack } = await begin()
+          const finished = await comeBack(query as Record<string, string>)
+          if (finished.ok) throw new Error('the sign-in kept a credential nobody gave')
+          expect(finished.failure._tag).toBe('SignInRefused')
+          expect(finished.failure.reason).toMatch(/\w.*[.]$/u)
+        }
+      })
+
+      test('ending the credential of another way asks the provider nothing', async () => {
+        const { signIn: way, received } = await open()
+        await way.revoke?.({
+          kind: 'oauth',
+          accessToken: 'of-another-way',
+          refreshToken: 'of-another-way',
+          expiresAt: null,
+          extra: { way: 'another' },
+        })
+        expect(received()).toBe('')
       })
     })
   }

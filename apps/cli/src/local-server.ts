@@ -1,6 +1,6 @@
 // The local server of the command line (ADR 0003, 0016, 0018): SQLite storage, one person who signs
 // in with the launch token, the agents with their streams, the machine endpoints, email
-// notifications when an SMTP server is set, and the web build of the interface, served on the
+// notifications once an SMTP server is set in the settings, and the web build of the interface, served on the
 // loopback address only.
 
 import { Database } from 'bun:sqlite'
@@ -19,18 +19,17 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   type InstanceModel,
-  type ModelChoice,
   type MasterKey,
   type SqliteSyncDatabase,
   type ThisComputer,
 } from '@workers-intelligence-commons/wica-core'
-import type {
-  ConnectorClients,
-  ModelWays,
+import {
+  createInstanceSettings,
+  DEFAULT_SETTINGS,
 } from '@workers-intelligence-commons/wica-core/platform/settings'
+import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
 import { assembleWica } from '@workers-intelligence-commons/wica-core/platform/assemble'
 import { folderObjects } from '@workers-intelligence-commons/wica-core/platform/files'
-import type { EmailSender } from '@workers-intelligence-commons/wica-core/platform/email'
 import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
 import {
   createSecrets,
@@ -46,7 +45,7 @@ import {
   sqlitePorts,
 } from '@workers-intelligence-commons/wica-core/platform/sqlite'
 import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
-import type { Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { Hono } from 'hono'
@@ -183,8 +182,10 @@ export async function masterKeyPlace(
   }
 }
 
-/** The largest file a local Wica keeps. */
-const FILE_MAX_BYTES = 1_000_000_000
+/** The largest file a local Wica keeps, in megabytes, until its person sets another size. */
+const FILE_MAX_MB = 1000
+/** More than any file the settings allow, so that they alone decide. */
+const BODY_MAX_BYTES = 4_100_000_000
 
 export type LocalServerOptions = {
   readonly db: SqliteSyncDatabase
@@ -194,21 +195,13 @@ export type LocalServerOptions = {
   readonly launchToken: string
   /** The instance's own model, which the instance's access reaches; absent, it has none. */
   readonly model?: InstanceModel
-  /** The model the instance uses by default (ADR 0065); absent, it sets none. */
-  readonly instanceDefault?: ModelChoice
-  /** The machine suites Wica accepts, and the one new keys use. */
+  /** The machine suites Wica accepts; new keys use the default one. */
   readonly suites: readonly Suite[]
-  readonly suite: Suite
   /**
    * Encrypts the data keys of the person's secrets, such as the system keychain's entry; absent,
    * Wica keeps no secret.
    */
   readonly masterKey?: MasterKey
-  /**
-   * Sends Wica's email notifications (ADR 0021); absent, Wica offers no email channel. The
-   * local server has no sign-in, so it sends no sign-in link.
-   */
-  readonly email?: EmailSender
   /**
    * The interface's web build, as its folder or as the files a compiled `wica` carries; absent,
    * only the API is served.
@@ -220,10 +213,6 @@ export type LocalServerOptions = {
    */
   readonly interfaceAddress?: string
   readonly now?: () => Date
-  /** The ways to the providers the person turned on (ADR 0050); none when absent. */
-  readonly modelWays?: ModelWays
-  /** The clients registered with the vendors of Connectors (ADR 0064); none when absent. */
-  readonly connectorClients?: ConnectorClients
   /** This computer, whose person opens it to their agents from the page (ADR 0071). */
   readonly computer?: ThisComputer
 }
@@ -248,7 +237,21 @@ export function localServer(options: LocalServerOptions): LocalServer {
   const wica = assembleWica({
     ports,
     agentsStorage: sqliteAgentsStorage(options.db),
-    files: { objects: folderObjects({ folder: options.files, fs }), maxBytes: FILE_MAX_BYTES },
+    files: { objects: folderObjects({ folder: options.files, fs }) },
+    settings: createInstanceSettings({
+      store: ports.settings,
+      secrets,
+      now,
+      defaults: { limits: { ...DEFAULT_SETTINGS.limits, fileMaxMb: FILE_MAX_MB } },
+    }),
+    // One person: no visitor, no price to count and no place for files but this computer.
+    instance: {
+      several: false,
+      email: {
+        kind: 'smtp',
+        sender: ({ from, smtp }) => smtpSender({ host: '', ...smtp, from }),
+      },
+    },
     wake,
     upgradeWebSocket,
     auth: { mode: { kind: 'single-person', launchToken: options.launchToken } },
@@ -257,12 +260,9 @@ export function localServer(options: LocalServerOptions): LocalServer {
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
     now,
     ...(options.model ? { defaultModel: options.model } : {}),
-    ...(options.instanceDefault ? { instanceDefault: options.instanceDefault } : {}),
-    ...(options.modelWays ? { modelWays: options.modelWays } : {}),
-    ...(options.connectorClients ? { connectors: { clients: options.connectorClients } } : {}),
     // A single-person instance has no quota (ADR 0003).
     quotas: { kind: 'none' },
-    channels: notificationChannels({ now, email: options.email ?? null, secrets }),
+    channels: (email) => notificationChannels({ now, email, secrets }),
     ...(secrets ? { secrets } : {}),
     scripts: localScripts(),
     // The machines this server pairs are the tools of its agents.
@@ -271,7 +271,7 @@ export function localServer(options: LocalServerOptions): LocalServer {
       routes: {
         host: sockets,
         suites: options.suites,
-        suite: options.suite,
+        suite: defaultSuite,
         // The one person of this server runs it on their own computer, whose network they reach
         // anyway: any address of an MCP server they register is theirs to reach.
         endpoints: { allow: () => true },
@@ -291,7 +291,7 @@ export function serveLoopback(app: Hono, port: number) {
     port,
     fetch: app.fetch,
     websocket,
-    maxRequestBodySize: FILE_MAX_BYTES,
+    maxRequestBodySize: BODY_MAX_BYTES,
     // A download may be paused for as long as its reader wants: a program of this computer that ends
     // closes its connection, so none stays open for nothing.
     idleTimeout: 0,

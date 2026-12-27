@@ -8,42 +8,36 @@ import type {
 import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica-core'
 import {
   cloudflareSender,
-  type EmailSender,
   type SendEmailBinding,
 } from '@workers-intelligence-commons/wica-core/platform/email'
-import { defaultModel } from '@workers-intelligence-commons/wica-core/platform/models'
 import {
   type CloudflareMachines,
   cloudflareFront,
+  cloudflareSettings,
   forgetIdleGuestsOnCloudflare,
   issueSetupTokenOnCloudflare,
   setupTokenMessage,
   type MachineObjects,
   machineObject,
   tidyFilesOnCloudflare,
-  machineSuites,
   personAgents,
 } from '@workers-intelligence-commons/wica-core/platform/cloudflare'
+import { r2Objects, type R2Binding } from '@workers-intelligence-commons/wica-core/platform/files'
+import { instanceAt } from '@workers-intelligence-commons/wica-core/platform/official'
+import type {
+  InstancePlatform,
+  InstanceSettings,
+} from '@workers-intelligence-commons/wica-core/platform/settings'
 import {
-  dailyWakesSetting,
-  defaultChoiceSetting,
-  defaultModelSetting,
-  connectorClientsSetting,
-  modelWaysSetting,
-  cloudflareEmailSetting,
-  cloudflareFilesSetting,
-  embeddingsSetting,
-  instanceSetting,
-  machineSuiteSetting,
-  masterKeySetting,
-  pricesSetting,
   providerSignIns,
   scimSetting,
-  interfaceAddressSetting,
-  guestDailyMessagesSetting,
-  type Settings,
-} from '@workers-intelligence-commons/wica-core/platform/settings'
-import type { R2Binding } from '@workers-intelligence-commons/wica-core/platform/files'
+} from '@workers-intelligence-commons/wica-core/platform/sign-in-variables'
+import {
+  type ReadVariables,
+  readVariables,
+  type Variables,
+  wrongStart,
+} from '@workers-intelligence-commons/wica-core/platform/variables'
 import { inPlaceScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
 import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica-core/platform/sqlite'
@@ -59,20 +53,10 @@ type Env = {
   readonly MACHINES: DurableObjectNamespace
   /** The bucket of the files (ADR 0072), without which Wica answers nothing. */
   readonly FILES?: R2Binding
-  readonly WICA_MODEL_URL?: string
-  readonly WICA_MODEL?: string
-  readonly WICA_DEFAULT_MODEL?: string
-  readonly WICA_DEFAULT_REASONING?: string
-  readonly WICA_API_KEY?: string
-  readonly WICA_DAILY_WAKES?: string
-  /** Wica's public address, from which the links in emails are made. */
-  readonly WICA_URL?: string
-  /** Better Auth's signing secret; absent, Wica's own accounts are off. */
-  readonly WICA_ACCOUNTS_SECRET?: string
   /** Cloudflare's email service, through the `send_email` binding; absent, Wica sends no email. */
   readonly EMAIL?: SendEmailBinding
-  /** The address Wica's emails come from, on a domain the account sends from. */
-  readonly WICA_EMAIL_FROM?: string
+  /** Better Auth's signing secret; absent, Wica's own accounts are off. */
+  readonly WICA_ACCOUNTS_SECRET?: string
 }
 
 /** The header that tells a person's object whose it is, set only by the Worker. */
@@ -94,54 +78,73 @@ const machineObjects = (env: Env): MachineObjects => ({
   },
 })
 
-/** The deployment's text settings, which turn Wica's adapters on (`platform/settings`). */
-const settingsOf = (env: Env): Settings =>
+/** The text variables of the Worker, its secrets included. */
+const variablesOf = (env: Env): Variables =>
   Object.fromEntries(
     Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   )
 
-const filesOf = (env: Env) => cloudflareFilesSetting(settingsOf(env), env.FILES)
+const machinesOf = (env: Env): CloudflareMachines => ({ objects: machineObjects(env) })
 
-const machinesOf = (env: Env): CloudflareMachines => ({
-  objects: machineObjects(env),
-  suite: machineSuiteSetting(settingsOf(env), machineSuites),
-})
-
-/**
- * The sender of Wica's emails, through Cloudflare's email service once its binding and the
- * sender's address are both set (ADR 0021).
- */
-export function emailOf(env: Env): EmailSender | null {
-  const options = cloudflareEmailSetting(settingsOf(env), env.EMAIL)
-  return options ? cloudflareSender(options) : null
+/** How emails leave: through Cloudflare's email service, where its binding is set (ADR 0021). */
+export function emailOf(env: Pick<Env, 'EMAIL'>): InstancePlatform['email'] {
+  const binding = env.EMAIL
+  return binding && { kind: 'platform', sender: ({ from }) => cloudflareSender({ binding, from }) }
 }
 
-/**
- * Wica's mode, with the sign-in methods and SCIM the settings turn on. The settings do not
- * change while the isolate lives, so it is built once.
- */
-let authOf: { env: Env; mode: AuthMode } | null = null
-function authMode(env: Env): AuthMode {
-  if (authOf?.env === env) return authOf.mode
-  const settings = settingsOf(env)
+/** What an isolate builds once from the variables, which do not change while it lives. */
+type Started = ReadVariables & {
+  readonly files: { readonly objects: ReturnType<typeof r2Objects> }
+  /** The settings of the instance, as the sign-in methods read them. */
+  readonly settings: InstanceSettings
+  readonly auth: AuthMode
+}
+
+let startedOf: { env: Env; started: Promise<Started> } | null = null
+function start(env: Env): Promise<Started> {
+  if (startedOf?.env !== env) startedOf = { env, started: read(env) }
+  return startedOf.started
+}
+
+/** Reads the variables and the bindings; a wrong one throws the sentences of all that is wrong. */
+async function read(env: Env): Promise<Started> {
+  const variables = variablesOf(env)
+  const found = await readVariables(variables, 'cloudflare')
+  const problems = [
+    ...(found.ok ? [] : found.failure.problems),
+    ...(env.FILES
+      ? []
+      : [
+          'The binding FILES is not set, so Wica has no place to keep files. Make an R2 bucket and bind it as FILES in r2_buckets of packaging/cloudflare/wrangler.jsonc.',
+        ]),
+  ]
+  if (!found.ok || env.FILES === undefined) throw new Error(wrongStart(problems))
+  const { url, masterKey } = found.value
+  const settings = cloudflareSettings({ db: d1(env.DB), masterKey, now })
   const email = emailOf(env)
   const methods: SignInMethod[] = [
     ...(env.WICA_ACCOUNTS_SECRET
       ? [
           accountsSignIn({
             database: sqliteAccountsDatabase(d1(env.DB)),
-            wicaUrl: env.WICA_URL ?? '',
+            wicaUrl: url,
             secret: env.WICA_ACCOUNTS_SECRET,
-            ...(email ? { email } : {}),
+            email: () => {
+              const setting = settings.current().email
+              return setting && email ? email.sender(setting) : null
+            },
           }),
         ]
       : []),
-    ...providerSignIns(settings),
+    ...providerSignIns(variables),
   ]
-  const scim = scimSetting(settings)
-  const mode: AuthMode = { kind: 'sign-in', methods, ...(scim ? { scim } : {}) }
-  authOf = { env, mode }
-  return mode
+  const scim = scimSetting(variables)
+  return {
+    ...found.value,
+    files: { objects: r2Objects(env.FILES) },
+    settings,
+    auth: { kind: 'sign-in', methods, ...(scim ? { scim } : {}) },
+  }
 }
 
 /** Sends a request to the Durable Object of `personId`, telling it whose it is. */
@@ -155,16 +158,14 @@ async function toPerson(env: Env, personId: string, original: Request): Promise<
 
 // Wica on Cloudflare: storage on D1, and each person's agents in their own Durable Object.
 export default {
-  fetch(request: Request, env: Env, context: ExecutionContext): Response | Promise<Response> {
-    // The people's objects keep the files; the Worker says at once when they could not.
-    filesOf(env)
-    const guestDailyMessages = guestDailyMessagesSetting(settingsOf(env))
+  async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
+    const { auth, interfaceAddress, settings } = await start(env)
     const wica = cloudflareFront({
       db: d1(env.DB),
-      auth: { mode: authMode(env) },
-      interfaceAddress: interfaceAddressSetting(settingsOf(env)),
-      authorization: guestDailyMessages === null ? {} : { guestDailyMessages },
-      now: () => new Date(),
+      auth: { mode: auth },
+      interfaceAddress,
+      settings,
+      now,
       machines: machinesOf(env),
       forward: (personId, original) => toPerson(env, personId, original),
     })
@@ -193,14 +194,19 @@ export default {
       }),
     )
     context.waitUntil(
-      tidyFilesOnCloudflare({
-        db: d1(env.DB),
-        files: filesOf(env),
-        forward: (personId, request) => toPerson(env, personId, request),
-        now,
-      }).then((tidied) => {
-        if (!tidied.ok) console.error('could not tidy the files', tidied.failure)
-      }),
+      start(env)
+        .then(({ files, settings }) =>
+          tidyFilesOnCloudflare({
+            db: d1(env.DB),
+            files,
+            settings,
+            forward: (personId, request) => toPerson(env, personId, request),
+            now,
+          }),
+        )
+        .then((tidied) => {
+          if (!tidied.ok) console.error('could not tidy the files', tidied.failure)
+        }),
     )
   },
 }
@@ -238,30 +244,18 @@ export class PersonObject {
     if (person === null) return null
     if (stored === undefined) await this.#state.storage.put('person', person)
     const env = this.#env
-    const settings = settingsOf(env)
-    const masterKey = masterKeySetting(settings)
-    const embeddings = embeddingsSetting(settings)
-    const model = defaultModelSetting(settings)
-    const instanceDefault = defaultChoiceSetting(settings)
-    const guestDailyMessages = guestDailyMessagesSetting(settings)
+    const { auth, files, masterKey, url } = await start(env)
+    const email = emailOf(env)
     return personAgents({
       wicaDb: d1(env.DB),
       agentsDb: durableSqlite(this.#state.storage),
       personId: person,
-      files: filesOf(env),
-      auth: authMode(env),
-      ...(model ? { model: defaultModel(model) } : {}),
-      ...(instanceDefault ? { instanceDefault } : {}),
-      modelWays: modelWaysSetting(settings),
-      connectorClients: connectorClientsSetting(settings),
-      dailyWakes: dailyWakesSetting(settings),
-      prices: pricesSetting(settings),
-      email: emailOf(env),
+      files,
+      auth,
+      ...(email ? { email } : {}),
       scripts,
-      ...(masterKey ? { masterKey } : {}),
-      ...(embeddings ? { embeddings } : {}),
-      instance: instanceSetting(settings),
-      authorization: guestDailyMessages === null ? {} : { guestDailyMessages },
+      masterKey,
+      instance: instanceAt(url),
       now,
       background: (work) => this.#state.waitUntil(work),
       setAlarm: async (at) => {
@@ -270,7 +264,7 @@ export class PersonObject {
       },
       written: () => this.#state.storage.sync(),
       machines: machinesOf(env),
-      ...(env.WICA_URL ? { publicAddress: env.WICA_URL } : {}),
+      publicAddress: url,
       // A guest who signs in brings their conversations from the guest's own object.
       forward: (otherId, request) => toPerson(env, otherId, request),
     })
@@ -296,11 +290,7 @@ export class MachineObject {
   readonly #object: ReturnType<typeof machineObject>
 
   constructor(_state: DurableObjectState, env: Env) {
-    this.#object = machineObject({
-      db: d1(env.DB),
-      suite: machineSuiteSetting(settingsOf(env), machineSuites),
-      now,
-    })
+    this.#object = machineObject({ db: d1(env.DB), now })
   }
 
   fetch(request: Request): Promise<Response> {

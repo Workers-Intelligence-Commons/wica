@@ -22,6 +22,7 @@ import type { ConnectorClients } from './connectors/catalog.ts'
 import type { ConnectorMachines, ConnectorStore } from './connectors/port.ts'
 import type { PageServicesOptions } from './connectors/pages.ts'
 import type { SkillStore } from './skills/port.ts'
+import type { SettingAdministration, SettingStore } from './settings/port.ts'
 import type { GuestsApart } from './account/port.ts'
 import type { CallStore, Services } from './services/port.ts'
 import type { ModelAccess, ModelAccessStore } from './models/port.ts'
@@ -51,6 +52,8 @@ export type WicaPorts = {
   readonly notes: NoteStore
   /** What Wica knows of each file it keeps (ADR 0072). */
   readonly files: FileStore
+  /** The settings of the instance (ADR 0080). */
+  readonly settings: SettingStore
 }
 
 /** How Wica reaches the Connectors people add (ADR 0017). */
@@ -64,11 +67,11 @@ export type ConnectorsOptions = {
   /** What the pages of Connectors need (ADR 0059); absent, Wica shows no such page. */
   readonly pages?: Pick<PageServicesOptions, 'connectors' | 'decide' | 'isPublic'>
   /**
-   * The clients registered with the vendors whose services accept only one, by vendor, from the
-   * server's settings (ADR 0064). A service whose only sign-in needs a missing client is not
+   * The clients registered with the vendors whose services accept only one, by vendor, as an
+   * administrator set them (ADR 0064), read again at each use. A service whose only sign-in needs a missing client is not
    * offered.
    */
-  readonly clients?: ConnectorClients
+  readonly clients?: () => ConnectorClients
 }
 
 /** What the machine endpoints need beyond storage: the platform's WebSocket and the suites. */
@@ -116,6 +119,13 @@ export type WicaOptions = {
    * administrator deletes their account; those of `agents` when absent.
    */
   readonly eraseConversations?: Agents['eraseOwner']
+  /**
+   * Reads the settings of the instance again when they are older than a few seconds (ADR 0080), as
+   * each request starts; absent, nothing here depends on them.
+   */
+  readonly refreshed?: () => Promise<void>
+  /** Lets the administrators change the settings of the instance (ADR 0080). */
+  readonly administration?: SettingAdministration
   /** The people's secrets, which the API writes and lists; absent, the API offers none. */
   readonly secrets?: Secrets
   /** The consents of an official instance; absent, Wica asks for none. */

@@ -10,6 +10,7 @@ import type {
   FileStore,
   NewFile,
   ObjectStore,
+  Places,
   StorageUnavailable,
   StoredFile,
 } from './port.ts'
@@ -26,7 +27,7 @@ const isWhole = ({ state }: StoredFile) => state === 'waiting' || state === 'kep
  * Passes on `size` bytes and fails on any other count. The last chunk waits for the end, so a
  * store never receives a whole object of a body that is too long.
  */
-function exactly(size: number, wrong: () => void) {
+export function exactly(size: number, wrong: () => void) {
   let seen = 0
   let last: Uint8Array<ArrayBuffer> | null = null
   const refuse = () => {
@@ -88,15 +89,24 @@ async function all(
   return outcome
 }
 
+const unknownPlace = (place: string): ObjectStore => {
+  const gone = async () =>
+    fail({ _tag: 'StorageUnavailable', cause: `Wica knows no place ${place} for files` } as const)
+  return { put: gone, get: gone, remove: gone }
+}
+
 export function createFiles(deps: {
-  readonly objects: ObjectStore
+  readonly places: Places
   readonly records: FileStore
   readonly now: () => Date
-  readonly maxBytes: number
+  /** The largest file kept now. */
+  readonly maxBytes: () => number
   /** The one person whose files these are, when each person's agents live apart; absent, everyone's. */
   readonly person?: string
 }): Files {
-  const { objects, records, now, maxBytes, person } = deps
+  const { places, records, now, maxBytes, person } = deps
+  /** The store of `place`; one this Wica no longer knows fails as one that does not answer. */
+  const at = (place: string): ObjectStore => places.at(place) ?? unknownPlace(place)
   const mine = (file: StoredFile) => person === undefined || file.person === person
 
   /** Puts the bytes of a file whose record is `arriving`, then says it is whole. */
@@ -106,7 +116,7 @@ export function createFiles(deps: {
       exactly(file.size, () => (wrong = true)),
       { signal: AbortSignal.timeout(ARRIVAL_MS) },
     )
-    const put = await objects.put(file.id, checked, file.size)
+    const put = await at(file.place).put(file.id, checked, file.size)
     if (put.ok) {
       const whole = await records.move(file.id, { from: ['arriving'] }, { state: 'waiting' })
       if (!whole.ok) return whole
@@ -123,9 +133,17 @@ export function createFiles(deps: {
       { from: ['arriving', 'leaving'] },
       { state: 'leaving', name: '' },
     )
-    if (put.ok && left.ok && left.value) await objects.remove(file.id)
+    if (put.ok && left.ok && left.value) await at(file.place).remove(file.id)
     if (wrong) return fail({ _tag: 'WrongSize' })
     return put.ok ? fail({ _tag: 'StorageUnavailable', cause: 'the file was removed' }) : put
+  }
+
+  /** The bytes of a file, from its copy when its place does not give them. */
+  async function open(file: StoredFile): Promise<Result<Bytes | null, StorageUnavailable>> {
+    const found = await at(file.place).get(file.id)
+    if ((found.ok && found.value !== null) || file.copy === null) return found
+    const copy = await at(file.copy).get(file.id)
+    return copy.ok && copy.value !== null ? copy : found
   }
 
   async function remove(file: StoredFile): Promise<Result<void, StorageUnavailable>> {
@@ -135,8 +153,14 @@ export function createFiles(deps: {
       { state: 'leaving', name: '' },
     )
     if (!leaving.ok) return leaving
-    const removed = await objects.remove(file.id)
-    if (!removed.ok) return removed
+    // Read again now that no copy can be added: the file may have changed place since it was read.
+    const last = await records.get(file.id)
+    if (!last.ok) return last
+    const { place, copy } = last.value ?? file
+    for (const where of copy === null ? [place] : [place, copy]) {
+      const removed = await at(where).remove(file.id)
+      if (!removed.ok) return removed
+    }
     // Bytes that may still be arriving would come back with no record.
     const settled = isWhole(file) || file.createdAt.getTime() <= now().getTime() - UNSETTLED_MS
     return settled ? records.remove(file.id) : ok(undefined)
@@ -167,12 +191,17 @@ export function createFiles(deps: {
     name: nameOf(file.name),
     state: 'arriving',
     createdAt: now(),
+    place: places.current(),
+    copy: null,
   })
 
   return {
-    maxBytes,
+    get maxBytes() {
+      return maxBytes()
+    },
     async add(file, body) {
-      if (file.size > maxBytes) return fail({ _tag: 'TooLarge', maxBytes })
+      const most = maxBytes()
+      if (file.size > most) return fail({ _tag: 'TooLarge', maxBytes: most })
       const made = arriving(file, crypto.randomUUID())
       const inserted = await records.insert(made)
       return inserted.ok ? receive(made, body) : inserted
@@ -186,7 +215,7 @@ export function createFiles(deps: {
       const found = await records.of(conversationIds)
       return found.ok ? ok(found.value.filter((file) => isWhole(file) && mine(file))) : found
     },
-    open: (file) => objects.get(file.id),
+    open,
     remove,
     async forget(conversationIds) {
       const found = await records.of(conversationIds)
@@ -214,16 +243,16 @@ export function createFiles(deps: {
           { state: 'waiting', createdAt: copy.createdAt },
         )
         if (!still.ok) return still
-        if (still.value) return ok({ ...copy, state: 'waiting' })
+        if (still.value) return ok({ ...found.value, state: 'waiting', createdAt: copy.createdAt })
         const again = await records.move(
           copy.id,
           { from: ['arriving', 'leaving'] },
-          { state: 'arriving', name: copy.name, createdAt: copy.createdAt },
+          { state: 'arriving', name: copy.name, createdAt: copy.createdAt, place: copy.place },
         )
         if (!again.ok) return again
         if (!again.value) return fail({ _tag: 'StorageUnavailable', cause: 'the copy changed' })
       }
-      const bytes = await objects.get(file.id)
+      const bytes = await open(file)
       if (!bytes.ok) return bytes
       if (bytes.value === null)
         return fail({ _tag: 'StorageUnavailable', cause: `the file ${file.id} is gone` })
