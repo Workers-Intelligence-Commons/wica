@@ -175,12 +175,12 @@ describe('the settings of a hosted instance', () => {
   test('make Wica the official instance only with its texts', () => {
     expect(instanceSetting({})).toEqual({ kind: 'self-hosted' })
     const text = { id: 'terms', version: '1', title: 'Terms', body: 'Be kind.' }
-    const contribution = { id: 'contributor', version: '1', title: 'Give', body: 'CC0.' }
-    expect(
-      instanceSetting({ WICA_OFFICIAL_INSTANCE: JSON.stringify({ texts: [text], contribution }) }),
-    ).toEqual({ kind: 'official', texts: [text], contribution })
-    expect(() => instanceSetting({ WICA_OFFICIAL_INSTANCE: '{"texts":[]}' })).toThrow(
-      'WICA_OFFICIAL_INSTANCE must hold texts and a contribution text',
+    expect(instanceSetting({ WICA_OFFICIAL_INSTANCE: JSON.stringify({ texts: [text] }) })).toEqual({
+      kind: 'official',
+      texts: [text],
+    })
+    expect(() => instanceSetting({ WICA_OFFICIAL_INSTANCE: '{"texts":{}}' })).toThrow(
+      'WICA_OFFICIAL_INSTANCE must hold texts',
     )
   })
 

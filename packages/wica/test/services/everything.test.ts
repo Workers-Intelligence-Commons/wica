@@ -247,7 +247,7 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'remove_notification_device',
     ],
     'rewriting a conversation': ['rewrite_conversation'],
-    'accepting a legal text': ['accept_text', 'set_contributor', 'contribute_conversation'],
+    'accepting a legal text': ['accept_text'],
   }
   const t = await whole()
   const all = [{ tool: '*', answer: 'allow' }] as never

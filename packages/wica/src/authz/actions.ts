@@ -23,7 +23,7 @@ export const ACTIONS = [
   'conversation.talk',
   /** On a person, start one of their conversations without agent. */
   'conversation.start',
-  /** Rename, stop and contribute a conversation, and give it an agent. */
+  /** Rename and stop a conversation, and give it an agent. */
   'conversation.manage',
   /**
    * Time and budget an agent, give it a webhook, choose what it uses and
@@ -60,7 +60,7 @@ export const ACTIONS = [
    */
   'resource.place',
   // A person's own settings.
-  /** Read and change one's notification, permission, consent and contributor settings. */
+  /** Read and change one's notification, permission and consent settings. */
   'settings.manage',
   // Administration.
   /** See an organization and its members. */

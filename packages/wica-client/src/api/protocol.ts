@@ -37,7 +37,7 @@ export const API_PREFIX = '/api'
  *   was moved; `reason` gives the one it waits for now;
  * - `TooManyChecks` (409): the agent has as many checks as it may, so none is put back until one ends;
  * - `NotOffered` (404): this server does not run the feature, such as secrets on a server without a
- *   master key, or the contributor setting outside the official instance;
+ *   master key;
  * - `OutdatedVersion` (409): the person answered a text that changed since they read it;
  * - `UnknownOrganization` (404) and `OrganizationExists` (409): an administration route named an
  *   organization that does not exist, or created one whose id is taken;
@@ -709,11 +709,6 @@ export type ConsentTextView = {
   readonly body: string
 }
 
-/** The contributor setting (ADR 0015): shown only on the official instance. */
-export type ContributorView =
-  | { readonly shown: false }
-  | { readonly shown: true; readonly on: boolean; readonly text: ConsentTextView }
-
 /** A role of a member in an organization (ADR 0020), from the most rights to the fewest. */
 export const ROLE_NAMES = ['owner', 'admin', 'member', 'viewer'] as const
 export type RoleName = (typeof ROLE_NAMES)[number]
@@ -802,14 +797,6 @@ export type NewOrganizationBody = {
   readonly owner?: string
 }
 
-/** A conversation given to the commons, under a version of the contributor text (ADR 0015). */
-export type ContributionView = {
-  readonly conversationId: string
-  readonly version: string
-  /** An ISO 8601 date. */
-  readonly contributedAt: string
-}
-
 /**
  * The conversation in which Wica's house crab sets Wica up with the person, and whether a model
  * talks there yet: the person's own, or one of the organization the conversation then names, which
@@ -878,7 +865,7 @@ export type AccountView = {
   }[]
 }
 
-/** The version of a text the person accepted and did not withdraw, and when (ADR 0015). */
+/** The version of a text the person accepted, and when (ADR 0015). */
 export type ConsentAnswerView = {
   readonly consentId: string
   readonly version: string
@@ -1622,11 +1609,6 @@ export type ToolAnswerBody = {
 /** Accepts a text of the association, in the version the person read. */
 export type ConsentBody = { readonly version: string }
 
-/** Turns contributing on, with the version of the text the person read, or off. */
-export type ContributorBody =
-  | { readonly on: true; readonly version: string }
-  | { readonly on: false }
-
 // ---------------------------------------------------------------------------------------------
 // Reading
 
@@ -2262,8 +2244,6 @@ export const apiPaths = {
   theme: () => `${API_PREFIX}/me/theme`,
   /** The person's answers to the association's texts. */
   myConsents: () => `${API_PREFIX}/me/consents`,
-  /** The conversations the person gave to the commons. */
-  myContributions: () => `${API_PREFIX}/me/contributions`,
   /** Ends the setup of the person's first visit, finished or skipped. */
   setup: () => `${API_PREFIX}/me/setup`,
   /** Opens the conversation in which the house crab sets Wica up with the person. */
@@ -2285,12 +2265,9 @@ export const apiPaths = {
   /** The programs connected to Wica that act for the person. */
   programs: () => `${API_PREFIX}/settings/programs`,
   program: (program: string) => `${API_PREFIX}/settings/programs/${segment(program)}`,
-  contributor: () => `${API_PREFIX}/settings/contributor`,
   /** The association's texts the person has not accepted in their current version. */
   consents: () => `${API_PREFIX}/settings/consents`,
   consent: (consentId: string) => `${API_PREFIX}/settings/consents/${segment(consentId)}`,
-  contribution: (conversationId: string) =>
-    `${API_PREFIX}/conversations/${segment(conversationId)}/contribution`,
   /** The administration of organizations, their members and the instance's admins (ADR 0020). */
   organizations: () => `${API_PREFIX}/admin/organizations`,
   organization: (organizationId: string) =>

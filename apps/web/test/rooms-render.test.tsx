@@ -504,12 +504,10 @@ describe('a row of the trash', () => {
   })
 
   test('says what it holds and when Wica erases it in one piece', () => {
-    expect(trashedLine({ agent: 'agent', deletedAt: '2026-12-09T12:00:00.000Z' }, false)).toBe(
+    expect(trashedLine({ agent: 'agent', deletedAt: '2026-12-09T12:00:00.000Z' })).toBe(
       'Wicamarade · erased on 8 January 2027',
     )
-    expect(trashedLine({ agent: null, deletedAt: null }, true)).toBe(
-      'quick question, given to the commons',
-    )
+    expect(trashedLine({ agent: null, deletedAt: null })).toBe('quick question')
   })
 })
 

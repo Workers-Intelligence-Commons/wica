@@ -531,9 +531,9 @@ describe('the client against a single-person instance', () => {
     })
   })
 
-  test('shows no contributor setting on a self-hosted instance', async () => {
-    expect(value(await client.contributor())).toEqual({ shown: false })
-    expect(await client.setContributor({ on: false })).toEqual({
+  test('asks for no text on a self-hosted instance', async () => {
+    expect(value(await client.pendingConsents())).toEqual({ texts: [] })
+    expect(await client.acceptConsent('terms', { version: '1' })).toEqual({
       ok: false,
       failure: { _tag: 'NotOffered' },
     })
@@ -541,14 +541,13 @@ describe('the client against a single-person instance', () => {
 })
 
 describe('the client against the official instance', () => {
-  const contribution = { id: 'contributor', version: '2', title: 'Contribute', body: 'CC0.' }
   const terms = { id: 'terms', version: '3', title: 'Terms', body: 'Be kind.' }
   let official: RunningWica
   let person: WicaClient
 
   beforeAll(async () => {
     official = await startSinglePersonWica(() => reply('ok'), {
-      instance: { kind: 'official', texts: [terms], contribution },
+      instance: { kind: 'official', texts: [terms] },
     })
     const cookie = await official.launch()
     person = createWicaClient({
@@ -564,22 +563,6 @@ describe('the client against the official instance', () => {
     await official.stop()
   })
 
-  test('turns contributing on with the text read, and off again', async () => {
-    expect(value(await person.contributor())).toEqual({
-      shown: true,
-      on: false,
-      text: contribution,
-    })
-    expect(await person.setContributor({ on: true, version: '1' })).toEqual({
-      ok: false,
-      failure: { _tag: 'OutdatedVersion', reason: 'The text changed: read it again.' },
-    })
-    value(await person.setContributor({ on: true, version: '2' }))
-    expect(value(await person.contributor())).toMatchObject({ shown: true, on: true })
-    value(await person.setContributor({ on: false }))
-    expect(value(await person.contributor())).toMatchObject({ shown: true, on: false })
-  })
-
   test("asks for the association's texts until the person accepts them", async () => {
     expect(value(await person.pendingConsents())).toEqual({ texts: [terms] })
     expect(await person.acceptConsent('terms', { version: '2' })).toMatchObject({
@@ -588,23 +571,5 @@ describe('the client against the official instance', () => {
     })
     value(await person.acceptConsent('terms', { version: '3' }))
     expect(value(await person.pendingConsents())).toEqual({ texts: [] })
-  })
-
-  test('gives a conversation to the commons only while the person contributes', async () => {
-    const agent = value(await person.createAgent({ name: 'Writer' }))
-    expect(await person.contribute(agent.id)).toMatchObject({
-      ok: false,
-      failure: { _tag: 'Forbidden' },
-    })
-    value(await person.setContributor({ on: true, version: '2' }))
-    const mark = value(await person.contribute(agent.id))
-    expect(mark).toMatchObject({ conversationId: agent.id, version: '2' })
-    value(await person.setContributor({ on: false }))
-    // The first mark stays: a dedication to the commons is not taken back.
-    expect(value(await person.contribution(agent.id))).toEqual(mark)
-    expect(await person.contribute('someone-elses')).toMatchObject({
-      ok: false,
-      failure: { _tag: 'UnknownConversation' },
-    })
   })
 })

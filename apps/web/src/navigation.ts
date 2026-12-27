@@ -34,7 +34,6 @@ export const YOUR_SECTIONS = [
   'tool-approvals',
   'programs',
   'data',
-  'commons',
 ] as const
 /** The sections of an organization's settings, which the person's role in it filters. */
 export const ORGANIZATION_SECTIONS = [

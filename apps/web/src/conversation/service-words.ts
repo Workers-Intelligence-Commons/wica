@@ -219,11 +219,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Looking at the texts you accepted',
     icon: 'file-text',
   },
-  list_contributions: {
-    done: 'Looked at what you gave to the commons',
-    doing: 'Looking at what you gave to the commons',
-    icon: 'globe',
-  },
   export_my_data: {
     done: 'Prepared a copy of your data',
     doing: 'Preparing a copy of your data',
@@ -238,26 +233,6 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     done: 'Accepted a text for you',
     doing: 'Accepting a text for you',
     icon: 'file-text',
-  },
-  read_contributor: {
-    done: 'Looked at what you give to the commons',
-    doing: 'Looking at what you give to the commons',
-    icon: 'globe',
-  },
-  set_contributor: {
-    done: 'Changed what you give to the commons',
-    doing: 'Changing what you give to the commons',
-    icon: 'globe',
-  },
-  read_contribution: {
-    done: 'Looked at what you gave to the commons',
-    doing: 'Looking at what you gave to the commons',
-    icon: 'globe',
-  },
-  contribute_conversation: {
-    done: 'Gave a conversation to the commons',
-    doing: 'Giving a conversation to the commons',
-    icon: 'globe',
   },
   list_models: { done: 'Looked at the models', doing: 'Looking at the models', icon: 'brain' },
   read_default_model: {

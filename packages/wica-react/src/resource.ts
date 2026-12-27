@@ -6,7 +6,6 @@ import type {
   ClientFailure,
   ClientResult,
   ConsentAnswerView,
-  ContributionView,
   ConversationView,
   InstanceLimitsView,
   MembersView,
@@ -108,10 +107,6 @@ export const useApiKeys = (): Resource<{ keys: ApiKeyView[] }> =>
 /** The person's answers to the association's texts. */
 export const useConsentAnswers = (): Resource<{ answers: ConsentAnswerView[] }> =>
   useResource((client) => client.consentAnswers())
-
-/** The conversations the person gave to the commons. */
-export const useContributions = (): Resource<{ contributions: ContributionView[] }> =>
-  useResource((client) => client.contributions())
 
 /** The person's trash, last deleted first; Wica erases each conversation 30 days after. */
 export const useTrash = (): Resource<{ conversations: ConversationView[] }> =>

@@ -1,5 +1,5 @@
-// What the person's account holds: they download it, see what they gave to the commons and the
-// texts they accepted, and delete the account (ADR 0027), which erases what they own.
+// What the person's account holds: they download it, see the texts they accepted,
+// and delete the account (ADR 0027), which erases what they own.
 
 import {
   useAgents,
@@ -10,7 +10,7 @@ import {
 import { Button } from '@workers-intelligence-commons/components'
 import { useState } from 'react'
 import { OutButton } from '../Link.tsx'
-import { Aside, Empty, Heading, Ledger, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
+import { Aside, Heading, Ledger, P, Row, RowItem, Rows, Spacer, Stack } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, DangerButton, Fold, Loaded, useChanges } from './frame.tsx'
@@ -19,7 +19,6 @@ import { leave } from '../forget.ts'
 import { basePath } from '../navigation.ts'
 
 export function YourData(props: {
-  readonly official: boolean
   readonly singlePerson: boolean
   /** When the person signed in to this session, from their account. */
   readonly signedInAt: string | null
@@ -41,82 +40,34 @@ export function YourData(props: {
           <OutButton href={client.exportAddress()} look="ink" label="Download my data" />
         </Row>
       </Stack>
-      {props.official ? (
-        <>
-          <Given />
-          <Accepted />
-        </>
-      ) : null}
+      <Accepted />
       <DeleteAccount singlePerson={props.singlePerson} signedInAt={props.signedInAt} />
     </Stack>
   )
 }
 
-/** The conversations the person gave to the commons, by their title. */
-function Given() {
-  const contributions = useResource((c) => c.contributions())
-  const { agents } = useAgents()
-  const { conversations } = useConversations()
-  const titles = new Map<string, string>([
-    ...agents.map((a) => [a.id, a.name] as const),
-    ...conversations.map((c) => [c.id, c.title] as const),
-  ])
-  return (
-    <Stack>
-      <Heading level={3}>Given to the commons</Heading>
-      <Loaded resource={contributions} label="Loading what you gave to the commons">
-        {({ contributions: list }) =>
-          list.length === 0 ? (
-            <Empty>No conversation of yours is in the commons.</Empty>
-          ) : (
-            <Rows>
-              {list.map((given) => (
-                <RowItem key={given.conversationId}>
-                  <WebText style={text.cue}>
-                    {titles.get(given.conversationId) || 'Untitled'}
-                  </WebText>
-                  <Spacer />
-                  <Aside>Given on {dateText(given.contributedAt)}</Aside>
-                </RowItem>
-              ))}
-            </Rows>
-          )
-        }
-      </Loaded>
-    </Stack>
-  )
-}
-
-/** The texts of the association the person accepted, at their version. */
+/** The texts of the association the person accepted, at their version; nothing when there are none. */
 function Accepted() {
   const answers = useResource((c) => c.consentAnswers())
-  const contributor = useResource((c) => c.contributor())
-  const titleOf = (consentId: string) =>
-    contributor.state === 'ready' &&
-    contributor.value.shown &&
-    contributor.value.text.id === consentId
-      ? contributor.value.text.title
-      : consentId
+  // Nothing shows while it loads: on most Wicas there is no text, and a title would come and go.
+  if (answers.state === 'loading') return null
+  if (answers.state === 'ready' && answers.value.answers.length === 0) return null
   return (
     <Stack>
       <Heading level={3}>Texts you accepted</Heading>
       <Loaded resource={answers} label="Loading the texts you accepted">
-        {({ answers: list }) =>
-          list.length === 0 ? (
-            <Empty>No text yet.</Empty>
-          ) : (
-            <Rows>
-              {list.map((answer) => (
-                <RowItem key={`${answer.consentId}/${answer.version}`}>
-                  <WebText style={text.cue}>{titleOf(answer.consentId)}</WebText>
-                  <Aside>Version {answer.version}</Aside>
-                  <Spacer />
-                  <Aside>Accepted on {dateText(answer.acceptedAt)}</Aside>
-                </RowItem>
-              ))}
-            </Rows>
-          )
-        }
+        {({ answers: list }) => (
+          <Rows>
+            {list.map((answer) => (
+              <RowItem key={`${answer.consentId}/${answer.version}`}>
+                <WebText style={text.cue}>{answer.consentId}</WebText>
+                <Aside>Version {answer.version}</Aside>
+                <Spacer />
+                <Aside>Accepted on {dateText(answer.acceptedAt)}</Aside>
+              </RowItem>
+            ))}
+          </Rows>
+        )}
       </Loaded>
     </Stack>
   )
@@ -167,10 +118,7 @@ function DeleteAccount(props: {
       <Heading level={3}>Delete your account</Heading>
       <P>This erases everything in your account, and cannot be undone.</P>
       <Fold more title="What is erased">
-        <P>
-          Your conversations, Wicamarades, skills, Connectors and keys. Conversations you gave to
-          the commons stay in the commons.
-        </P>
+        <P>Your conversations, Wicamarades, skills, Connectors and keys.</P>
       </Fold>
       {signInFirst && props.singlePerson ? (
         <>

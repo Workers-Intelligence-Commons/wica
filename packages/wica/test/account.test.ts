@@ -1,5 +1,5 @@
 // The person's own account through the published client: who they are and their roles, their
-// name, their API keys, their answers and gifts to the commons (ADR 0015), and everything the
+// name, their API keys, their answers to the association's texts (ADR 0015), and everything the
 // account holds as one file.
 
 import { afterAll, beforeAll, expect, test } from 'bun:test'
@@ -16,8 +16,7 @@ const value = <A>(result: { ok: true; value: A } | { ok: false; failure: unknown
 }
 
 const terms: ConsentText = { id: 'terms', version: '1', title: 'Terms', body: 'The terms.' }
-const contribution: ConsentText = { id: 'contribution', version: '1', title: 'Give', body: 'CC0' }
-const official: Instance = { kind: 'official', texts: [terms], contribution }
+const official: Instance = { kind: 'official', texts: [terms] }
 const faux = recordingOpenAi()
 
 let wica: RunningWica
@@ -92,23 +91,15 @@ test('API keys are listed, created with their token shown once, renamed and revo
   expect(value(await client.apiKeys()).keys).toEqual([])
 })
 
-test("the account's answers, its gifts to the commons, and everything it holds in one file", async () => {
+test("the account's answers, and everything it holds in one file", async () => {
   expect(value(await client.consentAnswers())).toEqual({ answers: [] })
   value(await client.acceptConsent('terms', { version: '1' }))
-  value(await client.setContributor({ on: true, version: '1' }))
   const answers = value(await client.consentAnswers()).answers
-  expect(answers.map((a) => [a.consentId, a.version])).toEqual([
-    ['contribution', '1'],
-    ['terms', '1'],
-  ])
+  expect(answers.map((a) => [a.consentId, a.version])).toEqual([['terms', '1']])
 
   const agent = value(await client.createAgent({ name: 'Diary' }))
   value(await client.send(agent.id, { parts: [{ type: 'text', text: 'Dear diary' }] }))
   await wica.settle()
-  value(await client.contribute(agent.id))
-  expect(value(await client.contributions()).contributions).toEqual([
-    expect.objectContaining({ conversationId: agent.id, version: '1' }),
-  ])
   value(await client.connectModelKey('openai', { key: 'sk-very-secret' }))
   value(
     await client.addSkill({ name: 'diary', description: 'Keep a diary.', body: 'Write daily.' }),
@@ -153,7 +144,7 @@ test("the account's answers, its gifts to the commons, and everything it holds i
   expect(text).toContain(faux.secretName)
   expect(text).toContain('Write daily.')
   expect(text).not.toContain('sk-very-secret')
-  expect(file['contributions']).toEqual([expect.objectContaining({ conversationId: agent.id })])
+  expect(file['consents']).toEqual([expect.objectContaining({ consentId: 'terms' })])
 })
 
 test('a guest has no account to read', async () => {

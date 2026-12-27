@@ -17,7 +17,6 @@ export const YOUR_TITLES: Record<YourSection, string> = {
   'tool-approvals': 'Tool approvals',
   programs: 'Connected programs',
   data: 'Your data',
-  commons: 'Give to the commons',
 }
 
 export const ORGANIZATION_TITLES: Record<OrganizationSection, string> = {
@@ -77,8 +76,6 @@ export type SettingsContext = {
   readonly account: AccountView
   /** Wica runs for one person without sign-in (ADR 0003). */
   readonly singlePerson: boolean
-  /** This is the official Wica, where people give to the commons (ADR 0015). */
-  readonly official: boolean
   /**
    * An organization an administrator of this Wica opened without belonging to it, which they
    * manage as its owner would.
@@ -99,9 +96,7 @@ export function roleIn(context: SettingsContext, organizationId: string): RoleNa
 export function settingsTree(context: SettingsContext): SettingsGroup[] {
   const { account } = context
   const yours = (Object.keys(YOUR_TITLES) as YourSection[]).filter(
-    (section) =>
-      (section !== 'sign-in' || !context.singlePerson) &&
-      (section !== 'commons' || context.official),
+    (section) => section !== 'sign-in' || !context.singlePerson,
   )
   const organizations = [
     ...account.organizations.map((o) => ({ ...o, label: ROLE_TITLES[o.role] as string | null })),

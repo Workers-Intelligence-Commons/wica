@@ -6,7 +6,6 @@ import {
   type AccountView,
   apiPaths,
   type ConsentAnswerView,
-  type ContributionView,
   type ConversationEntry,
   GUEST_HEADER,
   type RoleName,
@@ -105,15 +104,6 @@ export function accountServices(options: AccountOptions): readonly Service[] {
 
   const answers = async (personId: string) =>
     options.consents ? options.consents.answers(personId) : ({ ok: true, value: [] } as const)
-  /** The person's contributions; none on a self-hosted instance. */
-  const contributions = async (personId: string) => {
-    if (!options.consents) return { ok: true, value: [] } as const
-    const found = await options.consents.contributions(personId)
-    if (!found.ok && found.failure._tag === 'NotOfficialInstance')
-      return { ok: true, value: [] } as const
-    return found
-  }
-
   /** What is on the shelves of `rooms`, those taken off included; `null` when it could not be read. */
   const shelvesOf = async (rooms: readonly string[]) => {
     const heads = await options.shelf.of(rooms)
@@ -283,24 +273,6 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       },
     },
     {
-      name: 'list_contributions',
-      kind: 'read',
-      right: seesAll,
-      description: 'List the conversations the person gave to the commons.',
-      input: NOTHING,
-      async run({ person }) {
-        const found = await contributions(person)
-        if (!found.ok) return unavailable()
-        return {
-          contributions: found.value.map((mark): ContributionView => ({
-            conversationId: mark.conversationId,
-            version: mark.version,
-            contributedAt: mark.contributedAt.toISOString(),
-          })),
-        }
-      },
-    },
-    {
       // Everything the account holds, as one ZIP file, the trash included: never a secret's value, a
       // password, a token, a key or a hash of one. An agent gets its address to give the person,
       // since a conversation cannot hold them all.
@@ -317,32 +289,22 @@ export function accountServices(options: AccountOptions): readonly Service[] {
         if (view === null) return unavailable()
         const viewer = await orgs.viewer(person)
         if (!viewer.ok) return unavailable()
-        const [
-          everything,
-          notifications,
-          rules,
-          skills,
-          keys,
-          connectors,
-          secrets,
-          given,
-          accepted,
-        ] = await Promise.all([
-          agents.everything(person),
-          agents.notificationSettings(person),
-          agents.permissionRules(person),
-          options.skills.ownedBy(person),
-          options.apiKeys.list(person),
-          options.connectors.visibleTo({
-            personId: person,
-            organizationIds: [...viewer.value.organizations.keys()],
-          }),
-          options.secrets
-            ? options.secrets.list({ kind: 'person', personId: person })
-            : ({ ok: true, value: [] } as const),
-          contributions(person),
-          answers(person),
-        ])
+        const [everything, notifications, rules, skills, keys, connectors, secrets, accepted] =
+          await Promise.all([
+            agents.everything(person),
+            agents.notificationSettings(person),
+            agents.permissionRules(person),
+            options.skills.ownedBy(person),
+            options.apiKeys.list(person),
+            options.connectors.visibleTo({
+              personId: person,
+              organizationIds: [...viewer.value.organizations.keys()],
+            }),
+            options.secrets
+              ? options.secrets.list({ kind: 'person', personId: person })
+              : ({ ok: true, value: [] } as const),
+            answers(person),
+          ])
         if (
           !everything.ok ||
           !notifications.ok ||
@@ -351,7 +313,6 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           !keys.ok ||
           !connectors.ok ||
           !secrets.ok ||
-          !given.ok ||
           !accepted.ok
         )
           return unavailable()
@@ -387,11 +348,6 @@ export function accountServices(options: AccountOptions): readonly Service[] {
           exportedAt: at.toISOString(),
           account: view,
           consents: accepted.value.map((a) => ({ ...a, acceptedAt: a.acceptedAt.toISOString() })),
-          contributions: given.value.map((mark) => ({
-            conversationId: mark.conversationId,
-            version: mark.version,
-            contributedAt: mark.contributedAt.toISOString(),
-          })),
           conversations,
           shelf,
           notificationSettings,

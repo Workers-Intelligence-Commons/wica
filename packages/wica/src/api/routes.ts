@@ -138,13 +138,6 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.post('/conversations/:conversation/pages/:call/requests', serve('pass_page_request'))
   app.post('/conversations/:conversation/pages/:call/messages', serve('send_from_page'))
   app.post('/conversations/:conversation/resume', serve('resume_conversation'))
-  app.put('/conversations/:conversation/contribution', serve('contribute_conversation'))
-  app.get(
-    '/conversations/:conversation/contribution',
-    reach('read_contribution', (c, result) =>
-      result instanceof Refusal ? null : c.json((result as { contribution: object }).contribution),
-    ),
-  )
 
   app.get('/trash', serve('list_trash'))
   app.post('/trash/:conversation/restore', serve('restore_conversation'))
@@ -179,8 +172,6 @@ export function apiRoutes(options: ApiOptions): Hono<AuthorizedEnv> {
   app.delete('/settings/programs/:program', serve('disconnect_program'))
   app.get('/settings/consents', serve('list_texts_to_accept'))
   app.put('/settings/consents/:text', serve('accept_text'))
-  app.get('/settings/contributor', serve('read_contributor'))
-  app.put('/settings/contributor', serve('set_contributor'))
 
   /** Whether the person reads the stream, or the refusal to send instead. */
   const mayRead = async (c: Context, principal: Principal, stream: string) => {

@@ -25,7 +25,6 @@ const account = (roles: readonly RoleName[] = [], administrator = false): Accoun
 
 const context = (given: Partial<SettingsContext> & { account: AccountView }): SettingsContext => ({
   singlePerson: false,
-  official: false,
   ...given,
 })
 
@@ -139,11 +138,9 @@ test('a person sees no section their role does not give', () => {
   )
 })
 
-test('sign-in hides for one person without sign-in, and the commons shows on the official Wica', () => {
+test('sign-in hides for one person without sign-in', () => {
   const single = settingsTree(context({ account: account(), singlePerson: true }))[0]
   expect(single?.sections.map((s) => s.title)).not.toContain('Sign-in')
-  const official = settingsTree(context({ account: account(), official: true }))[0]
-  expect(official?.sections.map((s) => s.title)).toContain('Give to the commons')
 })
 
 /** Whether Wica's authorization lets `role` do every one of `actions` in its organization. */

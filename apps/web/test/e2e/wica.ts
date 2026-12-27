@@ -146,14 +146,7 @@ const terms = {
   id: 'terms',
   version: '1',
   title: 'The terms of the official instance',
-  body: 'The association runs this server for the people who use it.\n\nIt keeps your conversations only to run your agents, unless you give them to the commons.',
-}
-
-const contribution = {
-  id: 'contributor',
-  version: '1',
-  title: 'Give your conversations to the commons',
-  body: 'Your conversations go to the commons under CC0. The association keeps only anonymized information from them.\n\nYou can turn this off at any time; what you gave stays given.',
+  body: 'The association runs this server for the people who use it.\n\nIt keeps your conversations only to run your agents.',
 }
 
 const done = async (change: () => unknown) => {
@@ -280,9 +273,7 @@ export async function startDemoWica(
     }),
   ]
   const instance: Instance =
-    mode === 'official'
-      ? { kind: 'official', texts: [terms], contribution }
-      : { kind: 'self-hosted' }
+    mode === 'official' ? { kind: 'official', texts: [terms] } : { kind: 'self-hosted' }
   const machineLinks = inProcessLinks()
   const notion = pretendNotion(() => origin)
   // A pretend calendar whose tool brings a page, and a mail server, to try the closed frame (ADR

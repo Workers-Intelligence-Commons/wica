@@ -63,8 +63,8 @@ export type AccountOptions = {
   ) => Promise<Result<(file: StoredFile, bytes: Bytes) => Bytes, { readonly _tag: string }>>
   /** Absent, the export names no secret. */
   readonly secrets?: Pick<Secrets, 'list'>
-  /** Absent, the instance is self-hosted: no answers and no contributions. */
-  readonly consents?: Pick<Consents, 'answers' | 'contributions'>
+  /** Absent, the instance is self-hosted: no answers. */
+  readonly consents?: Pick<Consents, 'answers'>
   /** Erases the person's account; absent, the API offers no deletion of the account. */
   readonly erasure?: Erasure
   /** The stream of a conversation. */

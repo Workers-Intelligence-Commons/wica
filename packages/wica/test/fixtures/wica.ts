@@ -36,7 +36,7 @@ export type WicaExtras = {
   readonly tools?: ToolsPort
   /** Wica keeps the person's secrets under a test master key. */
   readonly secrets?: boolean
-  /** Wica is this instance, which decides whether it shows the contributor setting. */
+  /** Wica is this instance, which decides whether it asks for the association's texts. */
   readonly instance?: Instance
   /** How often an open stream checks its reader's rights again. */
   readonly rightsRecheckMs?: number

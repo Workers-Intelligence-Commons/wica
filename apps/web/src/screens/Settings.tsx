@@ -12,7 +12,6 @@ import { navigate, type Route, type SettingsPlace } from '../navigation.ts'
 import { Accounts } from '../settings/Accounts.tsx'
 import { Programs } from '../settings/Programs.tsx'
 import { Appearance } from '../settings/Appearance.tsx'
-import { Commons } from '../settings/Commons.tsx'
 import { Connectors } from '../settings/Connectors.tsx'
 import { failureText, type Scope } from '../settings/frame.tsx'
 import { Machines } from '../settings/Machines.tsx'
@@ -71,9 +70,8 @@ export function Settings(props: {
   const width = box?.width ?? null
   const narrow = width !== null && width < SIDE_BY_SIDE
   const account = useAccount()
-  // Whether Wica runs for one person without sign-in, and whether it is the official one.
+  // Whether Wica runs for one person without sign-in.
   const methods = useSignInMethods()
-  const contributor = useResource((client) => client.contributor())
   const opened = props.place.group === 'organization' ? props.place.organizationId : null
   // An administrator may open an organization they do not belong to: its name comes from it.
   const organization = useResource(
@@ -113,7 +111,6 @@ export function Settings(props: {
   const context: SettingsContext = {
     account: account.value,
     singlePerson: methods.state === 'ready' && methods.value.mode === 'single-person',
-    official: contributor.state === 'ready' && contributor.value.shown,
     opened:
       organization.state === 'ready' && organization.value !== null
         ? { id: organization.value.id, name: organization.value.name }
@@ -372,15 +369,7 @@ function Section(props: {
         case 'programs':
           return <Programs />
         case 'data':
-          return (
-            <YourData
-              official={context.official}
-              singlePerson={context.singlePerson}
-              signedInAt={account.signedInAt}
-            />
-          )
-        case 'commons':
-          return <Commons />
+          return <YourData singlePerson={context.singlePerson} signedInAt={account.signedInAt} />
       }
       break
     }

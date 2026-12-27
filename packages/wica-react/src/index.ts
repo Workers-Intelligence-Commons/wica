@@ -40,7 +40,6 @@ export {
   useAdminAccounts,
   useApiKeys,
   useConsentAnswers,
-  useContributions,
   useInstanceLimits,
   useOrganization,
   useOrganizationCandidates,

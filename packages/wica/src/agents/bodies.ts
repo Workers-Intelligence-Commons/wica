@@ -6,7 +6,6 @@ import type {
   AgentPatchBody,
   AnswerBody,
   Cap,
-  ContributorBody,
   ConversationPatchBody,
   DecisionBody,
   EditBody,
@@ -439,10 +438,4 @@ export function readNewConversation(
 
 export function readConsent(body: unknown): { version: string } | null {
   return isRecord(body) && isName(body.version) ? { version: body.version } : null
-}
-
-export function readContributor(body: unknown): ContributorBody | null {
-  if (!isRecord(body)) return null
-  if (body.on === false) return { on: false }
-  return body.on === true && isName(body.version) ? { on: true, version: body.version } : null
 }

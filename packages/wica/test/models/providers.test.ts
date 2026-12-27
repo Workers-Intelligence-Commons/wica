@@ -62,7 +62,6 @@ test("linked billing is the official instance's, set as a whole", async () => {
         ? ({
             kind,
             texts: [],
-            contribution: { id: 'c', version: '1', title: 'C', body: 'C' },
           } as const)
         : ({ kind } as const),
     readFile: async (path: string) => files[path] ?? '',

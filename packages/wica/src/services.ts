@@ -445,8 +445,6 @@ export function wicaServices(options: WicaOptions): Services {
       }),
       ...consentServices({
         ...(options.consents ? { consents: options.consents } : {}),
-        conversationOf: (call, id, action) =>
-          reachOf(agents.agents, rights)(call.principal, id, action),
         now,
       }),
       ...modelServices({

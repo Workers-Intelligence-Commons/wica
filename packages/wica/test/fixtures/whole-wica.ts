@@ -107,7 +107,6 @@ export async function whole(
       consents: createConsents(ports.consent, {
         kind: 'official',
         texts: [text('terms')],
-        contribution: text('contribution'),
       }),
       connectors: { fetch: nowhere },
       machines: {

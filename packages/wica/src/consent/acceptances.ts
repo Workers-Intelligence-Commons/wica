@@ -2,8 +2,7 @@ import type { Acceptance } from './port.ts'
 
 export type ConsentEvent = {
   readonly consentId: string
-  readonly kind: 'accept' | 'withdraw'
-  readonly version: string | null
+  readonly version: string
   readonly at: Date
 }
 
@@ -11,9 +10,8 @@ export type ConsentEvent = {
 export function acceptancesAfter(events: readonly ConsentEvent[]): Acceptance[] {
   const current = new Map<string, Acceptance>()
   for (const event of events) {
-    if (event.kind === 'withdraw' || event.version === null) current.delete(event.consentId)
     // Accepting again the version in force keeps the time of the first acceptance.
-    else if (current.get(event.consentId)?.version !== event.version)
+    if (current.get(event.consentId)?.version !== event.version)
       current.set(event.consentId, {
         consentId: event.consentId,
         version: event.version,

@@ -1,6 +1,6 @@
 # 0027. Deleted conversations and agents wait 30 days in a trash, and a person can delete their account
 
-Status: accepted, 2026-12-08. Its rule that erasing an agent ends its sub-agents is replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md).
+Status: accepted, 2026-12-08. Its rule that erasing an agent ends its sub-agents is replaced by [ADR 0057](0057-an-agent-has-many-conversations-and-channels-gather-several.md). What it says of conversations given to the commons is replaced by [ADR 0078](0078-nobody-gives-a-conversation-to-the-commons-from-wica.md).
 
 ## Context
 

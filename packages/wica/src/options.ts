@@ -118,7 +118,7 @@ export type WicaOptions = {
   readonly eraseConversations?: Agents['eraseOwner']
   /** The people's secrets, which the API writes and lists; absent, the API offers none. */
   readonly secrets?: Secrets
-  /** The consents of an official instance; absent, Wica shows no contributor setting. */
+  /** The consents of an official instance; absent, Wica asks for none. */
   readonly consents?: Consents
   /**
    * Origins besides Wica's own whose pages may act with a person's cookie, such as the

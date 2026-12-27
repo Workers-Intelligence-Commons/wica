@@ -4,7 +4,7 @@
 
 import type { ClientFailure, ConversationView } from '@workers-intelligence-commons/wica-client'
 
-import { useResource, useTrash, useWicaClient } from '@workers-intelligence-commons/wica-react'
+import { useTrash, useWicaClient } from '@workers-intelligence-commons/wica-react'
 import {
   Button,
   Checkbox,
@@ -124,21 +124,13 @@ export function DeleteButton(props: {
 }
 
 /** What a row of the trash says of what it holds: what it is, and when Wica erases it. */
-export function trashedLine(
-  conversation: Pick<ConversationView, 'agent' | 'deletedAt'>,
-  given: boolean,
-): string {
-  const kind = `${trashedKind(conversation)}${given ? ', given to the commons' : ''}`
+export function trashedLine(conversation: Pick<ConversationView, 'agent' | 'deletedAt'>): string {
+  const kind = trashedKind(conversation)
   return conversation.deletedAt ? `${kind} · erased on ${erasedOn(conversation.deletedAt)}` : kind
 }
 
 export function Trash() {
   const trash = useTrash()
-  // The conversations given to the commons, on the official instance only; elsewhere none.
-  const given = useResource((client) => client.contributions())
-  const givenIds = new Set(
-    given.state === 'ready' ? given.value.contributions.map((c) => c.conversationId) : [],
-  )
   return (
     <Room title="Trash" crab={null} icon="trash" views={[]} explain="trash-room" find={false}>
       <PageBody>
@@ -151,11 +143,7 @@ export function Trash() {
         ) : trash.state === 'failed' ? (
           <Unread onRetry={trash.reload}>{describe(trash.failure)}</Unread>
         ) : (
-          <Trashed
-            conversations={trash.value.conversations}
-            given={givenIds}
-            reload={trash.reload}
-          />
+          <Trashed conversations={trash.value.conversations} reload={trash.reload} />
         )}
       </PageBody>
     </Room>
@@ -185,7 +173,6 @@ export function namesOf(conversations: readonly Pick<ConversationView, 'title'>[
 
 function Trashed(props: {
   readonly conversations: readonly ConversationView[]
-  readonly given: ReadonlySet<string>
   readonly reload: () => Promise<void>
 }) {
   const client = useWicaClient()
@@ -237,7 +224,6 @@ function Trashed(props: {
     })
 
   const agents = chosen.filter((c) => c.agent !== null).length
-  const givenChosen = chosen.filter((c) => props.given.has(c.id)).length
 
   return (
     <Stack>
@@ -280,7 +266,7 @@ function Trashed(props: {
             />
             <Spacer />
             {/* What it is and when it goes stay together, so that a narrow row wraps them whole. */}
-            <Aside>{trashedLine(c, props.given.has(c.id))}</Aside>
+            <Aside>{trashedLine(c)}</Aside>
             <Button
               variant="quiet"
               busy={busy.on(c.id)}
@@ -314,9 +300,6 @@ function Trashed(props: {
             get {chosen.length === 1 ? 'it' : 'them'} back.
             {agents > 0
               ? ` A Wicamarade erased also ends its timers and the addresses other services wake it through.`
-              : ''}
-            {givenChosen > 0
-              ? ' What you gave to the commons stays there: the association erases it on request, as its texts say.'
               : ''}
           </P>
           <Row>

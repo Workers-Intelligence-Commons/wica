@@ -35,9 +35,6 @@ import {
   type ConnectorView,
   type ConsentBody,
   type ConsentTextView,
-  type ContributionView,
-  type ContributorBody,
-  type ContributorView,
   type ConversationEntry,
   type ArrangementBody,
   type ChannelPatchBody,
@@ -955,9 +952,6 @@ export function createWicaClient(options: WicaClientOptions) {
     rename: (name: string) => call('PATCH', apiPaths.person(), { name }, none),
     /** The person's answers to the association's texts, on the official instance. */
     consentAnswers: () => call<{ answers: ConsentAnswerView[] }>('GET', apiPaths.myConsents()),
-    /** The conversations the person gave to the commons. */
-    contributions: () =>
-      call<{ contributions: ContributionView[] }>('GET', apiPaths.myContributions()),
     /**
      * Takes over the conversations the browser held as a guest, once the person signed in: the
      * guest key goes with the person's credential, and is gone after.
@@ -1106,17 +1100,10 @@ export function createWicaClient(options: WicaClientOptions) {
       call<SkillView>('PATCH', apiPaths.skill(skillId), body),
     removeSkill: (skillId: string) => call('DELETE', apiPaths.skill(skillId), undefined, none),
 
-    contributor: () => call<ContributorView>('GET', apiPaths.contributor()),
-    setContributor: (body: ContributorBody) => call('PUT', apiPaths.contributor(), body, none),
     /** The association's texts to accept before going on, on the official instance only. */
     pendingConsents: () => call<{ texts: ConsentTextView[] }>('GET', apiPaths.consents()),
     acceptConsent: (consentId: string, body: ConsentBody) =>
       call('PUT', apiPaths.consent(consentId), body, none),
-    /** Gives a conversation, with an agent or none, to the commons. */
-    contribute: (agentId: string) =>
-      call<ContributionView>('PUT', apiPaths.contribution(agentId), undefined),
-    contribution: (agentId: string) =>
-      call<ContributionView | null>('GET', apiPaths.contribution(agentId)),
 
     /**
      * The administration (ADR 0020). The instance's admins list and create organizations and name

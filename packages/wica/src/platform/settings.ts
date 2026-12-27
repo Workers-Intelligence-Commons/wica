@@ -272,7 +272,7 @@ const isText = (text: unknown): text is ConsentText => {
 
 /**
  * Whether this server is the association's official instance (ADR 0015). `WICA_OFFICIAL_INSTANCE`
- * holds its texts as JSON, `{ "texts": [...], "contribution": {...} }`, each text with its `id`,
+ * holds its texts as JSON, `{ "texts": [...] }`, each text with its `id`,
  * `version`, `title` and `body`; absent, Wica is self-hosted.
  */
 export function instanceSetting(settings: Settings): Instance {
@@ -284,10 +284,10 @@ export function instanceSetting(settings: Settings): Instance {
   } catch {
     throw new Error('WICA_OFFICIAL_INSTANCE must be JSON')
   }
-  const { texts, contribution } = (parsed ?? {}) as { texts?: unknown; contribution?: unknown }
-  if (!Array.isArray(texts) || !texts.every(isText) || !isText(contribution))
-    throw new Error('WICA_OFFICIAL_INSTANCE must hold texts and a contribution text')
-  return { kind: 'official', texts, contribution }
+  const { texts } = (parsed ?? {}) as { texts?: unknown }
+  if (!Array.isArray(texts) || !texts.every(isText))
+    throw new Error('WICA_OFFICIAL_INSTANCE must hold texts')
+  return { kind: 'official', texts }
 }
 
 /**

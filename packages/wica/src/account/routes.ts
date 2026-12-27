@@ -24,7 +24,6 @@ export function accountRoutes(options: {
     serve('take_guest_conversations', 200, (_sent, c) => ({ key: c.req.header(GUEST_HEADER) })),
   )
   app.get('/consents', serve('list_accepted_texts'))
-  app.get('/contributions', serve('list_contributions'))
   app.get(
     '/export',
     reach('export_my_data', (c, result) => {
