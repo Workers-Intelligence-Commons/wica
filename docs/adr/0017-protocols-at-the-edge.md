@@ -1,6 +1,6 @@
 # 0017. Editors reach agents through ACP in the command line, and other tools through the Wica MCP
 
-Status: accepted, 2026-12-05
+Status: accepted, 2026-12-05. [ADR 0079](0079-five-packages-and-five-applications.md) adds the desktop application to its section on ACP in the command line.
 
 ## Context
 
