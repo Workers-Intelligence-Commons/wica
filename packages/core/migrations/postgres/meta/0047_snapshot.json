@@ -1811,12 +1811,6 @@
           "primaryKey": true,
           "notNull": true
         },
-        "count": {
-          "name": "count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
         "at": {
           "name": "at",
           "type": "timestamp with time zone",

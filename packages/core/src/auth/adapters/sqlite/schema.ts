@@ -96,7 +96,6 @@ export const signInProofs = sqliteTable('sign_in_proofs', {
  */
 export const signInTries = sqliteTable('sign_in_tries', {
   key: text('key').primaryKey(),
-  count: integer('count').notNull(),
   at: at('at').notNull(),
 })
 

@@ -1770,13 +1770,6 @@
           "notNull": true,
           "autoincrement": false
         },
-        "count": {
-          "name": "count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
         "at": {
           "name": "at",
           "type": "integer",

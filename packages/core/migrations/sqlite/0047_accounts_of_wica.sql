@@ -40,7 +40,6 @@ CREATE TABLE `sign_in_proofs` (
 --> statement-breakpoint
 CREATE TABLE `sign_in_tries` (
 	`key` text PRIMARY KEY NOT NULL,
-	`count` integer NOT NULL,
 	`at` integer NOT NULL
 );
 --> statement-breakpoint

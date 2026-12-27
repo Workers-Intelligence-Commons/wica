@@ -855,21 +855,31 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
       )
 
       test(
-        'count tries one at a time',
+        'count each of many tries at once, and refuse none for the others',
         withStores(async ({ tries }) => {
-          expect(await tries.read('k')).toEqual({ ok: true, value: null })
-          const first = await Promise.all([
-            tries.count('k', 0, 1, at(0)),
-            tries.count('k', 0, 1, at(0)),
-          ])
-          expect(first.map((it) => it.ok && it.value).toSorted()).toEqual([false, true])
-          expect(await tries.count('k', 0, 1, at(1))).toEqual({ ok: true, value: false })
-          expect(await tries.count('k', 1, 2, at(2))).toEqual({ ok: true, value: true })
-          expect(await tries.read('k')).toEqual({ ok: true, value: { count: 2, at: at(2) } })
-          await tries.count('other', 0, 1, at(5))
-          await tries.forgetBefore(at(2))
-          expect(await tries.read('k')).toEqual({ ok: true, value: null })
-          expect(await tries.read('other')).toEqual({ ok: true, value: { count: 1, at: at(5) } })
+          const rate = { atOnce: 30, everyMs: 60_000 }
+          const asked = await Promise.all(
+            Array.from({ length: 40 }, () => tries.take('k', rate, at(0))),
+          )
+          const taken = asked.filter((it) => it.ok && it.value === null)
+          expect(taken).toHaveLength(30)
+          expect(asked.filter((it) => it.ok && it.value !== null)).toHaveLength(10)
+          // One comes back each time the while has passed, and one that is given back at once.
+          expect(await tries.take('k', rate, at(0))).toEqual(ok(at(1)))
+          expect(await tries.take('k', rate, at(1))).toEqual(ok(null))
+          expect(await tries.take('k', rate, at(1))).toEqual(ok(at(2)))
+          await tries.giveBack('k', rate)
+          expect(await tries.take('k', rate, at(1))).toEqual(ok(null))
+          // What is full empties whole, and what is forgotten starts again.
+          await tries.take('other', { atOnce: 1, everyMs: 300_000 }, at(0))
+          await tries.forgetBefore(at(4))
+          expect(await tries.take('other', { atOnce: 1, everyMs: 300_000 }, at(4))).toEqual(
+            ok(at(5)),
+          )
+          await tries.forgetBefore(at(5))
+          expect(await tries.take('other', { atOnce: 1, everyMs: 300_000 }, at(5))).toEqual(
+            ok(null),
+          )
         }),
       )
 

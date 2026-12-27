@@ -359,25 +359,18 @@ export interface SignInProofStore {
   forgetEnded(now: Date): Promise<Result<void, StorageFailure>>
 }
 
-/**
- * What was tried under a name: `at` is when nothing of it is left to count, and `count` changes at
- * each write.
- */
-export type Tries = { readonly count: number; readonly at: Date }
+/** How often something may be done: so many at once, then one more each time `everyMs` has passed. */
+export type Rate = { readonly atOnce: number; readonly everyMs: number }
 
 /** Counts what is tried, such as the passwords of an address, under names that say nothing of it. */
 export interface SignInTryStore {
-  read(key: string): Promise<Result<Tries | null, StorageFailure>>
   /**
-   * Writes `next` and `at`, while the count is still `counted`, 0 for none. False, writing nothing,
-   * when it is not: of several tries at once, one goes on.
+   * Takes one turn of `key`; the moment to come back at, taking nothing, when none is left. Each of
+   * many turns asked at once is counted, and none of them is refused for the others' sake.
    */
-  count(
-    key: string,
-    counted: number,
-    next: number,
-    at: Date,
-  ): Promise<Result<boolean, StorageFailure>>
+  take(key: string, rate: Rate, now: Date): Promise<Result<Date | null, StorageFailure>>
+  /** Gives a turn back. */
+  giveBack(key: string, rate: Rate): Promise<Result<void, StorageFailure>>
   /** Forgets what nothing is left of at `now`. */
   forgetBefore(now: Date): Promise<Result<void, StorageFailure>>
 }

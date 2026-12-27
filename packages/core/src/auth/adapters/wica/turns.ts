@@ -4,12 +4,11 @@
 // Wica then forgets it. A turn that turned out to be harmless is given back.
 
 import { fail, ok, type Result } from '../../../result.ts'
-import type { SignInTryStore, StorageFailure } from '../../port.ts'
+import type { Rate, SignInTryStore, StorageFailure } from '../../port.ts'
 import type { Blind } from '../../blind.ts'
 
 const MINUTE = 60_000
 
-export type Rate = { readonly atOnce: number; readonly everyMs: number }
 export type Counted = { readonly name: string; readonly rate: Rate }
 
 export type Turn = {
@@ -17,42 +16,14 @@ export type Turn = {
   readonly back: () => Promise<Result<void, StorageFailure>>
 }
 
-/** How many times a count is read again when others write it at the same moment. */
-const AGAIN = 12
-
 export function turns(store: SignInTryStore, blind: Blind, now: () => Date) {
   /** Takes one of `counted`; the moment to come back at when there is none left. */
   async function one({ name, rate }: Counted): Promise<Result<Turn | Date, StorageFailure>> {
     const key = await blind(name)
     if (!key.ok) return key
-    const at = now().getTime()
-    const move = async (
-      by: number,
-      full: number | null,
-    ): Promise<Result<Date | null, StorageFailure>> => {
-      for (let i = 0; i < AGAIN; i++) {
-        const found = await store.read(key.value)
-        if (!found.ok) return found
-        // What is counted is kept as the moment when nothing of it is left.
-        const empty = Math.max(at, found.value?.at.getTime() ?? at) + by
-        if (full !== null && empty - at > full) return ok(new Date(empty - full))
-        if (full === null && found.value === null) return ok(null)
-        const counted = found.value?.count ?? 0
-        const written = await store.count(key.value, counted, counted + 1, new Date(empty))
-        if (!written.ok) return written
-        if (written.value) return ok(null)
-      }
-      return ok(full === null ? null : new Date(at + 1000))
-    }
-    const taken = await move(rate.everyMs, rate.atOnce * rate.everyMs)
+    const taken = await store.take(key.value, rate, now())
     if (!taken.ok) return taken
-    if (taken.value !== null) return ok(taken.value)
-    return ok({
-      back: async () => {
-        const given = await move(-rate.everyMs, null)
-        return given.ok ? ok(undefined) : given
-      },
-    })
+    return ok(taken.value ?? { back: () => store.giveBack(key.value, rate) })
   }
 
   return {

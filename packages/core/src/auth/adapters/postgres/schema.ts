@@ -106,7 +106,6 @@ export const signInProofs = pgTable('sign_in_proofs', {
  */
 export const signInTries = pgTable('sign_in_tries', {
   key: text('key').primaryKey(),
-  count: integer('count').notNull(),
   at: at('at').notNull(),
 })
 

@@ -1017,29 +1017,35 @@ function signInProofStore(db: SqliteDatabase): SignInProofStore {
 
 function signInTryStore(db: SqliteDatabase): SignInTryStore {
   return {
-    read: (key) =>
+    // What is counted is kept as the moment when nothing of it is left. One statement reads and writes
+    // it, so that many at once are each counted.
+    take: (key, { atOnce, everyMs }, now) =>
       attempt(async () => {
+        const later = sql`max(${signInTries.at}, ${now.getTime()}) + ${everyMs}`
+        const taken = await db
+          .insert(signInTries)
+          .values({ key, at: new Date(now.getTime() + everyMs) })
+          .onConflictDoUpdate({
+            target: signInTries.key,
+            set: { at: later },
+            setWhere: sql`${later} <= ${now.getTime() + atOnce * everyMs}`,
+          })
+          .returning({ key: signInTries.key })
+        if (taken.length > 0) return ok(null)
         const [row] = await db
-          .select({ count: signInTries.count, at: signInTries.at })
+          .select({ at: signInTries.at })
           .from(signInTries)
           .where(eq(signInTries.key, key))
-        return ok(row ?? null)
+        const empty = Math.max(row?.at.getTime() ?? 0, now.getTime())
+        return ok(new Date(Math.max(empty - (atOnce - 1) * everyMs, now.getTime())))
       }),
-    count: (key, counted, next, at) =>
+    giveBack: (key, { everyMs }) =>
       attempt(async () => {
-        const written =
-          counted === 0
-            ? await db
-                .insert(signInTries)
-                .values({ key, count: next, at })
-                .onConflictDoNothing()
-                .returning({ key: signInTries.key })
-            : await db
-                .update(signInTries)
-                .set({ count: next, at })
-                .where(and(eq(signInTries.key, key), eq(signInTries.count, counted)))
-                .returning({ key: signInTries.key })
-        return ok(written.length > 0)
+        await db
+          .update(signInTries)
+          .set({ at: sql`${signInTries.at} - ${everyMs}` })
+          .where(eq(signInTries.key, key))
+        return ok(undefined)
       }),
     forgetBefore: (now) =>
       attempt(async () => {
