@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { AuthStores, SignIn } from '../../src/auth/port.ts'
-import { WICA_IDENTITY } from '../../src/auth/port.ts'
+import { OWN_PROVIDER } from '../../src/auth/port.ts'
 
 const VIEW = { way: 'wica', emailLinks: false, passkeys: false } as const
 
@@ -14,7 +14,7 @@ export const trusting = (stores: AuthStores, _db: unknown, now: () => Date): Sig
   routes: (context) =>
     new Hono().post('/start', async (c) => {
       const { subject } = (await c.req.json()) as { subject: string }
-      const identity = { provider: WICA_IDENTITY, subject }
+      const identity = { provider: OWN_PROVIDER, subject }
       const owner = await stores.people.owner(identity)
       if (!owner.ok) return c.json({ error: owner.failure._tag }, 503)
       const personId = owner.value ?? crypto.randomUUID()

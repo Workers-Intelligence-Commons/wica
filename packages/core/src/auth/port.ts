@@ -158,7 +158,7 @@ export type Person = {
 }
 
 /** The provider of the identity of a person who may enter by Wica itself, whose subject is their id. */
-export const WICA_IDENTITY = 'wica'
+export const OWN_PROVIDER = 'wica'
 
 /**
  * A way a person is known (ADR 0081): `wica` with their own id, or the address of an SSO with the

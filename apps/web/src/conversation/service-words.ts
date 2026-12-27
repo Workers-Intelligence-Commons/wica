@@ -99,8 +99,8 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     icon: 'key',
   },
   make_scim_token: {
-    done: 'Made the token of your directory',
-    doing: 'Making the token of your directory',
+    done: 'Made the key of your directory',
+    doing: 'Making the key of your directory',
     icon: 'key',
   },
   set_scim_groups: {

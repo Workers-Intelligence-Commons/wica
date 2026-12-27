@@ -17,7 +17,7 @@ import {
   type SignInContext,
   type SignInFailure,
   type StorageFailure,
-  WICA_IDENTITY,
+  OWN_PROVIDER,
 } from '../../port.ts'
 import { hashToken } from '../../tokens.ts'
 import { passkeyCeremonies, passkeyPlace } from './passkeys.ts'
@@ -137,11 +137,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
 
   /** The person may come in by Wica from now on, such as one the SSO let in before. */
   const known = async (personId: string): Promise<Result<void, StorageFailure>> => {
-    const linked = await people.link(
-      personId,
-      { provider: WICA_IDENTITY, subject: personId },
-      now(),
-    )
+    const linked = await people.link(personId, { provider: OWN_PROVIDER, subject: personId }, now())
     return linked.ok || linked.failure._tag !== 'IdentityTaken'
       ? (linked as Result<void, StorageFailure>)
       : ok(undefined)
@@ -389,7 +385,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const id = crypto.randomUUID()
         const created = await people.createWithIdentity(
           { id, name, email, at: now() },
-          { provider: WICA_IDENTITY, subject: id },
+          { provider: OWN_PROVIDER, subject: id },
         )
         // Someone made the account from another link at the same moment.
         if (!created.ok)
@@ -501,7 +497,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const id = crypto.randomUUID()
         const created = await people.createWithIdentity(
           { id, name, at: now() },
-          { provider: WICA_IDENTITY, subject: id },
+          { provider: OWN_PROVIDER, subject: id },
         )
         if (!created.ok) return failed(c, { _tag: 'StorageUnavailable' })
         const kept = await stores.passwords.set({ personId: id, address, hash }, now())
