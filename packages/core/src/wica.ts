@@ -61,6 +61,7 @@ export function createWica(options: WicaOptions): Hono {
     now,
     ...auth,
     ...(options.scim ? { scim: options.scim } : {}),
+    ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     pages: { home: pages.home, signIn: pages.signIn, consent: pages.consent, ...auth.pages },
     ...(interfaceAddress === '' ? {} : { interfaceAddress }),
   })

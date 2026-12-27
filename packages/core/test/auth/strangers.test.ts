@@ -1,0 +1,275 @@
+// What a stranger can do to someone who has an account, or to the whole of Wica, by trying again and
+// again (ADR 0081): learn nothing, keep nobody out, and not make Wica work without end.
+
+import { beforeEach, describe, expect, test } from 'bun:test'
+import { hex } from '../../src/auth/tokens.ts'
+import { boundedChecks, knownPlace, TooBusy } from '../../src/auth/adapters/wica/checks.ts'
+import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
+import { placeOf } from '../../src/auth/place.ts'
+import { signInTries } from '../../src/auth/adapters/sqlite/schema.ts'
+import { SoftDevice } from './soft-passkey.ts'
+import { account, GOOD, MINUTE, open, type Open, OTHER } from './wica-server.ts'
+
+const DAY = 24 * 60 * MINUTE
+const [ADA, EVE, SCHOOL] = ['198.51.100.1', '203.0.113.9', '192.0.2.5']
+const ada = 'ada@example.org'
+
+describe('passwords tried by a stranger', () => {
+  let t: Open
+  let id: string
+  beforeEach(async () => {
+    t = await open({ emails: false, quick: true })
+    const home = t.browser()
+    await t.post(home, 'password/create', account(ada, 'Ada'), ADA)
+    id = (await t.who(home)) ?? ''
+  })
+  const enter = (tab: ReturnType<Open['browser']>, password: string, from?: string) =>
+    t.post(tab, 'password/enter', { email: ada, password }, from)
+
+  const probe = async (email: string) => {
+    const answers: number[] = []
+    const guess = async (i: number) =>
+      (await t.post(t.browser(), 'password/enter', { email, password: `guess ${i}` }, EVE)).status
+    for (let i = 0; i < 4; i++) answers.push(await guess(i))
+    const made = await t.post(t.browser(), 'password/create', account(email, 'Eve', OTHER), EVE)
+    answers.push(made.status)
+    const back = { email, password: OTHER }
+    answers.push((await t.post(t.browser(), 'password/enter', back, EVE)).status)
+    for (let i = 4; i < 14; i++) answers.push(await guess(i))
+    return answers
+  }
+
+  for (const [where, from] of [
+    ['from a place Wica knows', EVE],
+    ['from a place it does not', undefined],
+  ] as const)
+    test(`coming in to an account of theirs gives no more tries at another, ${where}`, async () => {
+      const [eve, device] = [t.browser(), new SoftDevice('https://wica.test')]
+      await t.post(eve, 'password/create', account(ada, 'Eve', OTHER), from)
+      expect((await t.passkey(eve, device)).status).toBe(201)
+      let checked = 0
+      for (let i = 0; i < 90; i++) {
+        const answer = await enter(t.browser(), `guess number ${i} of many`, from)
+        if (answer.status === 401) checked++
+        if (i % 3 === 0) await t.byPasskey(eve, device)
+        if (i % 3 === 1) await enter(eve, OTHER, from)
+      }
+      expect(checked).toBeLessThanOrEqual(60)
+      if (from !== undefined) expect(checked).toBeLessThanOrEqual(10)
+      expect(checked).toBeGreaterThan(0)
+    }, 60_000)
+
+  test('an account made at an address says nothing of whether it had one', async () => {
+    const known = await probe(ada)
+    expect(await probe('nobody@example.org')).toEqual(known)
+    expect(known.at(-1)).toBe(429)
+  }, 60_000)
+
+  test('nobody is kept out for long: elsewhere it still opens at once, and here once they stop', async () => {
+    for (let i = 0; i < 40; i++) await enter(t.browser(), `guess number ${i}`, EVE)
+    const back = t.browser()
+    expect((await enter(back, GOOD, ADA)).status).toBe(204)
+    expect(await t.who(back)).toBe(id)
+    expect((await enter(t.browser(), GOOD, EVE)).status).toBe(429)
+    t.later(16 * MINUTE)
+    expect((await enter(t.browser(), GOOD, EVE)).status).toBe(204)
+  }, 60_000)
+
+  test('from many places at once, they keep nobody out of a browser they came in from', async () => {
+    const [home, elsewhere] = [t.browser(), t.browser()]
+    expect((await enter(home, GOOD, ADA)).status).toBe(204)
+    for (let i = 0; i < 70; i++) await enter(t.browser(), `guess number ${i}`, `203.0.113.${i}`)
+    expect((await enter(elsewhere, GOOD, ADA)).status).toBe(429)
+    expect((await enter(home, GOOD, ADA)).status).toBe(204)
+    // The mark of a browser opens nothing, and says yes to its own person alone.
+    const eve = t.browser()
+    await t.post(eve, 'password/create', account('eve@example.org', 'Eve', OTHER), EVE)
+    expect((await enter(eve, GOOD, EVE)).status).toBe(429)
+    t.later(6 * MINUTE)
+    expect((await enter(elsewhere, GOOD, ADA)).status).toBe(204)
+  }, 60_000)
+
+  test('a school behind one address comes in while one of it tries passwords', async () => {
+    for (let i = 0; i < 40; i++)
+      await t.post(
+        t.browser(),
+        'password/enter',
+        { email: `x${i % 3}@example.org`, password: `guess ${i}` },
+        SCHOOL,
+      )
+    for (let i = 0; i < 25; i++) {
+      const pupil = account(`pupil${i}@example.org`, `Pupil ${i}`)
+      expect((await t.post(t.browser(), 'password/create', pupil, SCHOOL)).status).toBe(204)
+    }
+    expect((await enter(t.browser(), GOOD, SCHOOL)).status).toBe(204)
+  }, 60_000)
+
+  test('what is counted names nobody, and is forgotten once it limits nothing', async () => {
+    await enter(t.browser(), 'a guess', EVE)
+    const rows = await t.db.select().from(signInTries)
+    expect(rows.length).toBeGreaterThan(2)
+    for (const { key } of rows) {
+      expect(key).toMatch(/^[0-9a-f]{64}$/u)
+      for (const text of [`password ${ada}`, `passwords from ${EVE}`, EVE])
+        expect(key).not.toBe(
+          hex(
+            new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))),
+          ),
+        )
+    }
+    t.later(DAY / 24)
+    await t.signIn?.tend?.()
+    expect(await t.db.select().from(signInTries)).toEqual([])
+  })
+})
+
+const took = async (hashes: readonly string[]) => {
+  const start = process.cpuUsage()
+  for (let i = 0; i < 4; i++) await scryptPasswords.verify('a guess', hashes)
+  const { user, system } = process.cpuUsage(start)
+  return user + system
+}
+
+describe('the time a check takes', () => {
+  test('is the one of two salts, whoever shares the address', async () => {
+    const [mine, theirs] = [await scryptPasswords.hash(GOOD), await scryptPasswords.hash(OTHER)]
+    await took([])
+    const [none, one, two] = [await took([]), await took([mine]), await took([mine, theirs])]
+    for (const it of [none, one]) expect(it / two).toBeGreaterThan(0.7)
+    for (const it of [none, one]) expect(it / two).toBeLessThan(1.4)
+  })
+})
+
+describe('emails asked for by a stranger', () => {
+  let t: Open
+  beforeEach(async () => void (t = await open()))
+  /** Asks for a link and waits until what follows the answer is over. */
+  const ask = async (email: string, from?: string) => {
+    const answer = await t.post(t.browser(), 'link', { email }, from)
+    await Bun.sleep(20)
+    return answer.status
+  }
+  const lefts = (to: string) => t.sent.filter((it) => it.to === to).length
+
+  test('never leave someone without a link: one that serves, or a new one', async () => {
+    await t.byLink(t.browser(), ada, 'Ada')
+    t.sent.length = 0
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 8; i++) {
+        t.later(MINUTE)
+        await ask(ada, EVE)
+      }
+      // The last one that left no longer serves.
+      t.later(31 * MINUTE)
+      const before = lefts(ada)
+      expect(await ask(ada, ADA)).toBe(202)
+      expect(lefts(ada)).toBe(before + 1)
+      // Used, it serves no more either: another leaves, a minute later.
+      const token = await t.linkTo(ada)
+      expect((await t.post(t.browser(), 'link/enter', { token })).status).toBe(204)
+    }
+    expect(lefts(ada)).toBeLessThan(27)
+  })
+
+  test('are few for people nobody knows, and the ones Wica knows still get theirs', async () => {
+    await t.byLink(t.browser(), ada, 'Ada')
+    t.later(31 * MINUTE)
+    t.sent.length = 0
+    const all = await Promise.all(
+      Array.from({ length: 300 }, (_, i) =>
+        t.post(t.browser(), 'link', { email: `someone${i}@example.org` }, EVE),
+      ),
+    )
+    expect(new Set(all.map((it) => it.status))).toEqual(new Set([202]))
+    await Bun.sleep(100)
+    expect(t.sent.length).toBeLessThanOrEqual(60)
+    for (let i = 0; i < 400; i++)
+      await t.post(t.browser(), 'link', { email: `other${i}@example.org` }, `203.0.113.${i % 250}`)
+    await Bun.sleep(50)
+    expect(t.sent.length).toBeLessThanOrEqual(201)
+    expect(await ask(ada, EVE)).toBe(202)
+    expect(lefts(ada)).toBe(1)
+  }, 60_000)
+
+  test('that did not leave count for nothing', async () => {
+    await t.byLink(t.browser(), ada, 'Ada')
+    t.later(31 * MINUTE)
+    t.state.down = true
+    // The same answer each time, and for an address without an account.
+    for (let i = 0; i < 8; i++)
+      for (const email of [ada, 'nobody@example.org']) expect(await ask(email)).toBe(503)
+    t.state.down = false
+    t.later(5000)
+    t.sent.length = 0
+    expect(await ask(ada)).toBe(202)
+    expect(lefts(ada)).toBe(1)
+    // It broke between the look and the email: the answer cannot say so, and the next one leaves.
+    t.later(31 * MINUTE)
+    await ask('first@example.org')
+    t.state.down = true
+    expect(await ask(ada)).toBe(202)
+    t.state.down = false
+    t.later(5000)
+    expect(await ask(ada)).toBe(202)
+    expect(lefts(ada)).toBe(2)
+  })
+})
+
+const slow = () => {
+  let running = 0
+  let most = 0
+  return {
+    most: () => most,
+    hasher: {
+      hash: async () => '',
+      outdated: () => false,
+      verify: async () => {
+        most = Math.max(most, ++running)
+        await Bun.sleep(5)
+        running--
+        return [true]
+      },
+    },
+  }
+}
+
+describe('checks of passwords', () => {
+  test('a crowd from one place makes nobody else wait behind it', async () => {
+    const { hasher, most } = slow()
+    const checks = boundedChecks(hasher, { atOnce: 2, waiting: 40, fromOne: 8 })
+    const order: string[] = []
+    const crowd = Array.from({ length: 400 }, () =>
+      checks.verify(EVE, '', []).then(
+        () => order.push('eve'),
+        (cause: unknown) => {
+          expect(cause).toBeInstanceOf(TooBusy)
+          return 0
+        },
+      ),
+    )
+    const one = checks.verify(ADA, '', []).then(() => order.push('ada'))
+    await Promise.all([...crowd, one])
+    expect(order.indexOf('ada')).toBeLessThan(5)
+    expect(order).toHaveLength(11)
+    expect(most()).toBe(2)
+  })
+
+  test('a crowd from many places leaves room for someone Wica knows', async () => {
+    const { hasher } = slow()
+    const checks = boundedChecks(hasher, { atOnce: 2, waiting: 40, fromOne: 8 })
+    const crowd = Array.from({ length: 400 }, (_, i) => checks.verify(`place ${i}`, '', []))
+    const all = Promise.allSettled(crowd)
+    expect(await checks.verify(knownPlace('ada'), '', [])).toEqual([true])
+    const refused = (await all).filter((it) => it.status === 'rejected')
+    expect(refused).toHaveLength(400 - 42)
+  })
+})
+
+test('a place on the network is one address, or the block one subscriber has', () => {
+  expect(placeOf('::ffff:192.0.2.1')).toBe('192.0.2.1')
+  expect(placeOf(' 192.0.2.1 ')).toBe('192.0.2.1')
+  expect(placeOf('2001:db8:1:2:3:4:5:6')).toBe('2001:db8:1:2')
+  expect(placeOf('2001:db8:1:2::9')).toBe('2001:db8:1:2')
+  expect(placeOf('2001:DB8::9%eth0')).toBe('2001:db8:0:0')
+  for (const none of [undefined, '', 'unknown', '1.2.3', 'a:b']) expect(placeOf(none)).toBeNull()
+})

@@ -95,7 +95,7 @@ if (command !== undefined) {
 }
 await announceSetupToken(postgresPorts(db).orgs, new Date(), (line) => console.log(line))
 const wica = await nodeWica(
-  { ...config, testTools },
+  { ...config, testTools, onFly: 'FLY_MACHINE_ID' in process.env },
   db,
   postgresJsNotifications(sql),
   await openFolder(IMAGE.files),

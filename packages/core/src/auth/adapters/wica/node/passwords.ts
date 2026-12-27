@@ -56,7 +56,9 @@ export const scryptPasswords: PasswordHasher = {
       // A cheaper hash, from an earlier Wica, takes as long as the others.
       if (part.p < COST.p) await derive(password, NOBODY, COST.p - part.p)
     }
-    if (made.size === 0) await derive(password, NOBODY, COST.p)
+    // Two people who type one address share a salt, unless one of them had it from before: so
+    // every check takes as long as one of two salts, and says nothing of how many there are.
+    for (let i = made.size; i < 2; i++) await derive(password, NOBODY, COST.p)
     return parts.map((part) => {
       const key = part && made.get(`${part.p} ${part.salt}`)
       return key ? key.length === part.key.length && timingSafeEqual(key, part.key) : false

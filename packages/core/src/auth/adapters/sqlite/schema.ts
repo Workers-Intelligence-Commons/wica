@@ -88,7 +88,10 @@ export const signInProofs = sqliteTable('sign_in_proofs', {
   expiresAt: at('expires_at').notNull(),
 })
 
-/** How often something was tried in a row, such as the password of an address, by its hash. */
+/**
+ * What was tried, such as the passwords of an address, under a name that says nothing of it. `at` is
+ * when nothing of it is left to count.
+ */
 export const signInTries = sqliteTable('sign_in_tries', {
   key: text('key').primaryKey(),
   count: integer('count').notNull(),

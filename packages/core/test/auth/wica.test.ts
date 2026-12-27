@@ -1,100 +1,12 @@
 // Coming in by Wica itself (ADR 0081): a link by email, a password, a passkey, and what changes them.
 
 import { beforeEach, describe, expect, test } from 'bun:test'
-import type { ApiError, LinkView, WayInView } from '@workers-intelligence-commons/wica-client/api'
-import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
-import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
+import type { LinkView, WayInView } from '@workers-intelligence-commons/wica-client/api'
 import { signInConformance } from '../../src/auth/conformance.ts'
 import { hashToken } from '../../src/auth/tokens.ts'
-import type { Email } from '../../src/email/port.ts'
-import { ok } from '../../src/result.ts'
-import { browserOf, testWica, WICA } from './harness.ts'
+import { WICA } from './harness.ts'
 import { SoftDevice } from './soft-passkey.ts'
-
-const GOOD = 'paper boats on a river'
-const OTHER = 'lanterns over the harbour'
-const MINUTE = 60_000
-
-/** A server whose clock the test moves, and whose emails it reads. */
-async function open(options: { emails?: boolean; signUp?: 'open' | 'invitation' } = {}) {
-  let at = new Date('2026-12-20T10:00:00Z').getTime()
-  const sent: Email[] = []
-  const state = { emails: options.emails ?? true }
-  const sender = {
-    check: async () => ok(undefined),
-    send: async (email: Email) => {
-      sent.push(email)
-      return ok(undefined)
-    },
-  }
-  const now = () => new Date(at)
-  const t = await testWica(
-    (stores) =>
-      wicaSignIn({
-        stores,
-        now,
-        interfaceAddress: WICA,
-        email: () => (state.emails ? (sender as never) : null),
-        passwords: scryptPasswords,
-      }),
-    now,
-    options.signUp ? { signUp: options.signUp } : {},
-  )
-  const browser = () => browserOf({ 'wica.test': t.fetch })
-  type Tab = ReturnType<typeof browser>
-  const post = (tab: Tab, step: string, body: unknown = {}) =>
-    tab.fetch(
-      new Request(`${WICA}/auth/wica/${step}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      }),
-    )
-  /** The token of the link in the last email to `to`, once it left. */
-  const linkTo = async (to: string) => {
-    for (let i = 0; i < 200 && !sent.some((it) => it.to === to); i++) await Bun.sleep(5)
-    const email = sent.findLast((it) => it.to === to)
-    return /\/enter#(\S+)/u.exec(email?.text ?? '')?.[1] ?? null
-  }
-  const byLink = async (tab: Tab, email: string, name?: string) => {
-    at += MINUTE
-    sent.length = 0
-    expect((await post(tab, 'link', { email })).status).toBe(202)
-    const token = await linkTo(email)
-    if (token === null) throw new Error(`no link went to ${email}`)
-    return post(tab, 'link/enter', { token, name })
-  }
-  const passkey = async (tab: Tab, device: SoftDevice, name = 'Laptop') => {
-    const asked = await post(tab, 'passkey/new')
-    if (asked.status !== 200) return asked
-    return post(tab, 'passkey/add', { response: device.create(await asked.json()), name })
-  }
-  const byPasskey = async (
-    tab: Tab,
-    device: SoftDevice,
-    change?: Parameters<SoftDevice['get']>[1],
-  ) => {
-    const asked = await (await post(tab, 'passkey/options')).json()
-    return post(tab, 'passkey/enter', { response: device.get(asked, change) })
-  }
-  return {
-    ...t,
-    sent,
-    state,
-    browser,
-    post,
-    linkTo,
-    byLink,
-    passkey,
-    byPasskey,
-    who: t.wica.personOf,
-    later: (ms: number) => void (at += ms),
-  }
-}
-type Open = Awaited<ReturnType<typeof open>>
-
-const tag = async (response: Response) => ((await response.json()) as ApiError).error
-const account = (email: string, name: string, password = GOOD) => ({ email, name, password })
+import { account, GOOD, MINUTE, open, type Open, OTHER, tag } from './wica-server.ts'
 
 signInConformance('of Wica, by link', async () => {
   const t = await open()
@@ -248,32 +160,6 @@ describe('a password', () => {
     await t.post(back, 'password/enter', { email: 'ada@example.org', password: GOOD })
     expect(await t.who(back)).toBe(adaId)
   })
-
-  test('wrong ones make the next try wait, then stop until the person comes in another way', async () => {
-    await t.post(t.browser(), 'password/create', account('ada@example.org', 'Ada'))
-    const id = await t.stores.passwords.ofAddress('ada@example.org')
-    const personId = (id.ok && id.value[0]?.personId) || ''
-    const tryIt = (password: string) =>
-      t.post(t.browser(), 'password/enter', { email: 'ada@example.org', password })
-    for (let i = 0; i < 5; i++) expect(await tag(await tryIt(`wrong ${i}`))).toBe('WrongPassword')
-    // The right one waits too, so that waiting tells nothing.
-    expect(await tag(await tryIt(GOOD))).toBe('TooManyTries')
-    t.later(2 * MINUTE)
-    expect((await tryIt(GOOD)).status).toBe(204)
-    for (let i = 0; i < 100; i++) {
-      t.later(61 * MINUTE)
-      expect((await tryIt(`wrong ${i}`)).status).toBe(401)
-    }
-    t.later(24 * 60 * MINUTE)
-    expect(await tag(await tryIt(GOOD))).toBe('TooManyTries')
-    const made = await t.signIn?.linkFor?.(personId)
-    if (!made?.ok) throw new Error('no link')
-    const token = new URL(made.value.url).hash.slice(1)
-    const tab = t.browser()
-    expect((await t.post(tab, 'link/enter', { token })).status).toBe(204)
-    expect(await t.who(tab)).toBe(personId)
-    expect((await tryIt(GOOD)).status).toBe(204)
-  }, 60_000)
 
   test('changing it takes a recent sign-in or the current one, and signs the others out', async () => {
     const [here, there] = [t.browser(), t.browser()]

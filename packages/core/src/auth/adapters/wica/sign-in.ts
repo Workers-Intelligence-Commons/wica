@@ -8,7 +8,7 @@ import type {
 import { API_ERROR_STATUS } from '@workers-intelligence-commons/wica-client/api'
 import { type Email, type EmailSender, isOneAddress } from '../../../email/port.ts'
 import { fail, ok, type Result } from '../../../result.ts'
-import { EMAILED_LINK_MS, GIVEN_LINK_MS, makeLink } from '../../links.ts'
+import { EMAILED_LINK_MS, GIVEN_LINK_MS, makeLink, type MadeLink } from '../../links.ts'
 import {
   type AuthStores,
   type PasswordHasher,
@@ -16,10 +16,13 @@ import {
   type SignIn,
   type SignInContext,
   type SignInFailure,
+  type StoredPassword,
   type StorageFailure,
   OWN_PROVIDER,
 } from '../../port.ts'
-import { hashToken } from '../../tokens.ts'
+import type { Blind } from '../../blind.ts'
+import { readCookie, setCookie } from '../../cookies.ts'
+import { hashToken, randomToken, sameSecret } from '../../tokens.ts'
 import { passkeyCeremonies, passkeyPlace } from './passkeys.ts'
 import { passwordProblem } from './password-rules.ts'
 import {
@@ -31,7 +34,17 @@ import {
   takenEmail,
   unconfirmedEmail,
 } from './texts.ts'
-import { signInTries } from './tries.ts'
+import { boundedChecks, knownPlace, NOWHERE, TooBusy } from './checks.ts'
+import {
+  confirmTurns,
+  type Counted,
+  deviceTurns,
+  linkTurns,
+  ownTurns,
+  passwordTurns,
+  type Source,
+  turns,
+} from './turns.ts'
 
 // Wica signs people in itself (ADR 0081): a passkey, a password, or a link sent by email. While it
 // sends emails, a link is how anyone comes in for the first time or without their device, and it
@@ -47,10 +60,20 @@ export type WicaSignInOptions = {
   /** How emails leave now; `null` while an administrator set nothing. */
   readonly email: () => EmailSender | null
   readonly passwords: PasswordHasher
+  /** Names what is counted, without saying what it is. */
+  readonly blind: Blind
 }
 
 /** How long after coming in a person changes what lets them in without proving themself again. */
 const FRESH_MS = 15 * 60_000
+/** How long what emails said of whether they leave is believed. */
+const CHECKED_MS = 5000
+/**
+ * What tells Wica that someone came in from this browser before: a stranger who tries passwords at
+ * the same address then keeps nobody out of here.
+ */
+const DEVICE_COOKIE = 'wica_device'
+const DEVICE_SECONDS = 400 * 24 * 60 * 60
 const NAME_MAX = 100
 const EMAIL_MAX = 320
 
@@ -97,9 +120,10 @@ function afterAnswer(c: Context, work: Promise<unknown>): void {
 }
 
 /** Sends an email, and says in the log that it did not leave: the person may not learn it. */
-const send = async (sender: EmailSender, email: Email) => {
+const send = async (sender: EmailSender, email: Email): Promise<boolean> => {
   const sent = await sender.send(email)
   if (!sent.ok) console.error('an email of a sign-in did not leave', sent.failure._tag)
+  return sent.ok
 }
 
 const failed = (c: Context, failure: SignInFailure | { readonly _tag: string }) =>
@@ -113,18 +137,19 @@ const ended = (c: Context) =>
   refuse(c, 'LinkEnded', 'This link was used already, or it is too old.')
 
 export function wicaSignIn(options: WicaSignInOptions): SignIn {
-  const { stores, now, interfaceAddress, passwords } = options
+  const { stores, now, interfaceAddress, blind } = options
   const { people } = stores
   const place = passkeyPlace(interfaceAddress)
   const { host } = new URL(interfaceAddress)
   const ceremonies = place && passkeyCeremonies(stores, place, now)
-  const tries = signInTries(stores.tries, now)
+  const passwords = boundedChecks(options.passwords)
+  const { take: takeTurn } = turns(stores.tries, blind, now)
 
   const link = async (
     kind: 'enter' | 'confirm',
     personId: string | null,
     email: string,
-  ): Promise<string> => {
+  ): Promise<MadeLink> => {
     const made = await makeLink(
       stores.proofs,
       interfaceAddress,
@@ -132,7 +157,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
       now(),
     )
     if (!made.ok) throw new Error('could not keep a link', { cause: made.failure })
-    return made.value.url
+    return made.value
   }
 
   /** The person may come in by Wica from now on, such as one the SSO let in before. */
@@ -143,43 +168,137 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
       : ok(undefined)
   }
 
-  /** The rows of the address that `password` opens; counted, and refused after too many. */
-  const tryPassword = async (
-    address: string,
+  /** The mark of a browser someone came in from: who it was, a name of its own, and its proof. */
+  const markOf = async (personId: string, name: string) => {
+    const proof = await blind(`device ${name} of ${personId}`)
+    return proof.ok ? ok(`${name}.${proof.value}.${personId}`) : proof
+  }
+  const deviceIn = async (
+    request: Request,
+  ): Promise<Result<{ name: string; personId: string } | null, StorageFailure>> => {
+    const mark = readCookie(request, DEVICE_COOKIE) ?? ''
+    const [name = '', , ...rest] = mark.split('.')
+    const personId = rest.join('.')
+    if (name === '' || personId === '') return ok(null)
+    const right = await markOf(personId, name)
+    if (!right.ok) return right
+    return ok((await sameSecret(right.value, mark)) ? { name, personId } : null)
+  }
+
+  type Tried = Result<
+    string | null,
+    StorageFailure | { _tag: 'Wait'; until: Date } | { _tag: 'TooBusy' }
+  >
+
+  /** The account of `rows` that `password` opens, once a turn of `counted` was taken for it. */
+  const check = async (
     password: string,
+    rows: readonly StoredPassword[],
+    from: string,
+    counted: readonly Counted[],
     among: (personId: string) => boolean = () => true,
-  ): Promise<Result<string | null, StorageFailure | { _tag: 'Wait'; until: Date | null }>> => {
-    const turn = await tries.password(address)
+  ): Promise<Tried> => {
+    const turn = await takeTurn(...counted)
     if (!turn.ok) return turn
-    if ('until' in turn.value) return fail({ _tag: 'Wait', until: turn.value.until })
-    const rows = await stores.passwords.ofAddress(address)
-    if (!rows.ok) return rows
-    const right = await passwords.verify(
-      password,
-      rows.value.map((row) => row.hash),
-    )
-    const row = rows.value.find((it, i) => right[i] && among(it.personId))
+    if (turn.value instanceof Date) return fail({ _tag: 'Wait', until: turn.value })
+    let right: readonly boolean[]
+    try {
+      right = await passwords.verify(
+        from,
+        password,
+        rows.map((row) => row.hash),
+      )
+    } catch (cause) {
+      if (!(cause instanceof TooBusy)) throw cause
+      const back = await turn.value.back()
+      return back.ok ? fail({ _tag: 'TooBusy' }) : back
+    }
+    const row = rows.find((it, i) => right[i] && among(it.personId))
     if (row === undefined) return ok(null)
-    const cleared = await turn.value.right(rows.value.length === 1)
-    if (!cleared.ok) return cleared
+    // A right one costs nothing, and gives nothing: what others tried here still counts, and so
+    // does what this person tried at an address that others typed too.
+    const back = await turn.value.back()
+    if (!back.ok) return back
     if (passwords.outdated(row.hash)) {
-      const others = rows.value.filter((it) => it !== row).map((it) => it.hash)
-      const hash = await passwords.hash(password, others)
-      const kept = await stores.passwords.set({ ...row, hash }, now())
-      if (!kept.ok) return kept
+      const others = rows.filter((it) => it !== row).map((it) => it.hash)
+      try {
+        const hash = await passwords.hash(from, password, others)
+        const kept = await stores.passwords.set({ ...row, hash }, now())
+        if (!kept.ok) return kept
+      } catch (cause) {
+        // The next time they come in does it.
+        if (!(cause instanceof TooBusy)) throw cause
+      }
     }
     return ok(row.personId)
   }
 
-  const waits = (c: Context, until: Date | null) => {
-    const minutes = until && Math.ceil((until.getTime() - now().getTime()) / 60_000)
+  /** The account of the address that `password` opens. */
+  const tryPassword = async (
+    request: Request,
+    source: Source,
+    address: string,
+    password: string,
+  ): Promise<Tried> => {
+    const [rows, device] = [await stores.passwords.ofAddress(address), await deviceIn(request)]
+    if (!rows.ok) return rows
+    if (!device.ok) return device
+    const seen = device.value
+    const from = seen === null ? (source ?? NOWHERE) : knownPlace(seen.name)
+    const tried = await check(password, rows.value, from, passwordTurns(address, source))
+    if (tried.ok || tried.failure._tag !== 'Wait' || seen === null) return tried
+    // Strangers used up what may be tried here, and this browser still opens the account it knows.
+    if (!rows.value.some((row) => row.personId === seen.personId)) return tried
+    const again = deviceTurns(seen.name)
+    return check(password, rows.value, from, again, (id) => id === seen.personId)
+  }
+
+  /** The answer to a password that could not be tried. */
+  const untried = (
+    c: Context,
+    failure: Extract<Tried, { readonly ok: false }>['failure'],
+  ): Response => {
+    if (failure._tag === 'TooBusy')
+      return refuse(
+        c,
+        'TooManyTries',
+        'Too many people give a password at this moment. Try again in a few seconds.',
+      )
+    if (failure._tag !== 'Wait') return failed(c, failure)
+    const minutes = Math.max(1, Math.ceil((failure.until.getTime() - now().getTime()) / 60_000))
     return refuse(
       c,
       'TooManyTries',
-      minutes === null
-        ? 'Too many wrong passwords were tried for this address. Come in another way, or ask an administrator for a link.'
-        : `Too many wrong passwords were tried for this address. Try again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`,
+      `Too many wrong passwords were tried. Try again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}, or come in another way.`,
     )
+  }
+
+  let checked: { readonly at: number; readonly leaves: Promise<boolean> } | null = null
+  /** Whether emails leave now, asked once for everyone who asks at the same time. */
+  const leaves = (sender: EmailSender): Promise<boolean> => {
+    const at = now().getTime()
+    if (checked === null || Math.abs(at - checked.at) >= CHECKED_MS)
+      checked = { at, leaves: sender.check().then((it) => it.ok) }
+    return checked.leaves
+  }
+
+  /**
+   * Sends the email `write` makes, with the link it holds, if there are turns left for it. One that
+   * did not leave counts for nothing, and its link serves nobody.
+   */
+  const sendCounted = async (
+    sender: EmailSender,
+    counted: readonly Counted[],
+    write: () => Promise<{ readonly email: Email; readonly link: MadeLink | null }>,
+  ): Promise<void> => {
+    const turn = await takeTurn(...counted)
+    if (!turn.ok) throw new Error('could not count an email', { cause: turn.failure })
+    if (turn.value instanceof Date) return
+    const { email, link: made } = await write()
+    if (await send(sender, email)) return
+    await turn.value.back()
+    if (made !== null)
+      await stores.proofs.take(await hashToken(made.token), ['enter', 'confirm'], now())
   }
 
   /** Tells the person by email what changed, when Wica can. */
@@ -215,6 +334,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
   /** The hash of a new password, or why it is refused. */
   const hashed = async (
     c: Context,
+    from: string,
     password: string,
     about: readonly string[],
     address: string,
@@ -225,10 +345,16 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
     const rows = await stores.passwords.ofAddress(address)
     if (!rows.ok) return failed(c, rows.failure)
     const others = rows.value.filter((row) => row.personId !== except)
-    return passwords.hash(
-      password,
-      others.map((row) => row.hash),
-    )
+    try {
+      return await passwords.hash(
+        from,
+        password,
+        others.map((row) => row.hash),
+      )
+    } catch (cause) {
+      if (cause instanceof TooBusy) return untried(c, { _tag: 'TooBusy' })
+      throw cause
+    }
   }
 
   return {
@@ -241,6 +367,10 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         { kind: 'enter', personId, email: null, lastsMs },
         now(),
       ),
+    async tend() {
+      const forgotten = await stores.proofs.forgetEnded(now())
+      return forgotten.ok ? stores.tries.forgetBefore(now()) : forgotten
+    },
     routes(context: SignInContext) {
       const app = new Hono<{ Variables: { body: Body } }>()
       /** Lets the person in, in this browser. */
@@ -248,8 +378,22 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const entered = await context.enter(c.req.raw, personId)
         if (!entered.ok) return failed(c, entered.failure)
         c.header('set-cookie', entered.value)
+        const device = await deviceIn(c.req.raw)
+        if (device.ok && device.value?.personId !== personId) {
+          const mark = await markOf(personId, randomToken('d'))
+          if (mark.ok)
+            c.header(
+              'set-cookie',
+              setCookie(c.req.raw, DEVICE_COOKIE, mark.value, {
+                maxAgeSeconds: DEVICE_SECONDS,
+                path: '/auth/wica',
+              }),
+              { append: true },
+            )
+        }
         return c.body(null, 204)
       }
+      const sourceOf = (c: Context): Source => context.source(c.req.raw)
 
       app.use('*', async (c, next) => {
         c.header('cache-control', 'no-store')
@@ -286,12 +430,10 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const kept = await stores.passwords.of(found.person.id)
         if (!kept.ok) return failed(c, kept.failure)
         if (current === '' || kept.value === null) return refuse(c, 'SignInAgain')
-        const { address } = kept.value
-        const opened = await tryPassword(address, current, (id) => id === found.person.id)
-        if (!opened.ok)
-          return opened.failure._tag === 'Wait'
-            ? waits(c, opened.failure.until)
-            : failed(c, opened.failure)
+        const { id } = found.person
+        // Theirs alone is checked and counted: it says nothing of others who typed the address.
+        const opened = await check(current, [kept.value], knownPlace(id), ownTurns(id))
+        if (!opened.ok) return untried(c, opened.failure)
         return opened.value === null ? refuse(c, 'WrongPassword') : found
       }
 
@@ -303,38 +445,47 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         if (address === null) return refuse(c, 'InvalidRequest', 'Give your email address.')
         const sender = options.email()
         if (sender === null) return refuse(c, 'NotOffered')
-        const may = await tries.email(address)
-        if (!may.ok) return failed(c, may.failure)
-        // One left a moment ago: the answer is the same, for any address.
-        if (!may.value) return c.body(null, 202)
         // Whether emails leave at all is told, since it is the same for every address.
-        const reached = await sender.check()
-        if (!reached.ok)
+        if (!(await leaves(sender)))
           return refuse(
             c,
             'EmailUnavailable',
             'This Wica cannot send emails now. Try again later, or tell its administrator.',
           )
-        const write = async (): Promise<Email | null> => {
-          const personId = await people.byEmail(address)
-          if (!personId.ok) throw new Error('could not read the accounts')
-          if (personId.value !== null) {
-            const url = await link('enter', personId.value, address)
-            return enterEmail(address, host, url, EMAILED_LINK_MS / 60_000)
-          }
-          const admitted = await context.admits(address)
-          const typed = await stores.passwords.ofAddress(address)
-          if (!admitted.ok || !typed.ok) throw new Error('could not read who may have an account')
-          const url = admitted.value ? await link('enter', null, address) : null
-          if (typed.value.length > 0) return unconfirmedEmail(address, host, url)
-          return url === null
-            ? noAccountEmail(address, host)
-            : enterEmail(address, host, url, EMAILED_LINK_MS / 60_000)
+        const source = sourceOf(c)
+        const answer = async () => {
+          const [personId, invited, admitted, typed, served] = [
+            await people.byEmail(address),
+            await stores.signUp.invited(address),
+            await context.admits(address),
+            await stores.passwords.ofAddress(address),
+            await stores.proofs.serves('enter', address, now()),
+          ]
+          if (!personId.ok || !invited.ok || !admitted.ok || !typed.ok || !served.ok)
+            throw new Error('could not read who may come in')
+          const expected = personId.value !== null || invited.value
+          await sendCounted(
+            sender,
+            linkTurns(address, source, { known: expected, served: served.value }),
+            async () => {
+              const made =
+                personId.value !== null || admitted.value
+                  ? await link('enter', personId.value, address)
+                  : null
+              const url = made?.url ?? null
+              const minutes = EMAILED_LINK_MS / 60_000
+              const email =
+                personId.value === null && typed.value.length > 0
+                  ? unconfirmedEmail(address, host, url)
+                  : url === null
+                    ? noAccountEmail(address, host)
+                    : enterEmail(address, host, url, minutes)
+              return { email, link: made }
+            },
+          )
         }
-        afterAnswer(
-          c,
-          write().then((email) => email && send(sender, email)),
-        )
+        // The answer is the same for any address, one that had an email a moment ago included.
+        afterAnswer(c, answer())
         return c.body(null, 202)
       })
 
@@ -369,12 +520,6 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         if (person !== null) {
           const linked = await known(person.id)
           if (!linked.ok) return failed(c, linked.failure)
-          const password = await stores.passwords.of(person.id)
-          if (!password.ok) return failed(c, password.failure)
-          if (password.value) {
-            const again = await tries.passwordAgain(password.value.address)
-            if (!again.ok) return failed(c, again.failure)
-          }
           return enter(c, person.id)
         }
         if (email === null || name === null) return ended(c)
@@ -404,23 +549,20 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         if (sender === null) return refuse(c, 'NotOffered')
         const found = await proved(c)
         if (found instanceof Response) return found
-        const may = await tries.email(address)
-        if (!may.ok) return failed(c, may.failure)
-        if (!may.value) return c.body(null, 202)
-        const reached = await sender.check()
-        if (!reached.ok)
+        if (!(await leaves(sender)))
           return refuse(c, 'EmailUnavailable', 'This Wica cannot send emails now. Try again later.')
         const { id } = found.person
-        const write = async () => {
-          const owner = await people.byEmail(address)
-          if (!owner.ok) throw new Error('could not read the accounts')
-          if (owner.value !== null && owner.value !== id) return takenEmail(address, host)
-          const url = await link('confirm', id, address)
-          return confirmEmail(address, host, url, EMAILED_LINK_MS / 60_000)
-        }
         afterAnswer(
           c,
-          write().then((email) => send(sender, email)),
+          sendCounted(sender, confirmTurns(id, address), async () => {
+            const owner = await people.byEmail(address)
+            if (!owner.ok) throw new Error('could not read the accounts')
+            if (owner.value !== null && owner.value !== id)
+              return { email: takenEmail(address, host), link: null }
+            const made = await link('confirm', id, address)
+            const email = confirmEmail(address, host, made.url, EMAILED_LINK_MS / 60_000)
+            return { email, link: made }
+          }),
         )
         return c.body(null, 202)
       })
@@ -462,11 +604,8 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
           return refuse(c, 'InvalidRequest', 'Give your email address and your password.')
         // No password is longer, and a longer text would only make Wica work.
         if (password.length > 1000) return refuse(c, 'WrongPassword')
-        const opened = await tryPassword(address, password)
-        if (!opened.ok)
-          return opened.failure._tag === 'Wait'
-            ? waits(c, opened.failure.until)
-            : failed(c, opened.failure)
+        const opened = await tryPassword(c.req.raw, sourceOf(c), address, password)
+        if (!opened.ok) return untried(c, opened.failure)
         return opened.value === null
           ? refuse(c, 'WrongPassword', 'This email address and this password do not go together.')
           : enter(c, opened.value)
@@ -483,16 +622,13 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const problem = passwordProblem(password, [name, address, host])
         if (problem !== null) return refuse(c, 'PasswordRefused', PASSWORD_REASONS[problem])
         // Someone who made their account already comes in to it, instead of making another.
-        const opened = await tryPassword(address, password)
-        if (!opened.ok)
-          return opened.failure._tag === 'Wait'
-            ? waits(c, opened.failure.until)
-            : failed(c, opened.failure)
+        const opened = await tryPassword(c.req.raw, sourceOf(c), address, password)
+        if (!opened.ok) return untried(c, opened.failure)
         if (opened.value !== null) return enter(c, opened.value)
         const admitted = await context.admits(address)
         if (!admitted.ok) return failed(c, admitted.failure)
         if (!admitted.value) return failed(c, { _tag: 'SignUpClosed' })
-        const hash = await hashed(c, password, [name], address)
+        const hash = await hashed(c, sourceOf(c) ?? NOWHERE, password, [name], address)
         if (hash instanceof Response) return hash
         const id = crypto.randomUUID()
         const created = await people.createWithIdentity(
@@ -506,13 +642,6 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
           // Nobody could come in to an account without its password.
           await people.erase(id)
           return failed(c, arrived.failure)
-        }
-        // Others may have typed the same address: making accounts must not give tries at theirs.
-        const rows = await stores.passwords.ofAddress(address)
-        if (!rows.ok) return failed(c, rows.failure)
-        if (rows.value.length === 1) {
-          const again = await tries.passwordAgain(address)
-          if (!again.ok) return failed(c, again.failure)
         }
         return enter(c, id)
       })
@@ -528,6 +657,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
           return refuse(c, 'InvalidRequest', 'Give the email address you will type with it.')
         const hash = await hashed(
           c,
+          knownPlace(person.id),
           textOf(c.var.body, 'password'),
           [person.name],
           address,
@@ -568,12 +698,6 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
                 ? 'No account here has this passkey any more. Come in another way.'
                 : 'This passkey did not work. Try again, or come in another way.',
             )
-          const password = await stores.passwords.of(entered.value.personId)
-          if (!password.ok) return failed(c, password.failure)
-          if (password.value) {
-            const again = await tries.passwordAgain(password.value.address)
-            if (!again.ok) return failed(c, again.failure)
-          }
           return enter(c, entered.value.personId)
         })
 

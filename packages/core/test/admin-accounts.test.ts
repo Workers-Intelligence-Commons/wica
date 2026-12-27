@@ -3,6 +3,7 @@
 
 import { issueSetupToken } from '../src/orgs/port.ts'
 import { expect, test } from 'bun:test'
+import { blindWith } from '../src/auth/blind.ts'
 import { scryptPasswords } from '../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../src/auth/adapters/wica/sign-in.ts'
 import type { SignUpMode } from '../src/auth/port.ts'
@@ -29,6 +30,7 @@ async function setUp(email: boolean, signUpMode: SignUpMode = 'open') {
     now: () => new Date(),
     interfaceAddress: WICA,
     passwords: scryptPasswords,
+    blind: blindWith('test'),
     email: () =>
       email
         ? {

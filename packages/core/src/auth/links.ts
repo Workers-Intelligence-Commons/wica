@@ -12,6 +12,9 @@ export const EMAILED_LINK_MS = 30 * 60_000
 /** How long a link serves that someone passes on by hand. */
 export const GIVEN_LINK_MS = 24 * 60 * 60_000
 
+/** A link just made; its token is in it, and nowhere else. */
+export type MadeLink = { readonly url: string; readonly token: string; readonly until: Date }
+
 /** Makes a link of the interface at `address`, and keeps what it proves. */
 export async function makeLink(
   proofs: SignInProofStore,
@@ -21,7 +24,7 @@ export async function makeLink(
     readonly lastsMs: number
   },
   now: Date,
-): Promise<Result<{ readonly url: string; readonly until: Date }, StorageFailure>> {
+): Promise<Result<MadeLink, StorageFailure>> {
   const token = randomToken(PREFIX.link)
   const { lastsMs, ...rest } = proof
   const until = new Date(now.getTime() + lastsMs)
@@ -29,5 +32,5 @@ export async function makeLink(
   if (!forgotten.ok) return forgotten
   const kept = await proofs.keep({ ...rest, hash: await hashToken(token), expiresAt: until })
   if (!kept.ok) return kept
-  return ok({ url: `${interfacePagesAt(address).enter}#${token}`, until })
+  return ok({ token, url: `${interfacePagesAt(address).enter}#${token}`, until })
 }

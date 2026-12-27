@@ -1,6 +1,7 @@
 // The way in that the variables of a server choose (ADR 0081), for the composition roots. Only the
 // adapter chosen is loaded.
 
+import { wicaBlind } from '../auth/blind.ts'
 import type { AuthStores, SignIn } from '../auth/port.ts'
 import type { EmailSender } from '../email/port.ts'
 import type { Secrets } from '../secrets/port.ts'
@@ -45,5 +46,6 @@ export async function chosenSignIn(
     interfaceAddress: options.interfaceAddress === '' ? wicaUrl : options.interfaceAddress,
     email: options.email,
     passwords: scryptPasswords,
+    blind: wicaBlind(secrets),
   })
 }

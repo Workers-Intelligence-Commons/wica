@@ -1,3 +1,4 @@
+import { ok } from '../../src/result.ts'
 import { Hono } from 'hono'
 import type { AuthStores, SignIn } from '../../src/auth/port.ts'
 import { OWN_PROVIDER } from '../../src/auth/port.ts'
@@ -5,11 +6,17 @@ import { OWN_PROVIDER } from '../../src/auth/port.ts'
 const VIEW = { way: 'wica', emailLinks: false, passkeys: false } as const
 
 /** A way in through which nobody comes, for a server whose people the test signs in itself. */
-export const closed: SignIn = { way: 'wica', view: () => VIEW, routes: () => new Hono() }
+export const closed: SignIn = {
+  way: 'wica',
+  tend: async () => ok(undefined),
+  view: () => VIEW,
+  routes: () => new Hono(),
+}
 
 /** A way in that believes whoever posts `{ subject }`, for tests of what comes after it. */
 export const trusting = (stores: AuthStores, _db: unknown, now: () => Date): SignIn => ({
   way: 'wica',
+  tend: async () => ok(undefined),
   view: () => VIEW,
   routes: (context) =>
     new Hono().post('/start', async (c) => {

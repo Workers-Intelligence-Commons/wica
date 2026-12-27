@@ -12,6 +12,7 @@ import {
 import { createSecrets, environmentMasterKey } from '../src/platform/secrets.ts'
 import { createInstanceSettings } from '../src/settings/settings.ts'
 import { sqlitePorts } from '../src/platform/sqlite.ts'
+import { blindWith } from '../src/auth/blind.ts'
 import { scryptPasswords } from '../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../src/auth/adapters/wica/sign-in.ts'
 import { fakeSso, throughSso } from './auth/fake-sso.ts'
@@ -77,6 +78,7 @@ test('a command on the server lets in an account that has neither password nor p
         interfaceAddress: WICA,
         email: () => null,
         passwords: scryptPasswords,
+        blind: blindWith('test'),
       }),
     () => at,
   )

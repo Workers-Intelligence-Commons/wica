@@ -266,7 +266,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
       return app
     },
 
-    async recheck() {
+    async tend() {
       const ends = now().getTime() + ROUND_MS
       let unanswered = 0
       while (now().getTime() < ends) {

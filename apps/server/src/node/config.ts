@@ -17,4 +17,6 @@ export type NodeConfig = Omit<ReadVariables, 'databaseUrl' | 'port'> & {
    * `--test-tools`, which only the end-to-end suite gives.
    */
   readonly testTools?: boolean
+  /** Fly.io runs this server: it says so in the environment of what it runs. */
+  readonly onFly?: boolean
 }

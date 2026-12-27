@@ -7,6 +7,7 @@ import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { upgradeWebSocket } from 'hono/bun'
+import { blindWith } from '../../src/auth/blind.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
 import { assembleWica } from '../../src/platform/assemble.ts'
@@ -94,6 +95,7 @@ async function start(
           now,
           interfaceAddress: 'http://localhost',
           passwords: scryptPasswords,
+          blind: blindWith('test'),
           email: () => {
             const setting = settings.current().email
             return setting && email.sender(setting)

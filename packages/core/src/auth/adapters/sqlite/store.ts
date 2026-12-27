@@ -823,6 +823,21 @@ function signInProofStore(db: SqliteDatabase): SignInProofStore {
             .returning(),
         ),
       ),
+    serves: (kind, email, now) =>
+      attempt(async () => {
+        const [row] = await db
+          .select({ hash: signInProofs.hash })
+          .from(signInProofs)
+          .where(
+            and(
+              eq(signInProofs.kind, kind),
+              eq(signInProofs.email, email),
+              gt(signInProofs.expiresAt, now),
+            ),
+          )
+          .limit(1)
+        return ok(row !== undefined)
+      }),
     forgetOf: (personId) =>
       attempt(async () => {
         await db.delete(signInProofs).where(eq(signInProofs.personId, personId))
@@ -862,14 +877,9 @@ function signInTryStore(db: SqliteDatabase): SignInTryStore {
                 .returning({ key: signInTries.key })
         return ok(written.length > 0)
       }),
-    forget: (key) =>
+    forgetBefore: (now) =>
       attempt(async () => {
-        await db.delete(signInTries).where(eq(signInTries.key, key))
-        return ok(undefined)
-      }),
-    forgetBefore: (before) =>
-      attempt(async () => {
-        await db.delete(signInTries).where(lt(signInTries.at, before))
+        await db.delete(signInTries).where(lte(signInTries.at, now))
         return ok(undefined)
       }),
   }

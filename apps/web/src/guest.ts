@@ -32,6 +32,8 @@ export const GUEST_CONSENT = {
       'nothing else.',
     'Your conversations stay with this browser until you sign in, then they move to your ' +
       'account. Wica forgets them after 30 days without a message.',
+    'When you sign in, Wica counts the tries that come from your network address, so that nobody ' +
+      'can guess passwords without end. It keeps a code in place of the address, for a few hours.',
   ],
 } as const
 

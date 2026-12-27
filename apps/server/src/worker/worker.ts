@@ -203,7 +203,7 @@ export default {
     )
     context.waitUntil(
       start(env)
-        .then(({ way }) => way.recheck?.())
+        .then(({ way }) => way.tend())
         .then((asked) => {
           if (asked && !asked.ok) console.error('could not ask who has access', asked.failure)
         }),

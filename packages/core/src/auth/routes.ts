@@ -38,6 +38,8 @@ export type AuthOptions = {
    * where Wica signs people in itself, Wica takes none.
    */
   readonly scim?: () => ScimSetting | null
+  /** The network address a request came from, as the platform knows it. */
+  readonly clientAddress?: (request: Request) => string | undefined
   readonly now: Clock
   readonly pages?: Partial<AuthPages>
   /** The interface's public address, when it is not at the root of Wica's origin (ADR 0041). */
@@ -90,7 +92,13 @@ export function authentication(options: AuthOptions): {
     app.route(
       `/auth/${signIn.way}`,
       signIn.routes(
-        signInContext(stores, now, { home: pages.home, signIn: pages.signIn }, options.orgs),
+        signInContext(
+          stores,
+          now,
+          { home: pages.home, signIn: pages.signIn },
+          options.orgs,
+          options.clientAddress,
+        ),
       ),
     )
 

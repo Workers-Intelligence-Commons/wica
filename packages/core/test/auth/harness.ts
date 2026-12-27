@@ -100,6 +100,8 @@ export async function testWica(
     db?: SqliteDatabase
     /** The interface's public address, when it is not at Wica's root (ADR 0041). */
     interfaceAddress?: string
+    /** Where a request comes from, as the platform's proxy says. */
+    clientAddress?: (request: Request) => string | undefined
   } = {},
 ): Promise<TestWica> {
   const db = options.db ?? (await databases.sqlite()).db
@@ -113,6 +115,7 @@ export async function testWica(
     orgs,
     mode: resolved,
     now,
+    ...(options.clientAddress ? { clientAddress: options.clientAddress } : {}),
     ...(options.scim ? { scim: () => options.scim ?? null } : {}),
     ...(options.interfaceAddress ? { interfaceAddress: options.interfaceAddress } : {}),
   })

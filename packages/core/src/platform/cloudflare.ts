@@ -231,6 +231,9 @@ function guestsApartThrough(
   }
 }
 
+/** The address a request came from, which Cloudflare writes over anything the request said. */
+const cloudflareAddress = (request: Request) => request.headers.get('cf-connecting-ip') ?? undefined
+
 /**
  * The agents of one person, as their Durable Object serves them: the API, the Wica MCP and the
  * webhook addresses, the streams' sockets, and the alarm that fires the agents' timers.
@@ -297,8 +300,7 @@ export function personAgents(options: PersonAgentsOptions): {
               : eraseOwnerApart(options.forward as Forward, ownerId),
         }
       : {}),
-    // Cloudflare names the address a request came from.
-    clientAddress: (request) => request.headers.get('cf-connecting-ip') ?? undefined,
+    clientAddress: cloudflareAddress,
     ...(options.publicAddress ? { ownAddress: () => options.publicAddress as string } : {}),
     // The agents reach the person's machines through each machine's object.
     ...(options.machines
@@ -483,6 +485,7 @@ export function cloudflareFront(
     scim: () => options.settings.current().scim,
     auth: options.auth,
     now: options.now,
+    clientAddress: cloudflareAddress,
     ...(machines
       ? {
           machines: {

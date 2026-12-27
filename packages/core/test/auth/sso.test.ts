@@ -1,6 +1,7 @@
 // Coming in through an SSO (ADR 0081): whose account it opens, and when it closes one.
 
 import { describe, expect, test } from 'bun:test'
+import { blindWith } from '../../src/auth/blind.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
 import { signInConformance } from '../../src/auth/conformance.ts'
@@ -21,8 +22,7 @@ async function open(options: { signUp?: 'open' | 'invitation'; db?: SqliteDataba
     const last = await enterBySso(tab, WICA, who)
     return { tab, id: await t.wica.personOf(tab), to: last.headers.get('location') ?? '' }
   }
-  const recheck = async () =>
-    expect(await t.signIn?.recheck?.()).toEqual({ ok: true, value: undefined })
+  const recheck = async () => expect(await t.signIn?.tend()).toEqual({ ok: true, value: undefined })
   const person = async (id: string | null) => {
     const found = await t.stores.people.get(id ?? '')
     if (!found.ok || found.value === null) throw new Error('nobody')
@@ -130,6 +130,7 @@ async function moved() {
         interfaceAddress: WICA,
         email: () => null,
         passwords: scryptPasswords,
+        blind: blindWith('test'),
       }),
     before,
   )

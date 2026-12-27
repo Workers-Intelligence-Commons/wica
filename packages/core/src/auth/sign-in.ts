@@ -1,6 +1,7 @@
 import type { OrgStore } from '../orgs/port.ts'
 import { fail, ok, type Result } from '../result.ts'
 import { type Clock, openSession, SESSION_TTL_MS, sessionOf } from './authenticator.ts'
+import { placeOf } from './place.ts'
 import type { AuthStores, SignInContext, StorageFailure } from './port.ts'
 
 /**
@@ -13,9 +14,11 @@ export function signInContext(
   now: Clock,
   pages: SignInContext['pages'],
   orgs?: Pick<OrgStore, 'instanceAdmins'>,
+  clientAddress: (request: Request) => string | undefined = () => undefined,
 ): SignInContext {
   return {
     pages,
+    source: (request) => placeOf(clientAddress(request)),
     async enter(request, personId, options = {}) {
       const person = await stores.people.get(personId)
       if (!person.ok) return person

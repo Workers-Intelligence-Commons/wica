@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { ok } from '../result.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { postgresAuthStores } from './adapters/postgres/store.ts'
 import { sqliteAuthStores } from './adapters/sqlite/store.ts'
@@ -733,6 +734,10 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           await proofs.keep({ ...proof, hash: 'of p1', personId: 'p1' })
           await proofs.keep({ ...proof, hash: 'old', expiresAt: at(2) })
           await proofs.keep({ ...proof, hash: 'new' })
+          expect(await proofs.serves('enter', 'ada@example.org', at(1))).toEqual(ok(true))
+          expect(await proofs.serves('confirm', 'ada@example.org', at(1))).toEqual(ok(false))
+          expect(await proofs.serves('enter', 'eve@example.org', at(1))).toEqual(ok(false))
+          expect(await proofs.serves('enter', 'ada@example.org', at(15))).toEqual(ok(false))
           await proofs.forgetOf('p1')
           await proofs.forgetEnded(at(3))
           for (const [hash, there] of [
@@ -759,10 +764,9 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await tries.count('k', 1, 2, at(2))).toEqual({ ok: true, value: true })
           expect(await tries.read('k')).toEqual({ ok: true, value: { count: 2, at: at(2) } })
           await tries.count('other', 0, 1, at(5))
-          await tries.forgetBefore(at(3))
+          await tries.forgetBefore(at(2))
           expect(await tries.read('k')).toEqual({ ok: true, value: null })
-          await tries.forget('other')
-          expect(await tries.read('other')).toEqual({ ok: true, value: null })
+          expect(await tries.read('other')).toEqual({ ok: true, value: { count: 1, at: at(5) } })
         }),
       )
 

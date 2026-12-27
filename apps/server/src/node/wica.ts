@@ -5,6 +5,7 @@
 
 import { lookup } from 'node:dns/promises'
 import * as fs from 'node:fs/promises'
+import type { IncomingMessage } from 'node:http'
 import * as os from 'node:os'
 import { upgradeWebSocket } from '@hono/node-server'
 import { createConsents, type PostgresDatabase } from '@workers-intelligence-commons/wica-core'
@@ -45,6 +46,7 @@ import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import type { NodeConfig } from './config.ts'
 import { nodeScripts } from './scripts.ts'
+import { ADDRESS_HEADER, PROXY, senders } from './sender.ts'
 
 /** `LISTEN/NOTIFY` over postgres.js, which listens on a connection of its own. */
 export function postgresJsNotifications(sql: Sql): PostgresNotifications {
@@ -176,28 +178,39 @@ export async function nodeWica(
     consents: createConsents(ports.consent, instance),
     interfaceAddress,
     ownAddress: () => publicUrl,
-    // Caddy writes the address each request came from, over anything the request said.
-    clientAddress: (request) => request.headers.get('x-wica-client-address') ?? undefined,
+    // Written on every request below, over anything the request said.
+    clientAddress: (request) => request.headers.get(ADDRESS_HEADER) ?? undefined,
   })
   return {
-    app: atPublicOrigin(wica.app, publicUrl),
+    app: atPublicOrigin(wica.app, publicUrl, config.onFly === true),
     agents: wica.agents,
     forgetIdleGuests: wica.forgetIdleGuests,
     tidyFiles: wica.tidyFiles,
     moveFiles: wica.moveFiles,
-    askAgain: async () => signIn.recheck?.(),
+    askAgain: async () => signIn.tend(),
     close,
   }
 }
 
 /**
  * Wica as people reach it through the reverse proxy: each request takes the public origin, so
- * the addresses Wica writes, such as its OAuth issuer, are the ones people use.
+ * the addresses Wica writes, such as its OAuth issuer, are the ones people use, and the address of
+ * who sent it, as far as something the request cannot make up tells it.
  */
-function atPublicOrigin(wica: Hono, publicUrl: string): Hono {
+function atPublicOrigin(wica: Hono, publicUrl: string, onFly: boolean): Hono {
   const origin = new URL(publicUrl).origin
-  return new Hono().all('*', (c) => {
+  const senderOf = senders({
+    onFly,
+    proxies: async () => (await lookup(PROXY, { all: true })).map((found) => found.address),
+    now: Date.now,
+  })
+  return new Hono().all('*', async (c) => {
     const url = new URL(c.req.url)
-    return wica.fetch(new Request(`${origin}${url.pathname}${url.search}`, c.req.raw), c.env)
+    const request = new Request(`${origin}${url.pathname}${url.search}`, c.req.raw)
+    const served = c.env as { readonly incoming?: IncomingMessage } | undefined
+    const sender = await senderOf(request.headers, served?.incoming?.socket.remoteAddress)
+    request.headers.delete(ADDRESS_HEADER)
+    if (sender !== undefined) request.headers.set(ADDRESS_HEADER, sender)
+    return wica.fetch(request, c.env)
   })
 }

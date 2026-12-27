@@ -317,21 +317,30 @@ export interface SignInProofStore {
     kinds: readonly SignInProof['kind'][],
     now: Date,
   ): Promise<Result<SignInProof | null, StorageFailure>>
+  /** Whether one sent to `email` still serves at `now`. */
+  serves(
+    kind: SignInProof['kind'],
+    email: string,
+    now: Date,
+  ): Promise<Result<boolean, StorageFailure>>
   /** Ends every proof that serves the person. */
   forgetOf(personId: string): Promise<Result<void, StorageFailure>>
   /** Forgets those that ended at `now`. */
   forgetEnded(now: Date): Promise<Result<void, StorageFailure>>
 }
 
-/** How many times something was tried in a row, and when last. */
+/**
+ * What was tried under a name: `at` is when nothing of it is left to count, and `count` changes at
+ * each write.
+ */
 export type Tries = { readonly count: number; readonly at: Date }
 
-/** Counts what is tried, such as the password of an address, by the hash of what it is about. */
+/** Counts what is tried, such as the passwords of an address, under names that say nothing of it. */
 export interface SignInTryStore {
   read(key: string): Promise<Result<Tries | null, StorageFailure>>
   /**
-   * Writes the count `next`, while the count is still `counted`, 0 for none. False, writing
-   * nothing, when it is not: of several tries at once, one goes on.
+   * Writes `next` and `at`, while the count is still `counted`, 0 for none. False, writing nothing,
+   * when it is not: of several tries at once, one goes on.
    */
   count(
     key: string,
@@ -339,9 +348,8 @@ export interface SignInTryStore {
     next: number,
     at: Date,
   ): Promise<Result<boolean, StorageFailure>>
-  forget(key: string): Promise<Result<void, StorageFailure>>
-  /** Forgets what was last tried before `before`. */
-  forgetBefore(before: Date): Promise<Result<void, StorageFailure>>
+  /** Forgets what nothing is left of at `now`. */
+  forgetBefore(now: Date): Promise<Result<void, StorageFailure>>
 }
 
 /** A person a directory takes care of through SCIM, under the names it gives them. */
@@ -634,6 +642,11 @@ export interface SignInContext {
   admits(address: string): Promise<Result<boolean, StorageFailure>>
   /** An account was created for `address`: its invitation, if there was one, has served. */
   arrived(address: string): Promise<Result<void, StorageFailure>>
+  /**
+   * The place on the network `request` comes from, as the platform knows it: one address, or for
+   * IPv6 the block one subscriber has. `null` when nothing the request cannot make up says it.
+   */
+  source(request: Request): string | null
   /** The page a sign-in leads to, and the one a refused sign-in comes back to, with `?error=<tag>`. */
   readonly pages: { readonly home: string; readonly signIn: string }
 }
@@ -662,10 +675,10 @@ export interface SignIn {
   /** Its routes, under `/auth/<way>`. */
   routes(context: SignInContext): Hono
   /**
-   * Asks again whether people still have access, for a way that can be asked; the server calls it
-   * on a timer. Someone who has none any more is out. No answer changes nothing.
+   * What the way in does by itself, which the server calls on a timer: an SSO is asked again whether
+   * people still have access, and what served its time is forgotten.
    */
-  readonly recheck?: () => Promise<Result<void, StorageFailure>>
+  readonly tend: () => Promise<Result<void, StorageFailure>>
 }
 
 /** Checks passwords and makes their hashes, slowly on purpose. */
