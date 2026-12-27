@@ -751,7 +751,7 @@ describe('a room at 360 pixels', () => {
           (await button.boundingBox())!.y + (await button.boundingBox())!.height,
         ).toBeLessThanOrEqual(composer.y)
       }
-      await sheet.getByRole('button', { name: 'Refuse', exact: true }).click()
+      await press(sheet.getByRole('button', { name: 'Refuse', exact: true }))
       await sheet.waitFor({ state: 'detached' })
       await context.close()
     })

@@ -336,6 +336,62 @@ test('without email, a password makes an account, and an administrator lets some
   }
 })
 
+test('the keyboard alone makes an account, gives the code and comes back', async () => {
+  const at = await start({ emails: false })
+  const { page, context } = await device({ finger: false })
+  /** Goes to what bears `name` with Tab, as a person who sees where the focus is. */
+  const tabTo = async (name: string) => {
+    for (let presses = 0; presses < 12; presses++) {
+      const held = await page.evaluate(() => {
+        const it = document.activeElement as HTMLInputElement | null
+        return it?.labels?.[0]?.innerText ?? it?.innerText ?? ''
+      })
+      if (held.trim().startsWith(name)) return
+      await page.keyboard.press('Tab')
+    }
+    throw new Error(`Tab does not reach ${name}`)
+  }
+  try {
+    await page.goto(`${at.wica.url}/sign-in`)
+    await button(page, 'Create an account').waitFor()
+    await tabTo('Create an account')
+    await page.keyboard.press('Enter')
+    for (const [label, value] of [
+      ['Your name', 'Ada'],
+      ['Your email address', 'ada@example.org'],
+      ['Password', PASSWORD],
+    ] as const) {
+      await page.getByLabel(label, { exact: true }).waitFor()
+      await tabTo(label)
+      await page.keyboard.type(value)
+    }
+    await page.keyboard.press('Enter')
+    await page.getByLabel('Code from the server').waitFor()
+    await tabTo('Code from the server')
+    await page.keyboard.type(at.code())
+    await tabTo('Become the administrator')
+    await page.keyboard.press('Enter')
+    await button(page, 'Not now').waitFor()
+    await holdsFocus(page)
+    await tabTo('Not now')
+    await page.keyboard.press('Enter')
+    await page.getByLabel('Invite an email address').waitFor()
+    await holdsFocus(page)
+    await context.clearCookies()
+    await page.goto(`${at.wica.url}/sign-in`)
+    await button(page, 'Sign in').waitFor()
+    await tabTo('Your email address')
+    await page.keyboard.type('ada@example.org')
+    await tabTo('Password')
+    await page.keyboard.type(PASSWORD)
+    await page.keyboard.press('Enter')
+    await page.waitForURL((url) => !url.pathname.startsWith('/sign-in'))
+  } finally {
+    await context.close()
+    await at.wica.stop()
+  }
+})
+
 /** An SSO at an address of this computer. */
 async function ssoHere() {
   const known: { sso?: Awaited<ReturnType<typeof fakeSso>> } = {}

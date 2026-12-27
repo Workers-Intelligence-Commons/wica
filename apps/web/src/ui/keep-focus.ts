@@ -99,8 +99,8 @@ const otherwise = () => {
 
 type Held = { readonly element: HTMLElement; place: Place | null }
 
-/** Keeps the focus on the page. Call it once; it answers what stops it. */
-export function keepFocus(document: Document): () => void {
+/** Keeps the focus on the page for as long as it is open: call it once. */
+export function keepFocus(document: Document): void {
   /** What holds the focus, and what held it outside a window, with where each one was. */
   let last: Held | null = null
   let under: Held | null = null
@@ -131,14 +131,11 @@ export function keepFocus(document: Document): () => void {
         : usable(from.element)
           ? from.element
           : nextOf(from.place)
-    if (next === null) {
-      // A page that still loads has nothing to take it: it goes to what comes.
-      last = held
-      return
-    }
     byItself = true
-    next.focus({ preventScroll: !next.closest('.wica-focal') })
+    next?.focus({ preventScroll: !next.closest('.wica-focal') })
     byItself = false
+    // A page that still loads has nothing that takes it: it goes to what comes.
+    if (next === null || document.activeElement !== next) last = held
   }
   // Two frames: what a screen focuses itself, as it opens a field or closes a window, goes first.
   const look = () => {
@@ -174,12 +171,4 @@ export function keepFocus(document: Document): () => void {
     attributes: true,
     attributeFilter: ['disabled', 'open', 'hidden'],
   })
-  return () => {
-    document.removeEventListener('keydown', pressed, true)
-    document.removeEventListener('pointerdown', otherwise, true)
-    document.removeEventListener('beforeinput', otherwise, true)
-    document.removeEventListener('focusin', took)
-    document.removeEventListener('focusout', look)
-    changed.disconnect()
-  }
 }

@@ -156,7 +156,7 @@ function Passkeys(props: Part & { readonly here: boolean }) {
             variant={passkeys.length === 0 ? 'primary' : 'ink'}
             busy={changes.busy}
             onClick={() => void add()}
-            label="Save a passkey"
+            label={passkeys.length === 0 ? 'Save a passkey' : 'Save another passkey'}
           />
         </Row>
       ) : (

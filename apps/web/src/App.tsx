@@ -77,9 +77,11 @@ import './pages/page.css'
 // The theme this browser kept applies before the first page is drawn, then the one Wica keeps.
 applyTheme()
 
+// Outside the components, which a change of address may draw anew: what held the focus before counts.
+if (typeof document !== 'undefined') keepFocus(document)
+
 /** `page`: the page the address names, which Expo Router draws. */
 export function App(props: { readonly page: ReactNode }) {
-  useEffect(() => (typeof document === 'undefined' ? undefined : keepFocus(document)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : guardPresses(window)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : watchPerson(window)), [])
   useEffect(() => (typeof document === 'undefined' ? undefined : followLeaving()), [])

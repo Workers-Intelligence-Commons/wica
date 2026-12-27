@@ -391,6 +391,22 @@ async function suite() {
       throw new Failure(`the recovery command answered: ${granted}`)
     detail(`the recovery command on the server answers: ${granted.trim()}`)
 
+    // Whoever runs the server lets anyone in, without any email (ADR 0081).
+    const given = await must(
+      compose('exec', '-T', 'wica', 'node', 'main.js', 'sign-in', 'link', address.email),
+    )
+    const link = /\/enter#(\S+)/.exec(given)?.[1]
+    if (link === undefined) throw new Failure(`the command of a link answered: ${given}`)
+    expectStatus(await browser('DELETE', '/auth/session'), 204, 'the sign-out')
+    const enter = () =>
+      browser('POST', '/auth/wica/link/enter', { token: decodeURIComponent(link) })
+    expectStatus(await enter(), 204, 'the link given on the server')
+    expectStatus(await enter(), 404, 'the same link a second time')
+    const letIn = expectStatus(await browser('GET', '/auth/session'), 200, 'the session')
+    if (letIn.body.principal?.personId !== personId)
+      throw new Failure('the link given on the server let in someone else')
+    detail('a link given on the server let Ada in, once')
+
     // A display, so that the command line takes the browser of this computer.
     const login = started(['env', 'DISPLAY=:0', 'wica', 'login', WICA])
     const [, authorize] = await login.waitFor(/If none does, open: (\S+)/, 'the sign-in address')
