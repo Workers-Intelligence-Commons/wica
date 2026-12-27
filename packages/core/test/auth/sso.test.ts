@@ -219,6 +219,13 @@ test('someone new needs an invitation, as an SSO may be open to the world', asyn
   expect((await t.enter('bob')).id).not.toBeNull()
 })
 
+test('an SSO that names an address without https gets no code and no secret', async () => {
+  const t = await open()
+  t.sso.does.plain = true
+  const started = await t.browser().fetch(new Request(`${WICA}/auth/sso/start`))
+  expect(started.headers.get('location')).toBe('/sign-in?error=SsoUnreachable')
+})
+
 describe('whether people still have access', () => {
   test('is asked again within the hour; a no cuts them, and their return gives it back', async () => {
     const t = await open()
@@ -345,10 +352,10 @@ describe('after a Wica moved to an SSO', () => {
     expect(await t.waited()).toEqual([])
   })
 
-  test('nobody is cut while the SSO does not answer, nor whom the directory takes care of', async () => {
+  test('nobody is cut while the SSO does not answer; those of a directory are, like the others', async () => {
     const t = await movedToSso({ tokenHash: 'x', groups: {} })
     await t.recheck()
-    expect(await t.waited()).toEqual(['ada', 'cy'])
+    expect(await t.waited()).toEqual(['ada', 'cy', 'dee'])
     t.sso.does.down = true
     t.later(20 * DAY)
     await t.recheck()
@@ -356,6 +363,6 @@ describe('after a Wica moved to an SSO', () => {
     t.sso.does.down = false
     t.later(60_000)
     await t.recheck()
-    expect([await t.reached('cy'), await t.reached('dee')]).toEqual([401, 200])
+    expect([await t.reached('cy'), await t.reached('dee')]).toEqual([401, 401])
   })
 })

@@ -1,3 +1,4 @@
+import { ACCESS_CRON } from './crons.ts'
 import type {
   D1Database,
   DurableObjectNamespace,
@@ -166,12 +167,21 @@ export default {
   },
 
   /**
-   * The cron trigger of `wrangler.jsonc`, each hour: forgets the guests idle for 30 days, and
+   * The cron triggers of `wrangler.jsonc`. The one of every few minutes asks the SSO, when people come
+   * in through one, whether they still have access, as often as the other servers do. The one of each
+   * hour forgets the guests idle for 30 days, and
    * while this Wica has no administrator, prints a new setup token in the Worker's logs, which
-   * `wrangler tail` and the dashboard's Workers Logs show (ADR 0040). It also tidies the files, and
-   * asks the SSO, when people come in through one, whether they still have access.
+   * `wrangler tail` and the dashboard's Workers Logs show (ADR 0040). It also tidies the files.
    */
-  scheduled(_controller: ScheduledController, env: Env, context: ExecutionContext): void {
+  scheduled(controller: ScheduledController, env: Env, context: ExecutionContext): void {
+    context.waitUntil(
+      start(env)
+        .then(({ way }) => way.tend())
+        .then((asked) => {
+          if (asked && !asked.ok) console.error('could not ask who has access', asked.failure)
+        }),
+    )
+    if (controller.cron === ACCESS_CRON) return
     context.waitUntil(
       issueSetupTokenOnCloudflare({ db: d1(env.DB), now }).then((issued) => {
         if (!issued.ok) console.error('could not issue a setup token', issued.failure)
@@ -200,13 +210,6 @@ export default {
         )
         .then((tidied) => {
           if (!tidied.ok) console.error('could not tidy the files', tidied.failure)
-        }),
-    )
-    context.waitUntil(
-      start(env)
-        .then(({ way }) => way.tend())
-        .then((asked) => {
-          if (asked && !asked.ok) console.error('could not ask who has access', asked.failure)
         }),
     )
   },

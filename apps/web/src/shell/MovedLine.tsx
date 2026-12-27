@@ -23,8 +23,8 @@ export function MovedLine() {
           {email !== null
             ? `Sign in once through ${name} before ${dateText(before)}, with ${email}. Otherwise this Wica stops for you that day, until you do. You lose nothing.`
             : administrator
-              ? `From ${dateText(before)}, only ${name} lets people in, and it cannot find your account, because you confirmed no email address here. Set the server back to its former way in, confirm your address in Settings, then move again.`
-              : `From ${dateText(before)}, only ${name} lets people in, and it cannot find your account, because you confirmed no email address here. Ask who runs this Wica before that day.`}
+              ? `From ${dateText(before)}, only ${name} lets people in, and it may not find your account, because you confirmed no email address here. Set the server back to its former way in, confirm your address in Settings, then move again.`
+              : `From ${dateText(before)}, only ${name} lets people in, and it may not find your account, because you confirmed no email address here. Ask who runs this Wica before that day.`}
         </WebText>
         {email === null ? null : (
           <OutButton href={client.ssoAddress()} look="quiet" label="Sign in there" />

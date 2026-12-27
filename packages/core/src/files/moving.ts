@@ -55,6 +55,8 @@ export type FileMoves = {
   follow(): Promise<Result<void, StorageUnavailable>>
   /** Looks whether this server sees the files of the place in use, and says it when it does not. */
   look(): Promise<void>
+  /** Looks again, and says whether this server reaches another place than the one in use. */
+  apart(): Promise<boolean>
   /** The files only `place` has, and those that are still being sent there. */
   left(
     place: string,
@@ -546,6 +548,10 @@ export function createFileMoves(deps: {
     },
     follow,
     look: async () => sight?.look(true),
+    async apart() {
+      await sight?.look(true)
+      return deps.server !== undefined && files().apart[deps.server]?.place === files().use
+    },
     left,
     async leave(without) {
       const { use, former } = files()

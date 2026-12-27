@@ -89,37 +89,43 @@ async function start() {
       if (!begun || !kept.ok) value(await target.remove(witness))
       return kept
     }
+    const moves = createFileMoves({
+      places,
+      records: ports.files,
+      settings,
+      now,
+      ...(atOnce === undefined ? {} : { atOnce }),
+      ...(name === undefined ? {} : { server: name }),
+    })
     return {
       settings,
-      files: createFiles({ places, records: ports.files, now, maxBytes: () => 1_000_000 }),
-      moves: createFileMoves({
+      files: createFiles({
         places,
         records: ports.files,
-        settings,
         now,
-        ...(atOnce === undefined ? {} : { atOnce }),
-        ...(name === undefined ? {} : { server: name }),
+        maxBytes: () => 1_000_000,
+        apart: () => moves.apart(),
       }),
+      moves,
       here,
       there,
       toBucket: () => begin('bucket', there, { ...bucket.settings, region: 'eu-test-1' }),
       toHere: () => begin(HERE, here),
     }
   }
-  const add = async (on: ReturnType<typeof server>, text: string) =>
-    value(
-      await on.files.add(
-        {
-          person: 'ada',
-          conversationId: 'garden',
-          origin: 'person',
-          name: `${text}.txt`,
-          mediaType: 'text/plain',
-          size: text.length,
-        },
-        new Blob([text]).stream(),
-      ),
+  const send = (on: ReturnType<typeof server>, text: string) =>
+    on.files.add(
+      {
+        person: 'ada',
+        conversationId: 'garden',
+        origin: 'person',
+        name: `${text}.txt`,
+        mediaType: 'text/plain',
+        size: text.length,
+      },
+      new Blob([text]).stream(),
     )
+  const add = async (on: ReturnType<typeof server>, text: string) => value(await send(on, text))
   const first = server()
   const files: StoredFile[] = []
   for (let n = 0; n < COUNT; n++) files.push(await add(first, `file ${n}`))
@@ -146,6 +152,7 @@ async function start() {
     first,
     files,
     add,
+    send,
     room,
     /** The files the bucket holds, without the mark by which a server tells the bucket. */
     get bucket() {
@@ -557,8 +564,8 @@ test('a server says that it lacks the files until it sees them, or is heard no m
   await two.moves.look()
   const said = () => serversApart(two.settings.current().files, t.now())
   expect(said()).toEqual([{ server: 'two', problem: null }])
-  // It received a file itself, which does not make its folder the right one.
-  await t.add(two, 'here only')
+  // It takes no file, which the others would never find.
+  expect(await t.send(two, 'here only')).toEqual(fail({ _tag: 'FilesApart' }))
   await two.moves.look()
   expect(said()).toHaveLength(1)
   // A server that was removed for good is not told of for ever.
@@ -572,6 +579,7 @@ test('a server says that it lacks the files until it sees them, or is heard no m
   await restarted.settings.refresh()
   await restarted.moves.look()
   expect(restarted.settings.current().files.apart).toEqual({})
+  await t.add(restarted, 'kept')
 })
 
 test('a mark that went is left again by a server that has the files', async () => {

@@ -103,8 +103,10 @@ export function createFiles(deps: {
   readonly maxBytes: () => number
   /** The one person whose files these are, when each person's agents live apart; absent, everyone's. */
   readonly person?: string
+  /** Whether this server reaches another place than the others now (ADR 0080). */
+  readonly apart?: () => Promise<boolean>
 }): Files {
-  const { places, records, now, maxBytes, person } = deps
+  const { places, records, now, maxBytes, person, apart } = deps
   /** The store of `place`; one this Wica no longer knows fails as one that does not answer. */
   const at = (place: string): ObjectStore => places.at(place) ?? unknownPlace(place)
   const mine = (file: StoredFile) => person === undefined || file.person === person
@@ -210,6 +212,10 @@ export function createFiles(deps: {
     async add(file, body) {
       const most = maxBytes()
       if (file.size > most) return fail({ _tag: 'TooLarge', maxBytes: most })
+      if (await apart?.()) {
+        await body.cancel()
+        return fail({ _tag: 'FilesApart' })
+      }
       const made = arriving(file, crypto.randomUUID())
       const inserted = await records.insert(made)
       return inserted.ok ? receive(made, body) : inserted

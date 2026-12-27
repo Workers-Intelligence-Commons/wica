@@ -79,3 +79,16 @@ export function crossOrigin(allowed: readonly string[]): MiddlewareHandler {
     return c.body(null, 204)
   }
 }
+
+/**
+ * Whether what passes at an address stays unread on the way: the secret of Wica and what says who a
+ * person is go there. This computer needs no certificate.
+ */
+export const safeAddress = (url: string): boolean => {
+  if (!URL.canParse(url)) return false
+  const { protocol, hostname } = new URL(url)
+  return (
+    protocol === 'https:' ||
+    (protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(hostname))
+  )
+}

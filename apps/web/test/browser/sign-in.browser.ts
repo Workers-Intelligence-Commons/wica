@@ -503,7 +503,7 @@ test('after a move to an SSO, every page asks to come in through it once, and st
     }
     await page.goto(`${at.wica.url}/settings/wica/accounts`)
     await page.getByText('2 people have not signed in').waitFor()
-    await page.getByText('cannot find the account of Cy').waitFor()
+    await page.getByText('may not find the account of Cy').waitFor()
     await press(page.getByRole('link', { name: 'Sign in there' }))
     await page.waitForURL(`${at.wica.url}/**`)
     await page.goto(`${at.wica.url}/settings/wica/accounts`)

@@ -267,6 +267,7 @@ export function assembleWica(options: AssembleWicaOptions): AssembledWica {
     ...(options.files.person === undefined ? {} : { person: options.files.person }),
     records: ports.files,
     now,
+    apart: () => live.moves.apart(),
   })
   const counted = options.quotas
   const quotas = createQuotas(ports.quotas, {

@@ -45,10 +45,12 @@
     { "tag": "v1", "new_sqlite_classes": ["PersonObject"] },
     { "tag": "v2", "new_sqlite_classes": ["MachineObject"] },
   ],
-  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029), removes
-  // the files that nothing holds (ADR 0072), and asks the SSO, when people come in through one,
-  // whether they still have access (ADR 0081). Each person's object empties its own trash from its alarm.
-  "triggers": { "crons": ["17 * * * *"] },
+  // Every hour, the Worker forgets the guests that sent no message for 30 days (ADR 0029) and removes
+  // the files that nothing holds (ADR 0072). Every five minutes, it asks the SSO, when people come in
+  // through one, about whoever it has not asked about for an hour (ADR 0081); with a directory or an
+  // SSO, that is how long someone who left keeps their access. Each person's object empties its own
+  // trash from its alarm.
+  "triggers": { "crons": ["17 * * * *", "*/5 * * * *"] },
   // The interface is served from the CDN; Wica's own paths go to the Worker first, except the
   // interface's page /oauth/consent.
   "assets": {

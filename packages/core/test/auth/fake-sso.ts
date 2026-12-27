@@ -43,6 +43,8 @@ export type FakeSso = Site & {
     offline: boolean
     /** Signs with a key it never published. */
     forges: boolean
+    /** Names its token endpoint without https. */
+    plain: boolean
     /** Changes the claims of the ID token. */
     claims: JWTPayload
     /** Changes the address the browser goes back to. */
@@ -75,6 +77,7 @@ export async function fakeSso(now: () => Date, issuer = SSO): Promise<FakeSso> {
     inUserinfo: false,
     offline: true,
     forges: false,
+    plain: false,
     claims: {},
     back: () => {},
   }
@@ -88,7 +91,7 @@ export async function fakeSso(now: () => Date, issuer = SSO): Promise<FakeSso> {
       return Response.json({
         issuer,
         authorization_endpoint: `${issuer}/authorize`,
-        token_endpoint: `${issuer}/token`,
+        token_endpoint: `${does.plain ? issuer.replace('https:', 'http:') : issuer}/token`,
         jwks_uri: `${issuer}/keys`,
         userinfo_endpoint: `${issuer}/userinfo`,
         scopes_supported: ['openid', ...(does.offline ? ['offline_access'] : [])],

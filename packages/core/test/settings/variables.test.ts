@@ -107,6 +107,19 @@ describe('the variables of a server', () => {
     ])
   })
 
+  test('an SSO is reached over https, except on this computer', async () => {
+    for (const url of [
+      'http://id.example.org',
+      'http://10.0.0.4:8080',
+      'http://localhost.evil.test',
+    ])
+      expect(await problems({ ...RIGHT, ...SSO, WICA_SSO_URL: url })).toEqual([
+        expect.stringContaining('the https address'),
+      ])
+    for (const url of ['http://localhost:8080/realms/a', 'http://127.0.0.1:8080', 'http://[::1]'])
+      expect(await problems({ ...RIGHT, ...SSO, WICA_SSO_URL: url })).toEqual([])
+  })
+
   test('an SSO needs all of its three, and they do nothing without it', async () => {
     expect((await read({ ...RIGHT, ...SSO })).signIn).toEqual({
       way: 'sso',

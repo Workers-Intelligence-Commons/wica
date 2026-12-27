@@ -112,6 +112,7 @@ export type ApiErrorTag =
   | 'UnknownNote'
   | 'UnknownFile'
   | 'FileTooLarge'
+  | 'FilesApart'
   | 'NoteChanged'
   | 'Changed'
   | 'UnknownThing'
@@ -177,6 +178,7 @@ export const API_ERROR_STATUS: Record<ApiErrorTag, number> = {
   UnknownNote: 404,
   UnknownFile: 404,
   FileTooLarge: 413,
+  FilesApart: 503,
   NoteChanged: 409,
   Changed: 409,
   UnknownThing: 404,

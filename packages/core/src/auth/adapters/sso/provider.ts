@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, customFetch, type JWTPayload, jwtVerify } from 'jose'
 import { type OAuthMaterial, RefreshRefused } from '../../../secrets/port.ts'
+import { safeAddress } from '../../origin.ts'
 import { pkceChallenge } from '../../tokens.ts'
 
 // One OpenID Connect provider, reached as the OpenID Connect Core and Discovery documents say, with
@@ -118,8 +119,11 @@ export function ssoProvider(
     if (bare(metadata.issuer ?? '') !== url)
       throw new SsoUnreachable(`the SSO calls itself ${metadata.issuer}, not ${url}`)
     for (const name of ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const)
-      if (!URL.canParse(metadata[name] ?? ''))
-        throw new SsoUnreachable(`the SSO describes no ${name}`)
+      if (!safeAddress(metadata[name] ?? ''))
+        throw new SsoUnreachable(`the SSO describes no ${name} in https`)
+    // It receives what says who the person is, and is not in every document.
+    if (!safeAddress(metadata.userinfo_endpoint ?? url))
+      throw new SsoUnreachable('the SSO describes no userinfo_endpoint in https')
     found = { metadata: metadata as Metadata, at }
     return found.metadata
   }

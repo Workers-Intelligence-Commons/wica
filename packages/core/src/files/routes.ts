@@ -115,6 +115,12 @@ export function fileRoutes(options: FileRoutesOptions): Hono<AuthorizedEnv> {
         'FileTooLarge',
         `This Wica keeps files of ${failure.maxBytes / 1_000_000} MB at most.`,
       )
+    if (failure._tag === 'FilesApart')
+      return refuse(
+        c,
+        'FilesApart',
+        'This server of Wica does not reach the folder where the files are kept, so it would lose this one. Nothing was sent. Tell who runs this Wica.',
+      )
     return failure._tag === 'WrongSize'
       ? refuse(c, 'InvalidRequest', 'The file did not arrive whole.')
       : refuse(c, 'StorageUnavailable')

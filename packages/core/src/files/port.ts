@@ -157,6 +157,8 @@ export type AddFailure =
   | { readonly _tag: 'TooLarge'; readonly maxBytes: number }
   /** The bytes that came are not as many as was said. */
   | { readonly _tag: 'WrongSize' }
+  /** This server reaches another place than the others: what it kept, they would not find. */
+  | { readonly _tag: 'FilesApart' }
 
 /** What a conversation names: whether it is there, and the files its journals hold. */
 export type Naming = { readonly exists: boolean; readonly names: ReadonlySet<string> }

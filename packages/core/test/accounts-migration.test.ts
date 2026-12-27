@@ -42,7 +42,8 @@ function statements(dialect: string, from: number, last: number): string[] {
 const before = (at: string, yes: string, no: string) => [
   `INSERT INTO people (id, name, created_at, deactivated_at) VALUES
      ('ada', 'Ada', ${at}, NULL), ('bob', 'Bob', ${at}, NULL), ('cy', 'Cy', ${at}, NULL),
-     ('dee', 'Dee', ${at}, NULL), ('eve', 'Eve', ${at}, ${at}), ('local', 'Me', ${at}, NULL)`,
+     ('dee', 'Dee', ${at}, NULL), ('eve', 'Eve', ${at}, ${at}), ('local', 'Me', ${at}, NULL),
+     ('fay', 'Fay', ${at}, NULL), ('gil', 'Gil', ${at}, ${at}), ('hal', 'Hal', ${at}, NULL)`,
   // Ada confirmed her address; Bob typed one on a Wica that sends no email.
   `INSERT INTO auth_users (id, name, email, email_verified, created_at, updated_at) VALUES
      ('u-ada', 'Ada', 'ada@example.org', ${yes}, ${at}, ${at}),
@@ -61,7 +62,9 @@ const before = (at: string, yes: string, no: string) => [
      ('accounts', 'u-bob', 'bob', NULL, ${at}),
      ('github', '2', 'cy', 'shared@example.org', ${at}),
      ('google', '3', 'dee', 'shared@example.org', ${at}),
-     ('google', '4', 'eve', 'eve@example.org', ${at})`,
+     ('google', '4', 'eve', 'eve@example.org', ${at}),
+     ('oidc', 'fay@corp', 'fay', NULL, ${at}), ('saml', 'gil@corp', 'gil', NULL, ${at}),
+     ('ldap', 'hal', 'hal', 'hal@example.org', ${at})`,
   `INSERT INTO sessions (token_hash, person_id, signed_in_at, expires_at) VALUES ('s', 'ada', ${at}, ${at})`,
   `INSERT INTO conversations (id, owner, title, instructions, tool_mode, stopped, created_at, memory, queue_seq, stop_requested) VALUES ('c1', 'local', 'Boats', '', 'default', ${no}, ${at}, '', 0, ${no})`,
 ]
@@ -82,6 +85,9 @@ async function check(stores: AuthStores, titles: () => Promise<unknown>) {
     ['cy', null, null],
     ['dee', null, null],
     ['eve', 'eve@example.org', 'scim'],
+    ['fay', null, null],
+    ['gil', null, 'scim'],
+    ['hal', 'hal@example.org', null],
     ['local', null, null],
   ])
   for (const id of ['ada', 'bob']) {
@@ -100,11 +106,20 @@ async function check(stores: AuthStores, titles: () => Promise<unknown>) {
     publicKey: 'cHVibGlj',
     counter: 4,
     transports: ['internal', 'hybrid'],
+    // The former library did not say whether it checked who holds it.
+    verified: false,
     createdAt: new Date('2026-01-01T00:00:00Z'),
   })
   expect(await value(stores.sessions.find('s', new Date('2025-12-31T00:00:00Z')))).toMatchObject({
     personId: 'ada',
   })
+  // The directory finds again whom it made, under the name it gave them.
+  const listed = await value(stores.scimUsers.list())
+  expect(listed.map((it) => [it.personId, it.userName, it.externalId]).toSorted()).toEqual([
+    ['fay', 'fay@corp', null],
+    ['gil', 'gil@corp', null],
+    ['hal', 'hal', null],
+  ])
   expect(await titles()).toEqual([{ title: 'Boats' }])
 }
 

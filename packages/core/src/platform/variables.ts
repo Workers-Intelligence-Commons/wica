@@ -3,6 +3,7 @@
 // a setting an administrator changes on the screen. They are read once, as Wica starts, and all that
 // is wrong is told at once.
 
+import { safeAddress } from '../auth/origin.ts'
 import { Config, ConfigProvider, Effect, Result as Outcome, Schema } from 'effect'
 import { fail, ok, type Result } from '../result.ts'
 import { environmentMasterKey } from '../secrets/adapters/environment/master-key.ts'
@@ -144,10 +145,10 @@ const ssoRules: readonly Rule[] = [
     name: 'WICA_SSO_URL',
     schema: checked((value) => {
       const url = parsed(value)
-      return isWeb(url) && !url.search && !url.hash && !url.username
+      return isWeb(url) && safeAddress(value) && !url.search && !url.hash && !url.username
     }),
     accepted:
-      'the address of the OpenID Connect provider, the one before /.well-known/openid-configuration, such as https://id.example.org/realms/team',
+      'the https address of the OpenID Connect provider (http only on this computer), the one before /.well-known/openid-configuration, such as https://id.example.org/realms/team',
     needed: true,
   },
   {

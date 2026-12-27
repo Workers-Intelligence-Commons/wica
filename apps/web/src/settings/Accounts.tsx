@@ -180,7 +180,7 @@ function StillToCome(props: {
       </P>
       {lost.length === 0 ? null : (
         <P>
-          {props.sso} cannot find the account of {listed(lost.map((it) => it.name))}, who confirmed
+          {props.sso} may not find the account of {listed(lost.map((it) => it.name))}, who confirmed
           no address here. Set the server back to its former way in, have them confirm one in their
           settings, then move again.
         </P>

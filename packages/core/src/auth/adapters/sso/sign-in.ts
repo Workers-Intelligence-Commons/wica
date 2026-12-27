@@ -206,7 +206,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
 
   /**
    * Those who had an account when this SSO took over, and that it never let in: nobody it could say
-   * left. Whom a directory takes care of leaves with it.
+   * left. Those of a directory count too, since it may never name someone it had before.
    */
   async function awaited(): Promise<
     Result<{ readonly people: readonly Person[]; readonly until: Date }, StorageFailure>
@@ -215,11 +215,8 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     if (!since.ok) return since
     const unknown = await people.unknownTo(issuer, since.value)
     if (!unknown.ok) return unknown
-    const listed = directory() === null ? ok([]) : await stores.scimUsers.list()
-    if (!listed.ok) return listed
-    const cared = new Set(listed.value.map((it) => it.personId))
     return ok({
-      people: unknown.value.filter((person) => !cared.has(person.id)),
+      people: unknown.value,
       until: new Date(since.value.getTime() + FIRST_SIGN_IN_MS),
     })
   }

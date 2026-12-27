@@ -1,6 +1,6 @@
 # 0081. People come in by one way at a time, and accounts belong to Wica
 
-Status: enforced, 2026-12-27, by the conformance suite of the stores of the accounts on each database, by one conformance suite that both ways in pass, by tests of what a link, a password, a passkey and an SSO must refuse, by tests that move a server from one way to the other and try to reach someone else's account, by tests of the people an SSO or a directory cuts, by a test that brings the accounts of an earlier version over on each database, by tests of the commands that let someone in from the server, by a dependency rule that keeps the libraries of signing in inside the adapters, and by browser tests of the pages of signing in. No check of the repository holds a real SSO.
+Status: enforced, 2026-12-27, by the conformance suite of the stores of the accounts on each database, by one conformance suite that both ways in pass, by tests of what a link, a password, a passkey and an SSO must refuse, by tests of what a stranger learns and of how much they may try, by tests of what else has access to an account and of how a person ends it, by tests that move a server from one way to the other and try to reach someone else's account, by tests of the people an SSO or a directory cuts, by a test that brings the accounts of an earlier version over on each database, by tests of the commands that let someone in from the server, by a dependency rule that keeps the libraries of signing in inside the adapters, and by browser tests of the pages of signing in. No check of the repository holds a real SSO.
 
 It replaces, in these records:
 
@@ -43,21 +43,53 @@ The passkey is offered first, on a device where one was used. The password can b
 
 Opening a link uses nothing up until the person presses its button, because mail servers open links.
 
-Someone who changes how they come in proves first that it is them, by having come in lately or with their password. The last way in cannot be removed. A new password signs the person out everywhere else.
+A passkey alone lets someone in, so it must check who holds the device, by the gesture or the code that unlocks it. One that does not is not saved. A passkey saved before this rule, which nobody asked that of, still lets its person in until it checks once, and is held to it from then on.
+
+Someone who changes how they come in proves first that it is them, by having come in lately or with their password. The last way in cannot be removed, even when two are removed at the same instant. A new password signs the person out everywhere else.
+
+### A person sees what else has access to their account, and ends it at once
+
+A new password does not stop what a thief made while they were in: a key, a passkey, a connected program, a place where notifications go. When a person changes or removes their password, and whenever they ask, Wica shows everything that has access besides the browser they are in, and ends all of it in one press. That browser stays, with the passkey it was opened with. When nothing but passkeys lets the person in, those stay, and Wica says so.
 
 ### Nobody learns whether an address has an account
 
-Wica answers the same, and in the same time, for an address with an account, without one, or without an invitation. The owner of the mailbox alone reads the difference, in the email. Wrong passwords are counted by address, whether it has an account or not, and each makes the next try wait longer. After too many, only another way in opens the account.
+Wica answers the same, and in the same time, for an address with an account, without one, or without an invitation. The owner of the mailbox alone reads the difference, in the email.
+
+### What a stranger tries is counted by where they are, and a stranger locks nobody out
+
+Passwords tried and emails asked for are counted before anything is checked, right ones too, under the address typed and under the network address they come from. No sign-in gives turns back: whoever enters their own account would otherwise go on trying someone else's. The turns come back with time. Those of one place, those of one address from everywhere, and the emails strangers have the whole server send, each have a limit.
+
+Published guidance has an account refuse its password after a number of wrong ones, until its person does something. Wica leaves that rule: a stranger could then lock out whom they want. It slows the tries down instead, and asks for a long password, which such a rate cannot find.
+
+A person is never locked out by what strangers do. A browser where they came in before has turns of its own, and so do a passkey and a link an administrator gives them. Someone who has an account and no link that still works always gets one when they ask, whatever strangers asked for before.
+
+Many people may share one network address, such as a school, so the limit of a place is wide and its known browsers do not count in it. Checking a password costs the server on purpose, so only a few are checked at once, few wait, and no place fills the line.
+
+The network address is the one of the connection. One written in a header counts only where Wica knows that its platform, or the proxy that comes with it, writes that header. Behind another proxy, Wica counts by address typed and for the whole server, and tells nobody apart by place. A network address and an address typed are kept only as marks made with a secret of the server, for the time of the count.
 
 ### Without email, a password keeps an address it does not confirm
 
 Until an administrator sets how emails leave, a person makes an account with a password and types an address. Two people may type the same one, and each has their own account. An account made then keeps signing in with its password once emails leave. Its person is offered to confirm the address.
 
-Meanwhile an administrator can make a link that lets one person in again, once.
+### An administrator can always let someone in again
+
+Where Wica lets people in itself, an administrator can make a link that lets one person in, once, whether emails leave or not: someone may have lost their mailbox too. They can also give access back to someone an SSO cut, once this Wica no longer uses that SSO.
+
+### Someone can always administer Wica
+
+The last administrator cannot be removed, nor the last owner of an organization, and only those who still have access count. When an SSO or a directory cuts the last administrator, the cut holds, since the company decided it, and a command on the server names another.
 
 ### An address confirmed on both sides leads to the account
 
 The first time an SSO signs someone in, the address it says it confirmed opens the account that confirmed the same address, unless that account is already known by this SSO. From then on the identifier alone opens it. The address the SSO confirms fills an empty one and never changes one. An address the SSO does not say it confirmed counts for nothing.
+
+What passes between Wica and the SSO holds Wica's secret and says who a person is, so every address of the SSO is in https. An SSO on the same computer needs none.
+
+### After a move to an SSO, people have two weeks to come in through it once
+
+Nothing asks an SSO about someone it never let in, so whoever left the company before would stay for ever. Everyone who had an account when the SSO took over therefore has two weeks to come in through it once. Until they have, every page tells them the day and the way, and the accounts tell the administrators who is left. After that, they are cut as someone who left is, and they find everything again by coming in through the SSO. Nobody is cut while the SSO does not answer.
+
+Before the move, the accounts show an administrator who has no confirmed address, by which an SSO finds them, beginning with the administrator.
 
 An SSO may be open to the whole world, so the rule of the administrators on who creates an account ([ADR 0036](0036-administrators-decide-who-creates-an-account.md)) holds for someone new who comes through it. Whom a directory created needs no invitation.
 
@@ -71,13 +103,15 @@ A command on the server makes an account an administrator. Another one gives a l
 
 ### The SSO says who still has access
 
-Wica asks the SSO again, regularly, whether each person still has access. A no cuts the person at once: their sessions, their keys and their connected programs stop, their Wicamarades finish nothing and wake no more, and nothing is sent to their devices. Nothing is erased, and the person who comes back through the SSO finds everything again.
+Wica asks the SSO again, regularly, whether each person still has access. A no cuts the person at once: their sessions, their keys and their connected programs stop, and a program can no longer renew what it was given, their Wicamarades finish nothing and wake no more, and nothing is sent to their devices. Nothing is erased, and the person who comes back through the SSO finds everything again.
 
 Only a clear no about the person cuts them. An SSO that does not answer, or that refuses Wica itself, cuts nobody. Some SSOs say no in words that may also be about Wica: such a no counts only when the SSO says yes of someone else at the same moment. When an SSO gives Wica nothing to ask with, a person comes in again each day, and loses access when they have not come back for a month.
 
 ### A directory may tell Wica sooner, and gives the roles
 
 With an SSO, an administrator may let the company's directory tell Wica who arrives, who leaves and which groups they are in, through SCIM. It is set on the screen, with a token Wica makes and shows once. Whom the directory cut, the directory alone brings back.
+
+The SSO and the directory must name a person in the same way, or the directory could not cut whoever comes in. An administrator says in which claim the SSO gives the identifier the directory uses, which is the usual one unless they change it, and a claim that a person can edit or that several share is refused. While a directory is connected, someone it seems to know under another identifier gets no second account, and is told to see an administrator.
 
 A group gives its members the role an administrator chose for it in an organization, and the directory then decides who is a member there. What an SSO says of organizations or roles at a sign-in is not read, so that one source decides. Letting a directory say who has access, and which roles its groups give, always needs the administrator.
 
@@ -93,4 +127,6 @@ When an SSO gives the address of someone who left to someone else, before the fi
 
 Someone cut is cut within the time Wica leaves between two questions, and not at the instant they leave. A directory that speaks SCIM shortens it.
 
-After a move to an SSO, the sessions, keys and programs already open go on until they end, for people the SSO does not know yet.
+Someone who tries from many places at once can use up the turns of one address while they go on. Its person then comes in from a browser they used before, with a passkey or by a link.
+
+Someone who never confirmed an address cannot be found by an SSO. They are cut after the two weeks, unless a directory gives the SSO's identifier for them, or the server goes back to its former way in for the time they confirm one.
