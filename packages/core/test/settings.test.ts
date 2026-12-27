@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { openAiEmbeddings } from '../src/agents/adapters/openai-embeddings/embeddings.ts'
-import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
+import { defaultSuite } from '../src/protocol/suites/index.ts'
 import {
   connectorClientsSetting,
   dailyWakesSetting,

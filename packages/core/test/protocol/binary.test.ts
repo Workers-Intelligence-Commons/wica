@@ -4,7 +4,7 @@
 // failure can be replayed.
 
 import { describe, expect, test } from 'bun:test'
-import type { ForwardMessage } from '../src/protocol/forwarding.ts'
+import type { ForwardMessage } from '../../src/protocol/forwarding.ts'
 import {
   chooseVersion,
   decodeForwardMessage,
@@ -15,7 +15,7 @@ import {
   offeredVersions,
   PROTOCOL_VERSIONS,
   subprotocol,
-} from '../src/protocol/frames.ts'
+} from '../../src/protocol/frames.ts'
 
 /** A small seeded generator (mulberry32), so each run makes the same frames. */
 function generator(seed: number) {

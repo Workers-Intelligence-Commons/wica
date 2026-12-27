@@ -6,7 +6,7 @@
 
 import { join } from 'node:path'
 import { fileKeyStore } from '@workers-intelligence-commons/wica-machine'
-import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import {
   localMasterKey,
   localServer,

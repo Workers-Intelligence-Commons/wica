@@ -8,7 +8,11 @@
 import { lookup } from 'node:dns/promises'
 import { type Address, formatAddress, parseAddress } from '../policy/addresses.ts'
 import { checkDestination } from '../policy/policy.ts'
-import type { ForwardHandler, ForwardRefusal, HeaderList } from '../protocol/forwarding.ts'
+import type {
+  ForwardHandler,
+  ForwardRefusal,
+  HeaderList,
+} from '@workers-intelligence-commons/wica-core/protocol'
 import { fail, ok } from '../result.ts'
 import { authorize, describeFailure, type Guard } from './outcome.ts'
 

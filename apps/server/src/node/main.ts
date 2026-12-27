@@ -4,12 +4,12 @@
 // `node main.js admin grant <email or account id>`, it makes that account an administrator
 // instead, and stops.
 
-import { repeatForever, tickForever } from '@workers-intelligence-commons/wica'
+import { repeatForever, tickForever } from '@workers-intelligence-commons/wica-core'
 import {
   announceSetupToken,
   grantAdministrator,
-} from '@workers-intelligence-commons/wica/platform/administrators'
-import { postgresPorts } from '@workers-intelligence-commons/wica/platform/postgres'
+} from '@workers-intelligence-commons/wica-core/platform/administrators'
+import { postgresPorts } from '@workers-intelligence-commons/wica-core/platform/postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import postgres from 'postgres'

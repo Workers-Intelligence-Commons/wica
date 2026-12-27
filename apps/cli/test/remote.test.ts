@@ -7,7 +7,7 @@ import { stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import { type KeyStore, readState } from '@workers-intelligence-commons/wica-machine'
-import { tokensFor, withTokens } from '@workers-intelligence-commons/wica-oauth-client'
+import { tokensFor, withTokens } from '../src/oauth-client/index.ts'
 import { login, machine, noBrowserHere, pair } from '../src/commands/remote.ts'
 import { keychain, startLocalServer, type TestWica } from './fixtures.ts'
 

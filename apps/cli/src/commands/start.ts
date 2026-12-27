@@ -3,9 +3,9 @@
 
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { repeatForever, tickForever } from '@workers-intelligence-commons/wica'
-import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
-import { smtpSender } from '@workers-intelligence-commons/wica/platform/smtp'
+import { repeatForever, tickForever } from '@workers-intelligence-commons/wica-core'
+import { defaultModel } from '@workers-intelligence-commons/wica-core/platform/models'
+import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
 import {
   attachSocketPath,
   fileKeyStore,
@@ -14,7 +14,7 @@ import {
   readSettings,
   type RunningMachine,
 } from '@workers-intelligence-commons/wica-machine'
-import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-machine/protocol'
+import { randomBytes, toBase64Url } from '@workers-intelligence-commons/wica-core/protocol'
 import { openBrowser } from '../browser.ts'
 import { readLocalServerSettings, SUITES } from '../config.ts'
 import { terminalQuestions } from '../confirm.ts'

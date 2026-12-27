@@ -18,8 +18,8 @@ import {
   startMachine,
   type StartOptions,
 } from '@workers-intelligence-commons/wica-machine'
-import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
-import { removeFile } from '@workers-intelligence-commons/wica-json-files'
+import type { Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { removeFile } from './json-files/index.ts'
 
 export type LocalPairingFailure =
   | PairingFailure

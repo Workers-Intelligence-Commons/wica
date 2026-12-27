@@ -2,7 +2,7 @@
 // service has its words, so none shows the name the code gives it.
 
 import { afterAll, expect, test } from 'bun:test'
-import { whole } from '../../../packages/wica/test/fixtures/whole-wica.ts'
+import { whole } from '../../../packages/core/test/fixtures/whole-wica.ts'
 import { SERVICE_WORDS } from '../src/conversation/service-words.ts'
 
 const wica = await whole()

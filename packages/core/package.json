@@ -1,5 +1,5 @@
 {
-  "name": "@workers-intelligence-commons/wica",
+  "name": "@workers-intelligence-commons/wica-core",
   "version": "0.0.0",
   "private": true,
   "license": "AGPL-3.0-or-later",
@@ -7,6 +7,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./platform/*": "./src/platform/*.ts",
+    "./protocol": "./src/protocol/index.ts",
+    "./protocol/suites": "./src/protocol/suites/index.ts",
+    "./protocol/suites/node": "./src/protocol/suites/node.ts",
+    "./scripts/process": "./src/scripts/adapters/process/node/start.ts",
+    "./scripts/process/child": "./src/scripts/adapters/process/node/child.ts",
     "./migrations/*": "./migrations/*"
   },
   "scripts": {
@@ -22,7 +27,6 @@
     "@workers-intelligence-commons/multi-provider": "workspace:*",
     "@workers-intelligence-commons/question-tools": "workspace:*",
     "@workers-intelligence-commons/wica-client": "workspace:*",
-    "@workers-intelligence-commons/wica-machine": "workspace:*",
     "better-auth": "1.7.29",
     "drizzle-orm": "0.45.4",
     "effect": "4.2.0",

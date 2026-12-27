@@ -3,21 +3,19 @@
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import type { DefaultModelOptions } from '@workers-intelligence-commons/wica/platform/models'
-import type {
-  ConnectorClients,
-  ModelWays,
-} from '@workers-intelligence-commons/wica/platform/settings'
+import type { DefaultModelOptions } from '@workers-intelligence-commons/wica-core/platform/models'
 import {
+  type ConnectorClients,
+  type ModelWays,
   defaultChoiceSetting,
   defaultModelSetting,
   connectorClientsSetting,
   modelWaysSetting,
   smtpSetting,
-} from '@workers-intelligence-commons/wica/platform/settings'
-import type { SmtpOptions } from '@workers-intelligence-commons/wica/platform/smtp'
-import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-machine/suites'
-import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
+} from '@workers-intelligence-commons/wica-core/platform/settings'
+import type { SmtpOptions } from '@workers-intelligence-commons/wica-core/platform/smtp'
+import { defaultSuite, type Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { slhDsaSuite } from '@workers-intelligence-commons/wica-core/protocol/suites/node'
 import { embedded, type EmbeddedFiles } from './embedded.ts'
 
 /** Set by scripts/build.ts in a compiled `wica`, from the same field the sources read. */

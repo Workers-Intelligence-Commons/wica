@@ -19,20 +19,18 @@
         "wica": "src/main.ts",
       },
       "dependencies": {
+        "@agentclientprotocol/sdk": "2.2.0",
+        "@modelcontextprotocol/server": "2.4.0",
         "@workers-intelligence-commons/acp": "workspace:*",
         "@workers-intelligence-commons/harness": "workspace:*",
-        "@workers-intelligence-commons/wica": "workspace:*",
-        "@workers-intelligence-commons/wica-acp": "workspace:*",
+        "@workers-intelligence-commons/question-tools": "workspace:*",
         "@workers-intelligence-commons/wica-client": "workspace:*",
-        "@workers-intelligence-commons/wica-json-files": "workspace:*",
+        "@workers-intelligence-commons/wica-core": "workspace:*",
         "@workers-intelligence-commons/wica-machine": "workspace:*",
-        "@workers-intelligence-commons/wica-oauth-client": "workspace:*",
-        "@workers-intelligence-commons/wica-script-process": "workspace:*",
         "drizzle-orm": "0.45.4",
         "hono": "4.13.23",
       },
       "devDependencies": {
-        "@agentclientprotocol/sdk": "2.2.0",
         "@workers-intelligence-commons/testing": "workspace:*",
       },
     },
@@ -41,9 +39,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@hono/node-server": "2.1.11",
-        "@workers-intelligence-commons/wica": "workspace:*",
-        "@workers-intelligence-commons/wica-machine": "workspace:*",
-        "@workers-intelligence-commons/wica-script-process": "workspace:*",
+        "@workers-intelligence-commons/wica-core": "workspace:*",
         "drizzle-orm": "0.45.4",
         "hono": "4.13.23",
         "postgres": "4.2.0",
@@ -109,73 +105,24 @@
         "@types/react": "19.3.3",
         "@types/react-dom": "19.3.0",
         "@workers-intelligence-commons/checks": "workspace:*",
-        "@workers-intelligence-commons/wica": "workspace:*",
+        "@workers-intelligence-commons/wica-core": "workspace:*",
         "@workers-intelligence-commons/wica-machine": "workspace:*",
         "drizzle-orm": "0.45.4",
         "hono": "4.13.23",
         "playwright-core": "1.65.2",
       },
     },
-    "packages/acp": {
-      "name": "@workers-intelligence-commons/wica-acp",
+    "packages/client": {
+      "name": "@workers-intelligence-commons/wica-client",
       "version": "0.0.0",
       "dependencies": {
-        "@agentclientprotocol/sdk": "2.2.0",
-        "@modelcontextprotocol/server": "2.4.0",
-        "@workers-intelligence-commons/acp": "workspace:*",
+        "@tanstack/db": "1.0.0-rc.1.7",
         "@workers-intelligence-commons/harness": "workspace:*",
         "@workers-intelligence-commons/question-tools": "workspace:*",
-        "@workers-intelligence-commons/wica-client": "workspace:*",
-        "@workers-intelligence-commons/wica-json-files": "workspace:*",
-        "@workers-intelligence-commons/wica-machine": "workspace:*",
-      },
-      "devDependencies": {
-        "@modelcontextprotocol/client": "2.4.0",
       },
     },
-    "packages/crab": {
-      "name": "@workers-intelligence-commons/wica-crab",
-      "version": "0.0.0",
-      "devDependencies": {
-        "@types/bun": "1.4.5",
-        "@types/react": "19.3.3",
-        "@types/react-dom": "19.3.0",
-        "react": "19.3.0",
-        "react-dom": "19.3.0",
-      },
-      "peerDependencies": {
-        "react": "^19",
-      },
-    },
-    "packages/json-files": {
-      "name": "@workers-intelligence-commons/wica-json-files",
-      "version": "0.0.0",
-    },
-    "packages/machine": {
-      "name": "@workers-intelligence-commons/wica-machine",
-      "version": "0.0.0",
-      "dependencies": {
-        "@modelcontextprotocol/client": "2.4.0",
-        "@modelcontextprotocol/server": "2.4.0",
-      },
-    },
-    "packages/oauth-client": {
-      "name": "@workers-intelligence-commons/wica-oauth-client",
-      "version": "0.0.0",
-      "dependencies": {
-        "@workers-intelligence-commons/wica-json-files": "workspace:*",
-      },
-    },
-    "packages/script-process": {
-      "name": "@workers-intelligence-commons/wica-script-process",
-      "version": "0.0.0",
-      "dependencies": {
-        "@workers-intelligence-commons/wica": "workspace:*",
-        "quickjs-wasi": "3.11.0",
-      },
-    },
-    "packages/wica": {
-      "name": "@workers-intelligence-commons/wica",
+    "packages/core": {
+      "name": "@workers-intelligence-commons/wica-core",
       "version": "0.0.0",
       "dependencies": {
         "@authenio/samlify-node-xmllint": "2.0.0",
@@ -186,7 +133,6 @@
         "@workers-intelligence-commons/multi-provider": "workspace:*",
         "@workers-intelligence-commons/question-tools": "workspace:*",
         "@workers-intelligence-commons/wica-client": "workspace:*",
-        "@workers-intelligence-commons/wica-machine": "workspace:*",
         "better-auth": "1.7.29",
         "drizzle-orm": "0.45.4",
         "effect": "4.2.0",
@@ -204,16 +150,30 @@
         "miniflare": "5.20261201.0-beta",
       },
     },
-    "packages/wica-client": {
-      "name": "@workers-intelligence-commons/wica-client",
+    "packages/crab": {
+      "name": "@workers-intelligence-commons/wica-crab",
       "version": "0.0.0",
-      "dependencies": {
-        "@tanstack/db": "1.0.0-rc.1.7",
-        "@workers-intelligence-commons/harness": "workspace:*",
-        "@workers-intelligence-commons/question-tools": "workspace:*",
+      "devDependencies": {
+        "@types/bun": "1.4.5",
+        "@types/react": "19.3.3",
+        "@types/react-dom": "19.3.0",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+      },
+      "peerDependencies": {
+        "react": "^19",
       },
     },
-    "packages/wica-react": {
+    "packages/machine": {
+      "name": "@workers-intelligence-commons/wica-machine",
+      "version": "0.0.0",
+      "dependencies": {
+        "@modelcontextprotocol/client": "2.4.0",
+        "@modelcontextprotocol/server": "2.4.0",
+        "@workers-intelligence-commons/wica-core": "workspace:*",
+      },
+    },
+    "packages/react": {
       "name": "@workers-intelligence-commons/wica-react",
       "version": "0.0.0",
       "dependencies": {
@@ -1323,27 +1283,19 @@
 
     "@workers-intelligence-commons/tokens": ["@workers-intelligence-commons/tokens@workspace:vendor/wic-design-system/packages/tokens"],
 
-    "@workers-intelligence-commons/wica": ["@workers-intelligence-commons/wica@workspace:packages/wica"],
-
-    "@workers-intelligence-commons/wica-acp": ["@workers-intelligence-commons/wica-acp@workspace:packages/acp"],
-
     "@workers-intelligence-commons/wica-cli": ["@workers-intelligence-commons/wica-cli@workspace:apps/cli"],
 
-    "@workers-intelligence-commons/wica-client": ["@workers-intelligence-commons/wica-client@workspace:packages/wica-client"],
+    "@workers-intelligence-commons/wica-client": ["@workers-intelligence-commons/wica-client@workspace:packages/client"],
+
+    "@workers-intelligence-commons/wica-core": ["@workers-intelligence-commons/wica-core@workspace:packages/core"],
 
     "@workers-intelligence-commons/wica-crab": ["@workers-intelligence-commons/wica-crab@workspace:packages/crab"],
 
-    "@workers-intelligence-commons/wica-json-files": ["@workers-intelligence-commons/wica-json-files@workspace:packages/json-files"],
-
     "@workers-intelligence-commons/wica-machine": ["@workers-intelligence-commons/wica-machine@workspace:packages/machine"],
-
-    "@workers-intelligence-commons/wica-oauth-client": ["@workers-intelligence-commons/wica-oauth-client@workspace:packages/oauth-client"],
 
     "@workers-intelligence-commons/wica-packaging": ["@workers-intelligence-commons/wica-packaging@workspace:packaging"],
 
-    "@workers-intelligence-commons/wica-react": ["@workers-intelligence-commons/wica-react@workspace:packages/wica-react"],
-
-    "@workers-intelligence-commons/wica-script-process": ["@workers-intelligence-commons/wica-script-process@workspace:packages/script-process"],
+    "@workers-intelligence-commons/wica-react": ["@workers-intelligence-commons/wica-react@workspace:packages/react"],
 
     "@workers-intelligence-commons/wica-server": ["@workers-intelligence-commons/wica-server@workspace:apps/server"],
 

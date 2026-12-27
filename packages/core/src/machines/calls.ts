@@ -2,7 +2,7 @@
 // on how it was made: an awaited call fails at once, a background call waits for the machine up to
 // its deadline. Wica records which process task belongs to which conversation.
 
-import { startedTaskId } from '@workers-intelligence-commons/wica-machine/protocol'
+import { startedTaskId } from '../protocol/index.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type {
   CallFailure,

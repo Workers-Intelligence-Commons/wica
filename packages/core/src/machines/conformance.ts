@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { createMcpHandler, Server } from '@modelcontextprotocol/server'
-import type { ForwardHead } from '@workers-intelligence-commons/wica-machine/protocol'
+import type { ForwardHead } from '../protocol/index.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { ConformanceDatabases } from '../storage.ts'
 import { durableObjectLinks, receiveLinkRequest } from './adapters/durable-object/links.ts'

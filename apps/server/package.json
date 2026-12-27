@@ -10,9 +10,7 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
-    "@workers-intelligence-commons/wica": "workspace:*",
-    "@workers-intelligence-commons/wica-machine": "workspace:*",
-    "@workers-intelligence-commons/wica-script-process": "workspace:*",
+    "@workers-intelligence-commons/wica-core": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
     "postgres": "4.2.0",

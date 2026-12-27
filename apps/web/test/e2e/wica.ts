@@ -9,44 +9,47 @@
 // It serves Wica's routes, then the files of the build, then the build's page for any other
 // page load, so the interface's own addresses load it.
 
-import type { ThisComputer } from '@workers-intelligence-commons/wica'
-import { Database } from 'bun:sqlite'
-import { fileURLToPath } from 'node:url'
 import {
+  type ThisComputer,
   createConsents,
   type Instance,
   type SignInMethod,
   tickForever,
-} from '@workers-intelligence-commons/wica'
-import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
+} from '@workers-intelligence-commons/wica-core'
+import { Database } from 'bun:sqlite'
+import { fileURLToPath } from 'node:url'
+import { assembleWica } from '@workers-intelligence-commons/wica-core/platform/assemble'
 import {
   createSecrets,
   environmentMasterKey,
-} from '@workers-intelligence-commons/wica/platform/secrets'
-import { inProcessLinks, inProcessWake } from '@workers-intelligence-commons/wica/platform/process'
-import { notificationChannels } from '@workers-intelligence-commons/wica/platform/notifications'
-import { connectorClientsSetting } from '@workers-intelligence-commons/wica/platform/settings'
-import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
+} from '@workers-intelligence-commons/wica-core/platform/secrets'
+import {
+  inProcessLinks,
+  inProcessWake,
+} from '@workers-intelligence-commons/wica-core/platform/process'
+import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
+import { connectorClientsSetting } from '@workers-intelligence-commons/wica-core/platform/settings'
+import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
 import {
   sqliteAccountsDatabase,
   sqliteAgentsStorage,
   sqlitePorts,
-} from '@workers-intelligence-commons/wica/platform/sqlite'
-import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+} from '@workers-intelligence-commons/wica-core/platform/sqlite'
+import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { upgradeWebSocket, websocket } from 'hono/bun'
-import { appsServers } from '../../../../packages/wica/test/connectors/apps-server.ts'
-import { fakeConnectorServer } from '../../../../packages/wica/test/connectors/fake-server.ts'
+import { appsServers } from '../../../../packages/core/test/connectors/apps-server.ts'
+import { fakeConnectorServer } from '../../../../packages/core/test/connectors/fake-server.ts'
 import { out } from '../../scripts/out.ts'
 import { demoModel, type DemoScript, demoTools, openTools, VAULT_SECRET } from './demo-model.ts'
-import { memoryFiles } from '../../../../packages/wica/test/fixtures/memory-files.ts'
-import { scriptsHere } from '../../../../packages/wica/test/scripts/engine.ts'
+import { memoryFiles } from '../../../../packages/core/test/fixtures/memory-files.ts'
+import { scriptsHere } from '../../../../packages/core/test/scripts/engine.ts'
 
 const LAUNCH_TOKEN = 'launch-token-for-the-browser'
 const MASTER_KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))
 const migrations = fileURLToPath(
-  new URL('../../../../packages/wica/migrations/sqlite', import.meta.url),
+  new URL('../../../../packages/core/migrations/sqlite', import.meta.url),
 )
 const dist = out()
 

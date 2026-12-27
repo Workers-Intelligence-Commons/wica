@@ -2,7 +2,7 @@
 // sends Wica's paths to Wica and every other path to the interface.
 
 import { expect, test } from 'bun:test'
-import { apiPaths, interfacePages } from '../../../packages/wica-client/src/api/protocol.ts'
+import { apiPaths, interfacePages } from '../../../packages/client/src/api/protocol.ts'
 import { wicaVersion } from '../scripts/compose.ts'
 
 test('both images take the version of Wica as their tag and their label', async () => {

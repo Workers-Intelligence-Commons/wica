@@ -2,8 +2,8 @@
 // machines, share or remove them, register the servers Wica reaches as endpoints, and choose the
 // Local servers every machine runs.
 
-import { isLocalServers } from '@workers-intelligence-commons/wica-machine/protocol'
-import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
+import { isLocalServers } from '../protocol/index.ts'
+import type { Suite } from '../protocol/suites/index.ts'
 import {
   type Authorization,
   givesEvery,

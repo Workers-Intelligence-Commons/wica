@@ -19,8 +19,8 @@ import {
   toBase64Url,
   Wire,
   WireTransport,
-} from '@workers-intelligence-commons/wica-machine/protocol'
-import type { ExchangeOffer, Suite } from '@workers-intelligence-commons/wica-machine/suites'
+} from '../protocol/index.ts'
+import type { ExchangeOffer, Suite } from '../protocol/suites/index.ts'
 import type {
   LinkHost,
   Machine,

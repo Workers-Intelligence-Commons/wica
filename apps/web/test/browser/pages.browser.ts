@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { installMeasures } from '@workers-intelligence-commons/checks'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { out } from '../../scripts/out.ts'
-import { CALENDAR_URL } from '../../../../packages/wica/test/connectors/apps-server.ts'
+import { CALENDAR_URL } from '../../../../packages/core/test/connectors/apps-server.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 

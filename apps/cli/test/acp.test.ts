@@ -11,11 +11,7 @@ import {
   type WicaClient,
   type StreamEvent,
 } from '@workers-intelligence-commons/wica-client'
-import {
-  wicaSessions,
-  type SessionRecord,
-  sessionFile,
-} from '@workers-intelligence-commons/wica-acp'
+import { wicaSessions, type SessionRecord, sessionFile } from '../src/acp/index.ts'
 import { startLocalServer } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
@@ -363,7 +359,7 @@ describe('wica acp without a server', () => {
     const { join } = await import('node:path')
     const { cliPaths } = await import('../src/paths.ts')
     const { runningLocalServer } = await import('../src/local-record.ts')
-    const home = await mkdtemp(join(tmpdir(), 'wica-acp-'))
+    const home = await mkdtemp(join(tmpdir(), 'wica-editor-'))
     cleanups.push(() => rm(home, { recursive: true, force: true }))
     const env = {
       ...process.env,

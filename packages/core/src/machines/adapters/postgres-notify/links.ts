@@ -10,7 +10,7 @@ import {
   type ForwardMessage,
   ForwardRequester,
   ForwardResponder,
-} from '@workers-intelligence-commons/wica-machine/protocol'
+} from '../../../protocol/index.ts'
 import { fail, ok, type Result } from '../../../result.ts'
 import type {
   ForwardLinkFailure,

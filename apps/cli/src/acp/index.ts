@@ -1,4 +1,4 @@
-// `wica acp` as packages (ADR 0017, 0018): an editor's sessions over a server's conversations, and
+// What `wica acp` serves (ADR 0017): an editor's sessions over a server's conversations, and
 // the editor's files and terminal as tools of the machine for the length of the connection.
 
 export { EDITOR_TOOLS, editorToolsServer, type EditorToolsOptions } from './editor-tools.ts'

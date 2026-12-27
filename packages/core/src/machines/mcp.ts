@@ -3,7 +3,7 @@
 // parameter, and a machine's Local servers go through two fixed tools.
 
 import { Server } from '@modelcontextprotocol/server'
-import { MACHINE_TOOLS } from '@workers-intelligence-commons/wica-machine/protocol'
+import { MACHINE_TOOLS } from '../protocol/index.ts'
 import type { Visibility } from '../orgs/port.ts'
 import { fail, type Result } from '../result.ts'
 import type {

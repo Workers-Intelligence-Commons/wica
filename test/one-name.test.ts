@@ -14,8 +14,8 @@ const KEPT: readonly RegExp[] = [
   /^docs\/adr\/0025-one-name-wica\.md$/,
   /^docs\/adr\/README\.md$/,
   // The migrations that renamed stored values, and their test, read the old values.
-  /^packages\/wica\/migrations\//,
-  /^packages\/wica\/test\/migrations\.test\.ts$/,
+  /^packages\/core\/migrations\//,
+  /^packages\/core\/test\/migrations\.test\.ts$/,
   // The local server moves its key entry and its database from their old names once.
   /^apps\/cli\/src\/(local-server|paths)\.ts$/,
   /^apps\/cli\/test\/local-server\.test\.ts$/,

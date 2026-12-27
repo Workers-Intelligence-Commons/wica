@@ -10,15 +10,15 @@ import {
   createConsents,
   type PostgresDatabase,
   type SignInMethod,
-} from '@workers-intelligence-commons/wica'
-import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
+} from '@workers-intelligence-commons/wica-core'
+import { assembleWica } from '@workers-intelligence-commons/wica-core/platform/assemble'
 import {
   type Directory,
   ldapSignIn,
   ldaptsDirectory,
   samlSignIn,
-} from '@workers-intelligence-commons/wica/platform/directory'
-import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
+} from '@workers-intelligence-commons/wica-core/platform/directory'
+import { defaultModel } from '@workers-intelligence-commons/wica-core/platform/models'
 import {
   postgresAccountsDatabase,
   postgresAgentsStorage,
@@ -26,12 +26,12 @@ import {
   postgresPorts,
   postgresLinks,
   postgresWake,
-} from '@workers-intelligence-commons/wica/platform/postgres'
+} from '@workers-intelligence-commons/wica-core/platform/postgres'
 import {
   createSecrets,
   rewrapDataKeysAtStart,
-} from '@workers-intelligence-commons/wica/platform/secrets'
-import { notificationChannels } from '@workers-intelligence-commons/wica/platform/notifications'
+} from '@workers-intelligence-commons/wica-core/platform/secrets'
+import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
 import {
   embeddingsSetting,
   instanceSetting,
@@ -49,13 +49,13 @@ import {
   guestDailyMessagesSetting,
   type Settings,
   smtpSetting,
-} from '@workers-intelligence-commons/wica/platform/settings'
-import { withEndpointLinks } from '@workers-intelligence-commons/wica/platform/links'
-import { publicOnlyFetch } from '@workers-intelligence-commons/wica/platform/public-fetch'
-import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
-import { smtpSender } from '@workers-intelligence-commons/wica/platform/smtp'
-import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
-import { slhDsaSuite } from '@workers-intelligence-commons/wica-machine/suites/node'
+} from '@workers-intelligence-commons/wica-core/platform/settings'
+import { withEndpointLinks } from '@workers-intelligence-commons/wica-core/platform/links'
+import { publicOnlyFetch } from '@workers-intelligence-commons/wica-core/platform/public-fetch'
+import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
+import { smtpSender } from '@workers-intelligence-commons/wica-core/platform/smtp'
+import { type Suite, webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { slhDsaSuite } from '@workers-intelligence-commons/wica-core/protocol/suites/node'
 import { Hono } from 'hono'
 import type { Sql } from 'postgres'
 import type { NodeConfig } from './config.ts'

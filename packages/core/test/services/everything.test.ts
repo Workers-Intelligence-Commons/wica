@@ -4,7 +4,7 @@
 // whatever the rules on tool calls allow.
 
 import { expect, test } from 'bun:test'
-import { defaultSuite } from '@workers-intelligence-commons/wica-machine/suites'
+import { defaultSuite } from '../../src/protocol/suites/index.ts'
 import type { Hono } from 'hono'
 import { asPerson } from '../../src/authz/port.ts'
 import { SERVED } from '../../src/services/http.ts'

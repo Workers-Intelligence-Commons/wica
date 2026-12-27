@@ -6,8 +6,8 @@ import {
   folderObjects,
   type ObjectStore,
   s3Objects,
-} from '@workers-intelligence-commons/wica/platform/files'
-import type { FilesPlace } from '@workers-intelligence-commons/wica/platform/settings'
+} from '@workers-intelligence-commons/wica-core/platform/files'
+import type { FilesPlace } from '@workers-intelligence-commons/wica-core/platform/settings'
 
 /** How long the store may stay silent as the server starts, which someone may be watching. */
 const START_MS = 10_000

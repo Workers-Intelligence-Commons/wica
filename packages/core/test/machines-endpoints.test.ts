@@ -3,7 +3,7 @@
 
 import { expect, test } from 'bun:test'
 import { createMcpHandler, Server } from '@modelcontextprotocol/server'
-import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+import { defaultSuite, webSuites } from '../src/protocol/suites/index.ts'
 import { upgradeWebSocket } from 'hono/bun'
 import { createWica, machinesAccess } from '../src/index.ts'
 import { inProcessLinks, withEndpointLinks } from '../src/platform/links.ts'

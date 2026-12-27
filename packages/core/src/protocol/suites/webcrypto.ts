@@ -1,8 +1,8 @@
 // The suites built on WebCrypto. Ed25519, X25519, ML-DSA and ML-KEM are in the WebCrypto of Bun
 // and Node; where a runtime lacks one, the suite answers `SuiteUnavailable`.
 
-import { concat, pack, unpack } from '../protocol/bytes.ts'
-import { fail, ok } from '../result.ts'
+import { concat, pack, unpack } from '../bytes.ts'
+import { fail, ok } from '../../result.ts'
 import { hybridSuite, MalformedKey, type SignatureAlgorithm } from './hybrid.ts'
 import type { KeyExchange, Suite } from './port.ts'
 

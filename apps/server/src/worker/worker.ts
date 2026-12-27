@@ -5,13 +5,13 @@ import type {
   ExecutionContext,
   ScheduledController,
 } from '@cloudflare/workers-types'
-import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica'
+import type { AuthMode, SignInMethod } from '@workers-intelligence-commons/wica-core'
 import {
   cloudflareSender,
   type EmailSender,
   type SendEmailBinding,
-} from '@workers-intelligence-commons/wica/platform/email'
-import { defaultModel } from '@workers-intelligence-commons/wica/platform/models'
+} from '@workers-intelligence-commons/wica-core/platform/email'
+import { defaultModel } from '@workers-intelligence-commons/wica-core/platform/models'
 import {
   type CloudflareMachines,
   cloudflareFront,
@@ -23,7 +23,7 @@ import {
   tidyFilesOnCloudflare,
   machineSuites,
   personAgents,
-} from '@workers-intelligence-commons/wica/platform/cloudflare'
+} from '@workers-intelligence-commons/wica-core/platform/cloudflare'
 import {
   dailyWakesSetting,
   defaultChoiceSetting,
@@ -42,11 +42,11 @@ import {
   interfaceAddressSetting,
   guestDailyMessagesSetting,
   type Settings,
-} from '@workers-intelligence-commons/wica/platform/settings'
-import type { R2Binding } from '@workers-intelligence-commons/wica/platform/files'
-import { inPlaceScripts } from '@workers-intelligence-commons/wica/platform/scripts'
-import { accountsSignIn } from '@workers-intelligence-commons/wica/platform/sign-in'
-import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica/platform/sqlite'
+} from '@workers-intelligence-commons/wica-core/platform/settings'
+import type { R2Binding } from '@workers-intelligence-commons/wica-core/platform/files'
+import { inPlaceScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
+import { accountsSignIn } from '@workers-intelligence-commons/wica-core/platform/sign-in'
+import { sqliteAccountsDatabase } from '@workers-intelligence-commons/wica-core/platform/sqlite'
 import { drizzle as d1 } from 'drizzle-orm/d1'
 import { drizzle as durableSqlite } from 'drizzle-orm/durable-sqlite'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'

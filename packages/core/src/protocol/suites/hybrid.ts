@@ -1,8 +1,8 @@
 // A hybrid signature joins two algorithms: a key holds one key of each, and a signature holds one
 // signature of each, so that the signature holds while either algorithm stands.
 
-import { pack, unpack } from '../protocol/bytes.ts'
-import { fail, ok } from '../result.ts'
+import { pack, unpack } from '../bytes.ts'
+import { fail, ok } from '../../result.ts'
 import type { KeyExchange, Suite, SuiteFailure } from './port.ts'
 
 /** One signature algorithm, on encoded keys. It throws when the runtime lacks it. */

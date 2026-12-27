@@ -45,7 +45,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@workers-intelligence-commons/checks": "workspace:*",
-    "@workers-intelligence-commons/wica": "workspace:*",
+    "@workers-intelligence-commons/wica-core": "workspace:*",
     "@workers-intelligence-commons/wica-machine": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",

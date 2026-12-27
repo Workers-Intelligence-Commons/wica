@@ -2,7 +2,7 @@
 
 import { spawn } from 'node:child_process'
 import { parse } from 'node:path'
-import type { ScriptProcess } from '@workers-intelligence-commons/wica/platform/scripts'
+import type { ScriptProcess } from '../scripts.ts'
 
 /**
  * Starts `command`, which runs `child.ts`. The process receives none of Wica's environment, and it

@@ -11,16 +11,20 @@ import {
   type ConnectionEvent,
   LocalServers,
   Processes,
-} from '@workers-intelligence-commons/wica-machine'
-import type { FrameSocket, SocketEvents } from '@workers-intelligence-commons/wica-machine'
-import { decodeFrame, PROTOCOL_VERSIONS } from '@workers-intelligence-commons/wica-machine/protocol'
-import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
-import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'
-import { acceptMachine } from '../src/machines/session.ts'
-import { sqlitePorts } from '../src/platform/sqlite.ts'
-import { ok } from '../src/result.ts'
+  type SocketEvents,
+} from '../src/index.ts'
+import {
+  decodeFrame,
+  type FrameSocket,
+  PROTOCOL_VERSIONS,
+} from '@workers-intelligence-commons/wica-core/protocol'
+import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { inProcessLinks } from '../../core/src/machines/adapters/in-process/links.ts'
+import { acceptMachine } from '../../core/src/machines/session.ts'
+import { sqlitePorts } from '../../core/src/platform/sqlite.ts'
+import { ok } from '../../core/src/result.ts'
 import { description } from './fixtures/machines.ts'
-import { databases } from './storage.ts'
+import { databases } from '../../core/test/storage.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {

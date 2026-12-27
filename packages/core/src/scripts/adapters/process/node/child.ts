@@ -3,7 +3,8 @@
 
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { inPlaceScripts, serveScripts } from '@workers-intelligence-commons/wica/platform/scripts'
+import { inPlaceScripts } from '../../in-place/scripts.ts'
+import { serveScripts } from '../scripts.ts'
 // A build copies the engine beside the program and gives its path from there.
 import enginePath from 'quickjs-wasi/quickjs.wasm' with { type: 'file' }
 

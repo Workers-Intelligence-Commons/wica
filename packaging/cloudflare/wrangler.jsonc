@@ -11,7 +11,7 @@
       "binding": "DB",
       "database_name": "wica",
       "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "../../packages/wica/migrations/sqlite",
+      "migrations_dir": "../../packages/core/migrations/sqlite",
     },
   ],
   // The files, such as the images that tools return (ADR 0072), without which Wica answers nothing.

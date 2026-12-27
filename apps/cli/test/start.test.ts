@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { Item } from '@workers-intelligence-commons/harness'
 import { conversationStream, createWicaClient } from '@workers-intelligence-commons/wica-client'
 import { runLocalServer, start } from '../src/commands/start.ts'
-import { withHeaders } from '@workers-intelligence-commons/wica-oauth-client'
+import { withHeaders } from '../src/oauth-client/index.ts'
 import { launchSession, runningLocalServer } from '../src/local-record.ts'
 import { cliPaths } from '../src/paths.ts'
 

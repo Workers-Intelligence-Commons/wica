@@ -2,13 +2,7 @@
 // line's other commands read to reach it, as Jupyter's runtime files do. Only the person can read
 // it, and Wica removes it when it stops.
 
-import {
-  type FileResult,
-  isRecord,
-  readJson,
-  removeFile,
-  writeJson,
-} from '@workers-intelligence-commons/wica-json-files'
+import { type FileResult, isRecord, readJson, removeFile, writeJson } from './json-files/index.ts'
 
 export type LocalServerRecord = {
   /** Wica's address on the loopback, such as `http://127.0.0.1:41234`. */

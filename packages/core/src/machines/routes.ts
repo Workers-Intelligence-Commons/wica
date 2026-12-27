@@ -1,10 +1,5 @@
-import {
-  chooseVersion,
-  subprotocol,
-  offeredVersions,
-  REFUSAL_CODE,
-} from '@workers-intelligence-commons/wica-machine/protocol'
-import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
+import { chooseVersion, subprotocol, offeredVersions, REFUSAL_CODE } from '../protocol/index.ts'
+import type { Suite } from '../protocol/suites/index.ts'
 import { interfacePages } from '@workers-intelligence-commons/wica-client/api'
 import { type Context, Hono } from 'hono'
 import type { UpgradeWebSocket } from 'hono/ws'

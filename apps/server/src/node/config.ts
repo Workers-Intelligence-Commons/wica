@@ -8,7 +8,7 @@ import {
   fileMaxSetting,
   type FilesPlace,
   filesSetting,
-} from '@workers-intelligence-commons/wica/platform/settings'
+} from '@workers-intelligence-commons/wica-core/platform/settings'
 
 export type NodeConfig = {
   readonly databaseUrl: string

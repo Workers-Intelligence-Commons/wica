@@ -5,7 +5,7 @@ import type {
   ForwardResponse,
   LocalServerConfig,
   MachineDescription,
-} from '@workers-intelligence-commons/wica-machine/protocol'
+} from '../protocol/index.ts'
 import { placed, type Resource } from '../authz/port.ts'
 import type { Visibility } from '../orgs/port.ts'
 import type { Result } from '../result.ts'

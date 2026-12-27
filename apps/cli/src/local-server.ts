@@ -23,24 +23,30 @@ import {
   type MasterKey,
   type SqliteSyncDatabase,
   type ThisComputer,
-} from '@workers-intelligence-commons/wica'
+} from '@workers-intelligence-commons/wica-core'
 import type {
   ConnectorClients,
   ModelWays,
-} from '@workers-intelligence-commons/wica/platform/settings'
-import { assembleWica } from '@workers-intelligence-commons/wica/platform/assemble'
-import { folderObjects } from '@workers-intelligence-commons/wica/platform/files'
-import type { EmailSender } from '@workers-intelligence-commons/wica/platform/email'
-import { notificationChannels } from '@workers-intelligence-commons/wica/platform/notifications'
-import { createSecrets, rawMasterKey } from '@workers-intelligence-commons/wica/platform/secrets'
-import { withEndpointLinks } from '@workers-intelligence-commons/wica/platform/links'
-import { inProcessLinks, inProcessWake } from '@workers-intelligence-commons/wica/platform/process'
+} from '@workers-intelligence-commons/wica-core/platform/settings'
+import { assembleWica } from '@workers-intelligence-commons/wica-core/platform/assemble'
+import { folderObjects } from '@workers-intelligence-commons/wica-core/platform/files'
+import type { EmailSender } from '@workers-intelligence-commons/wica-core/platform/email'
+import { notificationChannels } from '@workers-intelligence-commons/wica-core/platform/notifications'
+import {
+  createSecrets,
+  rawMasterKey,
+} from '@workers-intelligence-commons/wica-core/platform/secrets'
+import { withEndpointLinks } from '@workers-intelligence-commons/wica-core/platform/links'
+import {
+  inProcessLinks,
+  inProcessWake,
+} from '@workers-intelligence-commons/wica-core/platform/process'
 import {
   sqliteAgentsStorage,
   sqlitePorts,
-} from '@workers-intelligence-commons/wica/platform/sqlite'
+} from '@workers-intelligence-commons/wica-core/platform/sqlite'
 import type { KeyStore } from '@workers-intelligence-commons/wica-machine'
-import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
+import type { Suite } from '@workers-intelligence-commons/wica-core/protocol/suites'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 import { Hono } from 'hono'
@@ -56,7 +62,7 @@ import { webBuild } from './web.ts'
 function withMigrations(use: (folder: string) => void) {
   if (embedded === null) {
     const journal = import.meta
-      .resolve('@workers-intelligence-commons/wica/migrations/sqlite/meta/_journal.json')
+      .resolve('@workers-intelligence-commons/wica-core/migrations/sqlite/meta/_journal.json')
     return use(dirname(dirname(fileURLToPath(journal))))
   }
   const folder = mkdtempSync(join(tmpdir(), 'wica-migrations-'))

@@ -16,7 +16,7 @@ describe('the sync simulation', () => {
       if (replay !== undefined) console.log(trace.join('\n'))
       if (failures.length > 0)
         console.log(
-          `seed ${seed} failed; replay it with SYNC_SEED=${seed} bun test packages/wica/test/sync/simulation.test.ts\n` +
+          `seed ${seed} failed; replay it with SYNC_SEED=${seed} bun test packages/core/test/sync/simulation.test.ts\n` +
             trace.slice(-30).join('\n'),
         )
       expect(failures).toEqual([])

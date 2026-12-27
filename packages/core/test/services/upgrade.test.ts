@@ -282,7 +282,7 @@ const PLATFORMS: Readonly<Record<string, () => Promise<Upgraded>>> = {
     }
   },
 }
-const suites = () => import('@workers-intelligence-commons/wica-machine/suites')
+const suites = () => import('../../src/protocol/suites/index.ts')
 
 const json = (headers: Record<string, string>, body: unknown) => ({
   headers: { ...headers, 'content-type': 'application/json' },

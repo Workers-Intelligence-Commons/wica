@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url))
 const CLI = join(ROOT, 'apps/cli')
-const MIGRATIONS = join(ROOT, 'packages/wica/migrations/sqlite')
+const MIGRATIONS = join(ROOT, 'packages/core/migrations/sqlite')
 const WEB = join(ROOT, 'apps/web/dist')
 
 /** Each system, as Bun names the runtime it compiles for. */

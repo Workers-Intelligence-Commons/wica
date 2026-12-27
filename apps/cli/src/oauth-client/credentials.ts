@@ -2,7 +2,7 @@
 // and the requests that carry them, refreshed when Wica no longer takes the access token.
 
 import { rm, stat, writeFile } from 'node:fs/promises'
-import { isRecord, readJson, writeJson } from '@workers-intelligence-commons/wica-json-files'
+import { isRecord, readJson, writeJson } from '../json-files/index.ts'
 import { type WicaTokens, refresh } from './oauth.ts'
 
 const origin = (wica: string) => new URL(wica).origin

@@ -1,5 +1,5 @@
 {
-  // Tests and conformance suites run on Bun.
+  // Tests, conformance suites and what needs Node or Bun run on Bun.
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "WebWorker"],

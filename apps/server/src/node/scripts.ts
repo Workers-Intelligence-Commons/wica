@@ -3,8 +3,8 @@
 
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { processScripts } from '@workers-intelligence-commons/wica/platform/scripts'
-import { startScriptProcess } from '@workers-intelligence-commons/wica-script-process'
+import { processScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
+import { startScriptProcess } from '@workers-intelligence-commons/wica-core/scripts/process'
 
 /**
  * Runs the built program `script-process.js` on Node, which lets it read its own folder and refuses

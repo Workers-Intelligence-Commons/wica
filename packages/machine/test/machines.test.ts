@@ -14,7 +14,7 @@ import {
   pair,
   readState,
   startMachine,
-} from '@workers-intelligence-commons/wica-machine'
+} from '../src/index.ts'
 import {
   defaultSuite,
   ed25519,
@@ -22,14 +22,13 @@ import {
   webSuites,
   webSignature,
   x25519MlKem1024,
-} from '@workers-intelligence-commons/wica-machine/suites'
+} from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { startWica, type TestWica } from '../../core/test/fixtures/wica-for-machines.ts'
 import {
   description,
   makeMachine,
   pairMachine,
   runMachine,
-  startWica,
-  type TestWica,
   type TestMachine,
   textOf,
   failureOf,

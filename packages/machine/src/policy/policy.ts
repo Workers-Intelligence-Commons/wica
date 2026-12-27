@@ -7,7 +7,7 @@
 // when its person answers "always" (ADR 0048). A rule that denies wins over one that allows.
 
 import { isAbsolute, relative, sep } from 'node:path'
-import type { LocalServerConfig } from '../protocol/frames.ts'
+import type { LocalServerConfig } from '@workers-intelligence-commons/wica-core/protocol'
 import { type Address, inRange, isMetadataAddress, parseRange, type Range } from './addresses.ts'
 
 export type Folder = { readonly path: string; readonly readOnly: boolean }

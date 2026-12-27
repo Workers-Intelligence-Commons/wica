@@ -8,7 +8,7 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { checkCommand } from '../policy/policy.ts'
 import { fail, ok, type Result } from '../result.ts'
-import type { ProcessTask, TaskStatus } from '../protocol/tools.ts'
+import type { ProcessTask, TaskStatus } from '@workers-intelligence-commons/wica-core/protocol'
 import { allowedPath } from './files.ts'
 import { authorize, type Guard, type ToolFailure } from './outcome.ts'
 

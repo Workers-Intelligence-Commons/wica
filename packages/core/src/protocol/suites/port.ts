@@ -1,4 +1,4 @@
-import type { Result } from '../result.ts'
+import type { Result } from '../../result.ts'
 
 /**
  * The failures of a suite. `SuiteUnavailable` means the runtime lacks one of the suite's

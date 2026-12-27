@@ -8,7 +8,7 @@ import type {
   SettingsWriteFailure,
   StartFailure,
 } from '@workers-intelligence-commons/wica-machine'
-import type { SignInFailure } from '@workers-intelligence-commons/wica-oauth-client'
+import type { SignInFailure } from './oauth-client/index.ts'
 
 /** The cause of a failed request or file access, as a few words: its code, or its message. */
 export function causeOf(cause: unknown): string {

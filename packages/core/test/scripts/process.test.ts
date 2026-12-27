@@ -6,13 +6,13 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { processScripts } from '@workers-intelligence-commons/wica/platform/scripts'
-import { scriptsConformance } from '../../wica/src/scripts/conformance.ts'
-import type { Scripts } from '../../wica/src/scripts/port.ts'
-import { startScriptProcess } from '../src/index.ts'
+import { processScripts } from '../../src/platform/scripts.ts'
+import { scriptsConformance } from '../../src/scripts/conformance.ts'
+import type { Scripts } from '../../src/scripts/port.ts'
+import { startScriptProcess } from '../../src/scripts/adapters/process/node/start.ts'
 
 const program = fileURLToPath(new URL('./program.ts', import.meta.url))
-const out = await mkdtemp(join(tmpdir(), 'wica-script-process-'))
+const out = await mkdtemp(join(tmpdir(), 'wica-scripts-'))
 afterAll(() => rm(out, { recursive: true, force: true }))
 const built = await Bun.build({ entrypoints: [program], target: 'node', outdir: out })
 if (!built.success) throw new AggregateError(built.logs, 'the program did not build')

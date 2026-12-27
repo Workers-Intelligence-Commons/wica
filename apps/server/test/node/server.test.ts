@@ -6,14 +6,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
-import type { PostgresNotifications } from '@workers-intelligence-commons/wica/platform/postgres'
+import type { PostgresNotifications } from '@workers-intelligence-commons/wica-core/platform/postgres'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
-import { fakeSmtp } from '../../../../packages/wica/test/email/fake-smtp.ts'
+import { fakeSmtp } from '../../../../packages/core/test/email/fake-smtp.ts'
 import { nodeWica } from '../../src/node/wica.ts'
 
 const migrations = fileURLToPath(
-  new URL('../../../../packages/wica/migrations/postgres', import.meta.url),
+  new URL('../../../../packages/core/migrations/postgres', import.meta.url),
 )
 
 const folder = await mkdtemp(join(tmpdir(), 'wica-server-files-'))

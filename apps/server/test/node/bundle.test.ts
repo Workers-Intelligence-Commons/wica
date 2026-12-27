@@ -6,8 +6,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { processScripts } from '@workers-intelligence-commons/wica/platform/scripts'
-import { startScriptProcess } from '@workers-intelligence-commons/wica-script-process'
+import { processScripts } from '@workers-intelligence-commons/wica-core/platform/scripts'
+import { startScriptProcess } from '@workers-intelligence-commons/wica-core/scripts/process'
 import { onNode } from '../../src/node/scripts.ts'
 
 test('the built bundle loads every module, stops at its first missing setting, and runs a script apart', async () => {

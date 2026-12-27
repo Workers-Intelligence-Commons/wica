@@ -1,4 +1,4 @@
-import type { FrameSocket } from '../protocol/wire.ts'
+import type { FrameSocket } from '@workers-intelligence-commons/wica-core/protocol'
 
 export type SocketEvents = {
   readonly open: () => void

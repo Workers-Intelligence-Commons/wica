@@ -16,7 +16,7 @@ import {
   type ToolOutcome,
 } from './outcome.ts'
 import type { Processes } from './processes.ts'
-import { FAILURE_META, MACHINE_TOOLS } from '../protocol/tools.ts'
+import { FAILURE_META, MACHINE_TOOLS } from '@workers-intelligence-commons/wica-core/protocol'
 
 export type MachineServices = {
   readonly guard: Guard

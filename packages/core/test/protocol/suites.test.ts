@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 import { fileURLToPath } from 'node:url'
-import { suiteConformance } from '../src/suites/conformance.ts'
-import { slhDsaSuite } from '../src/suites/node.ts'
-import { webSuites } from '../src/suites/index.ts'
+import { suiteConformance } from '../../src/protocol/suites/conformance.ts'
+import { slhDsaSuite } from '../../src/protocol/suites/node.ts'
+import { webSuites } from '../../src/protocol/suites/index.ts'
 
 suiteConformance(webSuites)
 

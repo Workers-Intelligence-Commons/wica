@@ -1,11 +1,13 @@
-// Module rules of ADR 0010. A workspace import resolves either to the package folder or, through
+// Rules of the modules (ADR 0010) and of the packages (ADR 0079). A workspace import resolves either to the package folder or, through
 // the isolated linker, to its link under node_modules; both forms are checked.
-const wicaSrc = '(^packages/wica/|node_modules/@workers-intelligence-commons/wica/)src/'
+const inPackage = (name) =>
+  `(^packages/${name}/|node_modules/@workers-intelligence-commons/wica-${name}/)`
+const coreSrc = `${inPackage('core')}src/`
 // The composition roots, which choose the adapters, and the conformance suites, which run them.
 const adapterUsers = [
   '^apps/(server|cli)/',
-  `${wicaSrc}platform/`,
-  `${wicaSrc}[^/]+/conformance[.]ts$`,
+  `${coreSrc}platform/`,
+  `${coreSrc}[^/]+/conformance[.]ts$`,
 ]
 
 const machineKeys = '^packages/machine/src/keys/'
@@ -16,10 +18,15 @@ module.exports = {
       name: 'wica-module-through-port',
       comment: 'A module of Wica reaches another module only through its port.ts.',
       severity: 'error',
-      from: { path: `${wicaSrc}([^/]+)/`, pathNot: `${wicaSrc}platform/` },
+      from: { path: `${coreSrc}([^/]+)/`, pathNot: `${coreSrc}platform/` },
       to: {
-        path: `${wicaSrc}[^/]+/`,
-        pathNot: [`${wicaSrc}$2/`, `${wicaSrc}[^/]+/port[.]ts$`],
+        path: `${coreSrc}[^/]+/`,
+        pathNot: [
+          `${coreSrc}$2/`,
+          `${coreSrc}[^/]+/port[.]ts$`,
+          // The protocol of the machines is a contract as a whole, which these two files hold.
+          `${coreSrc}protocol/(suites/)?index[.]ts$`,
+        ],
       },
     },
     {
@@ -27,8 +34,8 @@ module.exports = {
       comment:
         'Only composition roots and conformance suites import adapters; inside an adapters folder, files import each other.',
       severity: 'error',
-      from: { pathNot: [...adapterUsers, `${wicaSrc}[^/]+/adapters/`] },
-      to: { path: `${wicaSrc}[^/]+/adapters/` },
+      from: { pathNot: [...adapterUsers, `${coreSrc}[^/]+/adapters/`] },
+      to: { path: `${coreSrc}[^/]+/adapters/` },
     },
     {
       name: 'wica-entries-add-no-rule',
@@ -37,16 +44,16 @@ module.exports = {
       severity: 'error',
       from: {
         path: [
-          `${wicaSrc}(account|admin|api|connectors|models|skills|wica-mcp)/(routes|server)[.]ts$`,
-          `${wicaSrc}services/(http|tools)[.]ts$`,
+          `${coreSrc}(account|admin|api|connectors|models|skills|wica-mcp)/(routes|server)[.]ts$`,
+          `${coreSrc}services/(http|tools)[.]ts$`,
         ],
       },
       to: {
         path: [
-          `${wicaSrc}(orgs|quotas|secrets|consent|machines|skills|connectors|account)/`,
-          `${wicaSrc}authz/(?!port)`,
+          `${coreSrc}(orgs|quotas|secrets|consent|machines|skills|connectors|account)/`,
+          `${coreSrc}authz/(?!port)`,
         ],
-        pathNot: `${wicaSrc}account/services[.]ts$`,
+        pathNot: `${coreSrc}account/services[.]ts$`,
       },
     },
     {
@@ -59,24 +66,67 @@ module.exports = {
       },
     },
     {
-      name: 'web-standard-packages',
+      name: 'core-without-machine',
       comment:
-        'Wica runs on Cloudflare Workers, and the client and its hooks in browsers and React Native.',
+        'ADR 0079: a machine depends on the core, never the reverse, so what runs on a computer stays out of a server and of a browser.',
       severity: 'error',
-      from: {
-        path: '^packages/(wica|wica-client|wica-react)/src/',
-        pathNot: '(^|/)conformance[.]ts$',
-      },
-      to: { dependencyTypes: ['core'] },
+      from: { path: '^packages/(core|client|react|crab)/' },
+      to: { path: inPackage('machine') },
     },
     {
-      name: 'machine-protocol-web-standard',
+      name: 'machine-takes-only-the-protocol',
+      comment: 'ADR 0079: a machine takes nothing of the core but the protocol it speaks.',
+      severity: 'error',
+      from: { path: '^packages/machine/' },
+      to: { path: inPackage('core'), pathNot: `${coreSrc}protocol/` },
+    },
+    {
+      name: 'protocol-stands-alone',
       comment:
-        'Wica runs the machine protocol and suites on Cloudflare Workers; what needs Node goes in a node.ts.',
+        'ADR 0079: the protocol reaches nothing else of Wica, so a program that speaks it does not carry the rest of the core.',
+      severity: 'error',
+      from: { path: `${coreSrc}protocol/` },
+      to: {
+        path: '^(packages|vendor)/|node_modules/@workers-intelligence-commons/',
+        pathNot: `${coreSrc}(protocol/|result[.]ts$)`,
+      },
+    },
+    {
+      name: 'browser-without-server',
+      comment: 'ADR 0079: nothing of the server reaches the browser.',
+      severity: 'error',
+      from: { path: '^packages/(client|react|crab)/|^apps/web/src/' },
+      to: { path: inPackage('core') },
+    },
+    {
+      name: 'cli-folders-apart',
+      comment:
+        'ADR 0079: these folders of the command line take nothing of it but the JSON files, so that another application can take them.',
+      severity: 'error',
+      from: { path: '^apps/cli/src/(acp|oauth-client|json-files)/' },
+      to: {
+        path: '^apps/cli/src/',
+        pathNot: ['^apps/cli/src/$1/', '^apps/cli/src/json-files/index[.]ts$'],
+      },
+    },
+    {
+      name: 'cli-folders-through-index',
+      comment: 'ADR 0079: the command line reaches these folders through their index.ts.',
+      severity: 'error',
+      from: { path: '^apps/cli/src/', pathNot: '^apps/cli/src/(acp|oauth-client|json-files)/' },
+      to: {
+        path: '^apps/cli/src/(acp|oauth-client|json-files)/',
+        pathNot: '^apps/cli/src/[^/]+/index[.]ts$',
+      },
+    },
+    {
+      name: 'web-standard-packages',
+      comment:
+        'Wica and the protocol of its machines run on Cloudflare Workers, and the client and its hooks in browsers and React Native. What needs Node goes in a node.ts or a node folder.',
       severity: 'error',
       from: {
-        path: '^packages/machine/src/(protocol|suites)/',
-        pathNot: '(^|/)(node|conformance)[.]ts$',
+        path: '^packages/(core|client|react)/src/',
+        pathNot: '(^|/)(node[.]ts|node/.*|conformance[.]ts)$',
       },
       to: { dependencyTypes: ['core'] },
     },

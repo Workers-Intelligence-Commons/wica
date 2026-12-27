@@ -10,7 +10,7 @@ const matches = (pattern: string, path: string) =>
   pattern.endsWith('/*') ? path.startsWith(pattern.slice(0, -1)) : path === pattern
 
 test('the CDN serves every page of the interface Wica sends a browser to, never the Worker', async () => {
-  const { interfacePages } = await import('../../../../packages/wica-client/src/api/protocol.ts')
+  const { interfacePages } = await import('../../../../packages/client/src/api/protocol.ts')
   const config = Bun.JSONC.parse(
     await Bun.file(
       new URL('../../../../packaging/cloudflare/wrangler.jsonc', import.meta.url),

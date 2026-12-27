@@ -5,21 +5,11 @@
 
 import { afterEach, expect, test } from 'bun:test'
 import { gzipSync } from 'node:zlib'
-import {
-  type ConnectionEvent,
-  openWebSocket,
-  startMachine,
-} from '@workers-intelligence-commons/wica-machine'
-import { webSuites } from '@workers-intelligence-commons/wica-machine/suites'
-import { type Fetch, MachineFetchError, machineFetch } from '../src/machines/forwarding.ts'
-import {
-  makeMachine,
-  pairMachine,
-  runMachine,
-  startWica,
-  type TestMachine,
-  type TestWica,
-} from './fixtures/machines.ts'
+import { type ConnectionEvent, openWebSocket, startMachine } from '../src/index.ts'
+import { webSuites } from '@workers-intelligence-commons/wica-core/protocol/suites'
+import { type Fetch, MachineFetchError, machineFetch } from '../../core/src/machines/forwarding.ts'
+import { startWica, type TestWica } from '../../core/test/fixtures/wica-for-machines.ts'
+import { makeMachine, pairMachine, runMachine, type TestMachine } from './fixtures/machines.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []
 afterEach(async () => {

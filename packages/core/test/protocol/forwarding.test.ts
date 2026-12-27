@@ -9,8 +9,8 @@ import {
   type ForwardOptions,
   ForwardRequester,
   ForwardResponder,
-} from '../src/protocol/forwarding.ts'
-import { ok } from '../src/result.ts'
+} from '../../src/protocol/forwarding.ts'
+import { ok } from '../../src/result.ts'
 
 function link(handler: ForwardHandler, options: ForwardOptions = {}) {
   const sizes = { request: 0, response: 0 }

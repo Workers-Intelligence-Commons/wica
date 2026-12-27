@@ -6,7 +6,7 @@
 // through the machine of a person who may manage that secret (ADR 0054): this file holds
 // that rule for every use.
 
-import type { ForwardRequest } from '@workers-intelligence-commons/wica-machine/protocol'
+import type { ForwardRequest } from '../protocol/index.ts'
 import { asPerson, type Authorization } from '../authz/port.ts'
 import { type SecretRef, secretResource } from '../secrets/port.ts'
 import { type MachinesMcpContext, usableTarget } from './mcp.ts'

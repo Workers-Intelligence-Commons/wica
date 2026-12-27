@@ -6,6 +6,6 @@ import { SCRIPT_PROCESS } from './scripts.ts'
 
 if (process.argv[2] === SCRIPT_PROCESS) {
   const { runScriptProcess } =
-    await import('@workers-intelligence-commons/wica-script-process/child')
+    await import('@workers-intelligence-commons/wica-core/scripts/process/child')
   await runScriptProcess()
 } else await import('./program.ts')

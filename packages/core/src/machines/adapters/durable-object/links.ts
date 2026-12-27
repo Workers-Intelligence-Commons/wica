@@ -7,7 +7,7 @@ import {
   type ForwardFailure,
   type ForwardHead,
   type ForwardResponseHead,
-} from '@workers-intelligence-commons/wica-machine/protocol'
+} from '../../../protocol/index.ts'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { ForwardLinkFailure, LinkFailure, MachineLinks, ToolResult } from '../../port.ts'
 import type { InProcessLinks } from '../in-process/links.ts'

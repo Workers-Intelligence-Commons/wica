@@ -3,8 +3,8 @@
 
 import { expect, test } from 'bun:test'
 import type { AccountView, RoleName } from '@workers-intelligence-commons/wica-client'
-import { ROLE_ACTIONS } from '../../../packages/wica/src/authz/adapters/fixed-roles/authorization.ts'
-import type { Action } from '../../../packages/wica/src/authz/port.ts'
+import { ROLE_ACTIONS } from '../../../packages/core/src/authz/adapters/fixed-roles/authorization.ts'
+import type { Action } from '../../../packages/core/src/authz/port.ts'
 import {
   manages,
   type SettingsContext,

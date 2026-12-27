@@ -1,7 +1,7 @@
 // What every suite promises, as checks that return the promises broken. They use no test runner,
 // so that a runtime other than Bun, such as Node for SLH-DSA, runs them too.
 
-import { pack, unpack, utf8 } from '../protocol/bytes.ts'
+import { pack, unpack, utf8 } from '../bytes.ts'
 import type { Suite } from './port.ts'
 
 const equal = (a: Uint8Array, b: Uint8Array) =>

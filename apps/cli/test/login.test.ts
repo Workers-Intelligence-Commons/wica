@@ -5,12 +5,7 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
-import {
-  saveTokens,
-  signIn,
-  tokensFor,
-  withTokens,
-} from '@workers-intelligence-commons/wica-oauth-client'
+import { saveTokens, signIn, tokensFor, withTokens } from '../src/oauth-client/index.ts'
 import { startLocalServer, type TestWica } from './fixtures.ts'
 
 const cleanups: (() => Promise<unknown>)[] = []

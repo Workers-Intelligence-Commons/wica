@@ -40,7 +40,6 @@ export {
   openWebSocket,
   type SocketEvents,
 } from './connection/socket.ts'
-export type { FrameSocket } from './protocol/wire.ts'
 export { fileKeyStore } from './keys/adapters/file.ts'
 export {
   type CommandRunner,
@@ -103,5 +102,4 @@ export {
   type ToolFailure,
 } from './tools/outcome.ts'
 export { Processes, type ProcessTask, type TaskStatus } from './tools/processes.ts'
-export { FAILURE_META, MACHINE_TOOLS } from './protocol/tools.ts'
 export { type MachineServices, machineServer } from './tools/server.ts'

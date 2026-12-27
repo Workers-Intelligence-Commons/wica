@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test'
-import { fromUtf8, randomBytes, utf8 } from '../src/protocol/bytes.ts'
-import { sealedChannel } from '../src/protocol/channel.ts'
-import type { Frame } from '../src/protocol/frames.ts'
-import { type ProcessTask, startedTaskId } from '../src/protocol/tools.ts'
-import { HEARTBEAT_LOST, Wire } from '../src/protocol/wire.ts'
+import { fromUtf8, randomBytes, utf8 } from '../../src/protocol/bytes.ts'
+import { sealedChannel } from '../../src/protocol/channel.ts'
+import type { Frame } from '../../src/protocol/frames.ts'
+import { type ProcessTask, startedTaskId } from '../../src/protocol/tools.ts'
+import { HEARTBEAT_LOST, Wire } from '../../src/protocol/wire.ts'
 
 async function pair() {
   const secret = randomBytes(64)

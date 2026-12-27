@@ -15,11 +15,7 @@ import {
   systemKeychain,
 } from '@workers-intelligence-commons/wica-machine'
 import { COMMAND_LINE_CLIENT, interfacePages } from '@workers-intelligence-commons/wica-client/api'
-import {
-  saveTokens,
-  SIGN_IN_TIMEOUT_MS,
-  signIn,
-} from '@workers-intelligence-commons/wica-oauth-client'
+import { saveTokens, SIGN_IN_TIMEOUT_MS, signIn } from '../oauth-client/index.ts'
 import { openBrowser } from '../browser.ts'
 import { SUITES } from '../config.ts'
 import { terminalQuestions } from '../confirm.ts'

@@ -4,7 +4,7 @@
 
 import { afterEach, expect, test } from 'bun:test'
 import { callTool, reply, scriptedModel } from '@workers-intelligence-commons/testing'
-import { defaultSuite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+import { defaultSuite, webSuites } from '../src/protocol/suites/index.ts'
 import { upgradeWebSocket } from 'hono/bun'
 import { sqliteJournal } from '../src/agents/adapters/sqlite/journal.ts'
 import { inProcessLinks } from '../src/machines/adapters/in-process/links.ts'

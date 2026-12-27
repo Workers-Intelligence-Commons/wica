@@ -6,7 +6,7 @@
 
 import { basename } from 'node:path'
 import { stdioStream } from '@workers-intelligence-commons/acp/node'
-import { serveEditor, sessionFile } from '@workers-intelligence-commons/wica-acp'
+import { serveEditor, sessionFile } from '../acp/index.ts'
 import { createWicaClient } from '@workers-intelligence-commons/wica-client'
 import { COMMAND_LINE_CLIENT } from '@workers-intelligence-commons/wica-client/api'
 import {
@@ -16,12 +16,7 @@ import {
   attachSocketPath,
   readState,
 } from '@workers-intelligence-commons/wica-machine'
-import {
-  type WicaAccess,
-  tokensFor,
-  withHeaders,
-  withTokens,
-} from '@workers-intelligence-commons/wica-oauth-client'
+import { type WicaAccess, tokensFor, withHeaders, withTokens } from '../oauth-client/index.ts'
 import { createInterface } from 'node:readline'
 import type { Readable, Writable } from 'node:stream'
 import { VERSION } from '../config.ts'

@@ -8,8 +8,8 @@ import {
   pairingMessage,
   randomBytes,
   toBase64Url,
-} from '@workers-intelligence-commons/wica-machine/protocol'
-import type { Suite } from '@workers-intelligence-commons/wica-machine/suites'
+} from '../protocol/index.ts'
+import type { Suite } from '../protocol/suites/index.ts'
 import { fail, ok, type Result } from '../result.ts'
 import type { Machine, MachineStore, Pairing } from './port.ts'
 

@@ -6,7 +6,7 @@
 import type { ConnectorClients } from '../connectors/catalog.ts'
 import type { ModelWays } from '../models/providers.ts'
 import type { InstanceModel, ModelChoice } from '../models/port.ts'
-import { type Suite, webSuites } from '@workers-intelligence-commons/wica-machine/suites'
+import { type Suite, webSuites } from '../protocol/suites/index.ts'
 import { Hono } from 'hono'
 import { defineWebSocketHelper, WSContext } from 'hono/ws'
 import {

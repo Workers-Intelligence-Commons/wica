@@ -8,7 +8,7 @@ import {
   decodeForwardMessage,
   encodeForwardMessage,
   ForwardResponder,
-} from '@workers-intelligence-commons/wica-machine/protocol'
+} from '../../src/protocol/index.ts'
 import type { Miniflare } from 'miniflare'
 import { durableObjectLinks } from '../../src/machines/adapters/durable-object/links.ts'
 import type { FakeMachine, LinksWorld } from '../../src/machines/conformance.ts'

@@ -9,7 +9,7 @@ import { Client, type Transport } from '@modelcontextprotocol/client'
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { runningAccount } from './processes.ts'
 import { checkLocalServer, commandLine } from '../policy/policy.ts'
-import type { LocalServerConfig } from '../protocol/frames.ts'
+import type { LocalServerConfig } from '@workers-intelligence-commons/wica-core/protocol'
 import { fail, ok, type Result } from '../result.ts'
 import { authorize, confirmed, describeFailure, type Guard, type ToolFailure } from './outcome.ts'
 

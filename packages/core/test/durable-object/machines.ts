@@ -8,7 +8,7 @@ import {
   decodeForwardMessage,
   encodeForwardMessage,
   ForwardRequester,
-} from '@workers-intelligence-commons/wica-machine/protocol'
+} from '../../src/protocol/index.ts'
 import {
   isLinkRequest,
   receiveLinkRequest,
