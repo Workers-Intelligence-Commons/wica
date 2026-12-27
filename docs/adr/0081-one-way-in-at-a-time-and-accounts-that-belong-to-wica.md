@@ -73,7 +73,7 @@ A command on the server makes an account an administrator. Another one gives a l
 
 Wica asks the SSO again, regularly, whether each person still has access. A no cuts the person at once: their sessions, their keys and their connected programs stop, their Wicamarades finish nothing and wake no more, and nothing is sent to their devices. Nothing is erased, and the person who comes back through the SSO finds everything again.
 
-Only a clear no about the person cuts them. An SSO that does not answer, or that refuses Wica itself, cuts nobody. When an SSO gives Wica nothing to ask with, a person comes in again each day, and loses access when they have not come back for a month.
+Only a clear no about the person cuts them. An SSO that does not answer, or that refuses Wica itself, cuts nobody. Some SSOs say no in words that may also be about Wica: such a no counts only when the SSO says yes of someone else at the same moment. When an SSO gives Wica nothing to ask with, a person comes in again each day, and loses access when they have not come back for a month.
 
 ### A directory may tell Wica sooner, and gives the roles
 

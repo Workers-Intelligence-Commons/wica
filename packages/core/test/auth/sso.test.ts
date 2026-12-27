@@ -86,6 +86,9 @@ describe('what an SSO answers', () => {
 
   test('an SSO that is down says so on the sign-in page', async () => {
     const t = await open()
+    // Someone came in just before, so Wica knows where to send the next one.
+    await t.enter('ada')
+    t.later(60_000)
     t.sso.does.down = true
     const answer = await t.browser().fetch(new Request(`${WICA}/auth/sso/start`))
     expect(answer.headers.get('location')).toContain('error=SsoUnreachable')
@@ -231,7 +234,7 @@ describe('whether people still have access', () => {
   test('an SSO that does not answer, or refuses Wica itself, cuts nobody', async () => {
     const t = await open()
     const people = [await t.enter('ada'), await t.enter('bob')]
-    for (const wrong of ['down', 'refusesClient'] as const) {
+    for (const wrong of ['down', 'refusesClient', 'refusesRequests'] as const) {
       t.sso.does[wrong] = true
       t.later(HOUR)
       await t.recheck()
@@ -243,7 +246,23 @@ describe('whether people still have access', () => {
       t.later(10 * 60_000)
       await t.recheck()
     }
-    expect(t.sso.asked).toHaveLength(4)
+    expect(t.sso.asked).toHaveLength(6)
+  })
+
+  test('a refusal that may be about Wica cuts someone only while the SSO says yes of another', async () => {
+    const t = await open()
+    const [ada, bob] = [await t.enter('ada'), await t.enter('bob')]
+    t.sso.does.unclear = true
+    ;(t.sso.people.ada as Known).gone = true
+    t.later(HOUR)
+    await t.recheck()
+    expect(await t.person(ada.id)).toMatchObject({ deactivatedBy: 'sso' })
+    expect(await t.wica.personOf(bob.tab)).toBe(bob.id)
+    // Nobody is left to ask about beside the last one.
+    ;(t.sso.people.bob as Known).gone = true
+    t.later(HOUR)
+    await t.recheck()
+    expect((await t.person(bob.id)).deactivatedAt).toBeNull()
   })
 
   test('an SSO that gives nothing to ask with has them come in again each day', async () => {

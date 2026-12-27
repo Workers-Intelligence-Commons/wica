@@ -30,6 +30,10 @@ export type FakeSso = Site & {
     down: boolean
     /** Refuses Wica itself, as after its secret changed. */
     refusesClient: boolean
+    /** Refuses every question about access with a word that says nothing of a person. */
+    refusesRequests: boolean
+    /** Says that of someone who left, as Zitadel does. */
+    unclear: boolean
     /** Says the name and the address in `userinfo` only, as Zitadel does. */
     inUserinfo: boolean
     /** Gives refresh tokens for `offline_access`. */
@@ -63,6 +67,8 @@ export async function fakeSso(now: () => Date, issuer = SSO): Promise<FakeSso> {
   const does: FakeSso['does'] = {
     down: false,
     refusesClient: false,
+    refusesRequests: false,
+    unclear: false,
     inUserinfo: false,
     offline: true,
     forges: false,
@@ -111,12 +117,15 @@ export async function fakeSso(now: () => Date, issuer = SSO): Promise<FakeSso> {
     const form = new URLSearchParams(await request.text())
     if (does.refusesClient || request.headers.get('authorization') !== basic)
       return Response.json({ error: 'invalid_client' }, { status: 401 })
+    const unclear = Response.json({ error: 'invalid_request' }, { status: 400 })
     const refused = Response.json({ error: 'invalid_grant' }, { status: 400 })
     let who: string | undefined
     let nonce: string | undefined
     if (form.get('grant_type') === 'refresh_token') {
       const token = String(form.get('refresh_token'))
+      if (does.refusesRequests) return unclear
       who = refresh.get(token)
+      if (does.unclear && people[who ?? '']?.gone) return unclear
       refresh.delete(token)
       if (who !== undefined) asked.push(who)
     } else {

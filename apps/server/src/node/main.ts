@@ -50,7 +50,8 @@ if (!read.ok) {
   process.exit(1)
 }
 const config = read.value
-const sql = postgres(config.databaseUrl)
+// Postgres notes what it skips, which would hide what a command answers.
+const sql = postgres(config.databaseUrl, { onnotice: () => undefined })
 const db = drizzle(sql)
 const unreached = await sql`select 1`.then(
   () => null,

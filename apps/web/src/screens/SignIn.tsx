@@ -283,7 +283,10 @@ function LinkForm(props: FormProps & { readonly onPassword: () => void }) {
             If {sentTo} can come in here, a link is on its way to it. Open it on the device you want
             to use: it brings you in. It works once, for 30 minutes.
           </P>
-          <P>Nothing after a minute? Look among the junk mail, or check the address.</P>
+          <P>
+            Nothing after a minute? Look among the junk mail, check the address, or ask an
+            administrator of this Wica.
+          </P>
         </View>
         <Failure>{failure}</Failure>
         <Row>

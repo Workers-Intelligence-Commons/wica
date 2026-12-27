@@ -29,8 +29,16 @@ export type Proved = {
 /** The SSO did not answer, or not what it should: it says nothing about anyone. */
 export class SsoUnreachable extends Error {}
 
+/**
+ * The SSO refused a question that is well made, without the word that means a person has no more
+ * access. Some say so of someone who left, and it also happens when Wica itself is refused.
+ */
+export class SsoUnclear extends Error {}
+
 const TIMEOUT_MS = 10_000
 const DISCOVERY_KEPT_MS = 60 * 60_000
+/** Before it sends a browser there, Wica makes sure that the SSO answered this lately. */
+const ANSWERED_MS = 10_000
 /** Signatures only the provider can make: none made with a secret Wica shares. */
 const ALGORITHMS = ['RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'EdDSA']
 
@@ -95,9 +103,9 @@ export function ssoProvider(
       throw new SsoUnreachable(`${new URL(to).host} did not answer`, { cause })
     }
   }
-  async function discover(): Promise<Metadata> {
+  async function discover(keptMs = DISCOVERY_KEPT_MS): Promise<Metadata> {
     const at = now().getTime()
-    if (found !== null && at - found.at < DISCOVERY_KEPT_MS) return found.metadata
+    if (found !== null && at - found.at < keptMs) return found.metadata
     const response = await send(`${url}/.well-known/openid-configuration`)
     if (!response.ok) throw new SsoUnreachable(`the SSO describes itself with ${response.status}`)
     const metadata = (await read(response)) as Partial<Metadata>
@@ -163,7 +171,7 @@ export function ssoProvider(
   return {
     /** The address to send the browser to. */
     async start(flow: Flow, redirectUri: string): Promise<string> {
-      const metadata = await discover()
+      const metadata = await discover(ANSWERED_MS)
       const to = new URL(metadata.authorization_endpoint)
       const asked = {
         response_type: 'code',
@@ -203,8 +211,15 @@ export function ssoProvider(
         code_verifier: flow.verifier,
       })
       if (response.status >= 500) throw new SsoUnreachable(`the SSO answered ${response.status}`)
-      const tokens = (await read(response)) as Tokens & { readonly error?: unknown }
-      if (!response.ok) throw new Error(`the SSO refused the code: ${text(tokens.error) ?? ''}`)
+      const tokens = (await read(response)) as Tokens & {
+        readonly error?: unknown
+        readonly error_description?: unknown
+      }
+      if (!response.ok) {
+        // Whoever runs Wica reads there what to change at the SSO.
+        const why = [tokens.error, tokens.error_description].map(text).filter(Boolean).join(', ')
+        throw new Error(`the SSO refused the code: ${why.slice(0, 300)}`)
+      }
       const idToken = text(tokens.id_token)
       if (idToken === null) throw new Error('the SSO gave no ID token')
       const claims = await claimsOf(idToken)
@@ -240,8 +255,9 @@ export function ssoProvider(
     },
 
     /**
-     * Asks whether `subject` still has access. Throws `RefreshRefused` when the SSO says no, and
-     * anything else when it says nothing: a client it no longer takes is no word about a person.
+     * Asks whether `subject` still has access. Throws `RefreshRefused` when the SSO says no,
+     * `SsoUnclear` when its no may be about something else, and anything else when it says nothing: a
+     * client it no longer takes is no word about a person.
      */
     async again(current: OAuthMaterial, subject: string): Promise<OAuthMaterial> {
       if (current.refreshToken === null) throw new Error('there is nothing to ask with')
@@ -253,6 +269,8 @@ export function ssoProvider(
       if (!response.ok) {
         if (response.status < 500 && tokens.error === 'invalid_grant')
           throw new RefreshRefused('the SSO refuses this person')
+        if (response.status < 500 && tokens.error === 'invalid_request')
+          throw new SsoUnclear('the SSO refuses to answer about this person')
         throw new SsoUnreachable(`the SSO answered ${response.status}`)
       }
       const idToken = text(tokens.id_token)

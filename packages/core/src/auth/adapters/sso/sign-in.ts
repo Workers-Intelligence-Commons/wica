@@ -10,6 +10,7 @@ import {
   type Proved,
   ssoProvider,
   type SsoSettings,
+  SsoUnclear,
   SsoUnreachable,
 } from './provider.ts'
 
@@ -46,6 +47,8 @@ const UNASKED_ACCESS_MS = 30 * DAY
 const ROUND_MS = 4 * MINUTE
 const UNANSWERED = 3
 const BATCH = 50
+/** How many others are asked about when a refusal may not be about the person. */
+const OTHERS = 3
 
 /** The secret that asks the SSO about a person. */
 export const ssoSecret = (personId: string): SecretRef => ({
@@ -135,11 +138,11 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     const ref = ssoSecret(personId)
     const kept = proved.tokens ? await secrets.write(ref, proved.tokens) : await secrets.remove(ref)
     if (!kept.ok) return kept
-    const asked = await people.askAgain(
+    const planned = await people.askAgain(
       { provider: issuer, subject: proved.subject },
       after(proved.tokens ? ASK_EVERY_MS : UNASKED_ACCESS_MS),
     )
-    if (!asked.ok) return asked
+    if (!planned.ok) return planned
     // What the SSO took away it gives back; what a directory took away, only the directory does.
     if (person.value?.deactivatedBy === 'sso') {
       const back = await people.setDeactivated(personId, null)
@@ -148,19 +151,51 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     return ok(undefined)
   }
 
-  /** What the SSO says of a person now; `null` when it says nothing. */
-  async function hasAccess(identity: Identity & { personId: string }): Promise<boolean | null> {
+  type Known = Identity & { readonly personId: string }
+
+  /** What the SSO says of a person now: `unclear` for a refusal that may not be about them. */
+  async function asked(identity: Known): Promise<'yes' | 'no' | 'unclear' | 'silent'> {
+    let unclear = false
     const ask = () =>
-      secrets.material(ssoSecret(identity.personId), (current) =>
-        provider.again(current, identity.subject),
-      )
+      secrets.material(ssoSecret(identity.personId), async (current) => {
+        try {
+          return await provider.again(current, identity.subject)
+        } catch (cause) {
+          unclear = cause instanceof SsoUnclear
+          throw cause
+        }
+      })
     let said = await ask()
     // They may have come in again while the former token was refused: the new one is asked too.
     if (!said.ok && said.failure._tag === 'RefreshFailed') said = await ask()
-    if (said.ok) return true
+    if (said.ok) return 'yes'
+    if (unclear) return 'unclear'
     return said.failure._tag === 'RefreshFailed' || said.failure._tag === 'SecretNotFound'
-      ? false
-      : null
+      ? 'no'
+      : 'silent'
+  }
+
+  /** Whether the SSO says yes of someone else now, so that what it refuses is not Wica. */
+  async function answersForOthers(identity: Known): Promise<boolean> {
+    // Those it said yes of within the hour, the last ones first.
+    const known = await people.toAsk(issuer, after(ASK_EVERY_MS), BATCH)
+    if (!known.ok) return false
+    const others = known.value.filter((it) => it.personId !== identity.personId)
+    for (const other of others.toReversed().slice(0, OTHERS))
+      if ((await asked(other)) === 'yes')
+        return (await people.askAgain(other, after(ASK_EVERY_MS))).ok
+    return false
+  }
+
+  /** Whether a person has access now; `null` when the SSO does not say. */
+  async function hasAccess(identity: Known): Promise<boolean | null> {
+    const said = await asked(identity)
+    if (said === 'unclear' && (await answersForOthers(identity))) return false
+    if (said === 'unclear')
+      console.error(
+        'the SSO refuses to say whether a person still has access, and says it of nobody',
+      )
+    return said === 'yes' ? true : said === 'no' ? false : null
   }
 
   return {
