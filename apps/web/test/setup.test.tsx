@@ -158,6 +158,8 @@ const account: AccountView = {
   name: 'Ada',
   administrator: false,
   awaitsAdministrator: false,
+  signInBefore: null,
+  email: null,
   signedInAt: null,
   setupEndedAt: null,
   theme: null,

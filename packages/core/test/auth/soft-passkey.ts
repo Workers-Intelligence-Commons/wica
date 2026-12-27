@@ -59,7 +59,7 @@ export class SoftDevice {
   }
 
   /** Makes a passkey, as `navigator.credentials.create` answers it. */
-  create(options: unknown) {
+  create(options: unknown, checks = true) {
     const { challenge, rp, user } = options as Asked
     const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
     const id = randomBytes(32)
@@ -78,7 +78,7 @@ export class SoftDevice {
     // Someone is there, was checked, and a new key follows.
     const authData = Buffer.concat([
       sha256(rpId),
-      Buffer.from([0x45, 0, 0, 0, 0]),
+      Buffer.from([checks ? 0x45 : 0x41, 0, 0, 0, 0]),
       Buffer.alloc(16),
       length,
       id,
@@ -107,7 +107,16 @@ export class SoftDevice {
   }
 
   /** Signs with a passkey it keeps, as `navigator.credentials.get` answers it. */
-  get(options: unknown, change: { origin?: string; id?: string; counter?: number } = {}) {
+  get(
+    options: unknown,
+    change: {
+      origin?: string
+      id?: string
+      counter?: number
+      /** Whether it checks who holds it. */
+      checks?: boolean
+    } = {},
+  ) {
     const { challenge, rpId = '' } = options as Asked
     const id = change.id ?? this.ids[0] ?? ''
     const kept = this.#keys.get(id)
@@ -115,7 +124,11 @@ export class SoftDevice {
     kept.counter = change.counter ?? kept.counter + 1
     const counter = Buffer.alloc(4)
     counter.writeUInt32BE(kept.counter)
-    const authenticatorData = Buffer.concat([sha256(rpId), Buffer.from([0x05]), counter])
+    const authenticatorData = Buffer.concat([
+      sha256(rpId),
+      Buffer.from([change.checks === false ? 0x01 : 0x05]),
+      counter,
+    ])
     const clientData = this.#clientData('webauthn.get', challenge, change.origin)
     const signature = createSign('SHA256')
       .update(Buffer.concat([authenticatorData, sha256(clientData)]))

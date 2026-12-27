@@ -17,6 +17,7 @@ const passkey: Passkey = {
   publicKey: 'cHVi',
   counter: 0,
   transports: ['internal', 'hybrid'],
+  verified: false,
   createdAt: at(0),
   usedAt: null,
 }
@@ -353,6 +354,7 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             personId: 'p1',
             signedInAt: at(1),
             expiresAt: at(30),
+            passkeyId: 'pk',
           })
           await sessions.open({
             tokenHash: 'h3',
@@ -362,7 +364,20 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           })
           expect(await sessions.find('h1', at(10))).toEqual({
             ok: true,
-            value: { personId: 'p1', signedInAt: at(0) },
+            value: { personId: 'p1', signedInAt: at(0), passkeyId: null },
+          })
+          const [first, second] = [
+            { tokenHash: 'h1', signedInAt: at(0), passkeyId: null },
+            { tokenHash: 'h2', signedInAt: at(1), passkeyId: 'pk' },
+          ]
+          expect(await sessions.list('p1', at(10))).toEqual(ok([first, second]))
+          expect(await sessions.list('p1', at(30))).toEqual(ok([]))
+          await sessions.closeAll('p1', 'h1')
+          expect(await sessions.list('p1', at(10))).toEqual(ok([first]))
+          await sessions.open({
+            ...second,
+            expiresAt: at(30),
+            personId: 'p1',
           })
           expect(await sessions.find('h1', at(30))).toEqual({ ok: true, value: null })
           await sessions.close('h1')
@@ -405,6 +420,17 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await apiKeys.revoke('p1', 'k1', at(3))).toEqual({ ok: true, value: false })
           expect(await apiKeys.find('th1', at(1))).toEqual({ ok: true, value: null })
           expect(await apiKeys.list('p1')).toEqual({ ok: true, value: [] })
+          await people.create({ id: 'p2', name: 'Bob', at: at(0) })
+          const key = { name: 'x', rights: ['wica'], createdAt: at(1), expiresAt: null }
+          for (const [id, personId] of [
+            ['k2', 'p1'],
+            ['k3', 'p1'],
+            ['k4', 'p2'],
+          ] as const)
+            await apiKeys.create({ ...key, id, personId, tokenHash: id })
+          expect(await apiKeys.revokeAll('p1', at(4))).toEqual(ok(undefined))
+          expect(await apiKeys.list('p1')).toEqual(ok([]))
+          expect(await apiKeys.find('k4', at(5))).toMatchObject({ value: { id: 'k4' } })
         }),
       )
 
@@ -529,6 +555,55 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
             ok: true,
             value: false,
           })
+        }),
+      )
+
+      test(
+        'gives nothing for a person who lost their access, and gives it again once they are back',
+        withStores(async ({ people, oauth }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          await oauth.register(client)
+          await oauth.issue({
+            family: 'f1',
+            grant,
+            accessHash: 'a1',
+            accessExpiresAt: at(10),
+            refreshHash: 'r1',
+            refreshExpiresAt: at(50),
+          })
+          await oauth.request(request)
+          await oauth.approve('r1', 'p1', 'code', at(1))
+          await people.setDeactivated('p1', { at: at(1), by: 'sso' })
+          expect(await oauth.access('a1', at(2))).toEqual(ok(null))
+          expect(await oauth.refresh('r1', at(2))).toEqual(ok({ kind: 'unknown' }))
+          expect(await oauth.redeem('code', at(2))).toEqual(ok(null))
+          await people.setDeactivated('p1', null)
+          expect(await oauth.access('a1', at(3))).toEqual(ok(grant))
+          expect(await oauth.refresh('r1', at(3))).toMatchObject({ value: { kind: 'rotated' } })
+        }),
+      )
+
+      test(
+        'ends everything a person gave the programs, codes not used yet included',
+        withStores(async ({ people, oauth }) => {
+          for (const id of ['p1', 'p2']) await people.create({ id, name: id, at: at(0) })
+          await oauth.register(client)
+          for (const personId of ['p1', 'p2'])
+            await oauth.issue({
+              family: personId,
+              grant: { ...grant, personId },
+              accessHash: `a ${personId}`,
+              accessExpiresAt: at(10),
+              refreshHash: `r ${personId}`,
+              refreshExpiresAt: at(50),
+            })
+          await oauth.request(request)
+          await oauth.approve('r1', 'p1', 'code', at(1))
+          expect(await oauth.signOutAll('p1')).toEqual(ok(undefined))
+          expect(await oauth.access('a p1', at(2))).toEqual(ok(null))
+          expect(await oauth.refresh('r p1', at(2))).toEqual(ok({ kind: 'unknown' }))
+          expect(await oauth.redeem('code', at(2))).toEqual(ok(null))
+          expect(await oauth.access('a p2', at(2))).toMatchObject({ value: { personId: 'p2' } })
         }),
       )
 
@@ -687,8 +762,9 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           await passwords.readdress('p1', 'New@Example.org')
           await passwords.readdress('nobody', 'x@example.org')
           expect(await passwords.of('p1')).toMatchObject({ value: { address: 'new@example.org' } })
-          expect(await passwords.remove('p1')).toEqual({ ok: true, value: true })
-          expect(await passwords.remove('p1')).toEqual({ ok: true, value: false })
+          expect(await passwords.remove('p1', { otherWay: false })).toEqual(ok('last'))
+          expect(await passwords.remove('p1', { otherWay: true })).toEqual(ok('removed'))
+          expect(await passwords.remove('p1', { otherWay: true })).toEqual(ok('absent'))
           expect(await passwords.of('p1')).toEqual({ ok: true, value: null })
         }),
       )
@@ -704,17 +780,44 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           })
           await passkeys.add({ ...passkey, id: 'pk2', transports: [], createdAt: at(1) })
           expect(await passkeys.find('pk')).toEqual({ ok: true, value: passkey })
-          await passkeys.used('pk', 7, at(3))
+          expect(await passkeys.anyUnverified()).toEqual(ok(true))
+          await passkeys.used('pk', { counter: 6, verified: true, at: at(2) })
+          // Once it checked who held it, it is held to it.
+          await passkeys.used('pk', { counter: 7, verified: false, at: at(3) })
           expect(await passkeys.list('p1')).toEqual({
             ok: true,
             value: [
-              { ...passkey, counter: 7, usedAt: at(3) },
+              { ...passkey, counter: 7, verified: true, usedAt: at(3) },
               { ...passkey, id: 'pk2', transports: [], createdAt: at(1) },
             ],
           })
-          expect(await passkeys.remove('p2', 'pk')).toEqual({ ok: true, value: false })
-          expect(await passkeys.remove('p1', 'pk')).toEqual({ ok: true, value: true })
+          const alone = { otherWay: false }
+          expect(await passkeys.remove('p2', 'pk', alone)).toEqual(ok('absent'))
+          expect(await passkeys.remove('p1', 'pk', alone)).toEqual(ok('removed'))
+          expect(await passkeys.remove('p1', 'pk2', alone)).toEqual(ok('last'))
+          expect(await passkeys.remove('p1', 'pk2', { otherWay: true })).toEqual(ok('removed'))
+          expect(await passkeys.anyUnverified()).toEqual(ok(false))
           expect(await passkeys.find('pk')).toEqual({ ok: true, value: null })
+        }),
+      )
+
+      test(
+        'keep one way in, even when two are removed at once',
+        withStores(async ({ people, passwords, passkeys }) => {
+          await people.create({ id: 'p1', name: 'Ada', at: at(0) })
+          const password = { personId: 'p1', address: 'ada@example.org', hash: 'h' }
+          for (let i = 0; i < 8; i++) {
+            await passwords.set(password, at(0))
+            await passkeys.add(passkey)
+            const alone = { otherWay: false }
+            const removals = [
+              () => passwords.remove('p1', alone),
+              () => passkeys.remove('p1', 'pk', alone),
+            ]
+            if (i % 2 === 1) removals.reverse()
+            const both = await Promise.all(removals.map((remove) => remove()))
+            expect(both.map((it) => it.ok && it.value).toSorted()).toEqual(['last', 'removed'])
+          }
         }),
       )
 
@@ -794,6 +897,39 @@ export function authStoresConformance(databases: ConformanceDatabases): void {
           expect(await scimUsers.get('p2')).toEqual({ ok: true, value: bob })
           expect(await scimUsers.byExternalId('x-1')).toMatchObject({ value: { personId: 'p1' } })
           expect(await scimUsers.byExternalId('x-2')).toEqual({ ok: true, value: null })
+        }),
+      )
+    })
+
+    describe(`what the stores keep of a change of the way in on ${name}`, () => {
+      test(
+        'since when people come in that way',
+        withStores(async ({ wayIn }) => {
+          expect(await wayIn.since('wica', at(0))).toEqual(ok(at(0)))
+          expect(await wayIn.since('wica', at(5))).toEqual(ok(at(0)))
+          expect(await wayIn.since(sso.provider, at(6))).toEqual(ok(at(6)))
+          expect(await wayIn.since(sso.provider, at(9))).toEqual(ok(at(6)))
+          expect(await wayIn.since('wica', at(10))).toEqual(ok(at(10)))
+        }),
+      )
+
+      test(
+        'the accounts made before it that the new way does not know',
+        withStores(async ({ people }) => {
+          for (const [id, minute] of [
+            ['p1', 1],
+            ['p2', 0],
+            ['gone', 0],
+            ['known', 0],
+            ['late', 5],
+            ['guest:g', 0],
+          ] as const)
+            await people.create({ id, name: id, at: at(minute) })
+          await people.setDeactivated('gone', { at: at(1), by: 'scim' })
+          await people.link('known', sso, at(1))
+          await people.link('p1', { provider: 'wica', subject: 'p1' }, at(1))
+          const found = await people.unknownTo(sso.provider, at(5))
+          expect(found.ok && found.value.map((it) => it.id)).toEqual(['p2', 'p1'])
         }),
       )
     })

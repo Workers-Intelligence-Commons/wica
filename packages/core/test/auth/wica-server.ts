@@ -1,5 +1,6 @@
 // A server that lets people in itself, whose clock, emails and network the tests move.
 
+import type { AuthServicesOptions } from '../../src/auth/services.ts'
 import { expect } from 'bun:test'
 import type { ApiError } from '@workers-intelligence-commons/wica-client/api'
 import { blindWith } from '../../src/auth/blind.ts'
@@ -24,7 +25,12 @@ const QUICK: PasswordHasher = {
 
 /** A server whose clock the test moves, and whose emails it reads. */
 export async function open(
-  options: { emails?: boolean; signUp?: 'open' | 'invitation'; quick?: boolean } = {},
+  options: {
+    emails?: boolean
+    signUp?: 'open' | 'invitation'
+    quick?: boolean
+    notified?: AuthServicesOptions['notified']
+  } = {},
 ) {
   let at = new Date('2026-12-20T10:00:00Z').getTime()
   const sent: Email[] = []
@@ -52,6 +58,7 @@ export async function open(
     now,
     {
       ...(options.signUp ? { signUp: options.signUp } : {}),
+      ...(options.notified ? { notified: options.notified } : {}),
       clientAddress: (request) => request.headers.get('x-from') ?? undefined,
     },
   )

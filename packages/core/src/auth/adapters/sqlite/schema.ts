@@ -55,6 +55,8 @@ export const passkeys = sqliteTable(
     counter: integer('counter').notNull(),
     /** How a browser reaches it, separated by commas. */
     transports: text('transports').notNull(),
+    /** Whether it checked who held it, by a finger, a face or a code, the last time it had to. */
+    verified: integer('verified', { mode: 'boolean' }).notNull(),
     createdAt: at('created_at').notNull(),
     usedAt: at('used_at'),
   },
@@ -117,6 +119,8 @@ export const sessions = sqliteTable(
       .references(() => people.id, { onDelete: 'cascade' }),
     signedInAt: at('signed_in_at').notNull(),
     expiresAt: at('expires_at').notNull(),
+    /** The passkey it was opened with, if it was. */
+    passkeyId: text('passkey_id'),
   },
   (t) => [index('sessions_person').on(t.personId)],
 )

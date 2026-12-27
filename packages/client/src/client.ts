@@ -90,6 +90,7 @@ import {
   type ModelServerView,
   type ModelSignInBack,
   type MyWaysInView,
+  type OtherAccessView,
   type PasskeyView,
   type WayInView,
   type ModelSignInEvent,
@@ -496,6 +497,11 @@ export function createWicaClient(options: WicaClientOptions) {
     /** Removes a passkey; the last way in stays (`LastWayIn`). */
     removePasskey: (passkeyId: string) =>
       call('DELETE', apiPaths.myPasskey(passkeyId), undefined, none),
+    /** What else has access to the account, and what ends all of it but this browser. */
+    otherAccess: () => call<OtherAccessView>('GET', apiPaths.otherAccess()),
+    /** `endpoint` is where this browser receives its notifications, which then stay. */
+    disconnectOthers: (endpoint: string | null) =>
+      call('DELETE', apiPaths.otherAccess(), endpoint === null ? undefined : { endpoint }, none),
     removePassword: () => call('DELETE', apiPaths.myPassword(), undefined, none),
     /** Ends the browser's session. */
     signOut: () => call('DELETE', apiPaths.session(), undefined, none),
@@ -1165,6 +1171,9 @@ export function createWicaClient(options: WicaClientOptions) {
     /** The accounts of the instance, for its admins. */
     accounts: () => call<{ accounts: AdminAccountView[] }>('GET', apiPaths.accounts()),
     /** Makes a link that lets a person in once, on an instance that sends no email. */
+    /** Gives back the access an SSO this Wica no longer uses took from someone. */
+    giveAccessBack: (personId: string) =>
+      call('PUT', apiPaths.accountAccess(personId), undefined, none),
     makeSignInLink: (personId: string) =>
       call<SignInLinkView>('POST', apiPaths.accountLink(personId), {}),
     /** The settings of the instance, for its administrators (ADR 0080). Each change answers them. */

@@ -63,6 +63,7 @@ export function adminRoutes(options: {
   app.get('/accounts', serve('list_accounts'))
   app.delete('/accounts/:person', serve('erase_account'))
   app.post('/accounts/:person/link', serve('make_sign_in_link', 201))
+  app.put('/accounts/:person/access', serve('give_access_back'))
   return app
 }
 

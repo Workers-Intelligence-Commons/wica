@@ -6,7 +6,7 @@ import type { Browser, WicaRoutes } from '../../src/auth/conformance.ts'
 import type { AuthStores, SignIn, SignUpMode } from '../../src/auth/port.ts'
 import { type AuthMode, authentication, identityRoutes } from '../../src/auth/routes.ts'
 import type { ScimSetting } from '../../src/auth/port.ts'
-import { authServices } from '../../src/auth/services.ts'
+import { authServices, type AuthServicesOptions } from '../../src/auth/services.ts'
 import { Hono } from 'hono'
 import { fixedRolesAuthorization } from '../../src/authz/adapters/fixed-roles/authorization.ts'
 import { rightsOf } from '../../src/authz/port.ts'
@@ -103,6 +103,8 @@ export async function testWica(
     interfaceAddress?: string
     /** Where a request comes from, as the platform's proxy says. */
     clientAddress?: (request: Request) => string | undefined
+    /** Where the notifications of people go, on a Wica where agents live. */
+    notified?: AuthServicesOptions['notified']
   } = {},
 ): Promise<TestWica> {
   const db = options.db ?? (await databases.sqlite()).db
@@ -126,7 +128,13 @@ export async function testWica(
     orgs,
   )
   const services = createServices({
-    services: authServices({ stores, signIn, rights, now }),
+    services: authServices({
+      stores,
+      signIn,
+      rights,
+      now,
+      ...(options.notified ? { notified: options.notified } : {}),
+    }),
     calls: sqliteCallStore(db),
     rights,
     callerOf: async () => null,

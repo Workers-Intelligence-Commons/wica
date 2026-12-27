@@ -335,6 +335,7 @@ export async function startDemoWica(
       const setting = settings.current().email
       return setting && sender(setting)
     },
+    directory: () => settings.current().scim,
   })
   if (options.announce) await announceSetupToken(ports.orgs, clock(), options.announce)
   // Assembled as every platform assembles it, so that a Wicamarade has here all it has there.
@@ -402,6 +403,8 @@ export async function startDemoWica(
     launch: `${origin}/auth/launch?token=${LAUNCH_TOKEN}`,
     /** The organizations, to set a scene no page of this one person can. */
     orgs: ports.orgs,
+    /** The accounts and what lets people in, to set a scene from before the server started. */
+    auth: ports.auth,
     /** The tool calls that reached the pretend calendar and mail server, by server. */
     appsCalls: apps.calls,
     /** Goes on with a change of the files' place, as the server's timer does. */

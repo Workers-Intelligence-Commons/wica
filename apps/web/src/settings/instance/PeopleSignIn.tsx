@@ -55,7 +55,8 @@ export function PeopleSignIn({ settings, reload }: InstanceSection) {
             Wica can leave sign-in to an SSO that speaks OpenID Connect, such as Keycloak or
             Zitadel. Whoever runs the server sets <Ledger>WICA_SIGN_IN</Ledger> to{' '}
             <Ledger>sso</Ledger> with its address, and starts Wica again. People keep their account
-            when both know the same confirmed email address.
+            when both know the same confirmed email address, and have two weeks to come in that way
+            once. Accounts shows who has no confirmed address.
           </P>
         </Fold>
       </Stack>

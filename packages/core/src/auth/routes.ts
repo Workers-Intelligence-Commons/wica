@@ -105,8 +105,17 @@ export function authentication(options: AuthOptions): {
       })
     const person = await stores.people.get(principal.personId)
     if (!person.ok) return failed(c)
-    // Which program it is serves the calls it makes (ADR 0056), and it knows itself already.
-    const { program: _, ...shown } = { program: undefined, ...principal }
+    // Which program it is serves the calls it makes (ADR 0056), and it knows itself already. Which
+    // session it is serves Wica alone.
+    const {
+      program: _,
+      session: __,
+      ...shown
+    } = {
+      program: undefined,
+      session: undefined,
+      ...principal,
+    }
     return c.json({
       principal: shown,
       person: { id: principal.personId, name: person.value?.name ?? '' },
@@ -210,6 +219,8 @@ export function identityRoutes(options: {
   app.patch('/person', asPerson, serve('rename_person'))
   if (options.own) {
     app.get('/ways', asPerson, serve('list_ways_in'))
+    app.get('/ways/others', asPerson, serve('list_other_access'))
+    app.delete('/ways/others', asPerson, serve('disconnect_everything_else'))
     app.delete('/ways/passkeys/:passkey', asPerson, serve('remove_passkey'))
     app.delete('/ways/password', asPerson, serve('remove_password'))
   }

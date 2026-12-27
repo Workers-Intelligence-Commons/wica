@@ -2,7 +2,7 @@
 // adapter chosen is loaded.
 
 import { wicaBlind } from '../auth/blind.ts'
-import type { AuthStores, SignIn } from '../auth/port.ts'
+import type { AuthStores, ScimSetting, SignIn } from '../auth/port.ts'
 import type { EmailSender } from '../email/port.ts'
 import type { Secrets } from '../secrets/port.ts'
 
@@ -28,13 +28,15 @@ export async function chosenSignIn(
     readonly interfaceAddress: string
     /** How emails leave now; `null` while an administrator set nothing. */
     readonly email: () => EmailSender | null
+    /** What an administrator set of the directory of the SSO, read at each use. */
+    readonly directory: () => ScimSetting | null
   },
 ): Promise<SignIn> {
-  const { stores, secrets, now, wicaUrl } = options
+  const { stores, secrets, now, wicaUrl, directory } = options
   if (choice.way === 'sso') {
     const { ssoSignIn } = await import('../auth/adapters/sso/sign-in.ts')
     const { way: _, ...settings } = choice
-    return ssoSignIn({ settings, stores, secrets, now, wicaUrl, fetch })
+    return ssoSignIn({ settings, stores, secrets, now, wicaUrl, fetch, directory })
   }
   const [{ wicaSignIn }, { scryptPasswords }] = await Promise.all([
     import('../auth/adapters/wica/sign-in.ts'),

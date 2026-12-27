@@ -39,6 +39,7 @@ import { useFocusBack } from '../ui/focus.ts'
 import { text } from '../ui/theme.ts'
 import { WebText } from '../ui/web.ts'
 import { Confirm, Description, Loaded, useChanges, useConfirm } from './frame.tsx'
+import { OtherAccess } from './OtherAccess.tsx'
 import { saidOf, useProof } from './proof.tsx'
 import { dateText } from './tree.ts'
 
@@ -69,8 +70,16 @@ function ByWica(props: {
   readonly emailLinks: boolean
   readonly passkeysHere: boolean
 }) {
+  const client = useWicaClient()
   const ways = useResource((c) => c.myWaysIn())
   const proof = useProof(props.personId, ways.state === 'ready' ? ways.value : null)
+  const [others, setOthers] = useState<'asked' | 'changed' | null>(null)
+  /** A new password stops none of what else reaches the account, so the person sees it. */
+  const changed = async () => {
+    const found = await client.otherAccess()
+    const { browsers = [], passkeys = [], programs = [] } = found.ok ? found.value : {}
+    if (!found.ok || browsers.length + passkeys.length + programs.length > 0) setOthers('changed')
+  }
   const part = (value: MyWaysInView) => ({ ways: value, reload: ways.reload, prove: proof.run })
   return (
     <Stack>
@@ -83,11 +92,25 @@ function ByWica(props: {
           <>
             <Passkeys {...part(value)} here={props.passkeysHere} />
             {props.emailLinks ? <Address {...part(value)} /> : null}
-            <Password {...part(value)} />
+            <Password {...part(value)} onChanged={() => void changed()} />
+            <Heading level={3}>Something you do not know</Heading>
+            <P>
+              If someone else may have been in your account, see what has access to it and end it.
+            </P>
+            <Row>
+              <Button onClick={() => setOthers('asked')} label="See what has access" />
+            </Row>
           </>
         )}
       </Loaded>
       {proof.window}
+      {others === null ? null : (
+        <OtherAccess
+          changed={others === 'changed'}
+          onClose={() => setOthers(null)}
+          onDone={ways.reload}
+        />
+      )}
     </Stack>
   )
 }
@@ -260,7 +283,7 @@ function Address(props: Part) {
   )
 }
 
-function Password(props: Part) {
+function Password(props: Part & { readonly onChanged: () => void }) {
   const client = useWicaClient()
   const notice = useNotice()
   const { password: kept, email } = props.ways
@@ -270,7 +293,11 @@ function Password(props: Part) {
   const [address, setAddress] = useState('')
   const button = useFocusBack(changing)
   const fields = useFields()
-  const removal = useConfirm<true>(() => client.removePassword(), props.reload)
+  const removal = useConfirm<true>(async () => {
+    const removed = await client.removePassword()
+    if (removed.ok) props.onChanged()
+    return removed
+  }, props.reload)
   // Without a confirmed address, the person says which one they will type with the password.
   const known = email ?? kept?.address ?? null
   const save = async () => {
@@ -295,6 +322,7 @@ function Password(props: Part) {
     setPassword('')
     setChanging(false)
     notice({ text: 'Your password is set. Your other browsers are signed out.' })
+    props.onChanged()
   }
   return (
     <>

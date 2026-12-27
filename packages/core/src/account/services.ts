@@ -85,6 +85,9 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       orgs.instanceAdmins(),
     ])
     if (!found.ok || !viewer.ok || administrator === null || !admins.ok) return null
+    const awaited = options.signIn?.awaited ? await options.signIn.awaited() : null
+    if (awaited?.ok === false) return null
+    const late = awaited?.value.people.some((it) => it.id === person) === true
     const organizations: { id: string; name: string; role: RoleName }[] = []
     for (const [id, role] of viewer.value.organizations) {
       const organization = await orgs.organization(id)
@@ -96,6 +99,8 @@ export function accountServices(options: AccountOptions): readonly Service[] {
       name: found.value?.name ?? '',
       administrator,
       awaitsAdministrator: !administrator && admins.value.length === 0,
+      email: found.value?.email ?? null,
+      signInBefore: late ? (awaited?.value.until.toISOString() ?? null) : null,
       signedInAt:
         principal.kind === 'person' ? (principal.signedInAt?.toISOString() ?? null) : null,
       setupEndedAt: found.value?.setupEndedAt?.toISOString() ?? null,

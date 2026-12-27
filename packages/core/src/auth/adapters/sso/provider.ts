@@ -175,6 +175,13 @@ export function ssoProvider(
     metadata.scopes_supported?.includes('offline_access') === true
 
   return {
+    /** Whether it answers now, as it must for anyone to come in. */
+    answers: () =>
+      discover(ANSWERED_MS).then(
+        () => true,
+        () => false,
+      ),
+
     /** The address to send the browser to. */
     async start(flow: Flow, redirectUri: string): Promise<string> {
       const metadata = await discover(ANSWERED_MS)

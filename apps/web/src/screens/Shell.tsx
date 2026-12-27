@@ -95,6 +95,8 @@ export function Shell(props: {
   readonly sidebar: ReactNode
   /** Whether the list shows beside this page on a tablet or a desktop; it does by default. */
   readonly beside?: boolean
+  /** What the person has to know on every page, above it. */
+  readonly standing?: ReactNode
   readonly children: ReactNode
 }) {
   const layout = useLayout()
@@ -131,6 +133,7 @@ export function Shell(props: {
       {side ? props.sidebar : null}
       <WebView role="main" style={classes('wica-main')}>
         <ConnectionLine />
+        {props.standing}
         {isRoom(props.route) ? null : (
           <WebView style={classes('wica-main-slot')}>
             <ToastSlot />

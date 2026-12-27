@@ -85,6 +85,7 @@ export async function rescue(
             wicaUrl: url,
             interfaceAddress: String(vars.WICA_INTERFACE_URL ?? ''),
             email: () => null,
+            directory: () => null,
           },
         ),
       )

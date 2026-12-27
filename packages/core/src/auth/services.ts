@@ -4,11 +4,13 @@
 
 import {
   type MyWaysInView,
+  type OtherAccessView,
+  type PasskeyView,
   type ProgramView,
   type SecretField,
   type ToolRule,
 } from '@workers-intelligence-commons/wica-client/api'
-import type { Right } from './port.ts'
+import type { Passkey, Removal, Right, StorageFailure } from './port.ts'
 import type { Rights } from '../authz/port.ts'
 import type { Result } from '../result.ts'
 import {
@@ -28,13 +30,17 @@ import {
   untilOf,
   WithSecret,
 } from '../services/port.ts'
+import type { Agents } from '../agents/port.ts'
 import { type Clock, guestPersonId } from './authenticator.ts'
 import { ALL_RIGHTS, type AuthStores, clientName, type SignIn, within } from './port.ts'
 import { maySendOrWake, ruleOfProgram } from './programs.ts'
 import { hashToken, PREFIX, randomToken } from './tokens.ts'
 
 export type AuthServicesOptions = {
-  readonly stores: Pick<AuthStores, 'people' | 'apiKeys' | 'oauth' | 'passwords' | 'passkeys'>
+  readonly stores: Pick<
+    AuthStores,
+    'people' | 'apiKeys' | 'oauth' | 'passwords' | 'passkeys' | 'sessions' | 'proofs'
+  >
   /** How people come in; `null` on a Wica of one person. */
   readonly signIn: Pick<SignIn, 'way' | 'view'> | null
   readonly rights: Pick<Rights, 'denyOwn'>
@@ -49,6 +55,11 @@ export type AuthServicesOptions = {
       rules: readonly ToolRule[],
     ) => Promise<Result<unknown, { readonly _tag: string }>>
   }
+  /** Where the notifications of the person go; absent where no agent lives. */
+  readonly notified?: Pick<
+    Agents,
+    'notificationSettings' | 'setNotificationSettings' | 'removeNotificationDevice'
+  >
 }
 
 const NAME_MAX = 100
@@ -57,6 +68,13 @@ const nameOf = (value: unknown) =>
     ? value.trim()
     : null
 const unavailable = () => new Refusal('StorageUnavailable')
+
+const passkeyView = ({ id, name, createdAt, usedAt }: Passkey): PasskeyView => ({
+  id,
+  name,
+  createdAt: createdAt.toISOString(),
+  usedAt: usedAt?.toISOString() ?? null,
+})
 
 const rightsIn = (input: Input): readonly Right[] =>
   Array.isArray(input.rights) && input.rights.every((it) => typeof it === 'string')
@@ -76,6 +94,16 @@ const UNASKED: SecretField = {
     { value: 'allow', label: 'Without asking' },
   ],
 }
+
+/** What came of removing a way in. */
+const removal = (removed: Result<Removal, StorageFailure>): Refusal | null =>
+  !removed.ok
+    ? unavailable()
+    : removed.value === 'last'
+      ? new Refusal('LastWayIn', 'Nothing else lets you in. Add another way first.')
+      : removed.value === 'absent'
+        ? new Refusal('NotFound')
+        : null
 
 export function authServices(options: AuthServicesOptions): readonly Service[] {
   const { stores, signIn, now } = options
@@ -154,19 +182,89 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
     if (!person.ok || !password.ok || !passkeys.ok || person.value === null) return null
     return { email: person.value.email, password: password.value, passkeys: passkeys.value }
   }
-  /**
-   * Refuses to take away the last way in: a link to a confirmed address is one too, while Wica
-   * sends emails.
-   */
-  const keepsOne = async (personId: string): Promise<Refusal | null> => {
-    const ways = await waysOf(personId)
-    if (ways === null) return unavailable()
+  /** Whether a link sent to their address lets the person in, while Wica sends emails. */
+  const linkLetsIn = async (personId: string): Promise<boolean | null> => {
+    const person = await stores.people.get(personId)
+    if (!person.ok) return null
     const view = signIn?.view()
-    const links = view?.way === 'wica' && view.emailLinks && ways.email !== null
-    const left = ways.passkeys.length + (ways.password === null ? 0 : 1) + (links ? 1 : 0)
-    return left > 1
-      ? null
-      : new Refusal('LastWayIn', 'Nothing else lets you in. Add another way first.')
+    return view?.way === 'wica' && view.emailLinks && person.value?.email != null
+  }
+  /**
+   * What acts for the person or lets someone in as them, besides the browser that asks: its session
+   * and the passkey it was opened with stay when the rest goes. An agent or a program asks from no
+   * browser, so nothing stays then.
+   */
+  const othersOf = async ({ principal, person }: ServiceCall) => {
+    const session = principal.kind === 'person' ? principal.session : undefined
+    const [sessions, passkeys, programs, ways, link] = await Promise.all([
+      stores.sessions.list(person, now()),
+      stores.passkeys.list(person),
+      programsOf(person),
+      stores.passwords.of(person),
+      linkLetsIn(person),
+    ])
+    if (!sessions.ok || !passkeys.ok || !ways.ok || link === null) return unavailable()
+    if (programs instanceof Refusal) return programs
+    const here = sessions.value.find((it) => it.tokenHash === session)
+    const used = passkeys.value.find((it) => it.id === here?.passkeyId)
+    // Without anything else to come in with, which of their passkeys goes is theirs to say.
+    const passkeysStay = used === undefined && ways.value === null && !link
+    return {
+      session,
+      programs,
+      passkeysStay,
+      sessions: sessions.value.filter((it) => it.tokenHash !== session),
+      passkeys: passkeys.value.filter((it) => it.id !== used?.id),
+    }
+  }
+  /** Where the notifications of the person go, but to their confirmed address. */
+  const placesOf = async (person: string) => {
+    if (!options.notified) return []
+    const [settings, found] = await Promise.all([
+      options.notified.notificationSettings(person),
+      stores.people.get(person),
+    ])
+    if (!settings.ok || !found.ok) return unavailable()
+    return settings.value.targets.filter(
+      (it) => it.channel !== 'email' || it.address.toLowerCase() !== found.value?.email,
+    )
+  }
+  /** Ends the notifications of the person everywhere but at `endpoint` and their own address. */
+  const quiet = async (person: string, endpoint: string | null): Promise<Refusal | null> => {
+    const places = await placesOf(person)
+    if (places instanceof Refusal) return places
+    const others = places.filter((it) => it.channel !== 'web-push' || it.endpoint !== endpoint)
+    const { notified } = options
+    if (others.length === 0 || !notified) return null
+    for (const it of others)
+      if (it.channel === 'web-push') {
+        const removed = await notified.removeNotificationDevice(person, it.endpoint)
+        if (!removed.ok) return unavailable()
+      }
+    const kept = await notified.notificationSettings(person)
+    if (!kept.ok) return unavailable()
+    const set = await notified.setNotificationSettings(
+      person,
+      {
+        quietHours: kept.value.quietHours,
+        targets: kept.value.targets.filter(
+          (it) =>
+            !others.some(
+              (other) =>
+                (other.channel === 'email' &&
+                  it.channel === 'email' &&
+                  other.address === it.address) ||
+                (other.channel === 'ntfy' &&
+                  it.channel === 'ntfy' &&
+                  other.server === it.server &&
+                  other.topic === it.topic),
+            ),
+        ),
+        // Nothing new is set, so no address waits for a link.
+      },
+      () => '',
+    )
+    return set.ok ? null : unavailable()
   }
   /** What lets a person in is theirs to set only where Wica itself lets people in (ADR 0081). */
   const waysIn: readonly Service[] = [
@@ -183,12 +281,7 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         return {
           email: ways.email,
           password: ways.password && { address: ways.password.address },
-          passkeys: ways.passkeys.map(({ id, name, createdAt, usedAt }) => ({
-            id,
-            name,
-            createdAt: createdAt.toISOString(),
-            usedAt: usedAt?.toISOString() ?? null,
-          })),
+          passkeys: ways.passkeys.map(passkeyView),
         } satisfies MyWaysInView
       },
     },
@@ -200,15 +293,9 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         'Remove a passkey of the person, which no longer lets them in; their last way in stays.',
       input: object({ passkey: text('The id of the passkey, from list_ways_in.') }, ['passkey']),
       async run({ person }, input) {
-        const id = idOf(input.passkey)
-        const kept = await stores.passkeys.list(person)
-        if (!kept.ok) return unavailable()
-        if (!kept.value.some((it) => it.id === id)) return new Refusal('NotFound')
-        const refused = await keepsOne(person)
-        if (refused) return refused
-        const removed = await stores.passkeys.remove(person, id)
-        if (!removed.ok) return unavailable()
-        return removed.value ? null : new Refusal('NotFound')
+        const otherWay = await linkLetsIn(person)
+        if (otherWay === null) return unavailable()
+        return removal(await stores.passkeys.remove(person, idOf(input.passkey), { otherWay }))
       },
     },
     {
@@ -219,13 +306,84 @@ export function authServices(options: AuthServicesOptions): readonly Service[] {
         'Remove the password of the person, which no longer lets them in; their last way in stays.',
       input: NOTHING,
       async run({ person }) {
-        const kept = await stores.passwords.of(person)
-        if (!kept.ok) return unavailable()
-        if (kept.value === null) return new Refusal('NotFound')
-        const refused = await keepsOne(person)
-        if (refused) return refused
-        const removed = await stores.passwords.remove(person)
-        return removed.ok ? null : unavailable()
+        const otherWay = await linkLetsIn(person)
+        if (otherWay === null) return unavailable()
+        return removal(await stores.passwords.remove(person, { otherWay }))
+      },
+    },
+    {
+      name: 'list_other_access',
+      kind: 'read',
+      right,
+      description:
+        'List what has access to the account of the person besides the browser they are in: other browsers signed in, passkeys, API keys, connected programs, and where their notifications go.',
+      input: NOTHING,
+      async run(call) {
+        const others = await othersOf(call)
+        if (others instanceof Refusal) return others
+        const places = await placesOf(call.person)
+        if (places instanceof Refusal) return places
+        return {
+          browsers: others.sessions.map((it) => ({ signedInAt: it.signedInAt.toISOString() })),
+          passkeys: others.passkeys.map(passkeyView),
+          programs: others.programs,
+          notified: places.map((it) =>
+            it.channel === 'web-push'
+              ? it.name
+              : it.channel === 'email'
+                ? it.address
+                : `${it.topic} on ${it.server}`,
+          ),
+          passkeysStay: others.passkeysStay && others.passkeys.length > 0,
+        } satisfies OtherAccessView
+      },
+    },
+    {
+      name: 'disconnect_everything_else',
+      kind: 'always',
+      right,
+      description:
+        'End everything that has access to the account of the person: browsers signed in, passkeys, API keys, connected programs, and notifications sent elsewhere than to their confirmed address. In their settings, under Profile, they do it themself and stay signed in where they are; from here, they sign in again everywhere.',
+      input: object({
+        endpoint: text(
+          'The browser whose notifications stay, by its endpoint; none when left out.',
+        ),
+      }),
+      says: async ({ principal }) =>
+        principal.kind === 'person' && principal.session !== undefined
+          ? 'Disconnect everything that has access to your account, but this browser.'
+          : 'Disconnect everything that has access to your account: your passkeys, your keys, your programs, and every browser, this one included. You then sign in again.',
+      async run(call, input) {
+        const others = await othersOf(call)
+        if (others instanceof Refusal) return others
+        const { person } = call
+        const otherWay = await linkLetsIn(person)
+        if (otherWay === null) return unavailable()
+        const steps = [
+          // Links and challenges first: one of them would let someone in again.
+          () => stores.proofs.forgetOf(person),
+          () => stores.apiKeys.revokeAll(person, now()),
+          () => stores.oauth.signOutAll(person),
+          () => stores.sessions.closeAll(person, others.session),
+          ...(others.passkeysStay
+            ? []
+            : others.passkeys.map(
+                ({ id }) =>
+                  () =>
+                    stores.passkeys.remove(person, id, { otherWay }),
+              )),
+        ]
+        for (const step of steps) if (!(await step()).ok) return unavailable()
+        const quieted = await quiet(
+          person,
+          typeof input.endpoint === 'string' ? input.endpoint : null,
+        )
+        if (quieted) return quieted
+        // A rule of a program that is gone answers nothing any more.
+        const gone = new Set(others.programs.map((it) => it.program))
+        return changeRules(person, (rules) =>
+          rules.filter((rule) => rule.program === undefined || !gone.has(rule.program)),
+        )
       },
     },
   ]

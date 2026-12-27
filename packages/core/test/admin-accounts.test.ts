@@ -184,3 +184,20 @@ test('the administrator of a fresh Wica invites people, or opens the sign-up to 
   expect((await setMode('open')).status).toBe(204)
   expect((await signUp('carol')).status).toBe(204)
 })
+
+test('someone the former SSO cut gets their access back from an administrator, with their key', async () => {
+  const { ports, signUp } = await setUp(false)
+  const [ada, bob] = [await signUp('ada'), await signUp('bob')]
+  await ports.orgs.setInstanceAdmin(ada.id, true)
+  await ports.auth.people.setDeactivated(bob.id, { at: new Date(), by: 'sso' })
+  const reached = async () => (await bob.browser.fetch(new Request(`${WICA}/auth/session`))).status
+  const give = (browser: typeof ada.browser, id: string) =>
+    browser.fetch(new Request(`${WICA}/api/admin/accounts/${id}/access`, { method: 'PUT' }))
+  expect(await reached()).toBe(401)
+  expect((await give(bob.browser, bob.id)).status).toBe(401)
+  expect(await reached()).toBe(401)
+  expect((await give(ada.browser, 'nobody')).status).toBe(404)
+  expect((await give(ada.browser, bob.id)).status).toBe(204)
+  expect(await reached()).toBe(200)
+  expect((await give(bob.browser, bob.id)).status).toBe(403)
+})

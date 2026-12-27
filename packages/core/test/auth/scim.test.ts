@@ -17,13 +17,15 @@ async function behindSso(
   options: { claim?: string; signUp?: 'open' } = {},
 ) {
   const sso = await fakeSso(() => new Date())
-  const t = await testWica(throughSso(sso, WICA), () => new Date(), {
+  const setting: ScimSetting = {
+    tokenHash: await hashToken('directory-token'),
+    groups,
+    ...(options.claim === undefined ? {} : { claim: options.claim }),
+  }
+  const way = throughSso(sso, WICA, undefined, () => setting)
+  const t = await testWica(way, () => new Date(), {
     signUp: options.signUp ?? 'invitation',
-    scim: {
-      tokenHash: await hashToken('directory-token'),
-      groups,
-      ...(options.claim === undefined ? {} : { claim: options.claim }),
-    },
+    scim: setting,
   })
   await t.stores.people.create({ id: 'boss', name: 'Boss', at: new Date() })
   await t.orgs.setInstanceAdmin('boss', true)

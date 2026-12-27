@@ -81,6 +81,15 @@
   color: var(--ink);
 }
 
+/* A standing line with a button of its own: on a narrow page, the button goes under the words. */
+#root .wica-moved-line {
+  flex-wrap: wrap;
+}
+#root .wica-moved-line .wica-reach-words {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+
 /* The name of a page that stands alone, such as one that asks to approve a machine. */
 #root .wica-page-name {
   width: 100%;

@@ -20,14 +20,14 @@ export type AdminOptions = {
    * The accounts the admins list, the names of members, and the people an organization's admins
    * add by their email address.
    */
-  readonly people: Pick<PeopleStore, 'list' | 'byEmail'>
+  readonly people: Pick<PeopleStore, 'list' | 'byEmail' | 'setDeactivated'>
   /** Who may create an account, which the admins set (ADR 0036). */
   readonly signUp: SignUpStore
   /**
    * How people come in, through which an admin makes a link for someone while Wica sends no email;
    * `null` on a Wica of one person.
    */
-  readonly signIn: Pick<SignIn, 'view' | 'linkFor'> | null
+  readonly signIn: Pick<SignIn, 'view' | 'linkFor' | 'awaited'> | null
   /** Erases an account an administrator deletes; absent, the route answers `NotOffered`. */
   readonly erasure?: Erasure
 }

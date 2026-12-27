@@ -322,7 +322,7 @@ export function wicaServices(options: WicaOptions): Services {
       signIn,
       rights,
       now,
-      ...(agents ? { rules: agents.agents } : {}),
+      ...(agents ? { rules: agents.agents, notified: agents.agents } : {}),
     }),
     ...ruleServices({
       rights,
@@ -407,6 +407,7 @@ export function wicaServices(options: WicaOptions): Services {
   if (agents)
     all.push(
       ...accountServices({
+        signIn,
         authenticator: createAuthenticator(ports.auth, now, auth.mode.kind === 'single-person'),
         authorization,
         people: ports.auth.people,

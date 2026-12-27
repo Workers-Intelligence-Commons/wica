@@ -81,6 +81,7 @@ if (command !== undefined) {
               wicaUrl: config.url,
               interfaceAddress: config.interfaceAddress,
               email: () => null,
+              directory: () => null,
             }),
           )
         : command === 'settings' && action === 'remove' && what

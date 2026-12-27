@@ -99,6 +99,7 @@ test('each field of a change of permission is in its sentence, or is refused', a
     ],
     add_administrator: [{ person: 'bob' }, { person: 'ada', until: later }],
     remove_administrator: [{ person: 'bob' }, { person: 'ada', until: later }],
+    give_access_back: [{ person: 'bob' }, { person: 'ada' }],
     make_sign_in_link: [{ person: 'bob' }, { person: 'ada' }],
     // The code is the person's to give, in a field Wica shows them.
     use_setup_token: [{}, { token: 'given' }],

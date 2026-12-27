@@ -59,6 +59,8 @@ export type Principal =
       readonly program?: string
       /** When the session signed in; only for `credential: 'session' | 'local'`. */
       readonly signedInAt?: Date
+      /** Which session it is, by the hash of its token; only for `credential: 'session' | 'local'`. */
+      readonly session?: string
     }
   | {
       /**
@@ -225,6 +227,11 @@ export interface PeopleStore {
     now: Date,
     limit: number,
   ): Promise<Result<readonly (Identity & { readonly personId: string })[], StorageFailure>>
+  /**
+   * The people with an account and access, made before `before`, who are not known at `provider`,
+   * oldest first.
+   */
+  unknownTo(provider: string, before: Date): Promise<Result<readonly Person[], StorageFailure>>
   /** Says when the provider is to be asked about the identity again. */
   askAgain(identity: Identity, at: Date): Promise<Result<void, StorageFailure>>
   /** Makes `email`, which is confirmed, the person's; it takes the place of an earlier one. */
@@ -250,6 +257,13 @@ export type StoredPassword = {
   readonly hash: string
 }
 
+/**
+ * What came of removing something that lets a person in: `last`, changing nothing, when they have
+ * neither another passkey nor a password. `otherWay` says that something else lets them in too, such
+ * as a link sent to their address.
+ */
+export type Removal = 'removed' | 'absent' | 'last'
+
 export interface PasswordStore {
   /** Every password that goes with the address, compared without case. */
   ofAddress(address: string): Promise<Result<readonly StoredPassword[], StorageFailure>>
@@ -258,8 +272,11 @@ export interface PasswordStore {
   set(password: StoredPassword, at: Date): Promise<Result<void, StorageFailure>>
   /** Changes the address typed with the person's password, if they have one. */
   readdress(personId: string, address: string): Promise<Result<void, StorageFailure>>
-  /** False when the person has none. */
-  remove(personId: string): Promise<Result<boolean, StorageFailure>>
+  /** Removes it, unless it is the last thing that lets the person in, even by removals at once. */
+  remove(
+    personId: string,
+    left: { readonly otherWay: boolean },
+  ): Promise<Result<Removal, StorageFailure>>
 }
 
 export type Passkey = {
@@ -273,6 +290,10 @@ export type Passkey = {
   readonly counter: number
   /** How a browser reaches it, such as `internal` or `usb`. */
   readonly transports: readonly string[]
+  /**
+   * Whether it has once checked who held it, by a finger, a face or a code: it must then each time.
+   */
+  readonly verified: boolean
   readonly createdAt: Date
   readonly usedAt: Date | null
 }
@@ -283,10 +304,19 @@ export interface PasskeyStore {
   find(id: string): Promise<Result<Passkey | null, StorageFailure>>
   /** The person's passkeys, oldest first. */
   list(personId: string): Promise<Result<readonly Passkey[], StorageFailure>>
-  /** Records that it signed. */
-  used(id: string, counter: number, at: Date): Promise<Result<void, StorageFailure>>
-  /** False when the person has no such passkey. */
-  remove(personId: string, id: string): Promise<Result<boolean, StorageFailure>>
+  /** Whether one of anyone's never checked who held it. */
+  anyUnverified(): Promise<Result<boolean, StorageFailure>>
+  /** Records that it signed, and whether it checked who held it, which it then always must. */
+  used(
+    id: string,
+    signed: { readonly counter: number; readonly verified: boolean; readonly at: Date },
+  ): Promise<Result<void, StorageFailure>>
+  /** Removes it, unless it is the last thing that lets the person in, even by removals at once. */
+  remove(
+    personId: string,
+    id: string,
+    left: { readonly otherWay: boolean },
+  ): Promise<Result<Removal, StorageFailure>>
 }
 
 /**
@@ -391,6 +421,13 @@ export interface ScimUserStore {
   list(userName?: string): Promise<Result<readonly ScimUser[], StorageFailure>>
 }
 
+export type Session = {
+  readonly personId: string
+  readonly signedInAt: Date
+  /** The passkey the person came in with; `null` when they came in another way. */
+  readonly passkeyId: string | null
+}
+
 /** Browser sessions, stored by the hash of their token. */
 export interface SessionStore {
   open(session: {
@@ -398,15 +435,20 @@ export interface SessionStore {
     personId: string
     signedInAt: Date
     expiresAt: Date
+    passkeyId?: string | null
   }): Promise<Result<void, StorageFailure>>
   /** The session of `tokenHash` that has not expired at `now`, or `null`. */
-  find(
-    tokenHash: string,
+  find(tokenHash: string, now: Date): Promise<Result<Session | null, StorageFailure>>
+  /** The sessions of the person that have not expired at `now`, oldest first. */
+  list(
+    personId: string,
     now: Date,
-  ): Promise<Result<{ personId: string; signedInAt: Date } | null, StorageFailure>>
+  ): Promise<
+    Result<readonly (Omit<Session, 'personId'> & { readonly tokenHash: string })[], StorageFailure>
+  >
   close(tokenHash: string): Promise<Result<void, StorageFailure>>
-  /** Closes every session of the person. */
-  closeAll(personId: string): Promise<Result<void, StorageFailure>>
+  /** Closes every session of the person, but the one of the hash `except`. */
+  closeAll(personId: string, except?: string): Promise<Result<void, StorageFailure>>
 }
 
 export type ApiKey = {
@@ -434,6 +476,8 @@ export interface ApiKeyStore {
   list(personId: string): Promise<Result<readonly ApiKey[], StorageFailure>>
   /** False when the person has no such key. */
   rename(personId: string, id: string, name: string): Promise<Result<boolean, StorageFailure>>
+  /** Revokes every key of the person. */
+  revokeAll(personId: string, at: Date): Promise<Result<void, StorageFailure>>
   /** False when the person has no such key, or it is already revoked. */
   revoke(personId: string, id: string, at: Date): Promise<Result<boolean, StorageFailure>>
 }
@@ -515,7 +559,10 @@ export type RefreshOutcome =
   | { readonly kind: 'reused' }
   | { readonly kind: 'unknown' }
 
-/** The state of Wica's OAuth 2.1 server. */
+/**
+ * The state of Wica's OAuth 2.1 server. What it holds of a person who lost their access gives nothing,
+ * and stays as it is for when they are back.
+ */
 export interface OAuthStore {
   register(client: OAuthClient): Promise<Result<void, StorageFailure>>
   client(id: string): Promise<Result<OAuthClient | null, StorageFailure>>
@@ -558,6 +605,8 @@ export interface OAuthStore {
    * every right those tokens give.
    */
   signedIn(personId: string, now: Date): Promise<Result<readonly SignedInProgram[], StorageFailure>>
+  /** Ends every token the person gave any client, and every request they approved. */
+  signOutAll(personId: string): Promise<Result<void, StorageFailure>>
   /** Ends every token the person gave the client `clientId`; false when it held none. */
   signOut(personId: string, clientId: string): Promise<Result<boolean, StorageFailure>>
 }
@@ -603,6 +652,15 @@ export interface SignUpStore {
   invitations(): Promise<Result<readonly Invitation[], StorageFailure>>
 }
 
+/** The way people come in, as the storage last saw it (ADR 0081). */
+export interface WayInStore {
+  /**
+   * Since when people come in by `way`, `wica` or the address of an SSO: from `now` when they came in
+   * by another one until then.
+   */
+  since(way: string, now: Date): Promise<Result<Date, StorageFailure>>
+}
+
 /** Every store of the module, which a platform's composition root chooses together. */
 export type AuthStores = {
   readonly people: PeopleStore
@@ -617,6 +675,7 @@ export type AuthStores = {
   readonly proofs: SignInProofStore
   readonly tries: SignInTryStore
   readonly scimUsers: ScimUserStore
+  readonly wayIn: WayInStore
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -638,14 +697,10 @@ export interface SignInContext {
   enter(
     request: Request,
     personId: string,
-    options?: { readonly lastsMs?: number },
+    options?: { readonly lastsMs?: number; readonly passkeyId?: string | null },
   ): Promise<Result<string, SignInFailure>>
   /** Who the browser of `request` is signed in as, and since when. */
-  session(
-    request: Request,
-  ): Promise<
-    Result<{ readonly personId: string; readonly signedInAt: Date } | null, StorageFailure>
-  >
+  session(request: Request): Promise<Result<Session | null, StorageFailure>>
   /** Whether the sign-up rule lets someone who gives `address` create an account (ADR 0036). */
   admits(address: string): Promise<Result<boolean, StorageFailure>>
   /** An account was created for `address`: its invitation, if there was one, has served. */
@@ -655,8 +710,6 @@ export interface SignInContext {
    * IPv6 the block one subscriber has. `null` when nothing the request cannot make up says it.
    */
   source(request: Request): string | null
-  /** What an administrator set of the directory of the SSO; `null` when Wica takes none. */
-  directory(): ScimSetting | null
   /** The page a sign-in leads to, and the one a refused sign-in comes back to, with `?error=<tag>`. */
   readonly pages: { readonly home: string; readonly signIn: string }
 }
@@ -682,6 +735,13 @@ export interface SignIn {
   ) => Promise<Result<{ readonly url: string; readonly until: Date }, StorageFailure>>
   /** The SSO as the administrators see it, whose variables set it. */
   readonly sso?: { readonly url: string; readonly clientId: string; readonly returnAddress: string }
+  /**
+   * Those who had an account when people began to come in through the SSO and did not do it yet, with
+   * the moment when they lose their access until they do; absent where Wica lets people in itself.
+   */
+  readonly awaited?: () => Promise<
+    Result<{ readonly people: readonly Person[]; readonly until: Date }, StorageFailure>
+  >
   /** Its routes, under `/auth/<way>`. */
   routes(context: SignInContext): Hono
   /**

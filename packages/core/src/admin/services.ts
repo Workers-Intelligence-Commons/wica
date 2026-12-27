@@ -686,6 +686,9 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         const accounts: AdminAccountView[] = []
         const admins = await orgs.instanceAdmins()
         if (!admins.ok) return failed(admins.failure)
+        const awaited = signIn?.awaited ? await signIn.awaited() : null
+        if (awaited?.ok === false) return new Refusal('StorageUnavailable')
+        const late = new Set(awaited?.value.people.map((person) => person.id))
         for (const person of listed.value)
           accounts.push({
             id: person.id,
@@ -694,6 +697,7 @@ export function adminServices(options: AdminOptions): readonly Service[] {
             createdAt: person.createdAt.toISOString(),
             deactivatedAt: person.deactivatedAt?.toISOString() ?? null,
             administrator: admins.value.includes(person.id),
+            signInBefore: late.has(person.id) ? (awaited?.value.until.toISOString() ?? null) : null,
             linkOffered: givesLinks() && person.deactivatedAt === null,
           })
         return { accounts }
@@ -749,6 +753,27 @@ export function adminServices(options: AdminOptions): readonly Service[] {
         if (!made.ok) return new Refusal('StorageUnavailable')
         const until = made.value.until.toISOString()
         return new WithSecret({ until }, { url: made.value.url, until } satisfies SignInLinkView)
+      },
+    },
+    {
+      name: 'give_access_back',
+      kind: 'permission',
+      administers: true,
+      right: administers,
+      description:
+        'For an administrator of this Wica: give someone their access back, with everything they had, after an SSO this Wica no longer uses took it from them.',
+      input: object({ person: PERSON_ID }, ['person']),
+      async says(_call, input) {
+        const who = await personNamed(idOf(input.person))
+        return who instanceof Refusal
+          ? who
+          : `Give ${who} their access to this Wica back, with everything they had.`
+      },
+      async run(_call, input) {
+        if (!givesLinks()) return new Refusal('NotOffered', 'The SSO decides who has access here.')
+        const given = await people.setDeactivated(idOf(input.person), null)
+        if (!given.ok) return new Refusal('StorageUnavailable')
+        return given.value ? null : new Refusal('UnknownPerson')
       },
     },
     {

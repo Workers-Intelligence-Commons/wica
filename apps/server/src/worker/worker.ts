@@ -130,6 +130,7 @@ async function read(env: Env): Promise<Started> {
       const setting = settings.current().email
       return setting && email ? email.sender(setting) : null
     },
+    directory: () => settings.current().scim,
   })
   return {
     ...found.value,

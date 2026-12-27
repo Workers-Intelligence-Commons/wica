@@ -11,6 +11,9 @@ import { ok, type Result } from '../../../result.ts'
 import type { AuthStores, Passkey, StorageFailure } from '../../port.ts'
 import { base64Url, hashToken } from '../../tokens.ts'
 
+// A passkey is the only proof asked for, so it must be two: the device, and who holds it, by a finger, a
+// face or a code (WebAuthn calls it user verification). One saved before Wica asked for it still lets
+// in alone, until it checks once: it must from then on.
 const CHALLENGE_MS = 5 * 60_000
 const NAME_MAX = 100
 
@@ -107,7 +110,7 @@ export function passkeyCeremonies(
             id,
             transports: [...transports],
           })),
-          authenticatorSelection: { residentKey: 'required', userVerification: 'preferred' },
+          authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
         }),
       )
     },
@@ -125,7 +128,7 @@ export function passkeyCeremonies(
         expectedChallenge: expected.value,
         expectedOrigin: place.origin,
         expectedRPID: place.rpID,
-        requireUserVerification: false,
+        requireUserVerification: true,
       }).catch(() => null)
       if (!verified?.verified) return ok(null)
       const { credential } = verified.registrationInfo
@@ -136,6 +139,7 @@ export function passkeyCeremonies(
         publicKey: toBase64(credential.publicKey),
         counter: credential.counter,
         transports: credential.transports ?? [],
+        verified: true,
         createdAt: now(),
         usedAt: null,
       }
@@ -146,13 +150,18 @@ export function passkeyCeremonies(
 
     /** What the browser needs to offer the passkeys it has here, without saying whose. */
     async toEnter() {
-      const made = await challenge('use-passkey', null)
+      const [made, earlier] = [
+        await challenge('use-passkey', null),
+        await stores.passkeys.anyUnverified(),
+      ]
       if (!made.ok) return made
+      if (!earlier.ok) return earlier
       return ok(
         await generateAuthenticationOptions({
           rpID: place.rpID,
           challenge: made.value,
-          userVerification: 'preferred',
+          // Asked of all, it would keep out the devices of before that cannot check.
+          userVerification: earlier.value ? 'preferred' : 'required',
           allowCredentials: [],
         }),
       )
@@ -162,7 +171,11 @@ export function passkeyCeremonies(
     async enter(
       given: unknown,
     ): Promise<
-      Result<{ readonly personId: string } | { readonly refused: PasskeyRefusal }, StorageFailure>
+      Result<
+        | { readonly personId: string; readonly passkeyId: string }
+        | { readonly refused: PasskeyRefusal },
+        StorageFailure
+      >
     > {
       if (!isResponse(given)) return ok({ refused: 'refused' })
       const expected = await answered(given, 'use-passkey', null)
@@ -177,7 +190,7 @@ export function passkeyCeremonies(
         expectedChallenge: expected.value,
         expectedOrigin: place.origin,
         expectedRPID: place.rpID,
-        requireUserVerification: false,
+        requireUserVerification: passkey.verified,
         credential: {
           id: passkey.id,
           publicKey: fromBase64(passkey.publicKey),
@@ -186,12 +199,13 @@ export function passkeyCeremonies(
         },
       }).catch(() => null)
       if (!verified?.verified) return ok({ refused: 'refused' })
-      const used = await stores.passkeys.used(
-        passkey.id,
-        verified.authenticationInfo.newCounter,
-        now(),
-      )
-      return used.ok ? ok({ personId: passkey.personId }) : used
+      const { newCounter: counter, userVerified } = verified.authenticationInfo
+      const used = await stores.passkeys.used(passkey.id, {
+        counter,
+        verified: userVerified,
+        at: now(),
+      })
+      return used.ok ? ok({ personId: passkey.personId, passkeyId: passkey.id }) : used
     },
   }
 }

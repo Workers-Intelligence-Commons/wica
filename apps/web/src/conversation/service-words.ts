@@ -98,6 +98,16 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Removing your password',
     icon: 'key',
   },
+  list_other_access: {
+    done: 'Looked at what has access to your account',
+    doing: 'Looking at what has access to your account',
+    icon: 'key',
+  },
+  disconnect_everything_else: {
+    done: 'Disconnected everything else from your account',
+    doing: 'Disconnecting everything else from your account',
+    icon: 'key',
+  },
   make_scim_token: {
     done: 'Made the key of your directory',
     doing: 'Making the key of your directory',

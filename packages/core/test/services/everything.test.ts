@@ -245,6 +245,7 @@ test('what an agent always asks is what the decision lists, with a rule that all
       'remove_model_server',
       'remove_passkey',
       'remove_password',
+      'disconnect_everything_else',
       'withdraw_invitation',
       'remove_notification_device',
       // Its saved secret goes with it.

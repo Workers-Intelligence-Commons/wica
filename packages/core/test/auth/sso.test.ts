@@ -5,17 +5,24 @@ import { blindWith } from '../../src/auth/blind.ts'
 import { scryptPasswords } from '../../src/auth/adapters/wica/node/passwords.ts'
 import { wicaSignIn } from '../../src/auth/adapters/wica/sign-in.ts'
 import { signInConformance } from '../../src/auth/conformance.ts'
+import type { ScimSetting } from '../../src/auth/port.ts'
 import type { SqliteDatabase } from '../../src/storage.ts'
 import { enterBySso, fakeSso, type Known, throughSso } from './fake-sso.ts'
 import { browserOf, testWica, WICA } from './harness.ts'
+import { databases } from '../storage.ts'
+import { hashToken } from '../../src/auth/tokens.ts'
+import { sqliteAuthStores } from '../../src/auth/adapters/sqlite/store.ts'
 
 const HOUR = 60 * 60_000
 
-async function open(options: { signUp?: 'open' | 'invitation'; db?: SqliteDatabase } = {}) {
+async function open(
+  options: { signUp?: 'open' | 'invitation'; db?: SqliteDatabase; scim?: ScimSetting } = {},
+) {
   let at = new Date('2026-12-20T10:00:00Z').getTime()
   const now = () => new Date(at)
   const sso = await fakeSso(now)
-  const t = await testWica(throughSso(sso, WICA), now, options)
+  const directory = () => options.scim ?? null
+  const t = await testWica(throughSso(sso, WICA, undefined, directory), now, options)
   const browser = () => browserOf({ 'wica.test': t.fetch, 'sso.test': sso })
   /** Comes in in a new browser; who the browser then is, and where Wica left it. */
   const enter = async (who: string, tab = browser()) => {
@@ -280,5 +287,75 @@ describe('whether people still have access', () => {
     t.later(30 * 24 * HOUR)
     await t.recheck()
     expect(await t.person(id)).toMatchObject({ deactivatedBy: 'sso' })
+  })
+})
+
+const DAY = 24 * HOUR
+/** A server where Ada confirmed her address and Cy did not, which then moves to the SSO. */
+const movedToSso = async (scim?: ScimSetting) => {
+  const { db } = await databases.sqlite()
+  const stores = sqliteAuthStores(db)
+  const at = new Date('2026-12-01T10:00:00Z')
+  await stores.people.create({ id: 'ada', name: 'Ada', email: 'ada@example.org', at })
+  await stores.people.create({ id: 'cy', name: 'Cy', at })
+  await stores.people.create({ id: 'dee', name: 'Dee', email: 'dee@example.org', at })
+  await stores.scimUsers.put({ personId: 'dee', userName: 'dee', externalId: 'x' })
+  for (const personId of ['ada', 'cy', 'dee'])
+    await stores.sessions.open({
+      tokenHash: await hashToken(personId),
+      personId,
+      signedInAt: at,
+      expiresAt: new Date('2027-12-01T10:00:00Z'),
+    })
+  const t = await open({ db, ...(scim ? { scim } : {}) })
+  const reached = async (personId: string) => {
+    const headers = { cookie: `wica_session=${personId}` }
+    return (await t.fetch(new Request(`${WICA}/auth/session`, { headers }))).status
+  }
+  const waited = async () => {
+    const found = await t.signIn?.awaited?.()
+    return found?.ok ? found.value.people.map((it) => it.id) : null
+  }
+  return { ...t, reached, waited }
+}
+
+describe('after a Wica moved to an SSO', () => {
+  test('people have two weeks to come in through it once, then lose their access until they do', async () => {
+    const t = await movedToSso()
+    await t.recheck()
+    expect(await t.waited()).toEqual(['ada', 'cy', 'dee'])
+    t.later(13 * DAY)
+    expect((await t.enter('ada')).id).toBe('ada')
+    expect(await t.waited()).toEqual(['cy', 'dee'])
+    await t.recheck()
+    expect([await t.reached('ada'), await t.reached('cy')]).toEqual([200, 200])
+    t.later(DAY)
+    await t.recheck()
+    expect([await t.reached('ada'), await t.reached('cy')]).toEqual([200, 401])
+    expect(await t.person('cy')).toMatchObject({ deactivatedBy: 'sso' })
+    // Whoever comes later finds everything again, and whoever is new is not waited for.
+    t.sso.people.dee = {
+      sub: 'sub-dee',
+      name: 'Dee',
+      email: 'dee@example.org',
+      email_verified: true,
+    }
+    expect((await t.enter('dee')).id).toBe('dee')
+    await t.enter('bob')
+    expect(await t.waited()).toEqual([])
+  })
+
+  test('nobody is cut while the SSO does not answer, nor whom the directory takes care of', async () => {
+    const t = await movedToSso({ tokenHash: 'x', groups: {} })
+    await t.recheck()
+    expect(await t.waited()).toEqual(['ada', 'cy'])
+    t.sso.does.down = true
+    t.later(20 * DAY)
+    await t.recheck()
+    expect(await t.reached('cy')).toBe(200)
+    t.sso.does.down = false
+    t.later(60_000)
+    await t.recheck()
+    expect([await t.reached('cy'), await t.reached('dee')]).toEqual([401, 200])
   })
 })

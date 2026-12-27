@@ -1,5 +1,6 @@
 // Every account on this Wica, for its administrators (ADR 0030): who may create one (ADR 0036),
-// who administers it, and a link that lets someone in again on a Wica that sends no email.
+// who administers it, a link that lets someone in again, and what a move to the accounts of the
+// company asks of people (ADR 0081).
 
 import type { AdminAccountView } from '@workers-intelligence-commons/wica-client'
 import { useResource, useWayIn, useWicaClient } from '@workers-intelligence-commons/wica-react'
@@ -20,7 +21,7 @@ import {
 } from '../ui/kit.tsx'
 import { space, text } from '../ui/theme.ts'
 import { WebText, WebView } from '../ui/web.ts'
-import { Confirm, Description, Loaded, useChanges, useConfirm } from './frame.tsx'
+import { Confirm, Description, Fold, Loaded, useChanges, useConfirm } from './frame.tsx'
 import { SignUp } from './SignUp.tsx'
 import { dateText, momentText } from './tree.ts'
 
@@ -35,10 +36,13 @@ export function Accounts(props: {
 }) {
   const client = useWicaClient()
   const accounts = useResource((c) => c.accounts())
-  // The administrators named here; those the configuration names stay administrators.
+  // Which administrations end by themselves, and when.
   const admins = useResource((c) => c.instanceAdmins())
   const way = useWayIn()
-  const bySso = way.state === 'ready' && way.value.mode === 'sign-in' && way.value.way === 'sso'
+  const signIn = way.state === 'ready' && way.value.mode === 'sign-in' ? way.value : null
+  const bySso = signIn?.way === 'sso'
+  const wicaSignsIn = signIn?.way === 'wica'
+  const ssoName = signIn?.way === 'sso' ? signIn.name : ''
   const reload = async () => {
     await Promise.all([accounts.reload(), admins.reload()])
   }
@@ -49,8 +53,8 @@ export function Accounts(props: {
     return changed
   }, reload)
   const asked = adminChange.asked
+  const back = useConfirm((account: AdminAccountView) => client.giveAccessBack(account.id), reload)
   const [letIn, setLetIn] = useState<AdminAccountView | null>(null)
-  const named = admins.state === 'ready' ? admins.value.admins : []
   const temporary = admins.state === 'ready' ? admins.value.temporary : []
   return (
     <Stack>
@@ -59,38 +63,47 @@ export function Accounts(props: {
       <Heading level={3}>Accounts</Heading>
       <Loaded resource={accounts} label="Loading the accounts of this Wica">
         {({ accounts: list }) => (
-          <Rows>
-            {list.map((account) => {
-              const fromConfiguration = account.administrator && !named.includes(account.id)
-              const ends = temporary.find((it) => it.personId === account.id)
-              return (
-                <RowItem key={account.id}>
-                  <View style={styles.account}>
-                    <WebText style={text.cue}>{account.name}</WebText>
-                    {account.email === null ? null : <Aside>{account.email}</Aside>}
-                    <Aside>Created on {dateText(account.createdAt)}</Aside>
-                    {ends === undefined ? null : (
-                      <Aside>
-                        {ends.administrator ? 'Administrator' : 'Not an administrator'} until{' '}
-                        {momentText(ends.until)}
-                      </Aside>
-                    )}
-                    <Row gap={space[2]}>
-                      {fromConfiguration ? (
-                        <Badge status="neutral">Administrator from the configuration</Badge>
-                      ) : account.administrator ? (
-                        <Badge status="admitted">Administrator</Badge>
-                      ) : null}
-                      {account.deactivatedAt ? (
-                        <Badge status="refused">
-                          No longer has access, since {dateText(account.deactivatedAt)}
-                        </Badge>
-                      ) : null}
-                    </Row>
-                  </View>
-                  <Spacer />
-                  <Row gap={space[1]}>
-                    {fromConfiguration ? null : (
+          <>
+            {bySso ? (
+              <StillToCome accounts={list} sso={ssoName} />
+            ) : wicaSignsIn ? (
+              <Unconfirmed accounts={list} self={props.self} />
+            ) : null}
+            <Rows>
+              {list.map((account) => {
+                const ends = temporary.find((it) => it.personId === account.id)
+                return (
+                  <RowItem key={account.id}>
+                    <View style={styles.account}>
+                      <WebText style={text.cue}>{account.name}</WebText>
+                      {account.email === null ? null : <Aside>{account.email}</Aside>}
+                      <Aside>Created on {dateText(account.createdAt)}</Aside>
+                      {account.signInBefore === null ? null : (
+                        <Aside>
+                          {account.email === null
+                            ? 'No confirmed address'
+                            : `Not signed in through ${ssoName} yet`}
+                        </Aside>
+                      )}
+                      {ends === undefined ? null : (
+                        <Aside>
+                          {ends.administrator ? 'Administrator' : 'Not an administrator'} until{' '}
+                          {momentText(ends.until)}
+                        </Aside>
+                      )}
+                      <Row gap={space[2]}>
+                        {account.administrator ? (
+                          <Badge status="admitted">Administrator</Badge>
+                        ) : null}
+                        {account.deactivatedAt ? (
+                          <Badge status="refused">
+                            No longer has access, since {dateText(account.deactivatedAt)}
+                          </Badge>
+                        ) : null}
+                      </Row>
+                    </View>
+                    <Spacer />
+                    <Row gap={space[1]}>
                       <Button
                         variant="quiet"
                         disabled={changes.busy}
@@ -99,19 +112,26 @@ export function Accounts(props: {
                           account.administrator ? 'Remove administrator' : 'Make administrator'
                         }
                       />
-                    )}
-                    {account.linkOffered ? (
-                      <Button
-                        variant="quiet"
-                        onClick={() => setLetIn(account)}
-                        label="Let them in"
-                      />
-                    ) : null}
-                  </Row>
-                </RowItem>
-              )
-            })}
-          </Rows>
+                      {wicaSignsIn && account.deactivatedAt ? (
+                        <Button
+                          variant="quiet"
+                          onClick={() => back.ask(account)}
+                          label="Give access back"
+                        />
+                      ) : null}
+                      {account.linkOffered ? (
+                        <Button
+                          variant="quiet"
+                          onClick={() => setLetIn(account)}
+                          label="Let them in"
+                        />
+                      ) : null}
+                    </Row>
+                  </RowItem>
+                )
+              })}
+            </Rows>
+          </>
         )}
       </Loaded>
       <Failure>{changes.failure}</Failure>
@@ -129,10 +149,71 @@ export function Accounts(props: {
                 : `Remove ${asked.account.name} as an administrator? They lose access to the settings of this Wica.`
         }
       />
+      <Confirm
+        {...back.props}
+        title="Give access back"
+        action="Give access back"
+        question={`Give ${back.asked?.name ?? ''} access to this Wica again? They find everything they had. If they have no way to sign in, make them a link with “Let them in”.`}
+      />
       {letIn ? <LetIn account={letIn} onClose={() => setLetIn(null)} /> : null}
     </Stack>
   )
 }
+
+/** Who has not come in through the SSO since this Wica moved to it, and what then happens. */
+function StillToCome(props: {
+  readonly accounts: readonly AdminAccountView[]
+  readonly sso: string
+}) {
+  const late = props.accounts.filter((account) => account.signInBefore !== null)
+  const before = late[0]?.signInBefore
+  if (before === null || before === undefined) return null
+  const lost = late.filter((account) => account.email === null)
+  return (
+    <>
+      <P>
+        {late.length === 1
+          ? `${late[0]?.name} has not signed in through ${props.sso} yet, and has until ${dateText(before)}.`
+          : `${late.length} people have not signed in through ${props.sso} yet, and have until ${dateText(before)}.`}{' '}
+        After that day, their browsers, keys, programs and timers stop until they do. Nothing is
+        erased.
+      </P>
+      {lost.length === 0 ? null : (
+        <P>
+          {props.sso} cannot find the account of {listed(lost.map((it) => it.name))}, who confirmed
+          no address here. Set the server back to its former way in, have them confirm one in their
+          settings, then move again.
+        </P>
+      )}
+    </>
+  )
+}
+
+/** Whom an SSO could not find, before this Wica moves to one; the person who reads comes first. */
+function Unconfirmed(props: {
+  readonly accounts: readonly AdminAccountView[]
+  readonly self: string
+}) {
+  const found = props.accounts.filter((it) => it.email === null && it.deactivatedAt === null)
+  if (found.length === 0) return null
+  const own = found.some((it) => it.id === props.self)
+  const names = [
+    ...(own ? ['You'] : []),
+    ...found.filter((it) => it.id !== props.self).map((it) => it.name),
+  ]
+  return (
+    <Fold title={`Before this Wica moves to the accounts of a company: ${names.length} to prepare`}>
+      <P>
+        {listed(names)} {names.length === 1 && !own ? 'has' : 'have'} no confirmed address. An SSO
+        finds the account of someone by that address, so confirm it first, in Settings under
+        Profile. This Wica has to send emails for that.
+      </P>
+    </Fold>
+  )
+}
+
+const listed = (names: readonly string[]) =>
+  new Intl.ListFormat('en', { type: 'conjunction' }).format(names)
 
 /** A link for someone who lost what lets them in, which the administrator gives them by hand. */
 function LetIn(props: { readonly account: AdminAccountView; readonly onClose: () => void }) {

@@ -1,4 +1,20 @@
-import { and, asc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  eq,
+  exists,
+  gt,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  notLike,
+  or,
+  sql,
+} from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import { fail, ok, type Result } from '../../../result.ts'
 import type { PostgresDatabase } from '../../../storage.ts'
 import { DEFAULT_SIGN_UP_MODE, SIGN_UP_MODES, type SignUpMode, THEMES } from '../../port.ts'
@@ -18,6 +34,7 @@ import type {
   PeopleStore,
   Person,
   RefreshOutcome,
+  Removal,
   ScimUserStore,
   SessionStore,
   SignInProof,
@@ -25,6 +42,7 @@ import type {
   SignInTryStore,
   SignUpStore,
   StorageFailure,
+  WayInStore,
 } from '../../port.ts'
 import {
   apiKeys,
@@ -206,6 +224,26 @@ function peopleStore(db: PostgresDatabase): PeopleStore {
             .limit(limit),
         ),
       ),
+    unknownTo: (provider, before) =>
+      attempt(async () => {
+        const known = db
+          .select({ id: identities.personId })
+          .from(identities)
+          .where(eq(identities.provider, provider))
+        const rows = await db
+          .select()
+          .from(people)
+          .where(
+            and(
+              lt(people.createdAt, before),
+              isNull(people.deactivatedAt),
+              notInArray(people.id, known),
+              notLike(people.id, 'guest:%'),
+            ),
+          )
+          .orderBy(asc(people.createdAt), asc(people.id))
+        return ok(rows.map(personOf))
+      }),
     askAgain: (identity, at) =>
       attempt(async () => {
         await db.update(identities).set({ askAgainAt: at }).where(identityIs(identity))
@@ -266,19 +304,44 @@ function sessionStore(db: PostgresDatabase): SessionStore {
     find: (tokenHash, now) =>
       attempt(async () => {
         const [row] = await db
-          .select({ personId: sessions.personId, signedInAt: sessions.signedInAt })
+          .select({
+            personId: sessions.personId,
+            signedInAt: sessions.signedInAt,
+            passkeyId: sessions.passkeyId,
+          })
           .from(sessions)
           .where(and(eq(sessions.tokenHash, tokenHash), gt(sessions.expiresAt, now)))
         return ok(row ?? null)
       }),
+    list: (personId, now) =>
+      attempt(async () =>
+        ok(
+          await db
+            .select({
+              tokenHash: sessions.tokenHash,
+              signedInAt: sessions.signedInAt,
+              passkeyId: sessions.passkeyId,
+            })
+            .from(sessions)
+            .where(and(eq(sessions.personId, personId), gt(sessions.expiresAt, now)))
+            .orderBy(asc(sessions.signedInAt), asc(sessions.tokenHash)),
+        ),
+      ),
     close: (tokenHash) =>
       attempt(async () => {
         await db.delete(sessions).where(eq(sessions.tokenHash, tokenHash))
         return ok(undefined)
       }),
-    closeAll: (personId) =>
+    closeAll: (personId, except) =>
       attempt(async () => {
-        await db.delete(sessions).where(eq(sessions.personId, personId))
+        await db
+          .delete(sessions)
+          .where(
+            and(
+              eq(sessions.personId, personId),
+              except === undefined ? undefined : ne(sessions.tokenHash, except),
+            ),
+          )
         return ok(undefined)
       }),
   }
@@ -332,6 +395,14 @@ function apiKeyStore(db: PostgresDatabase): ApiKeyStore {
           .where(liveKey(personId, id))
           .returning({ id: apiKeys.id })
         return ok(updated.length > 0)
+      }),
+    revokeAll: (personId, at) =>
+      attempt(async () => {
+        await db
+          .update(apiKeys)
+          .set({ revokedAt: at })
+          .where(and(eq(apiKeys.personId, personId), isNull(apiKeys.revokedAt)))
+        return ok(undefined)
       }),
     revoke: (personId, id, at) =>
       attempt(async () => {
@@ -455,6 +526,15 @@ function oauthStore(db: PostgresDatabase): OAuthStore {
     state: oauthAuthorizations.state,
     expiresAt: oauthAuthorizations.expiresAt,
   }
+  /** The people who have access: a program acts for nobody else. */
+  const withAccess = db.select({ id: people.id }).from(people).where(isNull(people.deactivatedAt))
+  const hasAccess = async (personId: string) =>
+    (
+      await db
+        .select({ id: people.id })
+        .from(people)
+        .where(and(eq(people.id, personId), isNull(people.deactivatedAt)))
+    ).length > 0
   const familyOf = async (hash: string) => {
     const [row] = await db
       .select({ family: oauthTokens.family })
@@ -521,6 +601,7 @@ function oauthStore(db: PostgresDatabase): OAuthStore {
           .where(eq(oauthAuthorizations.codeHash, codeHash))
           .returning({ ...authorization, personId: oauthAuthorizations.personId })
         if (row === undefined || row.personId === null || row.expiresAt <= now) return ok(null)
+        if (!(await hasAccess(row.personId))) return ok(null)
         return ok({ ...row, personId: row.personId, rights: rights(row.rights) })
       }),
     issue: ({ family, grant, accessHash, accessExpiresAt, refreshHash, refreshExpiresAt }) =>
@@ -551,6 +632,7 @@ function oauthStore(db: PostgresDatabase): OAuthStore {
               eq(oauthTokens.tokenHash, hash),
               eq(oauthTokens.kind, 'access'),
               gt(oauthTokens.expiresAt, now),
+              inArray(oauthTokens.personId, withAccess),
             ),
           )
         return ok(row ? { ...row, rights: rights(row.rights) } : null)
@@ -566,6 +648,7 @@ function oauthStore(db: PostgresDatabase): OAuthStore {
               eq(oauthTokens.kind, 'refresh'),
               isNull(oauthTokens.usedAt),
               gt(oauthTokens.expiresAt, now),
+              inArray(oauthTokens.personId, withAccess),
             ),
           )
           .returning({
@@ -625,6 +708,13 @@ function oauthStore(db: PostgresDatabase): OAuthStore {
           [...programs.values()].map((it) => ({ ...it, rights: [...it.rights].toSorted() })),
         )
       }),
+    signOutAll: (personId) =>
+      attempt(async () => {
+        // A code waiting to be exchanged would give tokens after the others are gone.
+        await db.delete(oauthAuthorizations).where(eq(oauthAuthorizations.personId, personId))
+        await db.delete(oauthTokens).where(eq(oauthTokens.personId, personId))
+        return ok(undefined)
+      }),
     signOut: (personId, clientId) =>
       attempt(async () => {
         const ended = await db
@@ -637,6 +727,7 @@ function oauthStore(db: PostgresDatabase): OAuthStore {
 }
 
 const SIGN_UP = 'sign_up'
+const WAY_IN = 'way_in'
 
 function signUpStore(db: PostgresDatabase): SignUpStore {
   return {
@@ -688,6 +779,48 @@ function signUpStore(db: PostgresDatabase): SignUpStore {
   }
 }
 
+function wayInStore(db: PostgresDatabase): WayInStore {
+  return {
+    since: (way, now) =>
+      attempt(async () => {
+        const kept = { value: way, changedAt: now }
+        await db
+          .insert(instanceSettings)
+          .values({ name: WAY_IN, ...kept })
+          .onConflictDoUpdate({
+            target: instanceSettings.name,
+            set: kept,
+            setWhere: ne(instanceSettings.value, way),
+          })
+        const [row] = await db
+          .select({ since: instanceSettings.changedAt })
+          .from(instanceSettings)
+          .where(eq(instanceSettings.name, WAY_IN))
+        return ok(row?.since ?? now)
+      }),
+  }
+}
+
+/**
+ * Makes what takes a way in away from one person wait its turn: two at once would each leave the
+ * other as the last way, and take both.
+ */
+const lockPerson = (tx: Pick<PostgresDatabase, 'select'>, personId: string) =>
+  tx.select({ id: people.id }).from(people).where(eq(people.id, personId)).for('update')
+const aPasswordOf = (db: Pick<PostgresDatabase, 'select'>, personId: string) =>
+  db
+    .select({ personId: passwords.personId })
+    .from(passwords)
+    .where(eq(passwords.personId, personId))
+/** A passkey of the person, other than `except`. */
+const aPasskeyOf = (db: Pick<PostgresDatabase, 'select'>, personId: string, except = '') => {
+  const others = alias(passkeys, 'others')
+  return db
+    .select({ id: others.id })
+    .from(others)
+    .where(and(eq(others.personId, personId), ne(others.id, except)))
+}
+
 const storedPassword = {
   personId: passwords.personId,
   address: passwords.address,
@@ -731,14 +864,27 @@ function passwordStore(db: PostgresDatabase): PasswordStore {
           .where(eq(passwords.personId, personId))
         return ok(undefined)
       }),
-    remove: (personId) =>
-      attempt(async () => {
-        const removed = await db
-          .delete(passwords)
-          .where(eq(passwords.personId, personId))
-          .returning({ personId: passwords.personId })
-        return ok(removed.length > 0)
-      }),
+    remove: (personId, { otherWay }) =>
+      attempt<Removal>(() =>
+        db.transaction(async (tx) => {
+          await lockPerson(tx, personId)
+          const removed = await tx
+            .delete(passwords)
+            .where(
+              and(
+                eq(passwords.personId, personId),
+                otherWay ? undefined : exists(aPasskeyOf(tx, personId)),
+              ),
+            )
+            .returning({ personId: passwords.personId })
+          if (removed.length > 0) return ok('removed')
+          const left = await tx
+            .select({ personId: passwords.personId })
+            .from(passwords)
+            .where(eq(passwords.personId, personId))
+          return ok(left.length > 0 ? 'last' : 'absent')
+        }),
+      ),
   }
 }
 
@@ -772,19 +918,47 @@ function passkeyStore(db: PostgresDatabase): PasskeyStore {
           .orderBy(asc(passkeys.createdAt), asc(passkeys.id))
         return ok(rows.map(passkeyOf))
       }),
-    used: (id, counter, at) =>
+    anyUnverified: () =>
       attempt(async () => {
-        await db.update(passkeys).set({ counter, usedAt: at }).where(eq(passkeys.id, id))
+        const [row] = await db
+          .select({ id: passkeys.id })
+          .from(passkeys)
+          .where(eq(passkeys.verified, false))
+          .limit(1)
+        return ok(row !== undefined)
+      }),
+    used: (id, { counter, verified, at }) =>
+      attempt(async () => {
+        await db
+          .update(passkeys)
+          .set({ counter, usedAt: at, ...(verified ? { verified } : {}) })
+          .where(eq(passkeys.id, id))
         return ok(undefined)
       }),
-    remove: (personId, id) =>
-      attempt(async () => {
-        const removed = await db
-          .delete(passkeys)
-          .where(and(eq(passkeys.id, id), eq(passkeys.personId, personId)))
-          .returning({ id: passkeys.id })
-        return ok(removed.length > 0)
-      }),
+    remove: (personId, id, { otherWay }) =>
+      attempt<Removal>(() =>
+        db.transaction(async (tx) => {
+          await lockPerson(tx, personId)
+          const removed = await tx
+            .delete(passkeys)
+            .where(
+              and(
+                eq(passkeys.id, id),
+                eq(passkeys.personId, personId),
+                otherWay
+                  ? undefined
+                  : or(exists(aPasswordOf(tx, personId)), exists(aPasskeyOf(tx, personId, id))),
+              ),
+            )
+            .returning({ personId: passkeys.personId })
+          if (removed.length > 0) return ok('removed')
+          const left = await tx
+            .select({ personId: passkeys.personId })
+            .from(passkeys)
+            .where(and(eq(passkeys.id, id), eq(passkeys.personId, personId)))
+          return ok(left.length > 0 ? 'last' : 'absent')
+        }),
+      ),
   }
 }
 
@@ -944,5 +1118,6 @@ export function postgresAuthStores(db: PostgresDatabase): AuthStores {
     proofs: signInProofStore(db),
     tries: signInTryStore(db),
     scimUsers: scimUserStore(db),
+    wayIn: wayInStore(db),
   }
 }

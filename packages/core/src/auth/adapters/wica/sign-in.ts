@@ -369,13 +369,16 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
       ),
     async tend() {
       const forgotten = await stores.proofs.forgetEnded(now())
-      return forgotten.ok ? stores.tries.forgetBefore(now()) : forgotten
+      if (!forgotten.ok) return forgotten
+      // An SSO that takes over later gives everyone time to come in through it.
+      const since = await stores.wayIn.since('wica', now())
+      return since.ok ? stores.tries.forgetBefore(now()) : since
     },
     routes(context: SignInContext) {
       const app = new Hono<{ Variables: { body: Body } }>()
       /** Lets the person in, in this browser. */
-      const enter = async (c: Context, personId: string) => {
-        const entered = await context.enter(c.req.raw, personId)
+      const enter = async (c: Context, personId: string, passkeyId: string | null = null) => {
+        const entered = await context.enter(c.req.raw, personId, { passkeyId })
         if (!entered.ok) return failed(c, entered.failure)
         c.header('set-cookie', entered.value)
         const device = await deviceIn(c.req.raw)
@@ -415,7 +418,8 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
         const person = await people.get(session.value.personId)
         if (!person.ok) return failed(c, person.failure)
         if (person.value === null) return refuse(c, 'Unauthenticated')
-        return { person: person.value, signedInAt: session.value.signedInAt }
+        const { signedInAt, passkeyId } = session.value
+        return { person: person.value, signedInAt, passkeyId }
       }
 
       /**
@@ -675,7 +679,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
           if (!done.ok) return failed(c, done.failure)
         }
         tell(c, person.email, 'password')
-        return enter(c, person.id)
+        return enter(c, person.id, found.passkeyId)
       })
 
       // -------------------------------------------------------------------------------------
@@ -698,7 +702,7 @@ export function wicaSignIn(options: WicaSignInOptions): SignIn {
                 ? 'No account here has this passkey any more. Come in another way.'
                 : 'This passkey did not work. Try again, or come in another way.',
             )
-          return enter(c, entered.value.personId)
+          return enter(c, entered.value.personId, entered.value.passkeyId)
         })
 
         app.post('/passkey/new', async (c) => {

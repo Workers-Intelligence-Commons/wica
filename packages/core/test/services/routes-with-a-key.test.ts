@@ -37,6 +37,8 @@ test('every read route answers an API key as it answers the interface', async ()
           const text = file ? JSON.stringify(await accountIn(answer)) : await answer.text()
           const said = text
             .replaceAll('http://localhost/', '/')
+            // The browser that asks is another one for a key.
+            .replace(/"browsers":\[[^\]]*\]/gu, '')
             .replace(/"(signedInAt|exportedAt)":[^,]+/gu, '')
           return [path, answer.status, said] as const
         }),

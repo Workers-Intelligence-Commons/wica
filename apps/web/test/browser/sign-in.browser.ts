@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Browser, type BrowserContext, chromium, type Page } from 'playwright-core'
 import { fakeSso, SSO_SETTINGS } from '../../../../packages/core/test/auth/fake-sso.ts'
+import { hashToken } from '../../../../packages/core/src/auth/tokens.ts'
 import { startDemoWica } from '../e2e/wica.ts'
 import { findChromium } from './check.ts'
 import { press } from './ready.ts'
@@ -462,6 +463,101 @@ test('an SSO sends people back, and its directory is connected with a token show
   }
 })
 
+/** A Wica that has just moved to an SSO, with accounts made before, and the page of one of them. */
+async function moved(who: 'ada' | 'cy', look: Parameters<typeof device>[0] = {}) {
+  const { sso, url, close } = await ssoHere()
+  const at = await start({ emails: false, signIn: { ...SSO_SETTINGS, way: 'sso', url } })
+  const { people, sessions } = at.wica.auth
+  const made = new Date(Date.now() - 24 * 60 * 60_000)
+  await people.create({ id: 'ada', name: 'Ada', email: 'ada@example.org', at: made })
+  await people.create({ id: 'cy', name: 'Cy', at: made })
+  await at.wica.orgs.setInstanceAdmin('ada', true)
+  await sessions.open({
+    tokenHash: await hashToken('before'),
+    personId: who,
+    signedInAt: made,
+    expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+  })
+  const { page, context } = await device(look)
+  await context.addCookies([{ name: 'wica_session', value: 'before', url: at.wica.url }])
+  await page.goto(at.wica.url)
+  expect(await endSetup(page)).toBe(200)
+  return {
+    at,
+    sso,
+    page,
+    close: async () => {
+      await context.close()
+      await at.wica.stop()
+      await close()
+    },
+  }
+}
+
+test('after a move to an SSO, every page asks to come in through it once, and stops asking', async () => {
+  const { at, page, close } = await moved('ada')
+  try {
+    for (const path of ['/', '/settings/appearance', '/trash']) {
+      await page.goto(`${at.wica.url}${path}`)
+      await page.getByText('Sign in once through').waitFor()
+    }
+    await page.goto(`${at.wica.url}/settings/wica/accounts`)
+    await page.getByText('2 people have not signed in').waitFor()
+    await page.getByText('cannot find the account of Cy').waitFor()
+    await press(page.getByRole('link', { name: 'Sign in there' }))
+    await page.waitForURL(`${at.wica.url}/**`)
+    await page.goto(`${at.wica.url}/settings/wica/accounts`)
+    await page.getByText('Cy has not signed in').waitFor()
+    expect(await page.getByText('Sign in once through').count()).toBe(0)
+  } finally {
+    await close()
+  }
+})
+
+test('a new password shows what else has access, and one press ends it', async () => {
+  const at = await start({ emails: false })
+  const { page, context } = await device({ finger: false })
+  try {
+    await page.goto(`${at.wica.url}/sign-in`)
+    await press(button(page, 'Create an account'))
+    await page.getByLabel('Your name').fill('Ada')
+    await page.getByLabel('Your email address').fill('ada@example.org')
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await press(button(page, 'Create the account'))
+    await page.getByLabel('Code from the server').fill(at.code())
+    await press(button(page, 'Become the administrator'))
+    await press(button(page, 'Not now'))
+    await page.waitForURL('**/settings/wica/accounts')
+    expect(await endSetup(page)).toBe(200)
+    const key = await page.evaluate(async () => {
+      const made = await fetch('/auth/api-keys', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Made by a thief' }),
+      })
+      return made.status
+    })
+    expect(key).toBe(201)
+    await page.goto(`${at.wica.url}/settings/sign-in`)
+    await press(button(page, 'Change the password'))
+    await page.getByLabel('New password').fill('lanterns over the harbour')
+    await press(button(page, 'Save the password'))
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('Made by a thief').waitFor()
+    await picture(page, 'other-access')
+    await press(button(page, 'Disconnect everything else'))
+    await dialog.waitFor({ state: 'detached' })
+    await holdsFocus(page)
+    await press(button(page, 'See what has access'))
+    await dialog.getByText('Nothing else has access').waitFor()
+    await page.goto(`${at.wica.url}/settings/programs`)
+    await page.getByText('No program is connected.').waitFor()
+  } finally {
+    await context.close()
+    await at.wica.stop()
+  }
+})
+
 for (const theme of ['light', 'dark'] as const)
   describe.each([360, 768, 1280, 1920])(`at %ipx, ${theme}`, (width) => {
     test('every page of coming in fits, with one red button and room to press', async () => {
@@ -510,6 +606,9 @@ for (const theme of ['light', 'dark'] as const)
         await page.goto(`${at.wica.url}/settings/sign-in`)
         await press(button(page, 'Choose a password'))
         await look('ways')
+        await press(button(page, 'See what has access'))
+        await page.getByRole('dialog').getByText('Passkey saved on').waitFor()
+        await look('other-access')
         await page.goto(`${at.wica.url}/enter#gone`)
         await heading(page, 'This link no longer works').waitFor()
         await look('ended')
@@ -519,5 +618,28 @@ for (const theme of ['light', 'dark'] as const)
         await at.wica.stop()
         await without.wica.stop()
       }
+    })
+
+    test('what a move to an SSO asks fits, on a page and in the accounts', async () => {
+      const wrong: string[] = []
+      for (const who of ['ada', 'cy'] as const) {
+        const { at, page, close } = await moved(who, { width, theme })
+        try {
+          for (const path of who === 'ada' ? ['/', '/settings/wica/accounts'] : ['/']) {
+            await page.goto(`${at.wica.url}${path}`)
+            await page
+              .getByText(who === 'ada' ? 'Sign in once through' : 'lets people in')
+              .waitFor()
+            const name = `moved-${who}${path.replaceAll('/', '-')}`
+            wrong.push(...(await wrongs(page)).map((it) => `${name}: ${it}`))
+            const words = await page.locator('.wica-reach-words').boundingBox()
+            if (words === null || words.width < 220) wrong.push(`${name}: words in a thin column`)
+            await picture(page, `${name}-${width}-${theme}`)
+          }
+        } finally {
+          await close()
+        }
+      }
+      expect(wrong).toEqual([])
     })
   })

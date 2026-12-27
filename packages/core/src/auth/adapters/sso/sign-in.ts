@@ -5,6 +5,8 @@ import { SESSION_TTL_MS } from '../../authenticator.ts'
 import { clearCookie, readCookie, setCookie } from '../../cookies.ts'
 import {
   type AuthStores,
+  type Person,
+  type ScimSetting,
   type Identity,
   type SignIn,
   type SignInContext,
@@ -35,6 +37,8 @@ export type SsoSignInOptions = {
   readonly wicaUrl: string
   /** Reaches the SSO, which whoever hosts Wica chose, wherever it is. */
   readonly fetch: typeof fetch
+  /** What an administrator set of the directory of the SSO; `null` when Wica takes none. */
+  readonly directory: () => ScimSetting | null
 }
 
 const COOKIE = 'wica_sso'
@@ -50,6 +54,11 @@ const ASK_LATER_MS = 5 * MINUTE
 /** With an SSO that gives nothing to ask again with: the session, then the access without one. */
 const UNASKED_SESSION_MS = DAY
 const UNASKED_ACCESS_MS = 30 * DAY
+/**
+ * How long people who had an account when an SSO took over keep what is open without coming in
+ * through it: nothing has asked the SSO about them, so someone who left would stay for ever.
+ */
+const FIRST_SIGN_IN_MS = 14 * DAY
 /** How long one round of questions lasts, and how many in a row go unanswered before it stops. */
 const ROUND_MS = 4 * MINUTE
 const UNANSWERED = 3
@@ -78,7 +87,7 @@ const flowIn = (cookie: string | undefined): Flow | null => {
 const reasonOf = (cause: unknown) => (cause instanceof Error ? cause.message : 'unknown')
 
 export function ssoSignIn(options: SsoSignInOptions): SignIn {
-  const { stores, secrets, now } = options
+  const { stores, secrets, now, directory } = options
   const { people } = stores
   const issuer = options.settings.url.replace(/\/+$/u, '')
   const provider = ssoProvider(options.settings, { fetch: options.fetch, now })
@@ -102,7 +111,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     const owner = await people.owner(identity)
     if (!owner.ok) return owner
     if (owner.value !== null) return ok(owner.value)
-    const directory = context.directory()
+    const setting = directory()
     const { inDirectory } = proved
     const listed =
       inDirectory === null ? ok(null) : await stores.scimUsers.byExternalId(inDirectory)
@@ -116,8 +125,8 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
       if (linked.failure._tag !== 'IdentityTaken') return linked
       // This SSO opens that account for another subject: the address went to someone else.
     }
-    if (directory !== null) {
-      const claim = directory.claim ?? SUBJECT_CLAIM
+    if (setting !== null) {
+      const claim = setting.claim ?? SUBJECT_CLAIM
       const seems = listed.value !== null ? ok(true) : await seemsListed(proved)
       if (!seems.ok) return seems
       if (seems.value) {
@@ -132,8 +141,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     const admitted = await context.admits(proved.email ?? '')
     if (!admitted.ok) return admitted
     // The same answer as above: it does not say whether the directory knows an address.
-    if (!admitted.value)
-      return fail({ _tag: directory === null ? 'SignUpClosed' : 'NotInDirectory' })
+    if (!admitted.value) return fail({ _tag: setting === null ? 'SignUpClosed' : 'NotInDirectory' })
     const id = crypto.randomUUID()
     const created = await people.createWithIdentity(
       {
@@ -196,6 +204,49 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     return ok(undefined)
   }
 
+  /**
+   * Those who had an account when this SSO took over, and that it never let in: nobody it could say
+   * left. Whom a directory takes care of leaves with it.
+   */
+  async function awaited(): Promise<
+    Result<{ readonly people: readonly Person[]; readonly until: Date }, StorageFailure>
+  > {
+    const since = await stores.wayIn.since(issuer, now())
+    if (!since.ok) return since
+    const unknown = await people.unknownTo(issuer, since.value)
+    if (!unknown.ok) return unknown
+    const listed = directory() === null ? ok([]) : await stores.scimUsers.list()
+    if (!listed.ok) return listed
+    const cared = new Set(listed.value.map((it) => it.personId))
+    return ok({
+      people: unknown.value.filter((person) => !cared.has(person.id)),
+      until: new Date(since.value.getTime() + FIRST_SIGN_IN_MS),
+    })
+  }
+
+  /** Takes the access of someone, until the SSO lets them in again. */
+  async function cut(personId: string): Promise<Result<void, StorageFailure>> {
+    const out = await people.setDeactivated(personId, { at: now(), by: 'sso' })
+    if (!out.ok) return out
+    // They act as no one from here on; what follows only leaves nothing behind.
+    return stores.sessions.closeAll(personId)
+  }
+
+  /** Cuts those who had all the time they were given to come in through the SSO, once it answers. */
+  async function cutAwaited(): Promise<Result<void, StorageFailure>> {
+    const found = await awaited()
+    if (!found.ok) return found
+    const { until, people: late } = found.value
+    if (now() < until || late.length === 0) return ok(undefined)
+    // While it does not answer, nobody could come in.
+    if (!(await provider.answers())) return ok(undefined)
+    for (const person of late) {
+      const out = await cut(person.id)
+      if (!out.ok) return out
+    }
+    return ok(undefined)
+  }
+
   type Known = Identity & { readonly personId: string }
 
   /** What the SSO says of a person now: `unclear` for a refusal that may not be about them. */
@@ -246,6 +297,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
   return {
     way: 'sso',
     view: () => ({ way: 'sso', name: new URL(issuer).host }),
+    awaited,
     sso: { url: issuer, clientId: options.settings.clientId, returnAddress: redirectUri },
     routes(context: SignInContext) {
       const app = new Hono()
@@ -287,7 +339,7 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
         if (answer.get('error') === 'access_denied') return refused('AccessDenied')
         let proved: Proved
         try {
-          const claim = context.directory()?.claim ?? SUBJECT_CLAIM
+          const claim = directory()?.claim ?? SUBJECT_CLAIM
           proved = await provider.finish(answer, flow, redirectUri, claim)
         } catch (cause) {
           console.error('a sign-in through the SSO failed', reasonOf(cause))
@@ -315,6 +367,8 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
     async tend() {
       const ends = now().getTime() + ROUND_MS
       let unanswered = 0
+      const late = await cutAwaited()
+      if (!late.ok) return late
       while (now().getTime() < ends) {
         const due = await people.toAsk(issuer, now(), BATCH)
         if (!due.ok) return due
@@ -322,11 +376,8 @@ export function ssoSignIn(options: SsoSignInOptions): SignIn {
         for (const identity of due.value) {
           const access = await hasAccess(identity)
           if (access === false) {
-            const out = await people.setDeactivated(identity.personId, { at: now(), by: 'sso' })
+            const out = await cut(identity.personId)
             if (!out.ok) return out
-            // They act as no one from here on; what follows only leaves nothing behind.
-            const closed = await stores.sessions.closeAll(identity.personId)
-            if (!closed.ok) return closed
             const removed = await secrets.remove(ssoSecret(identity.personId))
             if (!removed.ok) return removed
             continue

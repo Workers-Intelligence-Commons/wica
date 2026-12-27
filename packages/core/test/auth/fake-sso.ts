@@ -1,6 +1,6 @@
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose'
 import { ssoSignIn } from '../../src/auth/adapters/sso/sign-in.ts'
-import type { AuthStores } from '../../src/auth/port.ts'
+import type { AuthStores, ScimSetting } from '../../src/auth/port.ts'
 import { pkceChallenge } from '../../src/auth/tokens.ts'
 import { environmentMasterKey } from '../../src/secrets/adapters/environment/master-key.ts'
 import { createSecrets } from '../../src/secrets/secrets.ts'
@@ -185,7 +185,12 @@ export const testKey = () => environmentMasterKey({ current: btoa('k'.repeat(32)
 
 /** The real way in through an SSO, over the fake one. */
 export const throughSso =
-  (sso: Site, wicaUrl: string, url: string = SSO) =>
+  (
+    sso: Site,
+    wicaUrl: string,
+    url: string = SSO,
+    directory: () => ScimSetting | null = () => null,
+  ) =>
   (stores: AuthStores, db: SqliteDatabase, now: () => Date) =>
     ssoSignIn({
       settings: { ...SSO_SETTINGS, url },
@@ -194,6 +199,7 @@ export const throughSso =
       now,
       wicaUrl,
       fetch: fetchFrom({ [new URL(url).host]: sso }),
+      directory,
     })
 
 /** Comes in as `who` through the SSO, in `browser`; the last answer of Wica. */

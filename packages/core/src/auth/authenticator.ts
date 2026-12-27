@@ -6,6 +6,7 @@ import {
   type AuthStores,
   type Credential,
   type Principal,
+  type Session,
   type StorageFailure,
 } from './port.ts'
 import { bearer, hashToken, PREFIX, randomToken } from './tokens.ts'
@@ -29,9 +30,7 @@ export async function sessionOf(
   stores: AuthStores,
   request: Request,
   now: Date,
-): Promise<
-  Result<{ personId: string; signedInAt: Date; tokenHash: string } | null, StorageFailure>
-> {
+): Promise<Result<(Session & { readonly tokenHash: string }) | null, StorageFailure>> {
   const token = readCookie(request, SESSION_COOKIE)
   if (token === undefined) return ok(null)
   const tokenHash = await hashToken(token)
@@ -40,13 +39,15 @@ export async function sessionOf(
   return ok({ ...found.value, tokenHash })
 }
 
+type OpenedWith = { readonly lastsMs?: number; readonly passkeyId?: string | null }
+
 /** Opens a session for the person and returns its cookie. */
 export async function openSession(
   stores: AuthStores,
   request: Request,
   personId: string,
   now: Date,
-  lastsMs = SESSION_TTL_MS,
+  { lastsMs = SESSION_TTL_MS, passkeyId = null }: OpenedWith = {},
 ): Promise<Result<string, StorageFailure>> {
   const token = randomToken(PREFIX.session)
   const opened = await stores.sessions.open({
@@ -54,6 +55,7 @@ export async function openSession(
     personId,
     signedInAt: now,
     expiresAt: new Date(now.getTime() + lastsMs),
+    passkeyId,
   })
   if (!opened.ok) return opened
   return ok(setCookie(request, SESSION_COOKIE, token, { maxAgeSeconds: lastsMs / 1000 }))
@@ -71,7 +73,7 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
     personId: string,
     credential: Credential,
     rights: readonly string[],
-    known: { readonly signedInAt?: Date; readonly program?: string } = {},
+    known: Pick<Extract<Principal, { kind: 'person' }>, 'signedInAt' | 'session' | 'program'> = {},
   ): Promise<Result<Principal | null, StorageFailure>> {
     const found = await stores.people.get(personId)
     if (!found.ok) return found
@@ -114,9 +116,10 @@ export function createAuthenticator(stores: AuthStores, now: Clock, local: boole
       const session = await sessionOf(stores, request, at)
       if (!session.ok) return session
       if (session.value !== null) {
-        const { personId, signedInAt } = session.value
+        const { personId, signedInAt, tokenHash } = session.value
         const found = await person(personId, local ? 'local' : 'session', [ALL_RIGHTS], {
           signedInAt,
+          session: tokenHash,
         })
         if (!found.ok || found.value !== null) return found
       }

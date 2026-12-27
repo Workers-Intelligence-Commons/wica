@@ -5,6 +5,7 @@ CREATE TABLE "passkeys" (
 	"public_key" text NOT NULL,
 	"counter" integer NOT NULL,
 	"transports" text NOT NULL,
+	"verified" boolean NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	"used_at" timestamp with time zone
 );
@@ -38,6 +39,7 @@ CREATE TABLE "sign_in_tries" (
 );
 --> statement-breakpoint
 ALTER TABLE "identities" ADD COLUMN "ask_again_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "sessions" ADD COLUMN "passkey_id" text;--> statement-breakpoint
 ALTER TABLE "people" ADD COLUMN "email" text;--> statement-breakpoint
 ALTER TABLE "people" ADD COLUMN "deactivated_by" text;--> statement-breakpoint
 ALTER TABLE "passkeys" ADD CONSTRAINT "passkeys_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -73,9 +75,9 @@ WHERE i.provider = 'accounts' AND a.provider_id = 'credential' AND a.password IS
 ORDER BY i.linked_at
 ON CONFLICT DO NOTHING;
 --> statement-breakpoint
-INSERT INTO "passkeys" (id, person_id, name, public_key, counter, transports, created_at)
+INSERT INTO "passkeys" (id, person_id, name, public_key, counter, transports, verified, created_at)
 SELECT k.credential_id, i.person_id, coalesce(k.name, 'Passkey'), k.public_key, k.counter,
-	coalesce(k.transports, ''), coalesce(k.created_at, i.linked_at)
+	coalesce(k.transports, ''), false, coalesce(k.created_at, i.linked_at)
 FROM identities i JOIN auth_passkeys k ON k.user_id = i.subject
 WHERE i.provider = 'accounts'
 ON CONFLICT DO NOTHING;
@@ -83,6 +85,14 @@ ON CONFLICT DO NOTHING;
 INSERT INTO "identities" (provider, subject, person_id, linked_at)
 SELECT 'wica', person_id, person_id, min(linked_at) FROM identities
 WHERE provider = 'accounts' GROUP BY person_id;
+--> statement-breakpoint
+-- The former SCIM took care of everyone known by the way in it was set for, under the name that way
+-- gave them: the directory finds them again by it. The identifier it has for them comes from it, since
+-- a name proves nothing to another SSO.
+INSERT INTO "scim_users" (person_id, user_name)
+SELECT person_id, subject FROM identities WHERE provider IN ('oidc', 'saml', 'ldap')
+ORDER BY linked_at
+ON CONFLICT DO NOTHING;
 --> statement-breakpoint
 DELETE FROM "identities" WHERE provider <> 'wica';
 --> statement-breakpoint

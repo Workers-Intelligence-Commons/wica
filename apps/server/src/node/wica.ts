@@ -131,6 +131,7 @@ export async function nodeWica(
       const setting = settings.current().email
       return setting && email.sender(setting)
     },
+    directory: () => settings.current().scim,
   })
   const instance = instanceAt(publicUrl)
   const wica = assembleWica({

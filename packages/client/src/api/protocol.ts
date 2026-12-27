@@ -874,6 +874,13 @@ export type AccountView = {
   readonly administrator: boolean
   /** Nobody administers the instance yet: the code its server printed makes the person the first. */
   readonly awaitsAdministrator: boolean
+  /** The address of the person, once it is confirmed that it is theirs. */
+  readonly email: string | null
+  /**
+   * When the person loses their access unless they come in once through the SSO this Wica moved to,
+   * as an ISO 8601 date; `null` when nothing is asked of them.
+   */
+  readonly signInBefore: string | null
   /**
    * When the person signed in to the session that asks, as an ISO 8601 date; `null` for a key
    * or a token. Deleting the account takes a sign-in of the last 5 minutes.
@@ -949,7 +956,12 @@ export type AdminAccountView = {
   readonly createdAt: string
   readonly deactivatedAt: string | null
   readonly administrator: boolean
-  /** Whether an admin may make a link that lets the person in, on an instance that sends no email. */
+  /**
+   * When the person loses their access unless they come in once through the SSO this Wica moved to,
+   * as an ISO 8601 date; `null` when nothing is asked of them.
+   */
+  readonly signInBefore: string | null
+  /** Whether an admin may make a link that lets the person in. */
   readonly linkOffered: boolean
 }
 
@@ -1193,6 +1205,21 @@ export type MyWaysInView = {
   readonly password: { readonly address: string } | null
   /** Oldest first. */
   readonly passkeys: readonly PasskeyView[]
+}
+
+/** What has access to the person's account besides the browser they are in. */
+export type OtherAccessView = {
+  /** The other browsers signed in; ISO 8601 dates. */
+  readonly browsers: readonly { readonly signedInAt: string }[]
+  readonly passkeys: readonly PasskeyView[]
+  readonly programs: readonly ProgramView[]
+  /**
+   * Where else the notifications of the person go, by name: other browsers, and addresses that are
+   * not their confirmed one.
+   */
+  readonly notified: readonly string[]
+  /** The passkeys stay when the rest goes, since nothing else lets the person in. */
+  readonly passkeysStay: boolean
 }
 
 /** What a link opens, which the page says before the person uses it. */
@@ -2544,7 +2571,9 @@ export const apiPaths = {
   instanceAdmins: () => `${API_PREFIX}/admin/instance/admins`,
   /** The accounts of the instance, for its admins. */
   accounts: () => `${API_PREFIX}/admin/accounts`,
-  /** Makes a link that lets the person of an account in, on an instance that sends no email. */
+  /** The access of a person, which an administrator gives back. */
+  accountAccess: (personId: string) => `${API_PREFIX}/admin/accounts/${segment(personId)}/access`,
+  /** Makes a link that lets the person of an account in. */
   accountLink: (personId: string) => `${API_PREFIX}/admin/accounts/${segment(personId)}/link`,
   instanceAdmin: (personId: string) => `${API_PREFIX}/admin/instance/admins/${segment(personId)}`,
   /** Makes the signed-in person an administrator with the setup token (ADR 0040). */
@@ -2576,6 +2605,7 @@ export const apiPaths = {
   myWaysIn: () => '/auth/ways',
   myPasskey: (passkeyId: string) => `/auth/ways/passkeys/${segment(passkeyId)}`,
   myPassword: () => '/auth/ways/password',
+  otherAccess: () => '/auth/ways/others',
   oauthRequest: (requestId: string) => `/oauth/requests/${segment(requestId)}`,
   machines: () => '/machines',
   machine: (machineId: string) => `/machines/${segment(machineId)}`,
