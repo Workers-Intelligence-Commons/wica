@@ -153,7 +153,7 @@ export function createFiles(deps: {
   async function remove(file: StoredFile): Promise<Result<void, StorageUnavailable>> {
     const leaving = await records.move(
       file.id,
-      { from: ['arriving', 'waiting', 'kept', 'leaving'] },
+      { from: ['arriving', 'waiting', 'kept', 'leaving', 'lost'] },
       { state: 'leaving', name: '' },
     )
     if (!leaving.ok) return leaving
@@ -161,13 +161,17 @@ export function createFiles(deps: {
     const last = await records.get(file.id)
     if (!last.ok) return last
     const { place, copy } = last.value ?? file
+    let gone = true
     for (const where of copy === null ? [place] : [place, copy]) {
-      const removed = await at(where).remove(file.id)
-      if (!removed.ok) return removed
+      const store = places.at(where)
+      // In a service Wica left, it stays `leaving`, and `clear` removes it once Wica is back there.
+      if (store === null) gone = false
+      const removed = await store?.remove(file.id)
+      if (removed && !removed.ok) return removed
     }
     // Bytes that may still be arriving would come back with no record.
     const settled = isWhole(file) || file.createdAt.getTime() <= now().getTime() - UNSETTLED_MS
-    return settled ? records.remove(file.id) : ok(undefined)
+    return settled && gone ? records.remove(file.id) : ok(undefined)
   }
 
   /** Does `work` on each file due; one that fails does not stop the others. */
@@ -257,7 +261,7 @@ export function createFiles(deps: {
         const { name, createdAt, place } = copy
         const again = await records.move(
           copy.id,
-          { from: ['arriving', 'leaving'] },
+          { from: ['arriving', 'leaving', 'lost'] },
           { state: 'arriving', name, createdAt, place, copy: null },
         )
         if (!again.ok) return again

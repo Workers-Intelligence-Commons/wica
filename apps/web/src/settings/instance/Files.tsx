@@ -50,12 +50,12 @@ const files = (count: number) => (count === 1 ? '1 file' : `${count} files`)
 export function Files({ settings, reload }: InstanceSection) {
   const client = useWicaClient()
   const notice = useNotice()
-  const { use, next, leaving, gaveUp } = settings.files
+  const { use, next, leaving, gaveUp, only, left } = settings.files
   const [setting, setSetting] = useState(false)
   /** The change was asked for on this page, whose form or window held the focus. */
   const [asked, setAsked] = useState(false)
   const button = useFocusBack(setting)
-  const check = useCheck('files', use.kind === 's3', JSON.stringify(use))
+  const check = useCheck('files', true, JSON.stringify(use))
   const back = useConfirm(
     () => client.keepFilesHere(),
     async () => {
@@ -65,6 +65,23 @@ export function Files({ settings, reload }: InstanceSection) {
     undefined,
     saidBy,
   )
+  const [gone, setGone] = useState(false)
+  const away = useConfirm(
+    (lost: number) => client.giveUpFilesService(lost),
+    async () => {
+      setGone(true)
+      await reload()
+    },
+    undefined,
+    saidBy,
+  )
+  // The button that asked went with the problem, so the focus goes to what is next to it.
+  const closed = gone && !away.props.open
+  useEffect(() => {
+    if (!closed) return
+    button.current?.focus()
+    setGone(false)
+  }, [closed, button])
   const moving = next !== null || leaving !== null
   // Its key can be given again at any moment, since a change of place needs it too.
   const unread = use.kind === 's3' && !use.key
@@ -82,12 +99,25 @@ export function Files({ settings, reload }: InstanceSection) {
   }, [use, notice])
   return (
     <Stack>
-      {setting || (moving && !unread) ? null : (
+      {setting ? null : check.server !== null ? (
         <Problem
           check={check}
-          meanwhile="Until then, files cannot be opened or added. None is lost."
-          onChange={() => setSetting(true)}
+          meanwhile="No file is lost, but whoever reaches Wica through this server reads that their files are not there."
         />
+      ) : (
+        <Problem
+          check={check}
+          meanwhile={
+            use.kind === 'here'
+              ? 'Until then, files cannot be opened or added. None is lost.'
+              : 'Until then, files cannot be opened or added. If the service may only be down, wait: every file is there again once it works.'
+          }
+          onChange={moving && !unread ? undefined : () => setSetting(true)}
+        >
+          {use.kind === 'here' ? null : (
+            <Button variant="quiet" onClick={() => away.ask(only)} label="Leave it for good" />
+          )}
+        </Problem>
       )}
       {gaveUp === null || moving ? null : (
         <Sheet tone="red" title="Not moved">
@@ -126,6 +156,13 @@ export function Files({ settings, reload }: InstanceSection) {
           </>
         )}
       </Saved>
+      {left.map(({ place, files: count }) =>
+        count === 0 ? null : (
+          <Help key={JSON.stringify(place)}>
+            {`${files(count)} ${count === 1 ? 'was' : 'were'} lost with ${inWords(place)}, which this Wica left. If that service works again, use it here again: Wica finds ${them(count)}.`}
+          </Help>
+        ),
+      )}
       {setting && (!moving || unread) ? (
         <BucketForm
           now={use.kind === 's3' ? use : null}
@@ -139,6 +176,16 @@ export function Files({ settings, reload }: InstanceSection) {
       ) : null}
       <Heading level={3}>The largest file</Heading>
       <FileSize settings={settings} reload={reload} />
+      <Confirm
+        {...away.props}
+        title="Leave this service"
+        action={away.asked === 0 ? 'Leave it' : `Lose ${files(away.asked ?? 0)}`}
+        question={`Wait instead if ${inWords(use)} may only be down. ${
+          away.asked === 0
+            ? 'No file is only there, so none is lost.'
+            : `${files(away.asked ?? 0)} ${away.asked === 1 ? 'is' : 'are'} only there. ${away.asked === 1 ? 'It is' : 'They are'} lost if you leave, and cannot come back unless the service does.`
+        } New files are then kept ${next === null ? '' : next.place.kind === 'here' ? '' : 'in '}${next === null ? 'where this Wica runs' : inWords(next.place)}.`}
+      />
       <Confirm
         {...back.props}
         title="Keep the files here"
@@ -187,8 +234,7 @@ function copying(settings: InstanceSettingsView, next: Next): Told {
     copied + missing >= total
       ? 'Checking that no file is left behind'
       : `${copied} of ${files(total)} copied`
-  if (problem !== null)
-    return { status, waits: true, about: `${problem} ${AGAIN} Meanwhile every file still opens.` }
+  if (problem !== null) return { status, waits: true, about: `${problem} ${AGAIN}` }
   if (missing > 0 && without)
     return {
       status,

@@ -108,7 +108,7 @@ export async function fakeSso(now: () => Date, issuer = SSO): Promise<FakeSso> {
         : Response.json({ ...people[who], gone: undefined })
     }
     if (url.pathname !== '/token') return new Response('not found', { status: 404 })
-    const form = await request.formData()
+    const form = new URLSearchParams(await request.text())
     if (does.refusesClient || request.headers.get('authorization') !== basic)
       return Response.json({ error: 'invalid_client' }, { status: 401 })
     const refused = Response.json({ error: 'invalid_grant' }, { status: 400 })

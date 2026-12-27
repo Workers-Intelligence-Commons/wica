@@ -257,6 +257,7 @@ test('what an agent always asks is what the decision lists, with a rule that all
       // alone, always needs the administrator."
       'change_place_without_missing_files',
       'leave_files_service',
+      'give_up_files_service',
     ],
     // ADR 0081: "Letting a directory say who has access, and which roles its groups give, always needs
     // the administrator."

@@ -59,6 +59,8 @@ export type InstancePlatform = {
   readonly model?: InstanceModel
   /** How many files one step of a change of place handles; all of them when absent. */
   readonly movedAtOnce?: number
+  /** The name of this server, where each one may reach other places under the same name. */
+  readonly server?: string
   /** How long a service that is tried may stay silent. */
   readonly trialMs?: number
 }
@@ -188,6 +190,7 @@ export function liveInstance(options: {
     settings,
     now,
     ...(platform.movedAtOnce === undefined ? {} : { atOnce: platform.movedAtOnce }),
+    ...(platform.server === undefined ? {} : { server: platform.server }),
   })
 
   /** A place under trial, whose service answers soon or not at all. */
@@ -195,14 +198,25 @@ export function liveInstance(options: {
     service ? bucketOf(service, trialMs) : platform.here
 
   /**
-   * Tries `target`, then looks in each place Wica uses for a small object left there: one that
-   * shows it is the same place. A place that does not answer proves nothing, so nothing changes.
+   * Tries `target`, then looks there for the mark of each place Wica uses or left: one that is there
+   * tells the place, even when its former address no longer answers. Then it leaves a mark in
+   * `target` and looks for it through each place in use. A place that does not answer proves
+   * nothing, so nothing changes.
    */
   async function prove(target: S3Setting | null): Promise<Result<PlaceProof, NotWorking>> {
     const store = trialOf(target)
     const works = await tried(placeName(target), () => checkObjects(store))
     if (!works.ok) return works
-    const { use, next, services } = current().files
+    const { use, next, services, marks, left: behind } = current().files
+    const used = next === null ? [use] : [use, next]
+    const marked = async (mark: string | null | undefined) => {
+      const seen = mark ? await holds(store, mark) : null
+      return seen?.ok === true && seen.value
+    }
+    for (const place of used)
+      if (await marked(marks[place])) return ok({ witness: null, same: place, returned: null })
+    for (const { place, mark } of behind)
+      if (await marked(mark)) return ok({ witness: mark, same: null, returned: place })
     const left = await leaveWitness(store)
     if (!left.ok) return not(sentence(placeName(target), left.failure.cause))
     const witness = left.value
@@ -210,21 +224,21 @@ export function liveInstance(options: {
       await store.remove(witness)
       return answer
     }
-    for (const place of next === null ? [use] : [use, next]) {
+    for (const place of used) {
       const known = services[place]
       const seen = await holds(trialOf(known), witness)
       const same = seen.ok
         ? seen.value
         : target !== null && known !== undefined && sameAddress(target, known)
-      if (same) return withdrawn(ok({ witness: null, same: place }))
+      if (same) return withdrawn(ok({ witness: null, same: place, returned: null }))
       if (!seen.ok)
         return withdrawn(
           not(
-            `${sentence(placeName(known), seen.failure.cause)} The files are there now, so Wica cannot tell whether this is the same place, nor copy them. Make it work first.`,
+            `${sentence(placeName(known), seen.failure.cause)} The files are there now, so Wica cannot tell whether this is the same place, nor copy them. Make it work first, or leave it if it is gone for good.`,
           ),
         )
     }
-    return ok({ witness, same: null })
+    return ok({ witness, same: null, returned: null })
   }
 
   return {
@@ -301,9 +315,12 @@ export function liveInstance(options: {
         },
         left: (place) => moves.left(place),
         prove,
-        async withdraw(place, { witness }) {
-          if (witness !== null) await trialOf(place).remove(witness)
+        async withdraw(place, { witness, returned }) {
+          if (witness !== null && returned === null) await trialOf(place).remove(witness)
         },
+        counted: (place) => records.counted(place),
+        follow: () => moves.follow(),
+        look: () => moves.look(),
         move: () => options.background(moves.step()),
         leave: (without) => moves.leave(without),
       },

@@ -8,11 +8,11 @@ import type {
   FilesPlaceView,
   InstanceSettingsView,
   ScimTokenView,
+  SettingCheckView,
 } from '@workers-intelligence-commons/wica-client/api'
 import { type Authorization, rightsOf } from '../authz/port.ts'
-import { movingTo } from './places.ts'
-import type { SignIn } from '../auth/port.ts'
-import { type GroupRole, newScimToken } from '../auth/port.ts'
+import { leftBehind, movingTo } from './places.ts'
+import { type GroupRole, newScimToken, type SignIn } from '../auth/port.ts'
 import { isOrganizationId, type OrgStore, ROLES } from '../orgs/port.ts'
 import {
   flag,
@@ -39,6 +39,7 @@ import {
   PROVIDER_WAYS,
   type ProviderWay,
   type S3Setting,
+  serversApart,
   type SearchSetting,
   type SettingAdministration,
   type SettingFailure,
@@ -148,6 +149,11 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
   const right = ({ principal }: ServiceCall) =>
     deny(principal, 'instance.administer', { kind: 'instance' })
 
+  const countOf = async (place: string) => {
+    const counted = place === HERE ? null : await administration.files.counted(place)
+    return counted?.ok ? counted.value : { alone: 0, lost: 0 }
+  }
+
   async function view(call: ServiceCall): Promise<InstanceSettingsView | Refusal> {
     const current = settings.current()
     const { model, email, search, files, providers, clients } = current
@@ -156,6 +162,13 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     if (held !== null && !held.ok) return new Refusal('StorageUnavailable')
     const alone = left === undefined ? null : await administration.files.left(left)
     if (alone !== null && !alone.ok) return new Refusal('StorageUnavailable')
+    const { alone: only } = await countOf(files.use)
+    const behind = await Promise.all(
+      files.left.map(async ({ place, mark: _mark, ...service }) => ({
+        place: { kind: 's3', ...service, key: false } as const,
+        files: (await countOf(place)).lost,
+      })),
+    )
     return {
       offers,
       model:
@@ -232,6 +245,8 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
         missing: files.missing,
         without: files.without,
         gaveUp: files.gaveUp,
+        only,
+        left: behind,
       },
     }
   }
@@ -277,14 +292,20 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
   async function toPlace(call: ServiceCall, target: S3Setting | null) {
     const proof = await administration.files.prove(target)
     if (!proof.ok) return new Refusal('NotWorking', proof.failure.reason)
-    const { same, witness } = proof.value
+    const { same, witness, returned } = proof.value
     if (same === HERE || (same !== null && target === null))
       return wrong('Wica already keeps the files in this place, so nothing changed.')
     let busy = false
     const kept = await settings.change('files', (setting) => {
       const next =
         same === null || target === null
-          ? movingTo(setting, target === null ? HERE : newId(), now(), witness, target ?? undefined)
+          ? movingTo(
+              setting,
+              target === null ? HERE : (returned ?? newId()),
+              now(),
+              witness,
+              target ?? undefined,
+            )
           : same === setting.use || same === setting.next
             ? { ...setting, services: { ...setting.services, [same]: target } }
             : undefined
@@ -294,8 +315,30 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
     if (!kept.ok || busy) await administration.files.withdraw(target, proof.value)
     if (!kept.ok) return done(kept.failure)
     if (busy) return new Refusal('Changed', BUSY)
+    // The files of a service that was left are found again at once.
+    if (returned !== null) await administration.files.follow()
     administration.files.move()
     return view(call)
+  }
+
+  /** Whether a server does not see the files, this one first, and what to do about it. */
+  async function apart(): Promise<SettingCheckView> {
+    await administration.files.look()
+    const { files } = settings.current()
+    const [first, ...others] = serversApart(files, now())
+    if (first === undefined) return { problem: null, server: null }
+    const bucket = files.services[files.use]?.bucket
+    const said =
+      first.problem !== null
+        ? `The server ${first.server} does not reach the files. ${first.problem}`
+        : bucket === undefined
+          ? `The server ${first.server} does not see the files, which are kept in a folder. Give it the folder that holds them, at the same path as on the other servers, then start it again. Or use an S3 service, which every server reaches.`
+          : `The server ${first.server} does not see the files in the bucket ${bucket}. Check that the address of the service leads this server to the same bucket as the others.`
+    const names = others.map(({ server }) => server).join(', ')
+    return {
+      problem: names === '' ? said : `${said} The same goes for ${names}.`,
+      server: first.server,
+    }
   }
 
   return [
@@ -833,6 +876,49 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
       },
     }),
     service({
+      name: 'give_up_files_service',
+      offered: offers.several,
+      description:
+        'leave the S3 service in use because it stopped for good, and keep new files where this Wica runs, or in the place a change under way goes to. The files only it holds, as read_instance_settings counts them in files.only, are lost and cannot come back unless the service does. Advise the person to wait first when it may only be down. Wica erases nothing there, and finds these files again if the person sets this bucket again later. It is refused while the service works.',
+      input: object({ lost: number('How many files the person agreed to lose.') }, ['lost']),
+      async run(call, input) {
+        const { use, next } = settings.current().files
+        if (use === HERE) return wrong('The files are not in an S3 service.')
+        const works = await tries.place(use)
+        if (works.ok)
+          return wrong(
+            'This service works, so nothing changed. Keep the files here instead: Wica copies them first, and none is lost.',
+          )
+        const to = next ?? HERE
+        const ready = await tries.place(to)
+        if (!ready.ok)
+          return new Refusal(
+            'NotWorking',
+            next === null
+              ? ready.failure.reason
+              : `${ready.failure.reason} The files were going there. Stop that change first.`,
+          )
+        const counted = await administration.files.counted(use)
+        if (!counted.ok) return new Refusal('StorageUnavailable')
+        if (counted.value.alone !== input.lost)
+          return new Refusal(
+            'Changed',
+            `Files that are only there: ${counted.value.alone}. Nothing changed. Look at it again.`,
+          )
+        let other = false
+        const kept = await settings.change('files', (setting) => {
+          other = setting.use !== use || (setting.next ?? HERE) !== to
+          return other ? undefined : leftBehind(setting, to, now())
+        })
+        if (!kept.ok) return done(kept.failure)
+        if (other) return new Refusal('Changed', 'The files changed place. Look at it again.')
+        const followed = await administration.files.follow()
+        if (!followed.ok) return new Refusal('StorageUnavailable')
+        administration.files.move()
+        return view(call)
+      },
+    }),
+    service({
       name: 'check_instance_setting',
       kind: 'read',
       description:
@@ -851,10 +937,11 @@ export function settingServices(options: SettingServicesOptions): readonly Servi
           files: () => tries.place(files.use),
         }
         const lost = lostSecret(settings.current(), idOf(input.setting))
-        if (lost !== null) return { problem: lost }
+        if (lost !== null) return { problem: lost, server: null }
         const tried = await trials[idOf(input.setting)]?.()
         if (tried === undefined) return new Refusal('InvalidRequest')
-        return { problem: tried.ok ? null : tried.failure.reason }
+        if (!tried.ok) return { problem: tried.failure.reason, server: null }
+        return input.setting === 'files' ? apart() : { problem: null, server: null }
       },
     }),
   ]

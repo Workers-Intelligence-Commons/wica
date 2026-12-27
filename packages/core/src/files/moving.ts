@@ -12,6 +12,7 @@ import {
   type FilesSetting,
   HERE,
   type InstanceSettings,
+  type SettingFailure,
   SETTINGS_KEPT_MS,
   stopped,
   switched,
@@ -20,6 +21,7 @@ import { sentence } from '../told.ts'
 import { ARRIVAL_MS, exactly } from './files.ts'
 import type { FileStore, ObjectStore, Places, StorageUnavailable, StoredFile } from './port.ts'
 import { holds, onePlace, sameBytes } from './proof.ts'
+import { createSight } from './sight.ts'
 
 /**
  * How long another process may still use the settings it read, or bytes it just began to read: a
@@ -46,6 +48,13 @@ export type FileMoves = {
    * at once do no harm. Returns whether something is left to do later.
    */
   step(): Promise<Result<boolean, StorageUnavailable>>
+  /**
+   * Has the records follow a service that was left with files, or one that is used again after it.
+   * Each step does it too, so that a server which stopped half-way changes nothing.
+   */
+  follow(): Promise<Result<void, StorageUnavailable>>
+  /** Looks whether this server sees the files of the place in use, and says it when it does not. */
+  look(): Promise<void>
   /** The files only `place` has, and those that are still being sent there. */
   left(
     place: string,
@@ -58,6 +67,20 @@ export type FileMoves = {
 }
 
 const unavailable = (cause: unknown) => fail({ _tag: 'StorageUnavailable', cause } as const)
+/**
+ * What a change of the setting that was not kept means here: when another server wrote first, there
+ * is nothing to say, and the work goes on at the next step from what that server wrote.
+ */
+const unkept = (failure: SettingFailure): Result<void, StorageUnavailable> => {
+  switch (failure._tag) {
+    case 'SettingChanged':
+      return ok(undefined)
+    case 'NoSecrets':
+      return unavailable('This Wica has no key to keep a secret with')
+    default:
+      return fail(failure)
+  }
+}
 const UNKNOWN = 'Wica does not know this place for files'
 const moving = ({ next, former }: FilesSetting) => next !== null || former.length > 0
 const isWhole = ({ state }: StoredFile) => state === 'waiting' || state === 'kept'
@@ -70,6 +93,11 @@ export function createFileMoves(deps: {
   readonly graceMs?: number
   /** How many files one step handles, where a platform counts what one run reaches; all if absent. */
   readonly atOnce?: number
+  /**
+   * The name of this server, where servers may not all reach the same places; absent where the
+   * platform gives every one the same.
+   */
+  readonly server?: string
 }): FileMoves {
   const { records, places, settings, now } = deps
   const graceMs = deps.graceMs ?? PLACE_GRACE_MS
@@ -83,8 +111,14 @@ export function createFileMoves(deps: {
   let last = { to: '', whole: -1, unfound: 0, at: Number.NEGATIVE_INFINITY }
   /** The place this server proved to be another one than the place in use, for one change. */
   let apart = ''
+  /** The last change of place whose records this server followed. */
+  let followed = ''
 
   const files = () => settings.current().files
+  const sight =
+    deps.server === undefined
+      ? null
+      : createSight({ records, places, settings, now, server: deps.server })
   const settled = (setting: FilesSetting) =>
     now().getTime() - new Date(setting.since).getTime() >= graceMs
 
@@ -154,6 +188,7 @@ export function createFileMoves(deps: {
   async function copy(
     file: StoredFile,
     to: string,
+    retry = true,
   ): Promise<Result<'copied' | 'gone' | 'unfound', StorageUnavailable>> {
     const source = places.at(file.place)
     const target = places.at(to)
@@ -169,7 +204,10 @@ export function createFileMoves(deps: {
     if (record === null || !isWhole(record)) return undone(file.id, to)
     // Another server changed its place meanwhile: the next look starts from there.
     if (record.place !== file.place) return ok('gone')
-    if (!done.ok) return done
+    if (!done.ok) {
+      // Two servers that write one file at once may stop each other, which another try settles.
+      return retry ? copy(file, to, false) : done
+    }
     if (done.value === 'unfound') return ok('unfound')
     const added = await records.addCopy(file.id, to)
     if (!added.ok) return added
@@ -192,7 +230,7 @@ export function createFileMoves(deps: {
         ? undefined
         : { ...setting, missing },
     )
-    return told.ok ? ok(undefined) : unavailable(told.failure)
+    return told.ok ? ok(undefined) : unkept(told.failure)
   }
 
   /**
@@ -341,58 +379,82 @@ export function createFileMoves(deps: {
     return ok(undefined)
   }
 
-  /** Forgets a place left, once no record names it. */
-  async function forget(place: string): Promise<Result<void, StorageUnavailable>> {
+  /**
+   * Forgets a place left, once no record names it. A server that does not find its mark there leaves
+   * it to another one, as it does the copies, unless this is `forced`.
+   */
+  async function forget(place: string, forced = false): Promise<Result<void, StorageUnavailable>> {
     // What is seen here says nothing of a later change that uses this place again.
-    const { witness, next, since } = files()
+    const { marks, since } = files()
     const held = await records.held(place)
     if (!held.ok) return held
     if (held.value.named > 0) return ok(undefined)
-    // The witness of a change that was given up is in the place it left. A server that finds none
-    // there leaves it to another one, as it does the copies.
+    const mark = marks[place]
     const store = places.at(place)
-    if (witness !== null && next === null && store) {
-      const here = await holds(store, witness)
+    if (mark !== undefined && store) {
+      const here = await holds(store, mark)
       const age = now().getTime() - new Date(since).getTime()
-      if (here.ok && !here.value && age < ELSEWHERE_MS) return ok(undefined)
-      await store.remove(witness)
+      if (here.ok && !here.value && age < ELSEWHERE_MS && !forced) return ok(undefined)
+      if (here.ok) await store.remove(mark)
     }
     const forgotten = await settings.change('files', (setting) => {
       if (setting.since !== since || !setting.former.includes(place)) return undefined
       const { [place]: _gone, ...services } = setting.services
+      const { [place]: _mark, ...others } = setting.marks
       const former = setting.former.filter((it) => it !== place)
       const over = former.length === 0 && setting.next === null
       return {
         ...setting,
         services,
         former,
-        ...(setting.next === null ? { witness: null } : {}),
+        marks: others,
         ...(over ? { missing: 0, problem: null } : {}),
       }
     })
-    return forgotten.ok ? ok(undefined) : unavailable(forgotten.failure)
+    return forgotten.ok ? ok(undefined) : unkept(forgotten.failure)
   }
 
   /** Whether this server finds what the one that began the change put in the next place. */
-  async function reached({ next, witness }: FilesSetting) {
+  async function reached({ next, marks }: FilesSetting) {
     const store = next === null ? null : places.at(next)
-    if (!store) return unavailable(UNKNOWN)
-    return witness === null ? ok(true) : holds(store, witness)
+    if (next === null || !store) return unavailable(UNKNOWN)
+    const mark = marks[next]
+    return mark === undefined ? ok(true) : holds(store, mark)
+  }
+
+  async function follow(): Promise<Result<void, StorageUnavailable>> {
+    const { use, next, former, left: behind, since } = files()
+    // An upload that began before may still end for as long as one may last.
+    const late = now().getTime() - new Date(since).getTime() < ARRIVAL_MS + graceMs
+    if (followed === since && !late) return ok(undefined)
+    for (const { place } of behind) {
+      const lost = await records.lose(place)
+      if (!lost.ok) return lost
+    }
+    for (const place of [use, ...(next === null ? [] : [next]), ...former]) {
+      const found = place === HERE ? ok(undefined) : await records.regain(place)
+      if (!found.ok) return found
+    }
+    followed = since
+    return ok(undefined)
   }
 
   async function run(budget: { left: number }): Promise<Result<boolean, StorageUnavailable>> {
+    const kept = await follow()
+    if (!kept.ok) return kept
     const begun = files()
-    const { next, witness, since } = begun
+    const { next, since } = begun
     if (next !== null) {
       const same = await reached(begun)
       if (!same.ok) return same
       if (!same.value) {
         const given = await settings.change('files', (setting) =>
-          setting.next === next && setting.witness === witness
+          setting.next === next && setting.marks[next] === begun.marks[next]
             ? { ...(stopped(setting, now()) ?? setting), gaveUp: SEVERAL[next === HERE ? 0 : 1] }
             : undefined,
         )
-        return given.ok ? ok(true) : unavailable(given.failure)
+        const told = given.ok ? ok(undefined) : unkept(given.failure)
+        return told.ok ? ok(true) : told
       }
       // A server that does not know this place yet could not remove a file that has a copy there.
       if (now().getTime() - new Date(since).getTime() < SETTINGS_KEPT_MS) return ok(true)
@@ -414,8 +476,10 @@ export function createFileMoves(deps: {
           ? switched(setting, next, now())
           : undefined,
       )
-      if (!used.ok) return unavailable(used.failure)
-      if (witness !== null && used.value.use === next) await places.at(next)?.remove(witness)
+      if (!used.ok) {
+        const unused = unkept(used.failure)
+        return unused.ok ? ok(true) : unused
+      }
     }
     const setting = files()
     if (setting.next !== null) return ok(true)
@@ -467,6 +531,7 @@ export function createFileMoves(deps: {
 
   return {
     async step() {
+      await sight?.look(false)
       running ??= run({ left: deps.atOnce ?? Number.POSITIVE_INFINITY }).finally(
         () => (running = null),
       )
@@ -479,6 +544,8 @@ export function createFileMoves(deps: {
         )
       return done
     },
+    follow,
+    look: async () => sight?.look(true),
     left,
     async leave(without) {
       const { use, former } = files()
@@ -508,7 +575,7 @@ export function createFileMoves(deps: {
           const gone = await records.remove(file.id)
           if (!gone.ok) return gone
         }
-        const forgotten = await forget(place)
+        const forgotten = await forget(place, true)
         if (!forgotten.ok) return forgotten
       }
       return ok(undefined)

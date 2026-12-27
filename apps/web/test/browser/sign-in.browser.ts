@@ -40,10 +40,14 @@ type Wica = Awaited<ReturnType<typeof startDemoWica>>
 type Email = { readonly to: string; readonly text: string }
 
 /** A Wica that signs people in, with what its server wrote and the emails it sent. */
-async function start(options: { emails?: boolean } & Parameters<typeof startDemoWica>[2] = {}) {
+async function start(
+  options: Omit<NonNullable<Parameters<typeof startDemoWica>[2]>, 'emails'> & {
+    readonly emails?: boolean
+  } = {},
+) {
   const lines: string[] = []
   const emails: Email[] = []
-  const { emails: sends = true, ...rest } = options as { emails?: boolean }
+  const { emails: sends = true, ...rest } = options
   const wica = await startDemoWica('accounts', 0, {
     ...rest,
     announce: (line) => lines.push(line),

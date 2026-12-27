@@ -672,6 +672,11 @@ export const SERVICE_WORDS: Readonly<Record<string, ToolSaid>> = {
     doing: 'Choosing to change the place of the files without the missing ones',
     icon: 'file-text',
   },
+  give_up_files_service: {
+    done: 'Left the S3 service of the files',
+    doing: 'Leaving the S3 service of the files',
+    icon: 'file-text',
+  },
   stop_moving_files: {
     done: 'Stopped moving the files',
     doing: 'Stopping the move of the files',

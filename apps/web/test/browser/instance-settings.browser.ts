@@ -177,7 +177,8 @@ test('files: an S3 service is tried, receives every file, then keeps the new one
     }
     await page.getByText(`The bucket ${name}`, { exact: true }).waitFor()
     await page.getByRole('heading', { name: 'Moving files' }).waitFor({ state: 'detached' })
-    expect(bucket.objects.size).toBe(1)
+    // The letter, and the mark by which a server tells the bucket.
+    expect(bucket.objects.size).toBe(2)
     expect(await page.content()).not.toContain(secretAccessKey)
     await picture(page, 'files-moved')
     // The same bucket at another address only changes address: no file moves, and none goes.
@@ -188,13 +189,75 @@ test('files: an S3 service is tried, receives every file, then keeps the new one
     await press(page.getByRole('button', { name: 'Copy the files there' }))
     await page.getByText(`At ${alias}, region ${region}.`).waitFor()
     expect(await page.getByRole('heading', { name: 'Moving files' }).count()).toBe(0)
-    expect(bucket.objects.size).toBe(1)
+    expect(bucket.objects.size).toBe(2)
     await press(page.getByRole('button', { name: 'Keep them here again' }))
     await press(page.getByRole('dialog').getByRole('button', { name: 'Copy them back' }))
     // The focus goes to what the person follows next, and never to a field a key would change.
     await page.waitForFunction(() =>
       (document.activeElement as HTMLElement | null)?.innerText.startsWith('Moving files'),
     )
+  } finally {
+    await close()
+    await bucket.close()
+  }
+})
+
+test('files: a service that stopped for good is left, and its files are found when it is back', async () => {
+  const bucket = s3Server()
+  let ahead = 0
+  const { wica, page, go, close } = await open({ now: () => new Date(Date.now() + ahead) })
+  const settle = async () => {
+    for (let step = 0; step < 6; step++) {
+      await wica.moveFiles()
+      ahead += 61_000
+    }
+  }
+  const setBucket = async () => {
+    await press(page.getByRole('button', { name: 'Use an S3 service' }))
+    const { endpoint, bucket: name, region, accessKeyId, secretAccessKey } = bucket.settings
+    await typeInto(page, 'Address of the service', endpoint)
+    await typeInto(page, 'Bucket', name)
+    await typeInto(page, 'Region', region)
+    await typeInto(page, 'Access key ID', accessKeyId)
+    await typeInto(page, 'Secret access key', secretAccessKey)
+    await press(page.getByRole('button', { name: 'Copy the files there' }))
+    await page.getByRole('heading', { name: 'Moving files' }).waitFor()
+    await settle()
+    await page.getByText(`The bucket ${name}`, { exact: true }).waitFor()
+  }
+  try {
+    const file = await page.evaluate(async () => {
+      const json = { 'content-type': 'application/json' }
+      const made = await fetch('/api/conversations', { method: 'POST', headers: json, body: '{}' })
+      const { id } = (await made.json()) as { id: string }
+      const answer = await fetch(`/api/conversations/${id}/files?name=letter.txt`, {
+        method: 'POST',
+        body: 'Hello',
+      })
+      return ((await answer.json()) as { id: string }).id
+    })
+    const read = () =>
+      page.evaluate(async (id) => {
+        const answer = await fetch(`/api/files/${id}`)
+        return answer.ok ? await answer.text() : answer.status
+      }, file)
+    await go('files')
+    await setBucket()
+    bucket.stop(true)
+    await go('files')
+    await page.getByRole('heading', { name: 'Not working' }).waitFor()
+    await press(page.getByRole('button', { name: 'Leave it for good' }))
+    await press(page.getByRole('dialog').getByRole('button', { name: 'Lose 1 file' }))
+    await page.getByText('1 file was lost with the bucket').waitFor()
+    await page.getByRole('heading', { name: 'Not working' }).waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
+    expect(await read()).toBe(404)
+    await picture(page, 'files-left-for-real')
+
+    bucket.stop(false)
+    await setBucket()
+    await page.getByText('1 file was lost').waitFor({ state: 'detached' })
+    expect(await read()).toBe('Hello')
   } finally {
     await close()
     await bucket.close()
@@ -272,8 +335,40 @@ const WAITS = [
   {
     name: 'unread-key',
     files: { use: { ...BUCKET, key: false }, next: { ...NEXT, place: HERE } },
+    check: 'Wica can no longer read the saved secret access key.',
     says: 'can no longer read the saved secret access key',
     button: 'Change it',
+  },
+  {
+    name: 'gone',
+    files: { use: BUCKET, only: 12 },
+    check: 'The bucket wica-files cannot be found. Check its address.',
+    says: 'If the service may only be down, wait',
+    button: 'Leave it for good',
+    asks: '12 files are only there',
+    sends: { method: 'PUT', path: 'files/given-up', body: { lost: 12 } },
+  },
+  {
+    name: 'gone-while-moving',
+    files: { use: BUCKET, only: 2, next: { ...NEXT, place: HERE } },
+    check: 'The bucket wica-files cannot be found. Check its address.',
+    says: 'If the service may only be down, wait',
+    button: 'Leave it for good',
+    asks: '2 files are only there',
+    sends: { method: 'PUT', path: 'files/given-up', body: { lost: 2 } },
+  },
+  {
+    name: 'left',
+    files: { left: [{ place: { ...BUCKET, key: false }, files: 12 }] },
+    says: '12 files were lost with the bucket wica-files',
+  },
+  {
+    name: 'apart',
+    files: {},
+    check:
+      'The server wica-2 does not see the files, which are kept in a folder. Give it the folder that holds them, at the same path as on the other servers, then start it again. Or use an S3 service, which every server reaches.',
+    server: 'wica-2',
+    says: 'No file is lost, but whoever reaches Wica through this server',
   },
 ] as const
 
@@ -289,10 +384,8 @@ test.each(WAITS)(
         if (path === 'check/files')
           return route.fulfill({
             json: {
-              problem:
-                it.name === 'unread-key'
-                  ? 'Wica can no longer read the saved secret access key.'
-                  : null,
+              problem: 'check' in it ? it.check : null,
+              server: 'server' in it ? it.server : null,
             },
           })
         sent.push({ method: request.method(), path, body: request.postDataJSON() })
